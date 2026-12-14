@@ -16,14 +16,21 @@ jobs:
           node-version: '22.24.0'
           package-manager-cache: false
       - name: Resolve only (no dependency scripts)
+        id: resolve
         run: |
           test ! -e package-lock.json
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+          test ! -d node_modules
           node scripts/validate-lock.mjs
           sha256sum package-lock.json
+      - name: Collect registry and OSV metadata (no install)
+        run: timeout 180s node scripts/audit-lock-metadata.mjs
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: ${{ !cancelled() && steps.resolve.outcome == 'success' }}
         with:
           name: candidate-package-lock
-          path: package-lock.json
+          path: |
+            package-lock.json
+            lock-metadata-audit.json
           if-no-files-found: error
           retention-days: 1
