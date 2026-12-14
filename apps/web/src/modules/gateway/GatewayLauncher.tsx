@@ -1,0 +1,37 @@
+import React,{useRef,useState} from 'react';
+import {httpsUrl,searchDirectory,LIMITS,type Category,type Link,type Command,type Directory,type Failure} from '../../../../api/src/modules/gateway/domain';
+import './gateway.css';
+// Integration supplies an authorised complete bounded snapshot and mutation adapter.
+// No default links, network requests, browser storage, or production route here.
+type MutationResult = {ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNAUTHENTICATED'};
+type Props = {directory:Directory|null; status:'loading'|'ready'|'unavailable'; mutate:(command:Command)=>Promise<MutationResult>};
+const emptyCategory={label:'',order:0};
+const emptyLink={label:'',url:'',categoryId:'',order:0};
+const messages:Record<Failure|'UNAVAILABLE'|'UNAUTHENTICATED',string>={INVALID_INPUT:'Check the fields and HTTPS destination.',FORBIDDEN:'Access denied.',NOT_FOUND:'This item is no longer available.',CONFLICT:'The change conflicts with existing items.',PRECONDITION_REQUIRED:'Refresh before editing.',PRECONDITION_FAILED:'The item changed. Refresh and review your draft.',RATE_LIMITED:'Directory limit reached.',UNAVAILABLE:'Unable to save. Your draft is retained.',UNAUTHENTICATED:'Sign in again before editing.'};
+export function GatewayLauncher(props:Props){
+ if(props.status==='loading')return <section aria-label="Application directory"><p role="status">Loading directory…</p></section>;
+ if(props.status!=='ready'||!props.directory)return <section aria-label="Application directory"><p role="alert">Directory unavailable.</p></section>;
+ return <ReadyLauncher directory={props.directory} mutate={props.mutate}/>;
+}
+// Parent must remount on any authenticated principal/session change.
+function ReadyLauncher({directory,mutate}:{directory:Directory;mutate:Props['mutate']}){
+ const [query,setQuery]=useState('');const [category,setCategory]=useState(emptyCategory);const [link,setLink]=useState(emptyLink);
+ const [editingCategory,setEditingCategory]=useState<Category|null>(null);const [editingLink,setEditingLink]=useState<Link|null>(null);
+ const [pending,setPending]=useState(false);const busy=useRef(false);const [notice,setNotice]=useState('');
+ async function run(command:Command,after?:()=>void){if(busy.current)return;busy.current=true;setPending(true);setNotice('');try{const r=await mutate(command);if(r.ok){after?.();setNotice('Saved.');}else setNotice(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setPending(false)}}
+ const resetCategory=()=>{setEditingCategory(null);setCategory(emptyCategory)};
+ const resetLink=()=>{setEditingLink(null);setLink(emptyLink)};
+ const visible=searchDirectory(directory,query);
+ return <section className="gateway" aria-label="Application directory"><h2>Applications</h2>
+ <label>Search applications <input type="search" maxLength={120} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+ <p role="status" aria-live="polite">{notice}</p>
+ <div className="gateway-forms">
+ <form onSubmit={e=>{e.preventDefault();void run(editingCategory?{kind:'editCategory',id:editingCategory.id,revision:editingCategory.revision,...category}:{kind:'createCategory',...category},resetCategory)}}>
+ <fieldset disabled={pending}><legend>{editingCategory?'Edit category':'Add category'}</legend><label>Name <input required maxLength={LIMITS.categoryLabel*2} value={category.label} onChange={e=>setCategory({...category,label:e.target.value})}/></label><label>Order <input type="number" min={0} max={LIMITS.order} step={1} required value={Number.isNaN(category.order)?'':category.order} onChange={e=>setCategory({...category,order:e.target.valueAsNumber})}/></label><button type="submit">Save category</button>{editingCategory&&<button type="button" onClick={resetCategory}>Cancel</button>}</fieldset></form>
+ <form onSubmit={e=>{e.preventDefault();if(!httpsUrl(link.url)){setNotice(messages.INVALID_INPUT);return}void run(editingLink?{kind:'editLink',id:editingLink.id,revision:editingLink.revision,...link}:{kind:'createLink',...link},resetLink)}}>
+ <fieldset disabled={pending||!directory.categories.length}><legend>{editingLink?'Edit application':'Add application'}</legend><label>Category <select required value={link.categoryId} onChange={e=>setLink({...link,categoryId:e.target.value})}><option value="">Choose category</option>{directory.categories.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><label>Name <input required maxLength={LIMITS.linkLabel*2} value={link.label} onChange={e=>setLink({...link,label:e.target.value})}/></label><label>HTTPS URL <input type="url" required maxLength={LIMITS.url} value={link.url} onChange={e=>setLink({...link,url:e.target.value})}/></label><label>Order <input type="number" min={0} max={LIMITS.order} step={1} required value={Number.isNaN(link.order)?'':link.order} onChange={e=>setLink({...link,order:e.target.valueAsNumber})}/></label><button type="submit">Save application</button>{editingLink&&<button type="button" onClick={resetLink}>Cancel</button>}</fieldset></form></div>
+ {!visible.categories.length&&<p>{query?'No matching applications.':'Add a category to get started.'}</p>}
+ {visible.categories.map(c=><section key={c.id} className="gateway-category"><h3>{c.label}</h3><div className="gateway-actions"><button disabled={pending} onClick={()=>{setEditingCategory(c);setCategory({label:c.label,order:c.order})}}>Edit category</button><button disabled={pending||directory.links.some(l=>l.categoryId===c.id)} onClick={()=>void run({kind:'deleteCategory',id:c.id,revision:c.revision},()=>{if(editingCategory?.id===c.id)resetCategory()})}>Delete empty category</button></div>
+ <ul>{visible.links.filter(l=>l.categoryId===c.id).map(l=>{const safe=httpsUrl(l.url);return <li key={l.id}><div>{safe?<a href={safe.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{l.label} <span aria-hidden="true">↗</span></a>:<span>{l.label} (invalid destination)</span>}{safe&&<small>{safe.host}</small>}</div><div className="gateway-actions"><button disabled={pending} aria-label={'Edit '+l.label} onClick={()=>{setEditingLink(l);setLink({label:l.label,url:l.url,categoryId:l.categoryId,order:l.order})}}>Edit</button><button disabled={pending} aria-label={'Delete '+l.label} onClick={()=>void run({kind:'deleteLink',id:l.id,revision:l.revision},()=>{if(editingLink?.id===l.id)resetLink()})}>Delete</button></div></li>})}</ul></section>)}
+ </section>
+}

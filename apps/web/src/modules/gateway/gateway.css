@@ -1,0 +1,13 @@
+.gateway { display:grid; gap:1rem; min-width:0; }
+.gateway-forms { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:1rem; }
+.gateway fieldset { display:grid; gap:.65rem; min-width:0; border:1px solid currentColor; border-radius:.5rem; padding:1rem; }
+.gateway label { display:grid; gap:.25rem; }
+.gateway input,.gateway select,.gateway button { font:inherit; color:inherit; background:transparent; border:1px solid currentColor; border-radius:.35rem; padding:.5rem; max-width:100%; }
+.gateway select option { color:CanvasText; background:Canvas; }
+.gateway button:disabled { opacity:.55; }
+.gateway :focus-visible { outline:2px solid currentColor; outline-offset:3px; }
+.gateway-category { border-block-start:1px solid currentColor; padding-block-start:1rem; }
+.gateway-category ul { list-style:none; padding:0; display:grid; gap:.5rem; }
+.gateway-category li { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.5rem; overflow-wrap:anywhere; }
+.gateway small { display:block; }
+.gateway-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
