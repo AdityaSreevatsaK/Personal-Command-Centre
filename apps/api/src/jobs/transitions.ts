@@ -38,6 +38,9 @@ function notificationGuard(n:Notification){
   requireThat(n.recordKey===occurrenceKey(n.identity),'INVALID_RECORD_KEY');requireThat(n.identity.ownerScope===n.ownerScope&&n.identity.recipientScope===n.recipientScope,'INVALID_SCOPE');
   requireThat(['pending','claimed','accepted','delivered','failed','cancelled','uncertain'].includes(n.state)&&((n.state==='claimed')===(n.lease!==null))&&!(n.state==='pending'&&n.intent),'INVALID_STATE');
   requireThat(typeof n.dispatch.eligible==='boolean'&&integer(n.dispatch.maxAttempts,1,100)&&integer(n.dispatch.attempts,0,n.dispatch.maxAttempts)&&(n.state==='pending'||!n.dispatch.eligible)&&(n.state!=='claimed'||n.dispatch.attempts>0),'INVALID_STATE');
+  // A receipt is incompatible with a fresh/reclaimable claim; never re-arm such a corrupt row.
+  if(n.state==='pending'||n.state==='claimed')requireThat(n.receiptId===null,'INVALID_RECEIPT');
+  requireThat(n.state!=='accepted'||n.identity.channel==='email','INVALID_STATE');
   if(n.state==='accepted'||n.state==='delivered')requireThat(opaque(n.receiptId),'INVALID_RECEIPT');
   if(n.readAt!==null)instant(n.readAt);
 }

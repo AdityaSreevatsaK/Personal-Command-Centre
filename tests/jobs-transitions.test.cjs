@@ -36,3 +36,25 @@ test('JOB-SEC-01 cleared due after intent is uncertain; settled history is prese
 test('JOB-SEC-01 nullable due fails closed for eligible source or stale disabled unreconciled guard',()=>{const r=n();a.throws(()=>t.revalidateNotification(r,g(r),null,true),/INVALID_ELIGIBILITY/);a.throws(()=>t.revalidateNotification(r,g(r),undefined,false),/INVALID_INSTANT/);a.throws(()=>t.revalidateNotification(r,g(r),'invalid',false),/INVALID_INSTANT/);a.throws(()=>t.revalidateNotification(r,g(r),null,'false'),/INVALID_ELIGIBILITY/);for(const changes of [{enabled:false},{reconciled:false},{authorityEpoch:2},{configRevision:2},{expectedRevision:0},{recipientScope:'other'},{recordKey:'other'}])a.throws(()=>t.revalidateNotification(r,g(r,time,changes),null,false));a.equal(r.state,'pending');a.equal(r.revision,1);});
 test('JOB-SEC-01 claimed reissue conflicts; only settled explicit reissue may advance generation',()=>{const c=nc(n());a.throws(()=>t.reissueNotification(c,g(c),p,due,true,true),/REISSUE_NOT_AUTHORISED/);const i=t.recordNotificationIntent(c,g(c),c.fence);a.throws(()=>t.reissueNotification(i,g(i),p,due,true,true),/REISSUE_NOT_AUTHORISED/);const u=t.revalidateNotification(i,g(i,time,{sourceRevision:2}),null,false);a.throws(()=>t.reissueNotification(u,g(u,time,{sourceRevision:2}),p,due,true,false),/DUPLICATE_RISK/);a.throws(()=>t.reissueNotification(u,g(i,time,{sourceRevision:2}),p,due,true,true),/STALE_CONTEXT/);const r=t.reissueNotification(u,g(u,time,{sourceRevision:2}),p,iso(time+5000),true,true);a.equal(r.previous,u);a.equal(r.next.identity.generation,1);a.equal(r.next.sourceRevision,2);a.equal(r.next.scheduledForUtc,iso(time+5000));a.equal(u.scheduledForUtc,due);});
 test('JOB-SEC-02 owner and recipient are part of durable job identity; no cross-scope fence replay',()=>{const aJob=j();const bJob=t.createJob(aJob.jobKey,aJob.logicalOccurrenceId,aJob.handlerVersion,due,{...s,ownerScope:'other-owner'});const cJob=t.createJob(aJob.jobKey,aJob.logicalOccurrenceId,aJob.handlerVersion,due,{...s,recipientScope:'other-recipient'});a.deepEqual(JSON.parse(aJob.recordKey),[s.ownerScope,s.recipientScope,aJob.jobKey,aJob.logicalOccurrenceId]);a.equal(new Set([aJob.recordKey,bJob.recordKey,cJob.recordKey]).size,3);const left=jc(aJob);for(const other of [bJob,cJob]){const scope={ownerScope:other.ownerScope,recipientScope:other.recipientScope};const right=t.claimJob(other,g(other,time,scope),p,'0.1.0');a.equal(left.fence,right.fence);a.equal(left.revision,right.revision);a.throws(()=>t.settleJob(right,g(left),p,left.fence,result('completed'),'no_effect'),/STALE_CONTEXT/);a.throws(()=>t.settleJob(right,g(left,time,scope),p,left.fence,result('completed'),'no_effect'),/STALE_CONTEXT/);a.equal(t.settleJob(right,g(right,time,scope),p,right.fence,result('completed'),'no_effect').state,'completed');}a.throws(()=>t.claimJob({...aJob,recordKey:JSON.stringify([aJob.jobKey,aJob.logicalOccurrenceId])},g(aJob),p,'0.1.0'),/INVALID_JOB/);a.equal(t.createJob(aJob.jobKey,aJob.logicalOccurrenceId,aJob.handlerVersion,iso(time+1000),{...s,sourceRevision:2,configRevision:2,authorityEpoch:2}).recordKey,aJob.recordKey);});
+
+// Focused transaction-boundary review regressions; corrupt snapshots must fail closed.
+test('JOB-RECEIPT rejects contradictory pending or claimed receipts before revalidation, claim or settlement',()=>{
+  const pending={...n('in_app'),receiptId:'prior-receipt'};
+  a.throws(()=>t.revalidateNotification(pending,g(pending,time,{sourceRevision:2}),due,true),/INVALID_RECEIPT/);
+  a.throws(()=>nc(pending),/INVALID_RECEIPT/);
+  a.throws(()=>t.reissueNotification(pending,g(pending),p,due,true,true),/INVALID_RECEIPT/);
+  const claimed={...nc(n('in_app')),receiptId:'prior-receipt'};
+  a.throws(()=>t.revalidateNotification(claimed,g(claimed,time,{sourceRevision:2}),null,false),/INVALID_RECEIPT/);
+  a.throws(()=>t.recoverNotification(claimed,g(claimed,time+1000),p),/INVALID_RECEIPT/);
+  a.throws(()=>settle(claimed,{kind:'delivered',receiptId:'new-receipt'}),/INVALID_RECEIPT/);
+});
+test('JOB-RECEIPT rejects in-app accepted state while preserving legitimate delivery and email acceptance',()=>{
+  const corrupt={...n('in_app'),state:'accepted',dispatch:{...n('in_app').dispatch,eligible:false},receiptId:'prior-receipt'};
+  a.throws(()=>t.revalidateNotification(corrupt,g(corrupt,time,{sourceRevision:2}),due,true),/INVALID_STATE/);
+  a.throws(()=>t.reissueNotification(corrupt,g(corrupt),p,due,true,true),/INVALID_STATE/);
+  const delivered=settle(nc(n('in_app')),{kind:'delivered',receiptId:'app-record'});
+  a.equal(t.revalidateNotification(delivered,g(delivered,time,{sourceRevision:2}),null,false),delivered);
+  const claim=nc(n()),intent=t.recordNotificationIntent(claim,g(claim),claim.fence);
+  const accepted=settle(intent,{kind:'accepted',receiptId:'email-receipt'});
+  a.equal(t.revalidateNotification(accepted,g(accepted,time,{sourceRevision:2}),null,false),accepted);
+});
