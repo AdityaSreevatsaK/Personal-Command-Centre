@@ -1,0 +1,1 @@
+{"compilerOptions":{"target":"ES2022","module":"CommonJS","strict":true,"noUncheckedIndexedAccess":true,"exactOptionalPropertyTypes":true,"rootDir":".","outDir":".build","noEmitOnError":true,"lib":["ES2022","DOM"],"types":[]},"include":["apps/api/src/**/*.ts","packages/shared-core/**/*.ts","packages/testing/fixture-worker.ts","src/**/*.ts"]}

@@ -1,0 +1,2 @@
+# Reviewed source snapshot candidate
+This source-only snapshot mirrors the parallel Shared Core foundation candidate, to permit local integration without a package registry or an unapproved remote reference. Verify both SHA-256 entries and exact source equality against the approved Shared Core revision before the main candidate is published. It is not an independent implementation or a published package. Reconciliation of the source pin to the final remote commit is required as a separate exact review if any bytes change.

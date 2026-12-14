@@ -1,0 +1,5 @@
+import {readFileSync} from 'node:fs';import assert from 'node:assert/strict';
+const manifest=JSON.parse(readFileSync('package.json','utf8')),lock=JSON.parse(readFileSync('package-lock.json','utf8'));assert.equal(lock.lockfileVersion,3);assert.ok(lock.packages&&lock.packages['']);
+for(const field of ['dependencies','devDependencies']){assert.deepEqual(lock.packages[''][field],manifest[field]);for(const [name,version] of Object.entries(manifest[field]))assert.equal(lock.packages[`node_modules/${name}`]?.version,version,`direct pin mismatch: ${name}`)}
+for(const [path,item] of Object.entries(lock.packages)){if(!path)continue;assert.ok(typeof item.version==='string'&&/^https:\/\/registry\.npmjs\.org\//.test(item.resolved??'')&&/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(item.integrity??''),`unexpected origin or integrity: ${path}`);const u=new URL(item.resolved);assert.equal(u.hostname,'registry.npmjs.org');assert.ok(!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&!item.link,'unexpected registry URL or link')}
+console.log('Lock origin/integrity shape validated; manual advisory, licence and lifecycle review still required.');

@@ -1,0 +1,9 @@
+import React,{useEffect,useState} from 'react';
+import type {Home} from '../../../api/src/core/home';
+import type {ApiResult} from '../../../../packages/shared-core/contracts';
+const sections=[['Briefing','briefing'],['Agenda','agenda'],['Tasks','tasks'],['Goals','goals']] as const;
+export function HomeShell(){
+ const [home,setHome]=useState<Home|null>(null);const [status,setStatus]=useState<'loading'|'unavailable'|'ready'>('loading');
+ useEffect(()=>{const abort=new AbortController();void(async()=>{try{const response=await fetch('/api/v1/home',{credentials:'same-origin',cache:'no-store',signal:abort.signal});if(!response.ok)throw Error('unavailable');const result=await response.json() as ApiResult<Home>;if(!result.ok||!result.data?.preferences)throw Error('unavailable');if(!abort.signal.aborted){setHome(result.data);setStatus('ready')}}catch{if(!abort.signal.aborted){setHome(null);setStatus('unavailable')}}})();return()=>abort.abort()},[]);
+ return <div className="layout" data-theme={home?.preferences.theme??'dark'} data-density={home?.preferences.density??'comfortable'}><a className="skip" href="#main">Skip to main content</a><aside className="sidebar"><span className="brand">Command Centre</span><nav aria-label="Main navigation"><a href="/" aria-current="page">Overview</a></nav></aside><main id="main" tabIndex={-1}><header><p className="eyebrow">Overview</p><h1>Your workspace</h1><p className="muted">Foundation preview</p></header>{status==='loading'?<p role="status">Loading workspace…</p>:status==='unavailable'?<p role="alert">Workspace unavailable. Sign-in and modules are not enabled.</p>:home&&<section className="cards" aria-label="Workspace sections">{sections.map(([title,key])=><article className="card" key={key}><h2>{title}</h2><p className="muted">{home[key].freshness.status==='unavailable'?'Not available yet':'Available'}</p></article>)}</section>}</main></div>
+}
