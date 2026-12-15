@@ -1,0 +1,11 @@
+# Synthetic productivity workspace
+
+Default export: index.tsx. Host imports ./features/productivity from apps/preview/src. No props, production API, transport, authentication, persistence, external assets or dependencies. All records are fictional. Module-local in-memory typed port uses the published pure create/mutate/goalProgress functions (apps/api/src/modules/productivity/domain.ts). Only the pure domain and its shared contract are imported. The preview does not import the production panel, HTTP client, handler, transaction, scheduler, finality or D1 code.
+
+Working interactions: task/goal creation and revision-safe edit, complete/reopen, soft-delete/restore through Trash, search/status/priority/category filters and ordering, goal milestone addition/check/uncheck and equal-count progress, notes create/edit/delete/search, live counts and reset. Fixed reference day 2026-12-15; calendar dates map to canonical UTC midnight solely for the pure fixture planner, never for reminder delivery. Notes use bounded preview-only memory, no real notes backend. Module singleton preserves demo records while navigating within a loaded preview; full reload or Reset sample data restores fixtures. No notifications sent. Goal completion is independent of milestone progress, matching the published domain. No milestone deletion, scheduling, journal or production routes added.
+
+From exact reviewed repo root, with existing approved locked toolchain:
+- compile model: node_modules/.bin/tsc --target ES2022 --module commonjs --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --rootDir . --outDir .build-preview-productivity --noEmitOnError --lib ES2022,DOM apps/preview/src/features/productivity/model.ts
+- focused test: node --test apps/preview/src/features/productivity/tests/model.test.cjs
+- S06 integrated preview: existing local Vite binary, root apps/preview, loopback 127.0.0.1 only, separate output directory. No new package or root configuration.
+- Manual browser acceptance: create a task, edit/complete/reopen, trash then restore; filter by category/priority/status; create goal, add/check milestone, verify progress, capture/edit/remove note, navigate away/back, reset, verify mobile layout and keyboard focus. Browser run/build depends on exact locked React/Vite environment. Not a production MVP or real auth acceptance.
