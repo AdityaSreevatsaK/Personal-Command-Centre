@@ -34,3 +34,13 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: 'false'
         run: npm run test:worker
+      - name: Local admitted executor D1 acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(mktemp -d "${RUNNER_TEMP:?missing runner temp}/pcc-admitted-d1.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true \
+            WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false \
+            CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
+            node --test scripts/admitted-d1-runtime.cjs

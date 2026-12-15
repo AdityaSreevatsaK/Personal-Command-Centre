@@ -1,3 +1,4 @@
+import {admissionStatements,type ExecutionAdmission} from './productivity-admission-batch';
 // Inactive synthetic D1 transaction boundary. Only a trusted decoder/planner may call it.
 // A D1 batch is the transaction: a CHECK failure aborts the entire batch, unlike zero-row CAS.
 export type Value=string|number|null;
@@ -60,19 +61,30 @@ function update(db:Database,table:Table,row:Row,key:string,keyValue:Value){const
 function assertScope(s:Scope,row:Row,notification=false){if(row.owner!==s.owner||row.source_key!==s.sourceKey||(notification&&row.recipient!==s.recipient))throw Error('write scope');}
 // No arbitrary SQL comes from the caller. Every table, column and key is fixed here.
 // The wrapper must validate the plan, canonical payloads, session and independent retention first.
-export async function commitGuarded(db:Database,s:Scope,r:Rows,w:Write,notBefore:number,expires:number,due:number|null):Promise<boolean>{
+async function commitBatch(db:Database,s:Scope,r:Rows,w:Write,notBefore:number,expires:number,due:number|null,admission?:ExecutionAdmission):Promise<boolean>{
  try{
+  // Consume the positive in-process acknowledgement before any validation or I/O.
+  const execution=admission===undefined?null:admissionStatements(db,s,r,w,admission);
   const first=baseGuard(s,r,notBefore,expires,due,false);const k=queries(s);
   if(!Number.isSafeInteger(w.epoch)||typeof r.authority.mutation_epoch!=='number'||w.epoch!==r.authority.mutation_epoch+1||w.notifications.length>2)throw Error('epoch/size');
   assertScope(s,w.source);assertScope(s,w.receipt,true);assertScope(s,w.event);assertScope(s,w.outbox);
   if(w.receipt.record_key!==s.receiptKey||w.event.epoch!==w.epoch||w.outbox.epoch!==w.epoch)throw Error('effect scope');
   const newAuthority={...r.authority,mutation_epoch:w.epoch};
-  const statements=[bind(db,`INSERT INTO tx_batch_guard(id,ok) VALUES(1,CASE WHEN ${first.sql} THEN 1 ELSE 0 END)`,first.args),r.source?update(db,'source',w.source,'source_key',s.sourceKey):insert(db,'source',w.source)];
+  const statements=[bind(db,`INSERT INTO tx_batch_guard(id,ok) VALUES(1,CASE WHEN ${first.sql} THEN 1 ELSE 0 END)`,first.args),...(execution?.before??[]),r.source?update(db,'source',w.source,'source_key',s.sourceKey):insert(db,'source',w.source)];
   const post:Predicate[]=[matches(k.source,w.source)];const keys=new Set<Value>();
   for(const n of w.notifications){assertScope(s,n,true);const key=n.record_key;if(typeof key!=='string'||keys.has(key))throw Error('notification key');keys.add(key);statements.push(r.latest?.record_key===key?update(db,'occurrence',n,'record_key',key):insert(db,'occurrence',n));post.push(matches(q('occurrence','record_key=?',[key]),n));}
   statements.push(insert(db,'receipt',w.receipt),insert(db,'event',w.event),insert(db,'outbox',w.outbox),update(db,'authority',newAuthority,'owner',s.owner));
   post.push(matches(k.receipt,w.receipt),matches(q('event','owner=? AND epoch=?',[s.owner,w.epoch]),w.event),matches(q('outbox','owner=? AND epoch=?',[s.owner,w.epoch]),w.outbox),matches(k.authority,newAuthority),matches(k.retention,r.retention),timeGuard(notBefore,expires,due),{sql:'EXISTS(SELECT 1 FROM tx_batch_guard WHERE id=1 AND ok=1)',args:[]});
-  const final=combine(post);statements.push(bind(db,`INSERT INTO tx_batch_guard(id,ok) VALUES(2,CASE WHEN ${final.sql} THEN 1 ELSE 0 END)`,final.args),bind(db,'DELETE FROM tx_batch_guard WHERE id IN(1,2)'));
+  if(execution){statements.push(...execution.after);post.push({sql:'(SELECT COUNT(*) FROM tx_batch_guard WHERE id IN(3,4) AND ok=1)=2',args:[]});}
+  const final=combine(post);statements.push(bind(db,`INSERT INTO tx_batch_guard(id,ok) VALUES(2,CASE WHEN ${final.sql} THEN 1 ELSE 0 END)`,final.args),bind(db,'DELETE FROM tx_batch_guard WHERE id IN(1,2,3,4)'));
   const results=await db.batch(statements);return results.length===statements.length&&results.every(x=>x.success===true);
  }catch{return false;}
+}
+
+// Legacy direct-write fixture only: never a route or admission-aware executor.
+export function commitGuarded(db:Database,s:Scope,r:Rows,w:Write,notBefore:number,expires:number,due:number|null):Promise<boolean>{return commitBatch(db,s,r,w,notBefore,expires,due);}
+// The actual inactive executor must use this mandatory one-use boundary.
+export function commitAdmitted(db:Database,s:Scope,r:Rows,w:Write,notBefore:number,expires:number,due:number|null,admission:ExecutionAdmission):Promise<boolean>{
+ if(!admission)return Promise.resolve(false);
+ return commitBatch(db,s,r,w,notBefore,expires,due,admission);
 }

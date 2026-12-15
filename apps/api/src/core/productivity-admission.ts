@@ -1,0 +1,120 @@
+// Inactive synthetic durable attempt admission. Only verified server bindings and
+// the real request decoder may enter this boundary. No route, provider, or migration.
+import {authorize} from '../auth/context';
+import {deriveOwnerPrincipal} from '../security/session-guard';
+import {reconcileProductivityReceipt,type CapturedAttempt,type CurrentBinding,type ReadDatabase,type Reconciliation} from './productivity-reconciliation';
+import {captureBindingDigest,noBlockingAttempts,validDigest} from './productivity-attempt-integrity';
+type Value=string|number|null;
+type Input=CapturedAttempt['input'];
+type Row=Record<string,unknown>;
+interface Statement {bind(...values:Value[]):Statement}
+export interface AdmissionDatabase extends ReadDatabase {
+ prepare(sql:string):Statement;
+ batch(statements:Statement[]):Promise<readonly {success:boolean;results?:unknown[];meta?:{changes?:number}}[]>;
+}
+type Decoder<T extends {input:Input}>=(binding:CurrentBinding,request:Request)=>Promise<{ok:true;data:T}|{ok:false;code:string}>;
+export type Admission<T>={ok:true;decoded:T;attempt:CapturedAttempt;receiptKey:string;captureBindingDigest:string}|{ok:false};
+// In-process proof of a positively acknowledged reservation. An open row or a
+// reconstructed object is never an execution capability. This is not persisted,
+// transferable, or recoverable; losing the response leaves the durable barrier.
+const permits=new WeakMap<object,readonly Value[]>();
+export function takeExecutionPermit(permit:object,authority:Readonly<Record<string,unknown>>):boolean{
+ const guard=permits.get(permit);permits.delete(permit);
+ return !!guard&&authority.owner===guard[0]&&authority.recipient===guard[1]&&authority.authority_epoch===guard[2]&&authority.recovery_epoch===guard[3]&&authority.config_revision===guard[4]&&authority.session===guard[5]&&authority.authority===guard[6]&&authority.enabled===1&&authority.reconciled===1;
+}
+const blocked=Object.freeze({ok:false} as const);
+const unknown=Object.freeze({status:'unresolved'} as const);
+const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
+const integer=(v:unknown,min=1):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min;
+const record=(v:unknown):v is Row=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const dbNow="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+const keyFor=(a:CapturedAttempt)=>JSON.stringify([a.input.ownerScope,a.recipientScope,a.input.operation,a.input.key]);
+function validInput(x:Input):boolean {
+ if(!opaque(x.ownerScope)||!opaque(x.key)||typeof x.digest!=='string'||!/^[a-f0-9]{64}$/.test(x.digest)||(x.kind!=='task'&&x.kind!=='goal'))return false;
+ return x.id===null?x.expectedRevision===null&&x.operation===`POST:${x.kind}:collection`:
+ opaque(x.id)&&integer(x.expectedRevision)&&x.expectedRevision<Number.MAX_SAFE_INTEGER&&[ `PATCH:${x.kind}:${x.id}`,`DELETE:${x.kind}:${x.id}` ].includes(x.operation);
+}
+async function one(db:AdmissionDatabase,sql:string,args:Value[]):Promise<Row|null>{
+ const results=await db.batch([db.prepare(sql).bind(...args)]),r=results[0];
+ if(results.length!==1||r?.success!==true||!Array.isArray(r.results)||r.results.length!==1||!record(r.results[0]))return null;
+ return r.results[0];
+}
+async function changed(db:AdmissionDatabase,sql:string,args:Value[]):Promise<boolean>{
+ const results=await db.batch([db.prepare(sql).bind(...args)]),r=results[0];
+ return results.length===1&&r?.success===true&&r.meta?.changes===1;
+}
+// Resolve current persisted authority first, then require the exact session and
+// authority bytes and epochs again in each atomic SQL decision. Mutation epoch
+// intentionally not part of admission; the actual mutation transaction owns CAS.
+async function authority(db:AdmissionDatabase,b:CurrentBinding,clock:()=>number):Promise<Value[]|null>{
+ const p=b.principal,now=clock();
+ if(!integer(now,0)||!integer(b.requestNowMs,0)||b.requestNowMs>now||p.kind!=='owner'||!opaque(p.ownerId)||!opaque(b.recipientScope)||!integer(b.authorityEpoch)||!integer(b.recoveryEpoch)||!integer(b.configRevision)||authorize(p,{kind:'owner'},{ownerId:p.ownerId},now)!=='allow')return null;
+ const r=await one(db,'SELECT session,authority FROM tx_authority WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND enabled=1 AND reconciled=1',[p.ownerId,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision]);
+ if(!r||typeof r.session!=='string'||typeof r.authority!=='string'||new TextEncoder().encode(r.session).length>4096||new TextEncoder().encode(r.authority).length>4096)return null;
+ const after=clock(),a=JSON.parse(r.authority),s=JSON.parse(r.session);if(!integer(after,0)||after<now||!record(a)||a.authorityEpoch!==b.authorityEpoch)return null;
+ const live=deriveOwnerPrincipal(s,a,null,after);
+ if(!live||live.ownerId!==p.ownerId||live.sessionId!==p.sessionId||live.issuer!==p.issuer||live.subject!==p.subject||live.csrf!==p.csrf||live.expiresAtMs!==p.expiresAtMs)return null;
+ return [p.ownerId,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,r.session,r.authority,after,p.expiresAtMs];
+}
+const current=`EXISTS(SELECT 1 FROM tx_authority a WHERE a.owner=? AND a.recipient=? AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.session=? AND a.authority=? AND a.enabled=1 AND a.reconciled=1 AND ${dbNow}>=? AND ${dbNow}<?)`;
+/** Decode the actual request exactly once with the trusted decoder. Reserve the
+ * immutable decoded fingerprint before any execution. Caller must pass the same
+ * decoded planner (not reparse or accept another command) to the future guarded
+ * executor, exactly once. No admission on lost/ambiguous reserve response. */
+export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatabase,binding:CurrentBinding,request:Request,decode:Decoder<T>,clock:()=>number):Promise<Admission<T>>{
+ try{
+  const b=structuredClone(binding),r=await decode(b,request);if(!r.ok)return blocked;
+  // Real decoder freezes its input and closure. Copy only the minimal fingerprint;
+  // no raw command, title, request body, session token or CSRF is stored in ledger.
+  const x=r.data.input;if(!Object.isFrozen(r.data)||!Object.isFrozen(x)||!validInput(x)||x.ownerScope!==b.principal.ownerId)return blocked;
+  const input=Object.freeze({ownerScope:x.ownerScope,kind:x.kind,id:x.id,operation:x.operation,key:x.key,digest:x.digest,expectedRevision:x.expectedRevision});
+  const a=Object.freeze({input,recipientScope:b.recipientScope,authorityEpoch:b.authorityEpoch,recoveryEpoch:b.recoveryEpoch}),key=keyFor(a);
+  const guard=await authority(db,b,clock);if(!guard)return blocked;
+  if(typeof guard[5]!=='string')return blocked;
+  const captureDigest=await captureBindingDigest(a,b,guard[5]);
+  const inserted=await changed(db,`INSERT INTO tx_attempt(receipt_key,owner,recipient,authority_epoch,recovery_epoch,kind,target_id,operation,idem_key,digest,expected_revision,capture_binding_digest,state)
+ SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'open' WHERE ${current} AND ${noBlockingAttempts()} AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?) ON CONFLICT DO NOTHING`,
+ [key,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,captureDigest,...guard,x.ownerScope,key]);
+  if(!inserted)return blocked;
+  const after=clock();if(!integer(after,0)||after<Number(guard[7])||after>=b.principal.expiresAtMs)return blocked;
+  const admitted=Object.freeze({ok:true as const,decoded:r.data,attempt:a,receiptKey:key,captureBindingDigest:captureDigest});
+  permits.set(admitted,Object.freeze([...guard]));return admitted;
+ }catch{return blocked;}
+}
+/** Advisory read for trusted UI composition. Not an execution permit: every
+ * mutation still needs atomic admission. Any open owner attempt blocks even if
+ * the current recipient/recovery scope is different. No metadata is disclosed. */
+export async function readAdmission(db:AdmissionDatabase,binding:CurrentBinding,clock:()=>number):Promise<'clear'|'blocked'>{
+ try{const b=structuredClone(binding),guard=await authority(db,b,clock);if(!guard)return 'blocked';
+ const r=await one(db,`SELECT 1 AS clear WHERE ${current} AND ${noBlockingAttempts()}`,[...guard,b.principal.ownerId]);
+ const after=clock();return r?.clear===1&&integer(after,0)&&after>=Number(guard[7])&&after<b.principal.expiresAtMs?'clear':'blocked';}catch{return 'blocked';}
+}
+function fromRow(r:Row):CapturedAttempt|null{
+ const x={ownerScope:r.owner,kind:r.kind,id:r.target_id,operation:r.operation,key:r.idem_key,digest:r.digest,expectedRevision:r.expected_revision} as Input;
+ if(!validInput(x)||!opaque(r.recipient)||!integer(r.authority_epoch)||!integer(r.recovery_epoch)||r.execution_used!==1||!validDigest(r.capture_binding_digest)||r.finality_id!==null||r.finality_digest!==null||!['open','committed'].includes(String(r.state)))return null;
+ const a={input:x,recipientScope:r.recipient,authorityEpoch:r.authority_epoch,recoveryEpoch:r.recovery_epoch};return r.receipt_key===keyFor(a)?a:null;
+}
+/** Core-only: match exact persisted attempt; a missing receipt never clears
+ * it. The resolver's read is not sufficient on its own: atomically recheck the
+ * receipt bytes/target retention, exact open fingerprint and current authority
+ * when transitioning to committed. A committed row supports read-only reconciliation after response loss, only with no blocking owner attempt. Terminal no-effect is a separate signed-proof boundary. */
+export async function resolveAdmission(db:AdmissionDatabase,binding:CurrentBinding,receiptKey:string,clock:()=>number):Promise<Reconciliation>{
+ try{
+  const b=structuredClone(binding);if(typeof receiptKey!=='string'||receiptKey.length>1024)return unknown;
+  const guard=await authority(db,b,clock);if(!guard)return unknown;
+  const r=await one(db,`SELECT * FROM tx_attempt WHERE receipt_key=? AND owner=? AND recipient=? AND recovery_epoch=? AND state IN('open','committed') AND execution_used=1 AND ${current}`,[receiptKey,b.principal.ownerId,b.recipientScope,b.recoveryEpoch,...guard]);
+  if(!r)return unknown;const a=fromRow(r);if(!a)return unknown;
+  const outcome=await reconcileProductivityReceipt(db,b,a,clock);if(outcome.status!=='committed')return unknown;
+  const fresh=await authority(db,b,clock);if(!fresh)return unknown;
+  const x=a.input,d=outcome.receipt,target=JSON.stringify([x.ownerScope,x.kind,d.id]);
+  // Transaction writer emits this exact canonical receipt object. Noncanonical
+  // stored bytes conservatively keep admission blocked, not a no-effect proof.
+  const payload=JSON.stringify({recordKey:receiptKey,digest:x.digest,data:{id:d.id,kind:d.kind,revision:d.revision}});
+  const predicate=`receipt_key=? AND owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND kind=? AND target_id IS ? AND operation=? AND idem_key=? AND digest=? AND expected_revision IS ? AND capture_binding_digest=? AND state=? AND execution_used=1 AND finality_id IS NULL AND finality_digest IS NULL AND ${current}
+ AND EXISTS(SELECT 1 FROM tx_receipt r JOIN tx_retention t ON t.source_key=r.source_key AND t.owner=r.owner AND t.recipient=r.recipient WHERE r.record_key=? AND r.owner=? AND r.recipient=? AND r.source_key=? AND r.digest=? AND r.payload=? AND t.recovery_epoch=? AND t.allowed=1)`;
+  const args:Value[]=[receiptKey,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,String(r.capture_binding_digest),String(r.state),...fresh,receiptKey,x.ownerScope,a.recipientScope,target,x.digest,payload,a.recoveryEpoch];
+  const resolved=r.state==='open'?await changed(db,`UPDATE tx_attempt SET state='committed' WHERE ${predicate} AND ${noBlockingAttempts(true)}`,[...args,x.ownerScope,receiptKey]):
+    (await one(db,`SELECT 1 AS committed FROM tx_attempt WHERE ${predicate} AND ${noBlockingAttempts()}`,[...args,x.ownerScope]))?.committed===1;
+  if(!resolved)return unknown;const after=clock();return integer(after,0)&&after>=Number(fresh[7])&&after<b.principal.expiresAtMs?outcome:unknown;
+ }catch{return unknown;}
+}
