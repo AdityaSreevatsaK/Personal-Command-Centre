@@ -27,8 +27,9 @@ async function json(request:Request):Promise<Record<string,unknown>>{
  const value:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('shape');
  const result=value as Record<string,unknown>;
- // Commands contain scalar fields only; avoid arbitrary nested objects and canonicalisation depth.
- if(Object.keys(result).length>8||Object.values(result).some(v=>v!==null&&!['string','boolean','number'].includes(typeof v)))throw Error('shape');
+ // Commands use strings, booleans or null only. Reject numbers before hashing: an overflowing
+ // JSON exponent becomes Infinity and JSON.stringify would otherwise collapse it to null.
+ if(Object.keys(result).length>8||Object.values(result).some(v=>v!==null&&!['string','boolean'].includes(typeof v)))throw Error('shape');
  return result;
 }
 async function digest(x:Record<string,unknown>,expected:number|null):Promise<string>{const canonical=JSON.stringify([expected,Object.keys(x).sort().map(k=>[k,x[k]])]);const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')}
