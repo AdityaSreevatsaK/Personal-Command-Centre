@@ -1,0 +1,35 @@
+// Explicit real application composition, intentionally not the default Worker.
+import {createAuthStorage,type AuthDatabase} from '../auth/auth-storage';
+import {createAuthHttp} from '../auth/auth-http';
+import type {OidcConfig,OidcVerifier} from '../auth/oidc-flow';
+import type {Principal} from '../auth/context';
+import {createApplicationEntry} from './application-entry';
+import {createApplication,type ApplicationContext,type FeatureRegistry} from './application';
+import {createPreferencesStorage,type PreferencesDatabase} from './preferences-storage';
+export type OwnerPrincipal=Extract<Principal,{kind:'owner'}>;
+export type ScopeGrant=Readonly<{ownerId:string;sessionId:string;authorityEpoch:number;recipientScope:string;recoveryEpoch:number;configRevision:number;expiresAtMs:number}>;
+// This must be backed by independent current authority/restore reconciliation,
+// not by untrusted request claims or solely the same restored SQL database.
+export interface ScopeAuthority {resolve(principal:OwnerPrincipal,authorityEpoch:number,now:number):Promise<ScopeGrant|null>}
+export type CompositionOptions=Readonly<{origin:string;oidc:OidcConfig;db:AuthDatabase&PreferencesDatabase;authKey:CryptoKey;verifier:OidcVerifier|null;scopeAuthority:ScopeAuthority;features:FeatureRegistry;assets:(r:Request)=>Promise<Response>;clock?:()=>number}>;
+const callback='/api/v1/auth/callback';
+const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
+const integer=(x:unknown,min=1):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min;
+export function createAuthenticatedApplication(options:CompositionOptions){
+ const origin=new URL(options.origin);
+ if(origin.protocol!=='https:'||origin.origin!==options.origin||options.oidc.redirectUri!==options.origin+callback)throw Error('exact auth callback required');
+ const clock=options.clock??Date.now,storage=createAuthStorage(options.db,options.authKey);
+ const auth=createAuthHttp({origin:options.origin,oidc:options.oidc},{...storage,verifier:options.verifier},clock);
+ async function resolve(request:Request):Promise<ApplicationContext|null>{
+   try{
+    const session=await auth.resolve(request),now=clock();if(!session||!integer(now,0))return null;
+    const p=session.principal;if(p.kind!=='owner'||!integer(session.authorityEpoch)||p.revoked!==false||!integer(p.expiresAtMs)||p.expiresAtMs<=now)return null;
+    const grant=await options.scopeAuthority.resolve(p,session.authorityEpoch,now),end=clock();
+    if(!grant||!integer(end,0)||end<now||end>=p.expiresAtMs||!integer(grant.expiresAtMs)||grant.expiresAtMs<=end||grant.expiresAtMs>p.expiresAtMs||grant.ownerId!==p.ownerId||grant.sessionId!==p.sessionId||grant.authorityEpoch!==session.authorityEpoch||!opaque(grant.recipientScope)||!integer(grant.recoveryEpoch)||!integer(grant.configRevision))return null;
+    return Object.freeze({principal:p,recipientScope:grant.recipientScope,authorityEpoch:session.authorityEpoch,recoveryEpoch:grant.recoveryEpoch,configRevision:grant.configRevision,requestNowMs:end,scopeExpiresAtMs:grant.expiresAtMs});
+   }catch{return null;}
+ }
+ const preferences=createPreferencesStorage(options.db,clock);
+ const app=createApplication({origin:options.origin,preferences:{read:preferences.read},features:options.features,assets:options.assets,clock,verify:resolve});
+ return createApplicationEntry({origin:options.origin,allowSignIn:options.verifier!==null,auth:auth.handle,resolve,app:app.fetch,clock});
+}

@@ -1,0 +1,22 @@
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite');
+const {createPreferencesStorage}=require('../.build/apps/api/src/core/preferences-storage');
+function fixture(t){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-prefs-')),file=path.join(dir,'app.sqlite');let db=new DatabaseSync(file);t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
+ db.exec('PRAGMA foreign_keys=ON');for(const name of ['security-auth','application-preferences'])db.exec(fs.readFileSync(path.join(__dirname,'../packages/testing/fixtures/'+name+'.sql'),'utf8'));
+ const now=Date.now(),expires=now+60000,issued=expires-28800000;
+ for(const owner of ['one','two']){
+  db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)').run(owner,'issuer','subject-'+owner,7,1,1);
+  db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)').run('hash-'+owner,'session-'+owner,owner,'issuer','subject-'+owner,7,issued,expires,'sealed-fixture',0);
+  db.prepare('INSERT INTO app_owner_scope VALUES(?,?,?,?,?,?,?)').run(owner,'recipient-'+owner,7,3,2,1,1);
+  db.prepare('INSERT INTO app_preferences VALUES(?,?,?,?)').run(owner,'dark','comfortable',1);
+ }
+ const binding=(owner='one')=>({principal:{kind:'owner',ownerId:owner,sessionId:'session-'+owner,issuer:'issuer',subject:'subject-'+owner,expiresAtMs:expires,revoked:false},recipientScope:'recipient-'+owner,authorityEpoch:7,recoveryEpoch:3,configRevision:2,requestNowMs:now,scopeExpiresAtMs:expires});
+ const port=(hook)=>({prepare(sql){return {bind(...args){return {sql,args}}}},async batch(stmts){hook?.('before',stmts,db);db.exec('BEGIN IMMEDIATE');let results;try{results=stmts.map(({sql,args})=>({success:true,results:db.prepare(sql).all(...args)}));db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}hook?.('after',stmts,db);return results;}});
+ return {binding,port,store:()=>createPreferencesStorage(port()),db:()=>db,reopen(){db.close();db=new DatabaseSync(file);}};
+}
+const initial={theme:'dark',density:'comfortable',revision:1},newValues={theme:'light',density:'compact'};
+test('persistent preference save, revision conflict and unchanged owner isolation survive reopen',async t=>{const f=fixture(t),p=f.store(),b=f.binding();a.deepEqual(await p.read(b),initial);a.deepEqual(await p.update(b,1,newValues),{ok:true,data:{...newValues,revision:2}});f.reopen();a.deepEqual(await f.store().read(b),{...newValues,revision:2});a.deepEqual(await f.store().read(f.binding('two')),initial);a.deepEqual(await f.store().update(b,1,newValues),{ok:false,code:'PRECONDITION_FAILED'});a.deepEqual(await f.store().update(b,2,newValues),{ok:true,data:{...newValues,revision:2}});});
+test('wrong recipient/recovery/config/session or expired binding cannot read or update',async t=>{const f=fixture(t),p=f.store(),b=f.binding();for(const bad of [{...b,recipientScope:'recipient-two'},{...b,recoveryEpoch:4},{...b,scopeExpiresAtMs:Date.now()-1},{...b,configRevision:3},{...b,principal:{...b.principal,sessionId:'session-two'}},{...b,principal:{...b.principal,expiresAtMs:Date.now()-1}}]){a.equal(await p.read(bad),null);a.deepEqual(await p.update(bad,1,newValues),{ok:false,code:'UNAVAILABLE'});}a.deepEqual(await p.read(b),initial);});
+test('atomic write refuses revoked auth or changed scope after the request was resolved',async t=>{for(const sql of ["UPDATE auth_session SET revoked=1 WHERE owner='one'","UPDATE auth_owner_authority SET reconciled=0 WHERE owner='one'","UPDATE app_owner_scope SET config_revision=3 WHERE owner='one'","UPDATE app_owner_scope SET reconciled=0 WHERE owner='one'"]){const f=fixture(t),b=f.binding();a.deepEqual(await f.store().read(b),initial);const p=createPreferencesStorage(f.port((when,stmts,db)=>{if(when==='before'&&stmts[0].sql.startsWith('UPDATE app_preferences'))db.exec(sql);}));a.deepEqual(await p.update(b,1,newValues),{ok:false,code:'UNAVAILABLE'});a.deepEqual({...f.db().prepare("SELECT theme,density,revision FROM app_preferences WHERE owner='one'").get()},initial);}});
+test('lost update response is unavailable and is never automatically replayed',async t=>{const f=fixture(t),b=f.binding();let calls=0;const p=createPreferencesStorage(f.port((when,stmts)=>{if(when==='after'&&stmts[0].sql.startsWith('UPDATE app_preferences')){calls++;throw Error('lost response');}}));a.deepEqual(await p.update(b,1,newValues),{ok:false,code:'UNAVAILABLE'});a.equal(calls,1);a.deepEqual(await f.store().read(b),{...newValues,revision:2});});
