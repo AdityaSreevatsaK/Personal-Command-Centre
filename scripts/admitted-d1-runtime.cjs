@@ -6,7 +6,8 @@ const root=path.resolve(__dirname,'..');
 const lock=fs.readFileSync(path.join(root,'package-lock.json'));
 a.equal(fs.readFileSync(path.join(root,'reviewed-lock.sha256'),'utf8').trim(),`${createHash('sha256').update(lock).digest('hex')}  package-lock.json`,'reviewed lock required');
 const fromWrangler=createRequire(path.join(root,'node_modules/wrangler/package.json'));
-const {Miniflare}=fromWrangler('miniflare');
+const {Miniflare,convertV4MiniflareOptions}=fromWrangler('miniflare');
+a.equal(typeof convertV4MiniflareOptions,'function','pinned Miniflare v5 adapter required');
 const {deriveOwnerPrincipal}=require('../.build/apps/api/src/security/session-guard');
 const {executeD1Productivity}=require('../.build/apps/api/src/core/productivity-d1');
 const {readAdmission,resolveAdmission}=require('../.build/apps/api/src/core/productivity-admission');
@@ -14,7 +15,10 @@ const owner='fixture-owner',recipient='fixture-recipient',id='fixture-item',orig
 const policy={maxAttempts:3,maxContinuations:3,leaseMs:1000,maxBackoffMs:60000},unavailable={ok:false,code:'UNAVAILABLE'};
 async function fixture(t){
  // Local-only runtime, no external CF metadata, credential forwarding, remote binding or persistence.
- const mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',host:'127.0.0.1',port:0,cf:false,d1Databases:{DB:'synthetic-admission-db'},d1Persist:false});
+ const options=convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',host:'127.0.0.1',port:0,cf:false,d1Databases:{DB:'synthetic-admission-db'}});
+ // V5 persistence is opt-in; disable cross-process discovery explicitly.
+ a.equal(options.resourcePersistencePath,undefined,'ephemeral D1 required');
+ const mf=new Miniflare({...options,enableDevRegistry:false});
  t.after(()=>mf.dispose());const db=await mf.getD1Database('DB');
  for(const n of ['storage','d1','admission']){
   const sql=fs.readFileSync(path.join(root,'packages/testing/fixtures/productivity-'+n+'.sql'),'utf8').replace(/^\s*--[^\n]*$/gm,'');
