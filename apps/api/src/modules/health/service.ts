@@ -46,7 +46,7 @@ export async function handleHealth(req:Request,principal:Principal|null,now:numb
  if(!match||!match[1])return respond(failure('NOT_FOUND'),correlationId);
  const read=match[2]==='summary';if(req.method!==(read?'GET':'PUT'))return new Response(null,{status:405,headers:{Allow:read?'GET':'PUT','Cache-Control':'private, no-store'}});
  const auth=await access(principal,match[1],now,!read,port);if(!auth.ok)return respond(auth,correlationId);const g=auth.data;
- if(read){const days=url.searchParams.getAll('days');if([...url.searchParams.keys()].some(k=>k!=='days')||days.length!==1||(days[0]!=='7'&&days[0]!=='30'))return respond(failure('INVALID_INPUT'),correlationId);
+ if(read){const days=url.searchParams.getAll('days');let unknownQuery=false;url.searchParams.forEach((_v,k)=>{if(k!=='days')unknownQuery=true;});if(unknownQuery||days.length!==1||(days[0]!=='7'&&days[0]!=='30'))return respond(failure('INVALID_INPUT'),correlationId);
  const range=days[0]==='7'?7:30,w=windowFor(g.today,range);const r=await port.read(g,w.from,w.to);if(!r.ok)return respond(r,correlationId);
  try{const summary:Summary=aggregate(g,g.today,range,r.data.settings,r.data.rows,now);return respond({ok:true,data:summary},correlationId)}catch{return respond(failure('UNAVAILABLE'),correlationId)}}
  if(url.search||principal?.kind!=='owner'||req.headers.get('Origin')!==url.origin||!principal.csrf||req.headers.get('X-CSRF-Token')!==principal.csrf)return respond(failure('FORBIDDEN'),correlationId);
