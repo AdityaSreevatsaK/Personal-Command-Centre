@@ -2,16 +2,6 @@ name: Locked functional service validation
 on:
   push:
     branches: ['validation-functional-services-20261215']
-    paths:
-      - '.github/workflows/functional-services-validation.yml'
-      - 'apps/api/src/core/application.ts'
-      - 'apps/api/src/core/application-entry.ts'
-      - 'apps/api/src/core/authenticated-application.ts'
-      - 'apps/api/src/modules/health/activity-wire.ts'
-      - 'apps/api/src/modules/health/service.ts'
-      - 'tests/application-entry-corrections.test.cjs'
-      - 'tests/authenticated-application.test.cjs'
-      - 'tests/activity-wire.test.cjs'
 permissions:
   contents: read
 jobs:
@@ -52,8 +42,24 @@ jobs:
               tests/application-integration.test.cjs tests/application-entry-corrections.test.cjs \
               tests/application-preferences-storage.test.cjs tests/authenticated-application.test.cjs \
               tests/health-service.test.cjs tests/health-admission-client.test.cjs \
-              tests/health-storage.test.cjs tests/activity-wire.test.cjs
+              tests/health-storage.test.cjs tests/activity-wire.test.cjs \
+              tests/read-fence.test.cjs tests/scoped-read.test.cjs tests/page-proof.test.cjs \
+              tests/gateway-storage.test.cjs tests/gateway-primary-scope.test.cjs \
+              tests/gateway-directory-controller.test.cjs tests/gateway-workspace-acceptance.test.cjs \
+              tests/workspace-http-client.test.cjs tests/productivity-read-storage.test.cjs \
+              tests/intelligence-persistent-read.test.cjs
       - name: Typecheck and build actual web source
         run: |
           npm run check:web
           npm run build:web
+
+      - name: Node application and local Workerd D1 integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(mktemp -d "${RUNNER_TEMP:?missing runner temp}/pcc-assembly.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true \
+            WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false \
+            CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
+            node --test scripts/assembled-application-runtime.cjs

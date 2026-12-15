@@ -1,0 +1,29 @@
+import React,{useEffect,useState,useSyncExternalStore,type ReactNode} from 'react';
+import type {SessionClient} from './session-client';
+import type {FeatureId} from './application-scope';
+import {instantiateModules,type ModuleFactories} from './module-factories';
+import {createPreferencesClient,type PreferencesClient} from './preferences-client';
+import {WorkspaceLayout,type WorkspaceModule} from './WorkspaceLayout';
+// Root composition owns the stable client, verified registry and provider enablement.
+export function SessionGate({session,allowSignIn=false,children}:{session:SessionClient;allowSignIn?:boolean;children:(instanceKey:string,capabilities:readonly FeatureId[])=>ReactNode}){
+ const state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
+ useEffect(()=>{void session.verify();},[session]);
+ if(state.status==='ready'&&state.instanceKey)return <React.Fragment key={state.instanceKey}><div className="ws-session-controls"><button type="button" onClick={()=>void session.logout()}>Sign out</button></div>{children(state.instanceKey,state.capabilities)}</React.Fragment>;
+ return <main aria-label="Workspace access"><h1>Personal Command Centre</h1><p role="status">{state.notice||(state.status==='signing-out'?'Confirming sign-out…':'Verifying session…')}</p>{state.status==='anonymous'&&allowSignIn&&<form action="/api/v1/auth/start" method="post"><button type="submit">Sign in</button></form>}{(state.status==='anonymous'||state.status==='unavailable')&&<button type="button" onClick={()=>void session.verify()}>Verify session</button>}</main>;
+}
+
+// Reuse the real workspace layout, not the standalone preview registry. Core owns
+// verified module factories, session lifetime and the current durable write gate.
+export type WorkspacePolicy=Readonly<{canWritePreferences(instanceKey:string):boolean}>;
+type WorkspaceProps={session:SessionClient;allowSignIn?:boolean;policy?:WorkspacePolicy;moduleFactories:ModuleFactories<FeatureId,WorkspaceModule>};
+export function ConnectedWorkspace({session,allowSignIn=false,policy,moduleFactories}:WorkspaceProps){
+ return <SessionGate session={session} allowSignIn={allowSignIn}>{(instanceKey,capabilities)=><BoundWorkspace key={instanceKey} session={session} instanceKey={instanceKey} capabilities={capabilities} policy={policy} moduleFactories={moduleFactories}/>}</SessionGate>;
+}
+function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories}:{session:SessionClient;instanceKey:string;capabilities:readonly FeatureId[];policy:WorkspacePolicy|undefined;moduleFactories:WorkspaceProps['moduleFactories']}){
+ const [originalPolicy]=useState(()=>policy);
+ const [port,setPort]=useState<PreferencesClient|null>(null);
+ useEffect(()=>{const client=createPreferencesClient(session,instanceKey);setPort(client);void client.refresh();return()=>client.dispose();},[session,instanceKey,originalPolicy]);
+ useEffect(()=>{if(policy!==originalPolicy)session.invalidate(instanceKey);},[policy,originalPolicy,session,instanceKey]);
+ if(!port||policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
+ return <><button type="button" onClick={()=>void port.refresh()}>Refresh preferences</button><WorkspaceLayout sessionKey={instanceKey} preferences={port} modules={instantiateModules(instanceKey,capabilities,moduleFactories,()=>{const s=session.getSnapshot();return s.status==='ready'&&s.instanceKey===instanceKey&&s.capabilities===capabilities&&s.expiresAtMs!==null&&s.expiresAtMs>Date.now();})}/></>;
+}

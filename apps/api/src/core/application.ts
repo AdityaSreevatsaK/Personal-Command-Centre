@@ -23,9 +23,10 @@ const ok=(data:unknown,revision?:number)=>secure(Response.json({ok:true,data},{h
 const method=(allow:string)=>secure(new Response(null,{status:405,headers:{Allow:allow}}));
 const writeAllowed=(r:Request,ctx:ApplicationContext,origin:string)=>r.headers.get('Origin')===origin&&ctx.principal.csrf.length>=32&&r.headers.get('X-CSRF-Token')===ctx.principal.csrf;
 function current(ctx:ApplicationContext,now:number){return ctx.principal.kind==='owner'&&opaque(ctx.principal.ownerId)&&opaque(ctx.principal.sessionId)&&opaque(ctx.recipientScope)&&opaque(ctx.principal.csrf)&&ctx.principal.csrf.length>=32&&positive(ctx.authorityEpoch)&&positive(ctx.recoveryEpoch)&&positive(ctx.configRevision)&&Number.isSafeInteger(ctx.requestNowMs)&&ctx.requestNowMs>=0&&ctx.requestNowMs<=now&&positive(ctx.scopeExpiresAtMs)&&now<ctx.scopeExpiresAtMs&&ctx.scopeExpiresAtMs<=ctx.principal.expiresAtMs&&authorize(ctx.principal,{kind:'owner'},{ownerId:ctx.principal.ownerId},now)==='allow';}
-type LauncherRoute='directory'|'collection'|'item'|'reconcile';
+type LauncherRoute='directory'|'scope'|'collection'|'item'|'reconcile';
 function launcher(path:string):LauncherRoute|null{
  if(path==='/api/v1/launcher/directory')return 'directory';
+ if(path==='/api/v1/launcher/scope')return 'scope';
  if(path==='/api/v1/launcher/reconcile')return 'reconcile';
  if(/^\/api\/v1\/launcher\/(categories|links)$/.test(path))return 'collection';
  if(/^\/api\/v1\/launcher\/(categories|links)\/[A-Za-z0-9_-]{1,128}$/.test(path))return 'item';
@@ -75,7 +76,7 @@ export function createApplication(ports:ApplicationPorts){
     const route=launcher(path);
     if(route){
      if(url.search)return fail('INVALID_INPUT',id);
-     if(route==='directory'){if(request.method!=='GET')return method('GET');const response=await p.read(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);}
+     if(route==='directory'||route==='scope'){if(request.method!=='GET')return method('GET');const response=await p.read(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);}
      if(route==='reconcile'){
       if(request.method!=='POST')return method('POST');if(!p.reconcile)return fail('UNAVAILABLE',id);
       if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);

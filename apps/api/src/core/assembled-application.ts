@@ -1,0 +1,156 @@
+// Explicit authenticated composition. All feature reads use existing services and primary storage.
+// No default authority, provider, credential, mutation admission or scheduler.
+import {createAuthenticatedApplication,type CompositionOptions} from './authenticated-application';
+import type {ApplicationContext,FeatureRegistry,ModuleHandler} from './application';
+import {createGatewayStorage,type GatewayDatabase,type GatewayGuard,type GatewayRetentionProof} from '../modules/gateway/storage';
+import type {GatewayPrimaryBinding} from '../modules/gateway/primary-read';
+import {createPersistentProductivityRead,type ProductivityReadBinding} from '../modules/productivity/read-storage';
+import type {ReadDatabase} from './productivity-reconciliation';
+import type {Item,Kind} from '../modules/productivity/domain';
+import {createHealthPersistence,type HealthAdmission} from '../modules/health/storage';
+import {handleHealth,type Grant} from '../modules/health/service';
+import type {Database} from './productivity-d1-batch';
+import {createInboxPageReadStorage} from '../jobs/storage';
+import {createInboxService,type InboxBinding} from '../jobs/inbox';
+import type {PreferencesDatabase} from './preferences-storage';
+import {readAuthenticatedIntelligence,type RequestBinding} from '../modules/intelligence/persistent-read';
+import {INTELLIGENCE_PRIMARY_SELECT} from '../modules/intelligence/primary-query';
+import {createPersistentIntelligenceStore,type PrimaryDatabase,type IndependentAuthority} from '../modules/intelligence/upstream/persistent-store';
+import {readIntelligence} from '../modules/intelligence/upstream/read-service';
+import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
+import {provePage,type PageQuery,type PageTarget,type PageProof} from './page-proof';
+type Resolve=(request:Request)=>Promise<ApplicationContext|null>;
+export type ReadBinding=ProductivityReadBinding & RequestBinding;
+export interface PageRetention {
+ // Derive the exact ordered window, absence and lookahead independently of the primary DB.
+ verify(binding:ReadBinding,query:PageQuery,bindingKey:string,targets:readonly PageTarget[],signal:AbortSignal):Promise<PageProof|null>;
+}
+export type ReadPorts=Readonly<{
+ gateway?:Readonly<{db:GatewayDatabase;viewKey(binding:ReadBinding):Promise<string|null>;retention:GatewayRetentionProof}>;
+ productivity?:Readonly<{db:ReadDatabase;cursorKey:CryptoKey;retention:PageRetention}>;
+ health?:Readonly<{db:Database;profile(binding:ReadBinding):Promise<string|null>;authority:HealthAdmission}>;
+ automation?:Readonly<{db:PreferencesDatabase;retention:PageRetention}>;
+ intelligence?:Readonly<{db:PrimaryDatabase;authority:IndependentAuthority}>;
+}>;
+export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts};
+const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
+function binding(c:ApplicationContext):ReadBinding{
+ const {kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked}=c.principal;
+ if(revoked!==false)throw Error('UNAVAILABLE');
+ return Object.freeze({principal:Object.freeze({kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked:false as const}),recipientScope:c.recipientScope,authorityEpoch:c.authorityEpoch,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,requestNowMs:c.requestNowMs,scopeExpiresAtMs:c.scopeExpiresAtMs});
+}
+const identity=(b:ReadBinding)=>JSON.stringify([b.principal,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,b.scopeExpiresAtMs]);
+async function fresh(resolve:Resolve,r:Request,expected:ReadBinding,clock:()=>number):Promise<ReadBinding|null>{
+ if(r.signal.aborted)return null;
+ const c=await resolve(r);if(!c)return null;const b=binding(c),now=clock();
+ return !r.signal.aborted&&identity(b)===identity(expected)&&Number.isSafeInteger(now)&&now>=expected.requestNowMs&&now<b.scopeExpiresAtMs?b:null;
+}
+const fail=(code:ErrorCode,id:string)=>Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]});
+const ok=(data:unknown,revision?:number)=>Response.json({ok:true,data},{headers:revision===undefined?{}:{ETag:revisionHeader(revision)}});
+const blocked:GatewayGuard={admission:async()=> 'blocked',commit:async p=>({attemptKey:p.capture.attemptKey,outcome:'unresolved'}),reconcile:async(_b,attemptKey)=>({attemptKey,outcome:'unresolved'})};
+function gatewayRead(port:NonNullable<ReadPorts['gateway']>,resolve:Resolve,clock:()=>number):ModuleHandler{
+ return async(r,c,id)=>{
+  const initial=binding(c);
+  async function current():Promise<GatewayPrimaryBinding|null>{
+   const b=await fresh(resolve,r,initial,clock);if(!b)return null;
+   const viewKey=await port.viewKey(b);if(!opaque(viewKey)||!await fresh(resolve,r,initial,clock))return null;
+   // Independent non-secret view key; never a raw session secret or CSRF.
+   return Object.freeze({...b,viewKey});
+  }
+  const path=new URL(r.url).pathname;
+  if(path==='/api/v1/launcher/scope'){
+   const b=await current();return b?ok({ownerId:b.principal.ownerId,viewKey:b.viewKey,authorityEpoch:b.authorityEpoch,visibility:'approved'}):fail('UNAVAILABLE',id);
+  }
+  if(path!=='/api/v1/launcher/directory')return fail('NOT_FOUND',id);
+  const result=await createGatewayStorage(port.db,{current},blocked,clock,port.retention).read();
+  return result&&!r.signal.aborted?ok(result):fail('UNAVAILABLE',id);
+ };
+}
+const detail=(r:Item)=>({id:r.id,kind:r.kind,title:r.title,due:r.due,priority:r.priority,category:r.category,status:r.status,revision:r.revision,milestones:r.milestones.map(m=>({id:m.id,title:m.title,done:m.done}))});
+function productivityRead(port:NonNullable<ReadPorts['productivity']>,resolve:Resolve,clock:()=>number):ModuleHandler{
+ return async(r,c,id)=>{
+  const u=new URL(r.url),m=/^\/api\/v1\/(tasks|goals)(?:\/([A-Za-z0-9_-]{1,128}))?$/.exec(u.pathname);
+  if(!m)return fail('NOT_FOUND',id);
+  const kind:Kind=m[1]==='tasks'?'task':'goal',itemId=m[2]??null,initial=binding(c),scope={ownerScope:initial.principal.ownerId,kind};
+  let invalid=false;u.searchParams.forEach((_v,k)=>{if(k!=='limit'&&k!=='cursor')invalid=true});
+  const limit=parsePageSize(u.searchParams.get('limit')??undefined),cursor=u.searchParams.get('cursor');
+  if(invalid||u.searchParams.getAll('limit').length>1||u.searchParams.getAll('cursor').length>1||limit===null||limit>25||(itemId!==null&&u.search))return fail('INVALID_INPUT',id);
+  const storage=createPersistentProductivityRead(port.db,initial,port.cursorKey,clock);
+  async function read():Promise<{items:Item[];nextCursor:string|null;after:string|null;error?:ErrorCode}>{
+   if(itemId!==null){const x=await storage.read(scope,itemId);return x.ok?{items:x.data?[x.data]:[],nextCursor:null,after:null}:{items:[],nextCursor:null,after:null,error:x.code};}
+   const x=await storage.listWindow(scope,limit!,cursor);return x.ok?x.data:{items:[],nextCursor:null,after:null,error:x.code};
+  }
+  const first=await read();if(first.error)return fail(first.error,id);
+  const targets=first.items.map(x=>{const sourceKey=JSON.stringify([x.ownerScope,x.kind,x.id]);return {sourceKey,recordKey:sourceKey,sortKey:x.id,revision:x.revision};});
+  const query:PageQuery={domain:'productivity',kind,id:itemId,cursor,after:first.after,limit,nextBoundary:first.nextCursor===null?null:first.items[limit-1]!.id};
+  if(!await fresh(resolve,r,initial,clock))return fail('UNAVAILABLE',id);
+  const until=await provePage({identity:identity(initial),query,targets,deadline:initial.scopeExpiresAtMs,signal:r.signal,clock,verify:(q,key,t,s)=>port.retention.verify(initial,q,key,t,s)});
+  if(until===null)return fail('UNAVAILABLE',id);
+  const after=await read();
+  if(after.error||JSON.stringify(after)!==JSON.stringify(first)||!await fresh(resolve,r,initial,clock)||clock()>=until)return fail('UNAVAILABLE',id);
+  if(itemId!==null){const item=after.items[0];return item?ok(detail(item),item.revision):fail('NOT_FOUND',id);}
+  return ok({items:after.items.slice(0,limit).map(detail),nextCursor:after.nextCursor});
+ };
+}
+function healthRead(port:NonNullable<ReadPorts['health']>,resolve:Resolve,clock:()=>number):ModuleHandler{
+ return async(r,c,id)=>{
+  const u=new URL(r.url),initial=binding(c),profile=await port.profile(initial);
+  if(!opaque(profile)||!await fresh(resolve,r,initial,clock))return fail('FORBIDDEN',id);
+  async function grant():Promise<Grant|null>{
+   const b=await fresh(resolve,r,initial,clock);if(!b||await port.profile(b)!==profile)return null;
+   const g=await port.authority.grant(c.principal,profile,clock()),now=clock();
+   if(!g||g.ownerId!==b.principal.ownerId||g.profileId!==profile||g.sessionId!==b.principal.sessionId||g.readAllowed!==true||!Number.isSafeInteger(g.authorityVersion)||g.authorityVersion<1||!Number.isSafeInteger(g.expiresAtMs)||g.expiresAtMs<=now||g.expiresAtMs>b.scopeExpiresAtMs)return null;
+   return Object.freeze({...g,writeAllowed:false});
+  }
+  const g=await grant();if(!g)return fail('FORBIDDEN',id);
+  const sameGrant=async()=>{const next=await grant();return !!next&&JSON.stringify(next)===JSON.stringify(g)&&!!await fresh(resolve,r,initial,clock)&&clock()<g.expiresAtMs;};
+  if(u.pathname==='/api/v1/health/profile'&&!u.search)return await sameGrant()?ok({profileId:profile}):fail('UNAVAILABLE',id);
+  if(u.pathname!=='/api/v1/health/'+profile+'/summary')return fail('NOT_FOUND',id);
+  // Read-only trusted admission must prove exact current profile consent, retention,
+  // field policy and local day in the same SQL batch as the selected rows.
+  const admission:HealthAdmission={grant:async(p,requested)=>p.ownerId===g.ownerId&&p.sessionId===g.sessionId&&requested===profile&&await sameGrant()?g:null,
+   prepare:async(candidate,mode)=>mode==='read'&&JSON.stringify(candidate)===JSON.stringify(g)&&await sameGrant()?port.authority.prepare(g,'read'):null};
+  const response=await handleHealth(r,c.principal,clock(),id,createHealthPersistence(port.db,admission));
+  return await sameGrant()?response:fail('UNAVAILABLE',id);
+ };
+}
+function automationRead(port:NonNullable<ReadPorts['automation']>,resolve:Resolve,clock:()=>number):ModuleHandler{
+ return async(r,c,id)=>{
+  const u=new URL(r.url);if(u.pathname!=='/api/v1/notifications')return fail('NOT_FOUND',id);
+  let invalid=false;u.searchParams.forEach((_v,k)=>{if(k!=='limit'&&k!=='cursor')invalid=true});
+  const limit=parsePageSize(u.searchParams.get('limit')??undefined),cursor=u.searchParams.get('cursor');
+  if(invalid||u.searchParams.getAll('limit').length>1||u.searchParams.getAll('cursor').length>1||limit===null||limit>100)return fail('INVALID_INPUT',id);
+  const initial=binding(c),b:InboxBinding={ownerScope:c.principal.ownerId,recipientScope:c.recipientScope,sessionId:c.principal.sessionId,authorityEpoch:c.authorityEpoch,recoveryEpoch:c.recoveryEpoch,expiresAtMs:c.scopeExpiresAtMs};
+  let proofDeadline=0;
+  const storage=createInboxPageReadStorage(port.db,initial,async(query,targets)=>{
+   if(!await fresh(resolve,r,initial,clock))return null;
+   const until=await provePage({identity:identity(initial),query,targets,deadline:initial.scopeExpiresAtMs,signal:r.signal,clock,verify:(q,key,t,s)=>port.retention.verify(initial,q,key,t,s)});
+   if(until===null)return null;proofDeadline=until;return until;
+  },clock);
+  const service=createInboxService({...storage,markRead:async()=>({ok:false,code:'UNAVAILABLE'}),reconcile:async()=>null},clock);
+  const page=await service.list(b,cursor,limit);if(!page.ok)return fail(page.code,id);
+  if(!await fresh(resolve,r,initial,clock)||clock()>=proofDeadline)return fail('UNAVAILABLE',id);
+  return ok(page.data);
+ };
+}
+function intelligenceRead(port:NonNullable<ReadPorts['intelligence']>,resolve:Resolve,clock:()=>number):ModuleHandler{
+ return async(r,c,id)=>{
+  const u=new URL(r.url);if(u.search||!['/api/v1/briefing','/api/v1/calendar'].includes(u.pathname))return fail('NOT_FOUND',id);
+  const initial=binding(c);
+  const result=await readAuthenticatedIntelligence(()=>fresh(resolve,r,initial,clock),b=>createPersistentIntelligenceStore(port.db,INTELLIGENCE_PRIMARY_SELECT,port.authority,b,clock),readIntelligence,clock);
+  return result.ok&&!r.signal.aborted?ok(u.pathname.endsWith('/briefing')?result.data.briefing:result.data.calendar):fail(result.ok?'UNAVAILABLE':result.code,id);
+ };
+}
+export function createAssembledApplication(options:AssemblyOptions){
+ const {readPorts,...auth}=options,clock=auth.clock??Date.now;
+ return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
+  const features:FeatureRegistry={
+   ...(readPorts.intelligence?{intelligence:{enabled:true,read:intelligenceRead(readPorts.intelligence,resolve,clock)} as const}:{}),
+   ...(readPorts.productivity?{productivity:{enabled:true,read:productivityRead(readPorts.productivity,resolve,clock)} as const}:{}),
+   ...(readPorts.gateway?{gateway:{enabled:true,read:gatewayRead(readPorts.gateway,resolve,clock)} as const}:{}),
+   ...(readPorts.health?{health:{enabled:true,read:healthRead(readPorts.health,resolve,clock)} as const}:{}),
+   ...(readPorts.automation?{automation:{enabled:true,read:automationRead(readPorts.automation,resolve,clock)} as const}:{})
+  };
+  return Object.freeze(features);
+ }});
+}

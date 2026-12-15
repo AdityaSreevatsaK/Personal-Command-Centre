@@ -1,0 +1,89 @@
+import React,{useEffect,useMemo,useState} from 'react';
+import type {SessionClient} from './session-client';
+import type {FeatureId} from './application-scope';
+import type {ModuleFactories} from './module-factories';
+import type {WorkspaceModule} from './WorkspaceLayout';
+import {createScopedReadTransport} from '../../core/scoped-read';
+import {createGatewayTransport} from '../gateway/transport';
+import {ConnectedGateway} from '../gateway/ConnectedGateway';
+import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
+import {createProductivityClient} from '../productivity/client';
+import {ProductivityPanel} from '../productivity/ProductivityPanel';
+import {createHealthClient} from '../health/client';
+import HealthAnalyticsPanel from '../health/HealthAnalyticsPanel';
+import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
+import AutomationPanel from '../automation/AutomationPanel';
+import {isUtcInstant} from '../../../../../packages/shared-core/contracts';
+type Host={session:SessionClient;instanceKey:string};
+const object=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x);
+const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
+const equal=(a:ViewScope,b:ViewScope)=>a.ownerId===b.ownerId&&a.viewKey===b.viewKey&&a.authorityEpoch===b.authorityEpoch&&a.visibility===b.visibility;
+const transport=(h:Host,id:FeatureId,allowed:(path:string)=>boolean)=>createScopedReadTransport({verify:s=>h.session.verifyFeature(h.instanceKey,id,s),invalidate:()=>h.session.invalidate(h.instanceKey)},allowed);
+async function data(read:typeof fetch,path:string,signal:AbortSignal):Promise<unknown>{
+ const r=await read(path,{method:'GET',signal}),x:unknown=await r.json();
+ if(!object(x)||x.ok!==true||Object.keys(x).length!==2||!Object.hasOwn(x,'data'))throw Error('UNAVAILABLE');
+ return x.data;
+}
+function GatewayHost({session,instanceKey}:Host){
+ const [scope,setScope]=useState<ViewScope|null>(null),[failed,setFailed]=useState(false);
+ const scoped=useMemo(()=>transport({session,instanceKey},'gateway',p=>p==='/api/v1/launcher/scope'),[session,instanceKey]);
+ async function current(signal:AbortSignal):Promise<ViewScope>{
+  const x=await data(scoped,'/api/v1/launcher/scope',signal);
+  if(!projectDirectory(x,{scope:x,complete:true,categories:[],links:[]})||signal.aborted)throw Error('UNAVAILABLE');
+  return Object.freeze({...x as ViewScope});
+ }
+ useEffect(()=>{const c=new AbortController();void current(c.signal).then(s=>{if(!c.signal.aborted)setScope(s)}).catch(()=>{if(!c.signal.aborted)setFailed(true)});return()=>c.abort();},[scoped]);
+ const port=useMemo(()=>scope?createGatewayTransport({
+  currentScope:()=>session.canAccess(instanceKey,'gateway')?scope:null,subscribeScope:session.subscribe,
+  verifyCurrent:async(s,signal)=>{try{if(equal(s,await current(signal)))return true;}catch{}if(!signal.aborted)session.invalidate(instanceKey);return false;},
+  csrfFor:()=>null,invalidate:()=>session.invalidate(instanceKey)
+ }):null,[scope,session,instanceKey,scoped]);
+ return port?<ConnectedGateway port={port} sessionKey={instanceKey}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
+}
+function ProductivityHost({session,instanceKey}:Host){
+ const client=useMemo(()=>createProductivityClient(()=>'',transport({session,instanceKey},'productivity',p=>/^\/api\/v1\/(tasks|goals)\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?$/.test(p))),[session,instanceKey]);
+ return <ProductivityPanel client={client} readOnly/>;
+}
+function HealthHost({session,instanceKey}:Host){
+ const [profile,setProfile]=useState<string|null>(null),[failed,setFailed]=useState(false);
+ const read=useMemo(()=>transport({session,instanceKey},'health',p=>p==='/api/v1/health/profile'||/^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/summary\?days=(7|30)$/.test(p)),[session,instanceKey]);
+ const client=useMemo(()=>createHealthClient(null,read),[read]);
+ useEffect(()=>{const c=new AbortController();void data(read,'/api/v1/health/profile',c.signal).then(x=>{if(!object(x)||Object.keys(x).length!==1||!opaque(x.profileId))throw Error('UNAVAILABLE');if(!c.signal.aborted)setProfile(x.profileId);}).catch(()=>{if(!c.signal.aborted)setFailed(true);});return()=>c.abort();},[read]);
+ return profile?<HealthAnalyticsPanel client={client} profileId={profile} profileLabel="Authorised profile" sessionKey={instanceKey}/>:<p role="status">{failed?'Health records unavailable.':'Verifying health profile…'}</p>;
+}
+const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
+function AutomationHost({session,instanceKey}:Host){
+ const client=useMemo(()=>createAutomationClient(noAdmission,transport({session,instanceKey},'automation',p=>/^\/api\/v1\/notifications\?limit=25(?:&cursor=[A-Za-z0-9_-]+)?$/.test(p))),[session,instanceKey]);
+ return <AutomationPanel client={client}/>;
+}
+type IntelligenceRow={id:string;title:string;publisher:string;date:string};
+type IntelligenceView={status:'fresh'|'stale'|'unavailable';observedAt:string|null;items:readonly IntelligenceRow[]};
+function projection(value:unknown,kind:'briefing'|'calendar'):IntelligenceView{
+ if(!object(value)||!object(value.freshness))throw Error('UNAVAILABLE');
+ const f=value.freshness;if(f.status==='unavailable'&&f.observedAt===null&&value.coverage==='unknown'&&value.data===null)return {status:'unavailable',observedAt:null,items:[]};
+ if((f.status!=='fresh'&&f.status!=='stale')||!isUtcInstant(f.observedAt)||value.coverage!=='partial'||!Array.isArray(value.data)||value.data.length>100)throw Error('UNAVAILABLE');
+ const items:IntelligenceRow[]=value.data.map((x:unknown)=>{
+  if(!object(x)||typeof x.id!=='string'||x.id.length>512||typeof x.title!=='string'||x.title.length>512||typeof x.publisher!=='string'||x.publisher.length>128)throw Error('UNAVAILABLE');
+  const date=kind==='briefing'?x.submittedAt:x.date;
+  if(typeof date!=='string'||!(kind==='briefing'?isUtcInstant(date):/^\d{4}-\d{2}-\d{2}$/.test(date)))throw Error('UNAVAILABLE');
+  return {id:x.id,title:x.title,publisher:x.publisher,date};
+ });
+ if(new Set(items.map(x=>x.id)).size!==items.length)throw Error('UNAVAILABLE');
+ return {status:f.status,observedAt:f.observedAt,items};
+}
+function IntelligenceHost({session,instanceKey}:Host){
+ const [kind,setKind]=useState<'briefing'|'calendar'>('briefing'),[view,setView]=useState<IntelligenceView|null>(null),[failed,setFailed]=useState(false),[refresh,setRefresh]=useState(0);
+ const read=useMemo(()=>transport({session,instanceKey},'intelligence',p=>p==='/api/v1/briefing'||p==='/api/v1/calendar'),[session,instanceKey]);
+ useEffect(()=>{const c=new AbortController();setView(null);setFailed(false);void data(read,'/api/v1/'+kind,c.signal).then(x=>{const v=projection(x,kind);if(!c.signal.aborted)setView(v);}).catch(()=>{if(!c.signal.aborted)setFailed(true);});return()=>c.abort();},[read,kind,refresh]);
+ return <section aria-label="Intelligence"><h2>Briefing and calendar</h2><div role="group" aria-label="Choose intelligence view"><button aria-pressed={kind==='briefing'} onClick={()=>{setView(null);setKind('briefing')}}>Briefing</button><button aria-pressed={kind==='calendar'} onClick={()=>{setView(null);setKind('calendar')}}>Calendar</button><button onClick={()=>setRefresh(x=>x+1)}>Refresh</button></div>{failed?<p role="alert">Intelligence unavailable.</p>:!view?<p role="status">Loading verified sources…</p>:view.status==='unavailable'?<p role="status">No independently admitted source coverage.</p>:<><p>{view.status==='fresh'?'Fresh':'Stale'} · Partial coverage · {view.observedAt}</p>{view.items.length===0?<p>No items in the available source coverage.</p>:<ul>{view.items.map(x=><li key={x.id}><strong>{x.title}</strong><p>{x.publisher} · {x.date}</p></li>)}</ul>}</>}</section>;
+}
+// Pure factories: SessionGate selects the approved capability before invocation.
+export function createLiveModuleFactories(session:SessionClient):ModuleFactories<FeatureId,WorkspaceModule>{
+ return Object.freeze({
+  intelligence:(key:string)=>({id:'intelligence',title:'Briefing and calendar',content:<IntelligenceHost session={session} instanceKey={key}/>}),
+  productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<ProductivityHost session={session} instanceKey={key}/>}),
+  gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
+  health:(key:string)=>({id:'health',title:'Health and analytics',content:<HealthHost session={session} instanceKey={key}/>}),
+  automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})
+ });
+}

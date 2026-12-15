@@ -1,0 +1,25 @@
+import {isUtcInstant,type Page} from '../../../../../packages/shared-core/contracts';
+import type {InboxItem,ReadCommand,ReadReceipt} from '../../../../api/src/jobs/inbox';
+export type Admission = {status:'ready'}|{status:'unavailable'}|{status:'unresolved';command:ReadCommand};
+// S01's authenticated durable admission/receipt adapter must own command capture across reloads.
+// No local key generation, synthetic success, replay or refresh-as-reconciliation here.
+export interface AdmittedReadPort {
+ status():Promise<Admission>;
+ markRead(id:string,revision:number):Promise<ReadReceipt>;
+ reconcile():Promise<ReadReceipt|null>;
+}
+export interface AutomationClient extends AdmittedReadPort {list(cursor:string|null,signal:AbortSignal):Promise<Page<InboxItem>>}
+const opaque=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v)&&!/[^A-Za-z0-9_-]/.test(v);
+function validItem(x:unknown):x is InboxItem {if(!x||typeof x!=='object')return false;const n=x as InboxItem;return opaque(n.id)&&Number.isSafeInteger(n.revision)&&n.revision>0&&(n.category==='task'||n.category==='goal')&&n.safeTitle===(n.category==='task'?'Task reminder':'Goal reminder')&&isUtcInstant(n.scheduledForUtc)&&(n.readAt===null||isUtcInstant(n.readAt));}
+const validCommand=(c:ReadCommand)=>opaque(c.id)&&opaque(c.key)&&Number.isSafeInteger(c.expectedRevision)&&c.expectedRevision>0&&c.expectedRevision<Number.MAX_SAFE_INTEGER;
+const validReceipt=(r:ReadReceipt|null,id:string,revision:number):r is ReadReceipt=>!!r&&r.id===id&&(r.revision===revision||r.revision===revision+1)&&isUtcInstant(r.readAt);
+/** Proposed same-origin read route, not mounted until S01 registers authenticated transport.
+ * Mutations require the centrally admitted port; never use a bare fetch fallback. */
+export function createAutomationClient(admitted:AdmittedReadPort,transport:typeof fetch):AutomationClient {
+ return {async status(){const s=await admitted.status();if(s.status==='ready'||s.status==='unavailable')return {status:s.status};if(s.status==='unresolved'&&validCommand(s.command))return {status:'unresolved',command:{...s.command}};return {status:'unavailable'};},async markRead(id,revision){if(!opaque(id)||!Number.isSafeInteger(revision)||revision<1||revision>=Number.MAX_SAFE_INTEGER)throw Error('INVALID_INPUT');const r=await admitted.markRead(id,revision);if(!validReceipt(r,id,revision))throw Error('UNAVAILABLE');return {id:r.id,revision:r.revision,readAt:r.readAt};},async reconcile(){const s=await admitted.status();if(s.status!=='unresolved'||!validCommand(s.command))return null;const c={...s.command},r=await admitted.reconcile();return validReceipt(r,c.id,c.expectedRevision)?{id:r.id,revision:r.revision,readAt:r.readAt}:null;},async list(cursor,signal){
+  if(cursor!==null&&!opaque(cursor))throw Error('INVALID_INPUT');
+  const r=await transport('/api/v1/notifications?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal});
+  if(!r.ok)throw Error('UNAVAILABLE');const body=await r.json();const p=body?.data;
+  if(body?.ok!==true||!p||!Array.isArray(p.items)||p.items.length>25||!p.items.every(validItem)||(p.nextCursor!==null&&!opaque(p.nextCursor))||new Set(p.items.map((x:InboxItem)=>x.id)).size!==p.items.length)throw Error('UNAVAILABLE');return {items:p.items.map((x:InboxItem)=>({id:x.id,revision:x.revision,category:x.category,scheduledForUtc:x.scheduledForUtc,readAt:x.readAt,safeTitle:x.safeTitle})),nextCursor:p.nextCursor};
+ }};
+}
