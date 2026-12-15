@@ -8,6 +8,7 @@ on:
       - 'apps/api/src/core/application-entry.ts'
       - 'apps/api/src/core/authenticated-application.ts'
       - 'apps/api/src/modules/health/activity-wire.ts'
+      - 'apps/api/src/modules/health/service.ts'
       - 'tests/application-entry-corrections.test.cjs'
       - 'tests/authenticated-application.test.cjs'
       - 'tests/activity-wire.test.cjs'
