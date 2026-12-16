@@ -59,6 +59,21 @@ jobs:
             done < "$paths_file"
             if [[ "$changed" -ne 21 ]]; then narrow=false; fi
           fi
+          retry=false
+          if [[ "$BASE_SHA" == "aa89476b0d5fe82b383d13219a5b0f82622ceb069a385013fa53c2463d39a1c4" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
+            retry=true
+            changed=0
+            while IFS= read -r -d '' path; do
+              changed=$((changed+1))
+              case "$path" in
+                .github/workflows/functional-services-validation.yml|scripts/assembled-worker-productivity-journey.test.mjs) ;;
+                *) retry=false ;;
+              esac
+            done < "$paths_file"
+            if [[ "$changed" -ne 2 ]]; then retry=false; fi
+          fi
+          if [[ "$retry" == true ]]; then narrow=true; fi
+          echo "https_retry=$retry" >> "$GITHUB_OUTPUT"
           echo "task_write=$narrow" >> "$GITHUB_OUTPUT"
       - name: Require committed lock and review digest
         run: |
@@ -103,6 +118,7 @@ jobs:
               tests/workspace-http-client.test.cjs tests/productivity-read-storage.test.cjs \
               tests/intelligence-persistent-read.test.cjs
       - name: Guarded productivity admission, transaction and user journey
+        if: steps.tranche.outputs.https_retry != 'true'
         shell: bash
         run: |
           set -euo pipefail

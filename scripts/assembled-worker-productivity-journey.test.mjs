@@ -19,7 +19,9 @@ test('actual mounted HTTPS workspace: six guarded task and goal commands with fr
  const task='/api/v1/tasks',goal='/api/v1/goals';
  const newItem=title=>({title,due:null,priority:'normal',category:null});
  const read=async(path,id)=>data(await get(path+'?limit=25')).items.find(x=>x.id===id);
- a.equal((await write(task,'POST',newItem('Denied'),null,'wrong-csrf')).status,403);
+ // Outer auth resolver rejects mismatched CSRF as unauthenticated before route execution.
+ const wrong=await write(task,'POST',newItem('Denied'),null,'wrong-csrf');a.equal(wrong.status,401);a.equal(JSON.parse(wrong.body).ok,false);
+ a.equal(data(await get('/api/v1/productivity/write-status')).writable,true);a.equal(data(await get(task+'?limit=25')).items.some(x=>x.title==='Denied'),false);
  for(const [path,kind,id] of [[task,'task','journey-task'],[goal,'goal','journey-goal']]){
   const create=await write(path,'POST',newItem('Synthetic '+kind));a.deepEqual(data(create,201),{id,kind,revision:1});a.equal(create.headers.etag,'"1"');
   const before=await read(path,id);a.equal(before.title,'Synthetic '+kind);a.equal(before.revision,1);
