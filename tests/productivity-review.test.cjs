@@ -1,0 +1,21 @@
+const test=require('node:test'),a=require('node:assert/strict');
+const {DatabaseSync}=require('node:sqlite');
+const {loadWorkloadReview}=require('../.build/apps/api/src/modules/productivity/review');
+const now=Date.parse('2026-12-16T00:00:00.000Z'),day=86400000,signal=()=>new AbortController().signal;
+function fixture(t){
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec('CREATE TABLE item(kind TEXT,id TEXT,payload TEXT,PRIMARY KEY(kind,id))');
+ const put=(kind,id,status='open',due=null,milestones=[])=>db.prepare('INSERT INTO item VALUES(?,?,?)').run(kind,id,JSON.stringify({kind,id,status,due,revision:1,milestones,title:'private synthetic title'}));
+ const reader={async list(kind,cursor){const rows=db.prepare('SELECT payload FROM item WHERE kind=? AND id>? ORDER BY id LIMIT 26').all(kind,cursor?.split('.')[0]??'').map(r=>JSON.parse(r.payload));return {items:rows.slice(0,25),nextCursor:rows.length>25?rows[24].id+'.'+'a'.repeat(64):null};}};
+ return {db,put,reader};
+}
+test('reads more than one page of stored tasks, goal milestones, exact due boundaries; never emits private text or IDs',async t=>{
+ const f=fixture(t);for(let i=0;i<26;i++)f.put('task','task-'+String(i).padStart(2,'0'));
+ f.put('task','overdue','open',new Date(now-1).toISOString());f.put('task','today','open',new Date(now).toISOString());f.put('task','week','open',new Date(now+7*day).toISOString());f.put('task','month','open',new Date(now+30*day).toISOString());f.put('task','done','complete',new Date(now-1).toISOString());
+ f.put('goal','goal-1','open',null,[{id:'m1',done:true},{id:'m2',done:false}]);f.put('goal','goal-2','complete',null,[{id:'m3',done:true}]);
+ const week=await loadWorkloadReview(f.reader,7,signal(),now),month=await loadWorkloadReview(f.reader,30,signal(),now);
+ a.deepEqual(week.tasks,{open:30,complete:1,overdue:1,dueWithin:1,undated:26});a.equal(month.tasks.dueWithin,2);a.deepEqual(week.goals,{open:1,complete:1,overdue:0,dueWithin:0,undated:1});a.deepEqual(week.milestones,{complete:2,total:3,percent:66.7});a.doesNotMatch(JSON.stringify(week),/private synthetic title|goal-1|task-00|m1/);
+ console.log('Observed synthetic weekly review:',JSON.stringify(week));
+});
+test('empty stored inventory has zero counts and no invented milestone percentage',async t=>{const f=fixture(t);const v=await loadWorkloadReview(f.reader,7,signal(),now);a.equal(v.tasks.open,0);a.deepEqual(v.milestones,{complete:0,total:0,percent:null});});
+test('capacity overflow is unavailable rather than a silently partial report',async t=>{const f=fixture(t);for(let i=0;i<201;i++)f.put('task','task-'+String(i).padStart(3,'0'));await a.rejects(loadWorkloadReview(f.reader,7,signal(),now),/REVIEW_UNAVAILABLE/);});
+test('malformed row, duplicate ID and cancelled load do not return aggregates',async t=>{const f=fixture(t);f.put('task','a','open','2026-02-30T00:00:00.000Z');await a.rejects(loadWorkloadReview(f.reader,7,signal(),now));const c=new AbortController();c.abort();await a.rejects(loadWorkloadReview(f.reader,7,c.signal,now));const row={id:'a',kind:'task',status:'open',due:null,revision:1,milestones:[]};await a.rejects(loadWorkloadReview({list:async()=>({items:[row,row],nextCursor:null})},7,signal(),now));});
