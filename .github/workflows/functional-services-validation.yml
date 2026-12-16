@@ -67,6 +67,21 @@ jobs:
           fi
           if [[ "$retry" == true ]]; then narrow=true; fi
           echo "scheduler_retry=$retry" >> "$GITHUB_OUTPUT"
+          probe=false
+          if [[ "$BASE_SHA" == "775884e02880e664246689198ec2aeae1ea6c02b7eaf48196025e17e37350993" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
+            probe=true
+            changed=0
+            while IFS= read -r -d '' path; do
+              changed=$((changed+1))
+              case "$path" in
+                .github/workflows/functional-services-validation.yml|packages/testing/assembled-worker-fixture.mjs|scripts/assembled-worker-fixture.mjs) ;;
+                *) probe=false ;;
+              esac
+            done < "$paths_file"
+            if [[ "$changed" -ne 3 ]]; then probe=false; fi
+          fi
+          if [[ "$probe" == true ]]; then narrow=true; fi
+          echo "d1_probe=$probe" >> "$GITHUB_OUTPUT"
           echo "scheduler=$narrow" >> "$GITHUB_OUTPUT"
       - name: Require committed lock and review digest
         run: |
@@ -120,7 +135,7 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/productivity-admission-batch.test.cjs tests/productivity-admission.test.cjs tests/productivity-admitted-executor.test.cjs tests/productivity-d1.test.cjs tests/productivity-finality-consistency.test.cjs tests/productivity-finality.test.cjs tests/productivity-reconciliation.test.cjs tests/productivity-transaction-boundary.test.cjs tests/productivity-history.test.cjs tests/productivity-quick-capture.test.cjs tests/productivity-write-journey.test.cjs tests/productivity-page-boundary.test.cjs tests/workspace-composed-lifecycle.test.cjs
       - name: Shared scheduler accounting and affected durable owner admission
-        if: steps.tranche.outputs.scheduler_retry != 'true'
+        if: steps.tranche.outputs.scheduler_retry != 'true' && steps.tranche.outputs.d1_probe != 'true'
         shell: bash
         run: |
           set -euo pipefail

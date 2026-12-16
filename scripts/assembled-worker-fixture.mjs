@@ -48,7 +48,7 @@ export async function startAssembledWorker({scenario='all'}={}){
   while(Date.now()<deadline){
    assert.ok(live(child),'local Worker exited');
    let response;try{response=await request(origin,certificate,'/__fixture_ready');}catch(e){if(!['ECONNREFUSED','ECONNRESET','EPIPE'].includes(e.code))throw e;await pause(200);continue;}
-   assert.equal(response.status,204,'unexpected readiness response');assert.equal(response.headers['x-fixture-run'],marker,'fixture identity mismatch');ready=true;break;
+   assert.equal(response.status,204,'unexpected readiness response');assert.equal(response.headers['x-fixture-run'],marker,'fixture identity mismatch');if(scenario==='write-journey')assert.equal(response.headers['x-fixture-guard'],'clear','synthetic D1 owner guard probe');ready=true;break;
   }
   assert.ok(ready&&live(child),'fixture readiness deadline');
   return {origin,certificatePath,spkiSha256,scenario,scopeTtlMs:scenario==='expiry'?30000:null,request:(p,opts)=>{assert.ok(!closed&&live(child));return request(origin,certificate,p,opts);},close};

@@ -1,4 +1,5 @@
 // TEST-ONLY local Worker. Never a production entry. No remote bindings, real data or provider calls.
+import {noBlockingAttempts} from '../../apps/api/src/core/productivity-attempt-integrity.ts';
 import {createSyntheticWriteFixture} from './productivity-write-fixture.mjs';
 import {createAssembledApplication} from '../../apps/api/src/core/assembled-application.ts';
 import {bindingIdentity} from '../../apps/api/src/modules/gateway/primary-read.ts';
@@ -115,7 +116,14 @@ export default {async fetch(request,env){
   if(typeof origin!=='string'||!/^https:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin)||u.origin!==origin||!secret(marker)||!scenarios.has(scenario)||request.url.length>8192||!env.DB||!env.ASSETS)return new Response(null,{status:404});
   fixturePromise??=initialise(env,origin,scenario);
   const {app,oidc,verifier,writeFixture}=await fixturePromise;
-  if(u.pathname==='/__fixture_ready'&&request.method==='GET'&&!u.search&&!request.headers.has('Cookie')&&!request.headers.has('Authorization'))return new Response(null,{status:204,headers:{'X-Fixture-Run':marker,'Cache-Control':'private, no-store'}});
+  if(u.pathname==='/__fixture_ready'&&request.method==='GET'&&!u.search&&!request.headers.has('Cookie')&&!request.headers.has('Authorization')){
+   let guard='not-applicable';
+   if(scenario==='write-journey'){
+    try{const result=await env.DB.prepare('SELECT CASE WHEN '+noBlockingAttempts()+' THEN 1 ELSE 0 END AS clear').bind(owner).first();guard=result?.clear===1?'clear':'blocked';}
+    catch(e){const detail=String(e).toLowerCase();guard=detail.includes('too many arguments')?'function-argument-limit':detail.includes('parser stack')?'parser-stack-limit':detail.includes('expression tree')?'expression-depth-limit':detail.includes('no such table')?'missing-table':detail.includes('no such column')?'missing-column':detail.includes('too many sql variables')?'bind-limit':'database-error';}
+   }
+   return new Response(null,{status:204,headers:{'X-Fixture-Run':marker,'X-Fixture-Guard':guard,'Cache-Control':'private, no-store'}});
+  }
   if(u.pathname==='/__fixture_authorize'){
    const q=u.searchParams,keys=['response_type','client_id','redirect_uri','scope','state','nonce','code_challenge','code_challenge_method'];
    if(request.method!=='GET'||[...q.keys()].length!==keys.length||keys.some(k=>q.getAll(k).length!==1)||q.get('response_type')!=='code'||q.get('client_id')!==oidc.clientId||q.get('redirect_uri')!==oidc.redirectUri||q.get('scope')!=='openid'||q.get('code_challenge_method')!=='S256'||!secret(q.get('state'))||!secret(q.get('nonce'))||!/^[A-Za-z0-9_-]{43}$/.test(q.get('code_challenge')??''))return new Response(null,{status:403});
