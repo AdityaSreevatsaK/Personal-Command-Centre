@@ -49,7 +49,7 @@ test('capture deadline and backward clock deny; digest binds ticket, grant, quot
 test('terminal rejects altered capture, held rows, wrong quota proof and deadline',async()=>{
  const {input,settle,proof}=fixture(),h=await captureScheduledAttempt(input,clock);a.ok(h);
  for(const change of [x=>x.ticket='wrong',x=>x.expected.job.fence++,x=>x.notification.receiptId='wrong',x=>x.job.revision++,x=>x.nowMs=now+60000]){
-  const p=settle(h);change(p);a.equal(await buildScheduledTerminal(input,h,p,proof,()=>now+1),null);
+  const p=structuredClone(settle(h));change(p);a.equal(await buildScheduledTerminal(input,h,p,proof,()=>now+1),null);
  }
  a.equal(await buildScheduledTerminal(input,{...h,captureDigest:'a'.repeat(64)},settle(h),proof,()=>now+1),null);
  for(const change of [x=>x.ticket='wrong',x=>x.grantProofId='wrong',x=>x.quotaRevision++,x=>x.quota.validUntilMs=now]){
