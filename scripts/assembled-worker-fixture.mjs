@@ -10,7 +10,7 @@ import {request as httpsRequest} from 'node:https';
 import assert from 'node:assert/strict';
 import {freeLoopbackPort,live,stopFixture} from './fixture-smoke-support.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),cli=join(root,'node_modules/.bin/wrangler');
-const scenarios=new Set(['all','restricted','unavailable','expiry']);
+const scenarios=new Set(['all','restricted','unavailable','expiry','write-journey']);
 const schemas=['security-auth','application-preferences','productivity-storage','gateway-directory','assembled-health','intelligence-snapshot','inbox-read-invariant'];
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 function request(origin,certificate,path,{method='GET',headers={},body}={}){
@@ -39,7 +39,7 @@ export async function startAssembledWorker({scenario='all'}={}){
   const cfg=JSON.parse(readFileSync(join(root,'wrangler.assembled-fixture.jsonc'),'utf8'));cfg.main=resolve(root,cfg.main);cfg.assets.directory=resolve(root,cfg.assets.directory);
   writeFileSync(config,JSON.stringify(cfg),{mode:0o600,flag:'wx'});
   writeFileSync(join(state,'.dev.vars'),['FIXTURE_ORIGIN='+origin,'FIXTURE_RUN_MARKER='+marker,'FIXTURE_SCENARIO='+scenario].join('\n')+'\n',{mode:0o600,flag:'wx'});
-  writeFileSync(seed,schemas.map(n=>readFileSync(join(root,'packages/testing/fixtures',n+'.sql'),'utf8')).join('\n'),{mode:0o600,flag:'wx'});
+  writeFileSync(seed,(scenario==='write-journey'?[...schemas,'productivity-admission','productivity-d1']:schemas).map(n=>readFileSync(join(root,'packages/testing/fixtures',n+'.sql'),'utf8')).join('\n'),{mode:0o600,flag:'wx'});
   const init=spawnSync(cli,['d1','execute','DB','--local','--config',config,'--persist-to',persist,'--file',seed],{cwd:root,env,stdio:'ignore',timeout:120000});assert.equal(init.status,0,'ephemeral schema seed failed');
   await freeLoopbackPort(port);
   child=spawn(cli,['dev','--local','--config',config,'--ip','127.0.0.1','--port',String(port),'--local-protocol','https','--https-key-path',keyPath,'--https-cert-path',certificatePath,'--persist-to',persist],{cwd:root,env,stdio:'ignore'});

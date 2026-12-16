@@ -1,4 +1,5 @@
 // TEST-ONLY local Worker. Never a production entry. No remote bindings, real data or provider calls.
+import {createSyntheticWriteFixture} from './productivity-write-fixture.mjs';
 import {createAssembledApplication} from '../../apps/api/src/core/assembled-application.ts';
 import {bindingIdentity} from '../../apps/api/src/modules/gateway/primary-read.ts';
 import {occurrenceKey} from '../../packages/shared-core/contracts.ts';
@@ -9,7 +10,7 @@ const targetsEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const target=(sourceKey,revision=1)=>({sourceKey,revision});
 const stamp=n=>new Date(n).toISOString(),day=n=>new Date(n+330*60000).toISOString().slice(0,10);
 const secret=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
-const scenarios=new Set(['all','restricted','unavailable','expiry']);
+const scenarios=new Set(['all','restricted','unavailable','expiry','write-journey']);
 // Synthetic verifier only: bounded one-use grants, never a production OIDC/JOSE verifier.
 const randomCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
 export function createSyntheticGrantExchange(oidc,clock=Date.now,random=randomCode){
@@ -70,11 +71,12 @@ async function initialise(env,origin,scenario){
  const snapshot=JSON.stringify({batches:[{rights:ar,observedAt:iso,headlines:[{id:'arxiv-0000.00000',title:'Synthetic research record',category:'ai_ml',submittedAt:iso,eventDate:null,url:'https://arxiv.org/abs/0000.00000',publisher:'arXiv',kind:'research_preprint'}],events:[]},{rights:ca,observedAt:iso,headlines:[],events:[{id:'cag:2026-12-15:Synthetic calendar entry',title:'Synthetic calendar entry',date:'2026-12-15',publisher:'Comptroller and Auditor General of India',url:ca.document,region:ca.region,edition:ca.edition,kind:'office_holiday',classification:'gazetted'}]}],runFailed:false});
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(snapshot))),x=>x.toString(16).padStart(2,'0')).join('');
  await run('INSERT INTO intelligence_snapshot VALUES(?,?,?,?,?,?,?)',owner,1,1,1,1,snapshot,digest);
+ const writeFixture=scenario==='write-journey'?await createSyntheticWriteFixture(db,{owner,recipient,issuer,subject,sourceInventory,run}):null;
  const authKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']),cursorKey=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256',length:256},false,['sign','verify']);
  const retentionDenied=false,healthDenied=false,sourceDenied=scenario==='unavailable';let featureCalls=0;
  const deadlines=new Map();
  const expiry=p=>{if(scenario!=='expiry')return p.expiresAtMs;if(!deadlines.has(p.sessionId))deadlines.set(p.sessionId,Math.min(p.expiresAtMs,Date.now()+30_000));return deadlines.get(p.sessionId);};
- const scopeAuthority={async resolve(p,epoch){if(p.ownerId!==owner||p.issuer!==issuer||p.subject!==subject||p.revoked!==false||epoch!==1)return null;return {ownerId:owner,sessionId:p.sessionId,authorityEpoch:epoch,recipientScope:recipient,recoveryEpoch:1,configRevision:1,expiresAtMs:expiry(p)};}};
+ const scopeAuthority={async resolve(p,epoch){if(p.ownerId!==owner||p.issuer!==issuer||p.subject!==subject||p.revoked!==false||epoch!==1)return null;if(writeFixture&&!await writeFixture.sync(p))return null;return {ownerId:owner,sessionId:p.sessionId,authorityEpoch:epoch,recipientScope:recipient,recoveryEpoch:1,configRevision:1,expiresAtMs:expiry(p)};}};
  const verifier=createSyntheticGrantExchange(oidc);
  const proof=(b,bindingKey,targets)=>({bindingKey,targets:structuredClone(targets),allowed:true,observedAtMs:Date.now(),validUntilMs:Math.min(b.scopeExpiresAtMs,Date.now()+15000)});
  // Independent page authority selects the expected window from admitted inventory,
@@ -86,7 +88,7 @@ async function initialise(env,origin,scenario){
    const message=new TextEncoder().encode(JSON.stringify(['pcc-productivity-page-v1',owner,recipient,b.principal.sessionId,b.authorityEpoch,b.recoveryEpoch,b.configRevision,q.kind,q.after]));
    const parts=q.cursor.split('.');if(parts.length!==2||parts[0]!==q.after||!/^[a-f0-9]{64}$/.test(parts[1])||!await crypto.subtle.verify('HMAC',cursorKey,Uint8Array.from(parts[1].match(/../g),x=>parseInt(x,16)),message))return null;
   }
-  const inventory=q.domain==='inbox'?inboxInventory:sourceInventory.filter(x=>x.kind===q.kind).map(x=>x.target);
+  const inventory=q.domain==='inbox'?inboxInventory:(writeFixture?writeFixture.inventory():sourceInventory).filter(x=>x.kind===q.kind).map(x=>x.target);
   const expected=[...inventory].filter(x=>q.id!==null?x.sortKey===q.id:x.sortKey>(q.after??'')).sort((x,y)=>x.sortKey<y.sortKey?-1:x.sortKey>y.sortKey?1:0).slice(0,q.id!==null?1:q.limit+1);
   const next=expected.length>q.limit?expected[q.limit-1].sortKey:null;
   if(q.nextBoundary!==next||!targetsEqual(targets,expected))return null;
@@ -104,15 +106,15 @@ async function initialise(env,origin,scenario){
  };
  if(scenario==='restricted')for(const id of ['gateway','health','automation','intelligence'])delete readPorts[id];
 
- const app=createAssembledApplication({origin,oidc,db,authKey,verifier,scopeAuthority,readPorts,assets:r=>env.ASSETS.fetch(r)});
- return {app,oidc,verifier};
+ const app=createAssembledApplication({origin,oidc,db,authKey,verifier,scopeAuthority,readPorts,...(writeFixture?{productivityWrites:writeFixture.port}:{}),assets:r=>env.ASSETS.fetch(r)});
+ return {app,oidc,verifier,writeFixture};
 }
 export default {async fetch(request,env){
  try{
   const u=new URL(request.url),origin=env.FIXTURE_ORIGIN,scenario=env.FIXTURE_SCENARIO,marker=env.FIXTURE_RUN_MARKER;
   if(typeof origin!=='string'||!/^https:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin)||u.origin!==origin||!secret(marker)||!scenarios.has(scenario)||request.url.length>8192||!env.DB||!env.ASSETS)return new Response(null,{status:404});
   fixturePromise??=initialise(env,origin,scenario);
-  const {app,oidc,verifier}=await fixturePromise;
+  const {app,oidc,verifier,writeFixture}=await fixturePromise;
   if(u.pathname==='/__fixture_ready'&&request.method==='GET'&&!u.search&&!request.headers.has('Cookie')&&!request.headers.has('Authorization'))return new Response(null,{status:204,headers:{'X-Fixture-Run':marker,'Cache-Control':'private, no-store'}});
   if(u.pathname==='/__fixture_authorize'){
    const q=u.searchParams,keys=['response_type','client_id','redirect_uri','scope','state','nonce','code_challenge','code_challenge_method'];
@@ -121,6 +123,6 @@ export default {async fetch(request,env){
    const next=new URL(oidc.redirectUri);next.searchParams.set('state',q.get('state'));next.searchParams.set('code',code);
    return new Response(null,{status:303,headers:{Location:next.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
   }
-  return await app.fetch(request);
+  const response=await app.fetch(request);return writeFixture?await writeFixture.observe(request,response):response;
  }catch{return new Response(null,{status:503,headers:{'Cache-Control':'no-store'}});}
 }};

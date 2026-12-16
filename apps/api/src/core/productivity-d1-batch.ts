@@ -33,7 +33,7 @@ function timeGuard(notBefore:number,expires:number,due:number|null):Predicate {
  if(!Number.isSafeInteger(notBefore)||!Number.isSafeInteger(expires)||notBefore<0||expires<=notBefore||(due!==null&&!Number.isSafeInteger(due)))throw Error('clock');
  return {sql:`${dbNow}>=? AND ${dbNow}<?${due===null?'':` AND ${dbNow}<=?`}`,args:due===null?[notBefore,expires]:[notBefore,expires,due]};
 }
-export type Scope=Readonly<{owner:string;recipient:string;receiptKey:string;sourceKey:string;recoveryEpoch:number}>;
+export type Scope=Readonly<{owner:string;recipient:string;receiptKey:string;sourceKey:string;recoveryEpoch:number;canonical?:Predicate}>;
 export type Rows=Readonly<{authority:Row;retention:Row|null;receipt:Row|null;source:Row|null;latest:Row|null;active:Row|null}>;
 const queries=(s:Scope)=>({authority:q('authority','owner=?',[s.owner]),retention:q('retention','source_key=? AND owner=? AND recipient=? AND recovery_epoch=?',[s.sourceKey,s.owner,s.recipient,s.recoveryEpoch]),receipt:q('receipt','record_key=?',[s.receiptKey]),source:q('source','source_key=?',[s.sourceKey]),latest:q('occurrence','source_key=? AND recipient=?',[s.sourceKey,s.recipient],'ORDER BY generation DESC'),active:q('occurrence',"source_key=? AND recipient=? AND state IN('pending','claimed')",[s.sourceKey,s.recipient])});
 export async function readAuthorityReceipt(db:Database,owner:string,receiptKey:string){const [authority,receipt]=await read(db,[q('authority','owner=?',[owner]),q('receipt','record_key=?',[receiptKey])]);return {authority:authority??null,receipt:receipt??null};}
@@ -41,7 +41,7 @@ export async function readRetention(db:Database,s:Scope){const [retention]=await
 export async function readTarget(db:Database,s:Scope){const k=queries(s);const [retention,source,latest,active]=await read(db,[k.retention,k.source,k.latest,k.active]);return {retention:retention??null,source:source??null,latest:latest??null,active:active??null};}
 function baseGuard(s:Scope,r:Rows,notBefore:number,expires:number,due:number|null,replay:boolean):Predicate {
  const k=queries(s);
- const common=[matches(k.authority,r.authority),matches(k.retention,r.retention),matches(k.receipt,r.receipt),timeGuard(notBefore,expires,due)];
+ const common=[matches(k.authority,r.authority),matches(k.retention,r.retention),matches(k.receipt,r.receipt),timeGuard(notBefore,expires,due),...(s.canonical?[s.canonical]:[])];
  if(r.authority.owner!==s.owner||r.authority.recipient!==s.recipient||r.authority.recovery_epoch!==s.recoveryEpoch||r.authority.enabled!==1||r.authority.reconciled!==1||r.retention?.allowed!==1||r.retention.owner!==s.owner||r.retention.recipient!==s.recipient||r.retention.source_key!==s.sourceKey||r.retention.recovery_epoch!==s.recoveryEpoch)throw Error('authority');
  if(replay){if(!r.receipt||r.receipt.owner!==s.owner||r.receipt.recipient!==s.recipient||r.receipt.source_key!==s.sourceKey||r.receipt.record_key!==s.receiptKey)throw Error('receipt');return combine(common);}
  if(r.receipt!==null)throw Error('receipt exists');
@@ -74,7 +74,7 @@ async function commitBatch(db:Database,s:Scope,r:Rows,w:Write,notBefore:number,e
   const post:Predicate[]=[matches(k.source,w.source)];const keys=new Set<Value>();
   for(const n of w.notifications){assertScope(s,n,true);const key=n.record_key;if(typeof key!=='string'||keys.has(key))throw Error('notification key');keys.add(key);statements.push(r.latest?.record_key===key?update(db,'occurrence',n,'record_key',key):insert(db,'occurrence',n));post.push(matches(q('occurrence','record_key=?',[key]),n));}
   statements.push(insert(db,'receipt',w.receipt),insert(db,'event',w.event),insert(db,'outbox',w.outbox),update(db,'authority',newAuthority,'owner',s.owner));
-  post.push(matches(k.receipt,w.receipt),matches(q('event','owner=? AND epoch=?',[s.owner,w.epoch]),w.event),matches(q('outbox','owner=? AND epoch=?',[s.owner,w.epoch]),w.outbox),matches(k.authority,newAuthority),matches(k.retention,r.retention),timeGuard(notBefore,expires,due),{sql:'EXISTS(SELECT 1 FROM tx_batch_guard WHERE id=1 AND ok=1)',args:[]});
+  post.push(matches(k.receipt,w.receipt),matches(q('event','owner=? AND epoch=?',[s.owner,w.epoch]),w.event),matches(q('outbox','owner=? AND epoch=?',[s.owner,w.epoch]),w.outbox),matches(k.authority,newAuthority),matches(k.retention,r.retention),timeGuard(notBefore,expires,due),...(s.canonical?[s.canonical]:[]),{sql:'EXISTS(SELECT 1 FROM tx_batch_guard WHERE id=1 AND ok=1)',args:[]});
   if(execution){statements.push(...execution.after);post.push({sql:'(SELECT COUNT(*) FROM tx_batch_guard WHERE id IN(3,4) AND ok=1)=2',args:[]});}
   const final=combine(post);statements.push(bind(db,`INSERT INTO tx_batch_guard(id,ok) VALUES(2,CASE WHEN ${final.sql} THEN 1 ELSE 0 END)`,final.args),bind(db,'DELETE FROM tx_batch_guard WHERE id IN(1,2,3,4)'));
   const results=await db.batch(statements);return results.length===statements.length&&results.every(x=>x.success===true);

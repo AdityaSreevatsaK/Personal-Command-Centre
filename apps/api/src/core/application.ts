@@ -38,6 +38,7 @@ function launcher(path:string):LauncherRoute|null{
 // Fixed route ownership; specialists validate their subpath, query, scope and body.
 export function featureFor(path:string):FeatureId|null{
  if(launcher(path))return 'gateway';
+ if(path==='/api/v1/productivity/write-status')return 'productivity';
  const m=/^\/api\/v1\/([a-z]+)(?:\/[A-Za-z0-9_-]{1,128}){0,4}$/.exec(path);
  if(path==='/api/v1/health/ingest'||path.startsWith('/api/v1/health/ingest/'))return null;
  return m&&Object.hasOwn(roots,m[1]!)?roots[m[1]!]!:null;

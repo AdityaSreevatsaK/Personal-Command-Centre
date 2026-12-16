@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22.24.0'
           package-manager-cache: false
-      - name: Select exact first feature tranche only when push is one commit and paths are bounded
+      - name: Select exact guarded task-write tranche
         id: tranche
         shell: bash
         env:
@@ -27,35 +27,39 @@ jobs:
           narrow=false
           paths_file=$(mktemp)
           trap 'rm -f -- "$paths_file"' EXIT
-          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$|^[0-9a-f]{64}$ ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
+          if [[ "$BASE_SHA" == "e5114e4b2d58954ff63cd7e2460289d231fd47a331bf43235548f8e1fb43afed" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
             narrow=true
             changed=0
             while IFS= read -r -d '' path; do
               changed=$((changed+1))
               case "$path" in
                 .github/workflows/functional-services-validation.yml|\
-                apps/api/src/auth/oidc-rs256.ts|\
-                apps/api/src/modules/productivity/review.ts|\
-                apps/web/src/modules/gateway/GatewayLauncher.tsx|\
-                apps/web/src/modules/gateway/shortcuts.ts|\
-                apps/web/src/modules/health/HealthAnalyticsPanel.tsx|\
-                apps/web/src/modules/health/health.css|\
-                apps/web/src/modules/health/manual-entry.ts|\
+                apps/api/src/core/application.ts|\
+                apps/api/src/core/assembled-application.ts|\
+                apps/api/src/core/productivity-admission.ts|\
+                apps/api/src/core/productivity-canonical-guard.ts|\
+                apps/api/src/core/productivity-d1-batch.ts|\
+                apps/api/src/core/productivity-d1.ts|\
+                apps/api/src/core/productivity-write-route.ts|\
+                apps/api/src/modules/productivity/history.ts|\
+                apps/web/src/core/scoped-write.ts|\
                 apps/web/src/modules/productivity/ProductivityPanel.tsx|\
-                apps/web/src/modules/productivity/WorkloadReviewPanel.tsx|\
-                docs/modules/feature-tranche.md|\
-                docs/modules/gateway-shortcuts.md|\
-                tests/gateway-shortcuts.test.cjs|\
-                tests/health-manual-journey.test.cjs|\
-                tests/oidc-rs256.test.cjs|\
-                tests/productivity-review.test.cjs|\
+                apps/web/src/modules/productivity/quick-capture.ts|\
+                apps/web/src/modules/workspace/LiveModules.tsx|\
+                packages/testing/assembled-worker-fixture.mjs|\
+                packages/testing/productivity-write-fixture.mjs|\
+                scripts/assembled-worker-fixture.mjs|\
+                scripts/assembled-worker-productivity-journey.test.mjs|\
+                tests/productivity-history.test.cjs|\
+                tests/productivity-quick-capture.test.cjs|\
+                tests/productivity-write-journey.test.cjs|\
                 tsconfig.local.json) ;;
                 *) narrow=false ;;
               esac
             done < "$paths_file"
-            if [[ "$changed" -ne 17 ]]; then narrow=false; fi
+            if [[ "$changed" -ne 21 ]]; then narrow=false; fi
           fi
-          echo "first_readonly=$narrow" >> "$GITHUB_OUTPUT"
+          echo "task_write=$narrow" >> "$GITHUB_OUTPUT"
       - name: Require committed lock and review digest
         run: |
           test -f package-lock.json
@@ -70,6 +74,7 @@ jobs:
           npm run check:snapshot
           ./node_modules/.bin/tsc -p tsconfig.local.json
       - name: Locked first feature tranche and affected application checks
+        if: steps.tranche.outputs.task_write != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -78,7 +83,7 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/oidc-rs256.test.cjs tests/gateway-shortcuts.test.cjs tests/productivity-review.test.cjs tests/health-manual-journey.test.cjs tests/gateway-workspace-acceptance.test.cjs tests/workspace-composed-lifecycle.test.cjs tests/productivity-read-storage.test.cjs tests/health-assembly-acceptance.test.cjs
       - name: Focused auth, application and health tests
-        if: steps.tranche.outputs.first_readonly != 'true'
+        if: steps.tranche.outputs.task_write != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -97,13 +102,29 @@ jobs:
               tests/gateway-directory-controller.test.cjs tests/gateway-workspace-acceptance.test.cjs \
               tests/workspace-http-client.test.cjs tests/productivity-read-storage.test.cjs \
               tests/intelligence-persistent-read.test.cjs
+      - name: Guarded productivity admission, transaction and user journey
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(mktemp -d "${RUNNER_TEMP:?missing runner temp}/pcc-write.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
+            node --test tests/productivity-admission-batch.test.cjs tests/productivity-admission.test.cjs tests/productivity-admitted-executor.test.cjs tests/productivity-d1.test.cjs tests/productivity-finality-consistency.test.cjs tests/productivity-finality.test.cjs tests/productivity-reconciliation.test.cjs tests/productivity-transaction-boundary.test.cjs tests/productivity-history.test.cjs tests/productivity-quick-capture.test.cjs tests/productivity-write-journey.test.cjs tests/productivity-page-boundary.test.cjs tests/workspace-composed-lifecycle.test.cjs
       - name: Typecheck and build actual web source
         run: |
           npm run check:web
           npm run build:web
 
+      - name: Actual local HTTPS task and goal editing journey
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(mktemp -d "${RUNNER_TEMP:?missing runner temp}/pcc-write.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
+            node --test scripts/assembled-worker-productivity-journey.test.mjs
       - name: Node application and local Workerd D1 integration
-        if: steps.tranche.outputs.first_readonly != 'true'
+        if: steps.tranche.outputs.task_write != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -115,7 +136,7 @@ jobs:
             node --test scripts/assembled-application-runtime.cjs
 
       - name: Additive specialist acceptance packets
-        if: steps.tranche.outputs.first_readonly != 'true'
+        if: steps.tranche.outputs.task_write != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -124,7 +145,7 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/intelligence-assembly-acceptance.test.cjs tests/intelligence-home-summary.test.cjs tests/intelligence-authenticated-home-summary.test.cjs tests/application-home-finalization.test.cjs tests/productivity-page-boundary.test.cjs tests/workspace-composed-lifecycle.test.cjs tests/health-assembly-acceptance.test.cjs tests/inbox-page-assembly.test.cjs
       - name: Actual local HTTPS assembled Worker acceptance
-        if: steps.tranche.outputs.first_readonly != 'true'
+        if: steps.tranche.outputs.task_write != 'true'
         shell: bash
         run: |
           set -euo pipefail

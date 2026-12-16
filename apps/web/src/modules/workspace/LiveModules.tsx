@@ -4,6 +4,7 @@ import type {FeatureId} from './application-scope';
 import type {ModuleFactories} from './module-factories';
 import type {WorkspaceModule} from './WorkspaceLayout';
 import {createScopedReadTransport} from '../../core/scoped-read';
+import {createScopedProductivityWrite} from '../../core/scoped-write';
 import {createGatewayTransport} from '../gateway/transport';
 import {ConnectedGateway} from '../gateway/ConnectedGateway';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
@@ -41,8 +42,18 @@ function GatewayHost({session,instanceKey}:Host){
  return port?<ConnectedGateway port={port} sessionKey={instanceKey}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
 }
 function ProductivityHost({session,instanceKey}:Host){
- const client=useMemo(()=>createProductivityClient(()=>'',transport({session,instanceKey},'productivity',p=>/^\/api\/v1\/(tasks|goals)\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?$/.test(p))),[session,instanceKey]);
- return <ProductivityPanel client={client} readOnly/>;
+ const [writable,setWritable]=useState(false);
+ const read=useMemo(()=>transport({session,instanceKey},'productivity',p=>p==='/api/v1/productivity/write-status'||/^\/api\/v1\/(tasks|goals)\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?$/.test(p)),[session,instanceKey]);
+ const check=async(signal:AbortSignal)=>{try{const x=await data(read,'/api/v1/productivity/write-status',signal);return object(x)&&Object.keys(x).length===1&&x.writable===true;}catch{return false;}};
+ useEffect(()=>{const c=new AbortController();setWritable(false);void check(c.signal).then(ok=>{if(!c.signal.aborted)setWritable(ok)});return()=>c.abort();},[read]);
+ const write=useMemo(()=>createScopedProductivityWrite({verify:s=>session.verifyFeature(instanceKey,'productivity',s),csrf:()=>session.csrfFor(instanceKey),invalidate:()=>session.invalidate(instanceKey)}),[session,instanceKey]);
+ const client=useMemo(()=>createProductivityClient(()=>writable?session.csrfFor(instanceKey)??'':'',async(input,init)=>{
+  if(init?.method==='GET')return read(input,init);
+  if(!writable)throw Error('UNAVAILABLE');
+  const c=new AbortController();if(!await check(c.signal)){setWritable(false);throw Error('UNAVAILABLE');}
+  try{return await write(input,init);}catch(e){setWritable(false);throw e;}
+ }),[read,write,writable,session,instanceKey]);
+ return <ProductivityPanel client={client} readOnly={!writable}/>;
 }
 function HealthHost({session,instanceKey}:Host){
  const [profile,setProfile]=useState<string|null>(null),[failed,setFailed]=useState(false);

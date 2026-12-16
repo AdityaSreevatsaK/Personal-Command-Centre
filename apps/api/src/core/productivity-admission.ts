@@ -1,6 +1,7 @@
 // Inactive synthetic durable attempt admission. Only verified server bindings and
 // the real request decoder may enter this boundary. No route, provider, or migration.
 import {authorize} from '../auth/context';
+import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {deriveOwnerPrincipal} from '../security/session-guard';
 import {reconcileProductivityReceipt,type CapturedAttempt,type CurrentBinding,type ReadDatabase,type Reconciliation} from './productivity-reconciliation';
 import {captureBindingDigest,noBlockingAttempts,validDigest} from './productivity-attempt-integrity';
@@ -46,22 +47,27 @@ async function changed(db:AdmissionDatabase,sql:string,args:Value[]):Promise<boo
 // Resolve current persisted authority first, then require the exact session and
 // authority bytes and epochs again in each atomic SQL decision. Mutation epoch
 // intentionally not part of admission; the actual mutation transaction owns CAS.
-async function authority(db:AdmissionDatabase,b:CurrentBinding,clock:()=>number):Promise<Value[]|null>{
- const p=b.principal,now=clock();
+async function authority(db:AdmissionDatabase,b:CurrentBinding,clock:()=>number,deadlineMs?:number):Promise<Value[]|null>{
+ const p=b.principal,now=clock(),deadline=deadlineMs??p.expiresAtMs;
+ if(!integer(deadline)||deadline>p.expiresAtMs||now>=deadline)return null;
  if(!integer(now,0)||!integer(b.requestNowMs,0)||b.requestNowMs>now||p.kind!=='owner'||!opaque(p.ownerId)||!opaque(b.recipientScope)||!integer(b.authorityEpoch)||!integer(b.recoveryEpoch)||!integer(b.configRevision)||authorize(p,{kind:'owner'},{ownerId:p.ownerId},now)!=='allow')return null;
  const r=await one(db,'SELECT session,authority FROM tx_authority WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND enabled=1 AND reconciled=1',[p.ownerId,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision]);
  if(!r||typeof r.session!=='string'||typeof r.authority!=='string'||new TextEncoder().encode(r.session).length>4096||new TextEncoder().encode(r.authority).length>4096)return null;
- const after=clock(),a=JSON.parse(r.authority),s=JSON.parse(r.session);if(!integer(after,0)||after<now||!record(a)||a.authorityEpoch!==b.authorityEpoch)return null;
+ const after=clock(),a=JSON.parse(r.authority),s=JSON.parse(r.session);if(!integer(after,0)||after<now||after>=deadline||!record(a)||a.authorityEpoch!==b.authorityEpoch)return null;
  const live=deriveOwnerPrincipal(s,a,null,after);
  if(!live||live.ownerId!==p.ownerId||live.sessionId!==p.sessionId||live.issuer!==p.issuer||live.subject!==p.subject||live.csrf!==p.csrf||live.expiresAtMs!==p.expiresAtMs)return null;
- return [p.ownerId,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,r.session,r.authority,after,p.expiresAtMs];
+ return [p.ownerId,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,r.session,r.authority,after,deadline];
 }
 const current=`EXISTS(SELECT 1 FROM tx_authority a WHERE a.owner=? AND a.recipient=? AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.session=? AND a.authority=? AND a.enabled=1 AND a.reconciled=1 AND ${dbNow}>=? AND ${dbNow}<?)`;
+function withCanonical(b:CurrentBinding,guard:Value[],required:boolean){
+ if(!required)return {sql:current,args:guard};
+ const live=canonicalProductivityGuard(b,Number(guard[8]));return {sql:current+' AND '+live.sql,args:[...guard,...live.args]};
+}
 /** Decode the actual request exactly once with the trusted decoder. Reserve the
  * immutable decoded fingerprint before any execution. Caller must pass the same
  * decoded planner (not reparse or accept another command) to the future guarded
  * executor, exactly once. No admission on lost/ambiguous reserve response. */
-export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatabase,binding:CurrentBinding,request:Request,decode:Decoder<T>,clock:()=>number):Promise<Admission<T>>{
+export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatabase,binding:CurrentBinding,request:Request,decode:Decoder<T>,clock:()=>number,deadlineMs?:number,requireCanonical=false):Promise<Admission<T>>{
  try{
   const b=structuredClone(binding),r=await decode(b,request);if(!r.ok)return blocked;
   // Real decoder freezes its input and closure. Copy only the minimal fingerprint;
@@ -69,14 +75,14 @@ export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatab
   const x=r.data.input;if(!Object.isFrozen(r.data)||!Object.isFrozen(x)||!validInput(x)||x.ownerScope!==b.principal.ownerId)return blocked;
   const input=Object.freeze({ownerScope:x.ownerScope,kind:x.kind,id:x.id,operation:x.operation,key:x.key,digest:x.digest,expectedRevision:x.expectedRevision});
   const a=Object.freeze({input,recipientScope:b.recipientScope,authorityEpoch:b.authorityEpoch,recoveryEpoch:b.recoveryEpoch}),key=keyFor(a);
-  const guard=await authority(db,b,clock);if(!guard)return blocked;
+  const guard=await authority(db,b,clock,deadlineMs);if(!guard)return blocked;
   if(typeof guard[5]!=='string')return blocked;
-  const captureDigest=await captureBindingDigest(a,b,guard[5]);
+  const captureDigest=await captureBindingDigest(a,b,guard[5]),live=withCanonical(b,guard,requireCanonical);
   const inserted=await changed(db,`INSERT INTO tx_attempt(receipt_key,owner,recipient,authority_epoch,recovery_epoch,kind,target_id,operation,idem_key,digest,expected_revision,capture_binding_digest,state)
- SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'open' WHERE ${current} AND ${noBlockingAttempts()} AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?) ON CONFLICT DO NOTHING`,
- [key,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,captureDigest,...guard,x.ownerScope,key]);
+ SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'open' WHERE ${live.sql} AND ${noBlockingAttempts()} AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?) ON CONFLICT DO NOTHING`,
+ [key,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,captureDigest,...live.args,x.ownerScope,key]);
   if(!inserted)return blocked;
-  const after=clock();if(!integer(after,0)||after<Number(guard[7])||after>=b.principal.expiresAtMs)return blocked;
+  const after=clock();if(!integer(after,0)||after<Number(guard[7])||after>=Number(guard[8]))return blocked;
   const admitted=Object.freeze({ok:true as const,decoded:r.data,attempt:a,receiptKey:key,captureBindingDigest:captureDigest});
   permits.set(admitted,Object.freeze([...guard]));return admitted;
  }catch{return blocked;}
@@ -84,10 +90,11 @@ export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatab
 /** Advisory read for trusted UI composition. Not an execution permit: every
  * mutation still needs atomic admission. Any open owner attempt blocks even if
  * the current recipient/recovery scope is different. No metadata is disclosed. */
-export async function readAdmission(db:AdmissionDatabase,binding:CurrentBinding,clock:()=>number):Promise<'clear'|'blocked'>{
- try{const b=structuredClone(binding),guard=await authority(db,b,clock);if(!guard)return 'blocked';
- const r=await one(db,`SELECT 1 AS clear WHERE ${current} AND ${noBlockingAttempts()}`,[...guard,b.principal.ownerId]);
- const after=clock();return r?.clear===1&&integer(after,0)&&after>=Number(guard[7])&&after<b.principal.expiresAtMs?'clear':'blocked';}catch{return 'blocked';}
+export async function readAdmission(db:AdmissionDatabase,binding:CurrentBinding,clock:()=>number,deadlineMs?:number,requireCanonical=false):Promise<'clear'|'blocked'>{
+ try{const b=structuredClone(binding),guard=await authority(db,b,clock,deadlineMs);if(!guard)return 'blocked';
+ const live=withCanonical(b,guard,requireCanonical);
+ const r=await one(db,`SELECT 1 AS clear WHERE ${live.sql} AND ${noBlockingAttempts()}`,[...live.args,b.principal.ownerId]);
+ const after=clock();return r?.clear===1&&integer(after,0)&&after>=Number(guard[7])&&after<Number(guard[8])?'clear':'blocked';}catch{return 'blocked';}
 }
 function fromRow(r:Row):CapturedAttempt|null{
  const x={ownerScope:r.owner,kind:r.kind,id:r.target_id,operation:r.operation,key:r.idem_key,digest:r.digest,expectedRevision:r.expected_revision} as Input;
@@ -98,23 +105,25 @@ function fromRow(r:Row):CapturedAttempt|null{
  * it. The resolver's read is not sufficient on its own: atomically recheck the
  * receipt bytes/target retention, exact open fingerprint and current authority
  * when transitioning to committed. A committed row supports read-only reconciliation after response loss, only with no blocking owner attempt. Terminal no-effect is a separate signed-proof boundary. */
-export async function resolveAdmission(db:AdmissionDatabase,binding:CurrentBinding,receiptKey:string,clock:()=>number):Promise<Reconciliation>{
+export async function resolveAdmission(db:AdmissionDatabase,binding:CurrentBinding,receiptKey:string,clock:()=>number,deadlineMs?:number,requireCanonical=false):Promise<Reconciliation>{
  try{
   const b=structuredClone(binding);if(typeof receiptKey!=='string'||receiptKey.length>1024)return unknown;
-  const guard=await authority(db,b,clock);if(!guard)return unknown;
-  const r=await one(db,`SELECT * FROM tx_attempt WHERE receipt_key=? AND owner=? AND recipient=? AND recovery_epoch=? AND state IN('open','committed') AND execution_used=1 AND ${current}`,[receiptKey,b.principal.ownerId,b.recipientScope,b.recoveryEpoch,...guard]);
+  const guard=await authority(db,b,clock,deadlineMs);if(!guard)return unknown;
+  const live=withCanonical(b,guard,requireCanonical);
+  const r=await one(db,`SELECT * FROM tx_attempt WHERE receipt_key=? AND owner=? AND recipient=? AND recovery_epoch=? AND state IN('open','committed') AND execution_used=1 AND ${live.sql}`,[receiptKey,b.principal.ownerId,b.recipientScope,b.recoveryEpoch,...live.args]);
   if(!r)return unknown;const a=fromRow(r);if(!a)return unknown;
   const outcome=await reconcileProductivityReceipt(db,b,a,clock);if(outcome.status!=='committed')return unknown;
-  const fresh=await authority(db,b,clock);if(!fresh)return unknown;
+  const fresh=await authority(db,b,clock,deadlineMs);if(!fresh)return unknown;
+  const finalLive=withCanonical(b,fresh,requireCanonical);
   const x=a.input,d=outcome.receipt,target=JSON.stringify([x.ownerScope,x.kind,d.id]);
   // Transaction writer emits this exact canonical receipt object. Noncanonical
   // stored bytes conservatively keep admission blocked, not a no-effect proof.
   const payload=JSON.stringify({recordKey:receiptKey,digest:x.digest,data:{id:d.id,kind:d.kind,revision:d.revision}});
-  const predicate=`receipt_key=? AND owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND kind=? AND target_id IS ? AND operation=? AND idem_key=? AND digest=? AND expected_revision IS ? AND capture_binding_digest=? AND state=? AND execution_used=1 AND finality_id IS NULL AND finality_digest IS NULL AND ${current}
+  const predicate=`receipt_key=? AND owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND kind=? AND target_id IS ? AND operation=? AND idem_key=? AND digest=? AND expected_revision IS ? AND capture_binding_digest=? AND state=? AND execution_used=1 AND finality_id IS NULL AND finality_digest IS NULL AND ${finalLive.sql}
  AND EXISTS(SELECT 1 FROM tx_receipt r JOIN tx_retention t ON t.source_key=r.source_key AND t.owner=r.owner AND t.recipient=r.recipient WHERE r.record_key=? AND r.owner=? AND r.recipient=? AND r.source_key=? AND r.digest=? AND r.payload=? AND t.recovery_epoch=? AND t.allowed=1)`;
-  const args:Value[]=[receiptKey,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,String(r.capture_binding_digest),String(r.state),...fresh,receiptKey,x.ownerScope,a.recipientScope,target,x.digest,payload,a.recoveryEpoch];
+  const args:Value[]=[receiptKey,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,String(r.capture_binding_digest),String(r.state),...finalLive.args,receiptKey,x.ownerScope,a.recipientScope,target,x.digest,payload,a.recoveryEpoch];
   const resolved=r.state==='open'?await changed(db,`UPDATE tx_attempt SET state='committed' WHERE ${predicate} AND ${noBlockingAttempts(true)}`,[...args,x.ownerScope,receiptKey]):
     (await one(db,`SELECT 1 AS committed FROM tx_attempt WHERE ${predicate} AND ${noBlockingAttempts()}`,[...args,x.ownerScope]))?.committed===1;
-  if(!resolved)return unknown;const after=clock();return integer(after,0)&&after>=Number(fresh[7])&&after<b.principal.expiresAtMs?outcome:unknown;
+  if(!resolved)return unknown;const after=clock();return integer(after,0)&&after>=Number(fresh[7])&&after<Number(fresh[8])?outcome:unknown;
  }catch{return unknown;}
 }
