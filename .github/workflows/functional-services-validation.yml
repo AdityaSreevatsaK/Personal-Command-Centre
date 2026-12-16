@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22.24.0'
           package-manager-cache: false
-      - name: Select exact guarded task-write tranche
+      - name: Select exact inactive scheduler tranche
         id: tranche
         shell: bash
         env:
@@ -27,54 +27,32 @@ jobs:
           narrow=false
           paths_file=$(mktemp)
           trap 'rm -f -- "$paths_file"' EXIT
-          if [[ "$BASE_SHA" == "e5114e4b2d58954ff63cd7e2460289d231fd47a331bf43235548f8e1fb43afed" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
+          if [[ "$BASE_SHA" == "bc8b241118d51282635687f795ed1d26e4153b151e7026fff1681389b83882bb" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
             narrow=true
             changed=0
             while IFS= read -r -d '' path; do
               changed=$((changed+1))
               case "$path" in
                 .github/workflows/functional-services-validation.yml|\
-                apps/api/src/core/application.ts|\
-                apps/api/src/core/assembled-application.ts|\
-                apps/api/src/core/productivity-admission.ts|\
-                apps/api/src/core/productivity-canonical-guard.ts|\
-                apps/api/src/core/productivity-d1-batch.ts|\
-                apps/api/src/core/productivity-d1.ts|\
-                apps/api/src/core/productivity-write-route.ts|\
-                apps/api/src/modules/productivity/history.ts|\
-                apps/web/src/core/scoped-write.ts|\
-                apps/web/src/modules/productivity/ProductivityPanel.tsx|\
-                apps/web/src/modules/productivity/quick-capture.ts|\
-                apps/web/src/modules/workspace/LiveModules.tsx|\
-                packages/testing/assembled-worker-fixture.mjs|\
-                packages/testing/productivity-write-fixture.mjs|\
-                scripts/assembled-worker-fixture.mjs|\
-                scripts/assembled-worker-productivity-journey.test.mjs|\
-                tests/productivity-history.test.cjs|\
-                tests/productivity-quick-capture.test.cjs|\
-                tests/productivity-write-journey.test.cjs|\
-                tsconfig.local.json) ;;
+                apps/api/src/core/productivity-attempt-integrity.ts|\
+                apps/api/src/core/scheduled-admission.ts|\
+                apps/api/src/core/scheduled-attempt-contract.ts|\
+                apps/api/src/core/scheduled-attempt-integrity.ts|\
+                apps/api/src/core/scheduled-reconciliation.ts|\
+                apps/api/src/jobs/scheduled-storage.ts|\
+                packages/testing/fixtures/productivity-admission.sql|\
+                packages/testing/fixtures/scheduled-admission.sql|\
+                tests/scheduled-attempt-contract.test.cjs|\
+                tests/scheduled-ratified-seam.test.cjs|\
+                tests/scheduled-shared-core.test.cjs|\
+                tests/sql-accounting.mjs|\
+                tests/sql-accounting.test.mjs) ;;
                 *) narrow=false ;;
               esac
             done < "$paths_file"
-            if [[ "$changed" -ne 21 ]]; then narrow=false; fi
+            if [[ "$changed" -ne 14 ]]; then narrow=false; fi
           fi
-          retry=false
-          if [[ "$BASE_SHA" == "aa89476b0d5fe82b383d13219a5b0f82622ceb069a385013fa53c2463d39a1c4" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
-            retry=true
-            changed=0
-            while IFS= read -r -d '' path; do
-              changed=$((changed+1))
-              case "$path" in
-                .github/workflows/functional-services-validation.yml|scripts/assembled-worker-productivity-journey.test.mjs) ;;
-                *) retry=false ;;
-              esac
-            done < "$paths_file"
-            if [[ "$changed" -ne 2 ]]; then retry=false; fi
-          fi
-          if [[ "$retry" == true ]]; then narrow=true; fi
-          echo "https_retry=$retry" >> "$GITHUB_OUTPUT"
-          echo "task_write=$narrow" >> "$GITHUB_OUTPUT"
+          echo "scheduler=$narrow" >> "$GITHUB_OUTPUT"
       - name: Require committed lock and review digest
         run: |
           test -f package-lock.json
@@ -89,7 +67,7 @@ jobs:
           npm run check:snapshot
           ./node_modules/.bin/tsc -p tsconfig.local.json
       - name: Locked first feature tranche and affected application checks
-        if: steps.tranche.outputs.task_write != 'true'
+        if: steps.tranche.outputs.scheduler != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -98,7 +76,7 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/oidc-rs256.test.cjs tests/gateway-shortcuts.test.cjs tests/productivity-review.test.cjs tests/health-manual-journey.test.cjs tests/gateway-workspace-acceptance.test.cjs tests/workspace-composed-lifecycle.test.cjs tests/productivity-read-storage.test.cjs tests/health-assembly-acceptance.test.cjs
       - name: Focused auth, application and health tests
-        if: steps.tranche.outputs.task_write != 'true'
+        if: steps.tranche.outputs.scheduler != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -118,7 +96,7 @@ jobs:
               tests/workspace-http-client.test.cjs tests/productivity-read-storage.test.cjs \
               tests/intelligence-persistent-read.test.cjs
       - name: Guarded productivity admission, transaction and user journey
-        if: steps.tranche.outputs.https_retry != 'true'
+        if: steps.tranche.outputs.scheduler != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -126,6 +104,14 @@ jobs:
           trap 'rm -rf -- "$state"' EXIT
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/productivity-admission-batch.test.cjs tests/productivity-admission.test.cjs tests/productivity-admitted-executor.test.cjs tests/productivity-d1.test.cjs tests/productivity-finality-consistency.test.cjs tests/productivity-finality.test.cjs tests/productivity-reconciliation.test.cjs tests/productivity-transaction-boundary.test.cjs tests/productivity-history.test.cjs tests/productivity-quick-capture.test.cjs tests/productivity-write-journey.test.cjs tests/productivity-page-boundary.test.cjs tests/workspace-composed-lifecycle.test.cjs
+      - name: Shared scheduler accounting and affected durable owner admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(mktemp -d "${RUNNER_TEMP:?missing runner temp}/pcc-scheduler.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
+            node --test tests/productivity-admission-batch.test.cjs tests/productivity-admission.test.cjs tests/productivity-admitted-executor.test.cjs tests/productivity-d1.test.cjs tests/productivity-finality-consistency.test.cjs tests/productivity-finality.test.cjs tests/productivity-reconciliation.test.cjs tests/productivity-transaction-boundary.test.cjs tests/productivity-write-journey.test.cjs tests/scheduled-attempt-contract.test.cjs tests/scheduled-shared-core.test.cjs tests/scheduled-ratified-seam.test.cjs tests/sql-accounting.test.mjs tests/inbox-page-assembly.test.cjs
       - name: Typecheck and build actual web source
         run: |
           npm run check:web
@@ -140,7 +126,7 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test scripts/assembled-worker-productivity-journey.test.mjs
       - name: Node application and local Workerd D1 integration
-        if: steps.tranche.outputs.task_write != 'true'
+        if: steps.tranche.outputs.scheduler != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -152,7 +138,7 @@ jobs:
             node --test scripts/assembled-application-runtime.cjs
 
       - name: Additive specialist acceptance packets
-        if: steps.tranche.outputs.task_write != 'true'
+        if: steps.tranche.outputs.scheduler != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -161,7 +147,7 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/intelligence-assembly-acceptance.test.cjs tests/intelligence-home-summary.test.cjs tests/intelligence-authenticated-home-summary.test.cjs tests/application-home-finalization.test.cjs tests/productivity-page-boundary.test.cjs tests/workspace-composed-lifecycle.test.cjs tests/health-assembly-acceptance.test.cjs tests/inbox-page-assembly.test.cjs
       - name: Actual local HTTPS assembled Worker acceptance
-        if: steps.tranche.outputs.task_write != 'true'
+        if: steps.tranche.outputs.scheduler != 'true'
         shell: bash
         run: |
           set -euo pipefail

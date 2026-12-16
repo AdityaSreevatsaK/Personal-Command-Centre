@@ -8,7 +8,7 @@ import {settlementQuotaDeadline,type SettlementQuotaProof} from './scheduled-quo
 type Value=string|number|null;
 type Statement=ReturnType<PreferencesDatabase['prepare']>;
 export type ScheduledGrant=Readonly<{ownerScope:string;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;expiresAtMs:number;policyRevision:number;quotaRevision:number;proofId:string}>;
-export type ScheduledPreparation=Readonly<{before:Predicate;effects:readonly Statement[];after:Predicate}>;
+export type ScheduledPreparation=Readonly<{before:Predicate;beforePair:readonly Statement[];afterPair:readonly Statement[];after:Predicate;deadlineMs:number}>;
 export type ScheduledFinishPreparation=ScheduledPreparation & Readonly<{quotaProof:SettlementQuotaProof}>;
 export interface ScheduledAdmission {
  // Exact policy is attached to the independent grant by core; scan reserve is
@@ -18,6 +18,8 @@ export interface ScheduledAdmission {
  // Fresh independent proof must bind the same held ticket, original durable
  // debit, grant, revisions and one-use settlement; before/after predicates
  // must atomically enforce that exact proof, not mint a new debit.
+ // Both phases require core marker 3 before the pair CAS and phase-specific
+ // marker 4 after it, with the final assertion checking all three markers.
  prepareFinish(proposal:Readonly<Settlement>,grant:ScheduledGrant):Promise<ScheduledFinishPreparation|null>;
 }
 const dbNow="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
@@ -86,18 +88,18 @@ function finishImage(w:Work,j:Job,n:Notification,receiptId:string){
 export function createScheduledPairStorage(db:PreferencesDatabase,admission:ScheduledAdmission,clock:()=>number=Date.now):ExecutionStore{
  let begun=false,claimTried=false,finishTried=false;
  let tick:{ticket:string;quota:Quota;grant:ScheduledGrant;rows:Stored[];scanAt:number}|null=null;
- let held:{row:Stored;receiptId:string;claimAt:number}|null=null;
+ let held:{row:Stored;receiptId:string;claimAt:number;deadlineMs:number}|null=null;
  async function commit(old:Stored,next:Stored,g:ScheduledGrant,now:number,expires:number,p:ScheduledPreparation,receiptId:string|null){
   const c=gate(g,old,now,expires),jobId=old.jobValues[0]!,occId=old.jobValues[2]!;
   const before=`NOT EXISTS(SELECT 1 FROM tx_batch_guard WHERE id IN(1,2,3,4)) AND ${c.sql} AND ${jobExact} AND ${occurrenceExact} AND ${historyAbsent} AND (${p.before.sql})`;
   const history=[jobId,occId,g.ownerScope,g.recipientScope,receiptId,now,'AVAILABLE'];
   const last=receiptId===null?historyAbsent:'EXISTS(SELECT 1 FROM pcc_automation_run WHERE job_key=? AND occurrence_key=? AND owner=? AND recipient=? AND receipt_id=? AND completed_ms=? AND safe_code=?)';
-  const marks=receiptId===null?'EXISTS(SELECT 1 FROM tx_batch_guard WHERE id=1 AND ok=1)':'(SELECT count(*) FROM tx_batch_guard WHERE id IN(1,3,4) AND ok=1)=3';
+  const marks='(SELECT count(*) FROM tx_batch_guard WHERE id IN(1,3,4) AND ok=1)=3';
   const after=`${c.sql} AND ${jobExact} AND ${occurrenceExact} AND ${last} AND ${marks} AND (${p.after.sql})`;
-  const stmts=[bind(db,`INSERT INTO tx_batch_guard(id,ok) VALUES(1,CASE WHEN ${before} THEN 1 ELSE 0 END)`,[...c.args,...old.jobValues,...old.occurrenceValues,jobId,occId,...p.before.args]),
+  const stmts=[bind(db,`INSERT INTO tx_batch_guard(id,ok) VALUES(1,CASE WHEN ${before} THEN 1 ELSE 0 END)`,[...c.args,...old.jobValues,...old.occurrenceValues,jobId,occId,...p.before.args]),...p.beforePair,
    bind(db,'UPDATE pcc_automation_job SET revision=?,state=?,fence=?,lease_until_ms=?,payload=? WHERE record_key=? AND revision=? AND payload=?',[next.jobValues[5]!,next.jobValues[6]!,next.jobValues[7]!,next.jobValues[8]!,next.jobValues[12]!,jobId,old.jobValues[5]!,old.jobValues[12]!]),
    bind(db,'UPDATE tx_occurrence SET revision=?,state=?,payload=? WHERE record_key=? AND revision=? AND payload=?',[next.occurrenceValues[5]!,next.occurrenceValues[6]!,next.occurrenceValues[7]!,occId,old.occurrenceValues[5]!,old.occurrenceValues[7]!]),
-   ...(receiptId===null?[]:[bind(db,'INSERT INTO pcc_automation_run(job_key,occurrence_key,owner,recipient,receipt_id,completed_ms,safe_code) VALUES(?,?,?,?,?,?,?)',history)]),...p.effects,
+   ...(receiptId===null?[]:[bind(db,'INSERT INTO pcc_automation_run(job_key,occurrence_key,owner,recipient,receipt_id,completed_ms,safe_code) VALUES(?,?,?,?,?,?,?)',history)]),...p.afterPair,
    bind(db,`INSERT INTO tx_batch_guard(id,ok) VALUES(2,CASE WHEN ${after} THEN 1 ELSE 0 END)`,[...c.args,...next.jobValues,...next.occurrenceValues,...(receiptId===null?[jobId,occId]:history),...p.after.args]),bind(db,'DELETE FROM tx_batch_guard WHERE id IN(1,2,3,4)')];
   const result=await db.batch(stmts);return result.length===stmts.length&&result.every(x=>x.success===true);
  }
@@ -115,21 +117,23 @@ export function createScheduledPairStorage(db:PreferencesDatabase,admission:Sche
    if(!tick||claimTried||input.ticket!==tick.ticket)return null;claimTried=true;const p=structuredClone(input),{grant,quota}=tick,now=clock(),s=tick.rows.find(r=>r.work.job.recordKey===p.expected.job.recordKey);
    if(!s||!int(p.nowMs,0)||now<p.nowMs||!validGrant(grant,now)||!validQuota(quota,now)||!fits(quota.remaining,total)||!fits(quota.schedulerDailyRemaining,total)||p.nowMs<tick.scanAt||now>=s.deadline||!equal(p.expected,s.work)||!equal(p.selection.reservation,total)||p.selection.recordKey!==s.work.job.recordKey||p.selection.revision!==s.work.job.revision||p.selection.fence!==s.work.job.fence||!equal(p.selection.stamp,stamp(s.work.job,grant))||p.selection.handlerVersion!==s.work.job.handlerVersion||p.selection.attempt!==s.work.job.attempt||p.selection.continuations!==s.work.job.continuations||p.selection.scheduledForUtc!==s.work.job.scheduledForUtc||p.selection.unit!=='final'||!claimImage(s.work,p.nowMs,p.job,p.notification))return null;
    const next=rowValues(s,p.job,p.notification),receiptId=await hash(JSON.stringify(['pcc-reminder-availability-v1',p.job.recordKey,p.notification.recordKey]));
-   const prepared=await admission.prepareClaim(structuredClone(p),structuredClone(grant)),ready=clock(),expiry=Math.min(grant.expiresAtMs,quota.validUntilMs,s.deadline,p.job.lease!.untilMs,p.notification.lease!.untilMs);
-   if(!prepared||ready<now||ready>=expiry||!await commit(s,next,grant,p.nowMs,expiry,prepared,null))return null;
-   const end=clock();if(end<ready||end>=expiry)return null;held={row:next,receiptId,claimAt:p.nowMs};return {work:structuredClone(next.work),receiptId};
+   const prepared=await admission.prepareClaim(structuredClone(p),structuredClone(grant)),ready=clock();
+   if(!prepared||!int(ready,0)||ready<now||!int(prepared.deadlineMs)||prepared.deadlineMs<=ready)return null;
+   const expiry=Math.min(grant.expiresAtMs,quota.validUntilMs,s.deadline,p.job.lease!.untilMs,p.notification.lease!.untilMs,prepared.deadlineMs);
+   if(ready>=expiry||!await commit(s,next,grant,p.nowMs,expiry,prepared,null))return null;
+   const end=clock();if(!int(end,0)||end<ready||end>=expiry)return null;held={row:next,receiptId,claimAt:p.nowMs,deadlineMs:expiry};return {work:structuredClone(next.work),receiptId};
   }catch{return null;}},
   async finish(input:Settlement):Promise<boolean>{try{
    if(!tick||!held||finishTried||input.ticket!==tick.ticket)return false;finishTried=true;const p=structuredClone(input),{grant,quota}=tick,s=held.row,now=clock();
    if(!int(p.nowMs,0)||now<p.nowMs||p.nowMs<held.claimAt||!validGrant(grant,now)||!validQuota(quota,now)||p.result!=='AVAILABLE'||p.receiptId!==held.receiptId||!equal(p.expected,s.work)||!s.work.job.lease||!s.work.notification.lease||!finishImage(s.work,p.job,p.notification,p.receiptId))return false;
-   const originalExpiry=Math.min(grant.expiresAtMs,quota.validUntilMs,s.deadline,s.work.job.lease.untilMs,s.work.notification.lease.untilMs);if(now>=originalExpiry)return false;
+   const originalExpiry=Math.min(grant.expiresAtMs,quota.validUntilMs,s.deadline,s.work.job.lease.untilMs,s.work.notification.lease.untilMs,held.deadlineMs);if(now>=originalExpiry)return false;
    const next=rowValues(s,p.job,p.notification),prepared=await admission.prepareFinish(structuredClone(p),structuredClone(grant)),ready=clock();
-   if(!prepared||ready<now||ready>=originalExpiry)return false;
+   if(!prepared||!int(ready,0)||ready<now||ready>=originalExpiry||!int(prepared.deadlineMs)||prepared.deadlineMs<=ready)return false;
    const proofDeadline=settlementQuotaDeadline(quota,{ticket:p.ticket,grantProofId:grant.proofId,policyRevision:grant.policyRevision,quotaRevision:grant.quotaRevision,claimAtMs:held.claimAt},prepared.quotaProof,ready);
    if(proofDeadline===null)return false;
-   const expiry=Math.min(originalExpiry,proofDeadline);
+   const expiry=Math.min(originalExpiry,proofDeadline,prepared.deadlineMs);
    if(!await commit(s,next,grant,p.nowMs,expiry,prepared,p.receiptId))return false;
-   const end=clock();return end>=ready&&end<expiry;
+   const end=clock();return int(end,0)&&end>=ready&&end<expiry;
   }catch{return false;}}
  });
 }
