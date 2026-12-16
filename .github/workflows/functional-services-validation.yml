@@ -63,3 +63,12 @@ jobs:
             WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false \
             CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test scripts/assembled-application-runtime.cjs
+
+      - name: Additive specialist acceptance packets
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(mktemp -d "${{ runner.temp }}/pcc-specialists.XXXXXX")
+          trap 'rm -rf "$state"' EXIT
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
+            node --test tests/intelligence-assembly-acceptance.test.cjs tests/intelligence-home-summary.test.cjs tests/productivity-page-boundary.test.cjs tests/workspace-composed-lifecycle.test.cjs tests/health-assembly-acceptance.test.cjs tests/inbox-page-assembly.test.cjs

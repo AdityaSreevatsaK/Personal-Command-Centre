@@ -168,3 +168,30 @@ test('independently admitted pagination, lookahead, empty and omitted rows',{tim
  a.equal((await get('/api/v1/notifications?cursor=synthetic-receipt')).status,503);
  a.deepEqual(await unwrap(await get('/api/v1/notifications?cursor=synthetic-receipt-z')),{items:[],nextCursor:null});
 });
+
+// Independently reviewed additive acceptance helpers; fresh fixtures per scenario.
+test('intelligence composed routes: exact admitted digest and restoration',{timeout:120000},async t=>{
+ const f=await fixture(t);await require('./intelligence-route-acceptance.cjs').assertIntelligenceRoutes(f,owner);
+});
+// Append to corrected S01 scripts/assembled-application-runtime.cjs; fixture/unwrap/owner/profile/today already defined there.
+// Additional health-only acceptance against the actual composed read route. No new service or migration.
+test('health assembled summary: foreign profile, SQL consent revocation, exact units and unavailable home',{timeout:120000},async t=>{
+ const f=await fixture(t),session=await f.login(),h={Cookie:session},get=p=>f.req(p,'GET',h);
+ const route='/api/v1/health/'+profile+'/summary?days=7';
+ const baseline=await unwrap(await get(route)),day=baseline.today;
+ a.equal(baseline.days.length,7);
+ a.equal((await get('/api/v1/health/foreign-profile/summary?days=7')).status,404);
+ const observed=baseline.days.at(-1).metrics.waterMl.observedAt;
+ await f.db.prepare('INSERT INTO health_observation VALUES(?,?,?,?,?,?,?,?,?)').bind(owner,'foreign-profile',day,'distanceMm',999000000,1,'manual',observed,observed).run();
+ await f.db.prepare('INSERT INTO health_observation VALUES(?,?,?,?,?,?,?,?,?)').bind(owner,profile,day,'distanceMm',1250000,1,'manual',observed,observed).run();
+ await f.db.prepare('INSERT INTO health_observation VALUES(?,?,?,?,?,?,?,?,?)').bind(owner,profile,day,'steps',0,1,'manual',observed,observed).run();
+ const read=await unwrap(await get(route));
+ a.equal(read.totalDistanceMm,1250000);a.equal(read.averageSteps,0);a.equal(read.coverage.steps,1);a.equal(read.days[0].metrics.steps,null);
+ a.equal(read.days.at(-1).metrics.steps.value,0);a.equal(read.settings.nativeActivity.steps.status,'unavailable');
+ const home=await unwrap(await get('/api/v1/home'));a.deepEqual(home.features.find(x=>x.id==='health'),{id:'health',enabled:true,summary:{freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null}});
+ // The test independent grant intentionally stays current; the atomic SQL consent predicate must still fail closed.
+ await f.db.prepare('UPDATE fixture_health_profile SET allowed=0 WHERE owner_id=? AND profile_id=?').bind(owner,profile).run();
+ const denied=await get(route);a.equal(denied.status,403);a.equal(Object.hasOwn(await denied.json(),'data'),false);
+ await f.db.prepare('UPDATE fixture_health_profile SET allowed=1,version=2 WHERE owner_id=? AND profile_id=?').bind(owner,profile).run();
+ const stale=await get(route);a.equal(stale.status,403);a.equal(Object.hasOwn(await stale.json(),'data'),false);
+});
