@@ -94,8 +94,9 @@ function productivityRead(port:NonNullable<ReadPorts['productivity']>,resolve:Re
 }
 function healthRead(port:NonNullable<ReadPorts['health']>,resolve:Resolve,clock:()=>number):ModuleHandler{
  return async(r,c,id)=>{
-  const u=new URL(r.url),initial=binding(c),profile=await port.profile(initial);
-  if(!opaque(profile)||!await fresh(resolve,r,initial,clock))return fail('FORBIDDEN',id);
+  const u=new URL(r.url),initial=binding(c),requestedProfile=await port.profile(initial);
+  if(!opaque(requestedProfile)||!await fresh(resolve,r,initial,clock))return fail('FORBIDDEN',id);
+  const profile:string=requestedProfile;
   async function grant():Promise<Grant|null>{
    const b=await fresh(resolve,r,initial,clock);if(!b||await port.profile(b)!==profile)return null;
    const g=await port.authority.grant(c.principal,profile,clock()),now=clock();
