@@ -1,0 +1,20 @@
+{
+  "name": "synthetic-assembled-worker-fixture",
+  "main": "packages/testing/assembled-worker-fixture.mjs",
+  "compatibility_date": "2025-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist/web",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "none"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "synthetic-assembly-fixture-only",
+      "database_id": "00000000-0000-4000-8000-000000000002"
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import {createInboxPageReadStorage} from '../jobs/storage';
 import {createInboxService,type InboxBinding} from '../jobs/inbox';
 import type {PreferencesDatabase} from './preferences-storage';
 import {readAuthenticatedIntelligence,type RequestBinding} from '../modules/intelligence/persistent-read';
+import {prepareAuthenticatedBriefingHome} from '../modules/intelligence/authenticated-home-summary';
 import {INTELLIGENCE_PRIMARY_SELECT} from '../modules/intelligence/primary-query';
 import {createPersistentIntelligenceStore,type PrimaryDatabase,type IndependentAuthority} from '../modules/intelligence/upstream/persistent-store';
 import {readIntelligence} from '../modules/intelligence/upstream/read-service';
@@ -146,7 +147,7 @@ export function createAssembledApplication(options:AssemblyOptions){
  const {readPorts,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const features:FeatureRegistry={
-   ...(readPorts.intelligence?{intelligence:{enabled:true,read:intelligenceRead(readPorts.intelligence,resolve,clock)} as const}:{}),
+   ...(readPorts.intelligence?{intelligence:{enabled:true,read:intelligenceRead(readPorts.intelligence,resolve,clock),prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),readPorts.intelligence!,signal,clock);}} as const}:{}),
    ...(readPorts.productivity?{productivity:{enabled:true,read:productivityRead(readPorts.productivity,resolve,clock)} as const}:{}),
    ...(readPorts.gateway?{gateway:{enabled:true,read:gatewayRead(readPorts.gateway,resolve,clock)} as const}:{}),
    ...(readPorts.health?{health:{enabled:true,read:healthRead(readPorts.health,resolve,clock)} as const}:{}),

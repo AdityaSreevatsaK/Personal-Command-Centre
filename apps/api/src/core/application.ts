@@ -5,7 +5,10 @@ import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type 
 export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number}>;
 export type ModuleHandler=(request:Request,context:ApplicationContext,correlationId:string)=>Promise<Response>;
 // Reconcile is exclusively a read-only exact terminal-proof lookup, never a write handler.
-export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>}>;
+export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
+// Only the intelligence slot accepts a late finalizer. Adding other finalizers
+// requires an aggregate independent-proof protocol, not sequential stale release.
+export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext):Promise<unknown>}
 export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
@@ -43,16 +46,48 @@ export function createApplication(ports:ApplicationPorts){
  const origin=new URL(ports.origin);if(origin.protocol!=='https:'||origin.origin!==ports.origin)throw Error('canonical HTTPS origin required');
  const clock=ports.clock??Date.now,features=new Map<FeatureId,FeaturePort>();
  for(const id of FEATURE_IDS){const p=ports.features[id];if(p?.enabled===true&&typeof p.read==='function')features.set(id,Object.freeze({...p}));}
- async function project(ctx:ApplicationContext):Promise<ApplicationHome|null>{
-  const pref=preferences(await ports.preferences.read(ctx));if(!pref)return null;
-  const entries=await Promise.all(FEATURE_IDS.map(async id=>{
-   const p=features.get(id);let data=unavailable();
-   if(p?.home){const abort=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
-    try{const value=await Promise.race([p.home(ctx,abort.signal),new Promise<null>(resolve=>{timer=setTimeout(()=>{abort.abort();resolve(null);},1500);})]);
-     if(object(value)&&value.ownerScope===ctx.principal.ownerId&&value.recipientScope===ctx.recipientScope)data=summary(value.projection,clock());
-    }catch{}finally{if(timer!==undefined)clearTimeout(timer);abort.abort();}
-   }return {id,enabled:!!p,summary:data};
-  }));const now=clock();if(!current(ctx,now))return null;return {preferences:pref,generatedAt:new Date(now).toISOString(),features:entries};
+ const scopeKey=(c:ApplicationContext)=>JSON.stringify([c.principal.kind,c.principal.ownerId,c.principal.sessionId,c.principal.issuer,c.principal.subject,c.principal.revoked,c.principal.expiresAtMs,c.recipientScope,c.authorityEpoch,c.recoveryEpoch,c.configRevision,c.scopeExpiresAtMs]);
+ async function project(request:Request,ctx:ApplicationContext,id:string):Promise<Response>{
+  const abort=new AbortController(),signal=AbortSignal.any([request.signal,abort.signal]),timer=setTimeout(()=>abort.abort(),1500);
+  const stopped=new Promise<null>(resolve=>{if(signal.aborted)resolve(null);else signal.addEventListener('abort',()=>resolve(null),{once:true});});
+  const bounded=<T,>(work:()=>Promise<T>):Promise<T|null>=>signal.aborted?Promise.resolve(null):Promise.race([Promise.resolve().then(()=>signal.aborted?null:work()).catch(()=>null),stopped]);
+  const fresh=async()=>{const next=await ports.verify(request),now=clock();return !signal.aborted&&!!next&&current(ctx,now)&&current(next,now)&&next.requestNowMs>=ctx.requestNowMs&&scopeKey(next)===scopeKey(ctx);};
+  try{
+   const pref=preferences(await bounded(()=>ports.preferences.read(ctx)));if(!pref||signal.aborted)return fail('UNAVAILABLE',id);
+   const prepare=features.get('intelligence')?.prepareHome;
+   const pending=prepare?bounded(()=>prepare(request,ctx,signal)):Promise.resolve(null);
+   const [entries,handle]=await Promise.all([Promise.all(FEATURE_IDS.map(async featureId=>{
+    const p=features.get(featureId);let data=unavailable();
+    const legacy=p?.home;
+    if(legacy&&!(featureId==='intelligence'&&prepare)){
+     const value=await bounded(()=>legacy(ctx,signal));
+     if(!signal.aborted&&object(value)&&value.ownerScope===ctx.principal.ownerId&&value.recipientScope===ctx.recipientScope)data=summary(value.projection,clock());
+    }
+    return {id:featureId,enabled:!!p,summary:data};
+   })),pending]);
+   if(!await bounded(fresh)||signal.aborted)return fail('UNAVAILABLE',id);
+   if(handle){
+    // One private finalizer, after preferences and all other awaited work.
+    const accepted=await bounded(()=>handle.finalize());
+    const now=clock();
+    if(!signal.aborted&&current(ctx,now)&&object(accepted)&&accepted.ownerScope===ctx.principal.ownerId&&accepted.recipientScope===ctx.recipientScope){
+     const projection=summary(accepted.projection,now);
+     if(projection.data!==null){
+      const entry=entries.find(x=>x.id==='intelligence');
+      if(!entry||!entry.enabled)return fail('UNAVAILABLE',id);
+      entry.summary=projection;
+      // No await after accepting the final independent proof. Serialize here.
+      const data:ApplicationHome={preferences:pref,generatedAt:new Date(now).toISOString(),features:entries};
+      return ok(data);
+     }
+    }
+    // No accepted summary. Recheck scope before releasing even the fallback.
+    if(!await bounded(fresh)||signal.aborted)return fail('UNAVAILABLE',id);
+   }
+   const now=clock();if(signal.aborted||!current(ctx,now))return fail('UNAVAILABLE',id);
+   const data:ApplicationHome={preferences:pref,generatedAt:new Date(now).toISOString(),features:entries};
+   return ok(data);
+  }finally{clearTimeout(timer);abort.abort();}
  }
  return {async fetch(request:Request):Promise<Response>{
   const id=crypto.randomUUID();try{
@@ -64,7 +99,7 @@ export function createApplication(ports:ApplicationPorts){
    if(path==='/api/v1/me'||path==='/api/v1/home'||path==='/api/v1/preferences'){
     if(url.search)return fail('INVALID_INPUT',id);
     if(path==='/api/v1/me'){if(request.method!=='GET')return method('GET');const data:ApplicationSession={capabilities:[...features.keys()],csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs};return ok(data);}
-    if(path==='/api/v1/home'){if(request.method!=='GET')return method('GET');const data=await project(ctx);return data?ok(data):fail('UNAVAILABLE',id);}
+    if(path==='/api/v1/home'){if(request.method!=='GET')return method('GET');return await project(request,ctx,id);}
     // APP-03: no persistent preference write until a reviewed shared owner-wide
     // admission, effect/receipt/epoch and recovery contract is actually wired.
     if(request.method!=='GET')return method('GET');

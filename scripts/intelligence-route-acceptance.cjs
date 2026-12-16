@@ -8,7 +8,9 @@ async function assertIntelligenceRoutes(f,owner){
  const routes=['/api/v1/briefing','/api/v1/calendar'];
  const session=await f.login(),get=p=>f.req(p,'GET',{Cookie:session});
  const ok=async p=>{const r=await get(p);a.equal(r.status,200,p);a.equal(r.headers.get('Cache-Control'),'private, no-store');const body=await r.json();a.equal(body.ok,true);a.deepEqual(Object.keys(body.data).sort(),['coverage','data','freshness']);return body.data;};
- const denied=async()=>{for(const p of routes){const r=await get(p);a.equal(r.status,503,p);const body=await r.json();a.equal(body.ok,false);a.equal(body.error.code,'UNAVAILABLE');a.equal(Object.hasOwn(body,'data'),false);}};
+ const unavailable={freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null};
+ const homeSummary=async()=>{const home=await get('/api/v1/home');a.equal(home.status,200);const h=await home.json();const entry=h.data.features.find(x=>x.id==='intelligence');a.equal(entry.enabled,true);return entry.summary;};
+ const denied=async()=>{for(const p of routes){const r=await get(p);a.equal(r.status,503,p);const body=await r.json();a.equal(body.ok,false);a.equal(body.error.code,'UNAVAILABLE');a.equal(Object.hasOwn(body,'data'),false);}a.deepEqual(await homeSummary(),unavailable);};
  // The source data and digest are the existing synthetic fixture's independently
  // declared inventory. Reading the row here is only to restore exact fixture bytes
  // after intentional mutation; never used to authorise the read or create proof.
@@ -17,8 +19,8 @@ async function assertIntelligenceRoutes(f,owner){
  a.equal(briefing.coverage,'partial');a.equal(briefing.data.length,1);a.equal(briefing.data[0].kind,'research_preprint');a.equal(briefing.data[0].eventDate,null);a.ok(briefing.data[0].submittedAt);
  a.equal(calendar.coverage,'partial');a.equal(calendar.data.length,1);a.equal(calendar.data[0].kind,'office_holiday');a.equal(calendar.data[0].region,'New Delhi office');
  a.equal(Object.hasOwn(briefing.data[0],'rights'),false);a.equal(Object.hasOwn(calendar.data[0],'admittedSnapshotDigest'),false);
- // Until an evidence-backed home port is actually mounted, don't imply home has a briefing summary.
- const home=await get('/api/v1/home');a.equal(home.status,200);const h=await home.json();const entry=h.data.features.find(x=>x.id==='intelligence');a.equal(entry.enabled,true);a.deepEqual(entry.summary,{freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null});
+ // The compact count derives only from the admitted briefing, not calendar or guessed data.
+ const summary=await homeSummary();a.deepEqual(summary,{freshness:briefing.freshness,coverage:'partial',data:{count:1}});
  const run=async(s,...args)=>{const r=await f.db.prepare(s).bind(...args).run();a.equal(r.success,true);};
  const altered=original.snapshot_json.replace('Synthetic research record','Substituted research record');a.notEqual(altered,original.snapshot_json);
  await run('UPDATE intelligence_snapshot SET snapshot_json=? WHERE owner_scope=?',altered,owner);await denied();
@@ -30,6 +32,7 @@ async function assertIntelligenceRoutes(f,owner){
  // digest/version in the fixture's independent authority never changed.
  await run('INSERT INTO intelligence_snapshot VALUES(?,?,?,?,?,?,?)',owner,1,1,1,original.state_revision,original.snapshot_json,original.admitted_snapshot_digest);
  for(const [p,prior] of [[routes[0],briefing],[routes[1],calendar]]){const restored=await ok(p);a.deepEqual(restored.data,prior.data);a.equal(restored.freshness.observedAt,prior.freshness.observedAt);a.equal(restored.coverage,prior.coverage);}
+ a.deepEqual(await homeSummary(),summary);
  for(const p of routes)a.equal((await get(p+'?owner=foreign')).status,404);
 }
 module.exports={assertIntelligenceRoutes};
