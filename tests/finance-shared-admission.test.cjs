@@ -63,8 +63,8 @@ test('FIN-INTEGRITY-04 duplicate original import event blocks rollback before re
 // Affected native D1 run: reuse the exact shared fixture/witness and real protected route.
 // No SQLite execution mirror after useNative; assertions query the actual local D1 binding.
 test('FIN-NATIVE-01 native Workerd D1 shared route, exact held recovery and maximum bind boundary',async t=>{
- const {Miniflare}=require('miniflare');const mf=new Miniflare({workers:[{name:'finance-fixture',modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',compatibilityDate:'2025-12-01',d1Databases:{DB:'00000000-0000-4000-8000-000000000003'}}]});t.after(()=>mf.dispose());
- const f=fixture(t,120000),native=await mf.getD1Database('DB','finance-fixture');await f.useNative(native);
+ const {Miniflare,convertV4MiniflareOptions}=require('node:module').createRequire(join(__dirname,'../node_modules/wrangler/package.json'))('miniflare');const options=convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',host:'127.0.0.1',port:0,cf:false,compatibilityDate:'2025-12-01',d1Databases:{DB:'00000000-0000-4000-8000-000000000003'}});a.equal(options.resourcePersistencePath,undefined);const mf=new Miniflare({...options,enableDevRegistry:false});t.after(()=>mf.dispose());
+ const f=fixture(t,120000),native=await mf.getD1Database('DB');await f.useNative(native);
  const origin='https://example.invalid',r=createFinanceRoute({db:f.db,proof:f.proofPort},f.current,origin);const raw=JSON.stringify(canonicalCommand(addCommand));
  const request=(path,body)=>new Request(origin+'/api/v1/finance/'+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,'Content-Type':'application/json','X-CSRF-Token':f.ctx.principal.csrf,...(body===undefined?{}:{'Idempotency-Key':'native-add'})},...(body===undefined?{}:{body})});
  await f.prepare('native-add',addCommand);f.loseCommit();const first=await r.mutate(request('commands',raw),f.ctx,'native');a.ok(!first.ok);const held=await native.prepare('SELECT state,execution_used FROM tx_attempt').first();a.deepEqual(held,{state:'open',execution_used:1});
