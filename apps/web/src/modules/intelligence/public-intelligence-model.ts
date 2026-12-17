@@ -2,8 +2,8 @@
 export const CATEGORIES=['national','international','politics','ai_ml','technology','economy'] as const;
 export type Category=typeof CATEGORIES[number];
 export const LABELS:Record<Category,string>={national:'India national',international:'International',politics:'Politics & geopolitics',ai_ml:'AI & ML',technology:'Technology & software',economy:'Business & economy'};
-type Source='pib'|'un-geneva'|'arxiv-ai'|'arxiv-se';
-const PUBLISHERS:Record<Source,string>={pib:'Press Information Bureau','un-geneva':'UN Geneva','arxiv-ai':'arXiv','arxiv-se':'arXiv'};
+type Source='pib'|'un-geneva'|'arxiv-ai'|'arxiv-se'|'nist-it';
+const PUBLISHERS:Record<Source,string>={pib:'Press Information Bureau','un-geneva':'UN Geneva','arxiv-ai':'arXiv','arxiv-se':'arXiv','nist-it':'National Institute of Standards and Technology (NIST)'};
 export type Headline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint';observedAt:string;acquisition:'recorded_public'|'feed'}>;
 export type Festival=Readonly<{id:string;title:string;date:string;region:'Bengaluru, Karnataka';kind:'observance'|'public_holiday';sources:readonly string[];confirmed:false}>;
 export type Projection<T>=Readonly<{freshness:Readonly<{status:'fresh'|'stale';observedAt:string}>;coverage:'partial';data:T}>|Readonly<{freshness:Readonly<{status:'unavailable';observedAt:null}>;coverage:'unknown';data:null}>;
@@ -16,6 +16,7 @@ const civil=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.
 const category=(v:unknown):v is Category=>typeof v==='string'&&(CATEGORIES as readonly string[]).includes(v);
 const source=(v:unknown):v is Source=>typeof v==='string'&&Object.hasOwn(PUBLISHERS,v);
 function link(s:Source,url:string,id:string):boolean{
+ if(s==='nist-it'){const m=/^https:\/\/www\.nist\.gov(\/news-events\/news\/\d{4}\/(?:0[1-9]|1[0-2])\/[a-z0-9][a-z0-9-]{0,179})$/.exec(url);return !!m&&id==='nist:'+m[1];}
  if(s==='pib'){const m=/^https:\/\/www\.pib\.gov\.in\/PressReleasePage\.aspx\?PRID=(\d{5,10})$/.exec(url);return !!m&&id==='pib:'+m[1];}
  if(s==='arxiv-ai'||s==='arxiv-se'){const m=/^https:\/\/arxiv\.org\/abs\/(\d{4}\.\d{4,5})$/.exec(url);return !!m&&id==='arxiv:'+m[1];}
  const m=/^https:\/\/www\.ungeneva\.org(\/en\/news-media\/(?:press-release|press-briefing|presentation-of-credentials|meeting-summary)\/\d{4}\/\d{2}\/[a-z0-9-]{1,180})$/.exec(url);return !!m&&id==='un:'+m[1];
@@ -23,7 +24,7 @@ function link(s:Source,url:string,id:string):boolean{
 const FESTIVAL_LINKS=new Set(['https://www.gopuja.com/hindu-calendar-2027','https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027','https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf','https://www.stutimandir.com/hindu-calendar-2027']);
 function decodeNews(v:unknown,now:number):Headline|null{
  if(!exact(v,['id','source','title','category','date','dateKind','publisher','url','kind','observedAt','acquisition'])||!source(v.source)||!plain(v.id,512)||!plain(v.title,300)||!category(v.category)||!civil(v.date)||!plain(v.url,512)||!link(v.source,v.url,v.id)||v.publisher!==PUBLISHERS[v.source]||!instant(v.observedAt)||Date.parse(v.observedAt)>now||v.date>new Date(Date.parse(v.observedAt)+330*60000).toISOString().slice(0,10)||(v.acquisition!=='recorded_public'&&v.acquisition!=='feed'))return null;
- const research=v.source.startsWith('arxiv');if(v.kind!==(research?'research_preprint':'official_release')||v.dateKind!==(research?'first_submitted':'published')||(v.source==='arxiv-ai'&&v.category!=='ai_ml')||(v.source==='arxiv-se'&&v.category!=='technology')||(v.source==='un-geneva'&&v.category!=='international'))return null;
+ const research=v.source.startsWith('arxiv');if(v.kind!==(research?'research_preprint':'official_release')||v.dateKind!==(research?'first_submitted':'published')||(v.source==='arxiv-ai'&&v.category!=='ai_ml')||(v.source==='arxiv-se'&&v.category!=='technology')||(v.source==='un-geneva'&&v.category!=='international')||(v.source==='nist-it'&&(v.category!==(/\b(?:artificial intelligence|machine learning|super intelligence|agentic ai|generative ai|ai)\b/i.test(v.title)?'ai_ml':'technology')||new URL(v.url).pathname.slice(18,25).replace('/','-')!==v.date.slice(0,7))))return null;
  return {id:v.id,source:v.source,title:v.title,category:v.category,date:v.date,dateKind:research?'first_submitted':'published',publisher:PUBLISHERS[v.source],url:v.url,kind:research?'research_preprint':'official_release',observedAt:v.observedAt,acquisition:v.acquisition};
 }
 function decodeFestival(v:unknown):Festival|null{
