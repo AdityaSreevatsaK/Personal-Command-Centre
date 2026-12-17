@@ -48,7 +48,10 @@ export function createApplication(ports:ApplicationPorts){
  const origin=new URL(ports.origin);if(origin.protocol!=='https:'||origin.origin!==ports.origin)throw Error('canonical HTTPS origin required');
  const clock=ports.clock??Date.now,features=new Map<FeatureId,FeaturePort>();
  for(const id of FEATURE_IDS){const p=ports.features[id];if(p?.enabled===true&&typeof p.read==='function')features.set(id,Object.freeze({...p}));}
- const scopeKey=(c:ApplicationContext)=>JSON.stringify([c.principal.kind,c.principal.ownerId,c.principal.sessionId,c.principal.issuer,c.principal.subject,c.principal.revoked,c.principal.expiresAtMs,c.recipientScope,c.authorityEpoch,c.recoveryEpoch,c.configRevision,c.scopeExpiresAtMs]);
+ const scopeKey=(c:ApplicationContext)=>JSON.stringify([c.principal.kind,c.principal.ownerId,c.principal.sessionId,c.principal.issuer,c.principal.subject,c.principal.revoked,c.principal.expiresAtMs,c.principal.csrf,c.recipientScope,c.authorityEpoch,c.recoveryEpoch,c.configRevision,c.scopeExpiresAtMs]);
+ async function freshRelease(request:Request,ctx:ApplicationContext):Promise<boolean>{
+  try{if(request.signal.aborted)return false;const next=await ports.verify(request),now=clock();return !request.signal.aborted&&!!next&&current(ctx,now)&&current(next,now)&&next.requestNowMs>=ctx.requestNowMs&&scopeKey(next)===scopeKey(ctx);}catch{return false;}
+ }
  async function project(request:Request,ctx:ApplicationContext,id:string):Promise<Response>{
   const abort=new AbortController(),signal=AbortSignal.any([request.signal,abort.signal]),timer=setTimeout(()=>abort.abort(),1500);
   const stopped=new Promise<null>(resolve=>{if(signal.aborted)resolve(null);else signal.addEventListener('abort',()=>resolve(null),{once:true});});
@@ -105,7 +108,7 @@ export function createApplication(ports:ApplicationPorts){
     // APP-03: no persistent preference write until a reviewed shared owner-wide
     // admission, effect/receipt/epoch and recovery contract is actually wired.
     if(request.method!=='GET')return method('GET');
-    const v=preferences(await ports.preferences.read(ctx));return v&&current(ctx,clock())?ok(v,v.revision):fail('UNAVAILABLE',id);
+    const v=preferences(await ports.preferences.read(ctx));return v&&await freshRelease(request,ctx)?ok(v,v.revision):fail('UNAVAILABLE',id);
    }
    if(path.startsWith('/api/')){
     const feature=featureFor(path),p=feature?features.get(feature):undefined;if(!p)return fail('NOT_FOUND',id);
@@ -135,7 +138,7 @@ export function createApplication(ports:ApplicationPorts){
     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
    }
    if(request.method!=='GET'||url.search||!(path==='/'||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)))return fail('NOT_FOUND',id);
-   const response=await ports.assets(request);return current(ctx,clock())?secure(response,false):fail('UNAVAILABLE',id);
+   const response=await ports.assets(request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}return secure(response,false);
   }catch{return fail('INTERNAL',id);}
  }};
 }
