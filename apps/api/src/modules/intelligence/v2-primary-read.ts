@@ -13,7 +13,7 @@ const opaque=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128
 const identity=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=512&&!/[\u0000-\u0020\u007f-\u009f]/u.test(v);
 const hex=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 const ms=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=8640000000000000-330*60000;
-const allowed=new Set(['pib','un-geneva','arxiv-ai','arxiv-se','calendar']);
+const allowed=new Set(['pib','un-geneva','arxiv-ai','arxiv-se','nist-it','calendar']);
 function current(b:RequestBinding,a:V2Admission,n:number):boolean {
  const p=b.principal;
  return ms(n)&&p.kind==='owner'&&p.revoked===false&&opaque(p.ownerId)&&opaque(p.sessionId)&&identity(p.issuer)&&identity(p.subject)&&opaque(b.recipientScope)&&positive(b.authorityEpoch)&&positive(b.recoveryEpoch)&&positive(b.configRevision)&&ms(b.requestNowMs)&&b.requestNowMs<=n&&ms(p.expiresAtMs)&&ms(b.scopeExpiresAtMs)&&n<b.scopeExpiresAtMs&&b.scopeExpiresAtMs<=p.expiresAtMs&&a.ownerScope===p.ownerId&&a.recipientScope===b.recipientScope&&a.authorityEpoch===b.authorityEpoch&&a.recoveryEpoch===b.recoveryEpoch&&a.configRevision===b.configRevision&&positive(a.purgeEpoch)&&positive(a.stateRevision)&&a.reconciled===true&&a.revoked===false&&ms(a.authorityExpiresAtMs)&&n<a.authorityExpiresAtMs;

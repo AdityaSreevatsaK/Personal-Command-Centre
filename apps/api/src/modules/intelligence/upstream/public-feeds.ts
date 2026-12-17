@@ -4,6 +4,7 @@ export const FEEDS = Object.freeze({
  'un-geneva':{url:'https://www.ungeneva.org/news-media/press-releases-list/rss.xml',publisher:'UN Geneva',terms:'https://www.ungeneva.org/en/news-media/rss',kind:'official_release',format:'rss'},
  'arxiv-ai':{url:'https://export.arxiv.org/api/query?search_query=cat%3Acs.AI&sortBy=submittedDate&sortOrder=descending&max_results=4',publisher:'arXiv',terms:'https://info.arxiv.org/help/api/tou.html',kind:'research_preprint',format:'atom'},
  'arxiv-se':{url:'https://export.arxiv.org/api/query?search_query=cat%3Acs.SE&sortBy=submittedDate&sortOrder=descending&max_results=4',publisher:'arXiv',terms:'https://info.arxiv.org/help/api/tou.html',kind:'research_preprint',format:'atom'},
+ 'nist-it':{url:'https://www.nist.gov/news-events/information%20technology/rss.xml',publisher:'National Institute of Standards and Technology (NIST)',terms:'https://www.nist.gov/copyrights-disclaimers',kind:'official_release',format:'rss'},
 } as const);
 export type Source=keyof typeof FEEDS;
 export type PublicHeadline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint';observedAt:string}>;
@@ -23,15 +24,16 @@ function canonical(s:Source,raw:string):{id:string;url:string}|null{
  try{const u=new URL(raw);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.port||u.hash)return null;
  if(s==='arxiv-ai'||s==='arxiv-se'){if(u.hostname!=='arxiv.org'||u.search)return null;const m=/^\/abs\/(\d{4}\.\d{4,5})(?:v\d+)?$/.exec(u.pathname);return m?{id:'arxiv:'+m[1],url:'https://arxiv.org/abs/'+m[1]}:null;}
  if(u.protocol!=='https:')return null;
+ if(s==='nist-it'){if(u.hostname!=='www.nist.gov'||u.search||!/^\/news-events\/news\/\d{4}\/(?:0[1-9]|1[0-2])\/[a-z0-9][a-z0-9-]{0,179}$/.test(u.pathname)||u.href!==raw)return null;return {id:'nist:'+u.pathname,url:u.href};}
  if(s==='pib'){if(!['www.pib.gov.in','pib.gov.in'].includes(u.hostname)||!/^\/(?:PressReleasePage|PressReleseDetailm?|PressReleaseDetail)\.aspx$/i.test(u.pathname))return null;let bad=false;u.searchParams.forEach((_v,k)=>{if(!['PRID','lang','reg'].includes(k))bad=true});const id=u.searchParams.get('PRID');if(bad||u.searchParams.getAll('PRID').length!==1||!id||!/^\d{5,10}$/.test(id))return null;return {id:'pib:'+id,url:'https://www.pib.gov.in/PressReleasePage.aspx?PRID='+id};}
  if(u.hostname!=='www.ungeneva.org'||u.search||!/^\/en\/news-media\/(?:press-release|press-briefing|presentation-of-credentials|meeting-summary)\/\d{4}\/\d{2}\/[a-z0-9-]{1,180}$/.test(u.pathname))return null;return {id:'un:'+u.pathname,url:u.href};
  }catch{return null;}
 }
 // Editorial category is a deterministic heuristic, not political viewpoint classification.
-function classify(s:Source,title:string):Category {if(s==='arxiv-ai')return 'ai_ml';if(s==='arxiv-se')return 'technology';if(s==='un-geneva')return 'international';const t=title.toLowerCase();if(/\b(?:trade|economy|economic|exports?|inflation|banking|investment|gdp)\b/.test(t))return 'economy';if(/\b(?:delimitation|parliament|election|diplomacy|bilateral|geopolitics|foreign affairs)\b/.test(t))return 'politics';if(/\b(?:artificial intelligence|machine learning)\b/.test(t))return 'ai_ml';if(/\b(?:software|digital|technology|cyber|telecom)\b/.test(t))return 'technology';return 'national';}
+function classify(s:Source,title:string):Category {if(s==='arxiv-ai')return 'ai_ml';if(s==='arxiv-se')return 'technology';if(s==='un-geneva')return 'international';if(s==='nist-it')return /\b(?:artificial intelligence|machine learning|super intelligence|agentic ai|generative ai|ai)\b/i.test(title)?'ai_ml':'technology';const t=title.toLowerCase();if(/\b(?:trade|economy|economic|exports?|inflation|banking|investment|gdp)\b/.test(t))return 'economy';if(/\b(?:delimitation|parliament|election|diplomacy|bilateral|geopolitics|foreign affairs)\b/.test(t))return 'politics';if(/\b(?:artificial intelligence|machine learning)\b/.test(t))return 'ai_ml';if(/\b(?:software|digital|technology|cyber|telecom)\b/.test(t))return 'technology';return 'national';}
 function normalize(s:Source,title:unknown,url:unknown,date:unknown,observedAt:string):PublicHeadline|null{
  if(!plain(title,300)||!plain(url,512)||!civil(date)||date>localDay(observedAt))return null;
- const c=canonical(s,url);if(!c)return null;return {...c,source:s,title,category:classify(s,title),date,dateKind:s.startsWith('arxiv')?'first_submitted':'published',publisher:FEEDS[s].publisher,kind:FEEDS[s].kind,observedAt};
+ const c=canonical(s,url);if(!c||(s==='nist-it'&&new URL(c.url).pathname.slice(18,25).replace('/','-')!==date.slice(0,7)))return null;return {...c,source:s,title,category:classify(s,title),date,dateKind:s.startsWith('arxiv')?'first_submitted':'published',publisher:FEEDS[s].publisher,kind:FEEDS[s].kind,observedAt};
 }
 // Bounded XML subset: reject DTD/entities/PIs except initial XML declaration, require
 // balanced tags, unique attributes, no unknown entities, bounded depth/nodes. No DOM or external parser.
