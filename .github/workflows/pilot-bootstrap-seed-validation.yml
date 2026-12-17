@@ -1,0 +1,73 @@
+name: Locked pilot bootstrap and local D1 seed validation
+on:
+  push:
+    branches: ['validation-pilot-bootstrap-seed-20261217']
+    paths: ['.github/workflows/pilot-bootstrap-seed-validation.yml']
+permissions:
+  contents: read
+jobs:
+  runtime:
+    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' && github.ref == 'refs/heads/validation-pilot-bootstrap-seed-20261217' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Require committed lock and review digest
+        run: |
+          test -f package-lock.json
+          test -f reviewed-lock.sha256
+          # Bind the approved digest to the exact lockfile, never another file.
+          test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
+          node scripts/validate-lock.mjs
+      - name: Install reviewed lock without scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+      - name: Exact protected HTTPS bootstrap and seed handoff
+        run: node --experimental-strip-types --test tests/pilot-owner-bootstrap.test.mjs
+      - name: Isolated local D1 setup and fail-closed seed phases
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          state=$(mktemp -d "${RUNNER_TEMP:?}/pcc-seed.XXXXXX")
+          config=$(mktemp "$PWD/pcc-pilot-ci.XXXXXX.json")
+          trap 'rm -rf -- "$state"; rm -f -- "$config"' EXIT
+          export WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false
+          node --input-type=module - "$state" "$config" <<'NODE'
+          import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {buildPilotSeed} from './scripts/pilot-seed.mjs';
+          const [state,config]=process.argv.slice(2);
+          const cfg=JSON.parse(readFileSync('wrangler.hosted-pilot.template.jsonc','utf8'));
+          cfg.d1_databases[0].database_name='pcc-pilot-ci-db';
+          cfg.d1_databases[0].database_id='00000000-0000-4000-8000-000000000001';
+          mkdirSync('dist/web',{recursive:true});
+          writeFileSync(config,JSON.stringify(cfg));
+          for(const phase of ['seed-disabled','verify-disabled','enable','verify-enabled'])
+            writeFileSync(join(state,phase+'.sql'),buildPilotSeed('synthetic-subject',phase),{mode:0o600,flag:'wx'});
+          writeFileSync(join(state,'wrong.sql'),buildPilotSeed('wrong-subject','enable'),{mode:0o600,flag:'wx'});
+          NODE
+          d1() { ./node_modules/.bin/wrangler d1 execute DB --local --config "$config" --persist-to "$state/d1" --file "$1" --json > "$state/result.json"; }
+          check() { d1 "$1"; node --input-type=module - "$state/result.json" <<'NODE'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          assert.equal(r.length,1);assert.equal(r[0].success,true);
+          assert.deepEqual(r[0].results,[{exact_pilot_state:1}]);
+          NODE
+          }
+          d1 migrations/hosted-pilot/0001_auth.sql
+          d1 migrations/hosted-pilot/0002_scope_preferences.sql
+          d1 "$state/seed-disabled.sql"
+          check "$state/verify-disabled.sql"
+          d1 "$state/wrong.sql"
+          check "$state/verify-disabled.sql"
+          d1 "$state/enable.sql"
+          check "$state/verify-enabled.sql"
+          echo "Local D1: disabled seed, wrong subject denied, enabled verification passed"
