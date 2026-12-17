@@ -13,7 +13,7 @@ test('NIST exact source traverses existing primary D1 SQL, authenticated reader 
  const b={principal:{kind:'owner',ownerId:owner,sessionId:'fixture-session',issuer:'https://issuer.invalid',subject:'fixture-subject',expiresAtMs:now+3600000,revoked:false},recipientScope:recipient,authorityEpoch:2,recoveryEpoch:3,configRevision:4,requestNowMs:now,scopeExpiresAtMs:now+1800000};
  db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)').run(owner,b.principal.issuer,b.principal.subject,2,1,1);
  db.prepare('INSERT INTO app_owner_scope VALUES(?,?,?,?,?,?,?)').run(owner,recipient,2,3,4,1,1);
- db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)').run('fixture-hash',b.principal.sessionId,owner,b.principal.issuer,b.principal.subject,2,now-1000,b.principal.expiresAtMs,'fixture-sealed',0);
+ db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)').run('fixture-hash',b.principal.sessionId,owner,b.principal.issuer,b.principal.subject,2,b.principal.expiresAtMs-28800000,b.principal.expiresAtMs,'fixture-sealed',0);
  const policy={source:'nist-it',revision:1,validUntil:iso(now+1200000),display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false};
  const url='https://www.nist.gov/news-events/news/2026/12/synthetic-ai-standard';
  const rss='<rss version="2.0"><channel><item><title>Synthetic AI standard</title><link>'+url+'</link><pubDate>Wed, 16 Dec 2026 12:00:00 GMT</pubDate></item></channel></rss>';
