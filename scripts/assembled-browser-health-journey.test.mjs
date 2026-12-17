@@ -14,21 +14,25 @@ async function until(f,ms=30000){
  while(Date.now()<end){try{const x=await f();if(x)return x;}catch(e){if(e.message!=='CDP command failed'&&e.message!=='browser evaluation failed')throw e;}await sleep(100);}
  throw Error('browser acceptance deadline');
 }
-async function connect(port){
+async function connect(port,origin){
  const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(3000)})).json();
  const target=targets.find(x=>x.type==='page'),url=new URL(target.webSocketDebuggerUrl);
  a.equal(url.hostname,'127.0.0.1');a.equal(url.port,String(port));a.equal(url.protocol,'ws:');
  const ws=new WebSocket(url.href);
  await new Promise((ok,no)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',no,{once:true});});
- let id=0,puts=0;const pending=new Map();
+ let id=0,puts=0;const pending=new Map(),trace=[];
+ const label=raw=>{try{const u=new URL(raw);if(u.origin!==origin)return null;const p=u.pathname;return ({'/':'root','/api/v1/auth/start':'start','/__fixture_authorize':'authorize','/api/v1/auth/callback':'callback','/api/v1/auth/session':'session','/api/v1/me':'scope','/api/v1/preferences':'preferences'})[p]??(/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p)?'asset':null);}catch{return null;}};
+ const note=r=>{const route=label(r.url);if(route&&trace.length<64&&Number.isInteger(r.status))trace.push({route,status:r.status});};
  ws.addEventListener('message',e=>{const m=JSON.parse(e.data);
   if(m.id){const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);if(m.error)p.no(Error('CDP command failed'));else p.ok(m.result);}
+  if(m.method==='Network.responseReceived')note(m.params.response);
+  if(m.method==='Network.requestWillBeSent'&&m.params.redirectResponse)note(m.params.redirectResponse);
   if(m.method==='Network.requestWillBeSent'&&m.params.request.method==='PUT'&&/\/api\/v1\/health\/[^/]+\/manual\//.test(new URL(m.params.request.url).pathname))puts++;
  });
  const call=(method,params={})=>new Promise((ok,no)=>{const k=++id,timer=setTimeout(()=>{pending.delete(k);no(Error('CDP timeout'));},10000);pending.set(k,{ok,no,timer});ws.send(JSON.stringify({id:k,method,params}));});
  const run=async expression=>{const x=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(x.exceptionDetails)throw Error('browser evaluation failed');return x.result.value;};
  const close=()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();};
- return {call,run,close,puts:()=>puts};
+ return {call,run,close,puts:()=>puts,trace:()=>trace.slice()};
 }
 test('actual browser records, recovers a lost receipt, reloads durable health and signs out',{timeout:240000},async t=>{
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;
@@ -39,14 +43,20 @@ test('actual browser records, recovers a lost receipt, reloads durable health an
  let browserError=false;child.on('error',()=>{browserError=true});
  t.after(async()=>{if(child.exitCode===null&&!browserError){const ended=new Promise(ok=>child.once('exit',ok));child.kill('SIGTERM');await Promise.race([ended,sleep(3000)]);if(child.exitCode===null){child.kill('SIGKILL');await Promise.race([ended,sleep(3000)]);}}rmSync(dir,{recursive:true,force:true});});
  const port=await until(()=>{a.equal(browserError,false);a.equal(child.exitCode,null);try{const p=Number(readFileSync(join(dir,'DevToolsActivePort'),'utf8').split('\n')[0]);return Number.isInteger(p)&&p>0&&p<=65535?p:false;}catch{return false;}});
- const b=await connect(port);t.after(()=>b.close());
+ const b=await connect(port,f.origin);t.after(()=>b.close());
  await b.call('Network.enable');await b.call('Page.enable');
  await b.call('Page.navigate',{url:f.origin+'/'});
  const button=(text,selector='button')=>'[...document.querySelectorAll('+JSON.stringify(selector)+')].find(x=>x.textContent.trim()==='+JSON.stringify(text)+'&&!x.disabled)';
  const click=async(text,selector='button')=>{const expr=button(text,selector);await until(()=>b.run('!!('+expr+')'));await b.run('('+expr+').click(); true');};
  const health='.ha-feature',field=health+' input[aria-label="Daily value in kg"]';
  const waitText=text=>until(()=>b.run('document.querySelector('+JSON.stringify(health)+')?.innerText.includes('+JSON.stringify(text)+')===true'));
- await click('Sign in');await click('Health and analytics','nav button');
+ await click('Sign in');
+ try{await click('Health and analytics','nav button');}
+ catch(e){
+  const state=await b.run('({root:!!document.getElementById("root"),navigation:!!document.querySelector("nav"),signIn:!!document.querySelector("form[action=\\\"/api/v1/auth/start\\\"]"),status:!!document.querySelector("[role=status]")})').catch(()=>null);
+  console.log(JSON.stringify({phase:'health-navigation',trace:b.trace(),state}));
+  throw e;
+ }
  await waitText('Write admission ready');
  const ready=()=>until(()=>b.run('!!document.querySelector('+JSON.stringify(field)+')&&!document.querySelector('+JSON.stringify(field)+').disabled'));
  async function save(value,key){
