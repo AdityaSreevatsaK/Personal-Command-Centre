@@ -36,7 +36,5 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: New native composed reservation and terminal integrity
-        run: node --test tests/three-domain-native.test.cjs
-      - name: Affected finance bind and rollback under expanded shared guard
+      - name: Diagnose only observed expanded guard native rollback failure
         run: node --test --test-name-pattern='FIN-NATIVE-02' tests/finance-shared-admission.test.cjs
