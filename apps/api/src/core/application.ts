@@ -38,6 +38,7 @@ function launcher(path:string):LauncherRoute|null{
 // Fixed route ownership; specialists validate their subpath, query, scope and body.
 export function featureFor(path:string):FeatureId|null{
  if(launcher(path))return 'gateway';
+ if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';
  if(path==='/api/v1/intelligence/v2')return 'intelligence';
  if(path==='/api/v1/productivity/write-status')return 'productivity';
  const m=/^\/api\/v1\/([a-z]+)(?:\/[A-Za-z0-9_-]{1,128}){0,4}$/.exec(path);
@@ -113,6 +114,18 @@ export function createApplication(ports:ApplicationPorts){
    if(path.startsWith('/api/')){
     const feature=featureFor(path),p=feature?features.get(feature):undefined;if(!p)return fail('NOT_FOUND',id);
     if(url.search.length>2048)return fail('INVALID_INPUT',id);
+    if(feature==='finance'){
+     if(url.search)return fail('INVALID_INPUT',id);
+     const read=path==='/api/v1/finance/ledger'||path==='/api/v1/finance/write-status';
+     if(request.method!==(read?'GET':'POST'))return method(read?'GET':'POST');
+     const handler=read?p.read:path==='/api/v1/finance/reconcile'?p.reconcile:p.mutate;
+     if(!handler)return fail('UNAVAILABLE',id);
+     if(!read&&!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
+     const response=await handler(request,ctx,id);
+     // The delegated finance route performs final independent proof/scope checks.
+     // No intervening asynchronous release step after accepting its bounded acknowledgement.
+     return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
+    }
     const route=launcher(path);
     if(route){
      if(url.search)return fail('INVALID_INPUT',id);
