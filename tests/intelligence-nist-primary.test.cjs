@@ -25,5 +25,11 @@ test('NIST exact source traverses existing primary D1 SQL, authenticated reader 
  const run=()=>{const signal=new AbortController().signal;return readAuthenticatedPublicV2(b,async()=>b,createV2PrimaryPort(d1,V2_PRIMARY_SELECT,async()=>structuredClone(admission),()=>now),signal,()=>now);};
  const r=await run();a.equal(r.ok,true);const v=decodePublicIntelligence(r.data,now);a.ok(v);a.equal(v.briefing.data.items[0].source,'nist-it');a.equal(v.briefing.data.items[0].acquisition,'feed');a.equal(v.briefing.data.categories.ai_ml,'partial');a.equal(v.briefing.data.categories.economy,'unknown');a.equal(decodePublicIntelligence({...r.data,briefing:{...r.data.briefing,data:{...r.data.briefing.data,items:[{...r.data.briefing.data.items[0],kind:'research_preprint'}]}}},now),null);
  db.exec('UPDATE intelligence_v2_snapshot SET state_revision=8');a.equal((await run()).ok,false);db.exec('UPDATE intelligence_v2_snapshot SET state_revision=7');
- admission={...admission,news:[]};const omitted=await run();a.equal(omitted.ok,true);a.equal(omitted.data.briefing.data,null);
+ // An extra independently unadmitted row in the same scope must not be hidden.
+ const put=(o,r,e,k)=>db.prepare('INSERT INTO intelligence_v2_snapshot VALUES(?,?,?,?,?,?,?,?,?)').run(o,r,e,k,'a'.repeat(64),1,6,7,'{}');
+ const del=(o,r,k)=>db.prepare('DELETE FROM intelligence_v2_snapshot WHERE owner=? AND recipient=? AND key=?').run(o,r,k);
+ put('foreign-owner',recipient,3,'pib');put(owner,'foreign-recipient',3,'pib');a.equal((await run()).ok,true);
+ put(owner,recipient,3,'pib');a.equal((await run()).ok,false);db.prepare('UPDATE intelligence_v2_snapshot SET recovery_epoch=2 WHERE owner=? AND recipient=? AND key=?').run(owner,recipient,'pib');a.equal((await run()).ok,false);del(owner,recipient,'pib');
+ admission={...admission,news:[]};a.equal((await run()).ok,false);
+ del(owner,recipient,'nist-it');const empty=await run();a.equal(empty.ok,true);a.equal(empty.data.briefing.data,null);
 });
