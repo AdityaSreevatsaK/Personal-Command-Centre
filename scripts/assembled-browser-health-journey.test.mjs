@@ -29,7 +29,7 @@ async function connect(port,origin){
   if(m.method==='Network.requestWillBeSent'&&m.params.redirectResponse)note(m.params.redirectResponse);
   if(m.method==='Network.requestWillBeSent'&&m.params.request.method==='PUT'&&/\/api\/v1\/health\/[^/]+\/manual\//.test(new URL(m.params.request.url).pathname))puts++;
  });
- const call=(method,params={})=>new Promise((ok,no)=>{const k=++id,timer=setTimeout(()=>{pending.delete(k);no(Error('CDP timeout'));},10000);pending.set(k,{ok,no,timer});ws.send(JSON.stringify({id:k,method,params}));});
+ const call=(method,params={},timeout=10000)=>new Promise((ok,no)=>{const k=++id,timer=setTimeout(()=>{pending.delete(k);no(Error('CDP timeout'));},timeout);pending.set(k,{ok,no,timer});ws.send(JSON.stringify({id:k,method,params}));});
  const run=async expression=>{const x=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(x.exceptionDetails)throw Error('browser evaluation failed');return x.result.value;};
  const close=()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();};
  return {call,run,close,puts:()=>puts,trace:()=>trace.slice()};
@@ -37,13 +37,35 @@ async function connect(port,origin){
 test('actual browser records, recovers a lost receipt, reloads durable health and signs out',{timeout:240000},async t=>{
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;
  a.ok(chrome&&isAbsolute(chrome),'approved installed Chromium executable required');
- const f=await startAssembledWorker({scenario:'health-write-journey'});t.after(()=>f.close());
+ const f=await startAssembledWorker({scenario:'health-write-journey'});
+ let stopBrowser=async()=>{};
+ t.after(async()=>{try{await stopBrowser();}finally{await f.close();}});
  const dir=mkdtempSync(join(tmpdir(),'pcc-health-browser-'));
+ stopBrowser=async()=>rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
  const child=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-sync','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+dir,'--ignore-certificate-errors-spki-list='+f.spkiSha256,'about:blank'],{stdio:'ignore',env:{PATH:process.env.PATH,HOME:dir,TMPDIR:dir}});
- let browserError=false;child.on('error',()=>{browserError=true});
- t.after(async()=>{if(child.exitCode===null&&!browserError){const ended=new Promise(ok=>child.once('exit',ok));child.kill('SIGTERM');await Promise.race([ended,sleep(3000)]);if(child.exitCode===null){child.kill('SIGKILL');await Promise.race([ended,sleep(3000)]);}}rmSync(dir,{recursive:true,force:true});});
- const port=await until(()=>{a.equal(browserError,false);a.equal(child.exitCode,null);try{const p=Number(readFileSync(join(dir,'DevToolsActivePort'),'utf8').split('\n')[0]);return Number.isInteger(p)&&p>0&&p<=65535?p:false;}catch{return false;}});
- const b=await connect(port,f.origin);t.after(()=>b.close());
+ let browserError=false,b=null;
+ let bodyComplete=false;
+ // Register exit before navigation; a signalled child has null exitCode.
+ const ended=new Promise(resolve=>{child.once('exit',resolve);child.once('error',()=>{browserError=true;resolve();});});
+ const running=()=>!browserError&&child.exitCode===null&&child.signalCode===null;
+ const waitExit=async ms=>{
+  if(!running())return true;
+  let timer;try{return await Promise.race([ended.then(()=>!running()),new Promise(resolve=>{timer=setTimeout(()=>resolve(false),ms);})]);}finally{clearTimeout(timer);}
+ };
+ stopBrowser=async()=>{
+  // Graceful scoped Browser.close first; then close the page CDP connection.
+  // Do not kill other Chrome processes or remove a live profile.
+  if(b&&running()){await b.call('Browser.close',{},2000).catch(()=>{});}
+  b?.close();
+  if(!await waitExit(3000)){child.kill('SIGTERM');if(!await waitExit(3000)){child.kill('SIGKILL');a.equal(await waitExit(3000),true,'scoped browser exit deadline');}}
+  a.equal(running(),false,'browser must exit before profile removal');
+  // Chrome descendants can finish writing after parent exit. Retry only the
+  // owned synthetic profile, bounded; a persistent cleanup failure is fatal.
+  rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  console.log(JSON.stringify({phase:'browser-teardown',bodyComplete,profileRemoved:true}));
+ };
+ const port=await until(()=>{a.equal(running(),true,'browser exited before CDP ready');try{const p=Number(readFileSync(join(dir,'DevToolsActivePort'),'utf8').split('\n')[0]);return Number.isInteger(p)&&p>0&&p<=65535?p:false;}catch{return false;}});
+ b=await connect(port,f.origin);
  await b.call('Network.enable');await b.call('Page.enable');
  await b.call('Page.navigate',{url:f.origin+'/'});
  const button=(text,selector='button')=>'[...document.querySelectorAll('+JSON.stringify(selector)+')].find(x=>x.textContent.trim()==='+JSON.stringify(text)+'&&!x.disabled)';
@@ -68,16 +90,17 @@ test('actual browser records, recovers a lost receipt, reloads durable health an
   await click('Save',health+' button');
  }
  await save('81','health-create');await waitText('Record saved.');await waitText('81 kg');await ready();
- a.equal(b.puts(),1);
+ a.equal(b.puts(),1);console.log(JSON.stringify({phase:'health-create',passed:true,puts:1}));
  await save('80.5','health-lost');await waitText('Save not confirmed.');await waitText('80.5 kg');
  await until(()=>b.run('document.querySelector('+JSON.stringify(field)+')?.disabled===true'));
- a.equal(b.puts(),2);
- await click('Check write status',health+' button');await waitText('Write admission ready');await ready();a.equal(b.puts(),2);
- await save('80','health-final');await waitText('Record saved.');await waitText('80 kg');await ready();a.equal(b.puts(),3);
+ a.equal(b.puts(),2);console.log(JSON.stringify({phase:'health-held',passed:true,puts:2}));
+ await click('Check write status',health+' button');await waitText('Write admission ready');await ready();a.equal(b.puts(),2);console.log(JSON.stringify({phase:'health-reconciled',passed:true,puts:2}));
+ await save('80','health-final');await waitText('Record saved.');await waitText('80 kg');await ready();a.equal(b.puts(),3);console.log(JSON.stringify({phase:'health-final',passed:true,puts:3}));
  // Reload same authenticated session; no second login or forged authority mirror.
- await b.run('window.__syntheticBeforeReload=true');await b.call('Page.reload');await until(()=>b.run('window.__syntheticBeforeReload!==true&&document.readyState!=="loading"'));await click('Health and analytics','nav button');await waitText('80 kg');await waitText('Write admission ready');a.equal(b.puts(),3);
+ await b.run('window.__syntheticBeforeReload=true');await b.call('Page.reload');await until(()=>b.run('window.__syntheticBeforeReload!==true&&document.readyState!=="loading"'));await click('Health and analytics','nav button');await waitText('80 kg');await waitText('Write admission ready');a.equal(b.puts(),3);console.log(JSON.stringify({phase:'health-reload',passed:true,puts:3}));
  await click('Sign out');await until(()=>b.run('!document.querySelector(".ha-feature")'));
  // DOM retirement is synchronous; wait for actual logout acknowledgement before probing old access.
  await until(()=>b.run('document.querySelector("main [role=status]")?.textContent.trim()==="Signed out."'));
  a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/health/synthetic-profile/summary?days=7",{credentials:"same-origin",cache:"no-store",redirect:"error"});return r.status})()'),401);a.equal(b.puts(),3);
+ bodyComplete=true;console.log(JSON.stringify({phase:'health-body-complete',passed:true,puts:3,logoutDenied:true}));
 });
