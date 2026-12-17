@@ -1,5 +1,6 @@
 // Explicit authenticated composition. All feature reads use existing services and primary storage.
 // No default authority, provider, credential, mutation admission or scheduler.
+import {createFinanceRoute,type FinanceRoutePort} from '../modules/finance/route';
 import {createHealthWriteRoute,type HealthWritePort} from './health-write-route';
 import {createProductivityWriteRoute,type ProductivityWritePort} from './productivity-write-route';
 import {createAuthenticatedApplication,type CompositionOptions} from './authenticated-application';
@@ -39,7 +40,7 @@ export type ReadPorts=Readonly<{
  automation?:Readonly<{db:PreferencesDatabase;retention:PageRetention}>;
  intelligence?:Readonly<{db:PrimaryDatabase;authority:IndependentAuthority;v2?:Readonly<{db:V2PrimaryDatabase;readAuthority:PublicV2Port['readAuthority']}>}>;
 }>;
-export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;healthWrites?:HealthWritePort};
+export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;healthWrites?:HealthWritePort;finance?:FinanceRoutePort};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 function binding(c:ApplicationContext):ReadBinding{
  const {kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked}=c.principal;
@@ -155,14 +156,16 @@ function intelligenceRead(port:NonNullable<ReadPorts['intelligence']>,resolve:Re
  };
 }
 export function createAssembledApplication(options:AssemblyOptions){
- const {readPorts,productivityWrites,healthWrites,...auth}=options,clock=auth.clock??Date.now;
+ const {readPorts,productivityWrites,healthWrites,finance,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;
   const healthWrite=healthWrites&&health&&Object.is(healthWrites.db,health.db)?createHealthWriteRoute(healthWrites,{profile:b=>health.profile(binding(b)),grant:(p,id,n)=>health.authority.grant(p,id,n)},resolve,auth.origin,clock):null;
   const healthReadPort=health?healthRead(health,resolve,clock):null;
   const productivity=readPorts.productivity?productivityRead(readPorts.productivity,resolve,clock):null;
+  const financeRoute=finance&&Object.is(finance.db,auth.db)?createFinanceRoute(finance,resolve,auth.origin,clock):null;
   const features:FeatureRegistry={
+   ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),
    ...(readPorts.intelligence?{intelligence:{enabled:true,read:intelligenceRead(readPorts.intelligence,resolve,clock),prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),readPorts.intelligence!,signal,clock);}} as const}:{}),
    ...(productivity?{productivity:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>new URL(r.url).pathname==='/api/v1/productivity/write-status'?(write?write.status(r,c,id):ok({writable:false})):productivity(r,c,id),...(write?{mutate:write.mutate}:{})} as const}:{}),
    ...(readPorts.gateway?{gateway:{enabled:true,read:gatewayRead(readPorts.gateway,resolve,clock)} as const}:{}),
