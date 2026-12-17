@@ -6,6 +6,9 @@ const headers=()=>new Headers({'Cache-Control':'private, no-store','Content-Secu
 function rejected(code:'FORBIDDEN'|'UNAUTHENTICATED'|'UNAVAILABLE',status:number){return Response.json({ok:false,error:{code,correlationId:crypto.randomUUID()}},{status,headers:headers()});}
 function signInShell(enabled:boolean){
  const h=headers();h.set('Content-Type','text/html; charset=utf-8');
+ // The public root form POST must carry its real same-origin Origin header.
+ // no-referrer on a navigation POST makes Origin null; keep cross-origin referrers suppressed.
+ h.set('Referrer-Policy','same-origin');
  // Static, non-sensitive, no scripts, styles, identifiers or CSRF token.
  const action=enabled?'<form action="/api/v1/auth/start" method="post"><button type="submit">Sign in</button></form>':'<p>Sign-in is not configured.</p>';
  return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Personal Command Centre</title><main><h1>Personal Command Centre</h1><p>Sign in to access your workspace.</p>'+action+'<p><a href="/">Verify access</a></p></main></html>',{headers:h});
