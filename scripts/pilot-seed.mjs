@@ -1,5 +1,6 @@
-import {readFileSync, writeFileSync} from 'node:fs';
-import {pathToFileURL} from 'node:url';
+import {constants, closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync, writeFileSync} from 'node:fs';
+import {dirname, isAbsolute, relative, resolve, sep} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 // Offline SQL generation only. Input must be the subject already verified by
 // the separately reviewed signed-provider bootstrap; this tool is not a verifier.
@@ -17,6 +18,36 @@ export function verifiedSubject(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2 || !Object.hasOwn(value,'subject') || !Object.hasOwn(value,'issuer') || value.issuer !== 'https://huggingface.co') throw Error('input shape');
   subjectLiteral(value.subject);
   return value.subject;
+}
+// Exact bytes from writeVerifiedSubject: no BOM, invalid UTF-8, duplicate keys,
+ // extra fields, reordering or whitespace. This does not itself verify a JWT.
+export function parseVerifiedSubject(raw) {
+  if (!(raw instanceof Uint8Array) || raw.length < 1 || raw.length > 4096) throw Error('input length');
+  const text = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(raw);
+  const value = JSON.parse(text), subject = verifiedSubject(value);
+  if (text !== JSON.stringify({issuer:'https://huggingface.co',subject})) throw Error('noncanonical identity');
+  return subject;
+}
+function privatePath(path) {
+  const target = resolve(path), parent = dirname(target), info = lstatSync(parent);
+  const repo = realpathSync(fileURLToPath(new URL('../',import.meta.url)));
+  const rel = relative(repo,target);
+  if (rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..'+sep))) throw Error('path must be outside repository');
+  if (!info.isDirectory() || info.isSymbolicLink() || realpathSync(parent)!==parent || (process.platform!=='win32' && (info.uid!==process.getuid() || (info.mode&0o077)!==0))) throw Error('private directory required');
+  return target;
+}
+function privateSubjectFile(path) {
+  const target=privatePath(path), info=lstatSync(target);
+  if (!info.isFile() || info.isSymbolicLink() || (process.platform!=='win32' && (info.uid!==process.getuid() || (info.mode&0o077)!==0))) throw Error('private identity file required');
+  const fd=openSync(target,constants.O_RDONLY|(constants.O_NOFOLLOW??0));
+  try {
+    const opened=fstatSync(fd);
+    if (!opened.isFile() || opened.dev!==info.dev || opened.ino!==info.ino || opened.size<1 || opened.size>4096 || (process.platform!=='win32' && (opened.uid!==process.getuid() || (opened.mode&0o077)!==0))) throw Error('identity file changed');
+    const raw=Buffer.alloc(4097);let count=0;
+    while(count<raw.length){const n=readSync(fd,raw,count,raw.length-count,null);if(n===0)break;count+=n;}
+    if(count!==opened.size||count>4096||fstatSync(fd).size!==opened.size)throw Error('identity file changed');
+    return parseVerifiedSubject(raw.subarray(0,count));
+  } finally {closeSync(fd);}
 }
 export function buildPilotSeed(subject, phase) {
   const s = subjectLiteral(subject);
@@ -42,13 +73,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const [phase, subjectFile, outputFile, ...rest] = process.argv.slice(2);
     if (!phase || !subjectFile || !outputFile || rest.length) throw Error('arguments');
-    const raw = readFileSync(subjectFile);
-    if (raw.length > 4096) throw Error('input length');
-    const value = JSON.parse(raw.toString('utf8'));
-    const sql = buildPilotSeed(verifiedSubject(value),phase);
+    const subject = privateSubjectFile(subjectFile);
+    const target = privatePath(outputFile);
+    const sql = buildPilotSeed(subject,phase);
     // Refuse overwrite; generated SQL contains identity, even in hex. Keep it
     // on a trusted local filesystem outside the repository; delete after use.
-    writeFileSync(outputFile,sql,{flag:'wx',mode:0o600});
+    writeFileSync(target,sql,{flag:'wx',mode:0o600});
     process.stdout.write('Local SQL file created; no remote operation performed.\n');
   } catch { process.stderr.write('Pilot SQL generation refused. Check local input and output paths.\n'); process.exitCode=1; }
 }
