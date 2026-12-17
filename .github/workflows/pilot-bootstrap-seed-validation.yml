@@ -28,8 +28,8 @@ jobs:
           node scripts/validate-lock.mjs
       - name: Install reviewed lock without scripts
         run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
-      - name: Exact canonical identity CLI and private path regressions
+      - name: Exact bootstrap private output and checkout exclusion regressions
         run: |
-          test "$(git rev-parse HEAD:scripts/pilot-seed.mjs)" = 6a83cabc79143f044af7ff3b6a7730043612f21ee63ef5a6141521ac4f172d91
-          test "$(git rev-parse HEAD:tests/pilot-seed-cli.test.mjs)" = 45f8f84d278fb562a8df2aba5567f1720f62f5ab0df9657dae8f96e942970ad5
-          node --test tests/pilot-seed-cli.test.mjs
+          test "$(git rev-parse HEAD:scripts/pilot-owner-bootstrap.mjs)" = f746a6251ca1bfb28ee3f509377dbffcc31f900dd55b64f15dff9547fb29fa5b
+          test "$(git rev-parse HEAD:tests/pilot-bootstrap-private-output.test.mjs)" = 3f332555a341b8d98c9adf6717ed3afcd5b9867eeb08a4c77f421c522fb33cb2
+          node --test tests/pilot-bootstrap-private-output.test.mjs
