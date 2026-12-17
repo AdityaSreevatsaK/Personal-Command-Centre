@@ -38,7 +38,7 @@ function fixture(t,options={}){
  const one=sql=>db.prepare(sql).get(),state=()=>({job:one('SELECT state,revision FROM pcc_automation_job'),occ:one('SELECT state,revision FROM tx_occurrence'),ticket:one('SELECT state FROM pcc_scheduler_tick'),attempt:one('SELECT state,execution_used,scheduled_capture,scheduled_settlement FROM tx_attempt'),epoch:one('SELECT mutation_epoch FROM tx_authority').mutation_epoch,quota:one('SELECT remaining_queries,remaining_reads,remaining_writes,remaining_calls FROM pcc_scheduler_quota'),runs:one('SELECT count(*) AS n FROM pcc_automation_run').n,receipts:one('SELECT count(*) AS n FROM tx_receipt').n,events:one('SELECT count(*) AS n FROM tx_event').n,outbox:one('SELECT count(*) AS n FROM tx_outbox').n,markers:one('SELECT count(*) AS n FROM tx_batch_guard').n});
  const witness=()=>({original:originalCapture,capture:heldCapture,settlement:finishProposal,quotaProof:fresh.quotaProof,refresh:{grant:fresh.grant,retentionProofId:fresh.retention.proofId,retentionDeadlineMs:fresh.retention.deadlineMs},validatedAtMs:validatedAt});
  const recover=(w=witness(),over={})=>reconcileScheduledReceipt(adapter,{async verify(b){return {...b,authorityEpoch:1,recoveryEpoch:2,configRevision:3,restoreWitnessId:'restore1',retentionProofId:'recover1',deadlineMs:start+7000,...over}}},w,()=>appNow);
- return {db,make,scan,claim,finish,state,receiptId,start,witness,recover,emitted,accounting,grant,core:()=>directCore,lose:()=>{lose=true},late:x=>{late=x},setSql:x=>{sqlNow=x},setApp:x=>{appNow=x}};
+ return {db,make,scan,claim,finish,state,receiptId,start,witness,recover,emitted,accounting,grant,clock:()=>appNow,core:()=>directCore,lose:()=>{lose=true},late:x=>{late=x},setSql:x=>{sqlNow=x},setApp:x=>{appNow=x}};
 }
 async function claimHeld(f,s){const sc=await f.scan(s);a.ok(sc);const c=await s.claim(f.claim(sc));a.ok(c);return c}
 function assertHeld(f){const x=f.state();a.equal(x.ticket.state,'held');a.equal(x.attempt.state,'open');a.equal(x.attempt.execution_used,1);a.equal(x.job.state,'claimed');a.equal(x.occ.state,'claimed');a.equal(x.epoch,9);a.deepEqual(Object.values(x.quota),[0,0,0,0]);a.equal(x.receipts,0);a.equal(x.markers,0)}
@@ -106,4 +106,23 @@ test('direct shared core rejects all four untrusted policy variations before deb
   if(field==='maxAttempts'){p.expected.notification.dispatch.maxAttempts++;p.notification.dispatch.maxAttempts++;}
   a.equal(await f.core().prepareClaim(p,f.grant),null);assertScanned(f);
  });
+});
+
+test('actual dispatcher plus pinned selector through shared scheduler, committed receipt and user-facing inbox projection',async t=>{
+ const {dispatchReminderTick}=require('../.build/apps/api/src/jobs/dispatcher');
+ const {selectTick}=require('../.build/apps/api/src/jobs/upstream/scheduler');
+ const {createInboxService}=require('../.build/apps/api/src/jobs/inbox');
+ const f=fixture(t),store=f.make();
+ const result=await dispatchReminderTick(store,selectTick,f.clock);
+ a.deepEqual(result,{status:'completed',code:'AVAILABLE'});
+ const x=f.state();a.equal(x.job.state,'completed');a.equal(x.occ.state,'delivered');a.equal(x.attempt.state,'committed');a.equal(x.epoch,10);a.deepEqual([x.receipts,x.runs,x.events,x.outbox,x.markers],[1,1,1,1,0]);
+ // Same durable row, actual inbox DTO validation/projection. This fixture supplies
+ // a scoped synthetic store, not the authenticated page-proof storage/HTTP route.
+ const inbox=createInboxService({async list(b){const rows=f.db.prepare("SELECT payload FROM tx_occurrence WHERE owner=? AND recipient=? AND state='delivered'").all(b.ownerScope,b.recipientScope);return {items:rows.map(r=>JSON.parse(r.payload)),nextCursor:null}},async markRead(){throw Error('disabled')},async reconcile(){return null}},f.clock);
+ const view=await inbox.list({ownerScope:f.grant.ownerScope,recipientScope:f.grant.recipientScope,sessionId:'synthetic-session',authorityEpoch:1,recoveryEpoch:2,expiresAtMs:f.grant.expiresAtMs});
+ a.equal(view.ok,true);a.equal(view.data.items.length,1);a.deepEqual(view.data.items[0],{id:f.receiptId,revision:3,category:'task',scheduledForUtc:new Date(f.start-10000).toISOString(),readAt:null,safeTitle:'Task reminder'});
+ const metrics=f.accounting.snapshot();
+ a.deepEqual(f.emitted.map(batch=>batch.length),[5,1,1,10,14]);a.deepEqual([metrics.batchCalls,metrics.statementsAttempted,metrics.statementsAcknowledged,metrics.rowsReturned,metrics.logicalChanges,metrics.missingChangeMetadata,metrics.unconfirmedBatches],[5,31,31,2,36,0,0]);
+ a.ok(metrics.maxBindParameters<=100&&metrics.maxStatementBytes<=100000);
+ console.log('dispatcher synthetic accounting',JSON.stringify(metrics));
 });

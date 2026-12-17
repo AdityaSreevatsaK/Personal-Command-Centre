@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22.24.0'
           package-manager-cache: false
-      - name: Select exact reviewed scheduler compatibility and merged backup delta
+      - name: Select exact composed backup and dispatcher tranche
         id: tranche
         shell: bash
         env:
@@ -27,24 +27,24 @@ jobs:
           narrow=false
           paths_file=$(mktemp)
           trap 'rm -f -- "$paths_file"' EXIT
-          if [[ "$BASE_SHA" == "4b8b53906c75f5a6e30c69e0e08fb79ff7ac3f6570a1fab048e59024ec69159b" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
+          if [[ "$BASE_SHA" == "21cc23deb9fa4b4a4d41aba734dfcd5e4260536a04987e0dbf500ec2c91e3cf1" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
             narrow=true
             changed=0
             while IFS= read -r -d '' path; do
               changed=$((changed+1))
               case "$path" in
                 .github/workflows/functional-services-validation.yml|\
-                .github/workflows/persistent-feature-validation.yml|\
-                apps/api/src/core/scheduled-attempt-integrity.ts|\
-                apps/api/src/security/backup-envelope.ts|\
-                packages/testing/fixtures/productivity-admission.sql|\
-                tests/backup-envelope.test.cjs) ;;
+                apps/api/src/jobs/upstream/scheduler.ts|\
+                apps/api/src/security/backup-keyring.ts|\
+                tests/backup-keyring-integration.test.cjs|\
+                tests/backup-keyring.test.cjs|\
+                tests/scheduled-shared-core.test.cjs) ;;
                 *) narrow=false ;;
               esac
             done < "$paths_file"
             if [[ "$changed" -ne 6 ]]; then narrow=false; fi
           fi
-          echo "scheduler=$narrow" >> "$GITHUB_OUTPUT"
+          echo "composed=$narrow" >> "$GITHUB_OUTPUT"
       - name: Require committed lock and review digest
         run: |
           test -f package-lock.json
@@ -59,7 +59,7 @@ jobs:
           npm run check:snapshot
           ./node_modules/.bin/tsc -p tsconfig.local.json
       - name: Locked first feature tranche and affected application checks
-        if: steps.tranche.outputs.scheduler != 'true'
+        if: steps.tranche.outputs.composed != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -68,7 +68,7 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/oidc-rs256.test.cjs tests/gateway-shortcuts.test.cjs tests/productivity-review.test.cjs tests/health-manual-journey.test.cjs tests/gateway-workspace-acceptance.test.cjs tests/workspace-composed-lifecycle.test.cjs tests/productivity-read-storage.test.cjs tests/health-assembly-acceptance.test.cjs
       - name: Focused auth, application and health tests
-        if: steps.tranche.outputs.scheduler != 'true'
+        if: steps.tranche.outputs.composed != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -88,7 +88,7 @@ jobs:
               tests/workspace-http-client.test.cjs tests/productivity-read-storage.test.cjs \
               tests/intelligence-persistent-read.test.cjs
       - name: Guarded productivity admission, transaction and user journey
-        if: steps.tranche.outputs.scheduler != 'true'
+        if: steps.tranche.outputs.composed != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -97,6 +97,7 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/productivity-admission-batch.test.cjs tests/productivity-admission.test.cjs tests/productivity-admitted-executor.test.cjs tests/productivity-d1.test.cjs tests/productivity-finality-consistency.test.cjs tests/productivity-finality.test.cjs tests/productivity-reconciliation.test.cjs tests/productivity-transaction-boundary.test.cjs tests/productivity-history.test.cjs tests/productivity-quick-capture.test.cjs tests/productivity-write-journey.test.cjs tests/productivity-page-boundary.test.cjs tests/workspace-composed-lifecycle.test.cjs
       - name: Shared scheduler accounting and affected durable owner admission
+        if: steps.tranche.outputs.composed != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -104,12 +105,28 @@ jobs:
           trap 'rm -rf -- "$state"' EXIT
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/productivity-admission-batch.test.cjs tests/productivity-admission.test.cjs tests/productivity-admitted-executor.test.cjs tests/productivity-d1.test.cjs tests/productivity-finality-consistency.test.cjs tests/productivity-finality.test.cjs tests/productivity-reconciliation.test.cjs tests/productivity-transaction-boundary.test.cjs tests/productivity-write-journey.test.cjs tests/scheduled-attempt-contract.test.cjs tests/scheduled-shared-core.test.cjs tests/scheduled-ratified-seam.test.cjs tests/sql-accounting.test.mjs tests/inbox-page-assembly.test.cjs
+      - name: Composed encrypted backup with persisted keyring
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(mktemp -d "${RUNNER_TEMP:?}/pcc-keyring.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true node --test tests/backup-keyring-integration.test.cjs
+      - name: Actual dispatcher, selector and inbox projection
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(mktemp -d "${RUNNER_TEMP:?}/pcc-dispatch.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true node --test --test-name-pattern='actual dispatcher plus pinned selector' tests/scheduled-shared-core.test.cjs
       - name: Typecheck and build actual web source
+        if: steps.tranche.outputs.composed != 'true'
         run: |
           npm run check:web
           npm run build:web
 
       - name: Actual local HTTPS task and goal editing journey
+        if: steps.tranche.outputs.composed != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -118,7 +135,7 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test scripts/assembled-worker-productivity-journey.test.mjs
       - name: Node application and local Workerd D1 integration
-        if: steps.tranche.outputs.scheduler != 'true'
+        if: steps.tranche.outputs.composed != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -130,7 +147,7 @@ jobs:
             node --test scripts/assembled-application-runtime.cjs
 
       - name: Additive specialist acceptance packets
-        if: steps.tranche.outputs.scheduler != 'true'
+        if: steps.tranche.outputs.composed != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -139,7 +156,7 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/intelligence-assembly-acceptance.test.cjs tests/intelligence-home-summary.test.cjs tests/intelligence-authenticated-home-summary.test.cjs tests/application-home-finalization.test.cjs tests/productivity-page-boundary.test.cjs tests/workspace-composed-lifecycle.test.cjs tests/health-assembly-acceptance.test.cjs tests/inbox-page-assembly.test.cjs
       - name: Actual local HTTPS assembled Worker acceptance
-        if: steps.tranche.outputs.scheduler != 'true'
+        if: steps.tranche.outputs.composed != 'true'
         shell: bash
         run: |
           set -euo pipefail
