@@ -36,5 +36,8 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: Affected native Workerd D1 finance case with corrected worker options
+      - name: Native D1 with accepted locked conversion
         run: node --test --test-name-pattern='FIN-NATIVE-01' tests/finance-shared-admission.test.cjs
+      - name: Omitted final independent proof case
+        if: always()
+        run: node --test --test-name-pattern='FIN-PROOF-02' tests/finance-ack-wire.test.cjs
