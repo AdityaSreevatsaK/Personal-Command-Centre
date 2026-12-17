@@ -2,8 +2,8 @@
 import {createServer} from 'node:https';
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {readFileSync,writeFileSync,lstatSync,realpathSync} from 'node:fs';
-import {dirname,resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {dirname,isAbsolute,relative,resolve,sep} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createInterface} from 'node:readline/promises';
 const issuer='https://huggingface.co',path='/pcc-owner-callback',host='127.0.0.1';
 const token=()=>randomBytes(32).toString('base64url');
@@ -43,22 +43,30 @@ export async function startOwnerBootstrap({clientId,clientSecret,tls,createVerif
 }
 // Owner-only local directory is a prerequisite (Windows: verify its ACL first).
 // Never print the verified subject or persist tokens; exclusive creation prevents overwrite.
+export function privateIdentityOutput(output){
+ const target=resolve(output),parent=dirname(target),info=lstatSync(parent);
+ const repo=realpathSync(fileURLToPath(new URL('../',import.meta.url))),rel=relative(repo,target);
+ if(rel===''||(!isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep)))throw Error('Identity path must be outside repository');
+ if(!info.isDirectory()||info.isSymbolicLink()||realpathSync(parent)!==parent||(process.platform!=='win32'&&(info.uid!==process.getuid()||(info.mode&0o077)!==0)))throw Error('Private local directory required');
+ try{lstatSync(target);}catch(e){if(e?.code==='ENOENT')return target;throw e;}
+ throw Error('Identity output already exists');
+}
 export function writeVerifiedSubject(value,output){
  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||value.issuer!==issuer||!clean(value.subject,512)||Buffer.from(value.subject,'utf8').toString('utf8')!==value.subject)throw Error('Invalid verified identity');
- const target=resolve(output),parent=dirname(target),info=lstatSync(parent);
- if(!info.isDirectory()||info.isSymbolicLink()||realpathSync(parent)!==parent||(process.platform!=='win32'&&(info.uid!==process.getuid()||(info.mode&0o077)!==0)))throw Error('Private local directory required');
+ const target=privateIdentityOutput(output);
  writeFileSync(target,JSON.stringify({issuer,subject:value.subject}),{flag:'wx',mode:0o600});
 }
 // No environment/argv secret. Read masked input from a real local TTY.
 async function secretInput(){if(!process.stdin.isTTY||!process.stdout.isTTY)throw Error('Local terminal required');process.stdout.write('OAuth client secret (hidden): ');const input=process.stdin;let value='';input.setRawMode(true);input.resume();try{return await new Promise((resolve,reject)=>{const onData=b=>{for(const c of b.toString('utf8')){if(c==='\u0003'){input.off('data',onData);reject(Error('Cancelled'));return;}if(c==='\r'||c==='\n'){input.off('data',onData);resolve(value);return;}if(c==='\u007f'||c==='\b')value=value.slice(0,-1);else if(c>=' '&&value.length<4096)value+=c;}};input.on('data',onData);});}finally{input.setRawMode(false);input.pause();process.stdout.write('\n');}}
 async function main(){
  if(process.argv.length!==5||!process.stdin.isTTY||!process.stdout.isTTY)throw Error('Local TTY, trusted loopback certificate/key and private output path required');
+ const output=privateIdentityOutput(process.argv[4]);
  const tls={cert:readFileSync(process.argv[2]),key:readFileSync(process.argv[3])};
  const rl=createInterface({input:process.stdin,output:process.stdout});let clientId;try{clientId=await rl.question('OAuth client ID: ');}finally{rl.close();}
  const clientSecret=await secretInput();
  const {createRs256OidcVerifier}=await import('../apps/api/src/auth/oidc-rs256.ts');
  const flow=await startOwnerBootstrap({clientId,clientSecret,tls,createVerifier:createRs256OidcVerifier});
  const stop=()=>flow.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
- try{console.log('Open this URL only in your local browser; do not share it:\n'+flow.authorizationUrl);const verified=await flow.result;if(!verified)throw Error('Identity verification unavailable');writeVerifiedSubject(verified,process.argv[4]);console.log('Verified identity saved to the private local file. No account was enrolled.');}finally{flow.close();process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);}
+ try{console.log('Open this URL only in your local browser; do not share it:\n'+flow.authorizationUrl);const verified=await flow.result;if(!verified)throw Error('Identity verification unavailable');writeVerifiedSubject(verified,output);console.log('Verified identity saved to the private local file. No account was enrolled.');}finally{flow.close();process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(()=>{console.error('Bootstrap failed. No owner was enrolled.');process.exitCode=1;});
