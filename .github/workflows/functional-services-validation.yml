@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22.24.0'
           package-manager-cache: false
-      - name: Select exact inactive scheduler tranche
+      - name: Select exact reviewed scheduler compatibility and merged backup delta
         id: tranche
         shell: bash
         env:
@@ -27,61 +27,23 @@ jobs:
           narrow=false
           paths_file=$(mktemp)
           trap 'rm -f -- "$paths_file"' EXIT
-          if [[ "$BASE_SHA" == "bc8b241118d51282635687f795ed1d26e4153b151e7026fff1681389b83882bb" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
+          if [[ "$BASE_SHA" == "4b8b53906c75f5a6e30c69e0e08fb79ff7ac3f6570a1fab048e59024ec69159b" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
             narrow=true
             changed=0
             while IFS= read -r -d '' path; do
               changed=$((changed+1))
               case "$path" in
                 .github/workflows/functional-services-validation.yml|\
-                apps/api/src/core/productivity-attempt-integrity.ts|\
-                apps/api/src/core/scheduled-admission.ts|\
-                apps/api/src/core/scheduled-attempt-contract.ts|\
+                .github/workflows/persistent-feature-validation.yml|\
                 apps/api/src/core/scheduled-attempt-integrity.ts|\
-                apps/api/src/core/scheduled-reconciliation.ts|\
-                apps/api/src/jobs/scheduled-storage.ts|\
+                apps/api/src/security/backup-envelope.ts|\
                 packages/testing/fixtures/productivity-admission.sql|\
-                packages/testing/fixtures/scheduled-admission.sql|\
-                tests/scheduled-attempt-contract.test.cjs|\
-                tests/scheduled-ratified-seam.test.cjs|\
-                tests/scheduled-shared-core.test.cjs|\
-                tests/sql-accounting.mjs|\
-                tests/sql-accounting.test.mjs) ;;
+                tests/backup-envelope.test.cjs) ;;
                 *) narrow=false ;;
               esac
             done < "$paths_file"
-            if [[ "$changed" -ne 14 ]]; then narrow=false; fi
+            if [[ "$changed" -ne 6 ]]; then narrow=false; fi
           fi
-          retry=false
-          if [[ "$BASE_SHA" == "c011c7d4f1776605cfb1b72cebcdd5210b82f5e83c1e2d0bf64fba29ee270458" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
-            retry=true
-            changed=0
-            while IFS= read -r -d '' path; do
-              changed=$((changed+1))
-              case "$path" in
-                .github/workflows/functional-services-validation.yml|tests/scheduled-attempt-contract.test.cjs|tests/scheduled-shared-core.test.cjs) ;;
-                *) retry=false ;;
-              esac
-            done < "$paths_file"
-            if [[ "$changed" -ne 3 ]]; then retry=false; fi
-          fi
-          if [[ "$retry" == true ]]; then narrow=true; fi
-          echo "scheduler_retry=$retry" >> "$GITHUB_OUTPUT"
-          probe=false
-          if [[ "$BASE_SHA" == "775884e02880e664246689198ec2aeae1ea6c02b7eaf48196025e17e37350993" ]] && [[ "$(git rev-parse HEAD^ 2>/dev/null || true)" == "$BASE_SHA" ]] && git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$paths_file"; then
-            probe=true
-            changed=0
-            while IFS= read -r -d '' path; do
-              changed=$((changed+1))
-              case "$path" in
-                .github/workflows/functional-services-validation.yml|packages/testing/assembled-worker-fixture.mjs|scripts/assembled-worker-fixture.mjs) ;;
-                *) probe=false ;;
-              esac
-            done < "$paths_file"
-            if [[ "$changed" -ne 3 ]]; then probe=false; fi
-          fi
-          if [[ "$probe" == true ]]; then narrow=true; fi
-          echo "d1_probe=$probe" >> "$GITHUB_OUTPUT"
           echo "scheduler=$narrow" >> "$GITHUB_OUTPUT"
       - name: Require committed lock and review digest
         run: |
@@ -135,7 +97,6 @@ jobs:
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/productivity-admission-batch.test.cjs tests/productivity-admission.test.cjs tests/productivity-admitted-executor.test.cjs tests/productivity-d1.test.cjs tests/productivity-finality-consistency.test.cjs tests/productivity-finality.test.cjs tests/productivity-reconciliation.test.cjs tests/productivity-transaction-boundary.test.cjs tests/productivity-history.test.cjs tests/productivity-quick-capture.test.cjs tests/productivity-write-journey.test.cjs tests/productivity-page-boundary.test.cjs tests/workspace-composed-lifecycle.test.cjs
       - name: Shared scheduler accounting and affected durable owner admission
-        if: steps.tranche.outputs.scheduler_retry != 'true' && steps.tranche.outputs.d1_probe != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -143,15 +104,6 @@ jobs:
           trap 'rm -rf -- "$state"' EXIT
           env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
             node --test tests/productivity-admission-batch.test.cjs tests/productivity-admission.test.cjs tests/productivity-admitted-executor.test.cjs tests/productivity-d1.test.cjs tests/productivity-finality-consistency.test.cjs tests/productivity-finality.test.cjs tests/productivity-reconciliation.test.cjs tests/productivity-transaction-boundary.test.cjs tests/productivity-write-journey.test.cjs tests/scheduled-attempt-contract.test.cjs tests/scheduled-shared-core.test.cjs tests/scheduled-ratified-seam.test.cjs tests/sql-accounting.test.mjs tests/inbox-page-assembly.test.cjs
-      - name: Corrected scheduler fixture regressions
-        if: steps.tranche.outputs.scheduler_retry == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          state=$(mktemp -d "${RUNNER_TEMP:?missing runner temp}/pcc-scheduler-retry.XXXXXX")
-          trap 'rm -rf -- "$state"' EXIT
-          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false \
-            node --test tests/scheduled-attempt-contract.test.cjs tests/scheduled-shared-core.test.cjs
       - name: Typecheck and build actual web source
         run: |
           npm run check:web
