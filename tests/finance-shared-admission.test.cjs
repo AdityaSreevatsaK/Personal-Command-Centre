@@ -73,3 +73,34 @@ test('FIN-NATIVE-01 native Workerd D1 shared route, exact held recovery and maxi
  for(const table of ['tx_attempt','tx_source','tx_receipt','tx_event','tx_outbox'])a.equal((await native.prepare('SELECT count(*) AS n FROM '+table).first()).n,1);
  a.equal((await native.prepare('SELECT mutation_epoch FROM tx_authority').first()).mutation_epoch,1);a.equal((await native.prepare('SELECT count(*) AS n FROM tx_batch_guard').first()).n,0);a.equal(f.stats.maxBinds,100);t.diagnostic(JSON.stringify(f.stats));
 });
+
+// Native rollback acceptance: synthetic direct core only, no import-review route activation.
+// Reuse the accepted native binding and independent model; every durable assertion uses D1.
+test('FIN-NATIVE-02 native D1 linked import denial, rollback claim release and exact held receipt',async t=>{
+ const {Miniflare,convertV4MiniflareOptions}=require('node:module').createRequire(join(__dirname,'../node_modules/wrangler/package.json'))('miniflare');const options=convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',host:'127.0.0.1',port:0,cf:false,compatibilityDate:'2025-12-01',d1Databases:{DB:'00000000-0000-4000-8000-000000000003'}});a.equal(options.resourcePersistencePath,undefined);const mf=new Miniflare({...options,enableDevRegistry:false});t.after(()=>mf.dispose());
+ const f=fixture(t,120000),native=await mf.getD1Database('DB');await f.useNative(native);
+ const one=async(sql,...args)=>native.prepare(sql).bind(...args).first();
+ const count=async table=>(await one('SELECT count(*) AS n FROM '+table)).n;
+ const revision=async()=>(await one('SELECT revision FROM finance_source WHERE owner=?',owner)).revision;
+ const epoch=async()=>(await one('SELECT mutation_epoch FROM tx_authority WHERE owner=?',owner)).mutation_epoch;
+ const attempt=key=>one('SELECT state,execution_used FROM tx_attempt WHERE receipt_key=?',keyFor(key));
+ const c=importCommand(unwrap(await f.port().reviewNormalized(f.b,[imported])));
+ await f.prepare('native-import',c);a.deepEqual(unwrap(await f.port().submit(f.b,'native-import',c)),{revision:1,affected:['c1']});
+ a.equal(await revision(),1);a.equal(await epoch(),1);
+ const undo={expected:1,action:{kind:'rollback-import',importKey:'native-import',importRevision:1}};
+ await native.prepare("INSERT INTO tx_occurrence VALUES(?,?,?,?,0,1,'pending','{}')").bind('native-linked',sourceKey,owner,recipient).run();
+ await f.prepare('native-undo',undo);a.equal((await f.port().submit(f.b,'native-undo',undo)).ok,false);
+ a.equal(await count('tx_attempt'),1);a.equal(await count('tx_receipt'),1);a.equal(await revision(),1);a.equal(await epoch(),1);
+ a.equal(unwrap(await f.port().reviewNormalized(f.b,[imported])).rows[0].status,'duplicate');
+ await native.prepare('DELETE FROM tx_occurrence WHERE record_key=?').bind('native-linked').run();
+ await f.prepare('native-undo',undo);f.loseCommit();a.equal((await f.port().submit(f.b,'native-undo',undo)).ok,false);
+ a.deepEqual(await attempt('native-undo'),{state:'open',execution_used:1});a.equal(await revision(),2);a.equal(await epoch(),2);
+ a.equal(await f.port().status(f.b),'blocked');
+ a.deepEqual(unwrap(await f.port().reconcile(f.b,'native-undo',undo)),{revision:2,affected:['c1']});
+ a.deepEqual(await attempt('native-undo'),{state:'committed',execution_used:1});
+ a.equal(unwrap(await f.port().read(f.b)).items.length,0);
+ a.equal(unwrap(await f.port().reviewNormalized(f.b,[imported])).rows[0].status,'new');
+ a.equal(await epoch(),2);a.equal(await count('tx_source'),1);
+ for(const table of ['tx_attempt','tx_receipt','tx_event','tx_outbox'])a.equal(await count(table),2);
+ a.equal(await count('tx_batch_guard'),0);a.equal(f.stats.maxBinds,100);t.diagnostic(JSON.stringify(f.stats));
+});
