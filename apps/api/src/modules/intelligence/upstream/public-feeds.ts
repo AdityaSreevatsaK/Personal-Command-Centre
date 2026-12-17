@@ -1,0 +1,97 @@
+import {CATEGORIES,type Category} from './fixture-adapter.ts';
+export const FEEDS = Object.freeze({
+ pib:{url:'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=1',publisher:'Press Information Bureau',terms:'https://www.pib.gov.in/ContentPage.aspx?lang=2&menuid=754&reg=48',kind:'official_release',format:'rss'},
+ 'un-geneva':{url:'https://www.ungeneva.org/news-media/press-releases-list/rss.xml',publisher:'UN Geneva',terms:'https://www.ungeneva.org/en/news-media/rss',kind:'official_release',format:'rss'},
+ 'arxiv-ai':{url:'https://export.arxiv.org/api/query?search_query=cat%3Acs.AI&sortBy=submittedDate&sortOrder=descending&max_results=4',publisher:'arXiv',terms:'https://info.arxiv.org/help/api/tou.html',kind:'research_preprint',format:'atom'},
+ 'arxiv-se':{url:'https://export.arxiv.org/api/query?search_query=cat%3Acs.SE&sortBy=submittedDate&sortOrder=descending&max_results=4',publisher:'arXiv',terms:'https://info.arxiv.org/help/api/tou.html',kind:'research_preprint',format:'atom'},
+} as const);
+export type Source=keyof typeof FEEDS;
+export type PublicHeadline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint';observedAt:string}>;
+export type SourcePolicy=Readonly<{source:Source;revision:number;validUntil:string;display:true;store:true;firstPartyMetadataOnly:true;allowFetch:boolean;allowAI:false}>;
+export type SourceBatch=Readonly<{policy:SourcePolicy;observedAt:string;items:readonly PublicHeadline[]}>;
+export const MAX_FEED_BYTES=128*1024, MAX_ITEMS=32;
+const enc=new TextEncoder();
+const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>object(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+const plain=(v:unknown,max:number):v is string=>typeof v==='string'&&v.length>0&&v.length<=max&&v.trim()===v&&!/[<>\p{Cc}\p{Cf}\p{Cs}]/u.test(v);
+const instant=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+export const civil=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&instant(v+'T00:00:00.000Z');
+const localDay=(t:string)=>new Date(Date.parse(t)+330*60000).toISOString().slice(0,10);
+const source=(v:unknown):v is Source=>typeof v==='string'&&Object.hasOwn(FEEDS,v);
+function policy(v:unknown,s:Source,now:string,fetch=false):v is SourcePolicy{return exact(v,['source','revision','validUntil','display','store','firstPartyMetadataOnly','allowFetch','allowAI'])&&v.source===s&&Number.isSafeInteger(v.revision)&&Number(v.revision)>0&&instant(v.validUntil)&&instant(now)&&v.validUntil>now&&v.display===true&&v.store===true&&v.firstPartyMetadataOnly===true&&typeof v.allowFetch==='boolean'&&(!fetch||v.allowFetch===true)&&v.allowAI===false;}
+function canonical(s:Source,raw:string):{id:string;url:string}|null{
+ try{const u=new URL(raw);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.port||u.hash)return null;
+ if(s==='arxiv-ai'||s==='arxiv-se'){if(u.hostname!=='arxiv.org'||u.search)return null;const m=/^\/abs\/(\d{4}\.\d{4,5})(?:v\d+)?$/.exec(u.pathname);return m?{id:'arxiv:'+m[1],url:'https://arxiv.org/abs/'+m[1]}:null;}
+ if(u.protocol!=='https:')return null;
+ if(s==='pib'){if(!['www.pib.gov.in','pib.gov.in'].includes(u.hostname)||!/^\/(?:PressReleasePage|PressReleseDetailm?|PressReleaseDetail)\.aspx$/i.test(u.pathname))return null;let bad=false;u.searchParams.forEach((_v,k)=>{if(!['PRID','lang','reg'].includes(k))bad=true});const id=u.searchParams.get('PRID');if(bad||u.searchParams.getAll('PRID').length!==1||!id||!/^\d{5,10}$/.test(id))return null;return {id:'pib:'+id,url:'https://www.pib.gov.in/PressReleasePage.aspx?PRID='+id};}
+ if(u.hostname!=='www.ungeneva.org'||u.search||!/^\/en\/news-media\/(?:press-release|press-briefing|presentation-of-credentials|meeting-summary)\/\d{4}\/\d{2}\/[a-z0-9-]{1,180}$/.test(u.pathname))return null;return {id:'un:'+u.pathname,url:u.href};
+ }catch{return null;}
+}
+// Editorial category is a deterministic heuristic, not political viewpoint classification.
+function classify(s:Source,title:string):Category {if(s==='arxiv-ai')return 'ai_ml';if(s==='arxiv-se')return 'technology';if(s==='un-geneva')return 'international';const t=title.toLowerCase();if(/\b(?:trade|economy|economic|exports?|inflation|banking|investment|gdp)\b/.test(t))return 'economy';if(/\b(?:delimitation|parliament|election|diplomacy|bilateral|geopolitics|foreign affairs)\b/.test(t))return 'politics';if(/\b(?:artificial intelligence|machine learning)\b/.test(t))return 'ai_ml';if(/\b(?:software|digital|technology|cyber|telecom)\b/.test(t))return 'technology';return 'national';}
+function normalize(s:Source,title:unknown,url:unknown,date:unknown,observedAt:string):PublicHeadline|null{
+ if(!plain(title,300)||!plain(url,512)||!civil(date)||date>localDay(observedAt))return null;
+ const c=canonical(s,url);if(!c)return null;return {...c,source:s,title,category:classify(s,title),date,dateKind:s.startsWith('arxiv')?'first_submitted':'published',publisher:FEEDS[s].publisher,kind:FEEDS[s].kind,observedAt};
+}
+// Bounded XML subset: reject DTD/entities/PIs except initial XML declaration, require
+// balanced tags, unique attributes, no unknown entities, bounded depth/nodes. No DOM or external parser.
+type X={name:string;attrs:Record<string,string>;children:X[];text:string};
+function entities(s:string):string{const out=s.replace(/&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g,m=>{const x=m.slice(1,-1);if(x==='amp')return '\u0001';if(x==='lt')return '<';if(x==='gt')return '>';if(x==='quot')return '"';if(x==='apos')return "'";const n=x.startsWith('#x')?parseInt(x.slice(2),16):Number(x.slice(1));if(!Number.isInteger(n)||n<32||n>0x10ffff||(n>=0xd800&&n<=0xdfff)||n===0x7f)throw Error('entity');return String.fromCodePoint(n);});if(out.includes('&'))throw Error('entity');return out.replace(/\u0001/g,'&');}
+function xml(raw:string):X{
+ if(typeof raw!=='string'||raw.length>MAX_FEED_BYTES||enc.encode(raw).length>MAX_FEED_BYTES||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\p{Cs}]/u.test(raw)||/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('xml bounds');
+ let input=raw.replace(/^\uFEFF?<\?xml\s+[^?]*\?>/,'').replace(/^\uFEFF/,'');const top:X={name:'#root',attrs:{},children:[],text:''};const stack=[top];let n=0,pos=0;
+ while(pos<input.length){const cur=stack.at(-1)!;if(input[pos]!=='<'){const end=input.indexOf('<',pos),text=input.slice(pos,end<0?input.length:end);cur.text+=entities(text);pos=end<0?input.length:end;continue;}
+ if(input.startsWith('<!--',pos)){const end=input.indexOf('-->',pos+4);if(end<0||input.slice(pos+4,end).includes('--'))throw Error('comment');pos=end+3;continue;}
+ if(input.startsWith('<![CDATA[',pos)){const end=input.indexOf(']]>',pos+9);if(end<0)throw Error('cdata');cur.text+=input.slice(pos+9,end);pos=end+3;continue;}
+ const m=/^<(\/)?([A-Za-z_][A-Za-z0-9_.:-]*)([^<>]*?)>/.exec(input.slice(pos));if(!m)throw Error('tag');pos+=m[0].length;const name=m[2]!,tail=m[3]!;if(m[1]){if(tail.trim()||stack.length===1||stack.pop()!.name!==name)throw Error('close');continue;}
+ const self=tail.endsWith('/'),attrs:Record<string,string>=Object.create(null);let rest=self?tail.slice(0,-1):tail;while(rest.trim()){const a=/^\s+([A-Za-z_][A-Za-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(rest);if(!a||Object.hasOwn(attrs,a[1]!)||Object.keys(attrs).length>=24)throw Error('attr');attrs[a[1]!]=entities(a[2]??a[3]!);rest=rest.slice(a[0].length);}
+ if(++n>4096||stack.length>20)throw Error('structure');const node:X={name,attrs,children:[],text:''};cur.children.push(node);if(!self)stack.push(node);
+ }
+ if(stack.length!==1||top.children.length!==1||top.text.trim())throw Error('root');return top.children[0]!;
+}
+const local=(x:X)=>x.name.split(':').at(-1);
+function one(x:X,k:string):X{const a=x.children.filter(y=>local(y)===k);if(a.length!==1)throw Error('field');return a[0]!;}
+function leaf(x:X,k:string):string {const a=one(x,k);if(a.children.length)throw Error('markup');return a.text.replace(/\s+/g,' ').trim();}
+function dateFrom(s:string,atom:boolean):string|null{if(atom){if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(s)||!civil(s.slice(0,10))||!Number.isFinite(Date.parse(s)))return null;return s.slice(0,10);}if(!/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} (?:GMT|UTC|[+-]\d{4})$/.test(s)||!Number.isFinite(Date.parse(s)))return null;const parts=s.split(' ');const month=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(parts[2]!)+1;const d=`${parts[3]}-${String(month).padStart(2,'0')}-${parts[1]!.padStart(2,'0')}`;return civil(d)&&new Date(d+'T00:00:00Z').toUTCString().startsWith(parts[0]!)?d:null;}
+export function importFeed(s:Source,raw:string,p:SourcePolicy,observedAt:string,now:string,verifiedFirstParty:(url:string)=>boolean):SourceBatch|null{
+ if(!source(s)||!policy(p,s,now)||!instant(observedAt)||observedAt>now)return null;
+ try{const root=xml(raw),atom=FEEDS[s].format==='atom';if(atom?(root.name!=='feed'||root.attrs.xmlns!=='http://www.w3.org/2005/Atom'):(root.name!=='rss'||root.attrs.version!=='2.0'))return null;const entries=(atom?root:one(root,'channel')).children.filter(x=>local(x)===(atom?'entry':'item'));if(entries.length>MAX_ITEMS)return null;const items:PublicHeadline[]=[];
+ for(const e of entries){const title=leaf(e,'title'),url=leaf(e,atom?'id':'link'),date=dateFrom(leaf(e,atom?'published':'pubDate'),atom);const item=normalize(s,title,url,date,observedAt);if(!item||!verifiedFirstParty(item.url))continue;if(atom){const required=s==='arxiv-ai'?'cs.AI':'cs.SE';if(!e.children.some(x=>local(x)==='category'&&x.attrs.term===required))continue;}const prior=items.find(x=>x.id===item.id);if(prior&&JSON.stringify(prior)!==JSON.stringify(item))return null;if(!prior)items.push(item);}
+ if(!items.length)return null;return {policy:{...p},observedAt,items:items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,4)};
+ }catch{return null;}
+}
+// One bounded request; caller is the authorised scheduler, not user supplied URL.
+export async function fetchFeed(s:Source,p:SourcePolicy,now:string,signal:AbortSignal,fetcher:typeof fetch,firstParty:(url:string)=>boolean):Promise<SourceBatch|null>{
+ if(!source(s)||!policy(p,s,now,true)||signal.aborted)return null;const url=FEEDS[s].url;try{const response=await fetcher(url,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',headers:{Accept:'application/atom+xml, application/rss+xml, application/xml, text/xml'},signal});if(!response.ok||response.redirected||response.url!==url||!response.body||!/^\s*(?:application\/(?:atom\+xml|rss\+xml|xml)|text\/xml)(?:\s*;|\s*$)/i.test(response.headers.get('Content-Type')??''))return null;const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>MAX_FEED_BYTES))return null;const reader=response.body.getReader();try{const decoder=new TextDecoder('utf-8',{fatal:true});let raw='',n=0;for(;;){if(signal.aborted)return null;const chunk=await reader.read();if(chunk.done)break;n+=chunk.value.length;if(n>MAX_FEED_BYTES)return null;raw+=decoder.decode(chunk.value,{stream:true});}raw+=decoder.decode();if(signal.aborted)return null;return importFeed(s,raw,p,now,now,firstParty);}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}}catch{return null;}
+}
+// Manual verification of actual public pages; no representation that they were fetched by the feed parser.
+export function importRecordedPublic(s:Source,rows:unknown,p:SourcePolicy,observedAt:string,now:string):SourceBatch|null{
+ if(!source(s)||!policy(p,s,now)||!instant(observedAt)||observedAt>now||!Array.isArray(rows)||rows.length<1||rows.length>4)return null;const items:PublicHeadline[]=[];for(const r of rows){if(!exact(r,['title','url','date']))return null;const x=normalize(s,r.title,r.url,r.date,observedAt);if(!x||items.some(y=>y.id===x.id))return null;items.push(x);}return {policy:{...p},observedAt,items};
+}
+export function projectPublic(batches:readonly SourceBatch[],current:readonly SourcePolicy[],now:string,runFailed=false){
+ const categories=Object.fromEntries(CATEGORIES.map(x=>[x,'unknown'])) as Record<Category,'partial'|'unknown'>;const items:PublicHeadline[]=[];let stale=false;let observedAt:string|null=null;
+ if(!instant(now)||batches.length>4||current.length>4)return {items,categories,freshness:'unavailable' as const,observedAt};
+ for(const b of batches){const s=b.policy.source,ps=current.filter(p=>p.source===s);if(!source(s)||ps.length!==1||batches.filter(x=>x.policy.source===s).length!==1||!policy(ps[0],s,now)||JSON.stringify(ps[0])!==JSON.stringify(b.policy)||!instant(b.observedAt)||b.observedAt>now||b.items.length>4)continue;const valid=b.items.map(x=>normalize(s,x.title,x.url,x.date,b.observedAt));if(valid.some((x,i)=>!x||JSON.stringify(x)!==JSON.stringify(b.items[i])))continue;for(const x of valid){if(!x||items.some(y=>y.id===x.id))continue;items.push(x);categories[x.category]='partial';if(x.date<localDay(new Date(Date.parse(now)-48*3600000).toISOString()))stale=true;}
+ if(b.observedAt< (observedAt??'9999'))observedAt=b.observedAt;if(localDay(b.observedAt)!==localDay(now))stale=true;}
+ // Preserve category coverage by selecting the newest item per category first.
+ const sorted=items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));const selected=CATEGORIES.flatMap(c=>{const x=sorted.find(i=>i.category===c);return x?[x]:[];});return {items:selected,categories,freshness:selected.length?(stale||runFailed?'stale' as const:'fresh' as const):'unavailable' as const,observedAt:selected.length?observedAt:null};
+}
+export type FestivalRow=Readonly<{id:string;title:string;date:string;region:'Bengaluru, Karnataka';kind:'observance'|'public_holiday';sources:readonly string[];confirmed:boolean}>;
+const CALENDAR_SOURCES=new Set(['https://www.gopuja.com/hindu-calendar-2027','https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027','https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf','https://www.stutimandir.com/hindu-calendar-2027']);
+export function importFestivalCalendar(rows:unknown):readonly FestivalRow[]|null{if(!Array.isArray(rows)||rows.length<1||rows.length>64)return null;const out:FestivalRow[]=[];for(const r of rows){if(!exact(r,['id','title','date','kind','sources'])||!plain(r.id,80)||!/^[a-z0-9-]+$/.test(r.id)||!plain(r.title,100)||!civil(r.date)||!r.date.startsWith('2027-')||(r.kind!=='observance'&&r.kind!=='public_holiday')||!Array.isArray(r.sources)||r.sources.length<1||r.sources.length>3||!r.sources.every((s:unknown)=>typeof s==='string'&&CALENDAR_SOURCES.has(s))||new Set(r.sources).size!==r.sources.length||out.some(x=>x.id===r.id))return null;out.push({id:r.id,title:r.title,date:r.date,region:'Bengaluru, Karnataka',kind:r.kind,sources:[...r.sources],confirmed:false});}return out.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));}
+export const filterFestivalMonth=(rows:readonly FestivalRow[],month:string)=>/^2027-(0[1-9]|1[0-2])$/.test(month)?rows.filter(x=>x.date.startsWith(month+'-')):[];
+// Keyless fallback uses the actual selected metadata and category coverage; no generated claims.
+export function keylessBriefing(view:ReturnType<typeof projectPublic>):string[]{return view.items.map(x=>`${x.publisher} (${x.dateKind==='first_submitted'?'preprint submitted':'published'} ${x.date}): ${x.title}`);}
+// Optional future port: deliberately no provider call, credential or model use at this boundary.
+export interface OptionalPublicSummariser {summarise(input:readonly Readonly<{source:Source;id:string;title:string;url:string;date:string}>[],signal:AbortSignal):Promise<readonly Readonly<{sourceId:string;text:string}>[]>;}
+
+// One scheduler unit produces a candidate, not a committed/admitted cache row.
+// Existing shared guard must atomically verify current scope/policy/epochs, fence,
+// lease, deadline, independent admitted prior digest, retention and durable history.
+export type RefreshCandidate=Readonly<{source:Source;policyRevision:number;expectedPriorDigest:string|null;snapshotJson:string;candidateDigest:string;observedAt:string}>;
+export async function preparePublicRefresh(s:Source,p:SourcePolicy,expectedPriorDigest:string|null,clock:()=>number,signal:AbortSignal,fetcher:typeof fetch,firstParty:(url:string)=>boolean):Promise<RefreshCandidate|null>{
+ if(expectedPriorDigest!==null&&!/^[a-f0-9]{64}$/.test(expectedPriorDigest))return null;
+ try{const start=clock(),now=new Date(start).toISOString();if(!Number.isSafeInteger(start)||start<0||signal.aborted)return null;const batch=await fetchFeed(s,p,now,signal,fetcher,firstParty);const end=clock();if(!batch||signal.aborted||!Number.isSafeInteger(end)||end<start||!policy(p,s,new Date(end).toISOString(),true)||localDay(now)!==localDay(new Date(end).toISOString()))return null;
+ const snapshotJson=JSON.stringify(batch),bytes=enc.encode(snapshotJson);if(bytes.length>8192)return null;const candidateDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');const final=clock();if(signal.aborted||!Number.isSafeInteger(final)||final<end||!policy(p,s,new Date(final).toISOString(),true)||localDay(now)!==localDay(new Date(final).toISOString()))return null;return Object.freeze({source:s,policyRevision:p.revision,expectedPriorDigest,snapshotJson,candidateDigest,observedAt:batch.observedAt});
+ }catch{return null;}
+}

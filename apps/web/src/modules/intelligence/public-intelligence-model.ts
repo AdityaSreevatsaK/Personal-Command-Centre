@@ -1,0 +1,47 @@
+// Exact v2 response decoder. No source acquisition, storage, or v1 type coercion.
+export const CATEGORIES=['national','international','politics','ai_ml','technology','economy'] as const;
+export type Category=typeof CATEGORIES[number];
+export const LABELS:Record<Category,string>={national:'India national',international:'International',politics:'Politics & geopolitics',ai_ml:'AI & ML',technology:'Technology & software',economy:'Business & economy'};
+type Source='pib'|'un-geneva'|'arxiv-ai'|'arxiv-se';
+const PUBLISHERS:Record<Source,string>={pib:'Press Information Bureau','un-geneva':'UN Geneva','arxiv-ai':'arXiv','arxiv-se':'arXiv'};
+export type Headline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint';observedAt:string;acquisition:'recorded_public'|'feed'}>;
+export type Festival=Readonly<{id:string;title:string;date:string;region:'Bengaluru, Karnataka';kind:'observance'|'public_holiday';sources:readonly string[];confirmed:false}>;
+export type Projection<T>=Readonly<{freshness:Readonly<{status:'fresh'|'stale';observedAt:string}>;coverage:'partial';data:T}>|Readonly<{freshness:Readonly<{status:'unavailable';observedAt:null}>;coverage:'unknown';data:null}>;
+export type View=Readonly<{version:2;briefing:Projection<Readonly<{categories:Readonly<Record<Category,'partial'|'unknown'>>;items:readonly Headline[]}>>;calendar:Projection<readonly Festival[]>}>;
+const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const exact=(v:unknown,ks:readonly string[]):v is Record<string,unknown>=>object(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
+const plain=(v:unknown,max:number):v is string=>typeof v==='string'&&v.length>=1&&v.length<=max&&v.trim()===v&&!/[<>\p{Cc}\p{Cf}\p{Cs}]/u.test(v);
+const instant=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+const civil=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&instant(v+'T00:00:00.000Z');
+const category=(v:unknown):v is Category=>typeof v==='string'&&(CATEGORIES as readonly string[]).includes(v);
+const source=(v:unknown):v is Source=>typeof v==='string'&&Object.hasOwn(PUBLISHERS,v);
+function link(s:Source,url:string,id:string):boolean{
+ if(s==='pib'){const m=/^https:\/\/www\.pib\.gov\.in\/PressReleasePage\.aspx\?PRID=(\d{5,10})$/.exec(url);return !!m&&id==='pib:'+m[1];}
+ if(s==='arxiv-ai'||s==='arxiv-se'){const m=/^https:\/\/arxiv\.org\/abs\/(\d{4}\.\d{4,5})$/.exec(url);return !!m&&id==='arxiv:'+m[1];}
+ const m=/^https:\/\/www\.ungeneva\.org(\/en\/news-media\/(?:press-release|press-briefing|presentation-of-credentials|meeting-summary)\/\d{4}\/\d{2}\/[a-z0-9-]{1,180})$/.exec(url);return !!m&&id==='un:'+m[1];
+}
+const FESTIVAL_LINKS=new Set(['https://www.gopuja.com/hindu-calendar-2027','https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027','https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf','https://www.stutimandir.com/hindu-calendar-2027']);
+function decodeNews(v:unknown,now:number):Headline|null{
+ if(!exact(v,['id','source','title','category','date','dateKind','publisher','url','kind','observedAt','acquisition'])||!source(v.source)||!plain(v.id,512)||!plain(v.title,300)||!category(v.category)||!civil(v.date)||!plain(v.url,512)||!link(v.source,v.url,v.id)||v.publisher!==PUBLISHERS[v.source]||!instant(v.observedAt)||Date.parse(v.observedAt)>now||v.date>new Date(Date.parse(v.observedAt)+330*60000).toISOString().slice(0,10)||(v.acquisition!=='recorded_public'&&v.acquisition!=='feed'))return null;
+ const research=v.source.startsWith('arxiv');if(v.kind!==(research?'research_preprint':'official_release')||v.dateKind!==(research?'first_submitted':'published')||(v.source==='arxiv-ai'&&v.category!=='ai_ml')||(v.source==='arxiv-se'&&v.category!=='technology')||(v.source==='un-geneva'&&v.category!=='international'))return null;
+ return {id:v.id,source:v.source,title:v.title,category:v.category,date:v.date,dateKind:research?'first_submitted':'published',publisher:PUBLISHERS[v.source],url:v.url,kind:research?'research_preprint':'official_release',observedAt:v.observedAt,acquisition:v.acquisition};
+}
+function decodeFestival(v:unknown):Festival|null{
+ if(!exact(v,['id','title','date','region','kind','sources','confirmed'])||!plain(v.id,80)||!/^[a-z0-9-]+$/.test(v.id)||!plain(v.title,100)||!civil(v.date)||!v.date.startsWith('2027-')||v.region!=='Bengaluru, Karnataka'||(v.kind!=='observance'&&v.kind!=='public_holiday')||v.confirmed!==false||!Array.isArray(v.sources)||v.sources.length<1||v.sources.length>3||!v.sources.every((s:unknown)=>typeof s==='string'&&FESTIVAL_LINKS.has(s))||new Set(v.sources).size!==v.sources.length)return null;
+ return {id:v.id,title:v.title,date:v.date,region:v.region,kind:v.kind,sources:[...v.sources],confirmed:false};
+}
+function project<T>(v:unknown,now:number,decode:(data:unknown)=>T|null):Projection<T>|null{
+ if(!exact(v,['freshness','coverage','data'])||!exact(v.freshness,['status','observedAt']))return null;const f=v.freshness;
+ if(f.status==='unavailable'&&f.observedAt===null&&v.coverage==='unknown'&&v.data===null)return {freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null};
+ if((f.status!=='fresh'&&f.status!=='stale')||!instant(f.observedAt)||Date.parse(f.observedAt)>now||v.coverage!=='partial')return null;
+ const data=decode(v.data);return data===null?null:{freshness:{status:f.status,observedAt:f.observedAt},coverage:'partial',data};
+}
+export function decodePublicIntelligence(v:unknown,now:number=Date.now()):View|null{
+ try{if(!Number.isSafeInteger(now)||now<0||!exact(v,['version','briefing','calendar'])||v.version!==2)return null;
+ const briefing=project(v.briefing,now,(data)=>{if(!exact(data,['categories','items'])||!exact(data.categories,CATEGORIES)||!Array.isArray(data.items)||data.items.length<1||data.items.length>6)return null;const items:Headline[]=[];for(const x of data.items){const h=decodeNews(x,now);if(!h||items.some(y=>y.id===h.id||y.category===h.category))return null;items.push(h);}const categories=Object.fromEntries(CATEGORIES.map(c=>[c,items.some(h=>h.category===c)?'partial':'unknown'])) as Record<Category,'partial'|'unknown'>;const raw=data.categories;if(CATEGORIES.some(c=>raw[c]!==categories[c]))return null;return {categories,items};});
+ const calendar=project(v.calendar,now,(data)=>{if(!Array.isArray(data)||data.length<1||data.length>64)return null;const rows:Festival[]=[];for(const x of data){const r=decodeFestival(x);if(!r||rows.some(y=>y.id===r.id))return null;rows.push(r);}return rows.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));});
+ return briefing&&calendar?{version:2,briefing,calendar}:null;
+ }catch{return null;}
+}
+export function filterNews(rows:readonly Headline[],cat:Category|'all',query:string):readonly Headline[]{const q=query.trim().toLowerCase().slice(0,120);return rows.filter(x=>(cat==='all'||x.category===cat)&&(!q||`${x.title} ${x.publisher}`.toLowerCase().includes(q)));}
+export function filterCalendar(rows:readonly Festival[],month:string,kind:'all'|Festival['kind']):readonly Festival[]{return /^2027-(0[1-9]|1[0-2])$/.test(month)?rows.filter(x=>x.date.startsWith(month+'-')&&(kind==='all'||x.kind===kind)):[];}

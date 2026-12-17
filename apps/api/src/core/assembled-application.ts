@@ -14,6 +14,10 @@ import type {Database} from './productivity-d1-batch';
 import {createInboxPageReadStorage} from '../jobs/storage';
 import {createInboxService,type InboxBinding} from '../jobs/inbox';
 import type {PreferencesDatabase} from './preferences-storage';
+import {createV2PrimaryPort,type V2PrimaryDatabase} from '../modules/intelligence/v2-primary-read';
+import {readAuthenticatedPublicV2} from '../modules/intelligence/public-v2-read';
+import {V2_PRIMARY_SELECT} from '../modules/intelligence/v2-primary-query';
+import type {PublicV2Port} from '../modules/intelligence/upstream/v2-projection';
 import {readAuthenticatedIntelligence,type RequestBinding} from '../modules/intelligence/persistent-read';
 import {prepareAuthenticatedBriefingHome} from '../modules/intelligence/authenticated-home-summary';
 import {INTELLIGENCE_PRIMARY_SELECT} from '../modules/intelligence/primary-query';
@@ -32,7 +36,7 @@ export type ReadPorts=Readonly<{
  productivity?:Readonly<{db:ReadDatabase;cursorKey:CryptoKey;retention:PageRetention}>;
  health?:Readonly<{db:Database;profile(binding:ReadBinding):Promise<string|null>;authority:HealthAdmission}>;
  automation?:Readonly<{db:PreferencesDatabase;retention:PageRetention}>;
- intelligence?:Readonly<{db:PrimaryDatabase;authority:IndependentAuthority}>;
+ intelligence?:Readonly<{db:PrimaryDatabase;authority:IndependentAuthority;v2?:Readonly<{db:V2PrimaryDatabase;readAuthority:PublicV2Port['readAuthority']}>}>;
 }>;
 export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
@@ -138,8 +142,13 @@ function automationRead(port:NonNullable<ReadPorts['automation']>,resolve:Resolv
 }
 function intelligenceRead(port:NonNullable<ReadPorts['intelligence']>,resolve:Resolve,clock:()=>number):ModuleHandler{
  return async(r,c,id)=>{
-  const u=new URL(r.url);if(u.search||!['/api/v1/briefing','/api/v1/calendar'].includes(u.pathname))return fail('NOT_FOUND',id);
+  const u=new URL(r.url);if(u.search||!['/api/v1/briefing','/api/v1/calendar','/api/v1/intelligence/v2'].includes(u.pathname))return fail('NOT_FOUND',id);
   const initial=binding(c);
+  if(u.pathname==='/api/v1/intelligence/v2'){
+   if(!port.v2||!Object.is(port.db,port.v2.db))return fail('UNAVAILABLE',id);
+   const v2=await readAuthenticatedPublicV2(initial,()=>fresh(resolve,r,initial,clock),createV2PrimaryPort(port.v2.db,V2_PRIMARY_SELECT,port.v2.readAuthority,clock),r.signal,clock);
+   return v2.ok&&!r.signal.aborted?ok(v2.data):fail(v2.ok?'UNAVAILABLE':v2.code,id);
+  }
   const result=await readAuthenticatedIntelligence(()=>fresh(resolve,r,initial,clock),b=>createPersistentIntelligenceStore(port.db,INTELLIGENCE_PRIMARY_SELECT,port.authority,b,clock),readIntelligence,clock);
   return result.ok&&!r.signal.aborted?ok(u.pathname.endsWith('/briefing')?result.data.briefing:result.data.calendar):fail(result.ok?'UNAVAILABLE':result.code,id);
  };

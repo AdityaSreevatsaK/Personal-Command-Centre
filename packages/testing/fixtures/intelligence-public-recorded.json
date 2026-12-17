@@ -1,0 +1,31 @@
+{
+  "observedAt": "2026-12-16T18:42:00.000Z",
+  "description": "Recorded public metadata reviewed 17 December 2026 IST. Not a raw RSS response or automatically acquired snapshot.",
+  "news": {
+    "pib": [
+      {"title":"PMO review of mine rescue and relief operations in West Bengal","url":"https://www.pib.gov.in/PressReleasePage.aspx?PRID=2350573","date":"2026-12-16"},
+      {"title":"Delimitation and women's reservation: PIB backgrounder","url":"https://www.pib.gov.in/PressReleasePage.aspx?PRID=2350310","date":"2026-12-16"},
+      {"title":"India-US interim bilateral trade agreement","url":"https://www.pib.gov.in/PressReleasePage.aspx?PRID=2349658","date":"2026-12-15"}
+    ],
+    "un-geneva": [{"title":"Colombia's new permanent representative presents credentials to UN Geneva","url":"https://www.ungeneva.org/en/news-media/presentation-of-credentials/2026/12/new-permanent-representative-colombia-presents","date":"2026-12-15"}],
+    "arxiv-ai": [{"title":"The Case for Machine Cognition","url":"https://arxiv.org/abs/2612.25135","date":"2026-12-15"}],
+    "arxiv-se": [{"title":"Explicit Context-Driven Development: From Vibe Coding to Verifiable Workflows in AI-Augmented Software Engineering","url":"https://arxiv.org/abs/2612.24509","date":"2026-12-15"}]
+  },
+  "festivals": [
+    {"id":"sankranti","title":"Makara Sankranti","date":"2027-01-15","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027","https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf"]},
+    {"id":"shivaratri","title":"Maha Shivaratri","date":"2027-03-06","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027","https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf"]},
+    {"id":"holi","title":"Holi","date":"2027-03-22","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027"]},
+    {"id":"yugadi","title":"Yugadi (Kannada New Year)","date":"2027-04-07","kind":"observance","sources":["https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027","https://www.gopuja.com/hindu-calendar-2027","https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf"]},
+    {"id":"ramanavami","title":"Sri Rama Navami","date":"2027-04-15","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027","https://www.stutimandir.com/hindu-calendar-2027"]},
+    {"id":"akshaya-tritiya","title":"Akshaya Tritiya","date":"2027-05-09","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027"]},
+    {"id":"guru-purnima","title":"Guru Purnima","date":"2027-07-18","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027"]},
+    {"id":"varamahalakshmi","title":"Varamahalakshmi Vrata","date":"2027-08-13","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027"]},
+    {"id":"ganesha","title":"Ganesha Chaturthi","date":"2027-09-04","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027","https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf"]},
+    {"id":"mahalaya","title":"Mahalaya Amavasya","date":"2027-09-29","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027","https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf"]},
+    {"id":"naraka","title":"Naraka Chaturdashi","date":"2027-10-28","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027","https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf"]},
+    {"id":"deepavali-lakshmi","title":"Deepavali / Lakshmi Puja (regional source)","date":"2027-10-29","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027","https://www.stutimandir.com/hindu-calendar-2027"]},
+    {"id":"deepavali-holiday","title":"Deepavali (notified Karnataka public holiday)","date":"2027-10-30","kind":"public_holiday","sources":["https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf"]},
+    {"id":"kartika-purnima","title":"Kartika Purnima","date":"2027-11-14","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027"]},
+    {"id":"hanuman-karnataka","title":"Hanuman Jayanti (Karnataka)","date":"2027-12-11","kind":"observance","sources":["https://www.gopuja.com/hindu-calendar-2027"]}
+  ]
+}

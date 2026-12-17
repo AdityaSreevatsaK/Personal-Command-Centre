@@ -1,5 +1,6 @@
 // TEST-ONLY local Worker. Never a production entry. No remote bindings, real data or provider calls.
 import {noBlockingAttempts} from '../../apps/api/src/core/productivity-attempt-integrity.ts';
+import {createSyntheticV2Fixture} from './intelligence-v2-fixture.mjs';
 import {createSyntheticWriteFixture} from './productivity-write-fixture.mjs';
 import {createAssembledApplication} from '../../apps/api/src/core/assembled-application.ts';
 import {bindingIdentity} from '../../apps/api/src/modules/gateway/primary-read.ts';
@@ -11,7 +12,7 @@ const targetsEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const target=(sourceKey,revision=1)=>({sourceKey,revision});
 const stamp=n=>new Date(n).toISOString(),day=n=>new Date(n+330*60000).toISOString().slice(0,10);
 const secret=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
-const scenarios=new Set(['all','restricted','unavailable','expiry','write-journey']);
+const scenarios=new Set(['all','restricted','unavailable','expiry','write-journey','intelligence-v2','intelligence-v2-mismatch']);
 // Synthetic verifier only: bounded one-use grants, never a production OIDC/JOSE verifier.
 const randomCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
 export function createSyntheticGrantExchange(oidc,clock=Date.now,random=randomCode){
@@ -72,6 +73,7 @@ async function initialise(env,origin,scenario){
  const snapshot=JSON.stringify({batches:[{rights:ar,observedAt:iso,headlines:[{id:'arxiv-0000.00000',title:'Synthetic research record',category:'ai_ml',submittedAt:iso,eventDate:null,url:'https://arxiv.org/abs/0000.00000',publisher:'arXiv',kind:'research_preprint'}],events:[]},{rights:ca,observedAt:iso,headlines:[],events:[{id:'cag:2026-12-15:Synthetic calendar entry',title:'Synthetic calendar entry',date:'2026-12-15',publisher:'Comptroller and Auditor General of India',url:ca.document,region:ca.region,edition:ca.edition,kind:'office_holiday',classification:'gazetted'}]}],runFailed:false});
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(snapshot))),x=>x.toString(16).padStart(2,'0')).join('');
  await run('INSERT INTO intelligence_snapshot VALUES(?,?,?,?,?,?,?)',owner,1,1,1,1,snapshot,digest);
+ const v2Fixture=scenario.startsWith('intelligence-v2')?await createSyntheticV2Fixture(db,{owner,recipient,run,scenario}):null;
  const writeFixture=scenario==='write-journey'?await createSyntheticWriteFixture(db,{owner,recipient,issuer,subject,sourceInventory,run}):null;
  const authKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']),cursorKey=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256',length:256},false,['sign','verify']);
  const retentionDenied=false,healthDenied=false,sourceDenied=scenario==='unavailable';let featureCalls=0;
@@ -103,7 +105,7 @@ async function initialise(env,origin,scenario){
    prepare:async(g,mode)=>{if(healthDenied||mode!=='read')return null;const dbNow="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";const before={sql:'EXISTS(SELECT 1 FROM auth_session s JOIN auth_owner_authority a ON a.owner=s.owner AND a.epoch=s.epoch JOIN app_owner_scope b ON b.owner=s.owner AND b.authority_epoch=s.epoch JOIN fixture_health_profile p ON p.owner_id=s.owner WHERE s.owner=? AND s.session_id=? AND s.revoked=0 AND s.expires_at>=? AND s.expires_at>'+dbNow+' AND '+dbNow+'<? AND a.active=1 AND a.reconciled=1 AND b.recipient=? AND b.recovery_epoch=1 AND b.config_revision=1 AND b.enabled=1 AND b.reconciled=1 AND p.profile_id=? AND p.version=? AND p.allowed=1)',args:[g.ownerId,g.sessionId,g.expiresAtMs,g.expiresAtMs,recipient,g.profileId,g.authorityVersion]};return {before,execute:{sql:'0',args:[]},replay:{sql:'0',args:[]},after:before,effects:[]};}
   }},
   automation:{db,retention:{verify:verifyPage}},
-  intelligence:{db,authority:{readCurrent:async b=>{featureCalls++;return sourceDenied?null:{ownerScope:owner,authorityEpoch:1,purgeEpoch:1,recoveryEpoch:1,stateRevision:1,admittedSnapshotDigest:digest,authorityExpiresAtMs:b.scopeExpiresAtMs,reconciled:true,revoked:false,retainFromLocalDate:day(now-86400000),purgedThroughLocalDate:null,rights:[ar,ca]};}}}
+  intelligence:{db,...(v2Fixture?{v2:v2Fixture}:{}),authority:{readCurrent:async b=>{featureCalls++;return sourceDenied?null:{ownerScope:owner,authorityEpoch:1,purgeEpoch:1,recoveryEpoch:1,stateRevision:1,admittedSnapshotDigest:digest,authorityExpiresAtMs:b.scopeExpiresAtMs,reconciled:true,revoked:false,retainFromLocalDate:day(now-86400000),purgedThroughLocalDate:null,rights:[ar,ca]};}}}
  };
  if(scenario==='restricted')for(const id of ['gateway','health','automation','intelligence'])delete readPorts[id];
 

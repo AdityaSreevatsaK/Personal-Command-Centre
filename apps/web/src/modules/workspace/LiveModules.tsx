@@ -13,6 +13,7 @@ import {ProductivityPanel} from '../productivity/ProductivityPanel';
 import {createHealthClient} from '../health/client';
 import HealthAnalyticsPanel from '../health/HealthAnalyticsPanel';
 import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
+import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
 import AutomationPanel from '../automation/AutomationPanel';
 import {isUtcInstant} from '../../../../../packages/shared-core/contracts';
 type Host={session:SessionClient;instanceKey:string};
@@ -82,11 +83,17 @@ function projection(value:unknown,kind:'briefing'|'calendar'):IntelligenceView{
  if(new Set(items.map(x=>x.id)).size!==items.length)throw Error('UNAVAILABLE');
  return {status:f.status,observedAt:f.observedAt,items};
 }
-function IntelligenceHost({session,instanceKey}:Host){
+function LegacyIntelligenceHost({session,instanceKey}:Host){
  const [kind,setKind]=useState<'briefing'|'calendar'>('briefing'),[view,setView]=useState<IntelligenceView|null>(null),[failed,setFailed]=useState(false),[refresh,setRefresh]=useState(0);
  const read=useMemo(()=>transport({session,instanceKey},'intelligence',p=>p==='/api/v1/briefing'||p==='/api/v1/calendar'),[session,instanceKey]);
  useEffect(()=>{const c=new AbortController();setView(null);setFailed(false);void data(read,'/api/v1/'+kind,c.signal).then(x=>{const v=projection(x,kind);if(!c.signal.aborted)setView(v);}).catch(()=>{if(!c.signal.aborted)setFailed(true);});return()=>c.abort();},[read,kind,refresh]);
  return <section aria-label="Intelligence"><h2>Briefing and calendar</h2><div role="group" aria-label="Choose intelligence view"><button aria-pressed={kind==='briefing'} onClick={()=>{setView(null);setKind('briefing')}}>Briefing</button><button aria-pressed={kind==='calendar'} onClick={()=>{setView(null);setKind('calendar')}}>Calendar</button><button onClick={()=>setRefresh(x=>x+1)}>Refresh</button></div>{failed?<p role="alert">Intelligence unavailable.</p>:!view?<p role="status">Loading verified sources…</p>:view.status==='unavailable'?<p role="status">No independently admitted source coverage.</p>:<><p>{view.status==='fresh'?'Fresh':'Stale'} · Partial coverage · {view.observedAt}</p>{view.items.length===0?<p>No items in the available source coverage.</p>:<ul>{view.items.map(x=><li key={x.id}><strong>{x.title}</strong><p>{x.publisher} · {x.date}</p></li>)}</ul>}</>}</section>;
+}
+function IntelligenceHost({session,instanceKey}:Host){
+ const [detail,setDetail]=useState(false);
+ const read=useMemo(()=>transport({session,instanceKey},'intelligence',p=>p==='/api/v1/intelligence/v2'),[session,instanceKey]);
+ const port=useMemo(()=>({read:(signal:AbortSignal)=>data(read,'/api/v1/intelligence/v2',signal),current:()=>session.canAccess(instanceKey,'intelligence'),subscribe:session.subscribe}),[read,session,instanceKey]);
+ return <><div role="group" aria-label="Intelligence version"><button aria-pressed={!detail} onClick={()=>setDetail(false)}>Briefing overview</button><button aria-pressed={detail} onClick={()=>setDetail(true)}>Source detail and regional calendar</button></div>{detail?<ConnectedPublicIntelligence port={port} sessionKey={instanceKey}/>:<LegacyIntelligenceHost session={session} instanceKey={instanceKey}/>}</>;
 }
 // Pure factories: SessionGate selects the approved capability before invocation.
 export function createLiveModuleFactories(session:SessionClient):ModuleFactories<FeatureId,WorkspaceModule>{
