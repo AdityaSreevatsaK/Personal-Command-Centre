@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useMemo,useState} from 'react';
 import type {SessionClient} from './session-client';
 import type {FeatureId} from './application-scope';
 import type {ModuleFactories} from './module-factories';
@@ -10,7 +10,7 @@ import {ConnectedGateway} from '../gateway/ConnectedGateway';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import {createProductivityClient} from '../productivity/client';
 import {ProductivityPanel} from '../productivity/ProductivityPanel';
-import {createHealthClient} from '../health/client';
+import {createHealthHostLifecycle,type BoundHealthHost} from '../health/host-lifecycle';
 import HealthAnalyticsPanel from '../health/HealthAnalyticsPanel';
 import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
 import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
@@ -57,11 +57,14 @@ function ProductivityHost({session,instanceKey}:Host){
  return <ProductivityPanel client={client} readOnly={!writable}/>;
 }
 function HealthHost({session,instanceKey}:Host){
- const [profile,setProfile]=useState<string|null>(null),[failed,setFailed]=useState(false);
- const read=useMemo(()=>transport({session,instanceKey},'health',p=>p==='/api/v1/health/profile'||/^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/summary\?days=(7|30)$/.test(p)),[session,instanceKey]);
- const client=useMemo(()=>createHealthClient(null,read),[read]);
- useEffect(()=>{const c=new AbortController();void data(read,'/api/v1/health/profile',c.signal).then(x=>{if(!object(x)||Object.keys(x).length!==1||!opaque(x.profileId))throw Error('UNAVAILABLE');if(!c.signal.aborted)setProfile(x.profileId);}).catch(()=>{if(!c.signal.aborted)setFailed(true);});return()=>c.abort();},[read]);
- return profile?<HealthAnalyticsPanel client={client} profileId={profile} profileLabel="Authorised profile" sessionKey={instanceKey}/>:<p role="status">{failed?'Health records unavailable.':'Verifying health profile…'}</p>;
+ const [bound,setBound]=useState<BoundHealthHost|null>(null),[failed,setFailed]=useState(false);
+ useLayoutEffect(()=>{
+  setBound(null);setFailed(false);
+  const lifetime=createHealthHostLifecycle(session,instanceKey,()=>{setBound(null);setFailed(true);});
+  void lifetime.open().then(x=>{if(lifetime.current())setBound(x)}).catch(()=>{if(lifetime.current()){setFailed(true);lifetime.dispose();}});
+  return()=>lifetime.dispose();
+ },[session,instanceKey]);
+ return bound&&bound.instanceKey===instanceKey&&bound.current()?<HealthAnalyticsPanel key={JSON.stringify([instanceKey,bound.profileId])} client={bound.client} profileId={bound.profileId} profileLabel="Authorised profile" sessionKey={instanceKey}/>:<p role="status">{failed?'Health records unavailable.':'Verifying health profile…'}</p>;
 }
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
 function AutomationHost({session,instanceKey}:Host){
