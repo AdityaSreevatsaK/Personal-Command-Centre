@@ -1,0 +1,3 @@
+-- Isolated synthetic hosted pilot only; no real records or production recovery.
+CREATE TABLE app_owner_scope(owner TEXT PRIMARY KEY,recipient TEXT NOT NULL,authority_epoch INTEGER NOT NULL CHECK(authority_epoch>0),recovery_epoch INTEGER NOT NULL CHECK(recovery_epoch>0),config_revision INTEGER NOT NULL CHECK(config_revision>0),enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN(0,1)),reconciled INTEGER NOT NULL DEFAULT 0 CHECK(reconciled IN(0,1)));
+CREATE TABLE app_preferences(owner TEXT PRIMARY KEY REFERENCES app_owner_scope(owner),theme TEXT NOT NULL CHECK(theme IN('light','dark')),density TEXT NOT NULL CHECK(density IN('compact','comfortable')),revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 1 AND 9007199254740991));

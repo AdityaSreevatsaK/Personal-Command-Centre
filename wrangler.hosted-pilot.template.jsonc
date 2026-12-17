@@ -1,0 +1,22 @@
+{
+  "name": "pcc-hosted-synthetic-pilot",
+  "main": "apps/api/src/hosted-pilot.ts",
+  "compatibility_date": "2025-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "assets": {
+    "directory": "./dist/web",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "none"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "REPLACE_WITH_APPROVED_ISOLATED_FREE_PILOT_DB",
+      "database_id": "REPLACE_WITH_APPROVED_D1_ID",
+      "migrations_dir": "migrations/hosted-pilot"
+    }
+  ]
+}
