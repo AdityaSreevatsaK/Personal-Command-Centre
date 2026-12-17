@@ -18,7 +18,7 @@ export interface HealthPort {
 }
 const failure=(code:ErrorCode):Result<never>=>({ok:false,code});
 function safeError(e:unknown):ErrorCode {const code=e instanceof Error?e.message:'';return ['INVALID_INPUT','PRECONDITION_FAILED','CONFLICT','UNAVAILABLE'].includes(code)?code as ErrorCode:'INTERNAL';}
-async function access(principal:Principal|null,profileId:string,now:number,write:boolean,port:HealthPort):Promise<Result<Grant>>{
+async function access(principal:Principal|null,profileId:string,now:number,write:boolean,port:Pick<HealthPort,'grant'>):Promise<Result<Grant>>{
  if(!opaque(profileId))return failure('NOT_FOUND');
  const auth=authorize(principal,{kind:'owner'},{ownerId:principal?.ownerId??''},now);
  if(auth!=='allow')return failure(auth);
@@ -28,36 +28,71 @@ async function access(principal:Principal|null,profileId:string,now:number,write
  if(!revision(g.authorityVersion)||!Number.isSafeInteger(g.expiresAtMs)||g.expiresAtMs<=now||g.expiresAtMs>principal.expiresAtMs||!date(g.today)||g.readAllowed!==true||(write&&g.writeAllowed!==true))return failure('FORBIDDEN');
  return {ok:true,data:g};
 }
-async function smallBody(req:Request):Promise<unknown>{
+async function smallBody(req:Request):Promise<string>{
  if(req.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'||!req.body)throw Error('INVALID_INPUT');
  const reader=req.body.getReader();const chunks:Uint8Array[]=[];let size=0;
  try{for(;;){const r=await reader.read();if(r.done)break;size+=r.value.byteLength;if(size>256){await reader.cancel();throw Error('INVALID_INPUT')}chunks.push(r.value)}}finally{reader.releaseLock()}
- const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+ const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
 }
 function respond<T>(r:Result<T>,correlationId:string,status=200):Response{
  const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
  const body:ApiResult<T>=r.ok?{ok:true,data:r.data}:{ok:false,error:{code:r.code,correlationId}};return Response.json(body,{status:r.ok?status:HTTP_STATUS[r.code],headers});
 }
 async function digest(day:string,m:Metric,value:Value,expected:number|null){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([day,m,value,expected])));return Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');}
+/** Immutable, domain-specific capture for the shared owner-wide admission layer.
+ * Capture is not admission or a permit; only the trusted core may retain it.
+ * The real request is consumed once, and its original planner is used unchanged.
+ * Core must independently bind recipient, recovery/config/authority epochs and
+ * current deadline/retention, reserve the shared attempt, and atomically prove
+ * execution/effect/receipt/epoch through HealthPort.commit. Never expose capture
+ * or the raw planner as a browser endpoint or an alternative ledger. */
+export type CapturedManualHealth=Readonly<{input:CommitInput;plan:(current:Observation|null)=>Result<Observation>}>;
+export async function captureManualHealth(request:Request,principal:Principal|null,now:number,port:Pick<HealthPort,'grant'>):Promise<Result<CapturedManualHealth>>{
+ try{
+ const req=new Request(request),p=principal?structuredClone(principal):null,url=new URL(req.url);
+ const match=/^\/api\/v1\/health\/([A-Za-z0-9_-]{1,128})\/manual\/([^/]+)\/([^/]+)$/.exec(url.pathname);
+ if(!match||!match[1]||req.method!=='PUT')return failure('NOT_FOUND');
+ if(req.signal.aborted)return failure('UNAVAILABLE');
+ const auth=await access(p,match[1],now,true,port);if(!auth.ok)return auth;
+ const g=Object.freeze({ownerId:auth.data.ownerId,profileId:auth.data.profileId,sessionId:auth.data.sessionId,authorityVersion:auth.data.authorityVersion,expiresAtMs:auth.data.expiresAtMs,today:auth.data.today,readAllowed:auth.data.readAllowed,writeAllowed:auth.data.writeAllowed});
+ if(url.search||p?.kind!=='owner'||req.headers.get('Origin')!==url.origin||!p.csrf||req.headers.get('X-CSRF-Token')!==p.csrf)return failure('FORBIDDEN');
+ const day=match[2],m=match[3];if(!date(day)||day!==g.today||!metric(m))return failure('INVALID_INPUT');
+ const key=req.headers.get('Idempotency-Key');if(!opaque(key))return failure('INVALID_INPUT');
+ let expected:number|null=null;const none=req.headers.get('If-None-Match'),im=req.headers.get('If-Match');
+ if(none!==null){if(none!=='*'||im!==null)return failure('INVALID_INPUT')}else{const r=parseIfMatch(im);if(!r.ok)return failure(r.code);expected=r.revision;}
+ if(expected===Number.MAX_SAFE_INTEGER)return failure('CONFLICT');
+ // The existing client emits a single canonical integer/boolean value. Reject
+ // duplicate/escaped keys, fractional/exponent forms and trailing properties
+ // rather than admit a JSON command with multiple interpretations.
+ let value:unknown;try{const raw=await smallBody(req),body=/^[\t\n\r ]*\{[\t\n\r ]*"value"[\t\n\r ]*:[\t\n\r ]*(0|[1-9][0-9]*|true|false)[\t\n\r ]*\}[\t\n\r ]*$/.exec(raw);if(!body)throw Error();value=JSON.parse(body[1]!);}catch{return failure('INVALID_INPUT')}
+ if(!validValue(m,value))return failure('INVALID_INPUT');
+ const fingerprint=await digest(day,m,value,expected);if(req.signal.aborted)return failure('UNAVAILABLE');
+ const input:CommitInput=Object.freeze({grant:g,day,metric:m,expected,key,digest:fingerprint});
+ const plan=(current:Observation|null):Result<Observation>=>{try{return {ok:true,data:planManual(g,current,day,m,value,expected,now)}}catch(e){return failure(safeError(e))}};
+ return {ok:true,data:Object.freeze({input,plan})};
+ }catch{return failure('INTERNAL')}
+}
+/** Trusted domain execution only, using the same captured planner and exact
+ * input. The supplied port, not this helper, owns durable shared admission,
+ * current authority, retention, single-use execution and replay/receipt proof. */
+export async function commitCapturedManualHealth(c:CapturedManualHealth,correlationId:string,port:Pick<HealthPort,'commit'>):Promise<Response>{
+ try{
+ const {grant:g,day,metric:m,expected}=c.input;
+ const r=await port.commit(c.input,c.plan);
+ if(!r.ok)return respond(r,correlationId);const receipt=r.data;if(receipt.profileId!==g.profileId||receipt.date!==day||receipt.metric!==m||!revision(receipt.revision)||receipt.revision!==(expected??0)+1)return respond(failure('UNAVAILABLE'),correlationId);
+ return respond({ok:true,data:{profileId:receipt.profileId,date:receipt.date,metric:receipt.metric,revision:receipt.revision}},correlationId,expected===null?201:200);
+ }catch{return respond(failure('INTERNAL'),correlationId)}
+}
 // Candidate HTTP paths, not registered. Caller supplies verified principal and correlation ID.
 export async function handleHealth(req:Request,principal:Principal|null,now:number,correlationId:string,port:HealthPort):Promise<Response>{
  try{
  const url=new URL(req.url),match=/^\/api\/v1\/health\/([A-Za-z0-9_-]{1,128})\/(summary|manual\/([^/]+)\/([^/]+))$/.exec(url.pathname);
  if(!match||!match[1])return respond(failure('NOT_FOUND'),correlationId);
  const read=match[2]==='summary';if(req.method!==(read?'GET':'PUT'))return new Response(null,{status:405,headers:{Allow:read?'GET':'PUT','Cache-Control':'private, no-store'}});
- const auth=await access(principal,match[1],now,!read,port);if(!auth.ok)return respond(auth,correlationId);const g=auth.data;
- if(read){const days=url.searchParams.getAll('days');let unknownQuery=false;url.searchParams.forEach((_v,k)=>{if(k!=='days')unknownQuery=true;});if(unknownQuery||days.length!==1||(days[0]!=='7'&&days[0]!=='30'))return respond(failure('INVALID_INPUT'),correlationId);
+ if(!read){const captured=await captureManualHealth(req,principal,now,port);return captured.ok?await commitCapturedManualHealth(captured.data,correlationId,port):respond(captured,correlationId);}
+ const auth=await access(principal,match[1],now,false,port);if(!auth.ok)return respond(auth,correlationId);const g=auth.data;
+ const days=url.searchParams.getAll('days');let unknownQuery=false;url.searchParams.forEach((_v,k)=>{if(k!=='days')unknownQuery=true;});if(unknownQuery||days.length!==1||(days[0]!=='7'&&days[0]!=='30'))return respond(failure('INVALID_INPUT'),correlationId);
  const range=days[0]==='7'?7:30,w=windowFor(g.today,range);const r=await port.read(g,w.from,w.to);if(!r.ok)return respond(r,correlationId);
- try{const summary:Summary=aggregate(g,g.today,range,r.data.settings,r.data.rows,now);return respond({ok:true,data:summary},correlationId)}catch{return respond(failure('UNAVAILABLE'),correlationId)}}
- if(url.search||principal?.kind!=='owner'||req.headers.get('Origin')!==url.origin||!principal.csrf||req.headers.get('X-CSRF-Token')!==principal.csrf)return respond(failure('FORBIDDEN'),correlationId);
- const day=match[3],m=match[4];if(!date(day)||day!==g.today||!metric(m))return respond(failure('INVALID_INPUT'),correlationId); // initial manual entry: current configured local day only
- const key=req.headers.get('Idempotency-Key');if(!opaque(key))return respond(failure('INVALID_INPUT'),correlationId);
- let expected:number|null=null;const none=req.headers.get('If-None-Match'),im=req.headers.get('If-Match');
- if(none!==null){if(none!=='*'||im!==null)return respond(failure('INVALID_INPUT'),correlationId)}else{const p=parseIfMatch(im);if(!p.ok)return respond(failure(p.code),correlationId);expected=p.revision;}
- let value:unknown;try{const b=await smallBody(req);if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==1||!Object.hasOwn(b,'value'))throw Error();value=(b as {value:unknown}).value;}catch{return respond(failure('INVALID_INPUT'),correlationId)}
- if(!validValue(m,value))return respond(failure('INVALID_INPUT'),correlationId);
- const r=await port.commit({grant:g,day,metric:m,expected,key,digest:await digest(day,m,value,expected)},current=>{try{return {ok:true,data:planManual(g,current,day,m,value,expected,now)}}catch(e){return failure(safeError(e))}});
- if(!r.ok)return respond(r,correlationId);const receipt=r.data;if(receipt.profileId!==g.profileId||receipt.date!==day||receipt.metric!==m||!revision(receipt.revision)||receipt.revision!==(expected??0)+1)return respond(failure('UNAVAILABLE'),correlationId);
- return respond({ok:true,data:{profileId:receipt.profileId,date:receipt.date,metric:receipt.metric,revision:receipt.revision}},correlationId,expected===null?201:200);
+ try{const summary:Summary=aggregate(g,g.today,range,r.data.settings,r.data.rows,now);return respond({ok:true,data:summary},correlationId)}catch{return respond(failure('UNAVAILABLE'),correlationId)}
  }catch{return respond(failure('INTERNAL'),correlationId)}
 }
