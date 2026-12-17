@@ -76,7 +76,7 @@ test('actual browser finance create, held edit, exact reconciliation, reload and
  await click('Sign in');await click('Finance and deadlines','nav button');await waitText('Records read from the authorised store.');
  // Unknown/review paths cannot reach the delegate; no valid CSRF means no effect.
  a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/finance/review");return r.status})()'),404);
- a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/finance/commands",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});return r.status})()'),403);
+ a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/finance/commands",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});return r.status})()'),401);
  // The denied direct probe is also a command POST in the network trace.
  const baseline=b.commands();a.equal(baseline,1);
  async function save(label,amount,key,edit=false){
