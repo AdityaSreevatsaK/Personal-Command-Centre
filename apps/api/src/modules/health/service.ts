@@ -30,8 +30,11 @@ async function access(principal:Principal|null,profileId:string,now:number,write
 }
 async function smallBody(req:Request):Promise<string>{
  if(req.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'||!req.body)throw Error('INVALID_INPUT');
+ if(req.signal.aborted)throw Error('UNAVAILABLE');
  const reader=req.body.getReader();const chunks:Uint8Array[]=[];let size=0;
- try{for(;;){const r=await reader.read();if(r.done)break;size+=r.value.byteLength;if(size>256){await reader.cancel();throw Error('INVALID_INPUT')}chunks.push(r.value)}}finally{reader.releaseLock()}
+ const cancel=()=>{void reader.cancel().catch(()=>{});};
+ req.signal.addEventListener('abort',cancel,{once:true});
+ try{for(;;){const r=await reader.read();if(req.signal.aborted)throw Error('UNAVAILABLE');if(r.done)break;size+=r.value.byteLength;if(size>256){cancel();throw Error('INVALID_INPUT')}chunks.push(r.value)}}finally{req.signal.removeEventListener('abort',cancel);reader.releaseLock()}
  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
 }
 function respond<T>(r:Result<T>,correlationId:string,status=200):Response{

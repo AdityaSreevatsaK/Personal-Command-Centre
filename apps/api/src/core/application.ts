@@ -124,6 +124,11 @@ export function createApplication(ports:ApplicationPorts){
      if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
      const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
     }
+    if(feature==='health'&&/^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/reconcile$/.test(path)){
+     if(request.method!=='POST')return method('POST');if(!p.reconcile)return fail('UNAVAILABLE',id);
+     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
+     const response=await p.reconcile(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
+    }
     if(request.method==='GET'){const response=await p.read(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);}
     const root=path.split('/')[3]!,allowed=p.mutate&&Object.hasOwn(writes,root)?writes[root]!:[];
     if(!p.mutate||!allowed.includes(request.method))return method(['GET',...allowed].join(', '));

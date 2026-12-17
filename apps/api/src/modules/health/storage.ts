@@ -20,6 +20,8 @@ type AdmissionSnapshot=Readonly<{before:Predicate;execute:Predicate;replay:Predi
 export interface HealthAdmission {
  grant(principal:Extract<Principal,{kind:'owner'}>,profileId:string,now:number):Promise<Grant|null>;
  prepare(grant:Grant,mode:'read'|'write',command?:CommitInput):Promise<AdmissionSnapshot|null>;
+ /** Required by mounted shared writer: renew independent exact held proof after planning and before D1 batch. Isolated fixtures are not live admission. */
+ refresh?(grant:Grant,command:CommitInput):Promise<AdmissionSnapshot|null>;
 }
 const fail=(code:ErrorCode):Result<never>=>({ok:false,code});
 const ok=<T>(data:T):Result<T>=>({ok:true,data});
@@ -62,7 +64,7 @@ export function createHealthPersistence(db:Database,admission:HealthAdmission):H
   }catch{return fail('UNAVAILABLE')}},
   async commit(i,plan){try{
    const g=i.grant;if(i.day!==g.today||g.readAllowed!==true||g.writeAllowed!==true||!opaque(g.ownerId)||!opaque(g.profileId)||!opaque(i.key)||!date(i.day)||!metric(i.metric)||(i.expected!==null&&!validRev(i.expected))||i.digest.length!==64||/[^0-9a-f]/.test(i.digest))return fail('INVALID_INPUT');
-   const a=await admission.prepare(g,'write',i);if(!a||a.effects.length<1||a.effects.length>8)return fail('FORBIDDEN');const r=receipt(g,i);
+   let a=await admission.prepare(g,'write',i);if(!a||a.effects.length<1||a.effects.length>8)return fail('FORBIDDEN');const r=receipt(g,i);
    const rows=results(await db.batch([guardSelect(db,a.before),bind(db,`${r.sql} AND (${a.before.sql})`,[...r.args,...a.before.args]),bind(db,`SELECT ${fields} FROM health_observation WHERE ${obsWhere} AND (${a.before.sql})`,[...target(g,i.day,i.metric),...a.before.args])]),3);
    if(!allowed(rows[0]!))return fail('FORBIDDEN');
    const prior=one(rows[1]!);const makeReceipt=(revision:number):Receipt=>({profileId:g.profileId,date:i.day,metric:i.metric,revision});
@@ -73,6 +75,7 @@ export function createHealthPersistence(db:Database,admission:HealthAdmission):H
    if((current?.revision??null)!==i.expected)return fail('PRECONDITION_FAILED');if(current?.source==='native')return fail('CONFLICT');
    const planned=plan(current?{...current}:null);if(!planned.ok)return planned;const o=planned.data;
    if(o.ownerId!==g.ownerId||o.profileId!==g.profileId||o.date!==i.day||o.metric!==i.metric||o.source!=='manual'||!validRev(o.revision)||o.revision!==(i.expected??0)+1||!validValue(o.metric,o.value)||!utc(o.observedAt)||!utc(o.importedAt)||o.observedAt>o.importedAt)return fail('UNAVAILABLE');
+   if(admission.refresh){const refreshed=await admission.refresh(g,i);if(!refreshed||refreshed.effects.length<1||refreshed.effects.length>8)return fail('FORBIDDEN');a=refreshed;}
    const noReceipt:Predicate={sql:`NOT EXISTS(${r.sql})`,args:r.args};const before=all(a.before,a.execute,current?exact(current):missing(g,i.day,i.metric),noReceipt);
    const write=current?bind(db,`UPDATE health_observation SET value=?,revision=?,source=?,observed_at=?,imported_at=? WHERE ${obsWhere}`, [...values(o).slice(4),...target(g,i.day,i.metric)]):bind(db,`INSERT INTO health_observation(${fields}) VALUES(?,?,?,?,?,?,?,?,?)`,values(o));
    const putReceipt=bind(db,'INSERT INTO health_receipt(owner_id,profile_id,local_date,metric,request_key,digest,revision) VALUES(?,?,?,?,?,?,?)',[...r.args,i.digest,o.revision]);
