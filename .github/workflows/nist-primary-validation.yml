@@ -36,5 +36,5 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: New exact primary SQL and DTO acceptance
+      - name: Corrected synthetic session primary SQL and DTO acceptance
         run: node --test tests/intelligence-nist-primary.test.cjs
