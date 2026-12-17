@@ -1,0 +1,41 @@
+name: Locked encrypted backup transfer validation
+on:
+  push:
+    branches: ['validation-backup-transfer-20261217']
+    paths: ['.github/workflows/backup-transfer-validation.yml']
+permissions:
+  contents: read
+jobs:
+  runtime:
+    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' && github.ref == 'refs/heads/validation-backup-transfer-20261217' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Require committed lock and review digest
+        run: |
+          test -f package-lock.json
+          test -f reviewed-lock.sha256
+          # Bind the approved digest to the exact lockfile, never another file.
+          test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
+          node scripts/validate-lock.mjs
+      - name: Install reviewed lock without scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+      - name: Compile exact locked API and verify shared snapshot
+        run: |
+          npm run check:snapshot
+          ./node_modules/.bin/tsc -p tsconfig.local.json
+      - name: Affected backup transfer and irreversible I/O context checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(mktemp -d "${RUNNER_TEMP:?missing runner temp}/pcc-backup-transfer.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false node --test tests/backup-transfer.test.cjs tests/backup-transfer-io-context.test.cjs
