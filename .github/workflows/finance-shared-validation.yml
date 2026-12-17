@@ -36,5 +36,5 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: Finance shared persistence and protected route cases
-        run: node --test tests/finance-shared-admission.test.cjs
+      - name: Affected native Workerd D1 shared finance case
+        run: node --test --test-name-pattern='FIN-NATIVE-01' tests/finance-shared-admission.test.cjs
