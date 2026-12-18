@@ -7,6 +7,7 @@ import type {WorkspaceModule} from './WorkspaceLayout';
 import {createScopedReadTransport} from '../../core/scoped-read';
 import {createScopedProductivityWrite} from '../../core/scoped-write';
 import {createGatewayTransport} from '../gateway/transport';
+import {bindShortcutScope} from '../gateway/shortcut-scope';
 import {ConnectedGateway} from '../gateway/ConnectedGateway';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import {createProductivityClient} from '../productivity/client';
@@ -36,12 +37,19 @@ function GatewayHost({session,instanceKey}:Host){
   return Object.freeze({...x as ViewScope});
  }
  useEffect(()=>{const c=new AbortController();void current(c.signal).then(s=>{if(!c.signal.aborted)setScope(s)}).catch(()=>{if(!c.signal.aborted)setFailed(true)});return()=>c.abort();},[scoped]);
- const port=useMemo(()=>scope?createGatewayTransport({
+ const directoryBinding=useMemo(()=>scope?{
   currentScope:()=>session.canAccess(instanceKey,'gateway')?scope:null,subscribeScope:session.subscribe,
-  verifyCurrent:async(s,signal)=>{try{if(equal(s,await current(signal)))return true;}catch{}if(!signal.aborted)session.invalidate(instanceKey);return false;},
+  verifyCurrent:async(s:ViewScope,signal:AbortSignal)=>{try{if(equal(s,await current(signal)))return true;}catch{}if(!signal.aborted)session.invalidate(instanceKey);return false;},
   csrfFor:()=>null,invalidate:()=>session.invalidate(instanceKey)
- }):null,[scope,session,instanceKey,scoped]);
- return port?<ConnectedGateway port={port} sessionKey={instanceKey}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
+ }:null,[scope,session,instanceKey,scoped]);
+ const port=useMemo(()=>directoryBinding?createGatewayTransport(directoryBinding):null,[directoryBinding]);
+ const shortcutScope=useMemo(()=>scope&&directoryBinding&&session.canAccess(instanceKey,'gateway-shortcuts')?bindShortcutScope({
+  ...directoryBinding,
+  currentScope:()=>session.canAccess(instanceKey,'gateway-shortcuts')?directoryBinding.currentScope():null,
+  verifyCurrent:async(s,signal)=>await session.verifyFeature(instanceKey,'gateway-shortcuts',signal)&&await directoryBinding.verifyCurrent(s,signal),
+  csrfFor:()=>session.canAccess(instanceKey,'gateway-shortcuts')?session.csrfFor(instanceKey):null
+ },scope):undefined,[scope,directoryBinding,session,instanceKey]);
+ return port?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={shortcutScope}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
 }
 function ProductivityHost({session,instanceKey}:Host){
  const [writable,setWritable]=useState(false);
