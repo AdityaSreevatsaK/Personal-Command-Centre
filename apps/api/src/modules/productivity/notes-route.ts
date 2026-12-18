@@ -40,6 +40,25 @@ async function json(request:Request,max:number,signal:AbortSignal):Promise<unkno
  try{while(true){if(signal.aborted)throw Error('UNAVAILABLE');const n=await reader.read();if(signal.aborted)throw Error('UNAVAILABLE');if(n.done)break;size+=n.value.byteLength;if(size>max){await reader.cancel();throw new BadInput();}parts.push(n.value);}}finally{signal.removeEventListener('abort',cancel);reader.releaseLock();}
  const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}try{const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes),value:unknown=JSON.parse(raw);if(JSON.stringify(value)!==raw)throw new BadInput();return value;}catch{throw new BadInput();}
 }
+// Workerd may represent a zero-byte HTTP DELETE as a non-null body stream.
+// Preserve the no-body contract: only EOF, no non-empty chunk, with a bounded
+// read and the existing absolute request cancellation. Never parse DELETE data.
+async function emptyDelete(request:Request,signal:AbortSignal):Promise<boolean>{
+ const length=request.headers.get('Content-Length');
+ if(signal.aborted||(length!==null&&length!=='0')||request.headers.has('Transfer-Encoding'))return false;
+ if(request.body===null)return true;
+ const reader=request.body.getReader(),cancel=()=>{void reader.cancel().catch(()=>{});};
+ signal.addEventListener('abort',cancel,{once:true});
+ try{
+  for(let i=0;i<4;i++){
+   if(signal.aborted)return false;
+   const n=await reader.read();if(signal.aborted)return false;
+   if(n.done)return true;
+   if(n.value.byteLength!==0)return false;
+  }
+  return false;
+ }catch{return false;}finally{signal.removeEventListener('abort',cancel);cancel();reader.releaseLock();}
+}
 function page(v:unknown,after:string|null,validate:EnvelopeValidator):v is Page{
  if(!exact(v,['items','nextCursor'])||!Array.isArray(v.items)||v.items.length>10||!(v.nextCursor===null||noteId(v.nextCursor)))return false;
  let last=after??'';for(const item of v.items){if(!exact(item,['id','revision','createdAt','updatedAt','sealed'])||!noteId(item.id)||item.id<=last||!positive(item.revision)||!instant(item.createdAt)||!instant(item.updatedAt)||item.updatedAt<item.createdAt||!validate(item.sealed))return false;last=item.id;}
@@ -73,7 +92,7 @@ export function createNotesRoute(open:OpenNotes,resolve:(r:Request)=>Promise<Con
    else{
     const rawKey=r.headers.get('Idempotency-Key');if(!opaque(rawKey))return err('INVALID_INPUT',id);key=rawKey;
     if(method==='POST'){if(r.headers.has('If-Match'))return err('INVALID_INPUT',id);}else{const raw=r.headers.get('If-Match');if(raw===null)return err('PRECONDITION_REQUIRED',id);if(!/^"[1-9][0-9]{0,15}"$/.test(raw))return err('INVALID_INPUT',id);expected=Number(raw.slice(1,-1));if(!positive(expected)||expected===Number.MAX_SAFE_INTEGER)return err('INVALID_INPUT',id);}
-    if(method==='DELETE'){if(r.body!==null||!target)return err('INVALID_INPUT',id);command={op:'delete',id:target};}
+    if(method==='DELETE'){if(!target||!await emptyDelete(r,signal))return err('INVALID_INPUT',id);command={op:'delete',id:target};}
     else{const v=await json(r,16384,signal);if(!exact(v,['op','id','sealed'])||!noteId(v.id)||v.op!==(method==='POST'?'create':'replace')||(method==='PATCH'&&v.id!==target)||!validate(v.sealed))return err('INVALID_INPUT',id);command=structuredClone(v) as Command;}
    }
    if(!await fresh())return err('UNAVAILABLE',id);const port=await open(b,signal,deadlineMs);if(!port||!await fresh())return err('UNAVAILABLE',id);
