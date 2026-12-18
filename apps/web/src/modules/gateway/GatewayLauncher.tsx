@@ -1,21 +1,23 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {httpsUrl,searchDirectory,LIMITS,type Category,type Link,type Command,type Directory,type Failure} from '../../../../api/src/modules/gateway/domain';
 import {VIEWS,emptyShortcuts,changeShortcuts,pruneShortcuts,isFavourite,shortcutView,type ShortcutView} from './shortcuts';
+import type {Snapshot as PersistentSnapshot,Command as PersistentCommand} from './persistent-shortcuts';
 import './gateway.css';
 // Integration supplies an authorised complete bounded snapshot and mutation adapter.
 // No default links, network requests, browser storage, or production route here.
 type MutationResult = {ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNAUTHENTICATED'};
-type Props = {directory:Directory|null; status:'loading'|'ready'|'unavailable'; writeBlocked:boolean; mutate:(command:Command)=>Promise<MutationResult>};
+type Persistent=Readonly<{state:PersistentSnapshot;submit:(command:PersistentCommand)=>Promise<void>}>;
+type Props = {persistent?:Persistent;directory:Directory|null; status:'loading'|'ready'|'unavailable'; writeBlocked:boolean; mutate:(command:Command)=>Promise<MutationResult>};
 const emptyCategory={label:'',order:0};
 const emptyLink={label:'',url:'',categoryId:'',order:0};
 const messages:Record<Failure|'UNAVAILABLE'|'UNAUTHENTICATED',string>={INVALID_INPUT:'Check the fields and HTTPS destination.',FORBIDDEN:'Access denied.',NOT_FOUND:'This item is no longer available.',CONFLICT:'The change conflicts with existing items.',PRECONDITION_REQUIRED:'Refresh before editing.',PRECONDITION_FAILED:'The item changed. Refresh and review your draft.',RATE_LIMITED:'Directory limit reached.',UNAVAILABLE:'Save could not be confirmed. Check the directory status before another action.',UNAUTHENTICATED:'Sign in again before editing.'};
 export function GatewayLauncher(props:Props){
  if(props.status==='loading')return <section aria-label="Application directory"><p role="status">Loading directory…</p></section>;
  if(props.status!=='ready'||!props.directory)return <section aria-label="Application directory"><p role="alert">Directory unavailable.</p></section>;
- return <ReadyLauncher directory={props.directory} mutate={props.mutate} writeBlocked={props.writeBlocked!==false}/>;
+ return <ReadyLauncher directory={props.directory} mutate={props.mutate} writeBlocked={props.writeBlocked!==false} persistent={props.persistent}/>;
 }
 // Parent must remount on any authenticated principal/session change.
-function ReadyLauncher({directory,mutate,writeBlocked}:{directory:Directory;mutate:Props['mutate'];writeBlocked:boolean}){
+function ReadyLauncher({directory,mutate,writeBlocked,persistent}:{directory:Directory;mutate:Props['mutate'];writeBlocked:boolean;persistent?:Persistent|undefined}){
  const [query,setQuery]=useState('');const [category,setCategory]=useState(emptyCategory);const [link,setLink]=useState(emptyLink);
  const [editingCategory,setEditingCategory]=useState<Category|null>(null);const [editingLink,setEditingLink]=useState<Link|null>(null);
  const [pending,setPending]=useState(false);const busy=useRef(false);const [notice,setNotice]=useState('');
@@ -23,18 +25,21 @@ function ReadyLauncher({directory,mutate,writeBlocked}:{directory:Directory;muta
  const resetCategory=()=>{setEditingCategory(null);setCategory(emptyCategory)};
  const resetLink=()=>{setEditingLink(null);setLink(emptyLink)};
  const [view,setView]=useState<ShortcutView>('all');
- const [shortcuts,setShortcuts]=useState(emptyShortcuts);
+ const [local,setShortcuts]=useState(emptyShortcuts);
+ const shortcuts=persistent?pruneShortcuts(directory,persistent.state.preferences??emptyShortcuts()):local;
+ const blocked=!!persistent&&(!persistent.state.preferences||persistent.state.blocked||persistent.state.busy);
+ function save(command:PersistentCommand){if(persistent&&!blocked)void persistent.submit(command);}
  useLayoutEffect(()=>{setShortcuts(s=>pruneShortcuts(directory,s));},[directory]);
  const visible=shortcutView(searchDirectory(directory,query),shortcuts,view);
- function recordLaunch(l:Link){setShortcuts(s=>changeShortcuts(directory,s,{type:'launch',link:l}));}
+ function recordLaunch(l:Link){if(persistent)save({kind:'launch',link:{id:l.id,revision:l.revision}});else setShortcuts(s=>changeShortcuts(directory,s,{type:'launch',link:l}));}
  function renderLink(l:Link,showCategory=false){
   const safe=httpsUrl(l.url),pinned=isFavourite(directory,shortcuts,l);
-  return <li key={l.id}><div>{safe?<a href={safe.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={e=>{if(!e.defaultPrevented)recordLaunch(l)}} onAuxClick={e=>{if(e.button===1&&!e.defaultPrevented)recordLaunch(l)}}>{l.label} <span aria-hidden="true">↗</span></a>:<span>{l.label} (invalid destination)</span>}{safe&&<small>{safe.host}</small>}{showCategory&&<small>{directory.categories.find(c=>c.id===l.categoryId)?.label}</small>}</div><div className="gateway-actions">{safe&&<button type="button" aria-pressed={pinned} aria-label={(pinned?'Remove favourite ':'Add favourite ')+l.label} onClick={()=>setShortcuts(s=>changeShortcuts(directory,s,{type:'toggle-favourite',link:l}))}>{pinned?'Unpin':'Pin'}</button>}<button disabled={pending||writeBlocked} aria-label={'Edit '+l.label} onClick={()=>{setEditingLink(l);setLink({label:l.label,url:l.url,categoryId:l.categoryId,order:l.order})}}>Edit</button><button disabled={pending||writeBlocked} aria-label={'Delete '+l.label} onClick={()=>void run({kind:'deleteLink',id:l.id,revision:l.revision},()=>{if(editingLink?.id===l.id)resetLink()})}>Delete</button></div></li>;
+  return <li key={l.id}><div>{safe?<a href={safe.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={e=>{if(!e.defaultPrevented)recordLaunch(l)}} onAuxClick={e=>{if(e.button===1&&!e.defaultPrevented)recordLaunch(l)}}>{l.label} <span aria-hidden="true">↗</span></a>:<span>{l.label} (invalid destination)</span>}{safe&&<small>{safe.host}</small>}{showCategory&&<small>{directory.categories.find(c=>c.id===l.categoryId)?.label}</small>}</div><div className="gateway-actions">{safe&&<button type="button" aria-pressed={pinned} aria-label={(pinned?'Remove favourite ':'Add favourite ')+l.label} disabled={blocked} onClick={()=>persistent?save({kind:'toggle-favourite',link:{id:l.id,revision:l.revision}}):setShortcuts(s=>changeShortcuts(directory,s,{type:'toggle-favourite',link:l}))}>{pinned?'Unpin':'Pin'}</button>}<button disabled={pending||writeBlocked} aria-label={'Edit '+l.label} onClick={()=>{setEditingLink(l);setLink({label:l.label,url:l.url,categoryId:l.categoryId,order:l.order})}}>Edit</button><button disabled={pending||writeBlocked} aria-label={'Delete '+l.label} onClick={()=>void run({kind:'deleteLink',id:l.id,revision:l.revision},()=>{if(editingLink?.id===l.id)resetLink()})}>Delete</button></div></li>;
  }
  return <section className="gateway" aria-label="Application directory"><h2>Applications</h2>
  <p>Use approved destinations only. Never include credentials, private identifiers or sensitive information in labels or URLs.</p>
- <p>Favourites and recent launches are session-only. Recent launches record clicks in this directory, not browsing history or successful visits. They reset when the directory is cleared or the session ends.</p>
- <div className="gateway-actions" role="group" aria-label="Application views">{VIEWS.map(v=><button type="button" key={v.id} aria-pressed={view===v.id} onClick={()=>setView(v.id)}>{v.label}</button>)}{view==='recent'&&<button type="button" disabled={!shortcuts.recent.length} onClick={()=>setShortcuts(s=>changeShortcuts(directory,s,{type:'clear-recent'}))}>Clear recent launches</button>}</div>
+ <p>{persistent?'Favourites and recent launches are saved only in the authorised shortcut store.':'Favourites and recent launches are session-only and reset when the session ends.'} Recent launches record directory clicks, not browsing history or successful visits.</p>
+ <div className="gateway-actions" role="group" aria-label="Application views">{VIEWS.map(v=><button type="button" key={v.id} aria-pressed={view===v.id} onClick={()=>setView(v.id)}>{v.label}</button>)}{view==='recent'&&<button type="button" disabled={blocked||!shortcuts.recent.length} onClick={()=>persistent?save({kind:'clear-recent'}):setShortcuts(s=>changeShortcuts(directory,s,{type:'clear-recent'}))}>Clear recent launches</button>}</div>
  <label>Search applications <input type="search" maxLength={120} value={query} onChange={e=>setQuery(e.target.value)}/></label>
  <p role="status" aria-live="polite">{notice}</p>
  <div className="gateway-forms">
