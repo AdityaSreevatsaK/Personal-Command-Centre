@@ -116,14 +116,14 @@ async function initialise(env,origin,scenario){
  if(scenario==='restricted')for(const id of ['gateway','health','automation','intelligence'])delete readPorts[id];
 
  const app=createAssembledApplication({origin,oidc,db,authKey,verifier,scopeAuthority,readPorts,...(writeFixture?{productivityWrites:writeFixture.port}:{}),...(healthFixture?{healthWrites:healthFixture.port}:{}),...(financeFixture?{finance:financeFixture.port}:{}),...(notesFixture?{notes:notesFixture.port}:{}),assets:r=>env.ASSETS.fetch(r)});
- return {app,oidc,verifier,writeFixture};
+ return {app,oidc,verifier,writeFixture,notesFixture};
 }
 export default {async fetch(request,env){
  try{
   const u=new URL(request.url),origin=env.FIXTURE_ORIGIN,scenario=env.FIXTURE_SCENARIO,marker=env.FIXTURE_RUN_MARKER;
   if(typeof origin!=='string'||!/^https:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin)||u.origin!==origin||!secret(marker)||!scenarios.has(scenario)||request.url.length>8192||!env.DB||!env.ASSETS)return new Response(null,{status:404});
   fixturePromise??=initialise(env,origin,scenario);
-  const {app,oidc,verifier,writeFixture}=await fixturePromise;
+  const {app,oidc,verifier,writeFixture,notesFixture}=await fixturePromise;
   if(u.pathname==='/__fixture_ready'&&request.method==='GET'&&!u.search&&!request.headers.has('Cookie')&&!request.headers.has('Authorization')){
    let guard='not-applicable';
    if(scenario==='write-journey'||scenario.startsWith('health-write')||scenario==='finance-write-journey'||scenario==='notes-write-journey'){
@@ -139,6 +139,6 @@ export default {async fetch(request,env){
    const next=new URL(oidc.redirectUri);next.searchParams.set('state',q.get('state'));next.searchParams.set('code',code);
    return new Response(null,{status:303,headers:{Location:next.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
   }
-  const response=await app.fetch(request);return writeFixture?await writeFixture.observe(request,response):response;
+  const response=await app.fetch(request);return writeFixture?await writeFixture.observe(request,response):notesFixture?await notesFixture.observeDelete(request,response):response;
  }catch{return new Response(null,{status:503,headers:{'Cache-Control':'no-store'}});}
 }};
