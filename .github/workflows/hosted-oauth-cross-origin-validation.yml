@@ -36,6 +36,8 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
+      - name: Exact CSP header and redirect negative regressions
+        run: node --test tests/oauth-entry-boundary.test.mjs
       - name: Corrected actual cross-site signed OAuth and malicious destination denials
         run: |
           set -euo pipefail
