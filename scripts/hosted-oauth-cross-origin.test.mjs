@@ -75,25 +75,31 @@ test('actual cross-site HTTPS OAuth native form and signed callback',{timeout:24
  const blocked=process.env.PCC_EXPECT_CSP_BLOCK==='1';
  const go=async()=>{await b.call('Page.navigate',{url:f.origin+'/'});await until(()=>b.run('!!document.querySelector("form[action=\\\"/api/v1/auth/start\\\"]")'));};
  const session=()=>b.run('(async()=>{const r=await fetch("/api/v1/auth/session",{cache:"no-store"});return r.status})()');
- await go();a.equal(await session(),401);
+ await go();a.equal(await f.probe('/api/v1/auth/session'),401);a.equal(await f.probe('/assets/unauthorised.js'),401);a.equal(f.counters().assets,0);
  await click('Sign in');
  if(blocked){
   await until(()=>b.csp()>0,10000);a.equal(f.counters().authorize,0);a.equal(await f.sessions(),0);
   console.log(JSON.stringify({phase:'observed-baseline-form-action-block',csp:true,start:f.counters().start,start303:f.counters().start303,provider:f.counters().authorize,sessions:0,trace:b.trace()}));bodyComplete=true;return;
  }
+ await until(async()=>await f.sessions()===1&&await b.run('location.origin==='+JSON.stringify(f.origin)+'&& (!!document.querySelector("nav")||!!document.querySelector("form[action]"))'));
+ if(await b.run('!!document.querySelector("form[action]")'))await click('Verify access','a');
  await until(()=>b.run('location.origin==='+JSON.stringify(f.origin)+'&&!!document.querySelector("nav")'));
  a.equal(await session(),200);a.equal(await f.sessions(),1);
  a.deepEqual(Object.fromEntries(['start','start303','authorize','token','jwks','callback'].map(k=>[k,f.counters()[k]])),{start:1,start303:1,authorize:1,token:1,jwks:1,callback:1});
+ a.equal(f.counters().nativeStart,1);a.equal(f.counters().crossSiteAuthorize,1);a.equal(f.counters().crossSiteCallback,1);
  console.log(JSON.stringify({phase:'cross-site-signed-login',passed:true,trace:b.trace(),nativeD1:true,distinctSites:true}));
- await click('Sign out');await until(()=>b.run('document.querySelector("main [role=status]")?.textContent.trim()==="Signed out."'));a.equal(await session(),401);a.equal(await f.sessions(),0);
+ await click('Sign out');await until(()=>b.run('document.querySelector("main [role=status]")?.textContent.trim()==="Signed out."'));a.equal(await f.probe('/api/v1/auth/session'),401);a.equal(await f.sessions(),0);
  await go();f.foreignSubject(true);await click('Sign in');await until(()=>b.run('location.pathname==="/api/v1/auth/callback"&&document.body.innerText.includes("FORBIDDEN")'));
  a.equal(await f.sessions(),0);a.equal(f.counters().token,2);a.equal(f.counters().jwks,2);f.foreignSubject(false);
  console.log(JSON.stringify({phase:'signed-foreign-subject-denied',passed:true}));
  await go();const before=b.csp();await b.run('(()=>{const form=document.querySelector("form");form.action='+JSON.stringify(f.foreign+'/untrusted')+';form.requestSubmit();return true})()');
  await until(()=>b.csp()>before,10000);a.equal(f.counters().foreign,0);a.equal(await f.sessions(),0);
  console.log(JSON.stringify({phase:'foreign-form-destination-denied',passed:true}));
- await go();a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/auth/start",{method:"POST",body:"nonempty",redirect:"manual"});return r.status})()'),403);
- a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/auth/start");return r.status})()'),405);
- a.equal(await session(),401);a.equal(await f.sessions(),0);bodyComplete=true;
+ await go();const redirectBefore=b.csp();f.redirectForeign(true);await click('Sign in');await until(()=>b.csp()>redirectBefore,10000);a.equal(f.counters().foreign,0);a.equal(await f.sessions(),0);f.redirectForeign(false);
+ console.log(JSON.stringify({phase:'foreign-provider-redirect-denied',passed:true}));
+ a.equal(await f.probe('/api/v1/auth/start',{method:'POST',headers:{Origin:f.origin,'Sec-Fetch-Site':'same-origin'},body:'nonempty'}),403);
+ a.equal(await f.probe('/api/v1/auth/start',{method:'POST',headers:{Origin:f.issuer,'Sec-Fetch-Site':'cross-site'}}),403);
+ a.equal(await f.probe('/api/v1/auth/start'),405);
+ a.equal(await f.probe('/api/v1/auth/session'),401);a.equal(await f.sessions(),0);bodyComplete=true;
  console.log(JSON.stringify({phase:'oauth-body-complete',passed:true,logoutDenied:true,foreignDestinationDenied:true,nonemptyBodyDenied:true}));
 });
