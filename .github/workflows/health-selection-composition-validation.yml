@@ -1,0 +1,35 @@
+name: Health selection shared composition validation
+on:
+  push:
+    branches: ['validation-health-selection-composition-20261218']
+    paths: ['.github/workflows/health-selection-composition-validation.yml']
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' && github.ref == 'refs/heads/validation-health-selection-composition-20261218' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Compile changed shared optional health mount
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD~1)" = 2e638baf201c43c556cdff1564c98ee0f1bc6726050a06bd1197e5fae609063a
+          test "$(git hash-object apps/api/src/core/application.ts)" = eb0941c12ac905ca98cfac6c0768d76577e8f917c7ae282c5dbca91abb0e5cd1
+          test "$(git hash-object apps/api/src/core/assembled-application.ts)" = 101f76abb02dc8e16b223837a108fd5168cc2939472b9cf7ea78fc84cbb49926
+          test "$(git hash-object apps/api/src/core/health-selection-route.ts)" = 16e3c5521678241193cc0338c2ba017446fbf3e72affbf83e57eb4cbcdac5aff
+          test "$(sha256sum package-lock.json | cut -d ' ' -f1)" = d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5
+          node scripts/validate-lock.mjs
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+          npm run check:snapshot
+          ./node_modules/.bin/tsc -p tsconfig.local.json
+          npm run check:web
+          npm run build:web
