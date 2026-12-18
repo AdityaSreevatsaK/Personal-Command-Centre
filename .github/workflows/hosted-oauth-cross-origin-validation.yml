@@ -36,7 +36,7 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: Reproduce actual original CSP block with signed distinct-site provider fixture
+      - name: Corrected actual cross-site signed OAuth and malicious destination denials
         run: |
           set -euo pipefail
           test "$(id -u)" -ne 0
@@ -45,4 +45,4 @@ jobs:
           test -x "$chrome"
           dpkg-query -S "$chrome"
           "$chrome" --version
-          PCC_EXPECT_CSP_BLOCK=1 PCC_REVIEWED_CHROMIUM="$chrome" node --test scripts/hosted-oauth-cross-origin.test.mjs
+          PCC_REVIEWED_CHROMIUM="$chrome" node --test scripts/hosted-oauth-cross-origin.test.mjs
