@@ -1,0 +1,2 @@
+-- Owner-only read after route off and verified authority teardown. Never return identifiers.
+SELECT stage FROM pcc_callback_diagnostic WHERE slot=1 AND ((SELECT count(*) FROM auth_owner_authority)=1 AND NOT EXISTS(SELECT 1 FROM auth_owner_authority WHERE active<>0 OR reconciled<>0) AND (SELECT count(*) FROM app_owner_scope)=1 AND NOT EXISTS(SELECT 1 FROM app_owner_scope WHERE enabled<>0 OR reconciled<>0) AND NOT EXISTS(SELECT 1 FROM auth_login) AND NOT EXISTS(SELECT 1 FROM auth_session WHERE revoked<>1));
