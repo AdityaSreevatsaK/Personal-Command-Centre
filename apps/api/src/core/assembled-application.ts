@@ -1,3 +1,6 @@
+import {createNotesRoute} from '../modules/productivity/notes-route';
+import {envelopeBytes} from '../modules/productivity/note-envelope';
+import {createNotesSharedPort,type NotesSharedProofPort} from './notes-shared-admission';
 // Explicit authenticated composition. All feature reads use existing services and primary storage.
 // No default authority, provider, credential, mutation admission or scheduler.
 import {createMountedShortcutRoute} from '../modules/gateway/shortcut-route';
@@ -43,7 +46,7 @@ export type ReadPorts=Readonly<{
  automation?:Readonly<{db:PreferencesDatabase;retention:PageRetention}>;
  intelligence?:Readonly<{db:PrimaryDatabase;authority:IndependentAuthority;v2?:Readonly<{db:V2PrimaryDatabase;readAuthority:PublicV2Port['readAuthority']}>}>;
 }>;
-export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>};
+export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 function binding(c:ApplicationContext):ReadBinding{
  const {kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked}=c.principal;
@@ -158,14 +161,30 @@ function intelligenceRead(port:NonNullable<ReadPorts['intelligence']>,resolve:Re
   return result.ok&&!r.signal.aborted?ok(u.pathname.endsWith('/briefing')?result.data.briefing:result.data.calendar):fail(result.ok?'UNAVAILABLE':result.code,id);
  };
 }
+// The actual notes delegate is request-local: no shared mutable request/session,
+// no implicit authority and no alternate ledger. The route rechecks the exact
+// request-bound context and CSRF, and the core rechecks independent proof.
+const isNotes=(r:Request)=>/^\/api\/v1\/notes(?:\/|$)/.test(new URL(r.url).pathname);
+function notesHandler(port:NonNullable<AssemblyOptions['notes']>,resolve:Resolve,origin:string,clock:()=>number):ModuleHandler{
+ return async(r,c,id)=>{
+  const route=createNotesRoute(async(_binding,signal,deadline)=>{
+   if(signal.aborted||r.signal.aborted||clock()>=deadline)return null;
+   return createNotesSharedPort(port.db,c,port.proof,()=>resolve(r),clock,signal,deadline);
+  },resolve,envelopeBytes,origin,clock);
+  return r.method==='GET'?route.read(r,c,id):route.mutate(r,c,id);
+ };
+}
 export function createAssembledApplication(options:AssemblyOptions){
- const {readPorts,productivityWrites,healthWrites,finance,gatewayShortcuts,...auth}=options,clock=auth.clock??Date.now;
+ const {readPorts,productivityWrites,healthWrites,finance,notes,gatewayShortcuts,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;
   const healthWrite=healthWrites&&health&&Object.is(healthWrites.db,health.db)?createHealthWriteRoute(healthWrites,{profile:b=>health.profile(binding(b)),grant:(p,id,n)=>health.authority.grant(p,id,n)},resolve,auth.origin,clock):null;
   const healthReadPort=health?healthRead(health,resolve,clock):null;
   const productivity=readPorts.productivity?productivityRead(readPorts.productivity,resolve,clock):null;
+  // The notes mount is admitted only on the same authenticated primary DB and
+  // with explicit independent proof; existing productivity routes remain intact.
+  const notesRoute=notes&&Object.is(notes.db,auth.db)&&readPorts.productivity&&Object.is(notes.db,readPorts.productivity.db)?notesHandler(notes,resolve,auth.origin,clock):null;
   const financeRoute=finance&&Object.is(finance.db,auth.db)?createFinanceRoute(finance,resolve,auth.origin,clock):null;
   const g=readPorts.gateway;
   const shortcut= gatewayShortcuts&&g&&Object.is(gatewayShortcuts.db,auth.db)&&Object.is(gatewayShortcuts.db,g.db)?createMountedShortcutRoute(gatewayShortcuts.db,{
@@ -176,7 +195,11 @@ export function createAssembledApplication(options:AssemblyOptions){
    ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
    ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),
    ...(readPorts.intelligence?{intelligence:{enabled:true,read:intelligenceRead(readPorts.intelligence,resolve,clock),prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),readPorts.intelligence!,signal,clock);}} as const}:{}),
-   ...(productivity?{productivity:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>new URL(r.url).pathname==='/api/v1/productivity/write-status'?(write?write.status(r,c,id):ok({writable:false})):productivity(r,c,id),...(write?{mutate:write.mutate}:{})} as const}:{}),
+   ...(productivity?{productivity:{enabled:true,
+    read:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):new URL(r.url).pathname==='/api/v1/productivity/write-status'?(write?write.status(r,c,id):ok({writable:false})):productivity(r,c,id),
+    ...(write||notesRoute?{mutate:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):write?write.mutate(r,c,id):fail('NOT_FOUND',id)}:{}),
+    ...(notesRoute?{reconcile:notesRoute}:{})
+   } as const}:{}),
    ...(readPorts.gateway?{gateway:{enabled:true,read:gatewayRead(readPorts.gateway,resolve,clock)} as const}:{}),
    ...(healthReadPort?{health:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>/^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/write-status$/.test(new URL(r.url).pathname)?(healthWrite?healthWrite.status(r,c,id):ok({state:'unavailable'})):healthReadPort(r,c,id),...(healthWrite?{mutate:healthWrite.mutate,reconcile:healthWrite.reconcile}:{})} as const}:{}),
    ...(readPorts.automation?{automation:{enabled:true,read:automationRead(readPorts.automation,resolve,clock)} as const}:{})
