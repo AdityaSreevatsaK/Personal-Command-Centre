@@ -1,0 +1,64 @@
+name: Corrected isolated pilot native rearm and packaging
+on:
+  push:
+    branches: ['validation-hosted-corrected-release-20261218']
+    paths: ['.github/workflows/hosted-corrected-release-validation.yml']
+permissions:
+  contents: read
+jobs:
+  dry-run:
+    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' && github.ref == 'refs/heads/validation-hosted-corrected-release-20261218' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Verify exact source, lock and build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD~2)" = 69919ecb6233c573b588cea53bb0e7451a98a094e4c166b82bc767e402aa43cb
+          test "$(git diff --name-only 69919ecb6233c573b588cea53bb0e7451a98a094e4c166b82bc767e402aa43cb HEAD | sort)" = "$(printf '%s\n' '.github/workflows/hosted-corrected-release-validation.yml' 'scripts/pilot-rearm-native.test.mjs' | sort)"
+          echo "Corrected release tree $(git rev-parse '69919ecb6233c573b588cea53bb0e7451a98a094e4c166b82bc767e402aa43cb^{tree}')"
+          test "$(git hash-object apps/api/src/core/application-entry.ts)" = 0b7089db899700d5e9d781f87f294cefe3c6421da650ba446e34e513b444aefc
+          test "$(git hash-object apps/api/src/core/authenticated-application.ts)" = c341ff287f90345b01432054b0f4863b03a5e80c349ebf2e3d76ceb048ee545d
+          test "$(git hash-object scripts/pilot-seed.mjs)" = 136b46fe4597d2ef65eb78b64abdb6fcbcea6846788013d732594d10cd80ad6a
+          test "$(git hash-object apps/api/src/hosted-pilot.ts)" = 1d6c2215a30e17e90d926f901869f0d23a0c47db7dfeae4963ee8a9957ad92fc
+          test "$(git hash-object wrangler.hosted-pilot.template.jsonc)" = ae328a03ef27d7ae61a1cd14ff695d5987c6b48bc733995c8adf1c3e2664712d
+          test "$(git hash-object migrations/hosted-pilot/0001_auth.sql)" = 9d659e27137920037a66cffadab112e425d15b9143ba9bc33cb591b834b2ada1
+          test "$(git hash-object migrations/hosted-pilot/0002_scope_preferences.sql)" = 8605f18cc980ce0892b843b01e48d2307f5d70630be4233d493ab5e08146fe53
+          test "$(git hash-object apps/api/src/auth/auth-http.ts)" = fa7882a9d1685143f610faf009e32d810c410e3df755e3cbe1fc4786d04b9f9a
+          test "$(sha256sum package-lock.json | cut -d ' ' -f1)" = d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5
+          node scripts/validate-lock.mjs
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+          npm run check:snapshot
+          npm run build:web
+      - name: Native Wrangler file-mode first rearm, synthetic database only
+        run: node --test scripts/pilot-rearm-native.test.mjs
+      - name: Actual credential-free Wrangler dry-run, disabled route only
+        run: |
+          set -euo pipefail
+          umask 077
+          state=$(mktemp -d "$RUNNER_TEMP/pcc-pilot-dry.XXXXXX")
+          trap 'rm -rf -- "$state"; rm -f -- .pcc-pilot-dry.json' EXIT
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const c=JSON.parse(fs.readFileSync('wrangler.hosted-pilot.template.jsonc','utf8'));
+          assert.equal(c.name,'pcc-hosted-synthetic-pilot');
+          assert.equal(c.workers_dev,false);assert.equal(c.preview_urls,false);assert.deepEqual(c.routes,[]);
+          assert.deepEqual(c.d1_databases,[{binding:'DB',database_name:'REPLACE_WITH_APPROVED_ISOLATED_FREE_PILOT_DB',database_id:'REPLACE_WITH_APPROVED_D1_ID',migrations_dir:'migrations/hosted-pilot'}]);
+          assert.deepEqual(c.assets,{directory:'./dist/web',binding:'ASSETS',run_worker_first:true,not_found_handling:'none'});
+          assert.deepEqual(Object.keys(c).sort(),['name','main','compatibility_date','workers_dev','preview_urls','routes','assets','d1_databases'].sort());
+          c.d1_databases[0].database_name='pcc-hosted-synthetic-pilot-db';
+          c.d1_databases[0].database_id='00000000-0000-4000-8000-000000000004';
+          fs.writeFileSync('.pcc-pilot-dry.json',JSON.stringify(c),{flag:'wx',mode:0o600});
+          NODE
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false ./node_modules/.bin/wrangler deploy --dry-run --config .pcc-pilot-dry.json --outdir "$state/bundle" > "$state/dry.log" 2>&1 || { echo 'Credential-free dry-run failed'; exit 1; }
+          test -n "$(find "$state/bundle" -type f -name '*.js' -print -quit)"
+          echo 'Pinned disabled-route bundle dry-run passed. No credentials, remote writes or artifacts.'
