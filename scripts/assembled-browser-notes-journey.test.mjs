@@ -20,19 +20,36 @@ async function connect(port,origin){
  a.equal(url.hostname,'127.0.0.1');a.equal(url.port,String(port));a.equal(url.protocol,'ws:');
  const ws=new WebSocket(url.href);
  await new Promise((ok,no)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',no,{once:true});});
- let id=0,commands=0,plain=false;const deleteResponses=[],deleteIds=new Set();const pending=new Map(),trace=[];
+ let id=0,commands=0,plain=false,deleteTrace=false;const pending=new Map(),trace=[],noteRequests=new Map();
  const label=raw=>{try{const u=new URL(raw);if(u.origin!==origin)return null;const p=u.pathname;return (/^\/api\/v1\/notes(?:\/|$)/.test(p)?'notes':null)??({'/':'root','/api/v1/auth/start':'start','/__fixture_authorize':'authorize','/api/v1/auth/callback':'callback','/api/v1/auth/session':'session','/api/v1/me':'scope','/api/v1/preferences':'preferences'})[p]??(/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p)?'asset':null);}catch{return null;}};
- const note=r=>{const route=label(r.url);if(route&&trace.length<64&&Number.isInteger(r.status))trace.push({route,status:r.status});};
+ // Collect only the affected notes requests after the deletion checkpoint.
+ const phaseValues=new Set(['none','accepted','denied','error']);
+ function safeDelete(headers){
+  const raw=Object.entries(headers??{}).find(([k])=>k.toLowerCase()==='x-fixture-notes-delete')?.[1];
+  if(typeof raw!=='string'||raw.length>1024)return null;
+  try{
+   const x=JSON.parse(raw),keys=['body','expectedKey','expectedRevision','originMatches','reserve','execute','receipt','pending','durable','source','epoch'];
+   if(!x||Object.keys(x).length!==keys.length||!keys.every(k=>Object.hasOwn(x,k))||!['null','present'].includes(x.body)||!['expectedKey','expectedRevision','originMatches'].every(k=>typeof x[k]==='boolean')||!['reserve','execute','receipt','pending'].every(k=>phaseValues.has(x[k]))||!['unknown','absent','unused-hold','used-hold','committed','other'].includes(x.durable)||!['unknown','absent','revision2-live','revision3-deleted','other'].includes(x.source)||!['unknown','two','three','other'].includes(x.epoch))return null;
+   return Object.fromEntries(keys.map(k=>[k,x[k]]));
+  }catch{return null;}
+ }
+ const note=(r,requestId)=>{if(!deleteTrace||trace.length>=64||!Number.isInteger(r.status))return;const q=noteRequests.get(requestId);if(!q)return;noteRequests.delete(requestId);trace.push({...q,status:r.status,...(q.method==='DELETE'?{diagnosis:safeDelete(r.headers)}:{})});};
  ws.addEventListener('message',e=>{const m=JSON.parse(e.data);
   if(m.id){const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);if(m.error)p.no(Error('CDP command failed'));else p.ok(m.result);}
-  if(m.method==='Network.responseReceived'){note(m.params.response);if(deleteIds.has(m.params.requestId))deleteResponses.push({status:m.params.response.status,requestId:m.params.requestId});}
-  if(m.method==='Network.requestWillBeSent'&&m.params.redirectResponse)note(m.params.redirectResponse);
-  if(m.method==='Network.requestWillBeSent'){const req=m.params.request,path=new URL(req.url).pathname;if(req.method==='DELETE'&&/^\/api\/v1\/notes\/[A-Za-z0-9_-]+$/.test(path))deleteIds.add(m.params.requestId);if((req.method==='POST'&&path==='/api/v1/notes'||['PATCH','DELETE'].includes(req.method)&&/^\/api\/v1\/notes\/[A-Za-z0-9_-]+$/.test(path))){commands++;if((req.postData??'').includes('Synthetic secret text')||(req.postData??'').includes('Synthetic note title'))plain=true;}}
+  if(m.method==='Network.responseReceived')note(m.params.response,m.params.requestId);
+  if(m.method==='Network.requestWillBeSent'&&m.params.redirectResponse)note(m.params.redirectResponse,m.params.requestId);
+  if(m.method==='Network.loadingFailed'&&deleteTrace&&noteRequests.has(m.params.requestId)){const q=noteRequests.get(m.params.requestId);noteRequests.delete(m.params.requestId);if(trace.length<64)trace.push({...q,status:null});}
+  if(m.method==='Network.requestWillBeSent'){const req=m.params.request,path=new URL(req.url).pathname;
+   if(deleteTrace&&noteRequests.size<64&&label(req.url)==='notes'&&['GET','POST','PATCH','DELETE'].includes(req.method)){
+    const route=path==='/api/v1/notes'?'collection':path==='/api/v1/notes/write-status'?'status':path==='/api/v1/notes/reconcile'?'reconcile':path==='/api/v1/notes/create-target'?'allocate':'item';
+    noteRequests.set(m.params.requestId,{route,method:req.method});
+   }
+   if((req.method==='POST'&&path==='/api/v1/notes'||['PATCH','DELETE'].includes(req.method)&&/^\/api\/v1\/notes\/[A-Za-z0-9_-]+$/.test(path))){commands++;if((req.postData??'').includes('Synthetic secret text')||(req.postData??'').includes('Synthetic note title'))plain=true;}}
  });
  const call=(method,params={},timeout=10000)=>new Promise((ok,no)=>{const k=++id,timer=setTimeout(()=>{pending.delete(k);no(Error('CDP timeout'));},timeout);pending.set(k,{ok,no,timer});ws.send(JSON.stringify({id:k,method,params}));});
  const run=async expression=>{const x=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(x.exceptionDetails)throw Error('browser evaluation failed');return x.result.value;};
  const close=()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();};
- return {call,run,close,commands:()=>commands,plain:()=>plain,deleteStatus:async()=>{const out=[];for(const x of deleteResponses){let code=null;try{const body=await call('Network.getResponseBody',{requestId:x.requestId});const value=JSON.parse(body.body);const v=value?.error?.code;if(['INVALID_INPUT','FORBIDDEN','PRECONDITION_REQUIRED','UNAVAILABLE','UNAUTHENTICATED'].includes(v))code=v;}catch{}out.push({status:x.status,code});}return out;},trace:()=>trace.slice()};
+ return {call,run,close,commands:()=>commands,plain:()=>plain,trace:()=>trace.slice(),beginDeleteTrace:()=>{trace.length=0;noteRequests.clear();deleteTrace=true;}};
 }
 test('actual browser encrypted notes create, held edit, reconcile, reload, delete and device retirement',{timeout:240000},async t=>{
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;
@@ -84,7 +101,21 @@ test('actual browser encrypted notes create, held edit, reconcile, reload, delet
  await click('Edit note',area+' button');await fill('Synthetic note title revised','Synthetic secret text revised');await key('notes-edit');await click('Save encrypted note',area+' button');await waitText('Notes unavailable or operation unresolved.');a.equal(b.commands(),baseline+2);
  await click('Check previous note operation',area+' button');await waitText('Previous receipt confirmed and read back.');await waitText('Synthetic note title revised');await ready();a.equal(b.commands(),baseline+2);
  await b.run('window.__syntheticBeforeReload=true');await b.call('Page.reload');await until(()=>b.run('window.__syntheticBeforeReload!==true&&document.readyState!=="loading"'));await click('Tasks and goals','nav button');await waitText('Synthetic note title revised');await ready();
- await key('notes-delete');await b.run('window.confirm=()=>true');await click('Delete note',area+' button');try{await waitText('Deletion committed and read back.');}catch(e){console.log(JSON.stringify({phase:'delete-failure',deleteStatus:await b.deleteStatus(),commands:b.commands(),trace:b.trace().filter(x=>x.route==='notes'),ui:await b.run('(()=>{const s=document.querySelector('+JSON.stringify(area)+');const p=s?.querySelector("[role=status]")?.textContent??"";return {present:!!s,unresolved:p.includes("operation unresolved"),blocked:p.includes("Writes blocked"),deletion:p.includes("Deletion committed"),items:s?.querySelectorAll("article").length??0}})()')}));throw e;}a.equal(b.commands(),baseline+3);a.equal(b.plain(),false);
+ b.beginDeleteTrace();
+ await key('notes-delete');await b.run('window.confirm=()=>true');await click('Delete note',area+' button');
+ const ui=()=>b.run('(()=>{const s=document.querySelector('+JSON.stringify(area)+');const p=s?.querySelector("[role=status]")?.textContent??"";return {present:!!s,unresolved:p.includes("operation unresolved"),blocked:p.includes("Writes blocked"),deletion:p.includes("Deletion committed"),items:s?.querySelectorAll("article").length??0}})()');
+ try{
+  const outcome=await until(async()=>{const u=await ui();return u.deletion||u.unresolved||!u.present?u:false;});
+  a.equal(outcome.deletion,true,'delete receipt or readback denied');
+ }catch(e){console.log(JSON.stringify({phase:'delete-failure',commands:b.commands(),trace:b.trace(),ui:await ui()}));throw e;}
+ const actual=b.trace().filter(x=>x.method==='DELETE');
+ a.equal(actual.length,1,'exactly one native deletion response observed');
+ a.equal(actual[0].status,200);
+ a.equal(actual[0].diagnosis?.durable,'committed');
+ a.equal(actual[0].diagnosis?.source,'revision3-deleted');
+ a.equal(actual[0].diagnosis?.epoch,'three');
+ console.log(JSON.stringify({phase:'delete-acceptance',trace:actual}));
+ a.equal(b.commands(),baseline+3);a.equal(b.plain(),false);
  await click('Lock synthetic notes device');await until(()=>b.run('!document.querySelector('+JSON.stringify(area)+')'));
  await click('Sign out');await until(()=>b.run('document.querySelector("main [role=status]")?.textContent.trim()==="Signed out."'));
  a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/notes?limit=10",{credentials:"same-origin",cache:"no-store",redirect:"error"});return r.status})()'),401);
