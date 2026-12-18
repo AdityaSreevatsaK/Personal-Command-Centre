@@ -16,18 +16,22 @@ const noteAttemptShape=`(((typeof(t.target_id)='text' AND length(CAST(t.target_i
 const noteTerminal=`EXISTS(SELECT 1 FROM tx_receipt n WHERE n.record_key=t.receipt_key AND n.owner=t.owner AND n.recipient=t.recipient AND n.source_key=json_array(t.owner,'note',t.target_id) AND n.digest=t.digest AND n.payload=json_object('recordKey',t.receipt_key,'digest',t.digest,'data',json_object('id',t.target_id,'revision',COALESCE(t.expected_revision,0)+1)) AND (SELECT CASE WHEN count(*)=1 AND count(o.epoch)=1 AND max(CASE WHEN e.payload=json_object('kind','note','operation',t.operation,'revision',COALESCE(t.expected_revision,0)+1) THEN 1 ELSE 0 END)=1 THEN 1 ELSE 0 END FROM tx_event e LEFT JOIN tx_outbox o ON o.owner=e.owner AND o.epoch=e.epoch AND o.source_key=e.source_key WHERE e.owner=t.owner AND e.source_key=n.source_key AND e.payload IN(json_object('kind','note','operation','POST:note:collection','revision',COALESCE(t.expected_revision,0)+1),json_object('kind','note','operation','PATCH:note:'||t.target_id,'revision',COALESCE(t.expected_revision,0)+1),json_object('kind','note','operation','DELETE:note:'||t.target_id,'revision',COALESCE(t.expected_revision,0)+1)))=1)`;
 const gatewayAttemptShape=`(t.target_id IS 'preferences' AND t.operation IS 'PUT:gateway-shortcuts:preferences' AND typeof(t.expected_revision)='integer' AND t.expected_revision BETWEEN 1 AND 9007199254740991 AND t.state IN('open','committed') AND typeof(t.idem_key)='text' AND instr(t.idem_key,char(0))=0 AND length(CAST(t.idem_key AS BLOB)) BETWEEN 1 AND 128 AND t.idem_key NOT GLOB '*[^A-Za-z0-9_-]*' AND typeof(t.digest)='text' AND instr(t.digest,char(0))=0 AND length(CAST(t.digest AS BLOB))=64 AND t.digest NOT GLOB '*[^a-f0-9]*')`;
 const gatewayTerminal=`EXISTS(SELECT 1 FROM tx_receipt r WHERE r.record_key=t.receipt_key AND r.owner=t.owner AND r.recipient=t.recipient AND r.source_key=json_array(t.owner,'gateway-shortcuts','preferences') AND r.digest=t.digest AND CASE WHEN json_valid(r.payload) THEN (typeof(json_extract(r.payload,'$.data.revision'))='integer' AND json_extract(r.payload,'$.data.revision') BETWEEN 1 AND 9007199254740991 AND (json_extract(r.payload,'$.data.revision')=t.expected_revision OR (t.expected_revision<9007199254740991 AND json_extract(r.payload,'$.data.revision')=t.expected_revision+1)) AND r.payload=json_object('recordKey',t.receipt_key,'digest',t.digest,'data',json_object('kind','gateway-shortcuts','revision',json_extract(r.payload,'$.data.revision')))) ELSE 0 END)`;
-const blocked=`t.state IS NULL OR t.state NOT IN('open','committed','no_effect')
- OR NOT ${hex('t.capture_binding_digest')}
- OR t.receipt_key IS NOT json_array(t.owner,t.recipient,t.operation,t.idem_key)
- OR (CASE WHEN t.operation='DISPATCH:reminder.in_app' THEN CASE WHEN COALESCE((${scheduledAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${scheduledTerminalEvidence})) ELSE 1 END ELSE (t.scheduled_capture IS NOT NULL OR t.scheduled_settlement IS NOT NULL) END)
- OR (CASE WHEN t.kind='health' THEN CASE WHEN COALESCE((${healthAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${healthTerminal})) ELSE 1 END ELSE 0 END)
- OR (CASE WHEN t.kind='finance' THEN CASE WHEN COALESCE((${financeAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${financeTerminal})) ELSE 1 END ELSE 0 END)
- OR (CASE WHEN t.kind='note' THEN CASE WHEN COALESCE((${noteAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${noteTerminal})) ELSE 1 END ELSE 0 END)
- OR (CASE WHEN t.kind='gateway-shortcuts' THEN CASE WHEN COALESCE((${gatewayAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${gatewayTerminal})) ELSE 1 END ELSE 0 END)
- OR t.state='open'
- OR (t.state='committed' AND (t.execution_used IS NOT 1 OR t.finality_id IS NOT NULL OR t.finality_digest IS NOT NULL))
- OR (t.state='no_effect' AND (t.execution_used IS NOT 0 OR NOT ${opaque('t.finality_id')} OR NOT ${hex('t.finality_digest')}
- OR EXISTS(SELECT 1 FROM tx_receipt conflicting WHERE conflicting.record_key=t.receipt_key)))`;
+// Flat CASE arms preserve WHERE truth of the previous OR, including NULL,
+// without adding a left-deep OR spine around each domain's exact predicate.
+const blocked=`CASE
+ WHEN (t.state IS NULL OR t.state NOT IN('open','committed','no_effect')) THEN 1
+ WHEN (NOT ${hex('t.capture_binding_digest')}) THEN 1
+ WHEN (t.receipt_key IS NOT json_array(t.owner,t.recipient,t.operation,t.idem_key)) THEN 1
+ WHEN ((CASE WHEN t.operation='DISPATCH:reminder.in_app' THEN CASE WHEN COALESCE((${scheduledAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${scheduledTerminalEvidence})) ELSE 1 END ELSE (t.scheduled_capture IS NOT NULL OR t.scheduled_settlement IS NOT NULL) END)) THEN 1
+ WHEN ((CASE WHEN t.kind='health' THEN CASE WHEN COALESCE((${healthAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${healthTerminal})) ELSE 1 END ELSE 0 END)) THEN 1
+ WHEN ((CASE WHEN t.kind='finance' THEN CASE WHEN COALESCE((${financeAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${financeTerminal})) ELSE 1 END ELSE 0 END)) THEN 1
+ WHEN ((CASE WHEN t.kind='note' THEN CASE WHEN COALESCE((${noteAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${noteTerminal})) ELSE 1 END ELSE 0 END)) THEN 1
+ WHEN ((CASE WHEN t.kind='gateway-shortcuts' THEN CASE WHEN COALESCE((${gatewayAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${gatewayTerminal})) ELSE 1 END ELSE 0 END)) THEN 1
+ WHEN (t.state='open') THEN 1
+ WHEN ((t.state='committed' AND (t.execution_used IS NOT 1 OR t.finality_id IS NOT NULL OR t.finality_digest IS NOT NULL))) THEN 1
+ WHEN ((t.state='no_effect' AND (t.execution_used IS NOT 0 OR NOT ${opaque('t.finality_id')} OR NOT ${hex('t.finality_digest')}
+ OR EXISTS(SELECT 1 FROM tx_receipt conflicting WHERE conflicting.record_key=t.receipt_key)))) THEN 1
+ ELSE 0 END`;
 export function noBlockingAttempts(excludeCurrent=false):string{
  return `NOT EXISTS(SELECT 1 FROM tx_attempt t WHERE t.owner=?${excludeCurrent?' AND t.receipt_key IS NOT ?':''} AND (${blocked}))`;
 }
