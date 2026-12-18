@@ -1,5 +1,8 @@
 // Explicit authenticated composition. All feature reads use existing services and primary storage.
 // No default authority, provider, credential, mutation admission or scheduler.
+import {createMountedShortcutRoute} from '../modules/gateway/shortcut-route';
+import type {ShortcutSharedProofPort} from './shortcuts-shared-admission';
+import type {AdmissionDatabase} from './productivity-admission';
 import {createFinanceRoute,type FinanceRoutePort} from '../modules/finance/route';
 import {createHealthWriteRoute,type HealthWritePort} from './health-write-route';
 import {createProductivityWriteRoute,type ProductivityWritePort} from './productivity-write-route';
@@ -40,7 +43,7 @@ export type ReadPorts=Readonly<{
  automation?:Readonly<{db:PreferencesDatabase;retention:PageRetention}>;
  intelligence?:Readonly<{db:PrimaryDatabase;authority:IndependentAuthority;v2?:Readonly<{db:V2PrimaryDatabase;readAuthority:PublicV2Port['readAuthority']}>}>;
 }>;
-export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;healthWrites?:HealthWritePort;finance?:FinanceRoutePort};
+export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 function binding(c:ApplicationContext):ReadBinding{
  const {kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked}=c.principal;
@@ -156,7 +159,7 @@ function intelligenceRead(port:NonNullable<ReadPorts['intelligence']>,resolve:Re
  };
 }
 export function createAssembledApplication(options:AssemblyOptions){
- const {readPorts,productivityWrites,healthWrites,finance,...auth}=options,clock=auth.clock??Date.now;
+ const {readPorts,productivityWrites,healthWrites,finance,gatewayShortcuts,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;
@@ -164,7 +167,13 @@ export function createAssembledApplication(options:AssemblyOptions){
   const healthReadPort=health?healthRead(health,resolve,clock):null;
   const productivity=readPorts.productivity?productivityRead(readPorts.productivity,resolve,clock):null;
   const financeRoute=finance&&Object.is(finance.db,auth.db)?createFinanceRoute(finance,resolve,auth.origin,clock):null;
+  const g=readPorts.gateway;
+  const shortcut= gatewayShortcuts&&g&&Object.is(gatewayShortcuts.db,auth.db)&&Object.is(gatewayShortcuts.db,g.db)?createMountedShortcutRoute(gatewayShortcuts.db,{
+   currentView:async(c,signal)=>{const v=await gatewayShortcuts.proof.currentView(c,signal);return !signal.aborted&&opaque(v)&&await g.viewKey(binding(c))===v?v:null;},
+   prove:(c,q,s)=>gatewayShortcuts.proof.prove(c,q,s)
+  },resolve,auth.origin,clock):null;
   const features:FeatureRegistry={
+   ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
    ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),
    ...(readPorts.intelligence?{intelligence:{enabled:true,read:intelligenceRead(readPorts.intelligence,resolve,clock),prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),readPorts.intelligence!,signal,clock);}} as const}:{}),
    ...(productivity?{productivity:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>new URL(r.url).pathname==='/api/v1/productivity/write-status'?(write?write.status(r,c,id):ok({writable:false})):productivity(r,c,id),...(write?{mutate:write.mutate}:{})} as const}:{}),
