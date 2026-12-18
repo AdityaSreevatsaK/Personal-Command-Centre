@@ -1,3 +1,4 @@
+import FinancePanel,{type FinancePanelGate} from '../finance/FinancePanel';
 import React,{useEffect,useLayoutEffect,useMemo,useState} from 'react';
 import type {SessionClient} from './session-client';
 import type {FeatureId} from './application-scope';
@@ -98,6 +99,17 @@ function IntelligenceHost({session,instanceKey}:Host){
  const port=useMemo(()=>({read:(signal:AbortSignal)=>data(read,'/api/v1/intelligence/v2',signal),current:()=>session.canAccess(instanceKey,'intelligence'),subscribe:session.subscribe}),[read,session,instanceKey]);
  return <><div role="group" aria-label="Intelligence version"><button aria-pressed={!detail} onClick={()=>setDetail(false)}>Briefing overview</button><button aria-pressed={detail} onClick={()=>setDetail(true)}>Source detail and regional calendar</button></div>{detail?<ConnectedPublicIntelligence port={port} sessionKey={instanceKey}/>:<LegacyIntelligenceHost session={session} instanceKey={instanceKey}/>}</>;
 }
+function FinanceHost({session,instanceKey}:Host){
+ const gate=useMemo<FinancePanelGate>(()=>({
+  verify:signal=>session.verifyFeature(instanceKey,'finance',signal),
+  csrf:()=>session.canAccess(instanceKey,'finance')?session.csrfFor(instanceKey):null,
+  invalidate:()=>session.invalidate(instanceKey),
+  current:()=>session.canAccess(instanceKey,'finance'),
+  subscribe:session.subscribe
+ }),[session,instanceKey]);
+ const [today]=useState(()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
+ return <FinancePanel today={today} gate={gate}/>;
+}
 // Pure factories: SessionGate selects the approved capability before invocation.
 export function createLiveModuleFactories(session:SessionClient):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
@@ -105,6 +117,7 @@ export function createLiveModuleFactories(session:SessionClient):ModuleFactories
   productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<ProductivityHost session={session} instanceKey={key}/>}),
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
   health:(key:string)=>({id:'health',title:'Health and analytics',content:<HealthHost session={session} instanceKey={key}/>}),
+  finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
   automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})
  });
 }
