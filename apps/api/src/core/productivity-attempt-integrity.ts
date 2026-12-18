@@ -1,6 +1,7 @@
 // Inactive synthetic ledger integrity. Shared fixed predicates for every admission,
 // execution and terminal recovery decision; independent restore proof still required.
 import type {CapturedAttempt,CurrentBinding} from './productivity-reconciliation';
+import {intelligenceV2Blocked} from '../jobs/briefing-v2-integrity';
 import {scheduledAttemptShape,scheduledTerminalEvidence} from './scheduled-attempt-integrity';
 export const validDigest=(v:unknown):v is string=>typeof v==='string'&&v.length===64&&!/[^a-f0-9]/.test(v);
 const hex=(field:string)=>`(typeof(${field})='text' AND instr(${field},char(0))=0 AND length(CAST(${field} AS BLOB))=64 AND ${field} NOT GLOB '*[^a-f0-9]*')`;
@@ -27,6 +28,7 @@ const blocked=`CASE
  WHEN ((CASE WHEN t.kind='finance' THEN CASE WHEN COALESCE((${financeAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${financeTerminal})) ELSE 1 END ELSE 0 END)) THEN 1
  WHEN ((CASE WHEN t.kind='note' THEN CASE WHEN COALESCE((${noteAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${noteTerminal})) ELSE 1 END ELSE 0 END)) THEN 1
  WHEN ((CASE WHEN t.kind='gateway-shortcuts' THEN CASE WHEN COALESCE((${gatewayAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${gatewayTerminal})) ELSE 1 END ELSE 0 END)) THEN 1
+ WHEN (${intelligenceV2Blocked}) THEN 1
  WHEN (t.state='open') THEN 1
  WHEN ((t.state='committed' AND (t.execution_used IS NOT 1 OR t.finality_id IS NOT NULL OR t.finality_digest IS NOT NULL))) THEN 1
  WHEN ((t.state='no_effect' AND (t.execution_used IS NOT 0 OR NOT ${opaque('t.finality_id')} OR NOT ${hex('t.finality_digest')}

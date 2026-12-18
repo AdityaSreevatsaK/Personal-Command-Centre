@@ -1,0 +1,99 @@
+// Isolated synthetic native D1 acceptance, not a provider request or production grant.
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {DatabaseSync}=require('node:sqlite');
+const {createIntelligenceV2SharedPort,refreshProofQueryKey}=require('../.build/apps/api/src/core/intelligence-v2-shared-admission');
+const {nistReviewBinding,nistReviewCurrentSQL}=require('../.build/apps/api/src/jobs/briefing-v2-review-binding');
+const {importRecordedPublic,importFeed}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
+const {createPublicV2ReadStore}=require('../.build/apps/api/src/modules/intelligence/upstream/v2-projection');
+const {createV2PrimaryPort}=require('../.build/apps/api/src/modules/intelligence/v2-primary-read');
+const {V2_PRIMARY_SELECT}=require('../.build/apps/api/src/modules/intelligence/v2-primary-query');
+const {noBlockingAttempts}=require('../.build/apps/api/src/core/productivity-attempt-integrity');
+const {Miniflare,convertV4MiniflareOptions}=require('node:module').createRequire(path.join(__dirname,'../node_modules/wrangler/package.json'))('miniflare');
+const fixtureDir=path.join(__dirname,'../packages/testing/fixtures'),iso=n=>new Date(n).toISOString(),sha=x=>crypto.createHash('sha256').update(x,'utf8').digest('hex');
+async function fixture(t,mode){
+ const opts=convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',host:'127.0.0.1',port:0,cf:false,compatibilityDate:'2025-12-01',d1Databases:{DB:'00000000-0000-4000-8000-000000000008'}});
+ const mf=new Miniflare({...opts,enableDevRegistry:false});t.after(()=>mf.dispose());
+ const db=await mf.getD1Database('DB'),run=async(sql,...args)=>{const r=await db.prepare(sql).bind(...args).run();a.equal(r.success,true);return r;},one=(sql,...args)=>db.prepare(sql).bind(...args).first();
+ // Import the actual reviewed shared DDL, including the additive typed review column.
+ const catalog=new DatabaseSync(':memory:');try{
+  for(const name of ['security-auth','application-preferences','productivity-storage','productivity-admission','nist-review-binding','productivity-d1','intelligence-v2-snapshot'])catalog.exec(fs.readFileSync(path.join(fixtureDir,name+'.sql'),'utf8'));
+  for(const x of catalog.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all())await run(x.sql);
+ }finally{catalog.close();}
+ const now=Date.now(),day=iso(now).slice(0,10),month=day.slice(0,7).replace('-','/'),localDay=iso(now+330*60000).slice(0,10),owner='fixture-owner',recipient='fixture-recipient',jobKey=JSON.stringify([owner,recipient,'briefing.v2','fixture-job']),sourceKey=JSON.stringify([owner,'intelligence-v2','inventory']),key='fixture-refresh',expiry=now+120000,issuer='https://issuer.invalid',subject='fixture-subject',csrf='c'.repeat(32);
+ const session={ownerId:owner,sessionId:'fixture-session',issuer,subject,authorityEpoch:1,issuedAtMs:expiry-28800000,expiresAtMs:expiry,csrf,revoked:false};
+ const authority={ownerId:owner,issuer,subject,authorityEpoch:1,active:true};
+ const binding={principal:{kind:'owner',ownerId:owner,sessionId:session.sessionId,issuer,subject,csrf,expiresAtMs:expiry,revoked:false,elevation:null},recipientScope:recipient,authorityEpoch:1,recoveryEpoch:2,configRevision:3,requestNowMs:now,scopeExpiresAtMs:expiry};
+ await run('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)',owner,issuer,subject,1,1,1);
+ await run('INSERT INTO app_owner_scope VALUES(?,?,?,?,?,?,?)',owner,recipient,1,2,3,1,1);
+ await run('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)','fixture-hash',session.sessionId,owner,issuer,subject,1,session.issuedAtMs,expiry,'fixture-sealed',0);
+ await run('INSERT INTO tx_authority VALUES(?,?,?,?,?,?,?,?,?,?)',owner,recipient,JSON.stringify(session),JSON.stringify(authority),1,2,3,9,1,1);
+ await run('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)',sourceKey,owner,'intelligence-v2','inventory',7,null,JSON.stringify({kind:'intelligence-v2',targetId:'inventory',revision:7}));
+ await run('INSERT INTO tx_retention VALUES(?,?,?,?,?)',sourceKey,owner,recipient,2,1);
+ const policy=(source,revision,allowFetch)=>({source,revision,validUntil:iso(now+90000),display:true,store:true,firstPartyMetadataOnly:true,allowFetch,allowAI:false});
+ const oldMetadata=[
+  ['pib',{title:'Synthetic domestic release',url:'https://www.pib.gov.in/PressReleasePage.aspx?PRID=9000001',date:day}],
+  ['un-geneva',{title:'Synthetic international release',url:'https://www.ungeneva.org/en/news-media/press-release/'+month+'/synthetic-release',date:day}],
+  ['arxiv-ai',{title:'Synthetic machine learning preprint',url:'https://arxiv.org/abs/2601.99999',date:day}]
+ ];
+ const oldNews=oldMetadata.map(([source,row])=>{const p=policy(source,5,false),batch=importRecordedPublic(source,[row],p,iso(now),iso(now));a.ok(batch);const snapshotJson=JSON.stringify(batch);return {row:{key:source,digest:sha(snapshotJson),sourceRevision:5,snapshotJson},policy:p};});
+ const calendarBytes=JSON.stringify({observedAt:iso(now),rows:[JSON.parse(fs.readFileSync(path.join(fixtureDir,'intelligence-public-recorded.json'),'utf8')).festivals[0]]}),calendarRow={key:'calendar',digest:sha(calendarBytes),sourceRevision:1,snapshotJson:calendarBytes};
+ const inventory=[...oldNews.map(n=>n.row),calendarRow];
+ for(const row of inventory)await run('INSERT INTO intelligence_v2_snapshot VALUES(?,?,?,?,?,?,?,?,?)',owner,recipient,2,row.key,row.digest,row.sourceRevision,4,7,row.snapshotJson);
+ const before={ownerScope:owner,recipientScope:recipient,authorityEpoch:1,recoveryEpoch:2,configRevision:3,purgeEpoch:4,stateRevision:7,authorityExpiresAtMs:now+80000,retainFromLocalDate:localDay,purgedThroughLocalDate:null,reconciled:true,revoked:false,runFailed:true,news:oldNews.map(n=>({source:n.row.key,digest:n.row.digest,policy:n.policy,acquisition:'recorded_public'})).sort((l,r)=>l.source.localeCompare(r.source)),calendar:{digest:calendarRow.digest,revision:1,validUntil:iso(now+90000),display:true,store:true}};
+ // Independently issued synthetic review BEFORE acquisition. No command or primary
+ // row can create/renew the review or select its metadata.
+ const p=policy('nist-it',6,true),metadata={title:'Synthetic AI standard',url:'https://www.nist.gov/news-events/news/'+month+'/synthetic-ai-standard',date:day};
+ const captureJson=JSON.stringify({policy:p,reviewedAt:iso(now),validUntil:iso(now+60000),rows:[metadata]});
+ const review=Object.freeze({id:'fixture-review',captureDigest:sha(captureJson),expiresAtMs:now+(mode==='expiry'?10000:60000),rights:true});
+ const expectedBatch=importRecordedPublic('nist-it',[metadata],p,iso(now),iso(now));a.ok(expectedBatch);
+ const expectedBytes=JSON.stringify(expectedBatch),expectedDigest=sha(expectedBytes);
+ const next={...structuredClone(before),stateRevision:8,news:[...before.news,{source:'nist-it',digest:expectedDigest,policy:p,acquisition:'feed'}].sort((l,r)=>l.source.localeCompare(r.source))};
+ const rss='<rss version="2.0"><channel><item><title>'+metadata.title+'</title><link>'+metadata.url+'</link><pubDate>'+new Date(now).toUTCString()+'</pubDate></item></channel></rss>';
+ const acquired=importFeed('nist-it',rss,p,iso(now),iso(now),u=>u===metadata.url);a.ok(acquired);
+ const snapshotJson=JSON.stringify(acquired),digest=sha(snapshotJson);a.equal(digest,expectedDigest);
+ const candidate={source:'nist-it',policyRevision:6,expectedPriorDigest:null,snapshotJson,candidateDigest:digest,observedAt:iso(now)};
+ const input={ownerScope:owner,recipientScope:recipient,authorityEpoch:1,recoveryEpoch:2,configRevision:3,mutationEpoch:9,purgeEpoch:4,stateRevision:7,deadlineMs:now+50000,leaseUntilMs:now+40000,authorityExpiresAtMs:before.authorityExpiresAtMs,source:'nist-it',policyRevision:6,policyValidUntil:p.validUntil,expectedPriorDigest:null,observedAt:iso(now),row:{key:'nist-it',digest,snapshotJson},inventory};
+ const job={id:'fixture-job',revision:2,fence:3,dueMs:now-100,leaseUntilMs:input.leaseUntilMs,deadlineMs:input.deadlineMs,policyRevision:6},command={key,job,input,candidate,review};
+ await run('INSERT INTO pcc_automation_job(record_key,source_key,occurrence_key,owner,recipient,revision,state,fence,lease_until_ms,due_ms,deadline_ms,policy_revision,payload,review_binding) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)',jobKey,sourceKey,null,owner,recipient,2,'claimed',3,job.leaseUntilMs,job.dueMs,job.deadlineMs,6,JSON.stringify({kind:'intelligence-v2',jobId:job.id,source:'nist-it',revision:2,fence:3,state:'claimed'}));
+ const reviewScope={owner,recipient,jobId:job.id,jobRevision:job.revision,fence:job.fence,authorityEpoch:1,recoveryEpoch:2,configRevision:3,policyRevision:6};
+ const mirror=nistReviewBinding(reviewScope,review,now);
+ // Fixture independent issuer exclusively changes the same primary job mirror.
+ async function setReview(value,expected){const r=await run('UPDATE pcc_automation_job SET review_binding=? WHERE record_key=? AND review_binding IS ?',value,jobKey,expected);a.equal(r.meta.changes,1);}
+ await setReview(mirror,null);
+ let admitted=structuredClone(before),maxBinds=0,maxSql=0,batches=0,domainBatches=0,mutated=false,lose=mode==='lost-ack';
+ const adapter={prepare(sql){return {bind(...args){maxBinds=Math.max(maxBinds,args.length);maxSql=Math.max(maxSql,Buffer.byteLength(sql));a.ok(args.length<=100);a.ok(Buffer.byteLength(sql)<=100000);return {sql,statement:db.prepare(sql).bind(...args)}}}},async batch(statements){batches++;const domain=statements.some(s=>/^(?:UPDATE|INSERT INTO) intelligence_v2_snapshot/.test(s.sql));if(domain)domainBatches++;const r=await db.batch(statements.map(s=>s.statement));if(domain&&lose){lose=false;throw Error('synthetic lost acknowledgement');}return r;}};
+ // For expiry mode model a stale application clock; the actual native D1 clock
+ // must still deny the write even if an old independent proof is returned.
+ const clock=mode==='expiry'?()=>now:Date.now,abort=new AbortController();
+ const proofPort={async prove(ctx,q){
+  a.equal(ctx.principal.ownerId,owner);a.equal(ctx.recipientScope,recipient);a.deepEqual(q.review,review);
+  if(q.phase==='execute'&&!mutated){
+   if(mode==='replace'){mutated=true;await setReview(nistReviewBinding(reviewScope,{...review,id:'fixture-replacement'},clock()),mirror);}
+   if(mode==='expiry'){mutated=true;const delay=review.expiresAtMs-Date.now()+50;if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));}
+  }
+  if(q.phase==='receipt'){
+   if(q.receipt?.digest!==expectedDigest||q.receipt.revision!==8||q.receipt.epoch!==10||q.receipt.fence!==3||q.receipt.jobKey!==jobKey||!q.captureDigest||!q.transitionDigest)return null;
+   if(mode==='revoke-receipt'&&!mutated){mutated=true;await setReview(null,mirror);}
+   admitted=structuredClone(next);
+  }
+  return {queryKey:refreshProofQueryKey(q),policyId:'fixture-proof',observedAtMs:clock(),expiresAtMs:now+30000,before:structuredClone(before),next:structuredClone(next),policy:structuredClone(p),review:structuredClone(review),reviewCaptureJson:mode==='substitution'&&q.phase==='execute'?captureJson.replace('Synthetic AI standard','Substituted AI standard'):captureJson,nextRecognised:q.phase==='receipt'||q.phase==='plan'&&admitted.stateRevision===8};
+ }};
+ const make=()=>createIntelligenceV2SharedPort(adapter,binding,proofPort,async()=>structuredClone(binding),clock,abort.signal);
+ // Authenticated readback via the real primary reader and independently current
+ // fixture authority; do not expose held or rights-invalidated primary rows.
+ const read=async()=>{const readAuthority=async()=>{if(!await one('SELECT 1 AS ok WHERE '+noBlockingAttempts(),owner))return null;if(admitted.stateRevision===8&&!await one('SELECT 1 AS ok WHERE '+nistReviewCurrentSQL,jobKey,mirror))return null;return structuredClone(admitted);};const store=createPublicV2ReadStore(createV2PrimaryPort(db,V2_PRIMARY_SELECT,readAuthority,clock),binding,abort.signal,clock);return store.readVerified(owner);};
+ const state=async()=>({attempt:await one('SELECT state,execution_used FROM tx_attempt'),epoch:(await one('SELECT mutation_epoch FROM tx_authority')).mutation_epoch,job:await one('SELECT state,revision FROM pcc_automation_job'),receipts:(await one('SELECT count(*) n FROM tx_receipt')).n,runs:(await one('SELECT count(*) n FROM pcc_automation_run')).n,events:(await one('SELECT count(*) n FROM tx_event')).n,outbox:(await one('SELECT count(*) n FROM tx_outbox')).n,markers:(await one('SELECT count(*) n FROM tx_batch_guard')).n,nist:(await one("SELECT count(*) n FROM intelligence_v2_snapshot WHERE key='nist-it'")).n});
+ return {make,command,read,state,revoke:()=>setReview(null,mirror),metrics:()=>({maxBinds,maxSql,batches,domainBatches})};
+}
+test('native D1 exact independent NIST capture, full receipt, authenticated readback and revoked rights', {timeout:120000},async t=>{
+ const f=await fixture(t,'success'),r=await f.make().execute(f.command);a.ok(r);a.equal(r.revision,8);a.equal(r.source,'nist-it');const s=await f.state();a.equal(s.attempt.state,'committed');a.equal(s.epoch,10);a.deepEqual([s.receipts,s.runs,s.events,s.outbox,s.markers,s.nist],[1,1,1,1,0,1]);const read=await f.read();a.ok(read);a.equal(read.batches.length,4);a.ok(read.batches.some(x=>x.policy.source==='nist-it'));a.deepEqual(await f.make().reconcile(f.command),r);a.equal(f.metrics().domainBatches,1);await f.revoke();a.equal(await f.read(),null);console.log(JSON.stringify({case:'native-success',...f.metrics(),receipt:true,authenticatedReadback:true,revocationDenied:true}));
+});
+for(const mode of ['substitution','replace','expiry'])test('native D1 '+mode+' denies stale held NIST effect', {timeout:120000},async t=>{
+ const f=await fixture(t,mode);a.equal(await f.make().execute(f.command),null);const s=await f.state();a.equal(s.epoch,9);a.equal(s.attempt.state,'open');a.equal(s.attempt.execution_used,0);a.equal(s.job.state,'claimed');a.deepEqual([s.receipts,s.runs,s.events,s.outbox,s.markers,s.nist],[0,0,0,0,0,0]);a.equal(await f.read(),null);console.log(JSON.stringify({case:mode,...f.metrics(),noEffect:true}));
+});
+test('native D1 revocation at terminal proof retains held durable receipt, no readback', {timeout:120000},async t=>{
+ const f=await fixture(t,'revoke-receipt');a.equal(await f.make().execute(f.command),null);const s=await f.state();a.equal(s.epoch,10);a.equal(s.attempt.state,'open');a.equal(s.attempt.execution_used,1);a.deepEqual([s.receipts,s.runs,s.events,s.outbox,s.markers,s.nist],[1,1,1,1,0,1]);a.equal(await f.read(),null);a.equal(await f.make().reconcile(f.command),null);a.equal(f.metrics().domainBatches,1);
+});
+test('native D1 lost acknowledgement reconciles exact receipt without repeating effect', {timeout:120000},async t=>{
+ const f=await fixture(t,'lost-ack');a.equal(await f.make().execute(f.command),null);a.equal((await f.state()).attempt.state,'open');a.equal(await f.read(),null);const r=await f.make().reconcile(f.command);a.ok(r);a.equal((await f.state()).attempt.state,'committed');a.ok(await f.read());a.equal(f.metrics().domainBatches,1);
+});

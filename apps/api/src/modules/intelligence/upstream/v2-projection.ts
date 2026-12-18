@@ -97,3 +97,21 @@ export async function checkPublicV2Refresh(candidate:unknown,current:SourcePolic
  const b=decodeBatch(JSON.parse(candidate.snapshotJson),p,now);if(!b||b.observedAt!==candidate.observedAt)return null;
  return Object.freeze({row:Object.freeze({key:p.source,digest:candidate.candidateDigest,snapshotJson:candidate.snapshotJson}),expectedPriorDigest,policyRevision:p.revision,observedAt:b.observedAt});
  }catch{return null;}}
+
+// NIST admission must re-check the independently current reviewed metadata, not
+// only the self-consistent candidate or its source-policy revision. The host
+// still owns review identity, rights, scope/fence, and atomic invalidation.
+// No provider request or receipt is produced here.
+export async function checkReviewedNistV2Refresh(candidate:unknown,current:SourcePolicy,expectedPriorDigest:string|null,review:unknown,clock:()=>number):ReturnType<typeof checkPublicV2Refresh>{try{
+ const c=structuredClone(candidate),pinned=structuredClone(current),capture=structuredClone(review),start=clock();
+ if(!ms(start)||pinned.source!=='nist-it'||!exact(capture,['policy','reviewedAt','validUntil','rows'])||!instant(capture.reviewedAt)||!instant(capture.validUntil)||Date.parse(capture.reviewedAt)>start||Date.parse(capture.validUntil)<=start||capture.reviewedAt>=capture.validUntil)return null;
+ const p=canonicalPolicy(pinned,'nist-it',start),q=canonicalPolicy(capture.policy,'nist-it',start);
+ if(!p||!q||!p.allowFetch||JSON.stringify(p)!==JSON.stringify(q)||capture.validUntil>p.validUntil)return null;
+ const approved=importRecordedPublic('nist-it',capture.rows,p,capture.reviewedAt,new Date(start).toISOString());
+ if(!approved)return null;
+ const checked=await checkPublicV2Refresh(c,p,expectedPriorDigest,new Date(start).toISOString()),end=clock();
+ if(!checked||!ms(end)||end<start||day(end)!==day(start)||end>=Math.min(Date.parse(capture.validUntil),Date.parse(p.validUntil))||checked.observedAt<capture.reviewedAt)return null;
+ const batch=decodeBatch(JSON.parse(checked.row.snapshotJson),p,new Date(end).toISOString());
+ if(!batch||batch.items.some(item=>!approved.items.some(row=>row.id===item.id&&row.title===item.title&&row.url===item.url&&row.date===item.date)))return null;
+ return checked;
+ }catch{return null;}}
