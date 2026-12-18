@@ -21,7 +21,10 @@ export type EntryPorts=Readonly<{origin:string;allowSignIn:boolean;authorization
 export function createApplicationEntry(ports:EntryPorts){
  const origin=new URL(ports.origin);if(origin.protocol!=='https:'||origin.origin!==ports.origin)throw Error('canonical origin');
  const endpoint=ports.authorizationEndpoint===undefined?null:new URL(ports.authorizationEndpoint);
- if(endpoint&&(endpoint.protocol!=='https:'||endpoint.href!==ports.authorizationEndpoint||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||endpoint.href.length>2048))throw Error('canonical authorization endpoint');
+ // CSP source tokens must be strictly ASCII DNS labels (including IPv4),
+ // not merely WHATWG-valid hosts: semicolons, quotes and wildcards are unsafe.
+ const safeHost=(host:string)=>host.length<=253&&host.split('.').every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+ if(endpoint&&(endpoint.protocol!=='https:'||!safeHost(endpoint.hostname)||endpoint.href!==ports.authorizationEndpoint||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||endpoint.href.length>2048))throw Error('canonical authorization endpoint');
  const authorizationOrigin=endpoint&&endpoint.origin!==origin.origin?endpoint.origin:null;
  return Object.freeze({async fetch(request:Request):Promise<Response>{
   try{const url=new URL(request.url),path=url.pathname;
@@ -31,7 +34,7 @@ export function createApplicationEntry(ports:EntryPorts){
     const response=await ports.auth(request)??rejected('UNAVAILABLE',503);
     if(path==='/api/v1/auth/start'&&response.status===303&&endpoint){
      const location=response.headers.get('Location'),target=location===null?null:new URL(location);
-     if(!target||target.origin!==endpoint.origin||target.pathname!==endpoint.pathname||target.username||target.password||target.hash)return rejected('UNAVAILABLE',503);
+     if(!target||target.href!==location||target.origin!==endpoint.origin||target.pathname!==endpoint.pathname||target.username||target.password||target.hash)return rejected('UNAVAILABLE',503);
     }
     return response;
    }
