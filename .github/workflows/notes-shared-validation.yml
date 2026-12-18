@@ -36,5 +36,5 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: Previously unexecuted full notes shared allocation and persistence
+      - name: Full shared notes after observed compiler compatibility fix
         run: node --test tests/notes-shared-admission.test.cjs
