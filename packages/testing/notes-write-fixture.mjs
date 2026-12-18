@@ -23,7 +23,10 @@ export async function createSyntheticNotesFixture(db,{owner,recipient,issuer,sub
  const bound=b=>b.owner===owner&&b.recipient===recipient&&b.sessionId===boundSession&&b.issuer===issuer&&b.subject===subject&&b.authorityEpoch===1&&b.recoveryEpoch===1&&b.configRevision===1&&b.scopeExpiresAtMs>Date.now();
  const hash64=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
  const grantValid=b=>bound(b)&&grant&&Date.now()<grant.expiresAtMs;
- const proof={
+ // Closed, bounded synthetic deletion proof milestones. No query, key, digest,
+ // identity, exception or payload is recorded.
+ const deleteStages={reserve:'none',execute:'none',receipt:'none',pending:'none'};
+ const rawProof={
   current:async b=>bound(b),
   keyAllowed:(b,i,rev,k)=>bound(b)&&i===id&&Number.isSafeInteger(rev)&&rev>=1&&rev<=3&&k===keyRef,
   async allocate(b,q,signal){
@@ -72,5 +75,42 @@ export async function createSyntheticNotesFixture(db,{owner,recipient,issuer,sub
    return null;
   }
  };
- return {port:{db,proof},sync};
+ const proof={...rawProof,async prove(b,q,signal){
+  const tracked=q.attempt?.operation==='DELETE:note:'+id&&Object.hasOwn(deleteStages,q.phase);
+  try{
+   const result=await rawProof.prove(b,q,signal);
+   if(tracked)deleteStages[q.phase]=result===null?'denied':'accepted';
+   return result;
+  }catch(e){if(tracked)deleteStages[q.phase]='error';throw e;}
+ }};
+ // Only this isolated fixture may attach diagnostic metadata. All values are
+ // fixed enums or booleans; no change to the actual route decision or effect.
+ async function observeDelete(request,response){
+  const u=new URL(request.url);
+  if(request.method!=='DELETE'||u.pathname!=='/api/v1/notes/'+id||u.search)return response;
+  let durable='unknown',source='unknown',epoch='unknown';
+  try{
+   const r=await db.prepare("SELECT state,execution_used FROM tx_attempt WHERE owner=? AND recipient=? AND kind='note' AND idem_key='notes-delete' LIMIT 2").bind(owner,recipient).all();
+   if(r.success&&Array.isArray(r.results)){
+    if(r.results.length===0)durable='absent';
+    else if(r.results.length===1){const a=r.results[0];durable=a.state==='open'&&a.execution_used===0?'unused-hold':a.state==='open'&&a.execution_used===1?'used-hold':a.state==='committed'&&a.execution_used===1?'committed':'other';}
+    else durable='other';
+   }
+   const n=await db.prepare('SELECT revision,deleted FROM note_source WHERE owner=? AND id=?').bind(owner,id).first();
+   source=!n?'absent':n.revision===2&&n.deleted===0?'revision2-live':n.revision===3&&n.deleted===1?'revision3-deleted':'other';
+   const e=await db.prepare('SELECT mutation_epoch FROM tx_authority WHERE owner=? AND recipient=?').bind(owner,recipient).first();
+   epoch=e?.mutation_epoch===2?'two':e?.mutation_epoch===3?'three':'other';
+  }catch{/* Preserve original response and bounded unknown observation. */}
+  const h=new Headers(response.headers);
+  h.set('X-Fixture-Notes-Delete',JSON.stringify({
+   body:request.body===null?'null':'present',
+   expectedKey:request.headers.get('Idempotency-Key')==='notes-delete',
+   expectedRevision:request.headers.get('If-Match')==='"2"',
+   originMatches:request.headers.get('Origin')===u.origin,
+   reserve:deleteStages.reserve,execute:deleteStages.execute,receipt:deleteStages.receipt,pending:deleteStages.pending,
+   durable,source,epoch
+  }));
+  return new Response(response.body,{status:response.status,headers:h});
+ }
+ return {port:{db,proof},sync,observeDelete};
 }
