@@ -1,3 +1,4 @@
+import {NotesHost,type NotesDeviceHost} from '../productivity/NotesHost';
 import FinancePanel,{type FinancePanelGate} from '../finance/FinancePanel';
 import React,{useEffect,useLayoutEffect,useMemo,useState} from 'react';
 import type {SessionClient} from './session-client';
@@ -119,10 +120,10 @@ function FinanceHost({session,instanceKey}:Host){
  return <FinancePanel today={today} gate={gate}/>;
 }
 // Pure factories: SessionGate selects the approved capability before invocation.
-export function createLiveModuleFactories(session:SessionClient):ModuleFactories<FeatureId,WorkspaceModule>{
+export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
   intelligence:(key:string)=>({id:'intelligence',title:'Briefing and calendar',content:<IntelligenceHost session={session} instanceKey={key}/>}),
-  productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<ProductivityHost session={session} instanceKey={key}/>}),
+  productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<><ProductivityHost session={session} instanceKey={key}/>{notes&&<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>}</>}),
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
   health:(key:string)=>({id:'health',title:'Health and analytics',content:<HealthHost session={session} instanceKey={key}/>}),
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
