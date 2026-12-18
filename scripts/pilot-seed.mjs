@@ -49,7 +49,54 @@ function privateSubjectFile(path) {
     return parseVerifiedSubject(raw.subarray(0,count));
   } finally {closeSync(fd);}
 }
+// First corrected hosted test only: existing isolated pilot, epoch/revision 1 -> 2.
+// Route off throughout preparation; never rerun seed or silently reuse epoch 1.
+// File-mode SQL; each mutator checks prerequisites, and each phase has a readback.
+export function buildPilotRearm(subject, phase) {
+  const s = subjectLiteral(subject);
+  const auth = (epoch, flag) => `EXISTS(SELECT 1 FROM auth_owner_authority WHERE owner=${owner} AND issuer=${issuer} AND subject=${s} AND epoch=${epoch} AND active=${flag} AND reconciled=${flag})`;
+  const scope = (epoch, flag) => `EXISTS(SELECT 1 FROM app_owner_scope WHERE owner=${owner} AND recipient=${recipient} AND authority_epoch=${epoch} AND recovery_epoch=1 AND config_revision=${epoch} AND enabled=${flag} AND reconciled=${flag})`;
+  const identity = `owner=${owner} AND issuer=${issuer} AND subject=${s}`;
+  const inventory = [...tables.slice(0,3).map(t=>count(t,1)),preferences,`NOT EXISTS(SELECT 1 FROM auth_session WHERE NOT (${identity}) OR epoch NOT IN(1,2))`].join(' AND ');
+  const clean = `${count('auth_login',0)} AND NOT EXISTS(SELECT 1 FROM auth_session WHERE revoked<>1)`;
+  const initial = `${inventory} AND ${auth(1,0)} AND ${scope(1,0)} AND NOT EXISTS(SELECT 1 FROM auth_session WHERE epoch<>1)`;
+  const prepared = `${inventory} AND ${auth(2,0)} AND ${scope(2,0)} AND ${clean}`;
+  const enabled = `${inventory} AND ${auth(2,1)} AND ${scope(2,1)} AND ${clean}`;
+  const verify = p => `SELECT CASE WHEN ${p} THEN 1 ELSE abs(-9223372036854775808) END AS exact_rearm_state`;
+  const script = statements => statements.join(';\n')+';\n';
+  if (phase === 'rearm-prepare') return script([
+    verify(initial),
+    `DELETE FROM auth_login WHERE ${initial}`,
+    `UPDATE auth_session SET revoked=1 WHERE ${identity} AND ${initial}`,
+    `UPDATE app_owner_scope SET authority_epoch=2,config_revision=2 WHERE owner=${owner} AND ${initial} AND ${clean}`,
+    `UPDATE auth_owner_authority SET epoch=2 WHERE ${identity} AND ${inventory} AND ${auth(1,0)} AND ${scope(2,0)} AND ${clean}`,
+    verify(prepared)
+  ]);
+  if (phase === 'rearm-verify-disabled') return script([verify(prepared)]);
+  if (phase === 'rearm-enable') return script([
+    verify(prepared),
+    `UPDATE app_owner_scope SET enabled=1,reconciled=1 WHERE owner=${owner} AND ${prepared}`,
+    `UPDATE auth_owner_authority SET active=1,reconciled=1 WHERE ${identity} AND ${inventory} AND ${auth(2,0)} AND ${scope(2,1)} AND ${clean}`,
+    verify(enabled)
+  ]);
+  if (phase === 'rearm-verify-enabled') return script([verify(enabled)]);
+  // Teardown must not decrement epochs or erase session/revocation evidence.
+  // Challenges have no owner column; purge only after exact isolated inventory proof.
+  if (phase === 'rearm-disable') {
+    const disabled = `${inventory} AND (${auth(1,0)} OR ${auth(2,0)}) AND (${scope(1,0)} OR ${scope(2,0)})`;
+    return script([
+      `UPDATE app_owner_scope SET enabled=0,reconciled=0 WHERE owner=${owner} AND recipient=${recipient} AND authority_epoch IN(1,2) AND recovery_epoch=1 AND config_revision=authority_epoch`,
+      `UPDATE auth_owner_authority SET active=0,reconciled=0 WHERE ${identity} AND epoch IN(1,2)`,
+      `UPDATE auth_session SET revoked=1 WHERE ${identity} AND epoch IN(1,2)`,
+      `DELETE FROM auth_login WHERE ${disabled} AND NOT EXISTS(SELECT 1 FROM auth_session WHERE revoked<>1)`,
+      verify(`${disabled} AND ${clean}`)
+    ]);
+  }
+  throw Error('unknown rearm phase');
+}
+
 export function buildPilotSeed(subject, phase) {
+  if (typeof phase === 'string' && phase.startsWith('rearm-')) return buildPilotRearm(subject,phase);
   const s = subjectLiteral(subject);
   const authority = (flag) => `EXISTS(SELECT 1 FROM auth_owner_authority WHERE owner=${owner} AND issuer=${issuer} AND subject=${s} AND epoch=1 AND active=${flag} AND reconciled=${flag})`;
   const scope = (flag) => `EXISTS(SELECT 1 FROM app_owner_scope WHERE owner=${owner} AND recipient=${recipient} AND authority_epoch=1 AND recovery_epoch=1 AND config_revision=1 AND enabled=${flag} AND reconciled=${flag})`;
