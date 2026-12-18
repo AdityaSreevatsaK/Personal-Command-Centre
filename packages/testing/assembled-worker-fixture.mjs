@@ -1,6 +1,7 @@
 // TEST-ONLY local Worker. Never a production entry. No remote bindings, real data or provider calls.
 import {noBlockingAttempts} from '../../apps/api/src/core/productivity-attempt-integrity.ts';
 import {createSyntheticV2Fixture} from './intelligence-v2-fixture.mjs';
+import {createSyntheticNotesFixture} from './notes-write-fixture.mjs';
 import {createSyntheticFinanceFixture} from './finance-write-fixture.mjs';
 import {createSyntheticHealthFixture} from './health-write-fixture.mjs';
 import {createSyntheticWriteFixture} from './productivity-write-fixture.mjs';
@@ -14,7 +15,7 @@ const targetsEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const target=(sourceKey,revision=1)=>({sourceKey,revision});
 const stamp=n=>new Date(n).toISOString(),day=n=>new Date(n+330*60000).toISOString().slice(0,10);
 const secret=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
-const scenarios=new Set(['all','restricted','unavailable','expiry','write-journey','intelligence-v2','intelligence-v2-mismatch','health-write-journey','health-write-revoke','health-write-proof-deny','health-write-retire','health-write-expire','finance-write-journey']);
+const scenarios=new Set(['all','restricted','unavailable','expiry','write-journey','intelligence-v2','intelligence-v2-mismatch','health-write-journey','health-write-revoke','health-write-proof-deny','health-write-retire','health-write-expire','finance-write-journey','notes-write-journey']);
 // Synthetic verifier only: bounded one-use grants, never a production OIDC/JOSE verifier.
 const randomCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
 export function createSyntheticGrantExchange(oidc,clock=Date.now,random=randomCode){
@@ -79,11 +80,12 @@ async function initialise(env,origin,scenario){
  const writeFixture=(scenario==='write-journey'||scenario.startsWith('health-write'))?await createSyntheticWriteFixture(db,{owner,recipient,issuer,subject,sourceInventory,run}):null;
  const healthFixture=scenario.startsWith('health-write')?await createSyntheticHealthFixture(db,{owner,recipient,issuer,subject,profile,today,run,scenario}):null;
  const financeFixture=scenario==='finance-write-journey'?await createSyntheticFinanceFixture(db,{owner,recipient,issuer,subject,run}):null;
+ const notesFixture=scenario==='notes-write-journey'?await createSyntheticNotesFixture(db,{owner,recipient,issuer,subject,run}):null;
  const authKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']),cursorKey=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256',length:256},false,['sign','verify']);
  const retentionDenied=false,healthDenied=false,sourceDenied=scenario==='unavailable';let featureCalls=0;
  const deadlines=new Map();
  const expiry=p=>{if(scenario!=='expiry')return p.expiresAtMs;if(!deadlines.has(p.sessionId))deadlines.set(p.sessionId,Math.min(p.expiresAtMs,Date.now()+30_000));return deadlines.get(p.sessionId);};
- const scopeAuthority={async resolve(p,epoch){if(p.ownerId!==owner||p.issuer!==issuer||p.subject!==subject||p.revoked!==false||epoch!==1)return null;if(writeFixture&&!await writeFixture.sync(p))return null;if(healthFixture&&!await healthFixture.sync(p))return null;if(financeFixture&&!await financeFixture.sync(p))return null;return {ownerId:owner,sessionId:p.sessionId,authorityEpoch:epoch,recipientScope:recipient,recoveryEpoch:1,configRevision:1,expiresAtMs:expiry(p)};}};
+ const scopeAuthority={async resolve(p,epoch){if(p.ownerId!==owner||p.issuer!==issuer||p.subject!==subject||p.revoked!==false||epoch!==1)return null;if(writeFixture&&!await writeFixture.sync(p))return null;if(healthFixture&&!await healthFixture.sync(p))return null;if(financeFixture&&!await financeFixture.sync(p))return null;if(notesFixture&&!await notesFixture.sync(p))return null;return {ownerId:owner,sessionId:p.sessionId,authorityEpoch:epoch,recipientScope:recipient,recoveryEpoch:1,configRevision:1,expiresAtMs:expiry(p)};}};
  const verifier=createSyntheticGrantExchange(oidc);
  const proof=(b,bindingKey,targets)=>({bindingKey,targets:structuredClone(targets),allowed:true,observedAtMs:Date.now(),validUntilMs:Math.min(b.scopeExpiresAtMs,Date.now()+15000)});
  // Independent page authority selects the expected window from admitted inventory,
@@ -113,7 +115,7 @@ async function initialise(env,origin,scenario){
  };
  if(scenario==='restricted')for(const id of ['gateway','health','automation','intelligence'])delete readPorts[id];
 
- const app=createAssembledApplication({origin,oidc,db,authKey,verifier,scopeAuthority,readPorts,...(writeFixture?{productivityWrites:writeFixture.port}:{}),...(healthFixture?{healthWrites:healthFixture.port}:{}),...(financeFixture?{finance:financeFixture.port}:{}),assets:r=>env.ASSETS.fetch(r)});
+ const app=createAssembledApplication({origin,oidc,db,authKey,verifier,scopeAuthority,readPorts,...(writeFixture?{productivityWrites:writeFixture.port}:{}),...(healthFixture?{healthWrites:healthFixture.port}:{}),...(financeFixture?{finance:financeFixture.port}:{}),...(notesFixture?{notes:notesFixture.port}:{}),assets:r=>env.ASSETS.fetch(r)});
  return {app,oidc,verifier,writeFixture};
 }
 export default {async fetch(request,env){
@@ -124,7 +126,7 @@ export default {async fetch(request,env){
   const {app,oidc,verifier,writeFixture}=await fixturePromise;
   if(u.pathname==='/__fixture_ready'&&request.method==='GET'&&!u.search&&!request.headers.has('Cookie')&&!request.headers.has('Authorization')){
    let guard='not-applicable';
-   if(scenario==='write-journey'||scenario.startsWith('health-write')||scenario==='finance-write-journey'){
+   if(scenario==='write-journey'||scenario.startsWith('health-write')||scenario==='finance-write-journey'||scenario==='notes-write-journey'){
     try{const result=await env.DB.prepare('SELECT CASE WHEN '+noBlockingAttempts()+' THEN 1 ELSE 0 END AS clear').bind(owner).first();guard=result?.clear===1?'clear':'blocked';}
     catch(e){const detail=String(e).toLowerCase();guard=detail.includes('too many arguments')?'function-argument-limit':detail.includes('parser stack')?'parser-stack-limit':detail.includes('expression tree')?'expression-depth-limit':detail.includes('no such table')?'missing-table':detail.includes('no such column')?'missing-column':detail.includes('too many sql variables')?'bind-limit':'database-error';}
    }
