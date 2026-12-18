@@ -31,5 +31,5 @@ export function createAuthenticatedApplication(options:CompositionOptions){
  }
  const preferences=createPreferencesStorage(options.db,clock);
  const app=createApplication({origin:options.origin,preferences:{read:preferences.read},features:options.featureFactory?options.featureFactory(resolve):options.features,assets:options.assets,clock,verify:resolve});
- return createApplicationEntry({origin:options.origin,allowSignIn:options.verifier!==null,auth:auth.handle,resolve,app:app.fetch,clock});
+ return createApplicationEntry({origin:options.origin,allowSignIn:options.verifier!==null,authorizationEndpoint:options.oidc.authorizationEndpoint,auth:auth.handle,resolve,app:app.fetch,clock});
 }
