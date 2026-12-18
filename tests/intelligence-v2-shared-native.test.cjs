@@ -2,7 +2,8 @@
 const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {DatabaseSync}=require('node:sqlite');
 const {createIntelligenceV2SharedPort,refreshProofQueryKey}=require('../.build/apps/api/src/core/intelligence-v2-shared-admission');
-const {nistReviewBinding,nistReviewCurrentSQL}=require('../.build/apps/api/src/jobs/briefing-v2-review-binding');
+const {nistReviewBinding,nistReviewCurrentSQL,checkNistReviewCandidate}=require('../.build/apps/api/src/jobs/briefing-v2-review-binding');
+const {prepareBriefingV2Transition}=require('../.build/apps/api/src/jobs/briefing-v2-transition');
 const {importRecordedPublic,importFeed}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
 const {createPublicV2ReadStore}=require('../.build/apps/api/src/modules/intelligence/upstream/v2-projection');
 const {createV2PrimaryPort}=require('../.build/apps/api/src/modules/intelligence/v2-primary-read');
@@ -60,13 +61,14 @@ async function fixture(t,mode){
  // Fixture independent issuer exclusively changes the same primary job mirror.
  async function setReview(value,expected){const r=await run('UPDATE pcc_automation_job SET review_binding=? WHERE record_key=? AND review_binding IS ?',value,jobKey,expected);a.equal(r.meta.changes,1);}
  await setReview(mirror,null);
+ const phases=[],operations=[];
  let admitted=structuredClone(before),maxBinds=0,maxSql=0,batches=0,domainBatches=0,mutated=false,lose=mode==='lost-ack';
- const adapter={prepare(sql){return {bind(...args){maxBinds=Math.max(maxBinds,args.length);maxSql=Math.max(maxSql,Buffer.byteLength(sql));a.ok(args.length<=100);a.ok(Buffer.byteLength(sql)<=100000);return {sql,statement:db.prepare(sql).bind(...args)}}}},async batch(statements){batches++;const domain=statements.some(s=>/^(?:UPDATE|INSERT INTO) intelligence_v2_snapshot/.test(s.sql));if(domain)domainBatches++;const r=await db.batch(statements.map(s=>s.statement));if(domain&&lose){lose=false;throw Error('synthetic lost acknowledgement');}return r;}};
+ const adapter={prepare(sql){return {bind(...args){maxBinds=Math.max(maxBinds,args.length);maxSql=Math.max(maxSql,Buffer.byteLength(sql));a.ok(args.length<=100);a.ok(Buffer.byteLength(sql)<=100000);return {sql,statement:db.prepare(sql).bind(...args)}}}},async batch(statements){batches++;const domain=statements.some(s=>/^(?:UPDATE|INSERT INTO) intelligence_v2_snapshot/.test(s.sql));if(domain)domainBatches++;const label=domain?'effect':statements.some(s=>s.sql.startsWith('INSERT INTO tx_attempt'))?'reserve':statements.some(s=>s.sql.includes('FROM tx_authority'))?'mirror-or-guard':'other';let r;try{r=await db.batch(statements.map(s=>s.statement));operations.push({label,ok:r.every(v=>v.success===true),changes:r.map(v=>v.meta?.changes??null)});}catch{operations.push({label,ok:false});throw Error('native fixture batch denied');}if(domain&&lose){lose=false;throw Error('synthetic lost acknowledgement');}return r;}};
  // For expiry mode model a stale application clock; the actual native D1 clock
  // must still deny the write even if an old independent proof is returned.
  const clock=mode==='expiry'?()=>now:Date.now,abort=new AbortController();
  const proofPort={async prove(ctx,q){
-  a.equal(ctx.principal.ownerId,owner);a.equal(ctx.recipientScope,recipient);a.deepEqual(q.review,review);
+  phases.push(q.phase);a.equal(ctx.principal.ownerId,owner);a.equal(ctx.recipientScope,recipient);a.deepEqual(q.review,review);
   if(q.phase==='execute'&&!mutated){
    if(mode==='replace'){mutated=true;await setReview(nistReviewBinding(reviewScope,{...review,id:'fixture-replacement'},clock()),mirror);}
    if(mode==='expiry'){mutated=true;const delay=review.expiresAtMs-Date.now()+50;if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));}
@@ -83,10 +85,11 @@ async function fixture(t,mode){
  // fixture authority; do not expose held or rights-invalidated primary rows.
  const read=async()=>{const readAuthority=async()=>{if(!await one('SELECT 1 AS ok WHERE '+noBlockingAttempts(),owner))return null;if(admitted.stateRevision===8&&!await one('SELECT 1 AS ok WHERE '+nistReviewCurrentSQL,jobKey,mirror))return null;return structuredClone(admitted);};const store=createPublicV2ReadStore(createV2PrimaryPort(db,V2_PRIMARY_SELECT,readAuthority,clock),binding,abort.signal,clock);return store.readVerified(owner);};
  const state=async()=>({attempt:await one('SELECT state,execution_used FROM tx_attempt'),epoch:(await one('SELECT mutation_epoch FROM tx_authority')).mutation_epoch,job:await one('SELECT state,revision FROM pcc_automation_job'),receipts:(await one('SELECT count(*) n FROM tx_receipt')).n,runs:(await one('SELECT count(*) n FROM pcc_automation_run')).n,events:(await one('SELECT count(*) n FROM tx_event')).n,outbox:(await one('SELECT count(*) n FROM tx_outbox')).n,markers:(await one('SELECT count(*) n FROM tx_batch_guard')).n,nist:(await one("SELECT count(*) n FROM intelligence_v2_snapshot WHERE key='nist-it'")).n});
- return {make,command,read,state,revoke:()=>setReview(null,mirror),metrics:()=>({maxBinds,maxSql,batches,domainBatches})};
+ const probe=async()=>({reviewed:!!await checkNistReviewCandidate(candidate,p,null,review,captureJson,clock),transition:!!await prepareBriefingV2Transition(input,before,p,clock)});
+ return {make,command,read,state,probe,diagnostics:()=>({phases,operations,maxBinds,maxSql}),revoke:()=>setReview(null,mirror),metrics:()=>({maxBinds,maxSql,batches,domainBatches})};
 }
 test('native D1 exact independent NIST capture, full receipt, authenticated readback and revoked rights', {timeout:120000},async t=>{
- const f=await fixture(t,'success'),r=await f.make().execute(f.command);a.ok(r);a.equal(r.revision,8);a.equal(r.source,'nist-it');const s=await f.state();a.equal(s.attempt.state,'committed');a.equal(s.epoch,10);a.deepEqual([s.receipts,s.runs,s.events,s.outbox,s.markers,s.nist],[1,1,1,1,0,1]);const read=await f.read();a.ok(read);a.equal(read.batches.length,4);a.ok(read.batches.some(x=>x.policy.source==='nist-it'));a.deepEqual(await f.make().reconcile(f.command),r);a.equal(f.metrics().domainBatches,1);await f.revoke();a.equal(await f.read(),null);console.log(JSON.stringify({case:'native-success',...f.metrics(),receipt:true,authenticatedReadback:true,revocationDenied:true}));
+ const f=await fixture(t,'success'),probe=await f.probe(),r=await f.make().execute(f.command);console.log(JSON.stringify({phase:'v2-native-denial',probe,...f.diagnostics(),receipt:!!r}));a.ok(r);a.equal(r.revision,8);a.equal(r.source,'nist-it');const s=await f.state();a.equal(s.attempt.state,'committed');a.equal(s.epoch,10);a.deepEqual([s.receipts,s.runs,s.events,s.outbox,s.markers,s.nist],[1,1,1,1,0,1]);const read=await f.read();a.ok(read);a.equal(read.batches.length,4);a.ok(read.batches.some(x=>x.policy.source==='nist-it'));a.deepEqual(await f.make().reconcile(f.command),r);a.equal(f.metrics().domainBatches,1);await f.revoke();a.equal(await f.read(),null);console.log(JSON.stringify({case:'native-success',...f.metrics(),receipt:true,authenticatedReadback:true,revocationDenied:true}));
 });
 for(const mode of ['substitution','replace','expiry'])test('native D1 '+mode+' denies stale held NIST effect', {timeout:120000},async t=>{
  const f=await fixture(t,mode);a.equal(await f.make().execute(f.command),null);const s=await f.state();a.equal(s.epoch,9);a.equal(s.attempt.state,'open');a.equal(s.attempt.execution_used,0);a.equal(s.job.state,'claimed');a.deepEqual([s.receipts,s.runs,s.events,s.outbox,s.markers,s.nist],[0,0,0,0,0,0]);a.equal(await f.read(),null);console.log(JSON.stringify({case:mode,...f.metrics(),noEffect:true}));
