@@ -36,5 +36,5 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: Exact default native Fetch regression
+      - name: Exact default native Fetch regression using converted outbound service
         run: node --test tests/pilot-token-transport-native.test.cjs
