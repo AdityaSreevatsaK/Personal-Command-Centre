@@ -1,11 +1,18 @@
-import {beginPilotCallbackDiagnostic} from './auth/callback-diagnostic';
+import {beginPilotCallbackDiagnostic,type CallbackStage} from './auth/callback-diagnostic';
 // Hosted, synthetic, read-only pilot entry. No default credentials, fixture
 // verifier, domain writes, scheduler, real records or production recovery.
 import {createAuthenticatedApplication,type CompositionOptions} from './core/authenticated-application';
-import {createRs256OidcVerifier} from './auth/oidc-rs256';
+import {createRs256OidcVerifier,type VerifierFailure} from './auth/oidc-rs256';
 import type {AuthDatabase} from './auth/auth-storage';
 import type {PreferencesDatabase} from './core/preferences-storage';
 type DB=AuthDatabase&PreferencesDatabase;
+const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.freeze({
+ exchange_input:'TOKEN_INPUT',token_transport:'TOKEN_TRANSPORT',token_http:'TOKEN_HTTP',token_body:'TOKEN_BODY',
+ id_token_shape:'TOKEN_SHAPE',jwt_header:'JWT_HEADER',jwks_transport:'JWKS_TRANSPORT',jwks_http:'JWKS_HTTP',
+ jwks_body:'JWKS_BODY',jwk_selection:'JWKS_SELECTION',jwk_material:'JWKS_KEY',signature:'SIGNATURE',
+ claims_clock:'CLAIMS_CLOCK',claims_issuer:'CLAIMS_ISSUER',claims_subject:'CLAIMS_SUBJECT',claims_audience:'CLAIMS_AUDIENCE',
+ claims_nonce:'CLAIMS_NONCE',claims_time:'CLAIMS_TIME',claims_hash:'TOKEN_HASH',final_clock:'TOKEN_TIME'
+});
 export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string}>;
 const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/authorize',tokenEndpoint=issuer+'/oauth/token',jwksUri=issuer+'/oauth/jwks';
 type Config=Readonly<{mode:'synthetic-read-only';origin:string;clientId:string;ownerId:string;subject:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;issuedAtMs:number;expiresAtMs:number}>;
@@ -33,7 +40,7 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  if(clock()>=c.expiresAtMs)return denied();
  const oidc={issuer,clientId:c.clientId,authorizationEndpoint,redirectUri:c.origin+'/api/v1/auth/callback',owner:{ownerId:c.ownerId,issuer,subject:c.subject}};
  const diagnostic=await beginPilotCallbackDiagnostic(env.DB,request,c.origin,env.PCC_CALLBACK_DIAGNOSTIC==='1');
- const verifier=createRs256OidcVerifier({issuer,clientId:c.clientId,redirectUri:oidc.redirectUri,tokenEndpoint,jwksUri,clientSecret:secret},transport,clock,diagnostic?.mark);
+ const verifier=createRs256OidcVerifier({issuer,clientId:c.clientId,redirectUri:oidc.redirectUri,tokenEndpoint,jwksUri,clientSecret:secret},transport,clock,diagnostic?(stage=>diagnostic.mark(verifierStages[stage])):undefined);
  // Separate owner-configured short-lived authority, not a claim of actual
  // production recovery witness. D1 mirror must match; synthetic data only.
  const scopeAuthority:CompositionOptions['scopeAuthority']={async resolve(p,epoch,now){
