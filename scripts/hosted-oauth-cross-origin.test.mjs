@@ -15,7 +15,7 @@ async function until(f,ms=30000){
  throw Error('browser acceptance deadline');
 }
 async function connect(port,origin,issuer){
- const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(3000)})).json();
+ const targets=await until(async()=>{try{const response=await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(3000)});if(!response.ok)return false;const list=await response.json();return list.some(x=>x.type==='page')?list:false;}catch{return false;}},15000);
  const target=targets.find(x=>x.type==='page'),url=new URL(target.webSocketDebuggerUrl);
  a.equal(url.hostname,'127.0.0.1');a.equal(url.port,String(port));a.equal(url.protocol,'ws:');
  const ws=new WebSocket(url.href);
