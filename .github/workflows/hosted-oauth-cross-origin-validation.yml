@@ -1,13 +1,13 @@
 name: Hosted OAuth cross-site browser validation
 on:
   push:
-    branches: ['validation-hosted-oauth-cross-origin-20261218']
+    branches: ['validation-hosted-oauth-baseline-20261218']
     paths: ['.github/workflows/hosted-oauth-cross-origin-validation.yml']
 permissions:
   contents: read
 jobs:
   runtime:
-    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' && github.ref == 'refs/heads/validation-hosted-oauth-cross-origin-20261218' && github.event.repository.private == false
+    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' && github.ref == 'refs/heads/validation-hosted-oauth-baseline-20261218' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
