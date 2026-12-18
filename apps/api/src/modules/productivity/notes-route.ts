@@ -60,7 +60,7 @@ export function createNotesRoute(open:OpenNotes,resolve:(r:Request)=>Promise<Con
    if(method==='GET'){
     if(!collection&&!isStatus)return err('INVALID_INPUT',id);
     let after:string|null=null;
-    if(isStatus){if(url.search)return err('INVALID_INPUT',id);}else{const params=[...url.searchParams.keys()];after=url.searchParams.get('cursor');if(params.some(k=>k!=='limit'&&k!=='cursor')||url.searchParams.getAll('limit').length!==1||url.searchParams.get('limit')!=='10'||url.searchParams.getAll('cursor').length>1||(after!==null&&!noteId(after)))return err('INVALID_INPUT',id);}
+    if(isStatus){if(url.search)return err('INVALID_INPUT',id);}else{const params:string[]=[];url.searchParams.forEach((_v,k)=>params.push(k));after=url.searchParams.get('cursor');if(params.some(k=>k!=='limit'&&k!=='cursor')||url.searchParams.getAll('limit').length!==1||url.searchParams.get('limit')!=='10'||url.searchParams.getAll('cursor').length>1||(after!==null&&!noteId(after)))return err('INVALID_INPUT',id);}
     if(!await fresh())return err('UNAVAILABLE',id);const port=await open(b,signal,deadlineMs);if(!port||!await fresh())return err('UNAVAILABLE',id);
     if(isStatus){const result=structuredClone(await port.statusSnapshot(signal));if(!status(result)||!await fresh())return err('UNAVAILABLE',id);return ok(result);}
     const result=structuredClone(await port.list(after,signal));if(!page(result,after,validate)||!await fresh())return err('UNAVAILABLE',id);return ok(result);
