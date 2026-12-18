@@ -8,6 +8,7 @@ import type {ShortcutSharedProofPort} from './shortcuts-shared-admission';
 import type {AdmissionDatabase} from './productivity-admission';
 import {createFinanceRoute,type FinanceRoutePort} from '../modules/finance/route';
 import {createHealthWriteRoute,type HealthWritePort} from './health-write-route';
+import {handleHealthSelection,type HealthSelectionAuthority} from './health-selection-route';
 import {createProductivityWriteRoute,type ProductivityWritePort} from './productivity-write-route';
 import {createAuthenticatedApplication,type CompositionOptions} from './authenticated-application';
 import type {ApplicationContext,FeatureRegistry,ModuleHandler} from './application';
@@ -42,7 +43,7 @@ export interface PageRetention {
 export type ReadPorts=Readonly<{
  gateway?:Readonly<{db:GatewayDatabase;viewKey(binding:ReadBinding):Promise<string|null>;retention:GatewayRetentionProof}>;
  productivity?:Readonly<{db:ReadDatabase;cursorKey:CryptoKey;retention:PageRetention}>;
- health?:Readonly<{db:Database;profile(binding:ReadBinding):Promise<string|null>;authority:HealthAdmission}>;
+ health?:Readonly<{db:Database;profile(binding:ReadBinding):Promise<string|null>;authority:HealthAdmission;selection?:HealthSelectionAuthority<ReadBinding>}>;
  automation?:Readonly<{db:PreferencesDatabase;retention:PageRetention}>;
  intelligence?:Readonly<{db:PrimaryDatabase;authority:IndependentAuthority;v2?:Readonly<{db:V2PrimaryDatabase;readAuthority:PublicV2Port['readAuthority']}>}>;
 }>;
@@ -104,6 +105,19 @@ function productivityRead(port:NonNullable<ReadPorts['productivity']>,resolve:Re
   if(after.error||JSON.stringify(after)!==JSON.stringify(first)||!await fresh(resolve,r,initial,clock)||clock()>=until)return fail('UNAVAILABLE',id);
   if(itemId!==null){const item=after.items[0];return item?ok(detail(item),item.revision):fail('NOT_FOUND',id);}
   return ok({items:after.items.slice(0,limit).map(detail),nextCursor:after.nextCursor});
+ };
+}
+function healthSelection(port:NonNullable<ReadPorts['health']>,resolve:Resolve,origin:string,clock:()=>number):ModuleHandler{
+ return (r,c,id)=>{
+  const initial=binding(c);
+  return handleHealthSelection(r,{origin,csrf:c.principal.csrf,deadline:c.scopeExpiresAtMs,authority:port.selection,clock,fresh:()=>fresh(resolve,r,initial,clock),
+   verifyCurrent:async(b,s,signal)=>{
+    if(signal.aborted||await port.profile(b)!==s.profileId)return false;
+    const g=await port.authority.grant(c.principal,s.profileId,clock()),now=clock();
+    // Selection revision is the independently approved monotonic grant generation
+    // in this optional port. No old A grant can survive A->B->A.
+    return !!g&&!signal.aborted&&g.ownerId===b.principal.ownerId&&g.sessionId===b.principal.sessionId&&g.profileId===s.profileId&&g.readAllowed===true&&g.authorityVersion===s.revision&&Number.isSafeInteger(g.expiresAtMs)&&g.expiresAtMs>now&&g.expiresAtMs<=b.scopeExpiresAtMs;
+   }},id);
  };
 }
 function healthRead(port:NonNullable<ReadPorts['health']>,resolve:Resolve,clock:()=>number):ModuleHandler{
@@ -181,6 +195,7 @@ export function createAssembledApplication(options:AssemblyOptions){
   const health=readPorts.health;
   const healthWrite=healthWrites&&health&&Object.is(healthWrites.db,health.db)?createHealthWriteRoute(healthWrites,{profile:b=>health.profile(binding(b)),grant:(p,id,n)=>health.authority.grant(p,id,n)},resolve,auth.origin,clock):null;
   const healthReadPort=health?healthRead(health,resolve,clock):null;
+  const healthSelect=health?.selection?healthSelection(health,resolve,auth.origin,clock):null;
   const productivity=readPorts.productivity?productivityRead(readPorts.productivity,resolve,clock):null;
   // The notes mount is admitted only on the same authenticated primary DB and
   // with explicit independent proof; existing productivity routes remain intact.
@@ -201,7 +216,7 @@ export function createAssembledApplication(options:AssemblyOptions){
     ...(notesRoute?{reconcile:notesRoute}:{})
    } as const}:{}),
    ...(readPorts.gateway?{gateway:{enabled:true,read:gatewayRead(readPorts.gateway,resolve,clock)} as const}:{}),
-   ...(healthReadPort?{health:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>/^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/write-status$/.test(new URL(r.url).pathname)?(healthWrite?healthWrite.status(r,c,id):ok({state:'unavailable'})):healthReadPort(r,c,id),...(healthWrite?{mutate:healthWrite.mutate,reconcile:healthWrite.reconcile}:{})} as const}:{}),
+   ...(healthReadPort?{health:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>/^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/write-status$/.test(new URL(r.url).pathname)?(healthWrite?healthWrite.status(r,c,id):ok({state:'unavailable'})):healthReadPort(r,c,id),...(healthWrite?{mutate:healthWrite.mutate,reconcile:healthWrite.reconcile}:{}),...(healthSelect?{selectProfile:healthSelect}:{})} as const}:{}),
    ...(readPorts.automation?{automation:{enabled:true,read:automationRead(readPorts.automation,resolve,clock)} as const}:{})
   };
   return Object.freeze(features);
