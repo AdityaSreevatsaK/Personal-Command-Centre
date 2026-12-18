@@ -1,5 +1,5 @@
 import {isUtcInstant,type Projection} from '../../../../packages/shared-core/contracts';
-export const FEATURE_IDS=['intelligence','productivity','gateway','health','automation','finance'] as const;
+export const FEATURE_IDS=['intelligence','productivity','gateway','health','automation','finance','gateway-shortcuts'] as const;
 export type FeatureId=typeof FEATURE_IDS[number];
 export type Preferences=Readonly<{theme:'light'|'dark';density:'comfortable'|'compact';revision:number}>;
 export type Summary=Projection<Readonly<{count:number}>>;
