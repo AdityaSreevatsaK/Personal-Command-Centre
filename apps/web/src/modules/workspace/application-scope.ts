@@ -1,5 +1,5 @@
 // Strict /me decoder. Cookie status alone never admits protected modules.
-export const FEATURE_IDS=['intelligence','productivity','gateway','health','automation','finance'] as const;
+export const FEATURE_IDS=['intelligence','productivity','gateway','health','automation','finance','gateway-shortcuts'] as const;
 export type FeatureId=typeof FEATURE_IDS[number];
 export type ScopeStatus=Readonly<{csrf:string;expiresAtMs:number;capabilities:readonly FeatureId[]}>;
 export function decodeScope(value:unknown,status:Readonly<{csrf:string;expiresAtMs:number}>,now:number):ScopeStatus|null{
