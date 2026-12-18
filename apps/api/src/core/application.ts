@@ -113,6 +113,14 @@ export function createApplication(ports:ApplicationPorts){
    if(path.startsWith('/api/')){
     const feature=featureFor(path),p=feature?features.get(feature):undefined;if(!p)return fail('NOT_FOUND',id);
     if(url.search.length>2048)return fail('INVALID_INPUT',id);
+    if(feature==='productivity'&&path==='/api/v1/notes/reconcile'){
+     if(url.search)return fail('INVALID_INPUT',id);
+     if(request.method!=='POST')return method('POST');
+     if(!p.reconcile)return fail('UNAVAILABLE',id);
+     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
+     const response=await p.reconcile(request,ctx,id);
+     return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
+    }
     const route=launcher(path);
     if(route){
      if(url.search)return fail('INVALID_INPUT',id);
