@@ -10,7 +10,7 @@ import {request as httpsRequest} from 'node:https';
 import assert from 'node:assert/strict';
 import {freeLoopbackPort,live,stopFixture} from './fixture-smoke-support.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),cli=join(root,'node_modules/.bin/wrangler');
-const scenarios=new Set(['all','restricted','unavailable','expiry','write-journey','intelligence-v2','intelligence-v2-mismatch','health-write-journey','health-write-revoke','health-write-proof-deny','health-write-retire','health-write-expire','finance-write-journey','gateway-write-journey','notes-write-journey']);
+const scenarios=new Set(['all','restricted','unavailable','expiry','write-journey','intelligence-v2','intelligence-v2-mismatch','health-write-journey','health-write-dual','health-write-revoke','health-write-proof-deny','health-write-retire','health-write-expire','finance-write-journey','gateway-write-journey','notes-write-journey']);
 const schemas=['security-auth','application-preferences','productivity-storage','gateway-directory','assembled-health','intelligence-snapshot','inbox-read-invariant'];
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 function request(origin,certificate,path,{method='GET',headers={},body}={}){
@@ -39,7 +39,7 @@ export async function startAssembledWorker({scenario='all'}={}){
   const cfg=JSON.parse(readFileSync(join(root,'wrangler.assembled-fixture.jsonc'),'utf8'));cfg.main=resolve(root,cfg.main);cfg.assets.directory=resolve(root,cfg.assets.directory);
   writeFileSync(config,JSON.stringify(cfg),{mode:0o600,flag:'wx'});
   writeFileSync(join(state,'.dev.vars'),['FIXTURE_ORIGIN='+origin,'FIXTURE_RUN_MARKER='+marker,'FIXTURE_SCENARIO='+scenario].join('\n')+'\n',{mode:0o600,flag:'wx'});
-  writeFileSync(seed,((scenario==='write-journey'||scenario.startsWith('health-write')||scenario==='finance-write-journey'||scenario==='gateway-write-journey'||scenario==='notes-write-journey')?[...schemas,'productivity-admission','productivity-d1',...(scenario==='gateway-write-journey'?['gateway-shortcut-preferences']:[]),...(scenario==='notes-write-journey'?['notes-storage']:[])]:scenario.startsWith('intelligence-v2')?[...schemas,'intelligence-v2-snapshot']:schemas).map(n=>readFileSync(join(root,'packages/testing/fixtures',n+'.sql'),'utf8')).join('\n'),{mode:0o600,flag:'wx'});
+  writeFileSync(seed,((scenario==='write-journey'||scenario.startsWith('health-write')||scenario==='finance-write-journey'||scenario==='gateway-write-journey'||scenario==='notes-write-journey')?[...schemas,'productivity-admission','productivity-d1',...(scenario==='gateway-write-journey'?['gateway-shortcut-preferences']:[]),...(scenario==='notes-write-journey'?['notes-storage']:[]),...(scenario==='health-write-dual'?['health-dual-selection']:[])]:scenario.startsWith('intelligence-v2')?[...schemas,'intelligence-v2-snapshot']:schemas).map(n=>readFileSync(join(root,'packages/testing/fixtures',n+'.sql'),'utf8')).join('\n'),{mode:0o600,flag:'wx'});
   const init=spawnSync(cli,['d1','execute','DB','--local','--config',config,'--persist-to',persist,'--file',seed],{cwd:root,env,stdio:'ignore',timeout:120000});assert.equal(init.status,0,'ephemeral schema seed failed');
   await freeLoopbackPort(port);
   child=spawn(cli,['dev','--local','--config',config,'--ip','127.0.0.1','--port',String(port),'--local-protocol','https','--https-key-path',keyPath,'--https-cert-path',certificatePath,'--persist-to',persist],{cwd:root,env,stdio:'ignore'});

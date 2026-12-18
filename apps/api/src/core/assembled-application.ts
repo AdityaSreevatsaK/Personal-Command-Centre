@@ -9,6 +9,7 @@ import type {AdmissionDatabase} from './productivity-admission';
 import {createFinanceRoute,type FinanceRoutePort} from '../modules/finance/route';
 import {createHealthWriteRoute,type HealthWritePort} from './health-write-route';
 import {handleHealthSelection,type HealthSelectionAuthority} from './health-selection-route';
+import {createHealthSelectionFence} from './health-selection-fence';
 import {createProductivityWriteRoute,type ProductivityWritePort} from './productivity-write-route';
 import {createAuthenticatedApplication,type CompositionOptions} from './authenticated-application';
 import type {ApplicationContext,FeatureRegistry,ModuleHandler} from './application';
@@ -193,8 +194,21 @@ export function createAssembledApplication(options:AssemblyOptions){
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;
-  const healthWrite=healthWrites&&health&&Object.is(healthWrites.db,health.db)?createHealthWriteRoute(healthWrites,{profile:b=>health.profile(binding(b)),grant:(p,id,n)=>health.authority.grant(p,id,n)},resolve,auth.origin,clock):null;
-  const healthReadPort=health?healthRead(health,resolve,clock):null;
+  const healthWriteEnabled=!!(healthWrites&&health&&Object.is(healthWrites.db,health.db));
+  // Bind the entire data request, not merely the latest profile ID. The same
+  // expected generation reaches read, write-status, mutation and receipt proof.
+  // No generation header is needed on the existing single-profile mount.
+  const healthData=(r:Request)=>{
+   if(!health)return null;
+   const selection=health.selection;
+   const fence=selection?createHealthSelectionFence<ReadBinding,ApplicationContext['principal'],Grant>(r,{
+    list:(b,signal)=>selection.list(b,signal),profile:b=>health.profile(b),grant:(p,id,n)=>health.authority.grant(p,id,n)
+   }):null;
+   const port:NonNullable<ReadPorts['health']>=fence?{...health,profile:fence.profile,authority:{
+    grant:fence.grant,prepare:(...args)=>health.authority.prepare(...args)
+   }}:health;
+   return {read:healthRead(port,resolve,clock),write:healthWriteEnabled&&healthWrites?createHealthWriteRoute(healthWrites,{profile:b=>port.profile(binding(b)),grant:(p,id,n)=>port.authority.grant(p,id,n)},resolve,auth.origin,clock):null};
+  };
   const healthSelect=health?.selection?healthSelection(health,resolve,auth.origin,clock):null;
   const productivity=readPorts.productivity?productivityRead(readPorts.productivity,resolve,clock):null;
   // The notes mount is admitted only on the same authenticated primary DB and
@@ -216,7 +230,10 @@ export function createAssembledApplication(options:AssemblyOptions){
     ...(notesRoute?{reconcile:notesRoute}:{})
    } as const}:{}),
    ...(readPorts.gateway?{gateway:{enabled:true,read:gatewayRead(readPorts.gateway,resolve,clock)} as const}:{}),
-   ...(healthReadPort?{health:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>/^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/write-status$/.test(new URL(r.url).pathname)?(healthWrite?healthWrite.status(r,c,id):ok({state:'unavailable'})):healthReadPort(r,c,id),...(healthWrite?{mutate:healthWrite.mutate,reconcile:healthWrite.reconcile}:{}),...(healthSelect?{selectProfile:healthSelect}:{})} as const}:{}),
+   ...(health?{health:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>{
+    const routes=healthData(r)!;
+    return /^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/write-status$/.test(new URL(r.url).pathname)?(routes.write?routes.write.status(r,c,id):ok({state:'unavailable'})):routes.read(r,c,id);
+   },...(healthWriteEnabled?{mutate:(r:Request,c:ApplicationContext,id:string)=>healthData(r)!.write!.mutate(r,c,id),reconcile:(r:Request,c:ApplicationContext,id:string)=>healthData(r)!.write!.reconcile(r,c,id)}:{}),...(healthSelect?{selectProfile:healthSelect}:{})} as const}:{}),
    ...(readPorts.automation?{automation:{enabled:true,read:automationRead(readPorts.automation,resolve,clock)} as const}:{})
   };
   return Object.freeze(features);
