@@ -75,7 +75,7 @@ test('actual browser saved gateway shortcuts, held receipt, reload and logout',{
  const pinned=()=>b.run('document.querySelector('+JSON.stringify(area+' button[aria-label^="Remove favourite"]')+')?.getAttribute("aria-pressed")==="true"');
  const unpinned=()=>b.run('document.querySelector('+JSON.stringify(area+' button[aria-label^="Add favourite"]')+')?.getAttribute("aria-pressed")==="false"');
  const key=async value=>b.run('(()=>{Object.defineProperty(crypto,"randomUUID",{configurable:true,value:()=>{delete crypto.randomUUID;return '+JSON.stringify(value)+'}});return true})()');
- await click('Sign in');await click('Application gateway','nav button').catch(async()=>{await click('Applications','nav button')});
+ await click('Sign in');await click('Applications','nav button');
  await until(pin);
  a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/launcher/shortcuts",{method:"PUT",headers:{"Content-Type":"application/json"},body:"{}"});return r.status})()'),401);
  const baseline=b.commands();a.equal(baseline,1);
@@ -85,7 +85,7 @@ test('actual browser saved gateway shortcuts, held receipt, reload and logout',{
  a.equal(b.commands(),baseline+2);await click('Check shortcut save receipt');await until(unpinned);await until(pin);a.equal(b.commands(),baseline+2);
  await key('gateway-final');await click('Pin',area+' button');await until(pinned);a.equal(b.commands(),baseline+3);
  await b.run('window.__syntheticBeforeReload=true');await b.call('Page.reload');await until(()=>b.run('window.__syntheticBeforeReload!==true&&document.readyState!=="loading"'));
- await click('Application gateway','nav button').catch(async()=>{await click('Applications','nav button')});await until(pinned);a.equal(b.commands(),baseline+3);
+ await click('Applications','nav button');await until(pinned);a.equal(b.commands(),baseline+3);
  await click('Sign out');await until(()=>b.run('!document.querySelector('+JSON.stringify(area)+')'));
  await until(()=>b.run('document.querySelector("main [role=status]")?.textContent.trim()==="Signed out."'));
  a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/launcher/shortcuts",{credentials:"same-origin",cache:"no-store",redirect:"error"});return r.status})()'),401);
