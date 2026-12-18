@@ -37,4 +37,4 @@ jobs:
           npm run check:web
           npm run build:web
       - name: Native D1 V2 exact review, receipt and race acceptance
-        run: node --test tests/intelligence-v2-shared-native.test.cjs
+        run: node --test --test-name-pattern='native D1 exact independent NIST capture' tests/intelligence-v2-shared-native.test.cjs
