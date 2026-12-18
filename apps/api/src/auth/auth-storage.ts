@@ -1,3 +1,4 @@
+import type {CallbackMark} from './callback-diagnostic';
 // Primary SQL adapter; route, migration, key custody and independent recovery authority are external.
 import {instant,secret,opaque,identity,LOGIN_TTL_MS,type LoginStore,type PendingLogin} from './oidc-flow';
 import {SESSION_TTL_MS,MAX_ACTIVE_SESSIONS,type SessionStore,type OwnerAuthority,type SessionRecord} from './session-service';
@@ -24,7 +25,7 @@ const sessionAAD=(h:string,s:SessionRecord)=>['session-v1',h,...sameSession(s)];
 const loginAAD=(r:PendingLogin)=>['login-v1',r.stateHash,r.browserHash,r.issuedAtMs,r.expiresAtMs];
 /** Nonextractable AES-256-GCM key injected by trusted core; fresh random IV, row-bound AAD.
  * No default key, no persistent key in DB. Rotation/recovery and usage limits need reviewed custody. */
-export function createAuthStorage(db:AuthDatabase,key:CryptoKey):Readonly<{login:LoginStore;session:SessionStore}>{
+export function createAuthStorage(db:AuthDatabase,key:CryptoKey,mark:CallbackMark=()=>{}):Readonly<{login:LoginStore;session:SessionStore}>{
  if(key.type!=='secret'||key.extractable||key.algorithm.name!=='AES-GCM'||(key.algorithm as AesKeyAlgorithm).length!==256||!key.usages.includes('encrypt')||!key.usages.includes('decrypt'))throw Error('auth storage key');
  const stmt=(sql:string,args:Value[]=[])=>db.prepare(sql).bind(...args);
  async function one(sql:string,args:Value[]):Promise<Row|null>{const out=await db.batch([stmt(sql,args)]),r=out[0];if(out.length!==1||r?.success!==true||!Array.isArray(r.results)||r.results.length!==1||!record(r.results[0]))return null;return r.results[0];}
@@ -38,10 +39,10 @@ export function createAuthStorage(db:AuthDatabase,key:CryptoKey):Readonly<{login
    return out.length===2&&out.every(x=>x.success===true)&&out[1]?.meta?.changes===1;
   }catch{return false;}},
   async consume(stateHash,browserHash,now){try{if(!secret(stateHash)||!secret(browserHash)||!instant(now))return null;
-   const r=await one(`DELETE FROM auth_login WHERE state_hash=? AND browser_hash=? AND issued_at<=? AND ${DB_NOW}>=? AND expires_at>${DB_NOW} RETURNING state_hash,browser_hash,issued_at,expires_at,sealed`,[stateHash,browserHash,now,now]);
-   if(!r||r.state_hash!==stateHash||r.browser_hash!==browserHash||!instant(r.issued_at)||!instant(r.expires_at)||r.expires_at<=now||r.issued_at>now)return null;
+   mark('LOGIN_CONSUME');const r=await one(`DELETE FROM auth_login WHERE state_hash=? AND browser_hash=? AND issued_at<=? AND ${DB_NOW}>=? AND expires_at>${DB_NOW} RETURNING state_hash,browser_hash,issued_at,expires_at,sealed`,[stateHash,browserHash,now,now]);
+   if(!r)return null;mark('LOGIN_ROW');if(r.state_hash!==stateHash||r.browser_hash!==browserHash||!instant(r.issued_at)||!instant(r.expires_at)||r.expires_at<=now||r.issued_at>now)return null;
    const partial={stateHash,browserHash,issuedAtMs:r.issued_at,expiresAtMs:r.expires_at,nonce:'',verifier:'',binding:''};
-   const data=JSON.parse(await open(r.sealed,loginAAD(partial)));const out={...partial,nonce:data.nonce,verifier:data.verifier,binding:data.binding};return validLogin(out)?Object.freeze(out):null;
+   mark('LOGIN_DECRYPT');const data=JSON.parse(await open(r.sealed,loginAAD(partial)));const out={...partial,nonce:data.nonce,verifier:data.verifier,binding:data.binding};return validLogin(out)?Object.freeze(out):null;
   }catch{return null;}}
  };
  async function read(tokenHash:string){if(!secret(tokenHash))return null;
