@@ -1,3 +1,4 @@
+import {beginPilotCallbackDiagnostic} from './auth/callback-diagnostic';
 // Hosted, synthetic, read-only pilot entry. No default credentials, fixture
 // verifier, domain writes, scheduler, real records or production recovery.
 import {createAuthenticatedApplication,type CompositionOptions} from './core/authenticated-application';
@@ -5,7 +6,7 @@ import {createRs256OidcVerifier} from './auth/oidc-rs256';
 import type {AuthDatabase} from './auth/auth-storage';
 import type {PreferencesDatabase} from './core/preferences-storage';
 type DB=AuthDatabase&PreferencesDatabase;
-export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string}>;
+export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string}>;
 const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/authorize',tokenEndpoint=issuer+'/oauth/token',jwksUri=issuer+'/oauth/jwks';
 type Config=Readonly<{mode:'synthetic-read-only';origin:string;clientId:string;ownerId:string;subject:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;issuedAtMs:number;expiresAtMs:number}>;
 const fields=['mode','origin','clientId','ownerId','subject','recipient','authorityEpoch','recoveryEpoch','configRevision','issuedAtMs','expiresAtMs'] as const;
@@ -31,7 +32,8 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  let authKey:CryptoKey;try{authKey=await crypto.subtle.importKey('raw',bytes,{name:'AES-GCM'},false,['encrypt','decrypt']);}finally{bytes.fill(0);}
  if(clock()>=c.expiresAtMs)return denied();
  const oidc={issuer,clientId:c.clientId,authorizationEndpoint,redirectUri:c.origin+'/api/v1/auth/callback',owner:{ownerId:c.ownerId,issuer,subject:c.subject}};
- const verifier=createRs256OidcVerifier({issuer,clientId:c.clientId,redirectUri:oidc.redirectUri,tokenEndpoint,jwksUri,clientSecret:secret},transport,clock);
+ const diagnostic=await beginPilotCallbackDiagnostic(env.DB,request,c.origin,env.PCC_CALLBACK_DIAGNOSTIC==='1');
+ const verifier=createRs256OidcVerifier({issuer,clientId:c.clientId,redirectUri:oidc.redirectUri,tokenEndpoint,jwksUri,clientSecret:secret},transport,clock,diagnostic?.mark);
  // Separate owner-configured short-lived authority, not a claim of actual
  // production recovery witness. D1 mirror must match; synthetic data only.
  const scopeAuthority:CompositionOptions['scopeAuthority']={async resolve(p,epoch,now){
@@ -41,8 +43,9 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  if(rows.length!==1||r?.success!==true||!Array.isArray(r.results)||r.results.length!==1||!object(row)||row.recipient!==c.recipient||row.authority_epoch!==c.authorityEpoch||row.recovery_epoch!==c.recoveryEpoch||row.config_revision!==c.configRevision||row.enabled!==1||row.reconciled!==1||!integer(end,0)||end<now||end>=deadline)return null;
  return Object.freeze({ownerId:c.ownerId,sessionId:p.sessionId,authorityEpoch:c.authorityEpoch,recipientScope:c.recipient,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,expiresAtMs:deadline});
  }};
- const app=createAuthenticatedApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,features:{},assets:r=>env.ASSETS.fetch(r),clock});
+ const app=createAuthenticatedApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,features:{},assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
  const response=await app.fetch(request);
+ await diagnostic?.finish();
  return clock()<c.expiresAtMs?response:denied();
  }catch{return denied();}
  }});
