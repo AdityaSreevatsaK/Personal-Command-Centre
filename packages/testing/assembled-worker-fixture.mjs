@@ -1,6 +1,7 @@
 // TEST-ONLY local Worker. Never a production entry. No remote bindings, real data or provider calls.
 import {noBlockingAttempts} from '../../apps/api/src/core/productivity-attempt-integrity.ts';
 import {createSyntheticV2Fixture} from './intelligence-v2-fixture.mjs';
+import {createSyntheticNotesFixture} from './notes-write-fixture.mjs';
 import {createSyntheticGatewayFixture} from './gateway-write-fixture.mjs';
 import {createSyntheticFinanceFixture} from './finance-write-fixture.mjs';
 import {createSyntheticHealthFixture} from './health-write-fixture.mjs';
@@ -15,7 +16,7 @@ const targetsEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const target=(sourceKey,revision=1)=>({sourceKey,revision});
 const stamp=n=>new Date(n).toISOString(),day=n=>new Date(n+330*60000).toISOString().slice(0,10);
 const secret=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
-const scenarios=new Set(['all','restricted','unavailable','expiry','write-journey','intelligence-v2','intelligence-v2-mismatch','health-write-journey','health-write-revoke','health-write-proof-deny','health-write-retire','health-write-expire','finance-write-journey','gateway-write-journey']);
+const scenarios=new Set(['all','restricted','unavailable','expiry','write-journey','intelligence-v2','intelligence-v2-mismatch','health-write-journey','health-write-revoke','health-write-proof-deny','health-write-retire','health-write-expire','finance-write-journey','gateway-write-journey','notes-write-journey']);
 // Synthetic verifier only: bounded one-use grants, never a production OIDC/JOSE verifier.
 const randomCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
 export function createSyntheticGrantExchange(oidc,clock=Date.now,random=randomCode){
@@ -81,11 +82,12 @@ async function initialise(env,origin,scenario){
  const healthFixture=scenario.startsWith('health-write')?await createSyntheticHealthFixture(db,{owner,recipient,issuer,subject,profile,today,run,scenario}):null;
  const financeFixture=scenario==='finance-write-journey'?await createSyntheticFinanceFixture(db,{owner,recipient,issuer,subject,run}):null;
  const gatewayFixture=scenario==='gateway-write-journey'?await createSyntheticGatewayFixture(db,{owner,recipient,issuer,subject,run}):null;
+ const notesFixture=scenario==='notes-write-journey'?await createSyntheticNotesFixture(db,{owner,recipient,issuer,subject,run}):null;
  const authKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']),cursorKey=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256',length:256},false,['sign','verify']);
  const retentionDenied=false,healthDenied=false,sourceDenied=scenario==='unavailable';let featureCalls=0;
  const deadlines=new Map();
  const expiry=p=>{if(scenario!=='expiry')return p.expiresAtMs;if(!deadlines.has(p.sessionId))deadlines.set(p.sessionId,Math.min(p.expiresAtMs,Date.now()+30_000));return deadlines.get(p.sessionId);};
- const scopeAuthority={async resolve(p,epoch){if(p.ownerId!==owner||p.issuer!==issuer||p.subject!==subject||p.revoked!==false||epoch!==1)return null;if(writeFixture&&!await writeFixture.sync(p))return null;if(healthFixture&&!await healthFixture.sync(p))return null;if(financeFixture&&!await financeFixture.sync(p))return null;if(gatewayFixture&&!await gatewayFixture.sync(p))return null;return {ownerId:owner,sessionId:p.sessionId,authorityEpoch:epoch,recipientScope:recipient,recoveryEpoch:1,configRevision:1,expiresAtMs:expiry(p)};}};
+ const scopeAuthority={async resolve(p,epoch){if(p.ownerId!==owner||p.issuer!==issuer||p.subject!==subject||p.revoked!==false||epoch!==1)return null;if(writeFixture&&!await writeFixture.sync(p))return null;if(healthFixture&&!await healthFixture.sync(p))return null;if(financeFixture&&!await financeFixture.sync(p))return null;if(gatewayFixture&&!await gatewayFixture.sync(p))return null;if(notesFixture&&!await notesFixture.sync(p))return null;return {ownerId:owner,sessionId:p.sessionId,authorityEpoch:epoch,recipientScope:recipient,recoveryEpoch:1,configRevision:1,expiresAtMs:expiry(p)};}};
  const verifier=createSyntheticGrantExchange(oidc);
  const proof=(b,bindingKey,targets)=>({bindingKey,targets:structuredClone(targets),allowed:true,observedAtMs:Date.now(),validUntilMs:Math.min(b.scopeExpiresAtMs,Date.now()+15000)});
  // Independent page authority selects the expected window from admitted inventory,
@@ -115,18 +117,18 @@ async function initialise(env,origin,scenario){
  };
  if(scenario==='restricted')for(const id of ['gateway','health','automation','intelligence'])delete readPorts[id];
 
- const app=createAssembledApplication({origin,oidc,db,authKey,verifier,scopeAuthority,readPorts,...(writeFixture?{productivityWrites:writeFixture.port}:{}),...(healthFixture?{healthWrites:healthFixture.port}:{}),...(financeFixture?{finance:financeFixture.port}:{}),...(gatewayFixture?{gatewayShortcuts:gatewayFixture.port}:{}),assets:r=>env.ASSETS.fetch(r)});
- return {app,oidc,verifier,writeFixture};
+ const app=createAssembledApplication({origin,oidc,db,authKey,verifier,scopeAuthority,readPorts,...(writeFixture?{productivityWrites:writeFixture.port}:{}),...(healthFixture?{healthWrites:healthFixture.port}:{}),...(financeFixture?{finance:financeFixture.port}:{}),...(gatewayFixture?{gatewayShortcuts:gatewayFixture.port}:{}),...(notesFixture?{notes:notesFixture.port}:{}),assets:r=>env.ASSETS.fetch(r)});
+ return {app,oidc,verifier,writeFixture,notesFixture};
 }
 export default {async fetch(request,env){
  try{
   const u=new URL(request.url),origin=env.FIXTURE_ORIGIN,scenario=env.FIXTURE_SCENARIO,marker=env.FIXTURE_RUN_MARKER;
   if(typeof origin!=='string'||!/^https:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin)||u.origin!==origin||!secret(marker)||!scenarios.has(scenario)||request.url.length>8192||!env.DB||!env.ASSETS)return new Response(null,{status:404});
   fixturePromise??=initialise(env,origin,scenario);
-  const {app,oidc,verifier,writeFixture}=await fixturePromise;
+  const {app,oidc,verifier,writeFixture,notesFixture}=await fixturePromise;
   if(u.pathname==='/__fixture_ready'&&request.method==='GET'&&!u.search&&!request.headers.has('Cookie')&&!request.headers.has('Authorization')){
    let guard='not-applicable';
-   if(scenario==='write-journey'||scenario.startsWith('health-write')||scenario==='finance-write-journey'||scenario==='gateway-write-journey'){
+   if(scenario==='write-journey'||scenario.startsWith('health-write')||scenario==='finance-write-journey'||scenario==='gateway-write-journey'||scenario==='notes-write-journey'){
     try{const result=await env.DB.prepare('SELECT CASE WHEN '+noBlockingAttempts()+' THEN 1 ELSE 0 END AS clear').bind(owner).first();guard=result?.clear===1?'clear':'blocked';}
     catch(e){const detail=String(e).toLowerCase();guard=detail.includes('too many arguments')?'function-argument-limit':detail.includes('parser stack')?'parser-stack-limit':detail.includes('expression tree')?'expression-depth-limit':detail.includes('no such table')?'missing-table':detail.includes('no such column')?'missing-column':detail.includes('too many sql variables')?'bind-limit':'database-error';}
    }
@@ -139,6 +141,6 @@ export default {async fetch(request,env){
    const next=new URL(oidc.redirectUri);next.searchParams.set('state',q.get('state'));next.searchParams.set('code',code);
    return new Response(null,{status:303,headers:{Location:next.href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
   }
-  const response=await app.fetch(request);return writeFixture?await writeFixture.observe(request,response):response;
+  const response=await app.fetch(request);return writeFixture?await writeFixture.observe(request,response):notesFixture?await notesFixture.observeDelete(request,response):response;
  }catch{return new Response(null,{status:503,headers:{'Cache-Control':'no-store'}});}
 }};
