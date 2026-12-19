@@ -41,7 +41,7 @@ function targetKey(t:unknown):string|null{
  }
  return null;
 }
-function predicate(x:unknown):x is Predicate{return keys(x,['sql','args'])&&typeof x.sql==='string'&&x.sql.length>0&&x.sql.length<=32768&&Array.isArray(x.args)&&x.args.length<=98&&x.args.every(v=>v===null||typeof v==='string'||int(v,Number.MIN_SAFE_INTEGER));}
+function predicate(x:unknown):x is Predicate{return keys(x,['sql','args'])&&typeof x.sql==='string'&&x.sql.length>0&&x.sql.length<=49152&&Array.isArray(x.args)&&x.args.length<=98&&x.args.every(v=>v===null||typeof v==='string'||int(v,Number.MIN_SAFE_INTEGER));}
 const dbNow="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 export async function hashText(raw:string){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));return Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');}
 // Every operation gets one immutable scope and a non-extending absolute deadline.

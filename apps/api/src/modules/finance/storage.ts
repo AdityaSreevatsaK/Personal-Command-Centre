@@ -41,7 +41,7 @@ function createStorage<B extends Binding>(db:Database,admission:SharedAdmission<
   if(one(r[0]!)?.allowed!==1||one(r[2]!)?.allowed!==1)throw Error('FORBIDDEN');const row=one(r[1]!);if(!row||typeof row.payload!=='string')throw Error('UNAVAILABLE');const state=decodeSnapshot(row.payload);if(row.revision!==state.ledger.revision)throw Error('UNAVAILABLE');
   const source={revision:state.ledger.revision,digest:g?await hashText(row.payload):''};if(g)await sourceProof(b,g,row.payload,source);return {raw:row.payload,state,source};
  }
- async function terminal(g:FinanceBoundary,command:CommandRef,receipt:Receipt){const target={kind:'terminal' as const,command,receipt},p=await g.prove(target);await assertSql(combine(p.before,p.after),g);await g.prove(target);g.current();}
+ async function terminal(g:FinanceBoundary,command:CommandRef,receipt:Receipt){const target={kind:'terminal' as const,command,receipt},p=await g.prove(target);const r=rows(await db.batch([selectGuard(db,p.before),selectGuard(db,p.after)]),2);g.current();if(r.some(v=>one(v)?.allowed!==1))throw Error('UNAVAILABLE');await g.prove(target);g.current();}
  const safe=(e:unknown)=>fail(e instanceof Error&&['FORBIDDEN','UNAVAILABLE','PRECONDITION_FAILED','INVALID_INPUT','CONFLICT'].includes(e.message)?e.message:'UNAVAILABLE');
  return {
   async read(input:B){try{const {b,g}=open(input),s=await snapshot(b,g);g?.current();return ok(s.state.ledger);}catch(e){return safe(e);}},
