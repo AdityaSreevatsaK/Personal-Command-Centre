@@ -17,7 +17,7 @@ async function fixture(t,mode){
  const db=await mf.getD1Database('DB'),run=async(sql,...args)=>{const r=await db.prepare(sql).bind(...args).run();a.equal(r.success,true);return r;},one=(sql,...args)=>db.prepare(sql).bind(...args).first();
  // Import the actual reviewed shared DDL, including the additive typed review column.
  const catalog=new DatabaseSync(':memory:');try{
-  for(const name of ['security-auth','application-preferences','productivity-storage','productivity-admission','nist-review-binding','productivity-d1','intelligence-v2-snapshot'])catalog.exec(fs.readFileSync(path.join(fixtureDir,name+'.sql'),'utf8'));
+  for(const name of ['security-auth','application-preferences','productivity-storage','productivity-admission','nist-review-binding','productivity-d1','intelligence-v2-snapshot',...(mode.startsWith('note-history-')?['notes-storage']:[])])catalog.exec(fs.readFileSync(path.join(fixtureDir,name+'.sql'),'utf8'));
   for(const x of catalog.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all())await run(x.sql);
  }finally{catalog.close();}
  const now=Date.now(),day=iso(now).slice(0,10),month=day.slice(0,7).replace('-','/'),localDay=iso(now+330*60000).slice(0,10),owner='fixture-owner',recipient='fixture-recipient',jobKey=JSON.stringify([owner,recipient,'briefing.v2','fixture-job']),sourceKey=JSON.stringify([owner,'intelligence-v2','inventory']),key='fixture-refresh',expiry=now+120000,issuer='https://issuer.invalid',subject='fixture-subject',csrf='c'.repeat(32);
@@ -86,7 +86,29 @@ async function fixture(t,mode){
  const read=async()=>{const readAuthority=async()=>{if(!await one('SELECT 1 AS ok WHERE '+noBlockingAttempts(),owner))return null;if(admitted.stateRevision===8&&!await one('SELECT 1 AS ok WHERE '+nistReviewCurrentSQL,jobKey,mirror))return null;return structuredClone(admitted);};const store=createPublicV2ReadStore(createV2PrimaryPort(db,V2_PRIMARY_SELECT,readAuthority,clock),binding,abort.signal,clock);return store.readVerified(owner);};
  const state=async()=>({attempt:await one('SELECT state,execution_used FROM tx_attempt'),epoch:(await one('SELECT mutation_epoch FROM tx_authority')).mutation_epoch,job:await one('SELECT state,revision FROM pcc_automation_job'),receipts:(await one('SELECT count(*) n FROM tx_receipt')).n,runs:(await one('SELECT count(*) n FROM pcc_automation_run')).n,events:(await one('SELECT count(*) n FROM tx_event')).n,outbox:(await one('SELECT count(*) n FROM tx_outbox')).n,markers:(await one('SELECT count(*) n FROM tx_batch_guard')).n,nist:(await one("SELECT count(*) n FROM intelligence_v2_snapshot WHERE key='nist-it'")).n});
  const probe=async()=>({reviewed:!!await checkNistReviewCandidate(candidate,p,null,review,captureJson,clock),transition:!!await prepareBriefingV2Transition(input,before,p,clock)});
- return {make,command,read,state,probe,diagnostics:()=>({phases,operations,maxBinds,maxSql}),revoke:()=>setReview(null,mirror),metrics:()=>({maxBinds,maxSql,batches,domainBatches})};
+ async function seedNoteHistory(){
+  a.ok(mode==='note-history-valid'||mode==='note-history-missing-outbox');
+  const id='fixture-note-history',source=JSON.stringify([owner,'note',id]),op='DELETE:note:'+id,idem='fixture-note-delete',receiptKey=JSON.stringify([owner,recipient,op,idem]),digest='a'.repeat(64),capture='b'.repeat(64),stamp=iso(now-1000);
+  await run('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)',source,owner,'note',id,3,null,JSON.stringify({kind:'note',targetId:id,revision:3}));
+  await run('INSERT INTO note_source VALUES(?,?,?,?,?,?,?,?)',source,owner,id,3,stamp,stamp,null,1);
+  await run('INSERT INTO tx_retention VALUES(?,?,?,?,?)',source,owner,recipient,2,1);
+  await run("INSERT INTO tx_attempt(receipt_key,owner,recipient,authority_epoch,recovery_epoch,kind,target_id,operation,idem_key,digest,expected_revision,capture_binding_digest,state,execution_used) VALUES(?,?,?,?,?,'note',?,?,?,?,?,?,'committed',1)",receiptKey,owner,recipient,1,2,id,op,idem,digest,2,capture);
+  await run('INSERT INTO tx_receipt VALUES(?,?,?,?,?,?)',receiptKey,owner,recipient,source,digest,JSON.stringify({recordKey:receiptKey,digest,data:{id,revision:3}}));
+  await run('INSERT INTO tx_event VALUES(?,?,?,?)',owner,8,source,JSON.stringify({kind:'note',operation:op,revision:3}));
+  if(mode==='note-history-valid')await run('INSERT INTO tx_outbox VALUES(?,?,?)',owner,8,source);
+  // Compare all retained note bytes before and after the attempted refresh.
+  return async()=>({
+   source:await one('SELECT * FROM tx_source WHERE source_key=?',source),
+   note:await one('SELECT * FROM note_source WHERE source_key=?',source),
+   retention:await one('SELECT * FROM tx_retention WHERE source_key=?',source),
+   attempt:await one('SELECT * FROM tx_attempt WHERE receipt_key=?',receiptKey),
+   receipt:await one('SELECT * FROM tx_receipt WHERE record_key=?',receiptKey),
+   event:await one('SELECT * FROM tx_event WHERE owner=? AND epoch=8',owner),
+   outbox:await one('SELECT * FROM tx_outbox WHERE owner=? AND epoch=8',owner)
+  });
+ }
+ const v2State=async()=>({attempt:await one("SELECT state,execution_used FROM tx_attempt WHERE kind='intelligence-v2' AND owner=?",owner),epoch:(await one('SELECT mutation_epoch FROM tx_authority WHERE owner=?',owner)).mutation_epoch,nist:(await one("SELECT count(*) n FROM intelligence_v2_snapshot WHERE key='nist-it' AND owner=?",owner)).n,receipts:(await one('SELECT count(*) n FROM tx_receipt WHERE source_key=?',sourceKey)).n,markers:(await one('SELECT count(*) n FROM tx_batch_guard')).n});
+ return {make,command,read,state,probe,seedNoteHistory,v2State,diagnostics:()=>({phases,operations,maxBinds,maxSql}),revoke:()=>setReview(null,mirror),metrics:()=>({maxBinds,maxSql,batches,domainBatches})};
 }
 test('native D1 exact independent NIST capture, full receipt, authenticated readback and revoked rights', {timeout:120000},async t=>{
  const f=await fixture(t,'success'),probe=await f.probe(),r=await f.make().execute(f.command);console.log(JSON.stringify({phase:'v2-native-denial',probe,...f.diagnostics(),receipt:!!r}));a.ok(r);a.equal(r.revision,8);a.equal(r.source,'nist-it');const s=await f.state();a.equal(s.attempt.state,'committed');a.equal(s.epoch,10);a.deepEqual([s.receipts,s.runs,s.events,s.outbox,s.markers,s.nist],[1,1,1,1,0,1]);const read=await f.read();a.ok(read);a.equal(read.batches.length,4);a.ok(read.batches.some(x=>x.policy.source==='nist-it'));a.deepEqual(await f.make().reconcile(f.command),r);a.equal(f.metrics().domainBatches,1);await f.revoke();a.equal(await f.read(),null);console.log(JSON.stringify({case:'native-success',...f.metrics(),receipt:true,authenticatedReadback:true,revocationDenied:true}));
@@ -100,3 +122,23 @@ test('native D1 revocation at terminal proof retains held durable receipt, no re
 test('native D1 lost acknowledgement reconciles exact receipt without repeating effect', {timeout:120000},async t=>{
  const f=await fixture(t,'lost-ack');a.equal(await f.make().execute(f.command),null);a.equal((await f.state()).attempt.state,'open');a.equal(await f.read(),null);const r=await f.make().reconcile(f.command);a.ok(r);a.equal((await f.state()).attempt.state,'committed');a.ok(await f.read());a.equal(f.metrics().domainBatches,1);
 });
+
+ // The two cases exercise only the NEW combined V2/common/notes guard. They
+ // are not a repeat of the accepted encrypted notes lifecycle or rollback.
+ for(const mode of ['note-history-valid','note-history-missing-outbox'])test('native D1 V2 shared guard '+mode,{timeout:120000},async t=>{
+  const f=await fixture(t,mode),readNote=await f.seedNoteHistory(),before=await readNote();
+  a.equal(before.note.deleted,1);a.equal(before.attempt.state,'committed');
+  const r=await f.make().execute(f.command),after=await f.v2State();
+  a.deepEqual(await readNote(),before,'refresh must not change retained note evidence');
+  const reserve=f.diagnostics().operations.find(x=>x.label==='reserve');
+  // SQL error is not an acceptable substitute for an intentional barrier.
+  a.ok(reserve,'native reserve must be attempted');
+  if(mode==='note-history-valid'){
+   a.ok(r);a.equal(r.revision,8);a.equal(r.epoch,10);a.deepEqual(after,{attempt:{state:'committed',execution_used:1},epoch:10,nist:1,receipts:1,markers:0});
+   a.equal(reserve.ok,true);a.deepEqual(reserve.changes,[1,1,1,1,1,4]);a.equal(f.metrics().domainBatches,1);
+  }else{
+   a.equal(r,null);a.deepEqual(after,{attempt:null,epoch:9,nist:0,receipts:0,markers:0});
+   a.equal(reserve.ok,false);a.equal(reserve.reason,'CHECK_CONSTRAINT','atomic guard CHECK denial, not a depth failure');a.equal(f.metrics().domainBatches,0);
+  }
+  console.log(JSON.stringify({case:mode,noteEvidenceUnchanged:true,receipt:!!r,...f.metrics()}));
+ });
