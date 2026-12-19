@@ -2,11 +2,11 @@
 type Kind='task'|'goal';
 type Row=Readonly<{id:string;kind:Kind;status:'open'|'complete';due:string|null;revision:number;milestones:readonly {id:string;done:boolean}[]}>;
 type Reader={list(kind:Kind,cursor:string|null,signal:AbortSignal):Promise<{items:readonly Row[];nextCursor:string|null}>};
-type Counts={open:number;complete:number;overdue:number;dueWithin:number;undated:number};
+type Counts={open:number;complete:number;overdue:number;dueWithin:number;dueLater:number;undated:number};
 export type WorkloadReview=Readonly<{asOf:string;days:7|30;tasks:Counts;goals:Counts;milestones:{complete:number;total:number;percent:number|null}}>;
 const opaque=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x)&&! /[^A-Za-z0-9_-]/.test(x);
 const instant=(x:unknown):x is string=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
-const zero=():Counts=>({open:0,complete:0,overdue:0,dueWithin:0,undated:0});
+const zero=():Counts=>({open:0,complete:0,overdue:0,dueWithin:0,dueLater:0,undated:0});
 export async function loadWorkloadReview(reader:Reader,days:7|30,signal:AbortSignal,now=Date.now()):Promise<WorkloadReview>{
  if((days!==7&&days!==30)||!Number.isSafeInteger(now)||now<0||now>8640000000000000-days*86400000)throw Error('REVIEW_UNAVAILABLE');
  const asOf=new Date(now).toISOString(),end=now+days*86400000,tasks=zero(),goals=zero();let complete=0,total=0;
@@ -21,7 +21,7 @@ export async function loadWorkloadReview(reader:Reader,days:7|30,signal:AbortSig
     previous=r.id;const mids=new Set<string>();
     for(const m of r.milestones){if(!m||!opaque(m.id)||mids.has(m.id)||typeof m.done!=='boolean')throw Error('REVIEW_UNAVAILABLE');mids.add(m.id);total++;if(m.done)complete++;}
     if(r.status==='complete'){counts.complete++;continue;}
-    counts.open++;if(r.due===null)counts.undated++;else {const due=Date.parse(r.due);if(due<now)counts.overdue++;else if(due<end)counts.dueWithin++;}
+    counts.open++;if(r.due===null)counts.undated++;else {const due=Date.parse(r.due);if(due<now)counts.overdue++;else if(due<end)counts.dueWithin++;else counts.dueLater++;}
    }
    if(p.nextCursor===null)break;
    if(p.items.length!==25||p.nextCursor.split('.')[0]!==previous||seen.has(p.nextCursor))throw Error('REVIEW_UNAVAILABLE');
