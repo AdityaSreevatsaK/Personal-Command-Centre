@@ -5,9 +5,17 @@ on:
     workflows: ['PCC Verify isolated release']
     types: [completed]
     branches: [release-pilot-verified]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Read-only scoped credential compatibility check'
+        required: true
+        type: choice
+        options: [read-only-scoped-preflight]
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 concurrency:
   group: pcc-disabled-release
   cancel-in-progress: false
@@ -48,7 +56,15 @@ jobs:
           test "$GH_REPO" = 'AdityaSreevatsaK/Personal-Command-Centre'
           test "$(git rev-parse HEAD)" = "$CONTROL"
           policy=config/pcc-disabled-release-policy.json
-          sha="$(jq -er '.source' "$policy")"
+          reviewed="$(jq -er '.source' "$policy")"
+          parent="$(jq -er '.releaseParent' "$policy")"
+          pr="$(jq -er '.releasePR' "$policy")"
+          sha="$HEAD_SHA"
+          [[ "$pr" =~ ^[1-9][0-9]*$ ]]
+          [[ "$reviewed" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]
+          [[ "$parent" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]
+          test "$sha" != "$reviewed"
+          test "$sha" != "$parent"
           tree="$(jq -er '.tree' "$policy")"
           lock="$(jq -er '.lock' "$policy")"
           [[ "$sha" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]
@@ -57,13 +73,13 @@ jobs:
           test "$(sha256sum package-lock.json | cut -d ' ' -f1)" = "$lock"
           test "$EVENT" = workflow_run
           branch=release-pilot-verified
-          test "$HEAD_SHA" = "$sha"
           test "$HEAD_BRANCH" = "$branch"
           test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq '.object.sha')" = "$CONTROL"
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
           current() { gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq '.object.sha'; }
           test "$(current)" = "$sha"
-          test "$(gh api "repos/$GH_REPO/git/commits/$sha" --jq '.tree.sha')" = "$tree"
+          gh api "repos/$GH_REPO/pulls/$pr" | jq -e --arg sha "$sha" --arg reviewed "$reviewed" --arg repo "$GH_REPO" --arg branch "$branch" '.merged==true and .merge_commit_sha==$sha and .head.sha==$reviewed and .head.repo.full_name==$repo and .base.repo.full_name==$repo and .base.ref==$branch' >/dev/null
+          gh api "repos/$GH_REPO/git/commits/$sha" | jq -e --arg tree "$tree" --arg parent "$parent" --arg reviewed "$reviewed" '.tree.sha==$tree and ([.parents[].sha]==[$parent,$reviewed])' >/dev/null
           gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$sha" --arg repo "$GH_REPO" --arg branch "$branch" '.repository.full_name==$repo and .head_repository.full_name==$repo and .head_sha==$sha and .head_branch==$branch and .event=="push" and .status=="completed" and .conclusion=="success" and .path==".github/workflows/pcc-verify-release.yml"' >/dev/null
           found=false
           for i in $(seq 1 90); do
@@ -246,3 +262,47 @@ jobs:
           LOCK: ${{ needs.gate.outputs.lock }}
           DIGEST: ${{ needs.build.outputs.manifest }}
         run: node scripts/pcc-release-publish.mjs "$RUNNER_TEMP/pcc-package" "$SOURCE" "$TREE" "$LOCK" "$DIGEST"
+  scoped-preflight:
+    # Owner-initiated, exact protected master only. No deployment or artifact
+    # code, no PR-triggered credential access. Both release flags must be off.
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.operation == 'read-only-scoped-preflight' &&
+      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      github.actor == 'AdityaSreevatsaK' &&
+      github.triggering_actor == 'AdityaSreevatsaK' &&
+      github.ref == 'refs/heads/master' &&
+      vars.PCC_AUTOMATED_DISABLED_RELEASES != 'true' &&
+      vars.PCC_DISABLED_TARGETS_CONFIRMED != 'true'
+    runs-on: ubuntu-24.04
+    environment: pcc-disabled-release
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Require exact current protected control and release refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CONTROL: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CONTROL"
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq '.object.sha')" = "$CONTROL"
+          test "$(gh api "repos/$GH_REPO/branches/master" --jq '.protected')" = true
+          test "$(gh api "repos/$GH_REPO/branches/release-pilot-verified" --jq '.protected')" = true
+          test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
+          node scripts/validate-lock.mjs
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+      - name: Read only existing Worker metadata and locked Wrangler deployment list
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PCC_CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PCC_CF_WORKER_TOKEN }}
+          PCC_CF_D1_ID: ${{ secrets.PCC_CF_D1_ID }}
+        run: node scripts/pcc-release-preflight.mjs
