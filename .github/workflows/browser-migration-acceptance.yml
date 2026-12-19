@@ -2,7 +2,7 @@ name: Locked browser migration acceptance
 on:
   push:
     branches: ['validation-browser-migration-20261220']
-    paths: ['.github/workflows/browser-migration-acceptance.yml']
+    paths: ['.github/workflows/browser-migration-acceptance.yml', 'apps/web/src/modules/gateway/migration.ts']
 permissions:
   contents: read
 jobs:
