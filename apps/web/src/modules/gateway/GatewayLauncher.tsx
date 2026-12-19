@@ -2,6 +2,7 @@ import React,{useLayoutEffect,useRef,useState} from 'react';
 import {httpsUrl,searchDirectory,LIMITS,type Category,type Link,type Command,type Directory,type Failure} from '../../../../api/src/modules/gateway/domain';
 import {VIEWS,emptyShortcuts,changeShortcuts,pruneShortcuts,isFavourite,shortcutView,filterShortcutCategory,type ShortcutView} from './shortcuts';
 import type {Snapshot as PersistentSnapshot,Command as PersistentCommand} from './persistent-shortcuts';
+import {GatewayMigration} from './GatewayMigration';
 import './gateway.css';
 // Integration supplies an authorised complete bounded snapshot and mutation adapter.
 // No default links, network requests, browser storage, or production route here.
@@ -44,6 +45,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent}:{directory:Dir
  <div className="gateway-actions" role="group" aria-label="Application views">{VIEWS.map(v=><button type="button" key={v.id} aria-pressed={view===v.id} onClick={()=>{setView(v.id);setCategoryFilter('')}}>{v.label}</button>)}{view==='recent'&&<button type="button" disabled={blocked||!shortcuts.recent.length} onClick={()=>persistent?save({kind:'clear-recent'}):setShortcuts(s=>changeShortcuts(directory,s,{type:'clear-recent'}))}>Clear recent launches</button>}</div>
  <label>Search applications <input type="search" maxLength={120} value={query} onChange={e=>setQuery(e.target.value)}/></label>
  {categorySelectable&&<label>Filter by category <select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">All categories</option>{categoryFilter&&!directory.categories.some(c=>c.id===categoryFilter)&&<option value={categoryFilter}>Unavailable category</option>}{directory.categories.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label>}
+ <GatewayMigration directory={directory}/>
  <p role="status" aria-live="polite">{notice}</p>
  <div className="gateway-forms">
  <form onSubmit={e=>{e.preventDefault();void run(editingCategory?{kind:'editCategory',id:editingCategory.id,revision:editingCategory.revision,...category}:{kind:'createCategory',...category},resetCategory)}}>
