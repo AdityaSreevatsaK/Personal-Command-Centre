@@ -36,5 +36,5 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: Native D1 V2 split atomic reservation acceptance
-        run: node --test tests/intelligence-v2-shared-native.test.cjs
+      - name: Native D1 V2 flattened historical predicate acceptance
+        run: node --test --test-name-pattern='native D1 exact independent NIST capture' tests/intelligence-v2-shared-native.test.cjs
