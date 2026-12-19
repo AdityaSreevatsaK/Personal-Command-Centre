@@ -2,13 +2,13 @@
 // token disclosure, response logging, database access, route changes or retries.
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {inspectScopedTarget,noInboundReferences} from './pcc-release-target.mjs';
+import {inspectScopedTarget,noInboundReferences,safeSubdomainEvidence} from './pcc-release-target.mjs';
 export {noInboundReferences};
 const worker='pcc-hosted-synthetic-pilot';
 export async function scopedPreflight({account,token,db,transport=fetch,execute=spawnSync}){
  let stage='TARGET_METADATA';
  try{
-  const inspected=await inspectScopedTarget({account,token,db,transport});if(inspected.status!=='OK')return inspected.status;
+  const inspected=await inspectScopedTarget({account,token,db,transport,diagnoseSubdomain:true});if(inspected.status==='TARGET_SUBDOMAIN_UNVERIFIED'&&safeSubdomainEvidence(inspected.subdomainEvidence))return inspected.status+'_'+inspected.subdomainEvidence;if(inspected.status!=='OK')return inspected.status;
   const active=inspected.active;
   stage='WRANGLER_LIST';
   const state=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-read-only-'));try{

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {inspectScopedTarget,activeDeployment} from './pcc-release-target.mjs';
+import {inspectScopedTarget,activeDeployment,safeSubdomainEvidence} from './pcc-release-target.mjs';
 const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const worker='pcc-hosted-synthetic-pilot';
 const known=new Set(['CONFIG_DENIED','DEPLOYMENTS_RECHECK_UNAVAILABLE','DEPLOYMENTS_UNAVAILABLE','DEPLOYMENTS_UNVERIFIED','DEPLOYMENT_CHANGED','INBOUND_REFERENCES_UNVERIFIED','REFERENCES_UNAVAILABLE','SCHEDULES_UNAVAILABLE','SCRIPT_SETTINGS_UNAVAILABLE','SETTINGS_UNAVAILABLE','SUBDOMAIN_UNAVAILABLE','TARGET_ASSETS_BINDING_UNVERIFIED','TARGET_ASSETS_ROUTING_UNVERIFIED','TARGET_BINDINGS_UNVERIFIED','TARGET_BINDING_SET_UNVERIFIED','TARGET_COMPATIBILITY_DATE_UNVERIFIED','TARGET_COMPATIBILITY_FLAGS_UNVERIFIED','TARGET_DB_UNVERIFIED','TARGET_ENV_UNVERIFIED','TARGET_LOG_EXPORT_UNVERIFIED','TARGET_METADATA_UNAVAILABLE','TARGET_OBSERVABILITY_UNVERIFIED','TARGET_SECRET_TYPE_UNVERIFIED','TARGET_SETTINGS_UNVERIFIED','TARGET_SUBDOMAIN_UNVERIFIED','TARGET_VERSION_UNVERIFIED','TRIGGERS_UNVERIFIED','VERSION_UNAVAILABLE']);
@@ -32,7 +32,8 @@ export async function reconcileFailedRelease({account,token,db,incident,transpor
  if(!validWindow(incident,clock()))return 'RECONCILIATION_INPUT_DENIED';
  let stage='TARGET_METADATA_UNAVAILABLE';
  try{
-  const prior=await inspectScopedTarget({account,token,db,transport});
+  const prior=await inspectScopedTarget({account,token,db,transport,diagnoseSubdomain:true});
+  if(prior.status==='TARGET_SUBDOMAIN_UNVERIFIED'&&safeSubdomainEvidence(prior.subdomainEvidence))return 'PREFLIGHT_TARGET_SUBDOMAIN_UNVERIFIED_'+prior.subdomainEvidence;
   if(prior.status!=='OK')return 'PREFLIGHT_'+(known.has(prior.status)?prior.status:'UNAVAILABLE');
   // The inspector has already validated credentials and exact disabled scope.
   // Fixed existing Worker paths only; no include=modules or other account data.
@@ -58,7 +59,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
   if(process.env.PCC_AUTOMATED_DISABLED_RELEASES==='true'||process.env.PCC_DISABLED_TARGETS_CONFIRMED==='true')throw Error('DENIED');
   const policy=JSON.parse(fs.readFileSync(path.resolve('config/pcc-disabled-release-policy.json'),'utf8')),incident=policy.reconciliation;
-  if(!object(incident)||incident.source!==policy.releaseParent)throw Error('DENIED');
+  if(!object(incident)||incident.source!=='ac756efb7a155d02c9fbc4aae96375cdbe083d2fa026b52c22c4f6a9592c9b45')throw Error('DENIED');
   result=await reconcileFailedRelease({account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,db:process.env.PCC_CF_D1_ID,incident});
  }catch{/* fixed denial */}
  console.log('PCC_RECONCILIATION_'+result);
