@@ -64,7 +64,6 @@ export function createIntelligenceV2SharedPort(db:AdmissionDatabase,verified:App
  async function fresh(){now();const c=await current(),n=now();if(!c||identity(c)!==identity(b)||c.requestNowMs<b.requestNowMs||c.requestNowMs>n)throw Error('UNAVAILABLE');}
  const stmt=(sql:string,args:readonly Value[]=[])=>{if(args.length>100||enc.encode(sql).length>100000)throw Error('D1_BOUND');return db.prepare(sql).bind(...args);};
  async function one(sql:string,args:readonly Value[]=[]){const r=await db.batch([stmt(sql,args)]);now();const x=r[0];if(r.length!==1||x?.success!==true||!Array.isArray(x.results)||x.results.length!==1||!obj(x.results[0]))throw Error('UNAVAILABLE');return x.results[0];}
- async function changed(sql:string,args:readonly Value[]){const r=await db.batch([stmt(sql,args)]);now();return r.length===1&&r[0]?.success===true&&r[0].meta?.changes===1;}
  async function checked(p:Predicate){if((await one('SELECT 1 AS ok WHERE '+p.sql,p.args)).ok!==1)throw Error('UNAVAILABLE');}
  async function mirror():Promise<Mirror>{
   const r=await one('SELECT session,authority,mutation_epoch FROM tx_authority WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND enabled=1 AND reconciled=1',[owner,recipient,b.authorityEpoch,b.recoveryEpoch,b.configRevision]);
@@ -158,8 +157,13 @@ export function createIntelligenceV2SharedPort(db:AdmissionDatabase,verified:App
   const a=await plan(raw),x=a.command.input,j=a.command.job,m=await mirror();if(m.epoch!==x.mutationEpoch||a.proof.nextRecognised)return null;
   const reserved=await approve('reserve',a.command,a.commandDigest,a.transition,null,null);if(!equal(reserved.policy,a.proof.policy))return null;
   const capture=await sha(JSON.stringify(['pcc-v2-held-capture-v1',bindingKey,a.recordKey,a.commandDigest,a.jobKey,j.fence,j.revision,a.transition.effects.bindingDigest,a.transition.transitionDigest,reserved.policyId,deadline]));await fresh();
-  const reserve=all(base(m,a),sourceAt(x.stateRevision),jobAt(a,'claimed'),clear(),absent(a),nextEventAbsent(a),a.transition.effects.before);
-  if(!await changed("INSERT INTO tx_attempt(receipt_key,owner,recipient,authority_epoch,recovery_epoch,kind,target_id,operation,idem_key,digest,expected_revision,capture_binding_digest,state) SELECT ?,?,?,?,?,'intelligence-v2','inventory','REFRESH:intelligence:v2',?,?,?,?,'open' WHERE "+reserve.sql+' ON CONFLICT DO NOTHING',[a.recordKey,owner,recipient,b.authorityEpoch,b.recoveryEpoch,a.command.key,a.commandDigest,x.stateRevision,capture,...reserve.args]))return null;
+  // All original reservation predicates remain within one atomic D1 batch.
+  // Isolate the expensive owner-wide history check from the inventory predicates.
+  const reserve=all(base(m,a),sourceAt(x.stateRevision),jobAt(a,'claimed'),absent(a),nextEventAbsent(a),a.transition.effects.before);
+  const reservation=[guard(1,pred('NOT EXISTS(SELECT 1 FROM tx_batch_guard WHERE id IN(1,2,3,4))')),guard(3,clear()),guard(2,reserve),
+   stmt("INSERT INTO tx_attempt(receipt_key,owner,recipient,authority_epoch,recovery_epoch,kind,target_id,operation,idem_key,digest,expected_revision,capture_binding_digest,state) SELECT ?,?,?,?,?,'intelligence-v2','inventory','REFRESH:intelligence:v2',?,?,?,?,'open' WHERE (SELECT count(*) FROM tx_batch_guard WHERE id IN(1,2,3) AND ok=1)=3 ON CONFLICT DO NOTHING",[a.recordKey,owner,recipient,b.authorityEpoch,b.recoveryEpoch,a.command.key,a.commandDigest,x.stateRevision,capture]),
+   guard(4,attemptAt(a,capture,'open',0)),stmt('DELETE FROM tx_batch_guard WHERE id IN(1,2,3,4)')];
+  const reservationOut=await db.batch(reservation);now();if(reservationOut.length!==reservation.length||!reservationOut.every(v=>v.success===true)||reservationOut[3]?.meta?.changes!==1)return null;
   const completedMs=now(),r=receiptData(a,capture,completedMs),p=await approve('execute',a.command,a.commandDigest,a.transition,capture,r);if(!equal(p.policy,a.proof.policy))return null;await fresh();
   const before=all(base(m,a),sourceAt(x.stateRevision),jobAt(a,'claimed'),a.transition.effects.before,pred('NOT EXISTS(SELECT 1 FROM tx_batch_guard WHERE id IN(1,2,3,4))'));
   const held=all(attemptAt(a,capture,'open',0),noOthers(a),absent(a),nextEventAbsent(a));
@@ -177,7 +181,7 @@ export function createIntelligenceV2SharedPort(db:AdmissionDatabase,verified:App
    stmt('UPDATE tx_authority SET mutation_epoch=? WHERE owner=? AND mutation_epoch=?',[r.epoch,owner,m.epoch]),
    guard(4,all(attemptAt(a,capture,'open',1),receiptAt(a,r),runAt(a,r),jobAt(a,'completed'),eventAt(r),noOthers(a))),guard(2,after),stmt('DELETE FROM tx_batch_guard WHERE id IN(1,2,3,4)')];
   const out=await db.batch(effects);now();if(out.length!==effects.length||!out.every(v=>v.success===true))return null;
-  return terminal(a,capture,r,'open');
+  return await terminal(a,capture,r,'open');
  }catch{return null;}}
  async function reconcile(raw:RefreshCommand):Promise<RefreshReceipt|null>{try{
   // Exact original command from trusted retained job. No resend, reserve or domain
@@ -187,7 +191,7 @@ export function createIntelligenceV2SharedPort(db:AdmissionDatabase,verified:App
   if(!validDigest(row.capture_binding_digest)||(row.state!=='open'&&row.state!=='committed')||typeof row.payload!=='string'||enc.encode(row.payload).length>4096)return null;
   const p=JSON.parse(row.payload);if(!exact(p,['recordKey','digest','data'])||!obj(p.data)||!int(p.data.completedMs)||p.data.completedMs<a.command.job.dueMs||p.data.completedMs>=deadline)return null;
   const r=receiptData(a,row.capture_binding_digest,p.data.completedMs);if(row.payload!==receiptPayload(a,r))return null;
-  return terminal(a,row.capture_binding_digest,r,row.state);
+  return await terminal(a,row.capture_binding_digest,r,row.state);
  }catch{return null;}}
  return Object.freeze({execute,reconcile});
 }
