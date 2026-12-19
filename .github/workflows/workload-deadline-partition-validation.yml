@@ -1,0 +1,29 @@
+name: Targeted workload partition acceptance
+on:
+  push:
+    branches: [validation-workload-deadline-partition-20261219]
+    paths: ['.github/workflows/workload-deadline-partition-validation.yml']
+permissions:
+  contents: read
+jobs:
+  affected:
+    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' && github.ref == 'refs/heads/validation-workload-deadline-partition-20261219'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Compile locked source and execute only affected workload review
+        run: |
+          test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
+          node scripts/validate-lock.mjs
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+          ./node_modules/.bin/tsc -p tsconfig.local.json
+          npm run check:web
+          npm run build:web
+          node --test tests/productivity-review.test.cjs
