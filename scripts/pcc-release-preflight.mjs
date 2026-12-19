@@ -4,13 +4,16 @@ import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {checkedTarget,disabledTriggers} from './pcc-release-publish.mjs';
 const worker='pcc-hosted-synthetic-pilot',uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
-const stages=['SETTINGS','SUBDOMAIN','SCRIPT_SETTINGS','SCHEDULES','DEPLOYMENTS','WRANGLER_LIST'];
+const referenceKeys=['dispatch_namespace_outbounds','domains','durable_objects','queues','workers'];
+export const noInboundReferences=w=>!!w&&w.name===worker&&w.references!==null&&typeof w.references==='object'&&!Array.isArray(w.references)&&Object.keys(w.references).length===referenceKeys.length&&referenceKeys.every(k=>Object.hasOwn(w.references,k)&&Array.isArray(w.references[k])&&w.references[k].length===0);
+const stages=['REFERENCES','SETTINGS','SUBDOMAIN','SCRIPT_SETTINGS','SCHEDULES','DEPLOYMENTS','WRANGLER_LIST'];
 export async function scopedPreflight({account,token,db,transport=fetch,execute=spawnSync}){
  if(!/^[a-f0-9]{32}$/.test(account)||typeof token!=='string'||token.length<20||token.length>4096||!uuid(db))return 'CONFIG_DENIED';
  const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/'+worker;
- let stage='SETTINGS';
+ let stage='REFERENCES';
  try{
-  const get=async(suffix,next)=>{stage=next;const r=await transport(base+suffix,{method:'GET',redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'},signal:AbortSignal.timeout(15000)});if(r.status!==200||r.redirected||!r.body)throw Error('DENIED');const reader=r.body.getReader();let total=0,body='';const decoder=new TextDecoder('utf-8',{fatal:true});try{for(;;){const x=await reader.read();if(x.done)break;total+=x.value.byteLength;if(total>262144)throw Error('DENIED');body+=decoder.decode(x.value,{stream:true});}body+=decoder.decode();}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}const j=JSON.parse(body);if(j.success!==true||!j.result)throw Error('DENIED');return j.result;};
+  const get=async(suffix,next)=>{stage=next;const url=next==='REFERENCES'?'https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/workers/'+worker:base+suffix;const r=await transport(url,{method:'GET',redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'},signal:AbortSignal.timeout(15000)});if(r.status!==200||r.redirected||!r.body)throw Error('DENIED');const reader=r.body.getReader();let total=0,body='';const decoder=new TextDecoder('utf-8',{fatal:true});try{for(;;){const x=await reader.read();if(x.done)break;total+=x.value.byteLength;if(total>262144)throw Error('DENIED');body+=decoder.decode(x.value,{stream:true});}body+=decoder.decode();}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}const j=JSON.parse(body);if(j.success!==true||!j.result)throw Error('DENIED');return j.result;};
+  if(!noInboundReferences(await get('','REFERENCES')))return 'INBOUND_REFERENCES_UNVERIFIED';
   const settings=await get('/settings','SETTINGS'),sub=await get('/subdomain','SUBDOMAIN');
   if(!checkedTarget(settings,sub,db))return 'TARGET_UNVERIFIED';
   const script=await get('/script-settings','SCRIPT_SETTINGS'),schedules=await get('/schedules','SCHEDULES');
