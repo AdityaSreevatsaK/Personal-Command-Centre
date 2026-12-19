@@ -36,6 +36,6 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: Native D1 finance post-depth durable state diagnosis
+      - name: Native D1 finance corrected bounded terminal acknowledgement
         run: |
-          node --test --test-name-pattern='FIN-NATIVE-02' tests/finance-shared-admission.test.cjs
+          node --test --test-name-pattern='FIN-NATIVE-0[12]' tests/finance-shared-admission.test.cjs
