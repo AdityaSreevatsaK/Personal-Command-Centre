@@ -1,0 +1,84 @@
+// Only already-public built assets and the reviewed disabled Worker bundle may
+// cross the build -> fresh deployment runner boundary. No source maps, config,
+// credentials, database, logs or arbitrary archive extraction.
+import fs from 'node:fs';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+const fail=()=>{throw Error('RELEASE_PACKAGE_DENIED');};
+const hex=s=>typeof s==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(s);
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const safe=(n)=>n==='worker.js'||n==='web/index.html'||/^web\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(n);
+const scan=(dir,rel='')=>{
+ const out=[];
+ for(const name of fs.readdirSync(dir)){
+  const r=rel?rel+'/'+name:name,p=path.join(dir,name),s=fs.lstatSync(p);
+  if(s.isSymbolicLink())fail();
+  if(s.isDirectory()){if(!['web','web/assets'].includes(r))fail();out.push(...scan(p,r));}
+  else{if(!s.isFile()||!safe(r)||s.size<1||s.size>4*1024*1024)fail();
+   const bytes=fs.readFileSync(p),str=bytes.toString('utf8');
+   if(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|hf_[A-Za-z0-9]{24,}|__fixture_authorize|Lock synthetic notes device|Synthetic secret text|sourceMappingURL=/.test(str))fail();
+   out.push({path:r,size:s.size,sha256:sha(bytes)});
+  }
+ }
+ return out.sort((a,b)=>a.path.localeCompare(b.path,'en'));
+};
+function manifest(dir,source,tree,lock){
+ if(!hex(source)||!hex(tree)||!/^[a-f0-9]{64}$/.test(lock))fail();
+ const entries=scan(dir);
+ if(entries.length<3||entries.length>32||!entries.some(e=>e.path==='worker.js')||!entries.some(e=>e.path==='web/index.html')||!entries.some(e=>/^web\/assets\/.+\.js$/.test(e.path))||entries.reduce((n,e)=>n+e.size,0)>8*1024*1024)fail();
+ return {version:1,source,tree,lock,disabledOnly:true,files:entries};
+}
+export function makeConfig(dir,db){
+ if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(db))fail();
+ return {name:'pcc-hosted-synthetic-pilot',main:path.join(dir,'worker.js'),compatibility_date:'2025-12-01',compatibility_flags:['fetch_redirect_error'],workers_dev:false,preview_urls:false,routes:[],keep_vars:true,observability:{enabled:false},assets:{directory:path.join(dir,'web'),binding:'ASSETS',run_worker_first:true,not_found_handling:'none'},d1_databases:[{binding:'DB',database_name:'pcc-hosted-synthetic-pilot-db',database_id:db}]};
+}
+export function seal(dir,source,tree,lock){
+ const value=manifest(dir,source,tree,lock),bytes=JSON.stringify(value);
+ fs.writeFileSync(path.join(dir,'manifest.json'),bytes,{flag:'wx',mode:0o600});
+ return sha(bytes);
+}
+export function verify(dir,source,tree,lock,digest){
+ if(!/^[a-f0-9]{64}$/.test(digest))fail();
+ const p=path.join(dir,'manifest.json'),s=fs.lstatSync(p);if(!s.isFile()||s.isSymbolicLink()||s.size>8192)fail();
+ const raw=fs.readFileSync(p);if(sha(raw)!==digest)fail();
+ const value=JSON.parse(raw.toString('utf8'));
+ // Enumerate the exact full directory without moving the manifest or trusting
+ // path names supplied by the manifest.
+ const entries=fs.readdirSync(dir).filter(n=>n!=='manifest.json'),actual=[];
+ for(const n of entries){
+  if(n==='web'){const s=fs.lstatSync(path.join(dir,n));if(!s.isDirectory()||s.isSymbolicLink())fail();actual.push(...scan(path.join(dir,n),'web'));}
+  else if(n==='worker.js'){const q=path.join(dir,n),s=fs.lstatSync(q);if(!s.isFile()||s.isSymbolicLink()||s.size<1||s.size>4*1024*1024)fail();const b=fs.readFileSync(q);actual.push({path:n,size:b.length,sha256:sha(b)});}
+  else fail();
+ }
+ actual.sort((a,b)=>a.path.localeCompare(b.path,'en'));
+ if(JSON.stringify(value)!==JSON.stringify({version:1,source,tree,lock,disabledOnly:true,files:actual})||actual.length<3||actual.length>32||!actual.some(x=>x.path==='worker.js')||!actual.some(x=>x.path==='web/index.html')||actual.reduce((n,e)=>n+e.size,0)>8*1024*1024)fail();
+ return true;
+}
+const envFor=(dir)=>({PATH:process.env.PATH,HOME:dir,TMPDIR:dir,CI:'true',WRANGLER_SEND_METRICS:'false',CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:'false',CLOUDFLARE_INCLUDE_PROCESS_ENV:'false'});
+export function dryRun(dir,state,db){
+ const config=path.join(state,'wrangler.json');fs.writeFileSync(config,JSON.stringify(makeConfig(dir,db)),{flag:'wx',mode:0o600});
+ const p=spawnSync(path.resolve('node_modules/.bin/wrangler'),['deploy','--dry-run','--no-bundle','--config',config,'--outdir',path.join(state,'out')],{env:envFor(state),stdio:'ignore',timeout:120000});
+ if(p.status!==0)fail();
+}
+export function build(dir,state,source,tree,lock){
+ const template=JSON.parse(fs.readFileSync('wrangler.hosted-pilot.template.jsonc','utf8'));
+ if(template.name!=='pcc-hosted-synthetic-pilot'||template.main!=='apps/api/src/hosted-pilot.ts'||template.compatibility_date!=='2025-12-01'||JSON.stringify(template.compatibility_flags)!=='["fetch_redirect_error"]'||template.workers_dev!==false||template.preview_urls!==false||JSON.stringify(template.routes)!=='[]'||JSON.stringify(template.assets)!=='{"directory":"./dist/web","binding":"ASSETS","run_worker_first":true,"not_found_handling":"none"}'||template.d1_databases?.length!==1||template.d1_databases[0].binding!=='DB'||template.d1_databases[0].database_id!=='REPLACE_WITH_APPROVED_D1_ID')fail();
+ const cfg={...template,main:path.resolve(template.main),assets:{...template.assets,directory:path.resolve('dist/web')},d1_databases:[{binding:'DB',database_name:'pcc-hosted-synthetic-pilot-db',database_id:'00000000-0000-4000-8000-000000000004'}],observability:{enabled:false}};
+ const cfgPath=path.join(state,'build.json');fs.writeFileSync(cfgPath,JSON.stringify(cfg),{flag:'wx',mode:0o600});
+ const out=path.join(state,'bundle'),p=spawnSync(path.resolve('node_modules/.bin/wrangler'),['deploy','--dry-run','--config',cfgPath,'--outdir',out],{env:envFor(state),stdio:'ignore',timeout:120000});if(p.status!==0)fail();
+ const js=fs.readdirSync(out).filter(x=>/\.js$/.test(x));if(js.length!==1)fail();
+ fs.mkdirSync(dir,{mode:0o700});let bundle=fs.readFileSync(path.join(out,js[0]),'utf8');
+ // Wrangler generated sourcemap comments are not executable code; exclude the
+ // map and its reference from the immutable deployment package.
+ bundle=bundle.replace(/\n\/\/# sourceMappingURL=[^\r\n]*(?:\r?\n)?$/,'\n');
+ fs.writeFileSync(path.join(dir,'worker.js'),bundle,{flag:'wx',mode:0o600});fs.cpSync('dist/web',path.join(dir,'web'),{recursive:true,errorOnExist:true,force:false});
+ const digest=seal(dir,source,tree,lock);verify(dir,source,tree,lock,digest);return digest;
+}
+if(process.argv[1]&&path.resolve(process.argv[1])===new URL(import.meta.url).pathname){
+ try{const [mode,dir,state,source,tree,lock,digest]=process.argv.slice(2);
+  if(mode==='build'){console.log(build(dir,state,source,tree,lock));}
+  else if(mode==='verify-dry'){verify(dir,source,tree,lock,digest);dryRun(dir,state,'00000000-0000-4000-8000-000000000004');console.log('PCC_IMMUTABLE_DRY_RUN_OK');}
+  else fail();
+ }catch{console.error('PCC_RELEASE_PACKAGE_DENIED');process.exitCode=1;}
+}

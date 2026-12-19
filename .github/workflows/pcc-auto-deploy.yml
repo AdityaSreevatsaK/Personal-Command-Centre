@@ -1,0 +1,239 @@
+# Install on protected master only after exact independent review. The release
+# source lives on separately protected release-pilot-verified; never arbitrary master.
+name: PCC verified disabled release
+on:
+  workflow_run:
+    workflows: ['PCC Verify isolated release']
+    types: [completed]
+    branches: [release-pilot-verified]
+  push:
+    branches: [validation-pcc-automated-release-20261219]
+    paths: ['.github/workflows/pcc-auto-deploy.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: pcc-disabled-release
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: >-
+      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'release-pilot-verified' &&
+        github.event.workflow_run.repository.full_name == github.repository) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/validation-pcc-automated-release-20261219'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    outputs:
+      sha: ${{ steps.gate.outputs.sha }}
+      tree: ${{ steps.gate.outputs.tree }}
+      branch: ${{ steps.gate.outputs.branch }}
+    steps:
+      - id: gate
+        name: Check actual GitHub evidence, current source and matching security scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = 'AdityaSreevatsaK/Personal-Command-Centre'
+          if [ "$EVENT" = workflow_run ]; then
+            branch=release-pilot-verified
+            test "$HEAD_BRANCH" = "$branch"
+            [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+            sha="$HEAD_SHA"
+          else
+            branch=validation-pcc-automated-release-20261219
+            test "$GITHUB_REF" = "refs/heads/$branch"
+            sha="$GITHUB_SHA"
+          fi
+          [[ "$sha" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]
+          current() { gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq '.object.sha'; }
+          test "$(current)" = "$sha"
+          if [ "$EVENT" = workflow_run ]; then
+            gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$sha" --arg repo "$GH_REPO" --arg branch "$branch" '.repository.full_name==$repo and .head_repository.full_name==$repo and .head_sha==$sha and .head_branch==$branch and .event=="push" and .status=="completed" and .conclusion=="success" and .path==".github/workflows/pcc-verify-release.yml"' >/dev/null
+            found=false
+            for i in $(seq 1 90); do
+              test "$(current)" = "$sha"
+              conclusion="$(gh api "repos/$GH_REPO/actions/workflows/pcc-release-codeql.yml/runs?branch=$branch&event=push&per_page=50" | jq -r --arg sha "$sha" --arg repo "$GH_REPO" --arg branch "$branch" '[.workflow_runs[] | select(.head_sha==$sha and .head_branch==$branch and .head_repository.full_name==$repo and .repository.full_name==$repo and .event=="push" and .path==".github/workflows/pcc-release-codeql.yml")][0].conclusion // ""')"
+              if [ "$conclusion" = success ]; then found=true; break; fi
+              test -z "$conclusion" || exit 1
+              sleep 10
+            done
+            test "$found" = true
+          else
+            # Actual API evidence for this credential-free candidate, never
+            # mislabel the current in-progress dry-run as successful CodeQL.
+            gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" | jq -e --arg sha "$sha" --arg repo "$GH_REPO" --arg branch "$branch" '.repository.full_name==$repo and .head_repository.full_name==$repo and .head_sha==$sha and .head_branch==$branch and .event=="push"' >/dev/null
+          fi
+          tree="$(gh api "repos/$GH_REPO/git/commits/$sha" --jq '.tree.sha')"
+          [[ "$tree" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]
+          test "$(current)" = "$sha"
+          printf 'sha=%s\ntree=%s\nbranch=%s\n' "$sha" "$tree" "$branch" >> "$GITHUB_OUTPUT"
+  build:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      lock: ${{ steps.package.outputs.lock }}
+      manifest: ${{ steps.package.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Verify exact source and install reviewed lock without credentials
+        env:
+          SOURCE_SHA: ${{ needs.gate.outputs.sha }}
+          SOURCE_TREE: ${{ needs.gate.outputs.tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
+          node scripts/validate-lock.mjs
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+      - name: Compile and build public shell without secrets
+        run: |
+          npm run check:snapshot
+          ./node_modules/.bin/tsc -p tsconfig.local.json
+          npm run check:web
+          npm run build:web
+          node --test tests/pcc-automated-release.test.mjs
+      - name: Build exact immutable package from disabled Wrangler dry-run
+        id: package
+        env:
+          SOURCE_SHA: ${{ needs.gate.outputs.sha }}
+          SOURCE_TREE: ${{ needs.gate.outputs.tree }}
+        run: |
+          set -euo pipefail
+          lock="$(sha256sum package-lock.json | cut -d ' ' -f1)"
+          state=$(mktemp -d "$RUNNER_TEMP/pcc-build.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          digest="$(node scripts/pcc-release-package.mjs build "$RUNNER_TEMP/pcc-package" "$state" "$SOURCE_SHA" "$SOURCE_TREE" "$lock")"
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          printf 'lock=%s\nmanifest=%s\n' "$lock" "$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pcc-release-${{ needs.gate.outputs.sha }}
+          path: ${{ runner.temp }}/pcc-package/
+          if-no-files-found: error
+          retention-days: 1
+  validate-package:
+    needs: [gate,build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Verify exact source and install reviewed lock without credentials
+        env:
+          SOURCE_SHA: ${{ needs.gate.outputs.sha }}
+          SOURCE_TREE: ${{ needs.gate.outputs.tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
+          node scripts/validate-lock.mjs
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+      - name: Download immutable credential-free build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pcc-release-${{ needs.gate.outputs.sha }}
+          path: ${{ runner.temp }}/pcc-package
+      - name: Revalidate artifact and actual no-bundle dry-run
+        env:
+          SOURCE_SHA: ${{ needs.gate.outputs.sha }}
+          SOURCE_TREE: ${{ needs.gate.outputs.tree }}
+          LOCK_SHA: ${{ needs.build.outputs.lock }}
+          MANIFEST_DIGEST: ${{ needs.build.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          test "$(sha256sum package-lock.json | cut -d ' ' -f1)" = "$LOCK_SHA"
+          state=$(mktemp -d "$RUNNER_TEMP/pcc-dry.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          node scripts/pcc-release-package.mjs verify-dry "$RUNNER_TEMP/pcc-package" "$state" "$SOURCE_SHA" "$SOURCE_TREE" "$LOCK_SHA" "$MANIFEST_DIGEST"
+  deploy:
+    needs: [gate,build,validate-package]
+    if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/master' && vars.PCC_AUTOMATED_DISABLED_RELEASES == 'true'
+    runs-on: ubuntu-24.04
+    environment: pcc-disabled-release
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Verify exact source and install reviewed lock without credentials
+        env:
+          SOURCE_SHA: ${{ needs.gate.outputs.sha }}
+          SOURCE_TREE: ${{ needs.gate.outputs.tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
+          node scripts/validate-lock.mjs
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+      - name: Download immutable credential-free build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pcc-release-${{ needs.gate.outputs.sha }}
+          path: ${{ runner.temp }}/pcc-package
+      - name: Revalidate artifact and actual no-bundle dry-run
+        env:
+          SOURCE_SHA: ${{ needs.gate.outputs.sha }}
+          SOURCE_TREE: ${{ needs.gate.outputs.tree }}
+          LOCK_SHA: ${{ needs.build.outputs.lock }}
+          MANIFEST_DIGEST: ${{ needs.build.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          test "$(sha256sum package-lock.json | cut -d ' ' -f1)" = "$LOCK_SHA"
+          state=$(mktemp -d "$RUNNER_TEMP/pcc-dry.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          node scripts/pcc-release-package.mjs verify-dry "$RUNNER_TEMP/pcc-package" "$state" "$SOURCE_SHA" "$SOURCE_TREE" "$LOCK_SHA" "$MANIFEST_DIGEST"
+      - name: Recheck immutable protected source and control branch before release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ needs.gate.outputs.sha }}
+          CONTROL_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/release-pilot-verified" --jq '.object.sha')" = "$SOURCE_SHA"
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq '.object.sha')" = "$CONTROL_SHA"
+          test "$(gh api "repos/$GH_REPO/branches/release-pilot-verified" --jq '.protected')" = true
+          test "$(gh api "repos/$GH_REPO/branches/master" --jq '.protected')" = true
+      - name: Deploy only existing disabled Worker and verify exact version
+        env:
+          PCC_DISABLED_RELEASE_APPROVED: ${{ vars.PCC_AUTOMATED_DISABLED_RELEASES }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PCC_CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PCC_CF_WORKER_TOKEN }}
+          PCC_CF_D1_ID: ${{ secrets.PCC_CF_D1_ID }}
+          SOURCE_SHA: ${{ needs.gate.outputs.sha }}
+          SOURCE_TREE: ${{ needs.gate.outputs.tree }}
+          LOCK_SHA: ${{ needs.build.outputs.lock }}
+          MANIFEST_DIGEST: ${{ needs.build.outputs.manifest }}
+        run: node scripts/pcc-release-publish.mjs "$RUNNER_TEMP/pcc-package" "$SOURCE_SHA" "$SOURCE_TREE" "$LOCK_SHA" "$MANIFEST_DIGEST"
