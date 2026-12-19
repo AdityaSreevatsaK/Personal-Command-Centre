@@ -11,7 +11,7 @@ on:
         description: 'Read-only scoped credential compatibility check'
         required: true
         type: choice
-        options: [read-only-scoped-preflight]
+        options: [read-only-scoped-preflight, read-only-release-reconciliation]
 permissions:
   contents: read
   actions: read
@@ -267,7 +267,7 @@ jobs:
     # code, no PR-triggered credential access. Both release flags must be off.
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      inputs.operation == 'read-only-scoped-preflight' &&
+      (inputs.operation == 'read-only-scoped-preflight' || inputs.operation == 'read-only-release-reconciliation') &&
       github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
       github.actor == 'AdityaSreevatsaK' &&
       github.triggering_actor == 'AdityaSreevatsaK' &&
@@ -301,8 +301,19 @@ jobs:
           node scripts/validate-lock.mjs
           npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
       - name: Read only existing Worker metadata and locked Wrangler deployment list
+        if: inputs.operation == 'read-only-scoped-preflight'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PCC_CF_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PCC_CF_WORKER_TOKEN }}
           PCC_CF_D1_ID: ${{ secrets.PCC_CF_D1_ID }}
         run: node scripts/pcc-release-preflight.mjs
+
+      - name: Read only existing Worker target and bounded failed-release version evidence
+        if: inputs.operation == 'read-only-release-reconciliation'
+        env:
+          PCC_AUTOMATED_DISABLED_RELEASES: ${{ vars.PCC_AUTOMATED_DISABLED_RELEASES }}
+          PCC_DISABLED_TARGETS_CONFIRMED: ${{ vars.PCC_DISABLED_TARGETS_CONFIRMED }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PCC_CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PCC_CF_WORKER_TOKEN }}
+          PCC_CF_D1_ID: ${{ secrets.PCC_CF_D1_ID }}
+        run: node scripts/pcc-release-reconcile.mjs
