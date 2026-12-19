@@ -6,3 +6,6 @@ test('altered verification, CodeQL, publisher, package verifier, tests, lock, un
  for(const change of [x=>x.equalPins['.github/workflows/pcc-verify-release.yml']=false,x=>x.equalPins['.github/workflows/pcc-release-codeql.yml']=false,x=>x.equalPins['scripts/pcc-release-publish.mjs']=false,x=>x.equalPins['apps/api/src/auth/pilot-init-diagnostic.ts']=false,x=>x.equalPins['apps/api/src/hosted-pilot.ts']=false,x=>x.equalPins['scripts/pilot-init-probe.mjs']=false,x=>x.equalPins['scripts/pcc-release-package.mjs']=false,x=>x.equalPins['tests/pilot-root-readiness-native.test.cjs']=false,x=>x.lock=h('a'),x=>x.controlLock=h('a'),x=>x.ancestor=false,x=>x.delta.push('private.json'),x=>x.source=p.source,x=>x.parents=[p.source,p.releaseParent],x=>x.parents=[p.releaseParent,h('9')],x=>x.parents=[p.releaseParent],x=>x.tree=h('a'),x=>x.controlSha=h('a'),x=>x.clean=false,x=>x.controlClean=false]){const q=structuredClone(e);change(q);a.equal(checkEvidence(p,q),false);}
  a.equal(checkEvidence({...p,allowedDelta:['../escape']},e),false);a.equal(checkEvidence({...p,allowedDelta:['apps/api/src/hosted-pilot.ts','apps/api/src/hosted-pilot.ts']},e),false);
 });
+
+// Control-only read-only reconciliation regressions, no source/runtime mount.
+import './pcc-release-reconcile.test.mjs';
