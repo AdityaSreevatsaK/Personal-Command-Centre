@@ -20,9 +20,10 @@ const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/autho
 async function readinessStatus(db:DB,c:Config,clock:()=>number):Promise<InitStage>{
  const start=clock();if(!integer(start,0)||start<c.issuedAtMs||start>=c.expiresAtMs)return 'D1_CLOCK_UNVERIFIED';
  let rows;try{rows=await db.batch([db.prepare('SELECT 1 AS ready FROM auth_owner_authority a JOIN app_owner_scope s ON s.owner=a.owner AND s.authority_epoch=a.epoch WHERE a.owner=? AND a.issuer=? AND a.subject=? AND a.epoch=? AND a.active=1 AND a.reconciled=1 AND s.recipient=? AND s.recovery_epoch=? AND s.config_revision=? AND s.enabled=1 AND s.reconciled=1').bind(c.ownerId,issuer,c.subject,c.authorityEpoch,c.recipient,c.recoveryEpoch,c.configRevision)]);}catch{return 'D1_QUERY_UNAVAILABLE';}
- const r=rows[0],x=r?.results?.[0],end=clock();
+ const end=clock();
  if(!integer(end,0)||end<start||end>=c.expiresAtMs)return 'D1_CLOCK_UNVERIFIED';
- if(!Array.isArray(rows)||rows.length!==1||r?.success!==true||!Array.isArray(r.results))return 'D1_RESULT_UNVERIFIED';
+ if(!Array.isArray(rows)||rows.length!==1)return 'D1_RESULT_UNVERIFIED';
+ const r=rows[0],x=r?.results?.[0];if(r?.success!==true||!Array.isArray(r.results))return 'D1_RESULT_UNVERIFIED';
  if(r.results.length===0)return 'D1_AUTHORITY_NOT_READY';
  return r.results.length===1&&object(x)&&x.ready===1?'ROOT_READY':'D1_RESULT_UNVERIFIED';
 }

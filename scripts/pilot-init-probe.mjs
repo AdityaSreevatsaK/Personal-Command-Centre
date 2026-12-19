@@ -19,7 +19,7 @@ export async function probe(raw,transport=fetch,clock=Date.now){
    const r=await transport(u.href,{method:'GET',headers:{'X-PCC-Init-Proof':proof},redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});
    const result=/^([a-f0-9]{24})\.([a-f0-9]{160})$/.exec(r.headers.get('X-PCC-Init-Result')??'');
    void r.body?.cancel().catch(()=>{});
-   if(r.status!==503||r.redirected||!result||clock()>=Number(c[3]))return 'PROBE_UNVERIFIED';
+   if(r.status!==503||r.redirected||!result||clock()<now||clock()-now>30000||clock()>=Number(c[3]))return 'PROBE_UNVERIFIED';
    const cipher=Buffer.from(result[2],'hex'),dec=createDecipheriv('aes-256-gcm',responseKey,Buffer.from(result[1],'hex'));dec.setAAD(aad);dec.setAuthTag(cipher.subarray(64));
    const plain=Buffer.concat([dec.update(cipher.subarray(0,64)),dec.final()]);try{const end=plain.indexOf(0),stage=plain.subarray(0,end<0?64:end).toString('ascii');return end>0&&plain.subarray(end).every(x=>x===0)&&stages.has(stage)?stage:'PROBE_UNVERIFIED';}finally{plain.fill(0);}
   }finally{requestKey.fill(0);responseKey.fill(0);}
