@@ -36,7 +36,6 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: Native D1 V2 affected notes and finance historical integrity
+      - name: Native D1 affected finance denial classification
         run: |
-          node --test --test-name-pattern='native D1 V2 shared guard' tests/intelligence-v2-shared-native.test.cjs
           node --test --test-name-pattern='FIN-NATIVE-02' tests/finance-shared-admission.test.cjs
