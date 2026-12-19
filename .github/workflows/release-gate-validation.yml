@@ -1,4 +1,4 @@
-name: Credential-free verified release gate acceptance
+name: Credential-free exact source and validation gate acceptance
 on:
   push:
     branches: ['validation-release-gate-20261219']
