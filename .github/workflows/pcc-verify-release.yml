@@ -2,11 +2,15 @@ name: PCC Verify isolated release
 on:
   push:
     branches: [release-pilot-verified]
+  pull_request:
+    branches: [master, release-pilot-verified]
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' && github.ref == 'refs/heads/release-pilot-verified'
+    name: PCC protected verification
+    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -17,6 +21,17 @@ jobs:
         with:
           node-version: '22.24.0'
           package-manager-cache: false
+      - name: Check event and protected target
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            push) test "$GITHUB_REF" = refs/heads/release-pilot-verified ;;
+            pull_request) test "$BASE_REF" = master || test "$BASE_REF" = release-pilot-verified ;;
+            *) exit 1 ;;
+          esac
       - run: |
           test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
           node scripts/validate-lock.mjs
@@ -25,4 +40,14 @@ jobs:
           ./node_modules/.bin/tsc -p tsconfig.local.json
           npm run check:web
           npm run build:web
-          node --test tests/pilot-root-readiness-native.test.cjs tests/pilot-config-preflight.test.mjs tests/pcc-automated-release.test.mjs
+      - name: Verify target-specific control and release checks
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = pull_request ] && [ "$BASE_REF" = master ]; then
+            node --test tests/pcc-release-source.test.mjs tests/pcc-automated-release.test.mjs tests/pcc-release-preflight.test.mjs
+          else
+            node --test tests/pilot-root-readiness-native.test.cjs tests/pilot-config-preflight.test.mjs tests/pcc-automated-release.test.mjs
+          fi
