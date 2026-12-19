@@ -1,18 +1,20 @@
 {
   "version": 2,
   "base": "bd14db5395e59eafa2e62d776cdabb7b270292547651cadb623b4ddfba0bfc2f",
-  "source": "710041c31535359bd24bc24258d7dacff150ca5f529277ae212bbd79b9f74aa0",
-  "tree": "6cf94386941479c31fb24fa7985c0daa009fc0baef81adc53ceb628adc4748b3",
+  "source": "99df9cbad7ff73ca098a75df2f3cff08ec5bc24b1624ea980d7c8f3f71c11221",
+  "tree": "7beb083645b7594fb73b24c26d9a17196f0f6264c4196e361807025171253996",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
     ".github/workflows/pcc-release-codeql.yml",
     ".github/workflows/pcc-verify-release.yml",
     "scripts/pcc-release-package.mjs",
     "scripts/pcc-release-publish.mjs",
+    "scripts/pcc-release-target.mjs",
     "tests/pcc-automated-release.test.mjs",
+    "tests/pcc-release-target-fixture.mjs",
     "tests/pilot-config-preflight.test.mjs",
     "tests/pilot-root-readiness-native.test.cjs"
   ],
-  "releaseParent": "c97da15069d8e92338d0ee1ecd5b08661a4c6f6e9584da971fbef9a57a6496bf",
-  "releasePR": 1
+  "releaseParent": "7224e3833c239936e6cc18f03c4b2eb1052a0e5ad63f331f9d3f97cb95d70ffe",
+  "releasePR": 3
 }
