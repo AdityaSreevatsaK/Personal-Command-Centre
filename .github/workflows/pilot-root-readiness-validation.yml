@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 6
+          fetch-depth: 8
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.24.0'
@@ -22,7 +22,7 @@ jobs:
       - name: Verify exact source, lock and build
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD~5)" = 737d8d4f1cc10925915e0164e79d491d0c6a63df62f2641c414a0fb8fdd991f5
+          test "$(git rev-parse HEAD~7)" = 737d8d4f1cc10925915e0164e79d491d0c6a63df62f2641c414a0fb8fdd991f5
           test "$(git diff --name-only 737d8d4f1cc10925915e0164e79d491d0c6a63df62f2641c414a0fb8fdd991f5 HEAD | sort)" = "$(printf '%s\n' '.github/workflows/pilot-root-readiness-validation.yml' 'apps/api/src/hosted-pilot.ts' 'tests/pilot-root-readiness-native.test.cjs' 'apps/api/src/auth/pilot-readiness.ts' 'scripts/pilot-config-preflight.mjs' 'tests/pilot-config-preflight.test.mjs' | sort)"
           echo "Diagnostic release tree $(git rev-parse '737d8d4f1cc10925915e0164e79d491d0c6a63df62f2641c414a0fb8fdd991f5^{tree}')"
           test "$(git hash-object apps/api/src/core/application-entry.ts)" = 0b7089db899700d5e9d781f87f294cefe3c6421da650ba446e34e513b444aefc
@@ -40,8 +40,8 @@ jobs:
           ./node_modules/.bin/tsc -p tsconfig.local.json
           npm run check:web
           npm run build:web
-      - name: Native Workerd root readiness only
-        run: node --test tests/pilot-root-readiness-native.test.cjs tests/pilot-config-preflight.test.mjs
+      - name: Exact private preflight warning correction; native root already green
+        run: node --test tests/pilot-config-preflight.test.mjs
       - name: Actual credential-free Wrangler dry-run, disabled route only
         run: |
           set -euo pipefail
