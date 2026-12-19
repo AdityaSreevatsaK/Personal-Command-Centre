@@ -1,6 +1,6 @@
 import {NotesHost,type NotesDeviceHost} from '../productivity/NotesHost';
 import FinancePanel,{type FinancePanelGate} from '../finance/FinancePanel';
-import React,{useEffect,useLayoutEffect,useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useState} from 'react';
 import type {SessionClient} from './session-client';
 import type {FeatureId} from './application-scope';
 import type {ModuleFactories} from './module-factories';
@@ -13,8 +13,7 @@ import {ConnectedGateway} from '../gateway/ConnectedGateway';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import {createProductivityClient} from '../productivity/client';
 import {ProductivityPanel} from '../productivity/ProductivityPanel';
-import {createHealthHostLifecycle,type BoundHealthHost} from '../health/host-lifecycle';
-import HealthAnalyticsPanel from '../health/HealthAnalyticsPanel';
+import {HealthProfileHost} from '../health/HealthProfileHost';
 import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
 import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
 import AutomationPanel from '../automation/AutomationPanel';
@@ -66,16 +65,6 @@ function ProductivityHost({session,instanceKey}:Host){
  }),[read,write,writable,session,instanceKey]);
  return <ProductivityPanel client={client} readOnly={!writable}/>;
 }
-function HealthHost({session,instanceKey}:Host){
- const [bound,setBound]=useState<BoundHealthHost|null>(null),[failed,setFailed]=useState(false);
- useLayoutEffect(()=>{
-  setBound(null);setFailed(false);
-  const lifetime=createHealthHostLifecycle(session,instanceKey,()=>{setBound(null);setFailed(true);});
-  void lifetime.open().then(x=>{if(lifetime.current())setBound(x)}).catch(()=>{if(lifetime.current()){setFailed(true);lifetime.dispose();}});
-  return()=>lifetime.dispose();
- },[session,instanceKey]);
- return bound&&bound.instanceKey===instanceKey&&bound.current()?<HealthAnalyticsPanel key={JSON.stringify([instanceKey,bound.profileId])} client={bound.client} profileId={bound.profileId} profileLabel="Authorised profile" sessionKey={instanceKey}/>:<p role="status">{failed?'Health records unavailable.':'Verifying health profile…'}</p>;
-}
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
 function AutomationHost({session,instanceKey}:Host){
  const client=useMemo(()=>createAutomationClient(noAdmission,transport({session,instanceKey},'automation',p=>/^\/api\/v1\/notifications\?limit=25(?:&cursor=[A-Za-z0-9_-]+)?$/.test(p))),[session,instanceKey]);
@@ -125,7 +114,7 @@ export function createLiveModuleFactories(session:SessionClient,notes?:NotesDevi
   intelligence:(key:string)=>({id:'intelligence',title:'Briefing and calendar',content:<IntelligenceHost session={session} instanceKey={key}/>}),
   productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<><ProductivityHost session={session} instanceKey={key}/>{notes&&<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>}</>}),
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
-  health:(key:string)=>({id:'health',title:'Health and analytics',content:<HealthHost session={session} instanceKey={key}/>}),
+  health:(key:string)=>({id:'health',title:'Health and analytics',content:<HealthProfileHost session={session} instanceKey={key}/>}),
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
   automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})
  });
