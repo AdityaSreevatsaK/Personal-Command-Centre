@@ -2,6 +2,9 @@ name: PCC release CodeQL security analysis
 on:
   push:
     branches: [release-pilot-verified]
+  pull_request:
+    branches: [master, release-pilot-verified]
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
   security-events: write
