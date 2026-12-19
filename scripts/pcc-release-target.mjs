@@ -9,6 +9,13 @@ const secrets=['PCC_AUTH_KEY_HEX','PCC_OIDC_CLIENT_SECRET','PCC_PILOT_CONFIG'];
 const names=['DB','ASSETS',...secrets];
 export const noInboundReferences=w=>object(w)&&w.name===worker&&object(w.references)&&Object.keys(w.references).length===refs.length&&refs.every(k=>Object.hasOwn(w.references,k)&&Array.isArray(w.references[k])&&w.references[k].length===0);
 const offSub=x=>object(x)&&x.enabled===false&&x.previews_enabled===false;
+// Fixed four-field evidence: legacy enabled/preview, modern enabled/preview.
+// A=absent, F=false, T=true, M=malformed. Never emit provider values.
+export function subdomainEvidence(legacy,modern){
+ const field=(x,k)=>x===undefined?'A':x===null||typeof x!=='object'||Array.isArray(x)?'M':!Object.hasOwn(x,k)?'A':x[k]===false?'F':x[k]===true?'T':'M';
+ return [field(legacy,'enabled'),field(legacy,'previews_enabled'),field(modern,'enabled'),field(modern,'previews_enabled')].join('');
+}
+export function safeSubdomainEvidence(x){return typeof x==='string'&&/^[AFMT]{4}$/.test(x)&&x!=='FFFF';}
 const exactFlags=x=>Array.isArray(x)&&x.length===1&&x[0]==='fetch_redirect_error';
 const empty=x=>Array.isArray(x)&&x.length===0;
 const noObs=x=>object(x)&&x.enabled===false&&['issues','logs','traces'].every(k=>x[k]==null||(object(x[k])&&(x[k].enabled===undefined||x[k].enabled===false)&&(x[k].destinations===undefined||empty(x[k].destinations))));
@@ -49,15 +56,15 @@ export function targetStatus({workerInfo,settings,sub,script,schedules,version,a
  return 'OK';
 }
 const stages=['REFERENCES','SETTINGS','SUBDOMAIN','SCRIPT_SETTINGS','SCHEDULES','DEPLOYMENTS','VERSION','DEPLOYMENTS_RECHECK'];
-export async function inspectScopedTarget({account,token,db,transport=fetch}){
+export async function inspectScopedTarget({account,token,db,transport=fetch,diagnoseSubdomain=false}){
  if(!/^[a-f0-9]{32}$/.test(account)||typeof token!=='string'||token.length<20||token.length>4096||!uuid(db))return {status:'CONFIG_DENIED'};
  const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/',modern=base+'workers/'+worker,legacy=base+'scripts/'+worker;
  let stage='REFERENCES';
- const get=async(url,next)=>{stage=next;const r=await transport(url,{method:'GET',redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'},signal:AbortSignal.timeout(15000)});if(r.status!==200||r.redirected||!r.body)throw Error('DENIED');const reader=r.body.getReader();let total=0,body='';const decoder=new TextDecoder('utf-8',{fatal:true});try{for(;;){const x=await reader.read();if(x.done)break;total+=x.value.byteLength;if(total>262144)throw Error('DENIED');body+=decoder.decode(x.value,{stream:true});}body+=decoder.decode();}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}const j=JSON.parse(body);if(j.success!==true||!object(j.result))throw Error('DENIED');return j.result;};
+ const get=async(url,next,allowNonObject=false)=>{stage=next;const r=await transport(url,{method:'GET',redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'},signal:AbortSignal.timeout(15000)});if(r.status!==200||r.redirected||!r.body)throw Error('DENIED');const reader=r.body.getReader();let total=0,body='';const decoder=new TextDecoder('utf-8',{fatal:true});try{for(;;){const x=await reader.read();if(x.done)break;total+=x.value.byteLength;if(total>262144)throw Error('DENIED');body+=decoder.decode(x.value,{stream:true});}body+=decoder.decode();}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}const j=JSON.parse(body);if(j?.success!==true||(!allowNonObject&&!object(j.result)))throw Error('DENIED');return j.result;};
  try{
   const workerInfo=await get(modern,'REFERENCES');if(!noInboundReferences(workerInfo))return {status:'INBOUND_REFERENCES_UNVERIFIED'};
-  const settings=await get(legacy+'/settings','SETTINGS'),sub=await get(legacy+'/subdomain','SUBDOMAIN');
-  if(!offSub(sub)||!offSub(workerInfo.subdomain))return {status:'TARGET_SUBDOMAIN_UNVERIFIED'};
+  const settings=await get(legacy+'/settings','SETTINGS'),sub=await get(legacy+'/subdomain','SUBDOMAIN',diagnoseSubdomain===true);
+  if(!offSub(sub)||!offSub(workerInfo.subdomain))return diagnoseSubdomain===true?{status:'TARGET_SUBDOMAIN_UNVERIFIED',subdomainEvidence:subdomainEvidence(sub,workerInfo.subdomain)}:{status:'TARGET_SUBDOMAIN_UNVERIFIED'};
   const script=await get(legacy+'/script-settings','SCRIPT_SETTINGS'),schedules=await get(legacy+'/schedules','SCHEDULES');
   const active=activeDeployment(await get(legacy+'/deployments','DEPLOYMENTS'));if(!active)return {status:'DEPLOYMENTS_UNVERIFIED'};
   const version=await get(modern+'/versions/'+active.version,'VERSION');
