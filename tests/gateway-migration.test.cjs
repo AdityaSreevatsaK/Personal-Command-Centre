@@ -1,0 +1,12 @@
+const {test}=require('node:test');const a=require('node:assert/strict');
+const {portableSelection,previewMigration}=require('../.build/apps/web/src/modules/gateway/migration');
+const category={id:'c',label:'Engineering',order:0,revision:1};
+const link={id:'l',categoryId:'c',label:'Docs',url:'https://example.invalid/',order:0,revision:2};
+const directory={categories:[category],links:[link]};
+const portable=(links)=>({version:1,categories:[{label:'Engineering',order:0,links}]});
+const item={label:'Docs',url:'https://example.invalid/',order:0};
+test('export only explicit current revisions and no scoped IDs',()=>{a.equal(portableSelection(directory,new Set(['["l",1]'])),null);a.deepEqual(portableSelection(directory,new Set(['["l",2]'])),portable([item]));});
+test('preview counts a duplicate and new link without mutation',()=>{const before=JSON.stringify(directory);a.deepEqual(previewMigration(directory,portable([item,{...item,label:'New',url:'https://other.invalid/'}])),{ok:true,categoriesToAdd:0,linksToAdd:1,duplicates:1,conflicts:0});a.equal(JSON.stringify(directory),before);});
+test('new categories and repeated links deduplicate within one file',()=>{a.deepEqual(previewMigration({categories:[],links:[]},portable([item,item])),{ok:true,categoriesToAdd:1,linksToAdd:1,duplicates:1,conflicts:0});});
+test('conflicting labels or URLs do not overwrite',()=>{a.deepEqual(previewMigration(directory,portable([{...item,label:'Other'},{...item,url:'https://other.invalid/'}])),{ok:true,categoriesToAdd:0,linksToAdd:0,duplicates:0,conflicts:2});});
+test('unsafe destinations, extra fields and ambiguous incoming categories reject',()=>{for(const bad of [portable([{...item,url:'https://example.invalid/?token=bad'}]),portable([{...item,ownerId:'x'}]),portable([{...item,url:'http://example.invalid/'}]),{version:1,categories:[...portable([item]).categories,...portable([item]).categories]}])a.deepEqual(previewMigration(directory,bad),{ok:false});});
