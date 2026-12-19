@@ -1,8 +1,8 @@
 {
   "version": 2,
   "base": "bd14db5395e59eafa2e62d776cdabb7b270292547651cadb623b4ddfba0bfc2f",
-  "source": "bd3a81f8420d4422119bb7126bfd8d357449f9d4c43838ee470a4737a452d7c2",
-  "tree": "b22fc089f5adaa033bcccb3dd013b08930ac2c11fcbc3d762d070f4354b3aa23",
+  "source": "bb663f986cf4b25a9ef721968887304392879ff466f382e38b542653ac97cdde",
+  "tree": "a4b55a2c28d5bda16de8483bd6398abfc99f4379c750c96b78256c20f8e37ee7",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
     ".github/workflows/pcc-release-codeql.yml",
@@ -21,6 +21,11 @@
     "tests/pilot-init-diagnostic-native.test.cjs",
     "tests/pilot-root-readiness-native.test.cjs"
   ],
-  "releaseParent": "1c0800da63ff51c0f662d3f3a680306ea1fe6ed6727958da734b59dc3ea43cb4",
-  "releasePR": 7
+  "releaseParent": "19af5cf1caa86762236c6256d9ea77f7a57ad6600bdbd010b58469213326c653",
+  "releasePR": 12,
+  "reconciliation": {
+    "source": "ac756efb7a155d02c9fbc4aae96375cdbe083d2fa026b52c22c4f6a9592c9b45",
+    "startedAt": 1797706020000,
+    "endedAt": 1797706140000
+  }
 }

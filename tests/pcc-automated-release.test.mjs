@@ -12,3 +12,44 @@ test('documented target contract requires authoritative active version and rejec
 test('actual publish operator uses same active-version preflight and postflight, one deploy and version readback',async t=>{const x=fixture(t);let calls=0,deployed=0;const api=async(url,init)=>{a.equal(init.method,'GET');a.equal(init.redirect,'error');calls++;return responseFor(url,{deployed:!!deployed});};const cli=(cmd,args,options)=>{deployed++;a.equal(deployed,1);a.deepEqual(args.slice(0,3),['deploy','--no-bundle','--config']);const cfg=JSON.parse(fs.readFileSync(args[3],'utf8'));a.equal(cfg.name,'pcc-hosted-synthetic-pilot');a.equal(cfg.d1_databases[0].database_id,db);a.deepEqual(cfg.routes,[]);a.equal(cfg.preview_urls,false);a.equal(options.env.CLOUDFLARE_API_TOKEN,'fixture-token-not-real-1234');return {status:0,stdout:'Current Version ID: '+newVersion+'\n'};};a.equal(await publish({...x,db,account:'a'.repeat(32),token:'fixture-token-not-real-1234',targetsConfirmed:true,transport:api,execute:cli}),true);a.equal(calls,16);a.equal(deployed,1);});
 test('preflight refuses live target without dispatch; postflight mismatch is unverified, never repeats',async t=>{const x=fixture(t);let deployed=0;const run={...x,db,account:'a'.repeat(32),token:'fixture-token-not-real-1234',targetsConfirmed:true,execute:()=>{deployed++;return {status:0,stdout:'Current Version ID: '+newVersion};}};await a.rejects(publish({...run,transport:async u=>responseFor(u,{overrides:{subdomain:{...sub,enabled:true}}})}));a.equal(deployed,0);await a.rejects(publish({...run,transport:async u=>responseFor(u)}));a.equal(deployed,1);});
 test('no owner-confirmed disabled target means no API access',async t=>{const x=fixture(t);let called=0;await a.rejects(publish({...x,db,account:'a'.repeat(32),token:'fixture-token-not-real-1234',transport:async()=>{called++;throw Error('forbidden')},execute:()=>{called++;throw Error('forbidden')}}));a.equal(called,0);});
+
+test('publisher stage codes reject before upload; no raw provider or package error data',async t=>{
+ const x=fixture(t);let reads=0,invocations=0;
+ const args={...x,db,account:'a'.repeat(32),token:'fixture-token-not-real-1234',targetsConfirmed:true,transport:async u=>{reads++;return responseFor(u,{overrides:{subdomain:{...sub,enabled:true}}});},execute:()=>{invocations++;throw Error('private fake secret');}};
+ const expect=async(options,code)=>a.rejects(publish(options),e=>e.message===code&&e.stage===code&&!String(e).includes('private fake secret'));
+ await expect({...args,targetsConfirmed:false},'INPUT_DENIED');a.equal(reads,0);
+ await expect({...args,digest:'d'.repeat(64)},'PACKAGE_UNVERIFIED');a.equal(reads,0);
+ await expect(args,'PREFLIGHT_TARGET_SUBDOMAIN_UNVERIFIED_TFFF');a.ok(reads>0);a.equal(invocations,0);
+ await expect({...args,transport:async()=>{throw Error('private fake secret');}},'PREFLIGHT_REFERENCES_UNAVAILABLE');a.equal(invocations,0);
+});
+test('all CLI invocation and output failures remain uncertain, no automatic retry or postflight claim',async t=>{
+ const x=fixture(t),secret='private fake secret',code='Current Version ID: '+newVersion;
+ const cases=[
+  [()=>{throw Error(secret)},'UPLOAD_INVOCATION_UNVERIFIED'],
+  [()=>({status:null,error:{code:'ETIMEDOUT',message:secret},stdout:code}),'UPLOAD_TIMEOUT_UNVERIFIED'],
+  [()=>({status:1,stdout:secret,stderr:secret}),'UPLOAD_EXIT_UNVERIFIED'],
+  [()=>({status:0,signal:'SIGTERM',stdout:code}),'UPLOAD_RESULT_UNVERIFIED'],
+  [()=>({status:0,error:{code:'ENOBUFS',message:secret},stdout:code}),'UPLOAD_RESULT_UNVERIFIED'],
+  [()=>null,'UPLOAD_RESULT_UNVERIFIED'],
+  [()=>({status:0,stdout:secret}),'VERSION_OUTPUT_UNVERIFIED'],
+  [()=>({status:0,stdout:code+'\n'+code}),'VERSION_OUTPUT_UNVERIFIED'],
+  [()=>({status:0,stdout:Buffer.from(code)}),'VERSION_OUTPUT_UNVERIFIED']
+ ];
+ for(const [result,expected] of cases){let reads=0,calls=0;await a.rejects(publish({...x,db,account:'a'.repeat(32),token:'fixture-token-not-real-1234',targetsConfirmed:true,transport:async u=>{reads++;return responseFor(u)},execute:()=>{calls++;return result()}}),e=>e.message===expected&&e.stage===expected&&!String(e).includes(secret));a.equal(calls,1);a.equal(reads,8);}
+});
+test('postflight reports exact target denial, unchanged deployment/version or wrong version; never repeats upload',async t=>{
+ const x=fixture(t);
+ for(const [kind,expected] of [['denied','POSTFLIGHT_TARGET_SUBDOMAIN_UNVERIFIED_TFFF'],['unchanged','POSTFLIGHT_ACTIVE_UNCHANGED'],['same-version','POSTFLIGHT_VERSION_UNCHANGED'],['wrong-version','POSTFLIGHT_VERSION_MISMATCH'],['unavailable','POSTFLIGHT_REFERENCES_UNAVAILABLE']]){
+  let calls=0;
+  const run={...x,db,account:'a'.repeat(32),token:'fixture-token-not-real-1234',targetsConfirmed:true,execute:()=>{calls++;return {status:0,stdout:'Current Version ID: '+(kind==='wrong-version'?version:newVersion)}},transport:async u=>{
+   if(!calls||kind==='unchanged')return responseFor(u);
+   if(kind==='unavailable')throw Error('private fake secret');
+   if(kind==='same-version')return responseFor(u,{overrides:{deployments:{deployments:[{id:'00000000-0000-4000-8000-000000000007',versions:[{version_id:version,percentage:100}]}]}}});
+   return responseFor(u,{deployed:true,overrides:kind==='denied'?{subdomain:{...sub,enabled:true}}:{}});
+  }};
+  await a.rejects(publish(run),e=>e.stage===expected&&e.message===expected);a.equal(calls,1);
+ }
+});
+
+import {subdomainEvidence,safeSubdomainEvidence} from '../scripts/pcc-release-target.mjs';
+test('fixed field evidence never changes disabled scope',()=>{const values={A:undefined,F:false,M:'false',T:true};const p=(x,y)=>({...x==='A'?{}:{enabled:values[x]},...y==='A'?{}:{previews_enabled:values[y]}});for(const x of 'AFMT')for(const y of 'AFMT')for(const z of 'AFMT')for(const w of 'AFMT'){const code=x+y+z+w;a.equal(subdomainEvidence(p(x,y),p(z,w)),code);a.equal(safeSubdomainEvidence(code),code!=='FFFF');a.equal(targetStatus({...evidence,sub:p(x,y),workerInfo:{...workerInfo,subdomain:p(z,w)}},db),code==='FFFF'?'OK':'TARGET_SUBDOMAIN_UNVERIFIED');}a.equal(safeSubdomainEvidence('private fixture value'),false);a.equal(subdomainEvidence(undefined,null),'AAMM');});
