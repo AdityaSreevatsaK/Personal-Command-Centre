@@ -45,4 +45,9 @@ jobs:
           test -x "$chrome"
           dpkg-query -S "$chrome"
           "$chrome" --version
+          test "$(git hash-object apps/web/src/main.tsx)" = 2763fdde085ffc957288b780de60126fdffdf1c9f3078c7c6f380f275d3cbe5b
+          test "$(git hash-object apps/web/src/notes-fixture-entry.tsx)" = 02227497393f05eb0ef9df7184d94306cc83d86a0df45cf3136fbdc8995e0386
+          trap 'git checkout -- apps/web/src/main.tsx; rm -rf dist/web' EXIT
+          cp apps/web/src/notes-fixture-entry.tsx apps/web/src/main.tsx
+          npm run build:web
           PCC_REVIEWED_CHROMIUM="$chrome" node --test --test-concurrency=1 scripts/assembled-browser-notes-journey.test.mjs
