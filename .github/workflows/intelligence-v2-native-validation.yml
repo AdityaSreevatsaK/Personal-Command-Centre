@@ -36,6 +36,7 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: Native D1 finance corrected bounded terminal acknowledgement
+      - name: Affected V2 and retained history after converged depth correction
         run: |
-          node --test --test-name-pattern='FIN-NATIVE-0[12]' tests/finance-shared-admission.test.cjs
+          node --test tests/intelligence-v2-shared-native.test.cjs
+          node --test --test-name-pattern='FIN-TERM-02|FIN-INTEGRITY-04' tests/finance-shared-admission.test.cjs
