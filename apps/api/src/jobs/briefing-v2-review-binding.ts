@@ -1,5 +1,5 @@
 import {checkReviewedNistV2Refresh} from '../modules/intelligence/upstream/v2-projection';
-import type {SourcePolicy} from '../modules/intelligence/upstream/public-feeds';
+import {prepareReviewedNistRefresh,type SourcePolicy,type RefreshCandidate} from '../modules/intelligence/upstream/public-feeds';
 // Independent review mirror comparison only; never issue or renew authority here.
 export type NistReviewIdentity=Readonly<{id:string;captureDigest:string;expiresAtMs:number;rights:true}>;
 type Scope=Readonly<{owner:string;recipient:string;jobId:string;jobRevision:number;fence:number;authorityEpoch:number;recoveryEpoch:number;configRevision:number;policyRevision:number}>;
@@ -32,4 +32,23 @@ export async function checkNistReviewCandidate(candidate:unknown,policy:SourcePo
  let last=start;const current=()=>{const n=clock();if(n<last||!validNistReview(review,n))throw Error('UNAVAILABLE');last=n;return n;};
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');current();if(digest!==review.captureDigest)return null;
  const checked=await checkReviewedNistV2Refresh(c,p,prior,capture,current);current();return checked;
+ }catch{return null;}}
+
+// Held acquisition uses the same original independently issued capture as admission.
+// The host must read independent current rights and the exact current primary held
+// job/fence/lease together; this port does not issue or renew either authority.
+export type HeldNistCaptureReader=(signal:AbortSignal)=>Promise<Readonly<{binding:string;captureJson:string}>|null>;
+export async function prepareHeldReviewedNistRefresh(scope:Scope,identity:unknown,captureJson:unknown,policy:SourcePolicy,prior:string|null,deadlineMs:number,leaseUntilMs:number,readCurrent:HeldNistCaptureReader,clock:()=>number,signal:AbortSignal,fetcher:typeof fetch,firstParty:(url:string)=>boolean):Promise<RefreshCandidate|null>{try{
+ const s=structuredClone(scope),review=structuredClone(identity),p=structuredClone(policy),start=clock();
+ if(!validNistReview(review,start)||p.source!=='nist-it'||p.revision!==s.policyRevision||!positive(deadlineMs)||!positive(leaseUntilMs)||leaseUntilMs>deadlineMs||typeof captureJson!=='string'||captureJson.length>8192||/[\p{Cs}]/u.test(captureJson))return null;
+ const bytes=new TextEncoder().encode(captureJson);if(bytes.length===0||bytes.length>8192)return null;
+ const capture=JSON.parse(captureJson);if(!capture||typeof capture!=='object'||Array.isArray(capture)||JSON.stringify(capture)!==captureJson||typeof capture.validUntil!=='string'||!Number.isFinite(Date.parse(capture.validUntil))||review.expiresAtMs>Date.parse(capture.validUntil))return null;
+ const binding=nistReviewBinding(s,review,start),until=Math.min(deadlineMs,leaseUntilMs,review.expiresAtMs,Date.parse(p.validUntil));
+ if(!Number.isFinite(until))return null;
+ let last=start;const current=()=>{const n=clock();if(signal.aborted||!Number.isSafeInteger(n)||n<last||n>=until||!validNistReview(review,n))throw Error('UNAVAILABLE');last=n;return n;};
+ const verifyCurrent=async()=>{current();const r=await readCurrent(signal);current();return !!r&&r.binding===binding&&r.captureJson===captureJson;};
+ current();const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');current();if(digest!==review.captureDigest||!await verifyCurrent())return null;
+ const candidate=await prepareReviewedNistRefresh(p,prior,current,signal,fetcher,firstParty,capture);current();if(!candidate)return null;
+ const checked=await checkNistReviewCandidate(candidate,p,prior,review,captureJson,current);if(!checked||!await verifyCurrent())return null;
+ current();return candidate;
  }catch{return null;}}
