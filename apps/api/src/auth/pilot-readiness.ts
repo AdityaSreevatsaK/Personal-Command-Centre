@@ -14,6 +14,26 @@ export function readPilotConfig(raw:unknown,now:number):PilotConfig|null{
  return Object.freeze({mode:q.mode,origin:q.origin,clientId:q.clientId,ownerId:q.ownerId,subject:q.subject,recipient:q.recipient,authorityEpoch:q.authorityEpoch,recoveryEpoch:q.recoveryEpoch,configRevision:q.configRevision,issuedAtMs:q.issuedAtMs,expiresAtMs:q.expiresAtMs});
  }catch{return null;}
 }
+export const PILOT_CONFIG_STAGES=['CONFIG_MISSING','CONFIG_SIZE','CONFIG_JSON','CONFIG_FIELDS','CONFIG_CANONICAL','CONFIG_VALUES','CLOCK_INVALID','LEASE_INVALID','LEASE_NOT_YET_VALID','LEASE_EXPIRED','CONFIG_READY'] as const;
+export type PilotConfigStage=typeof PILOT_CONFIG_STAGES[number];
+// Private diagnostic classification only. The actual authorisation parser remains
+// the final gate, and no stage is ever returned by an unauthenticated response.
+export function classifyPilotConfig(raw:unknown,now:number):PilotConfigStage{
+ if(typeof raw!=='string'||raw.length===0)return 'CONFIG_MISSING';
+ if(raw.length>4096)return 'CONFIG_SIZE';
+ if(!integer(now,0))return 'CLOCK_INVALID';
+ let q:unknown;
+ try{q=JSON.parse(raw);}catch{return 'CONFIG_JSON';}
+ if(!object(q)||Object.keys(q).length!==fields.length||!fields.every(k=>Object.hasOwn(q,k)))return 'CONFIG_FIELDS';
+ if(JSON.stringify(Object.fromEntries(fields.map(k=>[k,q[k]])))!==raw)return 'CONFIG_CANONICAL';
+ try{
+  if(q.mode!=='synthetic-read-only'||typeof q.origin!=='string'||q.origin.length>253||!q.origin.startsWith('https://')||new URL(q.origin).origin!==q.origin||!text(q.clientId)||!text(q.subject)||!opaque(q.ownerId)||!opaque(q.recipient)||!integer(q.authorityEpoch)||!integer(q.recoveryEpoch)||!integer(q.configRevision))return 'CONFIG_VALUES';
+ }catch{return 'CONFIG_VALUES';}
+ if(!integer(q.issuedAtMs,0)||!integer(q.expiresAtMs)||q.expiresAtMs<=q.issuedAtMs||q.expiresAtMs-q.issuedAtMs>3600000)return 'LEASE_INVALID';
+ if(q.issuedAtMs>now)return 'LEASE_NOT_YET_VALID';
+ if(now>=q.expiresAtMs)return 'LEASE_EXPIRED';
+ return readPilotConfig(raw,now)?'CONFIG_READY':'CONFIG_VALUES';
+}
 export type PilotInitialisationFailure='CONFIG_UNAVAILABLE'|'BINDINGS_UNAVAILABLE'|'KEY_UNAVAILABLE'|'CLIENT_UNAVAILABLE'|'CRYPTO_UNAVAILABLE'|'CONFIG_EXPIRED'|'REQUEST_FORBIDDEN';
 type Credentials=Readonly<{PCC_PILOT_CONFIG?:unknown;PCC_AUTH_KEY_HEX?:unknown;PCC_OIDC_CLIENT_SECRET?:unknown}>;
 export type PilotInitialisation=Readonly<{ok:false;stage:PilotInitialisationFailure}>|Readonly<{ok:true;config:PilotConfig;authKey:CryptoKey;secret:string}>;

@@ -3,3 +3,5 @@ const script=fileURLToPath(new URL('../scripts/pilot-config-preflight.mjs',impor
 const run=input=>spawnSync(process.execPath,['--disable-warning=ExperimentalWarning','--disable-warning=MODULE_TYPELESS_PACKAGE_JSON','--experimental-strip-types',script],{input,encoding:'utf8',timeout:5000});
 test('shared private preflight accepts exact bytes without outputting config',()=>{const r=run(JSON.stringify(c));a.equal(r.status,0);a.equal(r.stdout,'PILOT_CONFIG_READY\n');a.equal(r.stderr,'');});
 test('shared private preflight rejects expired, trailing newline, malformed, oversized and invalid UTF-8 input without disclosure',()=>{for(const x of [JSON.stringify({...c,expiresAtMs:now-1}),JSON.stringify(c)+'\n','{','x'.repeat(4097),Buffer.from([0xff])]){const r=run(x);a.equal(r.status,1);a.equal(r.stdout,'');a.equal(r.stderr,'PILOT_CONFIG_UNAVAILABLE\n');}});
+
+test('shared private preflight rejects a leading UTF-8 BOM instead of normalising bytes',()=>{const r=run(Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),Buffer.from(JSON.stringify(c),'utf8')]));a.equal(r.status,1);a.equal(r.stdout,'');a.equal(r.stderr,'PILOT_CONFIG_UNAVAILABLE\n');});
