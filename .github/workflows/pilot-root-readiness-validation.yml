@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 6
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.24.0'
@@ -22,13 +22,13 @@ jobs:
       - name: Verify exact source, lock and build
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD~3)" = 737d8d4f1cc10925915e0164e79d491d0c6a63df62f2641c414a0fb8fdd991f5
-          test "$(git diff --name-only 737d8d4f1cc10925915e0164e79d491d0c6a63df62f2641c414a0fb8fdd991f5 HEAD | sort)" = "$(printf '%s\n' '.github/workflows/pilot-root-readiness-validation.yml' 'apps/api/src/hosted-pilot.ts' 'tests/pilot-root-readiness-native.test.cjs' | sort)"
+          test "$(git rev-parse HEAD~5)" = 737d8d4f1cc10925915e0164e79d491d0c6a63df62f2641c414a0fb8fdd991f5
+          test "$(git diff --name-only 737d8d4f1cc10925915e0164e79d491d0c6a63df62f2641c414a0fb8fdd991f5 HEAD | sort)" = "$(printf '%s\n' '.github/workflows/pilot-root-readiness-validation.yml' 'apps/api/src/hosted-pilot.ts' 'tests/pilot-root-readiness-native.test.cjs' 'apps/api/src/auth/pilot-readiness.ts' 'scripts/pilot-config-preflight.mjs' 'tests/pilot-config-preflight.test.mjs' | sort)"
           echo "Diagnostic release tree $(git rev-parse '737d8d4f1cc10925915e0164e79d491d0c6a63df62f2641c414a0fb8fdd991f5^{tree}')"
           test "$(git hash-object apps/api/src/core/application-entry.ts)" = 0b7089db899700d5e9d781f87f294cefe3c6421da650ba446e34e513b444aefc
           test "$(git hash-object apps/api/src/core/authenticated-application.ts)" = aedf2406bf19570e3937207e9246a5054adda85968f0fea996204824b79ce58c
           test "$(git hash-object scripts/pilot-seed.mjs)" = 136b46fe4597d2ef65eb78b64abdb6fcbcea6846788013d732594d10cd80ad6a
-          test "$(git hash-object apps/api/src/hosted-pilot.ts)" = 81aa7aee60e61d3b124d03fa13b4b27695894bad5caeab735728f18331564bd3
+          test "$(git hash-object apps/api/src/hosted-pilot.ts)" = 7d8d17d278235dade1d9a811b7106fcc0a5d9062ad121c1775a90426b2a60bdf
           test "$(git hash-object wrangler.hosted-pilot.template.jsonc)" = 26f98874540e97de65483b428932780213bb696168d34cb6ed474b50253290e7
           test "$(git hash-object migrations/hosted-pilot/0001_auth.sql)" = 9d659e27137920037a66cffadab112e425d15b9143ba9bc33cb591b834b2ada1
           test "$(git hash-object migrations/hosted-pilot/0002_scope_preferences.sql)" = 8605f18cc980ce0892b843b01e48d2307f5d70630be4233d493ab5e08146fe53
@@ -41,7 +41,7 @@ jobs:
           npm run check:web
           npm run build:web
       - name: Native Workerd root readiness only
-        run: node --test tests/pilot-root-readiness-native.test.cjs
+        run: node --test tests/pilot-root-readiness-native.test.cjs tests/pilot-config-preflight.test.mjs
       - name: Actual credential-free Wrangler dry-run, disabled route only
         run: |
           set -euo pipefail
