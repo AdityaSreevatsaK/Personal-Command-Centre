@@ -33,7 +33,7 @@ const job=truth([
  `j.revision=${d('jobRevision')}`,`j.fence=${d('fence')}`,"j.state='completed'",'j.lease_until_ms IS NULL',`j.policy_revision=${d('sourceRevision')}`,
  `j.due_ms<=${d('completedMs')}`,`${d('completedMs')}<j.deadline_ms`,
  `CASE WHEN json_valid(j.payload) THEN (${truth([opaque(jobId),`j.record_key=json_array(t.owner,t.recipient,'briefing.v2',${jobId})`,`j.payload=json_object('kind','intelligence-v2','jobId',${jobId},'source',${d('source')},'revision',${d('jobRevision')},'fence',${d('fence')},'state','completed')`])}) ELSE 0 END`,
- `EXISTS(SELECT 1 FROM pcc_automation_run u WHERE ${truth(['u.job_key=j.record_key','u.occurrence_key IS NULL','u.owner=t.owner','u.recipient=t.recipient','u.receipt_id=t.idem_key',`u.completed_ms=${d('completedMs')}`,"u.safe_code='SOURCE_REFRESHED'"])})`
+ 'u.occurrence_key IS NULL','u.owner=t.owner','u.recipient=t.recipient','u.receipt_id=t.idem_key',`u.completed_ms=${d('completedMs')}`,"u.safe_code='SOURCE_REFRESHED'"
 ]);
 const retainedSource=`EXISTS(SELECT 1 FROM tx_source s WHERE ${truth([`s.source_key=${sourceKey}`,'s.owner=t.owner',"s.kind='intelligence-v2'","s.id='inventory'",'s.generation IS NULL',`s.revision>=${d('revision')}`,`s.payload=json_object('kind','intelligence-v2','targetId','inventory','revision',s.revision)`])})`;
 const event=intelligenceV2HistoricalEventEvidence;
@@ -42,9 +42,9 @@ const validReceipt=truth([
  integer(d('revision')),`${d('revision')}=t.expected_revision+1`,known(d('source')),integer(d('sourceRevision')),hex(d('digest')),hex(d('transitionDigest')),
  integer(d('jobRevision'),2),integer(d('fence')),integer(d('epoch')),integer(d('completedMs'),0),hex(d('captureDigest')),`${d('captureDigest')}=t.capture_binding_digest`,
  "json_type(v.payload,'$.data.runFailed') IN('true','false')",
- retainedSource,event,`EXISTS(SELECT 1 FROM pcc_automation_job j WHERE ${job})`
+ retainedSource,event,`EXISTS(SELECT 1 FROM pcc_automation_job j JOIN pcc_automation_run u ON u.job_key=j.record_key WHERE ${job})`
 ]);
 // Never require historical snapshot bytes to remain current after a later refresh.
-export const intelligenceV2TerminalEvidence=`EXISTS(SELECT 1 FROM tx_receipt v WHERE ${truth(['v.record_key=t.receipt_key','v.owner=t.owner','v.recipient=t.recipient',`v.source_key=${sourceKey}`,'v.digest=t.digest','length(CAST(v.payload AS BLOB))<=4096',`CASE WHEN json_valid(v.payload) THEN COALESCE((${validReceipt}),0) ELSE 0 END`])})`;
+export const intelligenceV2TerminalEvidence=`EXISTS(SELECT 1 FROM tx_receipt v WHERE ${truth(['v.record_key=t.receipt_key','v.owner=t.owner','v.recipient=t.recipient',`v.source_key=${sourceKey}`,'v.digest=t.digest','length(CAST(v.payload AS BLOB))<=4096',`CASE WHEN json_valid(v.payload) THEN (${validReceipt}) ELSE 0 END`])})`;
 // Include when either discriminator is present: malformed pair must block.
-export const intelligenceV2Blocked=`CASE WHEN t.kind='intelligence-v2' OR t.operation='REFRESH:intelligence:v2' THEN CASE WHEN ${intelligenceV2AttemptShape} THEN (t.state='committed' AND NOT (${intelligenceV2TerminalEvidence})) ELSE 1 END ELSE 0 END`;
+export const intelligenceV2Blocked=`CASE WHEN (t.kind='intelligence-v2' OR t.operation='REFRESH:intelligence:v2') IS NOT TRUE THEN 0 WHEN (${intelligenceV2AttemptShape}) IS NOT TRUE THEN 1 WHEN t.state='committed' THEN NOT (${intelligenceV2TerminalEvidence}) ELSE 0 END`;
