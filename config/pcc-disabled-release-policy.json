@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "base": "bd14db5395e59eafa2e62d776cdabb7b270292547651cadb623b4ddfba0bfc2f",
+  "source": "c97da15069d8e92338d0ee1ecd5b08661a4c6f6e9584da971fbef9a57a6496bf",
+  "tree": "53243cd00fb90f30139b254b6a7aa9e1f0c73560c3277b3d982ed6db230b69d0",
+  "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
+  "allowedDelta": [
+    ".github/workflows/pcc-release-codeql.yml",
+    ".github/workflows/pcc-verify-release.yml",
+    "scripts/pcc-release-package.mjs",
+    "scripts/pcc-release-publish.mjs",
+    "tests/pcc-automated-release.test.mjs",
+    "tests/pilot-config-preflight.test.mjs",
+    "tests/pilot-root-readiness-native.test.cjs"
+  ]
+}
