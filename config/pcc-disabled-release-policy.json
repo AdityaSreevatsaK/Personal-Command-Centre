@@ -1,20 +1,26 @@
 {
   "version": 2,
   "base": "bd14db5395e59eafa2e62d776cdabb7b270292547651cadb623b4ddfba0bfc2f",
-  "source": "99df9cbad7ff73ca098a75df2f3cff08ec5bc24b1624ea980d7c8f3f71c11221",
-  "tree": "7beb083645b7594fb73b24c26d9a17196f0f6264c4196e361807025171253996",
+  "source": "bd3a81f8420d4422119bb7126bfd8d357449f9d4c43838ee470a4737a452d7c2",
+  "tree": "b22fc089f5adaa033bcccb3dd013b08930ac2c11fcbc3d762d070f4354b3aa23",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
     ".github/workflows/pcc-release-codeql.yml",
     ".github/workflows/pcc-verify-release.yml",
+    "apps/api/src/auth/pilot-init-diagnostic.ts",
+    "apps/api/src/auth/pilot-readiness.ts",
+    "apps/api/src/hosted-pilot.ts",
     "scripts/pcc-release-package.mjs",
     "scripts/pcc-release-publish.mjs",
     "scripts/pcc-release-target.mjs",
+    "scripts/pilot-config-preflight.mjs",
+    "scripts/pilot-init-probe.mjs",
     "tests/pcc-automated-release.test.mjs",
     "tests/pcc-release-target-fixture.mjs",
     "tests/pilot-config-preflight.test.mjs",
+    "tests/pilot-init-diagnostic-native.test.cjs",
     "tests/pilot-root-readiness-native.test.cjs"
   ],
-  "releaseParent": "7224e3833c239936e6cc18f03c4b2eb1052a0e5ad63f331f9d3f97cb95d70ffe",
-  "releasePR": 3
+  "releaseParent": "1c0800da63ff51c0f662d3f3a680306ea1fe6ed6727958da734b59dc3ea43cb4",
+  "releasePR": 7
 }

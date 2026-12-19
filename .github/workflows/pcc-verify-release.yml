@@ -49,5 +49,5 @@ jobs:
           if [ "$EVENT" = pull_request ] && [ "$BASE_REF" = master ]; then
             node --test tests/pcc-release-source.test.mjs tests/pcc-automated-release.test.mjs tests/pcc-release-preflight.test.mjs
           else
-            node --test tests/pilot-root-readiness-native.test.cjs tests/pilot-config-preflight.test.mjs tests/pcc-automated-release.test.mjs
+            node --test tests/pilot-root-readiness-native.test.cjs tests/pilot-init-diagnostic-native.test.cjs tests/pilot-config-preflight.test.mjs tests/pcc-automated-release.test.mjs
           fi
