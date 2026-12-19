@@ -21,8 +21,8 @@ async function connect(port,origin){
  const ws=new WebSocket(url.href);
  await new Promise((ok,no)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',no,{once:true});});
  let id=0,puts=0;const pending=new Map(),trace=[];
- const label=raw=>{try{const u=new URL(raw);if(u.origin!==origin)return null;const p=u.pathname;return ({'/':'root','/api/v1/auth/start':'start','/__fixture_authorize':'authorize','/api/v1/auth/callback':'callback','/api/v1/auth/session':'session','/api/v1/me':'scope','/api/v1/preferences':'preferences','/api/v1/health/profiles':'health-profiles','/api/v1/health/profile/select':'health-select','/api/v1/health/profile':'health-profile'})[p]??(/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p)?'asset':/^\/api\/v1\/health\/[^/]+\/(?:summary|write-status|manual\/[^/]+)$/.test(p)?'health-data':null);}catch{return null;}};
- const note=r=>{const route=label(r.url);if(route&&Number.isInteger(r.status)){if(trace.length>=64)trace.shift();trace.push({route,status:r.status});}};
+ const label=raw=>{try{const u=new URL(raw);if(u.origin!==origin)return null;const p=u.pathname;return ({'/':'root','/api/v1/auth/start':'start','/__fixture_authorize':'authorize','/api/v1/auth/callback':'callback','/api/v1/auth/session':'session','/api/v1/me':'scope','/api/v1/preferences':'preferences'})[p]??(/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p)?'asset':null);}catch{return null;}};
+ const note=r=>{const route=label(r.url);if(route&&trace.length<64&&Number.isInteger(r.status))trace.push({route,status:r.status});};
  ws.addEventListener('message',e=>{const m=JSON.parse(e.data);
   if(m.id){const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);if(m.error)p.no(Error('CDP command failed'));else p.ok(m.result);}
   if(m.method==='Network.responseReceived')note(m.params.response);
@@ -32,7 +32,7 @@ async function connect(port,origin){
  const call=(method,params={},timeout=10000)=>new Promise((ok,no)=>{const k=++id,timer=setTimeout(()=>{pending.delete(k);no(Error('CDP timeout'));},timeout);pending.set(k,{ok,no,timer});ws.send(JSON.stringify({id:k,method,params}));});
  const run=async expression=>{const x=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(x.exceptionDetails)throw Error('browser evaluation failed');return x.result.value;};
  const close=()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();};
- return {call,run,close,puts:()=>puts,trace:()=>trace.slice(),clearTrace:()=>{trace.length=0;}};
+ return {call,run,close,puts:()=>puts,trace:()=>trace.slice()};
 }
 test('actual dual-profile A-B-A rejects a delayed receipt and stale generation, reloads and signs out',{timeout:240000},async t=>{
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;
@@ -76,6 +76,7 @@ test('actual dual-profile A-B-A rejects a delayed receipt and stale generation, 
    if(window.__dualHold&&args[1]?.method==='PUT'&&typeof args[0]==='string'&&args[0].startsWith('/api/v1/health/synthetic-profile/manual/')){
     window.__dualHold=false;window.__dualHeld=response.status===201;
     await new Promise(resolve=>{window.__dualRelease=resolve;});
+    window.__dualReleased=true;
    }
    return response;
   };
@@ -106,8 +107,8 @@ test('actual dual-profile A-B-A rejects a delayed receipt and stale generation, 
  await b.run('window.__dualHold=true');await save('81','health-dual-a');
  await until(()=>b.run('window.__dualHeld===true&&typeof window.__dualRelease==="function"'));
  a.equal(b.puts(),1);
- b.clearTrace();await click('Synthetic profile B','[aria-label="Health profiles"] button');
- try{await waitText('Synthetic profile B');await waitText('750 mL');await waitText('Write admission ready');}catch(e){const state=await b.run(`(()=>{const panel=document.querySelector('.ha-feature'),s=document.querySelector('[aria-label="Health profile"]'),g=document.querySelector('[aria-label="Health profiles"]');return {panel:!!panel,profileB:panel?.innerText.includes('Synthetic profile B')===true,waterB:panel?.innerText.includes('750 mL')===true,writeReady:panel?.innerText.includes('Write admission ready')===true,switching:s?.innerText.includes('Switching health profile')===true,selectionUnavailable:s?.innerText.includes('Health selection unavailable')===true,profileGroup:!!g}})()`).catch(()=>null);const trace=b.trace();const readback=await b.run(`(async()=>{try{const r=await fetch('/api/v1/health/profiles',{cache:'no-store',credentials:'same-origin',redirect:'error'}),j=await r.json();return {status:r.status,revision:Number.isSafeInteger(j?.data?.revision)?j.data.revision:null,selectedA:j?.data?.profileId==='synthetic-profile',selectedB:j?.data?.profiles?.some(p=>p.label==='Synthetic profile B'&&p.profileId===j?.data?.profileId)===true}}catch{return {status:null}}})()`).catch(()=>null);console.log(JSON.stringify({phase:'dual-selection-denial',trace,state,readback}));throw e;}
+ await click('Synthetic profile B','[aria-label="Health profiles"] button');
+ await waitText('Synthetic profile B');await waitText('750 mL');await waitText('Write admission ready');
  a.equal(await b.run('document.querySelector(".ha-feature").innerText.includes("81 kg")'),false);
  await save('67','health-dual-b');await waitText('Record saved.');await waitText('67 kg');await ready();
  a.equal(b.puts(),2);
@@ -115,6 +116,8 @@ test('actual dual-profile A-B-A rejects a delayed receipt and stale generation, 
  await waitText('Synthetic profile A');await waitText('81 kg');await waitText('250 mL');await ready();
  a.equal(await b.run('document.querySelector(".ha-feature").innerText.includes("67 kg")'),false);
  await b.run('window.__dualRelease();true');
+ await until(()=>b.run('window.__dualReleased===true'));
+ await b.run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
  await until(()=>b.run('document.querySelector(".ha-feature")?.innerText.includes("81 kg")===true'));
  a.equal(await b.run('document.querySelector(".ha-feature").innerText.includes("Record saved.")'),false);
  a.equal(b.puts(),2);
@@ -125,15 +128,24 @@ test('actual dual-profile A-B-A rejects a delayed receipt and stale generation, 
   const common={cache:'no-store',credentials:'same-origin',redirect:'error'};
   const stale=await fetch('/api/v1/health/synthetic-profile/summary?days=7',{...common,headers:{'X-PCC-Health-Selection':'1'}});
   const current=await (await fetch('/api/v1/health/profiles',common)).json();
+  const fresh=await (await fetch('/api/v1/health/synthetic-profile/summary?days=7',{...common,headers:{'X-PCC-Health-Selection':'3'}})).json();
+  const oldStatus=await fetch('/api/v1/health/synthetic-profile/write-status',{...common,headers:{'X-PCC-Health-Selection':'1'}});
+  const oldState=await oldStatus.json();
+  const oldHeaders={'Content-Type':'application/json','X-CSRF-Token':m.csrf,'X-PCC-Health-Selection':'1'};
+  const oldReconcile=await fetch('/api/v1/health/synthetic-profile/reconcile',{...common,method:'POST',headers:oldHeaders,body:JSON.stringify({attempt:null})});
+  const oldWrite=await fetch('/api/v1/health/synthetic-profile/manual/'+fresh.data.today+'/weightG',{...common,method:'PUT',headers:{...oldHeaders,'Idempotency-Key':'stale-generation-probe','If-Match':'"1"'},body:JSON.stringify({value:82000})});
+  const wrongProfile=await fetch('/api/v1/health/synthetic-profile-b/summary?days=7',{...common,headers:{'X-PCC-Health-Selection':'3'}});
+  const after=await (await fetch('/api/v1/health/synthetic-profile/summary?days=7',{...common,headers:{'X-PCC-Health-Selection':'3'}})).json();
   const foreign=await fetch('/api/v1/health/profile/select',{...common,method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':m.csrf},body:JSON.stringify({profileId:'unapproved',expectedRevision:current.data.revision})});
-  return {staleDenied:stale.status===403,foreignDenied:foreign.status===403,revision:current.data.revision};
+  return {staleDenied:stale.status===403,foreignDenied:foreign.status===403,revision:current.data.revision,staleStatusDenied:oldStatus.status===200&&oldState.data?.state==='unavailable',staleReconcileDenied:oldReconcile.status===403,staleWriteDenied:oldWrite.status===403,wrongProfileDenied:wrongProfile.status===404,unchanged:JSON.stringify(fresh.data)===JSON.stringify(after.data)};
  })()`);
- a.deepEqual(denied,{staleDenied:true,foreignDenied:true,revision:3});
+ a.deepEqual(denied,{staleDenied:true,foreignDenied:true,revision:3,staleStatusDenied:true,staleReconcileDenied:true,staleWriteDenied:true,wrongProfileDenied:true,unchanged:true});
+ a.equal(b.puts(),3);
  await b.run('window.__syntheticBeforeReload=true');await b.call('Page.reload');
  await until(()=>b.run('window.__syntheticBeforeReload!==true&&document.readyState!=="loading"'));
- await click('Health and analytics','nav button');await waitText('Synthetic profile A');await waitText('81 kg');await waitText('Write admission ready');a.equal(b.puts(),2);
+ await click('Health and analytics','nav button');await waitText('Synthetic profile A');await waitText('81 kg');await waitText('Write admission ready');a.equal(b.puts(),3);
  await click('Sign out');await until(()=>b.run('!document.querySelector(".ha-feature")'));
  await until(()=>b.run('document.querySelector("main [role=status]")?.textContent.trim()==="Signed out."'));
  a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/health/synthetic-profile/summary?days=7",{credentials:"same-origin",cache:"no-store",redirect:"error",headers:{"X-PCC-Health-Selection":"3"}});return r.status})()'),401);
- bodyComplete=true;console.log(JSON.stringify({phase:'dual-profile-body-complete',passed:true,puts:2,staleDenied:true,foreignDenied:true,oldReceiptRetired:true,logoutDenied:true}));
+ bodyComplete=true;console.log(JSON.stringify({phase:'dual-profile-body-complete',passed:true,puts:3,approvedWrites:2,deniedStaleWrite:1,staleDenied:true,foreignDenied:true,oldReceiptRetired:true,logoutDenied:true}));
 });
