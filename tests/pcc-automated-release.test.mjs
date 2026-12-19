@@ -19,7 +19,7 @@ test('publisher stage codes reject before upload; no raw provider or package err
  const expect=async(options,code)=>a.rejects(publish(options),e=>e.message===code&&e.stage===code&&!String(e).includes('private fake secret'));
  await expect({...args,targetsConfirmed:false},'INPUT_DENIED');a.equal(reads,0);
  await expect({...args,digest:'d'.repeat(64)},'PACKAGE_UNVERIFIED');a.equal(reads,0);
- await expect(args,'PREFLIGHT_TARGET_SUBDOMAIN_UNVERIFIED');a.ok(reads>0);a.equal(invocations,0);
+ await expect(args,'PREFLIGHT_TARGET_SUBDOMAIN_UNVERIFIED_TFFF');a.ok(reads>0);a.equal(invocations,0);
  await expect({...args,transport:async()=>{throw Error('private fake secret');}},'PREFLIGHT_REFERENCES_UNAVAILABLE');a.equal(invocations,0);
 });
 test('all CLI invocation and output failures remain uncertain, no automatic retry or postflight claim',async t=>{
@@ -39,7 +39,7 @@ test('all CLI invocation and output failures remain uncertain, no automatic retr
 });
 test('postflight reports exact target denial, unchanged deployment/version or wrong version; never repeats upload',async t=>{
  const x=fixture(t);
- for(const [kind,expected] of [['denied','POSTFLIGHT_TARGET_SUBDOMAIN_UNVERIFIED'],['unchanged','POSTFLIGHT_ACTIVE_UNCHANGED'],['same-version','POSTFLIGHT_VERSION_UNCHANGED'],['wrong-version','POSTFLIGHT_VERSION_MISMATCH'],['unavailable','POSTFLIGHT_REFERENCES_UNAVAILABLE']]){
+ for(const [kind,expected] of [['denied','POSTFLIGHT_TARGET_SUBDOMAIN_UNVERIFIED_TFFF'],['unchanged','POSTFLIGHT_ACTIVE_UNCHANGED'],['same-version','POSTFLIGHT_VERSION_UNCHANGED'],['wrong-version','POSTFLIGHT_VERSION_MISMATCH'],['unavailable','POSTFLIGHT_REFERENCES_UNAVAILABLE']]){
   let calls=0;
   const run={...x,db,account:'a'.repeat(32),token:'fixture-token-not-real-1234',targetsConfirmed:true,execute:()=>{calls++;return {status:0,stdout:'Current Version ID: '+(kind==='wrong-version'?version:newVersion)}},transport:async u=>{
    if(!calls||kind==='unchanged')return responseFor(u);
@@ -50,3 +50,6 @@ test('postflight reports exact target denial, unchanged deployment/version or wr
   await a.rejects(publish(run),e=>e.stage===expected&&e.message===expected);a.equal(calls,1);
  }
 });
+
+import {subdomainEvidence,safeSubdomainEvidence} from '../scripts/pcc-release-target.mjs';
+test('fixed field evidence never changes disabled scope',()=>{const values={A:undefined,F:false,M:'false',T:true};const p=(x,y)=>({...x==='A'?{}:{enabled:values[x]},...y==='A'?{}:{previews_enabled:values[y]}});for(const x of 'AFMT')for(const y of 'AFMT')for(const z of 'AFMT')for(const w of 'AFMT'){const code=x+y+z+w;a.equal(subdomainEvidence(p(x,y),p(z,w)),code);a.equal(safeSubdomainEvidence(code),code!=='FFFF');a.equal(targetStatus({...evidence,sub:p(x,y),workerInfo:{...workerInfo,subdomain:p(z,w)}},db),code==='FFFF'?'OK':'TARGET_SUBDOMAIN_UNVERIFIED');}a.equal(safeSubdomainEvidence('private fixture value'),false);a.equal(subdomainEvidence(undefined,null),'AAMM');});
