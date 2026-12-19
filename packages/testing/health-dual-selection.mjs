@@ -21,8 +21,11 @@ export function createDualHealthSelection(db,{owner,recipient,issuer,subject,pro
  async function select(b,expected,id,signal){
   if(!bound(b)||signal.aborted||!Number.isSafeInteger(expected)||expected<1||expected>=Number.MAX_SAFE_INTEGER-1||!approved.some(p=>p.profileId===id))return null;
   const prior=await list(b,signal);if(!prior||prior.revision!==expected||prior.profileId===id||signal.aborted)return null;
-  const q=await db.prepare(`UPDATE fixture_health_selection SET profile_id=?,revision=revision+1 WHERE owner_id=? AND session_id=? AND profile_id=? AND revision=? AND expires_at=? AND expires_at>${dbNow} AND ${dbNow}<? AND ${live}`).bind(id,owner,b.principal.sessionId,prior.profileId,expected,expires,b.scopeExpiresAtMs,...args(b.principal)).run();
-  if(q.success!==true||q.meta?.changes!==1||signal.aborted)return null;
+  const q=await db.prepare(`UPDATE fixture_health_selection SET profile_id=?,revision=revision+1 WHERE owner_id=? AND session_id=? AND profile_id=? AND revision=? AND expires_at=? AND expires_at>${dbNow} AND ${dbNow}<? AND ${live} RETURNING profile_id,revision`).bind(id,owner,b.principal.sessionId,prior.profileId,expected,expires,b.scopeExpiresAtMs,...args(b.principal)).all();
+  // D1 metadata may count trigger effects; prove exactly the CAS row instead.
+  // Synthetic fixture diagnostics are counts and booleans only.
+  console.log(JSON.stringify({phase:'fixture-health-cas',success:q.success===true,changes:q.meta?.changes??null,returned:Array.isArray(q.results)?q.results.length:null,exact:q.results?.[0]?.profile_id===id&&q.results?.[0]?.revision===expected+1}));
+  if(q.success!==true||!Array.isArray(q.results)||q.results.length!==1||q.results[0]?.profile_id!==id||q.results[0]?.revision!==expected+1||signal.aborted)return null;
   const result=await list(b,signal);return result?.profileId===id&&result.revision===expected+1?result:null;
  }
  return Object.freeze({sync,read,selection:Object.freeze({list,select})});
