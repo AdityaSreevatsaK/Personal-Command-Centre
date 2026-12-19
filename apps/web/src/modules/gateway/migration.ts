@@ -36,13 +36,13 @@ export function previewMigration(directory:Directory,raw:unknown):Preview{
   else if(!categoryId){categoryId=allocate();if(!add({kind:'createCategory',label,order},categoryId))return bad();categoriesToAdd++;}
   for(const rawLink of rawCategory.links){
    if(++count>LIMITS.links||!exact(rawLink,['label','url','order'])||typeof rawLink.label!=='string'||typeof rawLink.url!=='string'||typeof rawLink.order!=='number')return bad();
-   const safe=httpsUrl(rawLink.url);if(!safe)return bad();
+   const linkLabel=rawLink.label,safe=httpsUrl(rawLink.url);if(!safe)return bad();
    const check=apply({ownerId:owner,directory:{categories:[{id:'validation',label:'Validation',order:0,revision:1}],links:[]}},owner,{kind:'createLink',categoryId:'validation',label:rawLink.label,url:safe.url,order:rawLink.order},'validation-link');
    if(!check.ok)return bad();
    if(!categoryId){conflicts++;continue;}
-   const existing=state.directory.links.filter(l=>l.categoryId===categoryId&&(l.url===safe.url||normal(l.label)===normal(rawLink.label)));
+   const existing=state.directory.links.filter(l=>l.categoryId===categoryId&&(l.url===safe.url||normal(l.label)===normal(linkLabel)));
    if(existing.length){
-    if(existing.length===1&&existing[0]!.url===safe.url&&normal(existing[0]!.label)===normal(rawLink.label))duplicates++;
+    if(existing.length===1&&existing[0]!.url===safe.url&&normal(existing[0]!.label)===normal(linkLabel))duplicates++;
     else conflicts++;
     continue;
    }
