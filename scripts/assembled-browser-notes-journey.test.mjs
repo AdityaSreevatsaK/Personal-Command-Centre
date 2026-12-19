@@ -94,7 +94,10 @@ test('actual browser encrypted notes create, held edit, reconcile, reload, delet
  async function fill(title,body){
   await b.run('(()=>{const a=document.querySelector('+JSON.stringify(area+' input')+'),b=document.querySelector('+JSON.stringify(area+' textarea')+');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(a,'+JSON.stringify(title)+');a.dispatchEvent(new Event("input",{bubbles:true}));Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(b,'+JSON.stringify(body)+');b.dispatchEvent(new Event("input",{bubbles:true}));return true})()');
  }
- await click('Sign in');await click('Tasks and goals','nav button');await waitText('Encrypted records read back.');await ready();
+ let milestone='sign-in';b.beginDeleteTrace();
+ try{await click('Sign in');milestone='navigation';await click('Tasks and goals','nav button');milestone='readback';await waitText('Encrypted records read back.');milestone='ready';await ready();}
+ catch(e){const observed=await b.run('(()=>{const s=document.querySelector('+JSON.stringify(area)+');const p=s?.querySelector("[role=status]")?.textContent??"";return {notesPresent:!!s,readback:p.includes("Encrypted records read back"),unavailable:p.includes("unavailable"),blocked:p.includes("blocked"),fieldsetDisabled:s?.querySelector("fieldset")?.disabled??null,navPresent:!!document.querySelector("nav")}})()').catch(()=>null);console.log(JSON.stringify({phase:'initial-notes-readiness',milestone,observed,trace:b.trace()}));throw e;}
+ console.log(JSON.stringify({phase:'initial-notes-ready',trace:b.trace()}));
  a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/notes",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});return r.status})()'),401);
  const baseline=b.commands();a.equal(baseline,1);
  await fill('Synthetic note title','Synthetic secret text');await click('Save encrypted note',area+' button');await waitText('Committed and read back.');await waitText('Synthetic note title');await ready();a.equal(b.commands(),baseline+1);
