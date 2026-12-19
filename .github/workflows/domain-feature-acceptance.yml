@@ -1,0 +1,36 @@
+name: Locked affected domain feature acceptance
+on:
+  push:
+    branches: ['validation-festival-milestone-gateway-20261220']
+    paths: ['.github/workflows/domain-feature-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  affected:
+    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' && github.ref == 'refs/heads/validation-festival-milestone-gateway-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Verify reviewed lock and compile affected source
+        run: |
+          set -euo pipefail
+          test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
+          node scripts/validate-lock.mjs
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+          npm run check:snapshot
+          printf '%s\n' '{"extends":"./tsconfig.local.json","files":["apps/web/src/modules/productivity/milestone-title.ts"]}' > tsconfig.affected-ci.json
+          ./node_modules/.bin/tsc -p tsconfig.affected-ci.json
+      - name: Run only affected domain regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(mktemp -d "${RUNNER_TEMP:?missing runner temp}/pcc-domain.XXXXXX")
+          trap 'rm -rf -- "$state"' EXIT
+          env -i PATH="$PATH" HOME="$state" TMPDIR="$state" CI=true WRANGLER_SEND_METRICS=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false node --test tests/intelligence-public-v2.test.cjs tests/productivity-milestone-title.test.cjs tests/productivity-milestone-title-client.test.cjs tests/gateway-directory-request.test.cjs
