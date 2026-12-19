@@ -36,5 +36,7 @@ jobs:
         run: |
           npm run check:web
           npm run build:web
-      - name: Native D1 V2 affected rights race and recovery cases
-        run: node --test --test-name-pattern='native D1 (substitution|replace|expiry|revocation at terminal|lost acknowledgement)' tests/intelligence-v2-shared-native.test.cjs
+      - name: Native D1 V2 affected notes and finance historical integrity
+        run: |
+          node --test --test-name-pattern='native D1 V2 shared guard' tests/intelligence-v2-shared-native.test.cjs
+          node --test --test-name-pattern='FIN-NATIVE-02' tests/finance-shared-admission.test.cjs
