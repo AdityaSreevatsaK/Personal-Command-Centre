@@ -1,25 +1,17 @@
 {
   "version": 2,
-  "base": "2750caa7ada5abc5e0698ef7090180d6e72176f256b9741e9d9ec6b3eeba99f3",
-  "source": "1e74b3b05eb7a2ec143514497d50dc9479a5cf89c5ffcc5e4b5f893673e95847",
-  "tree": "d1c763264f63b962d0a473722b9f624b028813f056fcdaa501f9e3b705cbe898",
+  "base": "053eec8434aa5fe7042a165e5dec38b52160dc8bb6be97f1f7a99546941bfd38",
+  "source": "e87dbe7f45c08d85d2c41eef06106005791735920825e5c63bab38665fdfcef2",
+  "tree": "2ff8fde94c864e83547706539043d8de6764402b9e27ea6c8d6675d3a43a5f5c",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
-    ".github/workflows/pcc-verify-release.yml",
+    "apps/api/src/auth/oidc-flow.ts",
     "apps/api/src/auth/pilot-readiness.ts",
-    "apps/api/src/core/productivity-d1.ts",
-    "apps/api/src/core/productivity-write-route.ts",
     "apps/api/src/hosted-pilot.ts",
-    "apps/web/src/core/scoped-write.ts",
-    "apps/web/src/modules/productivity/ProductivityMigrationPanel.tsx",
-    "apps/web/src/modules/productivity/client.ts",
-    "apps/web/src/modules/workspace/LiveModules.tsx",
-    "tests/hosted-pilot.test.cjs",
-    "tests/productivity-canonical-only-write.test.cjs",
-    "tests/productivity-migration-attempt-client.test.cjs"
+    "tests/hosted-pilot.test.cjs"
   ],
-  "releaseParent": "2750caa7ada5abc5e0698ef7090180d6e72176f256b9741e9d9ec6b3eeba99f3",
-  "releasePR": 35,
+  "releaseParent": "053eec8434aa5fe7042a165e5dec38b52160dc8bb6be97f1f7a99546941bfd38",
+  "releasePR": 38,
   "reconciliation": {
     "source": "ac756efb7a155d02c9fbc4aae96375cdbe083d2fa026b52c22c4f6a9592c9b45",
     "startedAt": 1797706020000,
