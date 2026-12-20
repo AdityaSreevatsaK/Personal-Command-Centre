@@ -53,3 +53,23 @@ test('actual hosted Worker composes V2-only admitted recorded snapshot from exis
  const feed={...publicV2,news:[{...publicV2.news[0],acquisition:'feed'}]};a.equal((await get(route,{...active,PCC_PILOT_CONFIG:JSON.stringify({...f.config,publicV2:feed})})).status,503);
  f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();a.equal((await get(route)).status,401);
 });
+
+test('native START recovers only a scoped existing session; cookie-only and API conflicts never grant access',async t=>{
+ const f=await fixture(t),start='/api/v1/auth/start',status='/api/v1/auth/session';
+ const native={Origin:origin,'Sec-Fetch-Site':'same-origin','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
+ const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);
+ const h={...native,Cookie:session};
+ const before=f.db.prepare('SELECT COUNT(*) n FROM auth_login').get().n;
+ const api=await f.req(start,'POST',{Cookie:session,Origin:origin});a.equal(api.status,409);a.deepEqual(await api.json(),{code:'ALREADY_AUTHENTICATED'});
+ const recovered=await f.req(start,'POST',h);a.equal(recovered.status,303);a.equal(recovered.headers.get('Location'),'/');a.equal(recovered.headers.get('Set-Cookie'),null);a.equal(recovered.headers.get('Cache-Control'),'private, no-store');
+ const read={Cookie:session};a.equal((await f.req(status,'GET',read)).status,200);a.equal((await f.req('/','GET',read)).status,200);a.equal((await f.req('/api/v1/me','GET',read)).status,200);
+ // Keep canonical auth and root readiness intact; independently deny the scoped
+ // resolver only. This models a recognised cookie without current scope.
+ const DB={...f.env.DB,async batch(stmts){if(stmts.some(s=>s.sql.startsWith('SELECT recipient,authority_epoch,recovery_epoch,config_revision,enabled,reconciled FROM app_owner_scope')))return [{success:true,results:[]}];return f.env.DB.batch(stmts);}};
+ const noScope={...f.env,DB};
+ const blocked=await f.req(start,'POST',h,noScope);a.equal(blocked.status,409);a.equal(blocked.headers.get('Location'),null);a.equal(blocked.headers.get('Set-Cookie'),null);const body=await blocked.text();a.match(body,/Workspace unavailable/);a.doesNotMatch(body,/<form|<script|fixture-owner|fixture-subject/);
+ a.equal((await f.req(status,'GET',read,noScope)).status,401);a.equal((await f.req('/assets/main.js','GET',read,noScope)).status,401);
+ a.equal((await f.req(start,'POST',{...h,'Sec-Fetch-Site':'cross-site'})).status,403);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM auth_login').get().n,before);a.equal(f.calls(),2);
+ const anonymous=await f.req(start,'POST',native);a.equal(anonymous.status,303);a.equal(new URL(anonymous.headers.get('Location')).origin,issuer);a.ok(cookie(anonymous,'__Host-pcc-login'));
+});
