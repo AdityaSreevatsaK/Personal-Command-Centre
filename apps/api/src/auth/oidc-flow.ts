@@ -1,3 +1,4 @@
+import type {CallbackMark} from './callback-diagnostic';
 // Inactive server building block; never import into the synthetic preview.
 export const LOGIN_TTL_MS=5*60_000;
 export const instant=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
@@ -32,7 +33,7 @@ export interface OidcVerifier {
  exchangeVerified(input:Readonly<{code:string;issuer:string;clientId:string;redirectUri:string;verifier:string;nonce:string}>):Promise<unknown>;
 }
 function https(v:string,issuer=false):boolean {try{const u=new URL(v);return u.protocol==='https:'&&(u.href===v||(issuer&&u.href===v+'/'))&&!u.username&&!u.password&&!u.search&&!u.hash&&v.length<=2048;}catch{return false;}}
-export function createOidcFlow(config:OidcConfig,store:LoginStore,verifier:OidcVerifier,clock:()=>number){
+export function createOidcFlow(config:OidcConfig,store:LoginStore,verifier:OidcVerifier,clock:()=>number,mark:CallbackMark=()=>{}){
  const c=structuredClone(config),o=c.owner;
  if(!https(c.authorizationEndpoint)||!https(c.redirectUri)||!https(c.issuer,true)||!identity(c.clientId)||!opaque(o.ownerId)||o.issuer!==c.issuer||!identity(o.subject))throw Error('invalid OIDC configuration');
  const binding=JSON.stringify([c.issuer,c.clientId,c.authorizationEndpoint,c.redirectUri,o.ownerId,o.subject]);
@@ -47,12 +48,12 @@ export function createOidcFlow(config:OidcConfig,store:LoginStore,verifier:OidcV
    }catch{return null;}
   },
   async complete(state:unknown,browserSecret:unknown,code:unknown):Promise<VerifiedOwner|null>{
-   try{const now=clock();if(!instant(now)||!secret(state)||!secret(browserSecret)||typeof code!=='string'||code.length<1||code.length>4096||/[\u0000-\u0020\u007f-\u009f]/u.test(code))return null;
-    const sh=await hashSecret(state),bh=await hashSecret(browserSecret),r=await store.consume(sh,bh,now);
-    const at=clock();if(!r||r.stateHash!==sh||r.browserHash!==bh||r.binding!==binding||!secret(r.nonce)||!secret(r.verifier)||!instant(r.issuedAtMs)||!instant(r.expiresAtMs)||r.expiresAtMs-r.issuedAtMs!==LOGIN_TTL_MS||r.issuedAtMs>now||!instant(at)||at<now||at>=r.expiresAtMs)return null;
-    const claims=await verifier.exchangeVerified(Object.freeze({code,issuer:c.issuer,clientId:c.clientId,redirectUri:c.redirectUri,verifier:r.verifier,nonce:r.nonce}));
-    const end=clock();if(!instant(end)||end<at||end>=r.expiresAtMs||!claims||typeof claims!=='object'||Array.isArray(claims))return null;
-    const x=claims as Record<string,unknown>;
+   try{mark('FLOW_INPUT');const now=clock();if(!instant(now)||!secret(state)||!secret(browserSecret)||typeof code!=='string'||code.length<1||code.length>4096||/[\u0000-\u0020\u007f-\u009f]/u.test(code))return null;
+    mark('LOGIN_CONSUME');const sh=await hashSecret(state),bh=await hashSecret(browserSecret),r=await store.consume(sh,bh,now);
+    if(!r)return null;mark('FLOW_BINDING');const at=clock();if(r.stateHash!==sh||r.browserHash!==bh||r.binding!==binding||!secret(r.nonce)||!secret(r.verifier)||!instant(r.issuedAtMs)||!instant(r.expiresAtMs)||r.expiresAtMs-r.issuedAtMs!==LOGIN_TTL_MS||r.issuedAtMs>now||!instant(at)||at<now||at>=r.expiresAtMs)return null;
+    mark('TOKEN_INPUT');const claims=await verifier.exchangeVerified(Object.freeze({code,issuer:c.issuer,clientId:c.clientId,redirectUri:c.redirectUri,verifier:r.verifier,nonce:r.nonce}));
+    if(!claims)return null;mark('FLOW_TIME');const end=clock();if(!instant(end)||end<at||end>=r.expiresAtMs||!claims||typeof claims!=='object'||Array.isArray(claims))return null;
+    mark('FLOW_IDENTITY');const x=claims as Record<string,unknown>;
     // Deliberately only one audience; azp, if present, must match. Verified port owns JOSE.
     if(x.iss!==c.issuer||x.sub!==o.subject||!(x.aud===c.clientId||(Array.isArray(x.aud)&&x.aud.length===1&&x.aud[0]===c.clientId))||(x.azp!==undefined&&x.azp!==c.clientId)||x.nonce!==r.nonce||!instant(x.iat)||!instant(x.exp)||x.iat>Math.floor(end/1000)||x.exp<=Math.floor(end/1000)||x.exp<=x.iat||!instant(x.exp*1000))return null;
     const proof=Object.freeze({...o,expiresAtMs:Math.min(r.expiresAtMs,x.exp*1000)});proofs.add(proof);return proof;
