@@ -2,17 +2,20 @@
 export interface WriteGate { verify(signal:AbortSignal):Promise<boolean>; csrf():string|null; invalidate():void }
 export function createScopedProductivityWrite(gate:WriteGate,transport:typeof fetch=fetch):typeof fetch {
  return async(input,init)=>{
-  if(typeof input!=='string'||!/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(input))throw Error('UNAVAILABLE');
+  if(typeof input!=='string')throw Error('UNAVAILABLE');
+  const recovery=input==='/api/v1/productivity/reconcile';
+  if(!recovery&&!/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(input))throw Error('UNAVAILABLE');
   const collection=/^\/api\/v1\/(tasks|goals)$/.test(input),method=init?.method;
-  if(!method||(collection?method!=='POST':method!=='PATCH'&&method!=='DELETE'))throw Error('UNAVAILABLE');
-  if(method==='DELETE'?init?.body!=null:typeof init?.body!=='string'||new TextEncoder().encode(init.body).length>4096)throw Error('UNAVAILABLE');
+  if(!method||(recovery||collection?method!=='POST':method!=='PATCH'&&method!=='DELETE'))throw Error('UNAVAILABLE');
+  if(recovery||method==='DELETE'?init?.body!=null:typeof init?.body!=='string'||new TextEncoder().encode(init.body).length>4096)throw Error('UNAVAILABLE');
   const headers=new Headers(init?.headers),key=headers.get('Idempotency-Key'),rev=headers.get('If-Match');
-  if(!key||!/^[A-Za-z0-9_-]{1,128}$/.test(key)||(!collection&&(!rev||!/^"[1-9][0-9]*"$/.test(rev)))||(collection&&rev!==null))throw Error('UNAVAILABLE');
+  const operation=headers.get('X-PCC-Productivity-Operation'),match=operation===null?null:/^(POST|PATCH|DELETE):(task|goal):([A-Za-z0-9_-]{1,128})$/.exec(operation);
+  if(!key||!/^[A-Za-z0-9_-]{1,128}$/.test(key)||(recovery||collection?rev!==null:(!rev||!/^"[1-9][0-9]*"$/.test(rev)))||(recovery?(!match||match[0]!==operation||(match[1]==='POST'&&match[3]!=='collection')):operation!==null))throw Error('UNAVAILABLE');
   const signal=AbortSignal.any([init?.signal??new AbortController().signal,AbortSignal.timeout(15000)]);
   if(signal.aborted||!await gate.verify(signal)||signal.aborted)throw Error('UNAVAILABLE');
   const csrf=gate.csrf();if(!csrf||headers.get('X-CSRF-Token')!==csrf)throw Error('UNAVAILABLE');
-  const safe=new Headers({'Idempotency-Key':key,'X-CSRF-Token':csrf});if(rev!==null)safe.set('If-Match',rev);if(method!=='DELETE')safe.set('Content-Type','application/json');
-  const r=await transport(input,{method,headers:safe,...(method==='DELETE'?{}:{body:init!.body as string}),credentials:'same-origin',cache:'no-store',redirect:'error',signal});
+  const safe=new Headers({'Idempotency-Key':key,'X-CSRF-Token':csrf});if(rev!==null)safe.set('If-Match',rev);if(recovery&&operation!==null)safe.set('X-PCC-Productivity-Operation',operation);else if(method!=='DELETE')safe.set('Content-Type','application/json');
+  const r=await transport(input,{method,headers:safe,...(recovery||method==='DELETE'?{}:{body:init!.body as string}),credentials:'same-origin',cache:'no-store',redirect:'error',signal});
   if(r.status===401||r.status===403)gate.invalidate();
   if(!r.ok||!r.body||r.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'||signal.aborted)throw Error('UNAVAILABLE');
   const reader=r.body.getReader(),chunks:Uint8Array[]=[];let size=0;
