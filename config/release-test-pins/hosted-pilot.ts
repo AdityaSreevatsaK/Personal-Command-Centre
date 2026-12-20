@@ -1,4 +1,4 @@
-import {initialisePilot,pilotDenied,integer,object,classifyPilotConfig,CIMD_PATH,PILOT_CALLBACK_PATH,type PilotConfig as Config} from './auth/pilot-readiness';
+import {initialisePilot,pilotDenied,integer,object,classifyPilotConfig,CIMD_PATH,PILOT_CALLBACK_PATH,configCurrent,type PilotConfig as Config} from './auth/pilot-readiness';
 import {beginInitialisationProbe,diagnosticMode,INIT_PROOF,type InitStage} from './auth/pilot-init-diagnostic';
 import {beginPilotCallbackDiagnostic,type CallbackStage} from './auth/callback-diagnostic';
 // Hosted, synthetic, read-only pilot entry. No default credentials, fixture
@@ -20,10 +20,10 @@ const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.free
 export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string}>;
 const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/authorize',tokenEndpoint=issuer+'/oauth/token',jwksUri=issuer+'/oauth/jwks';
 async function readinessStatus(db:DB,c:Config,clock:()=>number):Promise<InitStage>{
- const start=clock();if(!integer(start,0)||start<c.issuedAtMs||start>=c.expiresAtMs)return 'D1_CLOCK_UNVERIFIED';
+ const start=clock();if(!configCurrent(c,start))return 'D1_CLOCK_UNVERIFIED';
  let rows;try{rows=await db.batch([db.prepare('SELECT 1 AS ready FROM auth_owner_authority a JOIN app_owner_scope s ON s.owner=a.owner AND s.authority_epoch=a.epoch WHERE a.owner=? AND a.issuer=? AND a.subject=? AND a.epoch=? AND a.active=1 AND a.reconciled=1 AND s.recipient=? AND s.recovery_epoch=? AND s.config_revision=? AND s.enabled=1 AND s.reconciled=1').bind(c.ownerId,issuer,c.subject,c.authorityEpoch,c.recipient,c.recoveryEpoch,c.configRevision)]);}catch{return 'D1_QUERY_UNAVAILABLE';}
  const end=clock();
- if(!integer(end,0)||end<start||end>=c.expiresAtMs)return 'D1_CLOCK_UNVERIFIED';
+ if(end<start||!configCurrent(c,end))return 'D1_CLOCK_UNVERIFIED';
  if(!Array.isArray(rows)||rows.length!==1)return 'D1_RESULT_UNVERIFIED';
  const r=rows[0],x=r?.results?.[0];if(r?.success!==true||!Array.isArray(r.results))return 'D1_RESULT_UNVERIFIED';
  if(r.results.length===0)return 'D1_AUTHORITY_NOT_READY';
@@ -43,30 +43,30 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  const init=await initialisePilot(env,hasDb&&hasAssets,clock,request);
  if(!init.ok)return deny(init.stage,init.stage==='REQUEST_FORBIDDEN'?403:503);
  const {config:c,authKey,secret}=init;
- // Public registration metadata only, during the existing valid attended lease.
+ // Public registration metadata only for the configured exact origin.
  // No request-derived host, provider credentials, identity, session or asset reads.
  if(u.pathname===CIMD_PATH){
-  if(probe||request.method!=='GET'||request.url!==c.origin+CIMD_PATH||c.clientId!==c.origin+CIMD_PATH||clock()>=c.expiresAtMs)return pilotDenied(request,404);
+  if(probe||request.method!=='GET'||request.url!==c.origin+CIMD_PATH||c.clientId!==c.origin+CIMD_PATH||!configCurrent(c,clock()))return pilotDenied(request,404);
   return Response.json({client_id:c.clientId,client_name:'Personal Command Centre',redirect_uris:[c.origin+PILOT_CALLBACK_PATH],token_endpoint_auth_method:'none',client_uri:c.origin},{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'",'Referrer-Policy':'no-referrer'}});
  }
- if(root||u.pathname==='/api/v1/auth/start'&&request.method==='POST'){stage=await readinessStatus(env.DB,c,clock);if(stage!=='ROOT_READY')return deny(stage);}
+ if(root||u.pathname==='/api/v1/auth/start'&&request.method==='POST'||u.pathname===PILOT_CALLBACK_PATH&&request.method==='GET'){stage=await readinessStatus(env.DB,c,clock);if(stage!=='ROOT_READY')return deny(stage);}
  stage='COMPOSITION_UNAVAILABLE';
- const oidc={issuer,clientId:c.clientId,authorizationEndpoint,redirectUri:c.origin+PILOT_CALLBACK_PATH,owner:{ownerId:c.ownerId,issuer,subject:c.subject}};
+ const oidc={issuer,clientId:c.clientId,authorizationEndpoint,redirectUri:c.origin+PILOT_CALLBACK_PATH,...(c.clientId===c.origin+CIMD_PATH?{scope:'openid profile' as const}:{}),owner:{ownerId:c.ownerId,issuer,subject:c.subject}};
  const diagnostic=await beginPilotCallbackDiagnostic(env.DB,request,c.origin,env.PCC_CALLBACK_DIAGNOSTIC==='1');
  const verifier=createRs256OidcVerifier({issuer,clientId:c.clientId,redirectUri:oidc.redirectUri,tokenEndpoint,jwksUri,...(secret===undefined?{}:{clientSecret:secret})},transport,clock,diagnostic?(stage=>diagnostic.mark(verifierStages[stage])):undefined);
- // Separate owner-configured short-lived authority, not a claim of actual
- // production recovery witness. D1 mirror must match; synthetic data only.
+ // Exact independently configured owner identity and scope must still match D1.
+ // Durable identity mode grants only the existing read-only base, never a domain grant.
  const scopeAuthority:CompositionOptions['scopeAuthority']={async resolve(p,epoch,now){
- if(p.ownerId!==c.ownerId||p.issuer!==issuer||p.subject!==c.subject||p.revoked!==false||epoch!==c.authorityEpoch||now<c.issuedAtMs||now>=c.expiresAtMs)return null;
+ if(p.ownerId!==c.ownerId||p.issuer!==issuer||p.subject!==c.subject||p.revoked!==false||epoch!==c.authorityEpoch||!configCurrent(c,now))return null;
  const rows=await env.DB.batch([env.DB.prepare('SELECT recipient,authority_epoch,recovery_epoch,config_revision,enabled,reconciled FROM app_owner_scope WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND enabled=1 AND reconciled=1').bind(c.ownerId,c.recipient,c.authorityEpoch,c.recoveryEpoch,c.configRevision)]);
- const r=rows[0],row=r?.results?.[0],end=clock(),deadline=Math.min(c.expiresAtMs,p.expiresAtMs);
+ const r=rows[0],row=r?.results?.[0],end=clock(),deadline=c.mode==='owner-read-only'?p.expiresAtMs:Math.min(c.expiresAtMs,p.expiresAtMs);
  if(rows.length!==1||r?.success!==true||!Array.isArray(r.results)||r.results.length!==1||!object(row)||row.recipient!==c.recipient||row.authority_epoch!==c.authorityEpoch||row.recovery_epoch!==c.recoveryEpoch||row.config_revision!==c.configRevision||row.enabled!==1||row.reconciled!==1||!integer(end,0)||end<now||end>=deadline)return null;
  return Object.freeze({ownerId:c.ownerId,sessionId:p.sessionId,authorityEpoch:c.authorityEpoch,recipientScope:c.recipient,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,expiresAtMs:deadline});
  }};
  // A current independent recorded inventory must be explicitly provisioned in
  // the existing private lease. The primary DB is never its issuer. No live feed,
  // domain write, fixture grant, extra binding or legacy V1 fallback is mounted.
- const readPorts:ReadPorts=c.publicV2!==undefined?{intelligence:{db:env.DB,v2:{db:env.DB,async readAuthority(binding,signal){
+ const readPorts:ReadPorts=c.mode==='synthetic-read-only'&&c.publicV2!==undefined?{intelligence:{db:env.DB,v2:{db:env.DB,async readAuthority(binding,signal){
   const now=clock(),p=binding.principal,a=c.publicV2;
   if(signal.aborted||!integer(now,0)||now<c.issuedAtMs||now>=c.expiresAtMs||now>=binding.scopeExpiresAtMs||p.kind!=='owner'||p.revoked!==false||p.ownerId!==c.ownerId||p.issuer!==issuer||p.subject!==c.subject||binding.recipientScope!==c.recipient||binding.authorityEpoch!==c.authorityEpoch||binding.recoveryEpoch!==c.recoveryEpoch||binding.configRevision!==c.configRevision||!object(a)||!integer(a.authorityExpiresAtMs)||now>=a.authorityExpiresAtMs)return null;
   return structuredClone(a);
@@ -77,8 +77,8 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  // exercise the anonymous static entry on the exact query-free root.
  const response=await app.fetch(probe?new Request(u.href,{method:'GET'}):request);
  await diagnostic?.finish();
- if(probe){const ok=response.status===200&&!response.headers.has('Set-Cookie')&&!response.headers.has('Location');void response.body?.cancel().catch(()=>{});return deny(clock()>=c.expiresAtMs?'CONFIG_EXPIRED':ok?'ROOT_READY':'ROOT_RESPONSE_UNVERIFIED');}
- if(clock()>=c.expiresAtMs||root&&response.status===503){void response.body?.cancel().catch(()=>{});return pilotDenied(request);}return response;
+ if(probe){const ok=response.status===200&&!response.headers.has('Set-Cookie')&&!response.headers.has('Location');void response.body?.cancel().catch(()=>{});return deny(!configCurrent(c,clock())?'CONFIG_EXPIRED':ok?'ROOT_READY':'ROOT_RESPONSE_UNVERIFIED');}
+ if(!configCurrent(c,clock())||root&&response.status===503){void response.body?.cancel().catch(()=>{});return pilotDenied(request);}return response;
  }catch{return deny(stage);}
  }});
 }
