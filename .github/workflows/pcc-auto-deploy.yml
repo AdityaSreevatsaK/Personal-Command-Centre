@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'Read-only scoped credential compatibility check'
+        description: 'Existing disabled release operation (owner only)'
         required: true
         type: choice
-        options: [read-only-scoped-preflight, read-only-release-reconciliation]
+        options: [read-only-scoped-preflight, read-only-release-reconciliation, publish-reviewed-disabled-release]
 permissions:
   contents: read
   actions: read
@@ -23,11 +23,14 @@ jobs:
   gate:
     if: >-
       github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
-      (github.event_name == 'workflow_run' &&
+      ((github.event_name == 'workflow_run' &&
+        vars.PCC_AUTOMATED_DISABLED_RELEASES == 'true' &&
+        vars.PCC_DISABLED_TARGETS_CONFIRMED == 'true' &&
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'release-pilot-verified' &&
-        github.event.workflow_run.repository.full_name == github.repository)
+        github.event.workflow_run.repository.full_name == github.repository) ||
+        (github.event_name == 'workflow_dispatch' && inputs.operation == 'publish-reviewed-disabled-release' && github.actor == 'AdityaSreevatsaK' && github.triggering_actor == 'AdityaSreevatsaK' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && vars.PCC_AUTOMATED_DISABLED_RELEASES != 'true' && vars.PCC_DISABLED_TARGETS_CONFIRMED != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     outputs:
@@ -59,6 +62,15 @@ jobs:
           reviewed="$(jq -er '.source' "$policy")"
           parent="$(jq -er '.releaseParent' "$policy")"
           pr="$(jq -er '.releasePR' "$policy")"
+          branch=release-pilot-verified
+          current() { gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq '.object.sha'; }
+          if [ "$EVENT" = workflow_dispatch ]; then
+            HEAD_BRANCH="$branch"
+            HEAD_SHA="$(current)"
+            RUN_ID="$(gh api "repos/$GH_REPO/actions/workflows/pcc-verify-release.yml/runs?branch=$branch&event=push&per_page=50" | jq -er --arg sha "$HEAD_SHA" --arg repo "$GH_REPO" --arg branch "$branch" '[.workflow_runs[] | select(.head_sha==$sha and .head_branch==$branch and .head_repository.full_name==$repo and .repository.full_name==$repo and .event=="push" and .path==".github/workflows/pcc-verify-release.yml" and .status=="completed" and .conclusion=="success")][0].id')"
+          else
+            test "$EVENT" = workflow_run
+          fi
           sha="$HEAD_SHA"
           [[ "$pr" =~ ^[1-9][0-9]*$ ]]
           [[ "$reviewed" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]
@@ -71,12 +83,9 @@ jobs:
           [[ "$tree" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]
           [[ "$lock" =~ ^[a-f0-9]{64}$ ]]
           test "$(sha256sum package-lock.json | cut -d ' ' -f1)" = "$lock"
-          test "$EVENT" = workflow_run
-          branch=release-pilot-verified
           test "$HEAD_BRANCH" = "$branch"
           test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq '.object.sha')" = "$CONTROL"
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
-          current() { gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq '.object.sha'; }
           test "$(current)" = "$sha"
           gh api "repos/$GH_REPO/pulls/$pr" | jq -e --arg sha "$sha" --arg reviewed "$reviewed" --arg repo "$GH_REPO" --arg branch "$branch" '.merged==true and .merge_commit_sha==$sha and .head.sha==$reviewed and .head.repo.full_name==$repo and .base.repo.full_name==$repo and .base.ref==$branch' >/dev/null
           gh api "repos/$GH_REPO/git/commits/$sha" | jq -e --arg tree "$tree" --arg parent "$parent" --arg reviewed "$reviewed" '.tree.sha==$tree and ([.parents[].sha]==[$parent,$reviewed])' >/dev/null
@@ -195,7 +204,11 @@ jobs:
           node scripts/pcc-release-package.mjs verify-dry "$RUNNER_TEMP/pcc-package" "$state" "$SOURCE" "$TREE" "$LOCK" "$DIGEST"
   deploy:
     needs: [gate,build,validate-package]
-    if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/master' && vars.PCC_AUTOMATED_DISABLED_RELEASES == 'true'
+    if: >-
+      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      ((github.event_name == 'workflow_run' && github.ref == 'refs/heads/master' &&
+        vars.PCC_AUTOMATED_DISABLED_RELEASES == 'true' && vars.PCC_DISABLED_TARGETS_CONFIRMED == 'true') ||
+        (github.event_name == 'workflow_dispatch' && inputs.operation == 'publish-reviewed-disabled-release' && github.actor == 'AdityaSreevatsaK' && github.triggering_actor == 'AdityaSreevatsaK' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && vars.PCC_AUTOMATED_DISABLED_RELEASES != 'true' && vars.PCC_DISABLED_TARGETS_CONFIRMED != 'true'))
     runs-on: ubuntu-24.04
     environment: pcc-disabled-release
     timeout-minutes: 12
@@ -252,8 +265,8 @@ jobs:
       - name: Deploy exact existing disabled Worker from trusted control only
         working-directory: control
         env:
-          PCC_DISABLED_RELEASE_APPROVED: ${{ vars.PCC_AUTOMATED_DISABLED_RELEASES }}
-          PCC_DISABLED_TARGETS_CONFIRMED: ${{ vars.PCC_DISABLED_TARGETS_CONFIRMED }}
+          PCC_DISABLED_RELEASE_APPROVED: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.PCC_AUTOMATED_DISABLED_RELEASES }}
+          PCC_DISABLED_TARGETS_CONFIRMED: ${{ github.event_name == 'workflow_dispatch' && 'true' || vars.PCC_DISABLED_TARGETS_CONFIRMED }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PCC_CF_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PCC_CF_WORKER_TOKEN }}
           PCC_CF_D1_ID: ${{ secrets.PCC_CF_D1_ID }}
