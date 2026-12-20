@@ -59,6 +59,7 @@ jobs:
           test "$GH_REPO" = 'AdityaSreevatsaK/Personal-Command-Centre'
           test "$(git rev-parse HEAD)" = "$CONTROL"
           policy=config/pcc-disabled-release-policy.json
+          test "$(jq -r '.target // "worker"' "$policy")" = worker
           reviewed="$(jq -er '.source' "$policy")"
           parent="$(jq -er '.releaseParent' "$policy")"
           pr="$(jq -er '.releasePR' "$policy")"

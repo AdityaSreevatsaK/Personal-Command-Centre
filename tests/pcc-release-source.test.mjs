@@ -9,3 +9,6 @@ test('altered verification, CodeQL, publisher, package verifier, tests, lock, un
 
 // Control-only read-only reconciliation regressions, no source/runtime mount.
 import './pcc-release-reconcile.test.mjs';
+
+// Explicit Pages policy cannot be consumed by the retained Worker publisher.
+test('Pages target must be explicitly selected; old Worker publisher fails closed',()=>{const pages={...p,target:'pages'};a.equal(checkEvidence(pages,e),false);a.equal(checkEvidence(pages,e,'pages'),true);a.equal(checkEvidence(p,e,'pages'),false);});

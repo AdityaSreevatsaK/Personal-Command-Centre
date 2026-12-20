@@ -41,3 +41,8 @@ Status vocabulary: **planned** = requirements only; **source** = code exists but
 4. Health synchronisation next, with consent/retention and source rights; Android deferred until browser milestones. Later protected finance/documents, richer analytics, media/engineering/career, notifications and backups.
 
 No owner-visible milestone in this sequence has yet been fully verified. Avoid further detached compatibility increments in place of mounting the real provider. Use [acceptance gates](operations/ACCEPTANCE.md) and [security](security/BOUNDARIES.md); update this page when new evidence changes the status.
+
+
+## Pages migration candidate
+
+The existing protected owner-only application is being adapted to a replacement Cloudflare Pages advanced-mode target. The source candidate reuses existing authentication, D1, React build and zero-cost controls; no schema change, domain grants or new auth provider. No production Pages deployment or provider acceptance is claimed. Existing Worker deployment retained disabled for rollback. Pages activation requires exact reviewed production project and release, all-request routing, fail-closed quota setting and production-only existing bindings. No repeated Worker OAuth attempts.
