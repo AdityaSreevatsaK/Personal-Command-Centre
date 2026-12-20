@@ -1,10 +1,11 @@
 const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 const {createHostedPilot}=require('../.build/apps/api/src/hosted-pilot');
-const origin='https://synthetic-pilot.invalid',issuer='https://huggingface.co';
+const globalOrigin='https://synthetic-pilot.invalid',origin=globalOrigin,issuer='https://huggingface.co';
 const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'='))?.split(';')[0];
 const b64=x=>Buffer.from(x).toString('base64url');
-async function fixture(t,publicClient=false,stable=false){
+async function fixture(t,publicClient=false,stable=false,pages=false){
+ const origin=pages?'https://fixture-pcc.pages.dev':globalOrigin;
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-hosted-pilot-')),db=new DatabaseSync(path.join(dir,'pilot.sqlite'));
  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
  db.exec('PRAGMA foreign_keys=ON');for(const n of ['0001_auth','0002_scope_preferences','0003_mvp_read_storage'])db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
@@ -24,7 +25,7 @@ async function fixture(t,publicClient=false,stable=false){
  const {clientId:ignoredClientId,...publicConfig}=config;
  const {issuedAtMs:ignoredIssue,expiresAtMs:ignoredExpiry,...identity}=publicConfig;
  const env={DB,ASSETS,PCC_PILOT_CONFIG:JSON.stringify(stable?{...identity,mode:'owner-read-only'}:publicClient?publicConfig:config),PCC_AUTH_KEY_HEX:Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),PCC_OIDC_CLIENT_SECRET:'fixture-only-secret'};
- const pilot=createHostedPilot(transport),req=(p,method='GET',headers={},override=env)=>pilot.fetch(new Request(p.startsWith('https:')?p:origin+p,{method,headers}),override);
+ const pilot=pages?require('../.build/apps/api/src/pages-entry').createPagesApplication(transport):createHostedPilot(transport),req=(p,method='GET',headers={},override=env)=>pilot.fetch(new Request(p.startsWith('https:')?p:origin+p,{method,headers}),override);
  async function login(beforeCallback=()=>{}){const r=await req('/api/v1/auth/start','POST',{Origin:origin});a.equal(r.status,303);const loc=new URL(r.headers.get('location'));a.equal(loc.origin,issuer);a.equal(loc.pathname,'/oauth/authorize');a.equal(loc.searchParams.get('scope'),publicClient?'openid profile':'openid');a.equal(loc.searchParams.get('client_id'),config.clientId);a.equal(loc.searchParams.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(loc.searchParams.get('code_challenge_method'),'S256');nonce=loc.searchParams.get('nonce');expectedChallenge=loc.searchParams.get('code_challenge');a.ok(nonce);a.ok(expectedChallenge);const state=loc.searchParams.get('state');const loginCookie=cookie(r,'__Host-pcc-login');a.ok(loginCookie);beforeCallback();return req('/api/v1/auth/callback?state='+encodeURIComponent(state)+'&code=fixture-code','GET',{Cookie:loginCookie,'Sec-Fetch-Site':'cross-site'});}
  return {env,db,req,login,config,subject:x=>{subject=x},assetReads:()=>assetReads,calls:()=>calls};
 }
@@ -142,4 +143,24 @@ test('stable owner callback denies revoked scope before exchanging code',async t
  const response=await f.login(()=>f.db.prepare('UPDATE app_owner_scope SET enabled=0').run());
  a.equal(response.status,503);a.equal(cookie(response,'__Host-pcc-session'),undefined);a.equal(f.calls(),0);
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM auth_session').get().n,0);
+});
+
+
+test('Pages canonical stable owner path reaches signed dashboard and denies preview, foreign origin, anonymous assets and revoked scope',async t=>{
+ const f=await fixture(t,true,true,true),site=f.config.origin;delete f.env.PCC_OIDC_CLIENT_SECRET;
+ const wrong=['https://abc.fixture-pcc.pages.dev','https://branch.fixture-pcc.pages.dev','https://another.pages.dev','https://fixture-pcc.workers.dev','https://fixture-pcc.pages.dev:8443'];
+ for(const host of wrong){for(const route of ['/','/.well-known/oauth-cimd','/api/v1/auth/start','/assets/main.js'])a.equal((await f.req(host+route,route.endsWith('/start')?'POST':'GET',{Origin:host})).status,403);}
+ const raw=JSON.parse(f.env.PCC_PILOT_CONFIG);
+ for(const bad of [undefined,'{',JSON.stringify({...raw,mode:'synthetic-read-only',issuedAtMs:Date.now()-1000,expiresAtMs:Date.now()+60000})])a.equal((await f.req('/assets/main.js','GET',{}, {...f.env,PCC_PILOT_CONFIG:bad})).status,503);
+ a.equal((await f.req('/assets/main.js')).status,401);a.equal((await f.req('/api/v1/auth/session')).status,401);a.equal(f.assetReads(),0);a.equal(f.calls(),0);
+ const metadata=await (await f.req('/.well-known/oauth-cimd')).json();a.equal(metadata.client_id,site+'/.well-known/oauth-cimd');a.deepEqual(metadata.redirect_uris,[site+'/api/v1/auth/callback']);a.equal(metadata.token_endpoint_auth_method,'none');
+ a.match(await (await f.req('/')).text(),/Sign in/);
+ const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);const h={Cookie:session};
+ a.equal(await (await f.req('/','GET',h)).text(),'synthetic pilot asset');
+ a.equal((await f.req('/api/v1/auth/session','GET',h)).status,200);const me=await f.req('/api/v1/me','GET',h);a.equal(me.status,200);a.deepEqual((await me.json()).data.capabilities,[]);
+ a.equal((await f.req('/assets/main.js','GET',h)).status,200);
+ a.equal((await f.req('/_worker.js','GET',h)).status,404);a.equal((await f.req('/_routes.json','GET',h)).status,404);
+ a.equal((await f.req('https://branch.fixture-pcc.pages.dev/','GET',h)).status,403);
+ f.db.prepare('UPDATE auth_owner_authority SET active=0').run();
+ a.equal((await f.req('/assets/main.js','GET',h)).status,401);a.equal((await f.req('/api/v1/auth/session','GET',h)).status,401);
 });

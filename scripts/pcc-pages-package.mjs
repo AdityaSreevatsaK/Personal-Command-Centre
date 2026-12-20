@@ -1,0 +1,49 @@
+// Reuse the locked esbuild used by the existing native Worker checks.
+// Produce a single Pages advanced-mode module and the existing React output.
+// Manifest is outside the deployable site; all files are enumerated and hashed.
+import fs from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';import {fileURLToPath} from 'node:url';
+const sha=b=>createHash('sha256').update(b).digest('hex'),hex=x=>typeof x==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(x);
+const fail=()=>{throw Error('PCC_PAGES_PACKAGE_DENIED');};
+const routes=JSON.stringify({version:1,include:['/*'],exclude:[]});
+const allowed=p=>['_worker.js','_routes.json','index.html'].includes(p)||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p);
+function scan(dir,rel=''){
+ const root=fs.lstatSync(dir);if(!root.isDirectory()||root.isSymbolicLink())fail();
+ const out=[];
+ for(const name of fs.readdirSync(dir)){
+  const p=rel?rel+'/'+name:name,absolute=path.join(dir,name),s=fs.lstatSync(absolute);
+  if(s.isSymbolicLink())fail();
+  if(s.isDirectory()){if(p!=='assets')fail();out.push(...scan(absolute,p));}
+  else {if(!s.isFile()||!allowed(p)||s.size<1||s.size>4*1024*1024)fail();const bytes=fs.readFileSync(absolute),str=bytes.toString('utf8');
+   if(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|hf_[A-Za-z0-9]{24,}|__fixture_authorize|Lock synthetic notes device|Synthetic secret text|sourceMappingURL=/.test(str))fail();
+   out.push({path:p,size:s.size,sha256:sha(bytes)});
+  }
+ }
+ return out.sort((a,b)=>a.path.localeCompare(b.path,'en'));
+}
+function manifest(dir,source,tree,lock){
+ if(!hex(source)||!hex(tree)||!/^[a-f0-9]{64}$/.test(lock))fail();
+ const site=path.join(dir,'site'),files=scan(site);
+ if(files.length<4||files.length>32||files.reduce((n,e)=>n+e.size,0)>8*1024*1024||!['_worker.js','_routes.json','index.html'].every(p=>files.some(f=>f.path===p))||!files.some(f=>/^assets\/.+\.js$/.test(f.path))||fs.readFileSync(path.join(site,'_routes.json'),'utf8')!==routes)fail();
+ return JSON.stringify({version:1,target:'pages',source,tree,lock,files});
+}
+export function verify(dir,source,tree,lock,digest){
+ if(!/^[a-f0-9]{64}$/.test(digest)||JSON.stringify(fs.readdirSync(dir).sort())!=='["manifest.json","site"]')fail();
+ const f=path.join(dir,'manifest.json'),s=fs.lstatSync(f);if(!s.isFile()||s.isSymbolicLink()||s.size>8192)fail();
+ const raw=fs.readFileSync(f,'utf8');if(sha(raw)!==digest||raw!==manifest(dir,source,tree,lock))fail();
+ return true;
+}
+export async function build(dir,source,tree,lock){
+ const {buildSync}=await import('esbuild');
+ fs.mkdirSync(dir,{mode:0o700});const site=path.join(dir,'site');fs.cpSync('dist/web',site,{recursive:true,errorOnExist:true,force:false});
+ const worker=path.join(site,'_worker.js');if(fs.existsSync(worker)||fs.existsSync(path.join(site,'_routes.json')))fail();
+ buildSync({entryPoints:['apps/api/src/pages-entry.ts'],bundle:true,format:'esm',platform:'browser',target:'es2022',outfile:worker,logLevel:'silent',sourcemap:false});
+ fs.writeFileSync(path.join(site,'_routes.json'),routes,{flag:'wx'});
+ const raw=manifest(dir,source,tree,lock),digest=sha(raw);fs.writeFileSync(path.join(dir,'manifest.json'),raw,{flag:'wx'});verify(dir,source,tree,lock,digest);return digest;
+}
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+ try{const [mode,dir,source,tree,lock,digest]=process.argv.slice(2);
+  if(mode==='build')console.log('PCC_PAGES_PACKAGE_SHA256='+await build(dir,source,tree,lock));
+  else if(mode==='verify'){verify(dir,source,tree,lock,digest);console.log('PCC_PAGES_PACKAGE_VERIFIED');}
+  else fail();
+ }catch{console.error('PCC_PAGES_PACKAGE_DENIED');process.exitCode=1;}
+}
