@@ -2,6 +2,7 @@
 // Inputs are trusted server-captured metadata and independently verified current authority,
 // never a browser assertion or a request to execute/replay the original mutation.
 import {authorize,type Principal} from '../auth/context';
+import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {deriveOwnerPrincipal} from '../security/session-guard';
 
 type Owner=Extract<Principal,{kind:'owner'}>;
@@ -37,7 +38,7 @@ const lookup=`SELECT a.session,a.authority,a.authority_epoch,a.recovery_epoch,a.
  * Production additionally requires independent retention/recovery authority, primary D1
  * semantics, verified token/origin resolution and an authoritative submission ledger.
  */
-export async function reconcileProductivityReceipt(db:ReadDatabase,current:CurrentBinding,captured:CapturedAttempt,clock:()=>number):Promise<Reconciliation>{
+export async function reconcileProductivityReceipt(db:ReadDatabase,current:CurrentBinding,captured:CapturedAttempt,clock:()=>number,canonical?:Readonly<{deadline:number;issuedAtMs:number}>):Promise<Reconciliation>{
  try{
   const b=structuredClone(current),attempt=structuredClone(captured),x=attempt.input,p=b.principal,now=clock();
   if(!integer(now,0)||!integer(b.requestNowMs,0)||b.requestNowMs>now||authorize(p,{kind:'owner'},{ownerId:x.ownerScope},now)!=='allow'||p.kind!=='owner'
@@ -48,14 +49,19 @@ export async function reconcileProductivityReceipt(db:ReadDatabase,current:Curre
   if(x.id===null){if(x.operation!==`POST:${x.kind}:collection`||x.expectedRevision!==null)return unresolved;revision=1;}
   else{if(!opaque(x.id)||![`PATCH:${x.kind}:${x.id}`,`DELETE:${x.kind}:${x.id}`].includes(x.operation)||!integer(x.expectedRevision)||x.expectedRevision===Number.MAX_SAFE_INTEGER)return unresolved;revision=x.expectedRevision+1;}
   const key=JSON.stringify([x.ownerScope,b.recipientScope,x.operation,x.key]);
-  const results=await db.batch([db.prepare(lookup).bind(key,x.ownerScope,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,now,p.expiresAtMs)]);
+  const deadline=canonical?.deadline??p.expiresAtMs;
+  if(!integer(deadline)||deadline>p.expiresAtMs||deadline<=now)return unresolved;
+  const liveGuard=canonical?canonicalProductivityGuard(b,deadline,canonical.issuedAtMs):null;
+  const sql=liveGuard?lookup.replace(' LIMIT 1',' AND a.session IS NULL AND a.authority IS NULL AND '+liveGuard.sql+' LIMIT 1'):lookup;
+  const results=await db.batch([db.prepare(sql).bind(key,x.ownerScope,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,now,deadline,...(liveGuard?.args??[]))]);
   const result=results[0];if(results.length!==1||result?.success!==true||!Array.isArray(result.results)||result.results.length!==1)return unresolved;
   const r=result.results[0],after=clock();
-  if(!record(r)||!integer(r.now_ms,0)||r.now_ms<now||r.now_ms>=p.expiresAtMs||!integer(after,0)||after<now||after>=p.expiresAtMs
+  if(!record(r)||!integer(r.now_ms,0)||r.now_ms<now||r.now_ms>=deadline||!integer(after,0)||after<now||after>=deadline
     ||r.owner!==x.ownerScope||r.recipient!==b.recipientScope||r.record_key!==key||r.digest!==x.digest||r.authority_epoch!==b.authorityEpoch||r.recovery_epoch!==b.recoveryEpoch||r.config_revision!==b.configRevision||!integer(r.mutation_epoch,0))return unresolved;
-  const authority=json(r.authority,4096),session=json(r.session,4096);
+  if(canonical){if(r.session!==null||r.authority!==null)return unresolved;}
+  else{const authority=json(r.authority,4096),session=json(r.session,4096);
   const live=deriveOwnerPrincipal(session,authority,null,Math.max(after,r.now_ms));
-  if(!live||!record(authority)||authority.authorityEpoch!==b.authorityEpoch||live.ownerId!==p.ownerId||live.sessionId!==p.sessionId||live.issuer!==p.issuer||live.subject!==p.subject||live.csrf!==p.csrf||live.expiresAtMs!==p.expiresAtMs)return unresolved;
+  if(!live||!record(authority)||authority.authorityEpoch!==b.authorityEpoch||live.ownerId!==p.ownerId||live.sessionId!==p.sessionId||live.issuer!==p.issuer||live.subject!==p.subject||live.csrf!==p.csrf||live.expiresAtMs!==p.expiresAtMs)return unresolved;}
   const stored=json(r.payload,4096);
   if(!exact(stored,['recordKey','digest','data'])||stored.recordKey!==key||stored.digest!==x.digest||!exact(stored.data,['id','kind','revision']))return unresolved;
   const d=stored.data;
