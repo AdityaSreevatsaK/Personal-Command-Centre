@@ -1,4 +1,4 @@
-import {initialisePilot,pilotDenied,integer,object,classifyPilotConfig,type PilotConfig as Config} from './auth/pilot-readiness';
+import {initialisePilot,pilotDenied,integer,object,classifyPilotConfig,CIMD_PATH,PILOT_CALLBACK_PATH,type PilotConfig as Config} from './auth/pilot-readiness';
 import {beginInitialisationProbe,diagnosticMode,INIT_PROOF,type InitStage} from './auth/pilot-init-diagnostic';
 import {beginPilotCallbackDiagnostic,type CallbackStage} from './auth/callback-diagnostic';
 // Hosted, synthetic, read-only pilot entry. No default credentials, fixture
@@ -43,11 +43,17 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  const init=await initialisePilot(env,hasDb&&hasAssets,clock,request);
  if(!init.ok)return deny(init.stage,init.stage==='REQUEST_FORBIDDEN'?403:503);
  const {config:c,authKey,secret}=init;
+ // Public registration metadata only, during the existing valid attended lease.
+ // No request-derived host, provider credentials, identity, session or asset reads.
+ if(u.pathname===CIMD_PATH){
+  if(probe||request.method!=='GET'||request.url!==c.origin+CIMD_PATH||c.clientId!==c.origin+CIMD_PATH||clock()>=c.expiresAtMs)return pilotDenied(request,404);
+  return Response.json({client_id:c.clientId,client_name:'Personal Command Centre',redirect_uris:[c.origin+PILOT_CALLBACK_PATH],token_endpoint_auth_method:'none',client_uri:c.origin},{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'",'Referrer-Policy':'no-referrer'}});
+ }
  if(root||u.pathname==='/api/v1/auth/start'&&request.method==='POST'){stage=await readinessStatus(env.DB,c,clock);if(stage!=='ROOT_READY')return deny(stage);}
  stage='COMPOSITION_UNAVAILABLE';
- const oidc={issuer,clientId:c.clientId,authorizationEndpoint,redirectUri:c.origin+'/api/v1/auth/callback',owner:{ownerId:c.ownerId,issuer,subject:c.subject}};
+ const oidc={issuer,clientId:c.clientId,authorizationEndpoint,redirectUri:c.origin+PILOT_CALLBACK_PATH,owner:{ownerId:c.ownerId,issuer,subject:c.subject}};
  const diagnostic=await beginPilotCallbackDiagnostic(env.DB,request,c.origin,env.PCC_CALLBACK_DIAGNOSTIC==='1');
- const verifier=createRs256OidcVerifier({issuer,clientId:c.clientId,redirectUri:oidc.redirectUri,tokenEndpoint,jwksUri,clientSecret:secret},transport,clock,diagnostic?(stage=>diagnostic.mark(verifierStages[stage])):undefined);
+ const verifier=createRs256OidcVerifier({issuer,clientId:c.clientId,redirectUri:oidc.redirectUri,tokenEndpoint,jwksUri,...(secret===undefined?{}:{clientSecret:secret})},transport,clock,diagnostic?(stage=>diagnostic.mark(verifierStages[stage])):undefined);
  // Separate owner-configured short-lived authority, not a claim of actual
  // production recovery witness. D1 mirror must match; synthetic data only.
  const scopeAuthority:CompositionOptions['scopeAuthority']={async resolve(p,epoch,now){
