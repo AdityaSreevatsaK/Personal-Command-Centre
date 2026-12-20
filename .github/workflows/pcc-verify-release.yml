@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.24.0'
@@ -52,3 +53,38 @@ jobs:
           else
             node --test tests/pilot-root-readiness-native.test.cjs tests/pilot-init-diagnostic-native.test.cjs tests/pilot-config-preflight.test.mjs tests/pcc-automated-release.test.mjs
           fi
+
+      - name: Build and validate Pages advanced-mode package
+        run: |
+          set -euo pipefail
+          node scripts/pcc-pages-package.mjs build dist/pages-package "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" "$(sha256sum package-lock.json | cut -d' ' -f1)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: github.event_name == 'push'
+        with:
+          ref: master
+          path: .build/pcc-control
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify trusted Pages promotion and immutable package
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          control="$(git -C .build/pcc-control rev-parse HEAD)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/master" --jq '.protected')" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/master" --jq '.commit.sha')" = "$control"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/release-pilot-verified" --jq '.protected')" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/release-pilot-verified" --jq '.commit.sha')" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          pr="$(jq -er '.releasePR' .build/pcc-control/config/pcc-disabled-release-policy.json)"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" | jq -e --arg sha "$GITHUB_SHA" '.merged==true and .merge_commit_sha==$sha and .base.ref=="release-pilot-verified"' >/dev/null
+          node .build/pcc-control/scripts/pcc-release-source.mjs "$GITHUB_WORKSPACE/.build/pcc-control" "$GITHUB_WORKSPACE" "$control" pages
+          node .build/pcc-control/scripts/pcc-pages-package.mjs verify dist/pages-package "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$(sha256sum package-lock.json | cut -d' ' -f1)" "$(sha256sum dist/pages-package/manifest.json | cut -d' ' -f1)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name == 'push'
+        with:
+          name: pcc-reviewed-pages-package
+          path: dist/pages-package/
+          if-no-files-found: error
+          retention-days: 1
