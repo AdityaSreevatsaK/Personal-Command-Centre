@@ -41,8 +41,14 @@ export function noBlockingAttempts(excludeCurrent=false):string{
  * persisted session bytes. Non-secret instance metadata, never raw CSRF/token,
  * is bound to the exact command and scope. Session IDs must not be reused. */
 export async function captureBindingDigest(a:CapturedAttempt,b:CurrentBinding,sessionBytes:string):Promise<string>{
- const p=b.principal,x=a.input,s=JSON.parse(sessionBytes);
- if(!s||typeof s!=='object'||!Number.isSafeInteger(s.issuedAtMs)||s.issuedAtMs<0||s.issuedAtMs>=p.expiresAtMs||s.sessionId!==p.sessionId||s.ownerId!==p.ownerId||s.issuer!==p.issuer||s.subject!==p.subject||s.expiresAtMs!==p.expiresAtMs||s.authorityEpoch!==a.authorityEpoch||x.ownerScope!==p.ownerId||a.recipientScope!==b.recipientScope||a.authorityEpoch!==b.authorityEpoch||a.recoveryEpoch!==b.recoveryEpoch||!Number.isSafeInteger(b.configRevision)||b.configRevision<1)throw Error('capture binding');
- const bytes=new TextEncoder().encode(JSON.stringify(['pcc-productivity-original-capture-v1',x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,b.configRevision,p.sessionId,p.issuer,p.subject,s.issuedAtMs,p.expiresAtMs,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision]));
+ const p=b.principal,s=JSON.parse(sessionBytes);
+ if(!s||typeof s!=='object'||!Number.isSafeInteger(s.issuedAtMs)||s.issuedAtMs<0||s.issuedAtMs>=p.expiresAtMs||s.sessionId!==p.sessionId||s.ownerId!==p.ownerId||s.issuer!==p.issuer||s.subject!==p.subject||s.expiresAtMs!==p.expiresAtMs||s.authorityEpoch!==a.authorityEpoch )throw Error('capture binding');
+ return captureCanonicalBindingDigest(a,b,s.issuedAtMs);
+}
+// Same capture format, no persisted credential mirror or secret input.
+export async function captureCanonicalBindingDigest(a:CapturedAttempt,b:CurrentBinding,issuedAtMs:number):Promise<string>{
+ const p=b.principal,x=a.input;
+ if(!Number.isSafeInteger(issuedAtMs)||issuedAtMs<0||issuedAtMs>=p.expiresAtMs||x.ownerScope!==p.ownerId||a.recipientScope!==b.recipientScope||a.authorityEpoch!==b.authorityEpoch||a.recoveryEpoch!==b.recoveryEpoch||!Number.isSafeInteger(b.configRevision)||b.configRevision<1)throw Error('capture binding');
+ const bytes=new TextEncoder().encode(JSON.stringify(['pcc-productivity-original-capture-v1',x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,b.configRevision,p.sessionId,p.issuer,p.subject,issuedAtMs,p.expiresAtMs,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision]));
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
 }
