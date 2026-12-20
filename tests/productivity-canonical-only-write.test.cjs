@@ -43,3 +43,25 @@ test('canonical-only persisted create and exact lost-ACK reconciliation without 
 test('canonical-only revocation blocks admission and receipt before mutation',async t=>{
  const f=fixture(t);f.db.prepare('UPDATE auth_session SET revoked=1').run();a.equal(await f.status(),'blocked');a.deepEqual(await f.exec('denied-key'),denied);a.equal(f.rows('attempt').length,0);a.equal(f.rows('source').length,0);a.deepEqual(await f.reconcile('denied-key'),{status:'unresolved'});
 });
+
+test('canonical route resolves only exact original retained receipt, never replays a lost ACK',async t=>{
+ const f=fixture(t),{createProductivityWriteRoute}=require('../.build/apps/api/src/core/productivity-write-route'),{createApplication}=require('../.build/apps/api/src/core/application'),{createHash}=require('node:crypto');
+ const original='route-original',operation='POST:task:collection';
+ const digest=createHash('sha256').update(JSON.stringify([null,[['category',null],['due',null],['kind','task'],['priority','normal'],['title','Synthetic task']]])).digest('hex');
+ let lost=false;const db=f.port({after(stmts){if(!lost&&stmts.some(s=>s.sql.startsWith('INSERT INTO tx_receipt('))){lost=true;throw Error('lost response')}}});
+ a.deepEqual(await f.exec(original,db),denied);a.equal(lost,true);a.equal(f.rows('attempt')[0].state,'open');
+ let allowed=false,exact=false,proofCalls=0;
+ const current=async()=>({...f.current(),scopeExpiresAtMs:f.expiry});
+ const route=createProductivityWriteRoute({db,policy,canonicalOnly:true,available:async()=>false,authorize:async()=>{throw Error('recovery must never allocate')},receiptAuthority:async(c,x)=>{
+  proofCalls++;if(!allowed||x.key!==original||x.operation!==operation)return null;
+  return {owner,recipient,sessionId:c.principal.sessionId,authorityEpoch:c.authorityEpoch,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,operation,key:original,targetId:target,revision:1,digest:exact?digest:'0'.repeat(64),proofId:'independent-fixture-proof',deadlineMs:f.expiry};
+ }},current);
+ const app=createApplication({origin,verify:current,preferences:{read:async()=>null},assets:async()=>new Response(null),features:{productivity:{enabled:true,read:route.status,mutate:route.mutate,reconcile:route.reconcile}}});
+ const req=(key=original,token=csrf)=>app.fetch(new Request(origin+'/api/v1/productivity/reconcile',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':token,'Idempotency-Key':key,'X-PCC-Productivity-Operation':operation}}));
+ a.equal((await req(original,'wrong')).status,403);a.equal(proofCalls,0);
+ a.equal((await req()).status,503);a.equal(f.rows('attempt')[0].state,'open');
+ allowed=true;a.equal((await req('wrong-key')).status,503);a.equal((await req()).status,503);a.equal(f.rows('attempt')[0].state,'open');
+ exact=true;const res=await req();a.equal(res.status,200);a.deepEqual(await res.json(),{ok:true,data:{id:target,kind:'task',revision:1}});
+ a.equal(f.rows('attempt')[0].state,'committed');a.equal(f.rows('receipt').length,1);a.equal(f.rows('source').length,1);a.equal(f.rows('event').length,1);a.equal(f.rows('outbox').length,1);a.equal(f.rows('authority')[0].mutation_epoch,1);
+ allowed=false;a.equal((await req()).status,503);a.equal(f.rows('source').length,1);
+});

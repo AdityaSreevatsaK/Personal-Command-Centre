@@ -112,14 +112,15 @@ function fromRow(r:Row):CapturedAttempt|null{
  * it. The resolver's read is not sufficient on its own: atomically recheck the
  * receipt bytes/target retention, exact open fingerprint and current authority
  * when transitioning to committed. A committed row supports read-only reconciliation after response loss, only with no blocking owner attempt. Terminal no-effect is a separate signed-proof boundary. */
-export async function resolveAdmission(db:AdmissionDatabase,binding:CurrentBinding,receiptKey:string,clock:()=>number,deadlineMs?:number,requireCanonical:AdmissionMode=false):Promise<Reconciliation>{
+export async function resolveAdmission(db:AdmissionDatabase,binding:CurrentBinding,receiptKey:string,clock:()=>number,deadlineMs?:number,requireCanonical:AdmissionMode=false,expected?:Readonly<{targetId:string;revision:number;digest:string}>):Promise<Reconciliation>{
  try{
-  const b=structuredClone(binding);if(typeof receiptKey!=='string'||receiptKey.length>1024)return unknown;
+  const b=structuredClone(binding),proof=expected===undefined?undefined:structuredClone(expected);if(typeof receiptKey!=='string'||receiptKey.length>1024)return unknown;
+  if(proof&&(requireCanonical!=='canonical-only'||!opaque(proof.targetId)||!integer(proof.revision)||!validDigest(proof.digest)))return unknown;
   const guard=await authority(db,b,clock,deadlineMs,requireCanonical);if(!guard)return unknown;
   const live=withCanonical(b,guard,requireCanonical);
   const r=await one(db,`SELECT * FROM tx_attempt WHERE receipt_key=? AND owner=? AND recipient=? AND recovery_epoch=? AND state IN('open','committed') AND execution_used=1 AND ${live.sql}`,[receiptKey,b.principal.ownerId,b.recipientScope,b.recoveryEpoch,...live.args]);
-  if(!r)return unknown;const a=fromRow(r);if(!a)return unknown;
-  const outcome=await reconcileProductivityReceipt(db,b,a,clock,requireCanonical==='canonical-only'?{deadline:Number(guard[8]),issuedAtMs:Number(guard[9])}:undefined);if(outcome.status!=='committed')return unknown;
+  if(!r)return unknown;const a=fromRow(r);if(!a||proof&&a.input.digest!==proof.digest)return unknown;
+  const outcome=await reconcileProductivityReceipt(db,b,a,clock,requireCanonical==='canonical-only'?{deadline:Number(guard[8]),issuedAtMs:Number(guard[9])}:undefined);if(outcome.status!=='committed'||proof&&(outcome.receipt.id!==proof.targetId||outcome.receipt.revision!==proof.revision))return unknown;
   const fresh=await authority(db,b,clock,deadlineMs,requireCanonical);if(!fresh||(requireCanonical==='canonical-only'&&fresh[9]!==guard[9]))return unknown;
   const finalLive=withCanonical(b,fresh,requireCanonical);
   const x=a.input,d=outcome.receipt,target=JSON.stringify([x.ownerScope,x.kind,d.id]);
