@@ -52,17 +52,23 @@ function GatewayHost({session,instanceKey}:Host){
  return port?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={shortcutScope}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
 }
 function ProductivityHost({session,instanceKey}:Host){
- const [writable,setWritable]=useState(false);
  const read=useMemo(()=>transport({session,instanceKey},'productivity',p=>p==='/api/v1/productivity/write-status'||/^\/api\/v1\/(tasks|goals)\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?$/.test(p)),[session,instanceKey]);
- const check=async(signal:AbortSignal)=>{try{const x=await data(read,'/api/v1/productivity/write-status',signal);return object(x)&&Object.keys(x).length===1&&x.writable===true;}catch{return false;}};
- useEffect(()=>{const c=new AbortController();setWritable(false);void check(c.signal).then(ok=>{if(!c.signal.aborted)setWritable(ok)});return()=>c.abort();},[read]);
+ // The client belongs to the verified instance, not to its current write availability.
+ // Keep readback and confirmed migration receipts alive on a write-only rejection.
+ // A replacement session/instance still retires this gate and replaces the client.
+ const gate=useMemo(()=>({enabled:false}),[read]);
+ const [admitted,setAdmitted]=useState<typeof gate|null>(null);
+ const writable=admitted===gate&&gate.enabled;
+ const check=async(signal:AbortSignal)=>{try{const x=await data(read,'/api/v1/productivity/write-status',signal);return !signal.aborted&&object(x)&&Object.keys(x).length===1&&x.writable===true;}catch{return false;}};
+ useEffect(()=>{const c=new AbortController();gate.enabled=false;setAdmitted(a=>a===gate?null:a);void check(c.signal).then(ok=>{if(!c.signal.aborted&&ok){gate.enabled=true;setAdmitted(gate)}});return()=>{c.abort();gate.enabled=false}},[read,gate]);
  const write=useMemo(()=>createScopedProductivityWrite({verify:s=>session.verifyFeature(instanceKey,'productivity',s),csrf:()=>session.csrfFor(instanceKey),invalidate:()=>session.invalidate(instanceKey)}),[session,instanceKey]);
- const client=useMemo(()=>createProductivityClient(()=>writable?session.csrfFor(instanceKey)??'':'',async(input,init)=>{
+ const client=useMemo(()=>createProductivityClient(()=>gate.enabled?session.csrfFor(instanceKey)??'':'',async(input,init)=>{
   if(init?.method==='GET')return read(input,init);
-  if(!writable)throw Error('UNAVAILABLE');
-  const c=new AbortController();if(!await check(c.signal)){setWritable(false);throw Error('UNAVAILABLE');}
-  try{return await write(input,init);}catch(e){setWritable(false);throw e;}
- }),[read,write,writable,session,instanceKey]);
+  if(!gate.enabled)throw Error('UNAVAILABLE');
+  const deny=()=>{gate.enabled=false;setAdmitted(a=>a===gate?null:a);};
+  const signal=init?.signal??new AbortController().signal;if(signal.aborted||!await check(signal)||signal.aborted||!gate.enabled){deny();throw Error('UNAVAILABLE');}
+  try{return await write(input,init);}catch(e){deny();throw e;}
+ }),[read,write,gate,session,instanceKey]);
  return <ProductivityPanel client={client} readOnly={!writable}/>;
 }
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};

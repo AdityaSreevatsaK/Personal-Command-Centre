@@ -3,8 +3,11 @@ import type {Kind} from '../../../../api/src/modules/productivity/domain';
 import type {FormData,ProductivityClient} from './client';
 export type MigrationRow=Readonly<FormData&{kind:Kind}>;
 type ExportData=Readonly<{json:string;included:number;excluded:number}>;
-export type ImportPlan=Readonly<{rows:readonly MigrationRow[];adds:readonly MigrationRow[];duplicates:number;baseline:string;backup:ExportData}>;
-export type ImportResult={confirmed:readonly Detail[];status:'complete'|'unverified';attempted:number};
+type Preview=Readonly<{rows:readonly MigrationRow[];adds:readonly MigrationRow[];duplicates:number;baseline:string;backup:ExportData}>;
+type PlannedAttempt=Readonly<{index:number;kind:Kind;createKey:string;rollbackKey:string;digest:string}>;
+type AttemptReport=PlannedAttempt&{receipt:Receipt|null};
+export type ImportPlan=Preview&Readonly<{attempts:readonly PlannedAttempt[]}>;
+export type ImportResult={confirmed:readonly Detail[];status:'complete'|'unverified';attempted:number;attempts:readonly AttemptReport[]};
 const maxRows=50,maxBytes=65536;
 function deny():never{throw Error('MIGRATION_UNAVAILABLE')}
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -37,12 +40,21 @@ async function inventory(client:ProductivityClient,signal:AbortSignal):Promise<D
  }return out;
 }
 const baseline=(rows:readonly Detail[])=>JSON.stringify(rows.map(d=>[identity(d),d.revision,key(projection(d)),d.status,d.milestones.length]));
-export async function prepareImport(client:ProductivityClient,rows:readonly MigrationRow[],signal:AbortSignal):Promise<ImportPlan>{
+async function previewImport(client:ProductivityClient,rows:readonly MigrationRow[],signal:AbortSignal):Promise<Preview>{
  if(rows.length>maxRows)deny();const input=rows.map(row),existing=await inventory(client,signal),seen=new Set(existing.map(d=>key(projection(d)))),adds:MigrationRow[]=[];
  for(const r of input){const k=key(r);if(!seen.has(k)){adds.push(r);seen.add(k)}}
  for(const kind of ['task','goal'] as const)if(existing.filter(d=>d.kind===kind).length+adds.filter(d=>d.kind===kind).length>200)deny();
  return {rows:input,adds,duplicates:input.length-adds.length,baseline:baseline(existing),backup:exportRows(existing)};
 }
+// These keys identify possible submissions. They are not authority, a receipt,
+// or permission to retry. The server must retain its own canonical capture.
+async function digestRow(r:MigrationRow){const command:Record<string,unknown>={...r};const canonical=JSON.stringify([null,Object.keys(command).sort().map(k=>[k,command[k]])]);return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical))),b=>b.toString(16).padStart(2,'0')).join('');}
+export async function prepareImport(client:ProductivityClient,rows:readonly MigrationRow[],signal:AbortSignal):Promise<ImportPlan>{
+ const preview=await previewImport(client,rows,signal),attempts:PlannedAttempt[]=[];
+ for(const [index,r] of preview.adds.entries()){current(signal);attempts.push({index,kind:r.kind,createKey:crypto.randomUUID(),rollbackKey:crypto.randomUUID(),digest:await digestRow(r)});}
+ current(signal);return {...preview,attempts};
+}
+export function attemptReference(plan:ImportPlan):string{return JSON.stringify({format:'pcc-productivity-attempt-reference-v1',attempts:plan.attempts},null,2);}
 function exportRows(existing:readonly Detail[]):ExportData{
  const records=existing.filter(d=>d.status==='open'&&d.milestones.length===0).map(projection);
  if(records.length>maxRows)deny();const json=JSON.stringify({format:'pcc-productivity-v1',records},null,2);parseMigration(json);return {json,included:records.length,excluded:existing.length-records.length};
@@ -50,28 +62,31 @@ function exportRows(existing:readonly Detail[]):ExportData{
 export async function exportMigration(client:ProductivityClient,signal:AbortSignal):Promise<ExportData>{return exportRows(await inventory(client,signal))}
 function matches(d:Detail,r:MigrationRow,receipt:Receipt){return d.kind===r.kind&&d.id===receipt.id&&d.revision===1&&d.status==='open'&&d.milestones.length===0&&key(projection(d))===key(r)}
 export async function executeImport(client:ProductivityClient,plan:ImportPlan,signal:AbortSignal):Promise<ImportResult>{
- const fresh=await prepareImport(client,plan.rows,signal);if(fresh.baseline!==plan.baseline)deny();
+ const fresh=await previewImport(client,plan.rows,signal);if(fresh.baseline!==plan.baseline||JSON.stringify(fresh.adds)!==JSON.stringify(plan.adds)||plan.attempts.length!==fresh.adds.length)deny();
+ const used=new Set<string>(),attempts:AttemptReport[]=[];
+ for(const [index,r] of fresh.adds.entries()){const a=plan.attempts[index];if(!a||a.index!==index||a.kind!==r.kind||!opaque(a.createKey)||!opaque(a.rollbackKey)||a.createKey===a.rollbackKey||used.has(a.createKey)||used.has(a.rollbackKey)||a.digest!==await digestRow(r))deny();used.add(a.createKey);used.add(a.rollbackKey);attempts.push({...a,receipt:null});}
+ current(signal);
  const ids=new Set<string>((JSON.parse(fresh.baseline) as [string,number,string,string,number][]).map(x=>x[0]));
  const acknowledged:{row:MigrationRow;receipt:Receipt}[]=[];let attempted=0,uncertain=false;
- for(const r of fresh.adds){
+ for(const [index,r] of fresh.adds.entries()){
   if(signal.aborted){uncertain=true;break;}
-  try{attempted++;const {kind,...form}=r,receipt=await client.create(kind,form);current(signal);
+  try{attempted++;const a=attempts[index]!;const {kind,...form}=r,receipt=await client.create(kind,form,{key:a.createKey,signal});current(signal);
    if(!receipt||receipt.kind!==kind||!opaque(receipt.id)||receipt.revision!==1||ids.has(kind+':'+receipt.id))deny();
-   ids.add(kind+':'+receipt.id);acknowledged.push({row:r,receipt});
+   ids.add(kind+':'+receipt.id);attempts[index]!.receipt={...receipt};acknowledged.push({row:r,receipt});
   }catch{uncertain=true;break;}
  }
  const confirmed:Detail[]=[];
  try{const now=await inventory(client,signal);for(const a of acknowledged){const d=now.find(x=>x.kind===a.row.kind&&x.id===a.receipt.id);if(d&&matches(d,a.row,a.receipt))confirmed.push(d);else uncertain=true;}}
  catch{uncertain=true;}
- return {confirmed,status:uncertain?'unverified':'complete',attempted};
+ return {confirmed,status:uncertain?'unverified':'complete',attempted,attempts};
 }
 // Only live, verified receipts from this mounted import session may be rolled back.
 // Never accept a rollback file, delete a changed item, or retry an ambiguous DELETE.
-export async function rollbackImport(client:ProductivityClient,confirmed:readonly Detail[],signal:AbortSignal):Promise<{remaining:readonly Detail[];status:'complete'|'unverified'}>{
- if(confirmed.length>maxRows)deny();const remaining=[...confirmed],acknowledged=new Set<string>();let uncertain=false;
+export async function rollbackImport(client:ProductivityClient,result:ImportResult,signal:AbortSignal):Promise<{remaining:readonly Detail[];status:'complete'|'unverified'}>{
+ const confirmed=result.confirmed;if(confirmed.length>maxRows)deny();const remaining=[...confirmed],acknowledged=new Set<string>();let uncertain=false;
  try{const before=await inventory(client,signal);for(const original of [...confirmed].reverse()){
   current(signal);const d=before.find(x=>identity(x)===identity(original));if(!d||!matches(d,projection(original),{id:original.id,kind:original.kind,revision:1}))deny();
-  const receipt=await client.remove(d);current(signal);if(!receipt||receipt.id!==d.id||receipt.kind!==d.kind||receipt.revision!==2)deny();acknowledged.add(identity(d));
+  const found=result.attempts.filter(a=>a.receipt?.id===d.id&&a.kind===d.kind&&a.receipt.kind===d.kind&&a.receipt.revision===1);if(found.length!==1||!opaque(found[0]!.rollbackKey))deny();const receipt=await client.remove(d,{key:found[0]!.rollbackKey,signal});current(signal);if(!receipt||receipt.id!==d.id||receipt.kind!==d.kind||receipt.revision!==2)deny();acknowledged.add(identity(d));
  }}catch{uncertain=true;}
  try{const after=await inventory(client,signal);for(let i=remaining.length-1;i>=0;i--){const d=remaining[i]!;if(acknowledged.has(identity(d))&&!after.some(x=>identity(x)===identity(d)))remaining.splice(i,1);}}
  catch{uncertain=true;}
