@@ -65,3 +65,19 @@ test('canonical route resolves only exact original retained receipt, never repla
  a.equal(f.rows('attempt')[0].state,'committed');a.equal(f.rows('receipt').length,1);a.equal(f.rows('source').length,1);a.equal(f.rows('event').length,1);a.equal(f.rows('outbox').length,1);a.equal(f.rows('authority')[0].mutation_epoch,1);
  allowed=false;a.equal((await req()).status,503);a.equal(f.rows('source').length,1);
 });
+
+test('canonical write issuer receives exact decoded command fingerprint before durable admission',async t=>{
+ const f=fixture(t),{createProductivityWriteRoute}=require('../.build/apps/api/src/core/productivity-write-route'),{createHash}=require('node:crypto');
+ const current=async()=>({...f.current(),scopeExpiresAtMs:f.expiry});
+ let calls=0,wrong=true;
+ const digest=createHash('sha256').update(JSON.stringify([null,[['category',null],['due',null],['kind','task'],['priority','normal'],['title','Synthetic task']]])).digest('hex');
+ const port={db:f.port(),policy,canonicalOnly:true,available:async()=>true,authorize:async()=>{throw Error('legacy issuer must not be used')},authorizeCaptured:async(c,x,input)=>{
+  calls++;a.deepEqual(x,{kind:'task',id:null,method:'POST'});a.equal(input.digest,digest);a.equal(input.operation,'POST:task:collection');a.equal(input.expectedRevision,null);a.equal(input.ownerScope,owner);a.equal(Object.keys(input).length,7);a.equal(Object.isFrozen(input),true);a.equal(f.rows('attempt').length,0);
+  return {owner,recipient,sessionId:c.principal.sessionId,authorityEpoch:c.authorityEpoch,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,kind:x.kind,method:x.method,id:target,proofId:'fixture-captured-proof',deadlineMs:f.expiry,operation:input.operation,key:wrong?'other-key':input.key,digest:input.digest,expectedRevision:input.expectedRevision};
+ }};
+ const route=createProductivityWriteRoute(port,current);
+ const request=key=>new Request(origin+'/api/v1/tasks',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key,'Content-Type':'application/json'},body:JSON.stringify({title:'Synthetic task',due:null,priority:'normal',category:null})});
+ a.equal((await route.mutate(request('original'),await current(),'fixture')).status,503);a.equal(calls,1);a.equal(f.rows('attempt').length,0);
+ wrong=false;const response=await route.mutate(request('original'),await current(),'fixture');a.equal(response.status,201);a.deepEqual(await response.json(),{ok:true,data:{id:target,kind:'task',revision:1}});a.equal(calls,2);
+ a.equal(f.rows('attempt')[0].idem_key,'original');a.equal(f.rows('attempt')[0].digest,digest);a.equal(f.rows('receipt').length,1);
+});
