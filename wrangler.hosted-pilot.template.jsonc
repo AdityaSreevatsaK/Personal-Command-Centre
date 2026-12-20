@@ -2,6 +2,7 @@
   "name": "pcc-hosted-synthetic-pilot",
   "main": "apps/api/src/hosted-pilot.ts",
   "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["fetch_redirect_error"],
   "workers_dev": false,
   "preview_urls": false,
   "routes": [],

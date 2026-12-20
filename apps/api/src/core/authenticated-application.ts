@@ -1,3 +1,4 @@
+import type {CallbackMark} from '../auth/callback-diagnostic';
 // Explicit real application composition, intentionally not the default Worker.
 import {createAuthStorage,type AuthDatabase} from '../auth/auth-storage';
 import {createAuthHttp} from '../auth/auth-http';
@@ -11,15 +12,15 @@ export type ScopeGrant=Readonly<{ownerId:string;sessionId:string;authorityEpoch:
 // This must be backed by independent current authority/restore reconciliation,
 // not by untrusted request claims or solely the same restored SQL database.
 export interface ScopeAuthority {resolve(principal:OwnerPrincipal,authorityEpoch:number,now:number):Promise<ScopeGrant|null>}
-export type CompositionOptions=Readonly<{origin:string;oidc:OidcConfig;db:AuthDatabase&PreferencesDatabase;authKey:CryptoKey;verifier:OidcVerifier|null;scopeAuthority:ScopeAuthority;features:FeatureRegistry;featureFactory?:(resolve:(request:Request)=>Promise<ApplicationContext|null>)=>FeatureRegistry;assets:(r:Request)=>Promise<Response>;clock?:()=>number}>;
+export type CompositionOptions=Readonly<{origin:string;oidc:OidcConfig;db:AuthDatabase&PreferencesDatabase;authKey:CryptoKey;verifier:OidcVerifier|null;scopeAuthority:ScopeAuthority;features:FeatureRegistry;featureFactory?:(resolve:(request:Request)=>Promise<ApplicationContext|null>)=>FeatureRegistry;assets:(r:Request)=>Promise<Response>;clock?:()=>number;callbackMark?:CallbackMark}>;
 const callback='/api/v1/auth/callback';
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 const integer=(x:unknown,min=1):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min;
 export function createAuthenticatedApplication(options:CompositionOptions){
  const origin=new URL(options.origin);
  if(origin.protocol!=='https:'||origin.origin!==options.origin||options.oidc.redirectUri!==options.origin+callback)throw Error('exact auth callback required');
- const clock=options.clock??Date.now,storage=createAuthStorage(options.db,options.authKey);
- const auth=createAuthHttp({origin:options.origin,oidc:options.oidc},{...storage,verifier:options.verifier},clock);
+ const clock=options.clock??Date.now,storage=createAuthStorage(options.db,options.authKey,options.callbackMark);
+ const auth=createAuthHttp({origin:options.origin,oidc:options.oidc},{...storage,verifier:options.verifier},clock,options.callbackMark);
  async function resolve(request:Request):Promise<ApplicationContext|null>{
    try{
     const session=await auth.resolve(request),now=clock();if(!session||!integer(now,0))return null;
