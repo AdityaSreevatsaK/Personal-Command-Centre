@@ -12,7 +12,7 @@ Status vocabulary: **planned** = requirements only; **source** = code exists but
 
 | Domain | Implemented and evidenced | Remaining |
 | --- | --- | --- |
-| Identity and workspace | OIDC/PKCE, RS256 verification, scoped server sessions, protected assets, React session gate. PR23 native START409 recovery redirects only with current scope. PR27/28 promoted and deployed in run 50604544957. | Actual scoped dashboard, session/me read and logout/teardown not confirmed. Pilot remains disabled at verified deployment postflight. |
+| Identity and workspace | OIDC/PKCE, RS256 verification, scoped server sessions, protected assets, React session gate. PR23 native START409 recovery redirects only with current scope. PR27/28 promoted and deployed in run 50604544957. | Actual scoped dashboard, session/me read and logout/teardown not confirmed. Pilot was disabled at verified deployment postflight. The later attended attempt reached a provider error; successful login and teardown are not yet verified. The proposed CIMD/PKCE source correction removes manual OAuth registration from new leases; actual provider acceptance and release remain pending. |
 | Homepage/preferences | Bounded home and preference reads, revision-aware foundation storage, session-based workspace, theme/density. | Real durable preference writes and richer dashboard/customisation require admitted runtime; hosted pilot is read-only. |
 | Tasks/goals | Domain planning, workload review, milestone edits, canonical write/receipt primitives and scoped browser recovery (PR22/24/26/30). Targeted synthetic persistence/recovery tests. | Production mount with independent current read/page/grant/allocation/retention/receipt, atomic revocation, native D1 and browser recovery, actual hosted CRUD. PR31 merged on master after green focused/required checks; captured-command grant binding, not an issuer or deployed change. |
 | Migration | Bounded non-sensitive task/goal preview/import/rollback controls, original-key recovery separated from ordinary write permission; Gateway selected export/preview tested on synthetic browser. | Durable mounted admission/recovery and actual import/reload/rollback; no real import enabled. |
@@ -35,7 +35,7 @@ Status vocabulary: **planned** = requirements only; **source** = code exists but
 
 ## Priorities and acceptance
 
-1. Existing reviewed short-lived synthetic base lease, actual scoped sign-in/dashboard and safe teardown. Do not redeploy merely to repeat proof.
+1. Complete reviewed PCC-specific public CIMD/PKCE registration correction and validate exact callback/metadata reachability; retain the short-lived synthetic base lease, actual scoped sign-in/dashboard and safe teardown. Do not redeploy unchanged code merely to repeat proof.
 2. Actual same-primary task/goal CRUD and retained receipt across reload, with independent authority and recovery; then non-sensitive bounded migration. Apply exact additive schema only after remote migration/recovery review.
 3. Actual lawful live public intelligence acquisition, independent issuer and durable receipt/readback.
 4. Health synchronisation next, with consent/retention and source rights; Android deferred until browser milestones. Later protected finance/documents, richer analytics, media/engineering/career, notifications and backups.
