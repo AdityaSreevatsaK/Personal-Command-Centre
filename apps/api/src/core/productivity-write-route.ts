@@ -1,11 +1,14 @@
 // Optional guarded task/goal mutation mount for synthetic local acceptance. No default grant, allocator or production binding. The legacy session mirror is synthetic only.
 import type {ApplicationContext,ModuleHandler} from './application';
-import {executeD1Productivity} from './productivity-d1';
+import {executeD1Productivity,executeCapturedD1Productivity} from './productivity-d1';
+import type {DecodedMutation} from './productivity-command';
 import {readAdmission,resolveAdmission,type AdmissionDatabase} from './productivity-admission';
 import type {Policy} from '../jobs/transitions';
 import {HTTP_STATUS,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 type Target=Readonly<{kind:'task'|'goal';id:string|null;method:'POST'|'PATCH'|'DELETE'}>;
 type Grant=Readonly<{owner:string;recipient:string;sessionId:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;kind:Target['kind'];method:Target['method'];id:string;proofId:string;deadlineMs:number}>;
+type CapturedInput=DecodedMutation['input'];
+type CapturedGrant=Grant&Readonly<{operation:string;key:string;digest:string;expectedRevision:number|null}>;
 type ReceiptIdentity=Readonly<{operation:string;key:string;kind:Target['kind'];id:string|null}>;
 type ReceiptProof=Readonly<{owner:string;recipient:string;sessionId:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;operation:string;key:string;targetId:string;revision:number;digest:string;proofId:string;deadlineMs:number}>;
 export interface ProductivityWritePort {
@@ -16,6 +19,10 @@ export interface ProductivityWritePort {
  // A grant for a new item must provision its exact retained target in the trusted
  // fixture/authority store before returning; never infer it from request JSON.
  authorize(binding:ApplicationContext,target:Target,nowMs:number):Promise<Grant|null>;
+ // Canonical issuer receives only the actual decoded immutable fingerprint.
+ // Persist independent allocation/capture before issuing; revoke through the
+ // existing authority/recovery/config and exact retention SQL fence.
+ authorizeCaptured?(binding:ApplicationContext,target:Target,input:CapturedInput,nowMs:number):Promise<CapturedGrant|null>;
  available(binding:ApplicationContext,nowMs:number):Promise<boolean>;
  // Independent current retained receipt proof, including original immutable command digest.
  // Not a new-write grant, allocator, or inference from primary SQL/browser claims.
@@ -33,7 +40,7 @@ export function createProductivityWriteRoute(port:ProductivityWritePort,resolve:
  const status:ModuleHandler=async(r,c,id)=>{try{
   if(r.method!=='GET'||new URL(r.url).pathname!=='/api/v1/productivity/write-status'||new URL(r.url).search)return fail('INVALID_INPUT',id);
   if(!await fresh(r,c))return fail('UNAVAILABLE',id);
-  const allowed=await port.available(c,clock())===true&&await readAdmission(port.db,c,clock,c.scopeExpiresAtMs,port.canonicalOnly===true?'canonical-only':true)==='clear';
+  const allowed=(!port.canonicalOnly||typeof port.authorizeCaptured==='function')&&await port.available(c,clock())===true&&await readAdmission(port.db,c,clock,c.scopeExpiresAtMs,port.canonicalOnly===true?'canonical-only':true)==='clear';
   if(!await fresh(r,c))return fail('UNAVAILABLE',id);
   return Response.json({ok:true,data:{writable:allowed}});
  }catch{return fail('UNAVAILABLE',id)}};
@@ -44,9 +51,24 @@ export function createProductivityWriteRoute(port:ProductivityWritePort,resolve:
   if(!await fresh(r,c))return fail('UNAVAILABLE',id);
   const target:Target={kind:m[1]==='tasks'?'task':'goal',id:m[2]??null,method:r.method as Target['method']};
   const start=clock();if(!integer(start)||start>=c.scopeExpiresAtMs||!await port.available(c,start))return fail('UNAVAILABLE',id);
+  if(port.canonicalOnly===true){
+   if(!port.authorizeCaptured)return fail('UNAVAILABLE',id);
+   let granted:CapturedGrant|null=null;
+   const result=await executeCapturedD1Productivity(port.db,c,r,clock,port.policy,c.scopeExpiresAtMs,async input=>{
+    if(input.ownerScope!==c.principal.ownerId||input.kind!==target.kind||input.id!==target.id||input.operation!==target.method+':'+target.kind+':'+(target.id??'collection')||!await fresh(r,c))return null;
+    const issued=clock();if(!integer(issued)||issued<start||issued>=c.scopeExpiresAtMs)return null;
+    const raw=await port.authorizeCaptured!(c,Object.freeze(target),Object.freeze({...input}),issued),g=raw?structuredClone(raw):null;
+    if(!g||Object.keys(g).length!==15||g.owner!==c.principal.ownerId||g.recipient!==c.recipientScope||g.sessionId!==c.principal.sessionId||g.authorityEpoch!==c.authorityEpoch||g.recoveryEpoch!==c.recoveryEpoch||g.configRevision!==c.configRevision||g.kind!==target.kind||g.method!==target.method||!opaque(g.id)||(target.id!==null&&g.id!==target.id)||g.operation!==input.operation||g.key!==input.key||g.digest!==input.digest||g.expectedRevision!==input.expectedRevision||!opaque(g.proofId)||!integer(g.deadlineMs)||g.deadlineMs>c.scopeExpiresAtMs||g.deadlineMs<=issued||!await fresh(r,c)||clock()>=g.deadlineMs)return null;
+    granted=g;return {id:g.id,deadlineMs:g.deadlineMs};
+   });
+   // TypeScript cannot infer assignment inside an asynchronous callback.
+   const g=granted as CapturedGrant|null;
+   if(!g||!result.ok||result.data.id!==g.id||result.data.kind!==target.kind||result.data.revision!==(g.expectedRevision===null?1:g.expectedRevision+1)||!await fresh(r,c)||clock()>=g.deadlineMs)return fail('UNAVAILABLE',id);
+   return Response.json({ok:true,data:result.data},{status:r.method==='POST'?201:200,headers:{ETag:revisionHeader(result.data.revision)}});
+  }
   const raw=await port.authorize(c,Object.freeze(target),start),g=raw?structuredClone(raw):null;
   if(!g||Object.keys(g).length!==11||g.owner!==c.principal.ownerId||g.recipient!==c.recipientScope||g.sessionId!==c.principal.sessionId||g.authorityEpoch!==c.authorityEpoch||g.recoveryEpoch!==c.recoveryEpoch||g.configRevision!==c.configRevision||g.kind!==target.kind||g.method!==target.method||!opaque(g.id)||(target.id!==null&&g.id!==target.id)||!opaque(g.proofId)||!integer(g.deadlineMs)||g.deadlineMs>c.scopeExpiresAtMs||g.deadlineMs<=start||!await fresh(r,c)||clock()>=g.deadlineMs)return fail('UNAVAILABLE',id);
-  const result=await executeD1Productivity(port.db,c,r,g.id,clock,port.policy,g.deadlineMs,port.canonicalOnly===true?'canonical-only':true);
+  const result=await executeD1Productivity(port.db,c,r,g.id,clock,port.policy,g.deadlineMs,true);
   if(!result.ok||result.data.id!==g.id||result.data.kind!==target.kind||!await fresh(r,c)||clock()>=g.deadlineMs)return fail('UNAVAILABLE',id);
   return Response.json({ok:true,data:result.data},{status:r.method==='POST'?201:200,headers:{ETag:revisionHeader(result.data.revision)}});
  }catch{return fail('UNAVAILABLE',id)}};

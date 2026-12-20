@@ -46,6 +46,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
+          node --test tests/hosted-pilot.test.cjs tests/oidc-rs256.test.cjs
           if [ "$EVENT" = pull_request ] && [ "$BASE_REF" = master ]; then
             node --test tests/pcc-release-source.test.mjs tests/pcc-automated-release.test.mjs tests/pcc-release-preflight.test.mjs
           else
