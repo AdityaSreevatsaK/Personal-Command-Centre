@@ -16,8 +16,12 @@ async function fixture(t,mode){
  const mf=new Miniflare({...opts,enableDevRegistry:false});t.after(()=>mf.dispose());
  const db=await mf.getD1Database('DB'),run=async(sql,...args)=>{const r=await db.prepare(sql).bind(...args).run();a.equal(r.success,true);return r;},one=(sql,...args)=>db.prepare(sql).bind(...args).first();
  // Import the actual reviewed shared DDL, including the additive typed review column.
+ const canonicalOnly=mode.startsWith('canonical-');
  const catalog=new DatabaseSync(':memory:');try{
-  for(const name of ['security-auth','application-preferences','productivity-storage','productivity-admission','nist-review-binding','productivity-d1','intelligence-v2-snapshot',...(mode.startsWith('note-history-')?['notes-storage']:[])])catalog.exec(fs.readFileSync(path.join(fixtureDir,name+'.sql'),'utf8'));
+  if(canonicalOnly){
+   const root=path.join(__dirname,'../migrations/hosted-pilot');
+   for(const name of ['0001_auth.sql','0002_scope_preferences.sql','0003_mvp_read_storage.sql','0004_mvp_write_storage.sql','0005_mvp_intelligence_review.sql'])catalog.exec(fs.readFileSync(path.join(root,name),'utf8'));
+  }else for(const name of ['security-auth','application-preferences','productivity-storage','productivity-admission','nist-review-binding','productivity-d1','intelligence-v2-snapshot',...(mode.startsWith('note-history-')?['notes-storage']:[])])catalog.exec(fs.readFileSync(path.join(fixtureDir,name+'.sql'),'utf8'));
   for(const x of catalog.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all())await run(x.sql);
  }finally{catalog.close();}
  const now=Date.now(),day=iso(now).slice(0,10),month=day.slice(0,7).replace('-','/'),localDay=iso(now+330*60000).slice(0,10),owner='fixture-owner',recipient='fixture-recipient',jobKey=JSON.stringify([owner,recipient,'briefing.v2','fixture-job']),sourceKey=JSON.stringify([owner,'intelligence-v2','inventory']),key='fixture-refresh',expiry=now+120000,issuer='https://issuer.invalid',subject='fixture-subject',csrf='c'.repeat(32);
@@ -27,7 +31,7 @@ async function fixture(t,mode){
  await run('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)',owner,issuer,subject,1,1,1);
  await run('INSERT INTO app_owner_scope VALUES(?,?,?,?,?,?,?)',owner,recipient,1,2,3,1,1);
  await run('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)','fixture-hash',session.sessionId,owner,issuer,subject,1,session.issuedAtMs,expiry,'fixture-sealed',0);
- await run('INSERT INTO tx_authority VALUES(?,?,?,?,?,?,?,?,?,?)',owner,recipient,JSON.stringify(session),JSON.stringify(authority),1,2,3,9,1,1);
+ await run('INSERT INTO tx_authority VALUES(?,?,?,?,?,?,?,?,?,?)',owner,recipient,canonicalOnly?null:JSON.stringify(session),canonicalOnly?null:JSON.stringify(authority),1,2,3,9,1,1);
  await run('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)',sourceKey,owner,'intelligence-v2','inventory',7,null,JSON.stringify({kind:'intelligence-v2',targetId:'inventory',revision:7}));
  await run('INSERT INTO tx_retention VALUES(?,?,?,?,?)',sourceKey,owner,recipient,2,1);
  const policy=(source,revision,allowFetch)=>({source,revision,validUntil:iso(now+90000),display:true,store:true,firstPartyMetadataOnly:true,allowFetch,allowAI:false});
@@ -95,7 +99,9 @@ async function fixture(t,mode){
  const clock=mode==='expiry'?()=>now:Date.now,abort=new AbortController();
  const proofPort={async prove(ctx,q){
   phases.push(q.phase);a.equal(ctx.principal.ownerId,owner);a.equal(ctx.recipientScope,recipient);a.deepEqual(q.review,review);
+  if(canonicalOnly)a.deepEqual(JSON.parse(q.bindingKey),['pcc-v2-core-proof-canonical-v1',owner,recipient,session.sessionId,issuer,subject,expiry,1,2,3,expiry,session.issuedAtMs]);
   if(q.phase==='execute'&&!mutated){
+   if(mode==='canonical-revoke'){mutated=true;await run('UPDATE auth_session SET revoked=1 WHERE session_id=?',session.sessionId);}
    if(mode==='replace'){mutated=true;await setReview(nistReviewBinding(reviewScope,{...review,id:'fixture-replacement'},clock()),mirror);}
    if(mode==='expiry'){mutated=true;const delay=review.expiresAtMs-Date.now()+50;if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));}
   }
@@ -106,7 +112,7 @@ async function fixture(t,mode){
   }
   return {queryKey:refreshProofQueryKey(q),policyId:'fixture-proof',observedAtMs:clock(),expiresAtMs:now+30000,before:structuredClone(before),next:structuredClone(next),policy:structuredClone(p),review:structuredClone(review),reviewCaptureJson:mode==='substitution'&&q.phase==='execute'?captureJson.replace('Synthetic AI standard','Substituted AI standard'):captureJson,nextRecognised:q.phase==='receipt'||q.phase==='plan'&&admitted.stateRevision===8};
  }};
- const make=()=>createIntelligenceV2SharedPort(adapter,binding,proofPort,async()=>structuredClone(binding),clock,abort.signal);
+ const make=()=>createIntelligenceV2SharedPort(adapter,binding,proofPort,async()=>structuredClone(binding),clock,abort.signal,canonicalOnly?'canonical-only':'legacy-mirror');
  // Authenticated readback via the real primary reader and independently current
  // fixture authority; do not expose held or rights-invalidated primary rows.
  const read=async()=>{const readAuthority=async()=>{if(!await one('SELECT 1 AS ok WHERE '+noBlockingAttempts(),owner))return null;if(admitted.stateRevision===8&&!await one('SELECT 1 AS ok WHERE '+nistReviewCurrentSQL,jobKey,mirror))return null;return structuredClone(admitted);};const store=createPublicV2ReadStore(createV2PrimaryPort(db,V2_PRIMARY_SELECT,readAuthority,clock),binding,abort.signal,clock);return store.readVerified(owner);};
@@ -174,4 +180,14 @@ test('held acquisition native exact independent capture through actual parser, r
 });
 for(const mode of ['held-acquisition-before-revoke','held-acquisition-invalid-capture','held-acquisition-substitute','held-acquisition-revoke'])test('held acquisition native '+mode,{timeout:120000},async t=>{
  const f=await fixture(t,mode);a.equal(await f.heldAcquire(),null);const s=await f.state();a.equal(s.attempt,null);a.equal(s.epoch,9);a.deepEqual([s.nist,s.receipts,s.events,s.outbox,s.markers],[0,0,0,0,0]);const expected=mode==='held-acquisition-before-revoke'||mode==='held-acquisition-invalid-capture'?0:1;a.equal(f.acquisitionStats().acquisitionCalls,expected);console.log(JSON.stringify({case:mode,...f.acquisitionStats(),noEffect:true,remote:false}));
+});
+
+// Exact hosted migrations, null-only authority mirror, existing independent synthetic proof.
+for(const mode of ['canonical-success','canonical-revoke'])test('native D1 hosted intelligence '+mode,{timeout:120000},async t=>{
+ const f=await fixture(t,mode),r=await f.make().execute(f.command),s=await f.state();
+ if(mode==='canonical-success'){
+  a.ok(r);a.equal(r.revision,8);a.equal(s.attempt.state,'committed');a.equal(s.epoch,10);a.deepEqual([s.receipts,s.runs,s.events,s.outbox,s.markers,s.nist],[1,1,1,1,0,1]);a.ok((await f.read())?.batches.some(x=>x.policy.source==='nist-it'));a.deepEqual(await f.make().reconcile(f.command),r);a.equal(f.metrics().domainBatches,1);
+ }else{
+  a.equal(r,null);a.equal(s.attempt.state,'open');a.equal(s.attempt.execution_used,0);a.equal(s.epoch,9);a.deepEqual([s.receipts,s.runs,s.events,s.outbox,s.markers,s.nist],[0,0,0,0,0,0]);a.equal(await f.read(),null);
+ }
 });
