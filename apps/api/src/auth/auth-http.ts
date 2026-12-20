@@ -1,3 +1,4 @@
+import type {CallbackMark} from './callback-diagnostic';
 // Unmounted auth transport for trusted same-origin core composition. No provider defaults.
 import {createOidcFlow,secret,instant,type OidcConfig,type OidcVerifier,type LoginStore} from './oidc-flow';
 import {createSessionService,type SessionStore} from './session-service';
@@ -16,10 +17,10 @@ function json(status:number,value:object){const h=headers();h.set('Content-Type'
 function setCookie(h:Headers,name:string,value:string,maxAge:number){h.append('Set-Cookie',`${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`);}
 function redirect(url:string,h=headers()){h.set('Location',url);return new Response(null,{status:303,headers:h});}
 const denied=()=>json(403,{code:'FORBIDDEN'}),unavailable=()=>json(503,{code:'UNAVAILABLE'}),unauthenticated=()=>json(401,{code:'UNAUTHENTICATED'});
-export function createAuthHttp(config:Readonly<{origin:string;oidc:OidcConfig}>,ports:Readonly<{login:LoginStore;session:SessionStore;verifier:OidcVerifier|null}>,clock:()=>number){
+export function createAuthHttp(config:Readonly<{origin:string;oidc:OidcConfig}>,ports:Readonly<{login:LoginStore;session:SessionStore;verifier:OidcVerifier|null}>,clock:()=>number,mark:CallbackMark=()=>{}){
  const c=structuredClone(config),origin=new URL(c.origin),callback=new URL(c.oidc.redirectUri);
  if(origin.protocol!=='https:'||origin.origin!==c.origin||callback.origin!==c.origin||callback.search||callback.hash||callback.username||callback.password||[START,STATUS,LOGOUT,'/'].includes(callback.pathname))throw Error('auth origin/callback');
- const service=createSessionService(ports.session,clock),flow=ports.verifier?createOidcFlow(c.oidc,ports.login,ports.verifier,clock):null;
+ const service=createSessionService(ports.session,clock),flow=ports.verifier?createOidcFlow(c.oidc,ports.login,ports.verifier,clock,mark):null;
  const url=(req:Request)=>{const u=new URL(req.url);return u.origin===c.origin&&!u.username&&!u.password&&!u.hash&&req.url.length<=8192?u:null;};
  const originOK=(req:Request,required:boolean)=>{const o=req.headers.get('origin'),site=req.headers.get('sec-fetch-site');return (required?o===c.origin:o===null||o===c.origin)&&(site===null||site==='same-origin'||(!required&&site==='none'));};
  async function resolve(req:Request){try{
@@ -32,12 +33,12 @@ export function createAuthHttp(config:Readonly<{origin:string;oidc:OidcConfig}>,
   if(![START,STATUS,LOGOUT,callback.pathname].includes(path))return null;
   if(path===callback.pathname){
    if(req.method!=='GET')return json(405,{code:'METHOD_NOT_ALLOWED'});if(!flow)return unavailable();
-   const q=u.searchParams,keys:string[]=[];q.forEach((_v,k)=>keys.push(k));if(keys.length<2||keys.length>3||keys.some(k=>!['code','state','iss'].includes(k))||q.getAll('state').length!==1||q.getAll('code').length!==1||q.getAll('iss').length>1||(q.has('iss')&&q.get('iss')!==c.oidc.issuer))return denied();
-   const browser=cookie(req,LOGIN);if(!browser)return denied();
-   const old=cookie(req,SESSION);if(old&&await service.resolve(old))return denied();
+   mark('QUERY');const q=u.searchParams,keys:string[]=[];q.forEach((_v,k)=>keys.push(k));if(keys.length<2||keys.length>3||keys.some(k=>!['code','state','iss'].includes(k))||q.getAll('state').length!==1||q.getAll('code').length!==1||q.getAll('iss').length>1||(q.has('iss')&&q.get('iss')!==c.oidc.issuer))return denied();
+   mark('COOKIE');const browser=cookie(req,LOGIN);if(!browser)return denied();
+   mark('ACTIVE_SESSION');const old=cookie(req,SESSION);if(old&&await service.resolve(old))return denied();
    const proof=await flow.complete(q.get('state'),browser,q.get('code'));if(!proof)return denied();
-   const issued=await service.issue(proof),now=clock();if(!issued||!instant(now)||issued.expiresAtMs-now<1000)return unavailable();
-   const h=headers();setCookie(h,LOGIN,'',0);setCookie(h,SESSION,issued.token,Math.floor((issued.expiresAtMs-now)/1000));return redirect('/',h);
+   mark('SESSION_ISSUE');const issued=await service.issue(proof),now=clock();if(!issued||!instant(now)||issued.expiresAtMs-now<1000)return unavailable();
+   const h=headers();setCookie(h,LOGIN,'',0);setCookie(h,SESSION,issued.token,Math.floor((issued.expiresAtMs-now)/1000));mark('COMPLETE');return redirect('/',h);
   }
   if(u.search)return denied();
   if(path===START){if(req.method!=='POST')return json(405,{code:'METHOD_NOT_ALLOWED'});if(!originOK(req,true)||!await emptyBody(req))return denied();if(!flow)return unavailable();
