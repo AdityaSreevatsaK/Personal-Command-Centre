@@ -41,12 +41,16 @@ export interface PageRetention {
  // Derive the exact ordered window, absence and lookahead independently of the primary DB.
  verify(binding:ReadBinding,query:PageQuery,bindingKey:string,targets:readonly PageTarget[],signal:AbortSignal):Promise<PageProof|null>;
 }
+type IntelligenceV2ReadPort=Readonly<{db:V2PrimaryDatabase;readAuthority:PublicV2Port['readAuthority']}>;
+// A V2-only host needs no legacy inventory or fabricated V1 authority.
+// Existing V1 and dual-version mounts keep their original contracts.
+type IntelligenceReadPort=Readonly<{db:PrimaryDatabase;authority:IndependentAuthority;v2?:IntelligenceV2ReadPort}>|Readonly<{db:V2PrimaryDatabase;authority?:never;v2:IntelligenceV2ReadPort}>;
 export type ReadPorts=Readonly<{
  gateway?:Readonly<{db:GatewayDatabase;viewKey(binding:ReadBinding):Promise<string|null>;retention:GatewayRetentionProof}>;
  productivity?:Readonly<{db:ReadDatabase;cursorKey:CryptoKey;retention:PageRetention}>;
  health?:Readonly<{db:Database;profile(binding:ReadBinding):Promise<string|null>;authority:HealthAdmission;selection?:HealthSelectionAuthority<ReadBinding>}>;
  automation?:Readonly<{db:PreferencesDatabase;retention:PageRetention}>;
- intelligence?:Readonly<{db:PrimaryDatabase;authority:IndependentAuthority;v2?:Readonly<{db:V2PrimaryDatabase;readAuthority:PublicV2Port['readAuthority']}>}>;
+ intelligence?:IntelligenceReadPort;
 }>;
 export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
@@ -172,7 +176,9 @@ function intelligenceRead(port:NonNullable<ReadPorts['intelligence']>,resolve:Re
    const v2=await readAuthenticatedPublicV2(initial,()=>fresh(resolve,r,initial,clock),createV2PrimaryPort(port.v2.db,V2_PRIMARY_SELECT,port.v2.readAuthority,clock),r.signal,clock);
    return v2.ok&&!r.signal.aborted?ok(v2.data):fail(v2.ok?'UNAVAILABLE':v2.code,id);
   }
-  const result=await readAuthenticatedIntelligence(()=>fresh(resolve,r,initial,clock),b=>createPersistentIntelligenceStore(port.db,INTELLIGENCE_PRIMARY_SELECT,port.authority,b,clock),readIntelligence,clock);
+  if(!port.authority)return fail('NOT_FOUND',id);
+  const legacy=port;
+  const result=await readAuthenticatedIntelligence(()=>fresh(resolve,r,initial,clock),b=>createPersistentIntelligenceStore(legacy.db,INTELLIGENCE_PRIMARY_SELECT,legacy.authority,b,clock),readIntelligence,clock);
   return result.ok&&!r.signal.aborted?ok(u.pathname.endsWith('/briefing')?result.data.briefing:result.data.calendar):fail(result.ok?'UNAVAILABLE':result.code,id);
  };
 }
@@ -220,10 +226,15 @@ export function createAssembledApplication(options:AssemblyOptions){
    currentView:async(c,signal)=>{const v=await gatewayShortcuts.proof.currentView(c,signal);return !signal.aborted&&opaque(v)&&await g.viewKey(binding(c))===v?v:null;},
    prove:(c,q,s)=>gatewayShortcuts.proof.prove(c,q,s)
   },resolve,auth.origin,clock):null;
+  const intelligence=readPorts.intelligence;
+  const legacyIntelligence=intelligence?.authority?intelligence:null;
+  // Only V2-only mounting is new; bind it to the actual authenticated primary.
+  // The original legacy/dual contract and request-level V2 DB identity remain.
+  const mountedIntelligence=intelligence&&(legacyIntelligence||Object.is(intelligence.db,auth.db))?intelligence:null;
   const features:FeatureRegistry={
    ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
    ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),
-   ...(readPorts.intelligence?{intelligence:{enabled:true,read:intelligenceRead(readPorts.intelligence,resolve,clock),prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),readPorts.intelligence!,signal,clock);}} as const}:{}),
+   ...(mountedIntelligence?{intelligence:{enabled:true,read:intelligenceRead(mountedIntelligence,resolve,clock),...(legacyIntelligence?{prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),legacyIntelligence,signal,clock);}}:{})} as const}:{}),
    ...(productivity?{productivity:{enabled:true,
     read:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):new URL(r.url).pathname==='/api/v1/productivity/write-status'?(write?write.status(r,c,id):ok({writable:false})):productivity(r,c,id),
     ...(write||notesRoute?{mutate:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):write?write.mutate(r,c,id):fail('NOT_FOUND',id)}:{}),
