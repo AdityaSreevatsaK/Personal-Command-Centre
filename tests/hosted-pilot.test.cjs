@@ -4,11 +4,11 @@ const {createHostedPilot}=require('../.build/apps/api/src/hosted-pilot');
 const origin='https://synthetic-pilot.invalid',issuer='https://huggingface.co';
 const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'='))?.split(';')[0];
 const b64=x=>Buffer.from(x).toString('base64url');
-async function fixture(t){
+async function fixture(t,publicClient=false){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-hosted-pilot-')),db=new DatabaseSync(path.join(dir,'pilot.sqlite'));
  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
  db.exec('PRAGMA foreign_keys=ON');for(const n of ['0001_auth','0002_scope_preferences','0003_mvp_read_storage'])db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
- const now=Date.now(),config={mode:'synthetic-read-only',origin,clientId:'fixture-client',ownerId:'fixture-owner',subject:'fixture-subject',recipient:'fixture-recipient',authorityEpoch:1,recoveryEpoch:1,configRevision:1,issuedAtMs:now-1000,expiresAtMs:now+600000};
+ const now=Date.now(),config={mode:'synthetic-read-only',origin,clientId:publicClient?origin+'/.well-known/oauth-cimd':'fixture-client',ownerId:'fixture-owner',subject:'fixture-subject',recipient:'fixture-recipient',authorityEpoch:1,recoveryEpoch:1,configRevision:1,issuedAtMs:now-1000,expiresAtMs:now+600000};
  db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)').run(config.ownerId,issuer,config.subject,1,1,1);
  db.prepare('INSERT INTO app_owner_scope VALUES(?,?,?,?,?,?,?)').run(config.ownerId,config.recipient,1,1,1,1,1);
  db.prepare('INSERT INTO app_preferences VALUES(?,?,?,?)').run(config.ownerId,'dark','comfortable',1);
@@ -18,12 +18,13 @@ async function fixture(t){
  const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid:'fixture-rsa',alg:'RS256',use:'sig'};
  const transport=async(input,init)=>{calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
   if(input===issuer+'/oauth/jwks'){a.equal(init.method,'GET');return Response.json({keys:[jwk]});}
-  a.equal(input,issuer+'/oauth/token');a.equal(init.method,'POST');a.equal(init.body.get('client_id'),config.clientId);a.equal(init.body.get('client_secret'),'fixture-only-secret');a.equal(init.body.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(init.body.get('grant_type'),'authorization_code');a.ok(init.body.get('code_verifier').length>=43);
+  a.equal(input,issuer+'/oauth/token');a.equal(init.method,'POST');a.equal(init.body.get('client_id'),config.clientId);a.equal(init.body.get('client_secret'),publicClient?null:'fixture-only-secret');a.equal(init.body.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(init.body.get('grant_type'),'authorization_code');a.ok(init.body.get('code_verifier').length>=43);
   const iat=Math.floor(Date.now()/1000),h=b64(JSON.stringify({alg:'RS256',kid:'fixture-rsa',typ:'JWT'})),p=b64(JSON.stringify({iss:issuer,sub:subject,aud:config.clientId,nonce,iat,exp:iat+300})),sig=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,Buffer.from(h+'.'+p)));return Response.json({id_token:h+'.'+p+'.'+sig});
  };
- const env={DB,ASSETS,PCC_PILOT_CONFIG:JSON.stringify(config),PCC_AUTH_KEY_HEX:Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),PCC_OIDC_CLIENT_SECRET:'fixture-only-secret'};
+ const {clientId:ignoredClientId,...publicConfig}=config;
+ const env={DB,ASSETS,PCC_PILOT_CONFIG:JSON.stringify(publicClient?publicConfig:config),PCC_AUTH_KEY_HEX:Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),PCC_OIDC_CLIENT_SECRET:'fixture-only-secret'};
  const pilot=createHostedPilot(transport),req=(p,method='GET',headers={},override=env)=>pilot.fetch(new Request(p.startsWith('https:')?p:origin+p,{method,headers}),override);
- async function login(){const r=await req('/api/v1/auth/start','POST',{Origin:origin});a.equal(r.status,303);const loc=new URL(r.headers.get('location'));a.equal(loc.origin,issuer);a.equal(loc.pathname,'/oauth/authorize');a.equal(loc.searchParams.get('scope'),'openid');a.equal(loc.searchParams.get('code_challenge_method'),'S256');nonce=loc.searchParams.get('nonce');const state=loc.searchParams.get('state');const loginCookie=cookie(r,'__Host-pcc-login');a.ok(loginCookie);return req('/api/v1/auth/callback?state='+encodeURIComponent(state)+'&code=fixture-code','GET',{Cookie:loginCookie,'Sec-Fetch-Site':'cross-site'});}
+ async function login(){const r=await req('/api/v1/auth/start','POST',{Origin:origin});a.equal(r.status,303);const loc=new URL(r.headers.get('location'));a.equal(loc.origin,issuer);a.equal(loc.pathname,'/oauth/authorize');a.equal(loc.searchParams.get('scope'),'openid');a.equal(loc.searchParams.get('client_id'),config.clientId);a.equal(loc.searchParams.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(loc.searchParams.get('code_challenge_method'),'S256');nonce=loc.searchParams.get('nonce');const state=loc.searchParams.get('state');const loginCookie=cookie(r,'__Host-pcc-login');a.ok(loginCookie);return req('/api/v1/auth/callback?state='+encodeURIComponent(state)+'&code=fixture-code','GET',{Cookie:loginCookie,'Sec-Fetch-Site':'cross-site'});}
  return {env,db,req,login,config,subject:x=>{subject=x},assetReads:()=>assetReads,calls:()=>calls};
 }
 test('hosted entry denies missing, noncanonical, expired or foreign-origin configuration before network or assets',async t=>{const f=await fixture(t);const cases=[{...f.env,PCC_PILOT_CONFIG:undefined},{...f.env,PCC_AUTH_KEY_HEX:undefined},{...f.env,PCC_OIDC_CLIENT_SECRET:undefined},{...f.env,PCC_PILOT_CONFIG:JSON.stringify({...f.config,expiresAtMs:Date.now()-1})},{...f.env,PCC_PILOT_CONFIG:' '+f.env.PCC_PILOT_CONFIG}];for(const env of cases){a.equal((await f.req('/assets/main.js','GET',{},env)).status,503);}a.equal((await f.req('https://foreign.invalid/assets/main.js')).status,403);a.equal(f.calls(),0);a.equal(f.assetReads(),0);});
@@ -72,4 +73,37 @@ test('native START recovers only a scoped existing session; cookie-only and API 
  a.equal((await f.req(start,'POST',{...h,'Sec-Fetch-Site':'cross-site'})).status,403);
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM auth_login').get().n,before);a.equal(f.calls(),2);
  const anonymous=await f.req(start,'POST',native);a.equal(anonymous.status,303);a.equal(new URL(anonymous.headers.get('Location')).origin,issuer);a.ok(cookie(anonymous,'__Host-pcc-login'));
+});
+
+
+test('PCC-specific CIMD is derived from the exact private lease origin and serves only public registration metadata',async t=>{
+ const f=await fixture(t,true),route='/.well-known/oauth-cimd',env={...f.env,PCC_OIDC_CLIENT_SECRET:undefined};
+ const response=await f.req(route,'GET',{},env);
+ a.equal(response.status,200);a.equal(response.headers.get('Cache-Control'),'no-store');a.equal(response.headers.get('Set-Cookie'),null);a.equal(response.headers.get('Location'),null);
+ a.deepEqual(await response.json(),{client_id:origin+route,client_name:'Personal Command Centre',redirect_uris:[origin+'/api/v1/auth/callback'],token_endpoint_auth_method:'none',client_uri:origin});
+ a.equal(f.calls(),0);a.equal(f.assetReads(),0);
+ for(const [url,method] of [[route+'?x=1','GET'],[route,'POST'],[route,'HEAD'],['https://foreign.invalid'+route,'GET']])a.notEqual((await f.req(url,method,{},env)).status,200);
+ const legacy={...env,PCC_PILOT_CONFIG:JSON.stringify({...f.config,clientId:'old-client'}),PCC_OIDC_CLIENT_SECRET:'fixture-only-secret'};
+ a.notEqual((await f.req(route,'GET',{},legacy)).status,200);
+ a.notEqual((await f.req(route,'GET',{}, {...env,PCC_PILOT_CONFIG:JSON.stringify({...f.config,clientId:'https://foreign.invalid'+route})})).status,200);
+ const {clientId,...lease}=f.config;
+ a.notEqual((await f.req(route,'GET',{}, {...env,PCC_PILOT_CONFIG:JSON.stringify({...lease,expiresAtMs:Date.now()-1})})).status,200);
+ a.notEqual((await f.req(route,'GET',{}, {...env,PCC_AUTH_KEY_HEX:undefined})).status,200);
+ a.equal((await f.req('/assets/main.js','GET',{},env)).status,401);
+ a.equal(f.calls(),0);a.equal(f.assetReads(),0);
+});
+test('CIMD uses public PKCE exchange, signed exact owner identity and existing scoped revocation',async t=>{
+ const f=await fixture(t,true); // A stale confidential secret is deliberately ignored.
+ const cb=await f.login();a.equal(cb.status,303);const session=cookie(cb,'__Host-pcc-session');a.ok(session);
+ const h={Cookie:session};a.equal((await f.req('/api/v1/me','GET',h)).status,200);
+ a.equal((await f.req('/','GET',h)).status,200);
+ a.equal(f.calls(),2);
+ f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();
+ a.equal((await f.req('/api/v1/me','GET',h)).status,401);
+ a.equal((await f.req('/assets/main.js','GET',h)).status,401);
+});
+test('public-client flow requires no confidential secret and denies a signed foreign owner',async t=>{
+ const f=await fixture(t,true);delete f.env.PCC_OIDC_CLIENT_SECRET;f.subject('another-fixture-subject');
+ const cb=await f.login();a.equal(cookie(cb,'__Host-pcc-session'),undefined);a.equal(f.db.prepare('SELECT COUNT(*) n FROM auth_session').get().n,0);
+ a.equal(f.calls(),2);a.equal(f.assetReads(),0);
 });
