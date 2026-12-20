@@ -5,7 +5,11 @@ function decode(x:unknown,etag:string|null):WorkspacePreferences|null{
  if(!x||typeof x!=='object'||Array.isArray(x))return null;const envelope=x as Record<string,unknown>;
  if(Object.keys(envelope).length!==2||envelope.ok!==true||!envelope.data||typeof envelope.data!=='object'||Array.isArray(envelope.data))return null;
  const p=envelope.data as Record<string,unknown>;
- if(Object.keys(p).length!==3||(p.theme!=='light'&&p.theme!=='dark')||(p.density!=='comfortable'&&p.density!=='compact')||typeof p.revision!=='number'||!Number.isSafeInteger(p.revision)||p.revision<1||etag!==`"${p.revision}"`)return null;
+ if(Object.keys(p).length!==3||(p.theme!=='light'&&p.theme!=='dark')||(p.density!=='comfortable'&&p.density!=='compact')||typeof p.revision!=='number'||!Number.isSafeInteger(p.revision)||p.revision<1)return null;
+ // This endpoint is read-only and private/no-store. Cloudflare may weaken or
+ // omit representation ETags. Keep the exact body revision and reject any
+ // contradictory supplied tag; never treat it as a write precondition.
+ const tag=`"${p.revision}"`;if(etag!==null&&etag!==tag&&etag!==`W/${tag}`)return null;
  return Object.freeze({theme:p.theme,density:p.density,revision:p.revision});
 }
 // The existing persistent GET/PATCH route uses strong ETags and expected revision.
