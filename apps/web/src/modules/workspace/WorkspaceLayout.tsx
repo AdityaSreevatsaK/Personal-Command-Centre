@@ -3,31 +3,45 @@ import type {Preferences} from '../../../../api/src/core/home';
 import './workspace.css';
 export type WorkspaceModule=Readonly<{id:string;title:string;content:ReactNode}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
-// The authenticated host owns reading, expected-revision writes, uncertain outcomes,
-// and immediate revocation. Layout never optimistically claims a preference save.
 export interface PreferencesPort {
  subscribe(listener:()=>void):()=>void;
  getSnapshot():PreferenceState;
  change(next:Readonly<Omit<Preferences,'revision'>>,expectedRevision:number):void;
 }
-export function WorkspaceLayout({sessionKey,modules,preferences}:{sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort}){
- return <Workspace key={sessionKey} modules={modules} preferences={preferences}/>;
-}
-function Workspace({modules,preferences}:{modules:readonly WorkspaceModule[];preferences:PreferencesPort}){
+const presentation=Object.freeze({theme:'dark' as const,density:'comfortable' as const});
+const catalogue=Object.freeze([
+ {id:'intelligence',title:'Briefing and calendar',description:'News, source coverage and important dates.'},
+ {id:'productivity',title:'Tasks and goals',description:'Plans, progress, notes and journal.'},
+ {id:'gateway',title:'Applications',description:'Your links and entertainment library gateway.'},
+ {id:'health',title:'Health and analytics',description:'Activity and personal health tracking.'},
+ {id:'finance',title:'Finance and deadlines',description:'Bills, subscriptions and financial records.'},
+ {id:'automation',title:'Notifications',description:'Reminders and scheduled updates.'}
+]);
+type Props={sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;refresh?:()=>void;signOut?:()=>void};
+export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
+function Workspace({modules,preferences,refresh,signOut}:Omit<Props,'sessionKey'>){
  const state=useSyncExternalStore(preferences.subscribe,preferences.getSnapshot,preferences.getSnapshot);
  const [selected,setSelected]=useState(''),[collapsed,setCollapsed]=useState(false);
- const active=modules.find(m=>m.id===selected)??modules[0];
- const p=state.preferences;
- // Missing verified preferences is not a simulated session or access grant.
- if(!p)return <p role="status">{state.notice||(state.pending?'Loading workspace preferences…':'Workspace unavailable.')}</p>;
- return <div className="pcc-workspace" data-theme={p.theme} data-density={p.density} data-collapsed={collapsed}>
+ const active=modules.find(m=>m.id===selected);
+ const p=state.preferences,visual=p??presentation,blocked=!p||state.pending||state.writeBlocked;
+ // Defaults are presentation only: never construct a revision or write to storage.
+ // The signed session and admitted module factories remain the sole access gate.
+ return <div className="pcc-workspace" data-theme={visual.theme} data-density={visual.density} data-collapsed={collapsed} data-preferences={p?'verified':'unavailable'}>
   <a href="#workspace-main" className="ws-skip">Skip to content</a>
   <aside className="ws-sidebar"><div className="ws-brand"><span aria-hidden="true" className="ws-mark">P</span><strong>Command Centre</strong></div><button type="button" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?'Expand navigation':'Collapse navigation'}</button>
-   <nav aria-label="Workspace navigation">{modules.map(m=><button key={m.id} type="button" aria-current={active?.id===m.id?'page':undefined} onClick={()=>setSelected(m.id)}>{m.title}</button>)}</nav>
+   <nav aria-label="Workspace navigation"><button type="button" aria-current={!active?'page':undefined} onClick={()=>setSelected('')}>Overview</button>{modules.map(m=><button key={m.id} type="button" aria-current={active?.id===m.id?'page':undefined} onClick={()=>setSelected(m.id)}>{m.title}</button>)}</nav>
   </aside>
-  <div className="ws-body"><header className="ws-toolbar"><div><small>PERSONAL COMMAND CENTRE</small><h1>{active?.title??'Workspace'}</h1></div><div className="ws-controls">
-   <button type="button" disabled={state.pending||state.writeBlocked} aria-pressed={p.theme==='dark'} onClick={()=>preferences.change({theme:p.theme==='light'?'dark':'light',density:p.density},p.revision)}>{p.theme==='light'?'Dark theme':'Light theme'}</button>
-   <button type="button" disabled={state.pending||state.writeBlocked} aria-pressed={p.density==='compact'} onClick={()=>preferences.change({theme:p.theme,density:p.density==='compact'?'comfortable':'compact'},p.revision)}>{p.density==='compact'?'Comfortable density':'Compact density'}</button>
-  </div></header><main id="workspace-main" className="ws-main" tabIndex={-1}>{state.notice&&<p role="status">{state.notice}</p>}{active?modules.map(m=><section key={m.id} hidden={active.id!==m.id} aria-label={m.title}>{m.content}</section>):<p>No modules are enabled.</p>}</main></div>
+  <div className="ws-body"><header className="ws-toolbar"><div><small>PERSONAL COMMAND CENTRE</small><h1>{active?.title??'Overview'}</h1></div><div className="ws-controls">
+   {refresh&&<button type="button" disabled={state.pending} onClick={refresh}>Refresh preferences</button>}
+   <button type="button" disabled={blocked} aria-pressed={visual.theme==='dark'} onClick={()=>{if(p&&!blocked)preferences.change({theme:p.theme==='light'?'dark':'light',density:p.density},p.revision)}}>{visual.theme==='light'?'Dark theme':'Light theme'}</button>
+   <button type="button" disabled={blocked} aria-pressed={visual.density==='compact'} onClick={()=>{if(p&&!blocked)preferences.change({theme:p.theme,density:p.density==='compact'?'comfortable':'compact'},p.revision)}}>{visual.density==='compact'?'Comfortable density':'Compact density'}</button>
+   {signOut&&<button type="button" onClick={signOut}>Sign out</button>}
+  </div></header><main id="workspace-main" className="ws-main" tabIndex={-1}>
+   <p className="ws-notice" role="status">{p?(state.notice||'Saved preferences loaded.'):state.pending?'Loading saved preferences. Using temporary appearance.':(state.notice||'Preferences unavailable.')+' Using temporary appearance; settings cannot be saved.'}</p>
+   {!active&&<section aria-label="Dashboard overview"><div className="ws-welcome"><small>YOUR PRIVATE WORKSPACE</small><h2>Welcome to your Command Centre</h2><p>Open an available module, or see what still needs to be connected.</p><span className="ws-status">{modules.length} available {modules.length===1?'module':'modules'}</span></div>
+   <div className="ws-module-grid">{catalogue.map(item=>{const m=modules.find(x=>x.id===item.id);return <article key={item.id} className="ws-module-card"><small className="ws-status">{m?'Available':'Not connected'}</small><h3>{item.title}</h3><p>{item.description}</p>{m?<button type="button" onClick={()=>setSelected(m.id)}>Open {m.title}</button>:<p className="ws-muted">No data loaded.</p>}</article>;})}</div>
+   {modules.length===0&&<p className="ws-muted">Modules require separate verified access before records can be displayed or changed.</p>}</section>}
+   {modules.map(m=><section key={m.id} hidden={active?.id!==m.id} aria-label={m.title}>{m.content}</section>)}
+  </main></div>
  </div>;
 }

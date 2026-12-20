@@ -156,6 +156,7 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
  const metadata=await (await f.req('/.well-known/oauth-cimd')).json();a.equal(metadata.client_id,site+'/.well-known/oauth-cimd');a.deepEqual(metadata.redirect_uris,[site+'/api/v1/auth/callback']);a.equal(metadata.token_endpoint_auth_method,'none');
  a.match(await (await f.req('/')).text(),/Sign in/);
  const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);const h={Cookie:session};
+ const prefs=await f.req('/api/v1/preferences','GET',h);a.equal(prefs.status,200);a.equal(prefs.headers.get('ETag'),'"1"');a.deepEqual(await prefs.json(),{ok:true,data:{theme:'dark',density:'comfortable',revision:1}});
  a.equal(await (await f.req('/','GET',h)).text(),'synthetic pilot asset');
  a.equal((await f.req('/api/v1/auth/session','GET',h)).status,200);const me=await f.req('/api/v1/me','GET',h);a.equal(me.status,200);a.deepEqual((await me.json()).data.capabilities,[]);
  a.equal((await f.req('/assets/main.js','GET',h)).status,200);
@@ -163,4 +164,12 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
  a.equal((await f.req('https://branch.fixture-pcc.pages.dev/','GET',h)).status,403);
  f.db.prepare('UPDATE auth_owner_authority SET active=0').run();
  a.equal((await f.req('/assets/main.js','GET',h)).status,401);a.equal((await f.req('/api/v1/auth/session','GET',h)).status,401);
+});
+
+// Actual browser regression uses the existing signed Pages-equivalent fixture,
+// real built assets and an installed Chromium. No remote service or real login.
+if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages dashboard survives preference outage and reads persistent preferences in Chromium',{timeout:120000},async t=>{
+ const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
+ const f=await fixture(t,true,true,true);
+ await browserDashboard(f,cookie);
 });
