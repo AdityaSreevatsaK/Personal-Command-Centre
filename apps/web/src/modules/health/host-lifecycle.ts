@@ -7,7 +7,8 @@ import {createGuardedHealthWrite} from './guarded-write';
 import {createSharedHealthWriteBinding} from './shared-write-binding';
 export type BoundHealthHost=Readonly<{instanceKey:string;profileId:string;client:HealthClient;current():boolean}>;
 const profilePath='/api/v1/health/profile';
-export function createHealthHostLifecycle(session:SessionClient,instanceKey:string,onRetire:()=>void,network:typeof fetch=fetch){
+export type HealthGenerationGate=Readonly<{profileId:string;revision:number;verify(signal:AbortSignal):Promise<boolean>}>;
+export function createHealthHostLifecycle(session:SessionClient,instanceKey:string,onRetire:()=>void,network:typeof fetch=fetch,selection?:HealthGenerationGate){
  const lifetime=new AbortController(),snapshot=session.getSnapshot(),token=session.csrfFor(instanceKey),deadline=snapshot.expiresAtMs??0;
  let profile:string|null=null,opened=false,unsubscribe:()=>void=()=>{};
  // Render-safe local check. SessionClient emits retirement synchronously.
@@ -23,7 +24,11 @@ export function createHealthHostLifecycle(session:SessionClient,instanceKey:stri
  const wire:typeof fetch=async(input,init)=>{
   const signal=bounded(init?.signal);
   if(signal.aborted)throw Error('UNAVAILABLE');
-  const response=await network(input,{...init,credentials:'same-origin',cache:'no-store',redirect:'error',signal});
+  const headers=new Headers(init?.headers);
+  if(selection)headers.set('X-PCC-Health-Selection',String(selection.revision));
+  const response=await network(input,{...init,headers,credentials:'same-origin',cache:'no-store',redirect:'error',signal});
+  // A response from a disposed host must not invalidate a newer host/session.
+  if(signal.aborted||!sameToken()){void response.body?.cancel().catch(()=>{});throw Error('UNAVAILABLE');}
   if(response.status===401||response.status===403)invalidate();
   if(signal.aborted||!sameToken()){void response.body?.cancel().catch(()=>{});throw Error('UNAVAILABLE');}
   // A real browser fetch owns this signal for both response headers and body.
@@ -39,12 +44,13 @@ export function createHealthHostLifecycle(session:SessionClient,instanceKey:stri
  }
  async function verify(id:string,signal:AbortSignal):Promise<boolean>{
   const s=bounded(signal);if(s.aborted||profile!==id)return false;
-  try{if(await selected(s)!==id){invalidate();return false;}return !s.aborted&&sameToken();}
+  try{if(await selected(s)!==id||(selection&&!await selection.verify(s))){if(!s.aborted&&sameToken())invalidate();return false;}return !s.aborted&&sameToken();}
   catch{if(!s.aborted)invalidate();return false;}
  }
  return Object.freeze({current,dispose:()=>retire(false),async open():Promise<BoundHealthHost>{
   if(opened||!sameToken())throw Error('UNAVAILABLE');opened=true;
   const signal=bounded();profile=await selected(signal);
+  if(selection&&(profile!==selection.profileId||!await selection.verify(signal)))throw Error('UNAVAILABLE');
   if(signal.aborted||!sameToken())throw Error('UNAVAILABLE');
   const id=profile;
   const host={verify,csrf:()=>sameToken()?token:null,invalidate};
@@ -66,9 +72,9 @@ export function createHealthHostLifecycle(session:SessionClient,instanceKey:stri
     if(!await verify(id,s)||s.aborted||!sameToken())throw Error('UNAVAILABLE');
     return x;
    },
-   async record(...args){const x=await base.record(...args);if(!sameToken())throw Error('WRITE_HELD');return x;},
-   async writeStatus(){const x=await base.writeStatus();return sameToken()?x:'unavailable';},
-   async reconcileWrite(){const x=await base.reconcileWrite();return sameToken()?x:'held';}
+   async record(...args){const x=await base.record(...args);if(!sameToken()||(selection&&!await verify(id,bounded())))throw Error('WRITE_HELD');return x;},
+   async writeStatus(){const x=await base.writeStatus();return sameToken()&&(!selection||await verify(id,bounded()))?x:'unavailable';},
+   async reconcileWrite(){const x=await base.reconcileWrite();return sameToken()&&(!selection||await verify(id,bounded()))?x:'held';}
   };
   return Object.freeze({instanceKey,profileId:id,client:Object.freeze(client),current});
  }});

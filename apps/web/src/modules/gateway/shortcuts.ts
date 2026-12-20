@@ -44,3 +44,11 @@ export function shortcutView<L extends ShortcutLink,C extends ShortcutCategory>(
  const categories=new Set(links.map(l=>l.categoryId));
  return {categories:d.categories.filter(c=>categories.has(c.id)),links};
 }
+
+// Apply the category selector only to the current authorised, searched view.
+// Unknown or retired category IDs never broaden the selection.
+export function filterShortcutCategory<L extends ShortcutLink,C extends ShortcutCategory>(d:ShortcutDirectory<L,C>,categoryId:string):ShortcutDirectory<L,C>{
+ if(categoryId==='')return d;
+ const categories=d.categories.filter(c=>c.id===categoryId);
+ return {categories,links:categories.length?d.links.filter(l=>l.categoryId===categoryId):[]};
+}
