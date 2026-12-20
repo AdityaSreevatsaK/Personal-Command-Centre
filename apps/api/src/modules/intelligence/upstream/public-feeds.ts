@@ -96,7 +96,9 @@ export function projectPublic(batches:readonly SourceBatch[],current:readonly So
 }
 export type FestivalRow=Readonly<{id:string;title:string;date:string;region:'Bengaluru, Karnataka';kind:'observance'|'public_holiday';sources:readonly string[];confirmed:boolean}>;
 const CALENDAR_SOURCES=new Set(['https://www.gopuja.com/hindu-calendar-2027','https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027','https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf','https://www.stutimandir.com/hindu-calendar-2027']);
-export function importFestivalCalendar(rows:unknown):readonly FestivalRow[]|null{if(!Array.isArray(rows)||rows.length<1||rows.length>64)return null;const out:FestivalRow[]=[];for(const r of rows){if(!exact(r,['id','title','date','kind','sources'])||!plain(r.id,80)||!/^[a-z0-9-]+$/.test(r.id)||!plain(r.title,100)||!civil(r.date)||!r.date.startsWith('2027-')||(r.kind!=='observance'&&r.kind!=='public_holiday')||!Array.isArray(r.sources)||r.sources.length<1||r.sources.length>3||!r.sources.every((s:unknown)=>typeof s==='string'&&CALENDAR_SOURCES.has(s))||new Set(r.sources).size!==r.sources.length||out.some(x=>x.id===r.id))return null;out.push({id:r.id,title:r.title,date:r.date,region:'Bengaluru, Karnataka',kind:r.kind,sources:[...r.sources],confirmed:false});}return out.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));}
+const MANUAL_UGADI_SOURCE='https://www.mypanchang.com/ugadi?locid=8388604&yr=2027';
+const UGADI_CORROBORATION='https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027';
+export function importFestivalCalendar(rows:unknown):readonly FestivalRow[]|null{if(!Array.isArray(rows)||rows.length<1||rows.length>64)return null;const out:FestivalRow[]=[];for(const r of rows){if(!exact(r,['id','title','date','kind','sources'])||!plain(r.id,80)||!/^[a-z0-9-]+$/.test(r.id)||!plain(r.title,100)||!civil(r.date)||!r.date.startsWith('2027-')||(r.kind!=='observance'&&r.kind!=='public_holiday')||!Array.isArray(r.sources)||r.sources.length<1||r.sources.length>3||!r.sources.every((s:unknown)=>typeof s==='string'&&(CALENDAR_SOURCES.has(s)||(s===MANUAL_UGADI_SOURCE&&r.id==='yugadi'&&r.title==='Yugadi (Kannada New Year)'&&r.date==='2027-04-07'&&r.kind==='observance'&&Array.isArray(r.sources)&&r.sources.length===2&&r.sources.includes(UGADI_CORROBORATION))))||new Set(r.sources).size!==r.sources.length||out.some(x=>x.id===r.id))return null;out.push({id:r.id,title:r.title,date:r.date,region:'Bengaluru, Karnataka',kind:r.kind,sources:[...r.sources],confirmed:false});}return out.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));}
 export const filterFestivalMonth=(rows:readonly FestivalRow[],month:string)=>/^2027-(0[1-9]|1[0-2])$/.test(month)?rows.filter(x=>x.date.startsWith(month+'-')):[];
 // Keyless fallback uses the actual selected metadata and category coverage; no generated claims.
 export function keylessBriefing(view:ReturnType<typeof projectPublic>):string[]{return view.items.map(x=>`${x.publisher} (${x.dateKind==='first_submitted'?'preprint submitted':'published'} ${x.date}): ${x.title}`);}
@@ -113,3 +115,24 @@ export async function preparePublicRefresh(s:Source,p:SourcePolicy,expectedPrior
  const snapshotJson=JSON.stringify(batch),bytes=enc.encode(snapshotJson);if(bytes.length>8192)return null;const candidateDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');const final=clock();if(signal.aborted||!Number.isSafeInteger(final)||final<end||!policy(p,s,new Date(final).toISOString(),true)||localDay(now)!==localDay(new Date(final).toISOString()))return null;return Object.freeze({source:s,policyRevision:p.revision,expectedPriorDigest,snapshotJson,candidateDigest,observedAt:batch.observedAt});
  }catch{return null;}
 }
+
+// Source-specific acquisition for the existing held V2 refresh. The host must
+// supply this capture from independent, current review; neither feed data nor
+// the primary cache can create it. This is not an authority issuer or receipt.
+export type ReviewedNistCapture=Readonly<{policy:SourcePolicy;reviewedAt:string;validUntil:string;rows:readonly Readonly<{title:string;url:string;date:string}>[]}>;
+export async function prepareReviewedNistRefresh(p:SourcePolicy,expectedPriorDigest:string|null,clock:()=>number,signal:AbortSignal,fetcher:typeof fetch,firstParty:(url:string)=>boolean,review:unknown,observer?:FeedObserver):Promise<RefreshCandidate|null>{try{
+ const capture=structuredClone(review),pinned=structuredClone(p);
+ if(!exact(capture,['policy','reviewedAt','validUntil','rows'])||!instant(capture.reviewedAt)||!instant(capture.validUntil)||capture.reviewedAt>=capture.validUntil)return null;
+ const reviewedAt=capture.reviewedAt,validUntil=capture.validUntil;
+ let last=-1;const current=()=>{const n=clock();if(signal.aborted||!Number.isSafeInteger(n)||n<0||n<last||n>=Date.parse(validUntil))throw Error('UNAVAILABLE');last=n;return n;};
+ const start=current(),now=new Date(start).toISOString();
+ const reviewedPolicy=capture.policy;
+ if(!policy(pinned,'nist-it',now,true)||!policy(reviewedPolicy,'nist-it',now,true)||Object.keys(pinned).some(k=>reviewedPolicy[k as keyof SourcePolicy]!==pinned[k as keyof SourcePolicy])||reviewedAt>now||validUntil>pinned.validUntil)return null;
+ const approved=importRecordedPublic('nist-it',capture.rows,pinned,reviewedAt,now);if(!approved)return null;
+ const byUrl=new Map(approved.items.map(x=>[x.url,x]));
+ const candidate=await preparePublicRefresh('nist-it',pinned,expectedPriorDigest,current,signal,fetcher,url=>byUrl.has(url)&&firstParty(url),observer);
+ if(!candidate)return null;
+ const batch=JSON.parse(candidate.snapshotJson) as SourceBatch;
+ if(batch.items.some(x=>{const approved=byUrl.get(x.url);return !approved||approved.id!==x.id||approved.title!==x.title||approved.date!==x.date||!firstParty(x.url);}))return null;
+ current();return candidate;
+ }catch{return null;}}

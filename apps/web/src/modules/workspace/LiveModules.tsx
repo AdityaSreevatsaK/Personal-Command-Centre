@@ -1,4 +1,6 @@
-import React,{useEffect,useLayoutEffect,useMemo,useState} from 'react';
+import {NotesHost,type NotesDeviceHost} from '../productivity/NotesHost';
+import FinancePanel,{type FinancePanelGate} from '../finance/FinancePanel';
+import React,{useEffect,useMemo,useState} from 'react';
 import type {SessionClient} from './session-client';
 import type {FeatureId} from './application-scope';
 import type {ModuleFactories} from './module-factories';
@@ -6,12 +8,12 @@ import type {WorkspaceModule} from './WorkspaceLayout';
 import {createScopedReadTransport} from '../../core/scoped-read';
 import {createScopedProductivityWrite} from '../../core/scoped-write';
 import {createGatewayTransport} from '../gateway/transport';
+import {bindShortcutScope} from '../gateway/shortcut-scope';
 import {ConnectedGateway} from '../gateway/ConnectedGateway';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import {createProductivityClient} from '../productivity/client';
 import {ProductivityPanel} from '../productivity/ProductivityPanel';
-import {createHealthHostLifecycle,type BoundHealthHost} from '../health/host-lifecycle';
-import HealthAnalyticsPanel from '../health/HealthAnalyticsPanel';
+import {HealthProfileHost} from '../health/HealthProfileHost';
 import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
 import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
 import AutomationPanel from '../automation/AutomationPanel';
@@ -35,36 +37,39 @@ function GatewayHost({session,instanceKey}:Host){
   return Object.freeze({...x as ViewScope});
  }
  useEffect(()=>{const c=new AbortController();void current(c.signal).then(s=>{if(!c.signal.aborted)setScope(s)}).catch(()=>{if(!c.signal.aborted)setFailed(true)});return()=>c.abort();},[scoped]);
- const port=useMemo(()=>scope?createGatewayTransport({
+ const directoryBinding=useMemo(()=>scope?{
   currentScope:()=>session.canAccess(instanceKey,'gateway')?scope:null,subscribeScope:session.subscribe,
-  verifyCurrent:async(s,signal)=>{try{if(equal(s,await current(signal)))return true;}catch{}if(!signal.aborted)session.invalidate(instanceKey);return false;},
+  verifyCurrent:async(s:ViewScope,signal:AbortSignal)=>{try{if(equal(s,await current(signal)))return true;}catch{}if(!signal.aborted)session.invalidate(instanceKey);return false;},
   csrfFor:()=>null,invalidate:()=>session.invalidate(instanceKey)
- }):null,[scope,session,instanceKey,scoped]);
- return port?<ConnectedGateway port={port} sessionKey={instanceKey}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
+ }:null,[scope,session,instanceKey,scoped]);
+ const port=useMemo(()=>directoryBinding?createGatewayTransport(directoryBinding):null,[directoryBinding]);
+ const shortcutScope=useMemo(()=>scope&&directoryBinding&&session.canAccess(instanceKey,'gateway-shortcuts')?bindShortcutScope({
+  ...directoryBinding,
+  currentScope:()=>session.canAccess(instanceKey,'gateway-shortcuts')?directoryBinding.currentScope():null,
+  verifyCurrent:async(s,signal)=>await session.verifyFeature(instanceKey,'gateway-shortcuts',signal)&&await directoryBinding.verifyCurrent(s,signal),
+  csrfFor:()=>session.canAccess(instanceKey,'gateway-shortcuts')?session.csrfFor(instanceKey):null
+ },scope):undefined,[scope,directoryBinding,session,instanceKey]);
+ return port?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={shortcutScope}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
 }
 function ProductivityHost({session,instanceKey}:Host){
- const [writable,setWritable]=useState(false);
  const read=useMemo(()=>transport({session,instanceKey},'productivity',p=>p==='/api/v1/productivity/write-status'||/^\/api\/v1\/(tasks|goals)\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?$/.test(p)),[session,instanceKey]);
- const check=async(signal:AbortSignal)=>{try{const x=await data(read,'/api/v1/productivity/write-status',signal);return object(x)&&Object.keys(x).length===1&&x.writable===true;}catch{return false;}};
- useEffect(()=>{const c=new AbortController();setWritable(false);void check(c.signal).then(ok=>{if(!c.signal.aborted)setWritable(ok)});return()=>c.abort();},[read]);
+ // The client belongs to the verified instance, not to its current write availability.
+ // Keep readback and confirmed migration receipts alive on a write-only rejection.
+ // A replacement session/instance still retires this gate and replaces the client.
+ const gate=useMemo(()=>({enabled:false}),[read]);
+ const [admitted,setAdmitted]=useState<typeof gate|null>(null);
+ const writable=admitted===gate&&gate.enabled;
+ const check=async(signal:AbortSignal)=>{try{const x=await data(read,'/api/v1/productivity/write-status',signal);return !signal.aborted&&object(x)&&Object.keys(x).length===1&&x.writable===true;}catch{return false;}};
+ useEffect(()=>{const c=new AbortController();gate.enabled=false;setAdmitted(a=>a===gate?null:a);void check(c.signal).then(ok=>{if(!c.signal.aborted&&ok){gate.enabled=true;setAdmitted(gate)}});return()=>{c.abort();gate.enabled=false}},[read,gate]);
  const write=useMemo(()=>createScopedProductivityWrite({verify:s=>session.verifyFeature(instanceKey,'productivity',s),csrf:()=>session.csrfFor(instanceKey),invalidate:()=>session.invalidate(instanceKey)}),[session,instanceKey]);
- const client=useMemo(()=>createProductivityClient(()=>writable?session.csrfFor(instanceKey)??'':'',async(input,init)=>{
+ const client=useMemo(()=>createProductivityClient(()=>gate.enabled?session.csrfFor(instanceKey)??'':'',async(input,init)=>{
   if(init?.method==='GET')return read(input,init);
-  if(!writable)throw Error('UNAVAILABLE');
-  const c=new AbortController();if(!await check(c.signal)){setWritable(false);throw Error('UNAVAILABLE');}
-  try{return await write(input,init);}catch(e){setWritable(false);throw e;}
- }),[read,write,writable,session,instanceKey]);
+  if(!gate.enabled)throw Error('UNAVAILABLE');
+  const deny=()=>{gate.enabled=false;setAdmitted(a=>a===gate?null:a);};
+  const signal=init?.signal??new AbortController().signal;if(signal.aborted||!await check(signal)||signal.aborted||!gate.enabled){deny();throw Error('UNAVAILABLE');}
+  try{return await write(input,init);}catch(e){deny();throw e;}
+ }),[read,write,gate,session,instanceKey]);
  return <ProductivityPanel client={client} readOnly={!writable}/>;
-}
-function HealthHost({session,instanceKey}:Host){
- const [bound,setBound]=useState<BoundHealthHost|null>(null),[failed,setFailed]=useState(false);
- useLayoutEffect(()=>{
-  setBound(null);setFailed(false);
-  const lifetime=createHealthHostLifecycle(session,instanceKey,()=>{setBound(null);setFailed(true);});
-  void lifetime.open().then(x=>{if(lifetime.current())setBound(x)}).catch(()=>{if(lifetime.current()){setFailed(true);lifetime.dispose();}});
-  return()=>lifetime.dispose();
- },[session,instanceKey]);
- return bound&&bound.instanceKey===instanceKey&&bound.current()?<HealthAnalyticsPanel key={JSON.stringify([instanceKey,bound.profileId])} client={bound.client} profileId={bound.profileId} profileLabel="Authorised profile" sessionKey={instanceKey}/>:<p role="status">{failed?'Health records unavailable.':'Verifying health profile…'}</p>;
 }
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
 function AutomationHost({session,instanceKey}:Host){
@@ -98,13 +103,25 @@ function IntelligenceHost({session,instanceKey}:Host){
  const port=useMemo(()=>({read:(signal:AbortSignal)=>data(read,'/api/v1/intelligence/v2',signal),current:()=>session.canAccess(instanceKey,'intelligence'),subscribe:session.subscribe}),[read,session,instanceKey]);
  return <><div role="group" aria-label="Intelligence version"><button aria-pressed={!detail} onClick={()=>setDetail(false)}>Briefing overview</button><button aria-pressed={detail} onClick={()=>setDetail(true)}>Source detail and regional calendar</button></div>{detail?<ConnectedPublicIntelligence port={port} sessionKey={instanceKey}/>:<LegacyIntelligenceHost session={session} instanceKey={instanceKey}/>}</>;
 }
+function FinanceHost({session,instanceKey}:Host){
+ const gate=useMemo<FinancePanelGate>(()=>({
+  verify:signal=>session.verifyFeature(instanceKey,'finance',signal),
+  csrf:()=>session.canAccess(instanceKey,'finance')?session.csrfFor(instanceKey):null,
+  invalidate:()=>session.invalidate(instanceKey),
+  current:()=>session.canAccess(instanceKey,'finance'),
+  subscribe:session.subscribe
+ }),[session,instanceKey]);
+ const [today]=useState(()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
+ return <FinancePanel today={today} gate={gate}/>;
+}
 // Pure factories: SessionGate selects the approved capability before invocation.
-export function createLiveModuleFactories(session:SessionClient):ModuleFactories<FeatureId,WorkspaceModule>{
+export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
   intelligence:(key:string)=>({id:'intelligence',title:'Briefing and calendar',content:<IntelligenceHost session={session} instanceKey={key}/>}),
-  productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<ProductivityHost session={session} instanceKey={key}/>}),
+  productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<><ProductivityHost session={session} instanceKey={key}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:<section aria-label="Notes and journal"><h2>Notes and journal</h2><p role="status">Encrypted notes are unavailable until an independently authorised device and retention service are configured. No notes are loaded or changed.</p></section>}</>}),
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
-  health:(key:string)=>({id:'health',title:'Health and analytics',content:<HealthHost session={session} instanceKey={key}/>}),
+  health:(key:string)=>({id:'health',title:'Health and analytics',content:<HealthProfileHost session={session} instanceKey={key}/>}),
+  finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
   automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})
  });
 }

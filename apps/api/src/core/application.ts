@@ -8,7 +8,7 @@ export type ModuleHandler=(request:Request,context:ApplicationContext,correlatio
 export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 // Only the intelligence slot accepts a late finalizer. Adding other finalizers
 // requires an aggregate independent-proof protocol, not sequential stale release.
-export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
+export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext):Promise<unknown>}
 export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
@@ -37,7 +37,9 @@ function launcher(path:string):LauncherRoute|null{
 }
 // Fixed route ownership; specialists validate their subpath, query, scope and body.
 export function featureFor(path:string):FeatureId|null{
+ if(['/api/v1/launcher/shortcuts','/api/v1/launcher/shortcuts/write-status','/api/v1/launcher/shortcuts/reconcile'].includes(path))return 'gateway-shortcuts';
  if(launcher(path))return 'gateway';
+ if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';
  if(path==='/api/v1/intelligence/v2')return 'intelligence';
  if(path==='/api/v1/productivity/write-status')return 'productivity';
  const m=/^\/api\/v1\/([a-z]+)(?:\/[A-Za-z0-9_-]{1,128}){0,4}$/.exec(path);
@@ -113,6 +115,36 @@ export function createApplication(ports:ApplicationPorts){
    if(path.startsWith('/api/')){
     const feature=featureFor(path),p=feature?features.get(feature):undefined;if(!p)return fail('NOT_FOUND',id);
     if(url.search.length>2048)return fail('INVALID_INPUT',id);
+    if(feature==='finance'){
+     if(url.search)return fail('INVALID_INPUT',id);
+     const read=path==='/api/v1/finance/ledger'||path==='/api/v1/finance/write-status';
+     if(request.method!==(read?'GET':'POST'))return method(read?'GET':'POST');
+     const handler=read?p.read:path==='/api/v1/finance/reconcile'?p.reconcile:p.mutate;
+     if(!handler)return fail('UNAVAILABLE',id);
+     if(!read&&!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
+     const response=await handler(request,ctx,id);
+     // The delegated finance route performs final independent proof/scope checks.
+     // No intervening asynchronous release step after accepting its bounded acknowledgement.
+     return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
+    }
+    if(feature==='productivity'&&path==='/api/v1/notes/reconcile'){
+     if(url.search)return fail('INVALID_INPUT',id);
+     if(request.method!=='POST')return method('POST');
+     if(!p.reconcile)return fail('UNAVAILABLE',id);
+     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
+     const response=await p.reconcile(request,ctx,id);
+     return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
+    }
+    if(feature==='gateway-shortcuts'){
+     if(url.search)return fail('INVALID_INPUT',id);
+     const allowed=path.endsWith('/reconcile')?['POST']:path.endsWith('/write-status')?['GET']:['GET','PUT'];
+     if(!allowed.includes(request.method))return method(allowed.join(', '));
+     const read=request.method==='GET',handler=read?p.read:path.endsWith('/reconcile')?p.reconcile:p.mutate;
+     if(!handler)return fail('UNAVAILABLE',id);
+     if(!read&&!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
+     const response=await handler(request,ctx,id);
+     return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
+    }
     const route=launcher(path);
     if(route){
      if(url.search)return fail('INVALID_INPUT',id);
@@ -126,6 +158,15 @@ export function createApplication(ports:ApplicationPorts){
      if(!allowed.includes(request.method))return method(allowed.join(', '));if(!p.mutate)return fail('UNAVAILABLE',id);
      if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
      const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
+    }
+    if(feature==='health'&&(path==='/api/v1/health/profiles'||path==='/api/v1/health/profile/select')){
+     if(url.search)return fail('INVALID_INPUT',id);
+     if(!p.selectProfile)return fail('NOT_FOUND',id);
+     const read=path==='/api/v1/health/profiles';
+     if(request.method!==(read?'GET':'POST'))return method(read?'GET':'POST');
+     if(!read&&!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
+     const response=await p.selectProfile(request,ctx,id);
+     return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
     }
     if(feature==='health'&&/^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/reconcile$/.test(path)){
      if(request.method!=='POST')return method('POST');if(!p.reconcile)return fail('UNAVAILABLE',id);

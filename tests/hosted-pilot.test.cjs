@@ -7,12 +7,12 @@ const b64=x=>Buffer.from(x).toString('base64url');
 async function fixture(t){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-hosted-pilot-')),db=new DatabaseSync(path.join(dir,'pilot.sqlite'));
  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
- db.exec('PRAGMA foreign_keys=ON');for(const n of ['0001_auth','0002_scope_preferences'])db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
+ db.exec('PRAGMA foreign_keys=ON');for(const n of ['0001_auth','0002_scope_preferences','0003_mvp_read_storage'])db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
  const now=Date.now(),config={mode:'synthetic-read-only',origin,clientId:'fixture-client',ownerId:'fixture-owner',subject:'fixture-subject',recipient:'fixture-recipient',authorityEpoch:1,recoveryEpoch:1,configRevision:1,issuedAtMs:now-1000,expiresAtMs:now+600000};
  db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)').run(config.ownerId,issuer,config.subject,1,1,1);
  db.prepare('INSERT INTO app_owner_scope VALUES(?,?,?,?,?,?,?)').run(config.ownerId,config.recipient,1,1,1,1,1);
  db.prepare('INSERT INTO app_preferences VALUES(?,?,?,?)').run(config.ownerId,'dark','comfortable',1);
- const DB={prepare(sql){return {bind(...args){return {sql,args}}}},async batch(stmts){db.exec('BEGIN IMMEDIATE');try{const r=stmts.map(({sql,args})=>{const q=db.prepare(sql);return /^\s*SELECT/i.test(sql)||/\bRETURNING\b/.test(sql)?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}}});db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
+ const DB={prepare(sql){return {bind(...args){return {sql,args,async all(){return {success:true,results:db.prepare(sql).all(...args)}}}}}},async batch(stmts){db.exec('BEGIN IMMEDIATE');try{const r=stmts.map(({sql,args})=>{const q=db.prepare(sql);return /^\s*SELECT/i.test(sql)||/\bRETURNING\b/.test(sql)?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}}});db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
  let assetReads=0,calls=0,nonce='',subject=config.subject;const ASSETS={async fetch(){assetReads++;return new Response('synthetic pilot asset',{headers:{'Content-Type':'text/html'}})}};
  const signing=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
  const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid:'fixture-rsa',alg:'RS256',use:'sig'};
@@ -29,3 +29,27 @@ async function fixture(t){
 test('hosted entry denies missing, noncanonical, expired or foreign-origin configuration before network or assets',async t=>{const f=await fixture(t);const cases=[{...f.env,PCC_PILOT_CONFIG:undefined},{...f.env,PCC_AUTH_KEY_HEX:undefined},{...f.env,PCC_OIDC_CLIENT_SECRET:undefined},{...f.env,PCC_PILOT_CONFIG:JSON.stringify({...f.config,expiresAtMs:Date.now()-1})},{...f.env,PCC_PILOT_CONFIG:' '+f.env.PCC_PILOT_CONFIG}];for(const env of cases){a.equal((await f.req('/assets/main.js','GET',{},env)).status,503);}a.equal((await f.req('https://foreign.invalid/assets/main.js')).status,403);a.equal(f.calls(),0);a.equal(f.assetReads(),0);});
 test('actual pilot entry, signed synthetic provider token, migrated file SQLite, protected assets and read-only scope',async t=>{const f=await fixture(t);a.equal((await f.req('/assets/main.js')).status,401);const root=await f.req('/');a.equal(root.status,200);a.match(await root.text(),/Sign in/);a.equal(f.assetReads(),0);const cb=await f.login();a.equal(cb.status,303);const session=cookie(cb,'__Host-pcc-session');a.ok(session);const h={Cookie:session};const me=await f.req('/api/v1/me','GET',h);a.equal(me.status,200);const {data}=await me.json();a.deepEqual(data.capabilities,[]);a.equal(await (await f.req('/','GET',h)).text(),'synthetic pilot asset');a.equal((await f.req('/assets/main.js','GET',h)).status,200);a.equal((await f.req('/api/v1/health/profile','GET',h)).status,404);a.equal((await f.req('/api/v1/preferences','PATCH',{...h,Origin:origin,'X-CSRF-Token':data.csrf})).status,405);a.equal(f.calls(),2);a.equal(f.db.prepare('SELECT COUNT(*) n FROM auth_session').get().n,1);f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();a.equal((await f.req('/assets/main.js','GET',h)).status,401);a.equal((await f.req('/api/v1/auth/session','GET',h)).status,401);a.equal(f.assetReads(),2);});
 test('independently signed but foreign subject is rejected and no session or assets created',async t=>{const f=await fixture(t);f.subject('another-fixture-subject');const cb=await f.login();a.equal(cookie(cb,'__Host-pcc-session'),undefined);a.equal(f.db.prepare('SELECT COUNT(*) n FROM auth_session').get().n,0);a.equal((await f.req('/assets/main.js')).status,401);a.equal(f.assetReads(),0);});
+
+test('actual hosted Worker composes V2-only admitted recorded snapshot from existing D1, without granting legacy reads or writes',async t=>{
+ const f=await fixture(t),{importRecordedPublic}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
+ const now=new Date().toISOString(),day=new Date(Date.parse(now)+330*60000).toISOString().slice(0,10);
+ const policy={source:'pib',revision:1,validUntil:new Date(f.config.expiresAtMs).toISOString(),display:true,store:true,firstPartyMetadataOnly:true,allowFetch:false,allowAI:false};
+ // Independent synthetic input is constructed before any primary write; never derive expected digest from the stored row.
+ const batch=importRecordedPublic('pib',[{title:'Synthetic recorded metadata fixture',url:'https://www.pib.gov.in/PressReleasePage.aspx?PRID=12345',date:day}],policy,now,now);a.ok(batch);
+ const snapshot=JSON.stringify(batch),digest=Buffer.from(await crypto.subtle.digest('SHA-256',Buffer.from(snapshot))).toString('hex');
+ const publicV2={ownerScope:f.config.ownerId,recipientScope:f.config.recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,purgeEpoch:1,stateRevision:1,authorityExpiresAtMs:f.config.expiresAtMs,retainFromLocalDate:day,purgedThroughLocalDate:null,reconciled:true,revoked:false,runFailed:false,news:[{source:'pib',digest,policy,acquisition:'recorded_public'}],calendar:null};
+ const active={...f.env,PCC_PILOT_CONFIG:JSON.stringify({...f.config,publicV2})};
+ f.db.prepare('INSERT INTO intelligence_v2_snapshot VALUES(?,?,?,?,?,?,?,?,?)').run(f.config.ownerId,f.config.recipient,1,'pib',digest,1,1,1,snapshot);
+ const route='/api/v1/intelligence/v2';
+ a.equal((await f.req(route,'GET',{},active)).status,401);
+ const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);
+ const h={Cookie:session};const get=async(path,env=active)=>f.req(path,'GET',h,env);
+ const me=await get('/api/v1/me');a.equal(me.status,200);const meData=(await me.json()).data;a.deepEqual(meData.capabilities,['intelligence']);
+ const read=await get(route);a.equal(read.status,200);const view=(await read.json()).data;a.equal(view.version,2);a.equal(view.briefing.data.items[0].title,'Synthetic recorded metadata fixture');a.equal(view.briefing.data.items[0].acquisition,'recorded_public');
+ a.equal((await get('/api/v1/briefing')).status,404);a.equal((await get('/api/v1/tasks')).status,404);a.equal((await get(route,f.env)).status,404);
+ a.equal((await f.req(route,'POST',{...h,Origin:origin},active)).status,401);
+ a.equal((await f.req(route,'POST',{...h,Origin:origin,'X-CSRF-Token':meData.csrf},active)).status,405);
+ f.db.prepare('UPDATE intelligence_v2_snapshot SET digest=?').run('a'.repeat(64));a.equal((await get(route)).status,503);
+ const feed={...publicV2,news:[{...publicV2.news[0],acquisition:'feed'}]};a.equal((await get(route,{...active,PCC_PILOT_CONFIG:JSON.stringify({...f.config,publicV2:feed})})).status,503);
+ f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();a.equal((await get(route)).status,401);
+});

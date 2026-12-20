@@ -1,6 +1,15 @@
+import {createNotesRoute} from '../modules/productivity/notes-route';
+import {envelopeBytes} from '../modules/productivity/note-envelope';
+import {createNotesSharedPort,type NotesSharedProofPort} from './notes-shared-admission';
 // Explicit authenticated composition. All feature reads use existing services and primary storage.
 // No default authority, provider, credential, mutation admission or scheduler.
+import {createMountedShortcutRoute} from '../modules/gateway/shortcut-route';
+import type {ShortcutSharedProofPort} from './shortcuts-shared-admission';
+import type {AdmissionDatabase} from './productivity-admission';
+import {createFinanceRoute,type FinanceRoutePort} from '../modules/finance/route';
 import {createHealthWriteRoute,type HealthWritePort} from './health-write-route';
+import {handleHealthSelection,type HealthSelectionAuthority} from './health-selection-route';
+import {createHealthSelectionFence} from './health-selection-fence';
 import {createProductivityWriteRoute,type ProductivityWritePort} from './productivity-write-route';
 import {createAuthenticatedApplication,type CompositionOptions} from './authenticated-application';
 import type {ApplicationContext,FeatureRegistry,ModuleHandler} from './application';
@@ -32,14 +41,18 @@ export interface PageRetention {
  // Derive the exact ordered window, absence and lookahead independently of the primary DB.
  verify(binding:ReadBinding,query:PageQuery,bindingKey:string,targets:readonly PageTarget[],signal:AbortSignal):Promise<PageProof|null>;
 }
+type IntelligenceV2ReadPort=Readonly<{db:V2PrimaryDatabase;readAuthority:PublicV2Port['readAuthority']}>;
+// A V2-only host needs no legacy inventory or fabricated V1 authority.
+// Existing V1 and dual-version mounts keep their original contracts.
+type IntelligenceReadPort=Readonly<{db:PrimaryDatabase;authority:IndependentAuthority;v2?:IntelligenceV2ReadPort}>|Readonly<{db:V2PrimaryDatabase;authority?:never;v2:IntelligenceV2ReadPort}>;
 export type ReadPorts=Readonly<{
  gateway?:Readonly<{db:GatewayDatabase;viewKey(binding:ReadBinding):Promise<string|null>;retention:GatewayRetentionProof}>;
  productivity?:Readonly<{db:ReadDatabase;cursorKey:CryptoKey;retention:PageRetention}>;
- health?:Readonly<{db:Database;profile(binding:ReadBinding):Promise<string|null>;authority:HealthAdmission}>;
+ health?:Readonly<{db:Database;profile(binding:ReadBinding):Promise<string|null>;authority:HealthAdmission;selection?:HealthSelectionAuthority<ReadBinding>}>;
  automation?:Readonly<{db:PreferencesDatabase;retention:PageRetention}>;
- intelligence?:Readonly<{db:PrimaryDatabase;authority:IndependentAuthority;v2?:Readonly<{db:V2PrimaryDatabase;readAuthority:PublicV2Port['readAuthority']}>}>;
+ intelligence?:IntelligenceReadPort;
 }>;
-export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;healthWrites?:HealthWritePort};
+export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 function binding(c:ApplicationContext):ReadBinding{
  const {kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked}=c.principal;
@@ -99,6 +112,19 @@ function productivityRead(port:NonNullable<ReadPorts['productivity']>,resolve:Re
   return ok({items:after.items.slice(0,limit).map(detail),nextCursor:after.nextCursor});
  };
 }
+function healthSelection(port:NonNullable<ReadPorts['health']>,resolve:Resolve,origin:string,clock:()=>number):ModuleHandler{
+ return (r,c,id)=>{
+  const initial=binding(c);
+  return handleHealthSelection(r,{origin,csrf:c.principal.csrf,deadline:c.scopeExpiresAtMs,authority:port.selection,clock,fresh:()=>fresh(resolve,r,initial,clock),
+   verifyCurrent:async(b,s,signal)=>{
+    if(signal.aborted||await port.profile(b)!==s.profileId)return false;
+    const g=await port.authority.grant(c.principal,s.profileId,clock()),now=clock();
+    // Selection revision is the independently approved monotonic grant generation
+    // in this optional port. No old A grant can survive A->B->A.
+    return !!g&&!signal.aborted&&g.ownerId===b.principal.ownerId&&g.sessionId===b.principal.sessionId&&g.profileId===s.profileId&&g.readAllowed===true&&g.authorityVersion===s.revision&&Number.isSafeInteger(g.expiresAtMs)&&g.expiresAtMs>now&&g.expiresAtMs<=b.scopeExpiresAtMs;
+   }},id);
+ };
+}
 function healthRead(port:NonNullable<ReadPorts['health']>,resolve:Resolve,clock:()=>number):ModuleHandler{
  return async(r,c,id)=>{
   const u=new URL(r.url),initial=binding(c),requestedProfile=await port.profile(initial);
@@ -150,23 +176,75 @@ function intelligenceRead(port:NonNullable<ReadPorts['intelligence']>,resolve:Re
    const v2=await readAuthenticatedPublicV2(initial,()=>fresh(resolve,r,initial,clock),createV2PrimaryPort(port.v2.db,V2_PRIMARY_SELECT,port.v2.readAuthority,clock),r.signal,clock);
    return v2.ok&&!r.signal.aborted?ok(v2.data):fail(v2.ok?'UNAVAILABLE':v2.code,id);
   }
-  const result=await readAuthenticatedIntelligence(()=>fresh(resolve,r,initial,clock),b=>createPersistentIntelligenceStore(port.db,INTELLIGENCE_PRIMARY_SELECT,port.authority,b,clock),readIntelligence,clock);
+  if(!port.authority)return fail('NOT_FOUND',id);
+  const legacy=port;
+  const result=await readAuthenticatedIntelligence(()=>fresh(resolve,r,initial,clock),b=>createPersistentIntelligenceStore(legacy.db,INTELLIGENCE_PRIMARY_SELECT,legacy.authority,b,clock),readIntelligence,clock);
   return result.ok&&!r.signal.aborted?ok(u.pathname.endsWith('/briefing')?result.data.briefing:result.data.calendar):fail(result.ok?'UNAVAILABLE':result.code,id);
  };
 }
+// The actual notes delegate is request-local: no shared mutable request/session,
+// no implicit authority and no alternate ledger. The route rechecks the exact
+// request-bound context and CSRF, and the core rechecks independent proof.
+const isNotes=(r:Request)=>/^\/api\/v1\/notes(?:\/|$)/.test(new URL(r.url).pathname);
+function notesHandler(port:NonNullable<AssemblyOptions['notes']>,resolve:Resolve,origin:string,clock:()=>number):ModuleHandler{
+ return async(r,c,id)=>{
+  const route=createNotesRoute(async(_binding,signal,deadline)=>{
+   if(signal.aborted||r.signal.aborted||clock()>=deadline)return null;
+   return createNotesSharedPort(port.db,c,port.proof,()=>resolve(r),clock,signal,deadline);
+  },resolve,envelopeBytes,origin,clock);
+  return r.method==='GET'?route.read(r,c,id):route.mutate(r,c,id);
+ };
+}
 export function createAssembledApplication(options:AssemblyOptions){
- const {readPorts,productivityWrites,healthWrites,...auth}=options,clock=auth.clock??Date.now;
+ const {readPorts,productivityWrites,healthWrites,finance,notes,gatewayShortcuts,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;
-  const healthWrite=healthWrites&&health&&Object.is(healthWrites.db,health.db)?createHealthWriteRoute(healthWrites,{profile:b=>health.profile(binding(b)),grant:(p,id,n)=>health.authority.grant(p,id,n)},resolve,auth.origin,clock):null;
-  const healthReadPort=health?healthRead(health,resolve,clock):null;
+  const healthWriteEnabled=!!(healthWrites&&health&&Object.is(healthWrites.db,health.db));
+  // Bind the entire data request, not merely the latest profile ID. The same
+  // expected generation reaches read, write-status, mutation and receipt proof.
+  // No generation header is needed on the existing single-profile mount.
+  const healthData=(r:Request)=>{
+   if(!health)return null;
+   const selection=health.selection;
+   const fence=selection?createHealthSelectionFence<ReadBinding,ApplicationContext['principal'],Grant>(r,{
+    list:(b,signal)=>selection.list(b,signal),profile:b=>health.profile(b),grant:(p,id,n)=>health.authority.grant(p,id,n)
+   }):null;
+   const port:NonNullable<ReadPorts['health']>=fence?{...health,profile:fence.profile,authority:{
+    grant:fence.grant,prepare:(...args)=>health.authority.prepare(...args)
+   }}:health;
+   return {read:healthRead(port,resolve,clock),write:healthWriteEnabled&&healthWrites?createHealthWriteRoute(healthWrites,{profile:b=>port.profile(binding(b)),grant:(p,id,n)=>port.authority.grant(p,id,n)},resolve,auth.origin,clock):null};
+  };
+  const healthSelect=health?.selection?healthSelection(health,resolve,auth.origin,clock):null;
   const productivity=readPorts.productivity?productivityRead(readPorts.productivity,resolve,clock):null;
+  // The notes mount is admitted only on the same authenticated primary DB and
+  // with explicit independent proof; existing productivity routes remain intact.
+  const notesRoute=notes&&Object.is(notes.db,auth.db)&&readPorts.productivity&&Object.is(notes.db,readPorts.productivity.db)?notesHandler(notes,resolve,auth.origin,clock):null;
+  const financeRoute=finance&&Object.is(finance.db,auth.db)?createFinanceRoute(finance,resolve,auth.origin,clock):null;
+  const g=readPorts.gateway;
+  const shortcut= gatewayShortcuts&&g&&Object.is(gatewayShortcuts.db,auth.db)&&Object.is(gatewayShortcuts.db,g.db)?createMountedShortcutRoute(gatewayShortcuts.db,{
+   currentView:async(c,signal)=>{const v=await gatewayShortcuts.proof.currentView(c,signal);return !signal.aborted&&opaque(v)&&await g.viewKey(binding(c))===v?v:null;},
+   prove:(c,q,s)=>gatewayShortcuts.proof.prove(c,q,s)
+  },resolve,auth.origin,clock):null;
+  const intelligence=readPorts.intelligence;
+  const legacyIntelligence=intelligence?.authority?intelligence:null;
+  // Only V2-only mounting is new; bind it to the actual authenticated primary.
+  // The original legacy/dual contract and request-level V2 DB identity remain.
+  const mountedIntelligence=intelligence&&(legacyIntelligence||Object.is(intelligence.db,auth.db))?intelligence:null;
   const features:FeatureRegistry={
-   ...(readPorts.intelligence?{intelligence:{enabled:true,read:intelligenceRead(readPorts.intelligence,resolve,clock),prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),readPorts.intelligence!,signal,clock);}} as const}:{}),
-   ...(productivity?{productivity:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>new URL(r.url).pathname==='/api/v1/productivity/write-status'?(write?write.status(r,c,id):ok({writable:false})):productivity(r,c,id),...(write?{mutate:write.mutate}:{})} as const}:{}),
+   ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
+   ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),
+   ...(mountedIntelligence?{intelligence:{enabled:true,read:intelligenceRead(mountedIntelligence,resolve,clock),...(legacyIntelligence?{prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),legacyIntelligence,signal,clock);}}:{})} as const}:{}),
+   ...(productivity?{productivity:{enabled:true,
+    read:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):new URL(r.url).pathname==='/api/v1/productivity/write-status'?(write?write.status(r,c,id):ok({writable:false})):productivity(r,c,id),
+    ...(write||notesRoute?{mutate:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):write?write.mutate(r,c,id):fail('NOT_FOUND',id)}:{}),
+    ...(notesRoute?{reconcile:notesRoute}:{})
+   } as const}:{}),
    ...(readPorts.gateway?{gateway:{enabled:true,read:gatewayRead(readPorts.gateway,resolve,clock)} as const}:{}),
-   ...(healthReadPort?{health:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>/^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/write-status$/.test(new URL(r.url).pathname)?(healthWrite?healthWrite.status(r,c,id):ok({state:'unavailable'})):healthReadPort(r,c,id),...(healthWrite?{mutate:healthWrite.mutate,reconcile:healthWrite.reconcile}:{})} as const}:{}),
+   ...(health?{health:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>{
+    const routes=healthData(r)!;
+    return /^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/write-status$/.test(new URL(r.url).pathname)?(routes.write?routes.write.status(r,c,id):ok({state:'unavailable'})):routes.read(r,c,id);
+   },...(healthWriteEnabled?{mutate:(r:Request,c:ApplicationContext,id:string)=>healthData(r)!.write!.mutate(r,c,id),reconcile:(r:Request,c:ApplicationContext,id:string)=>healthData(r)!.write!.reconcile(r,c,id)}:{}),...(healthSelect?{selectProfile:healthSelect}:{})} as const}:{}),
    ...(readPorts.automation?{automation:{enabled:true,read:automationRead(readPorts.automation,resolve,clock)} as const}:{})
   };
   return Object.freeze(features);
