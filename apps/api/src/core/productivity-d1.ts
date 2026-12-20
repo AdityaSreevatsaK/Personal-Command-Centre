@@ -4,7 +4,7 @@ import type {Item,Result} from '../modules/productivity/domain';
 import type {Receipt} from '../modules/productivity/handler';
 import type {Notification,Policy} from '../jobs/transitions';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
-import {decodeProductivityMutation} from './productivity-command';
+import {decodeProductivityMutation,type DecodedMutation} from './productivity-command';
 import {prepareProductivityCommit,type RequestBinding,type Snapshot,type WriteProposal} from './productivity-transaction';
 import {commitAdmitted,readAuthorityReceipt,readTarget,type Row,type Rows,type Scope,type Write} from './productivity-d1-batch';
 import {captureAndAdmit,resolveAdmission,type AdmissionDatabase,type AdmissionMode} from './productivity-admission';
@@ -36,12 +36,33 @@ function toWrite(w:WriteProposal,s:Scope):Write {
 }
 // Binding, allocated ID, clock and policy come from a trusted server resolver, not request JSON.
 // A failed/ambiguous D1 response is unavailable; never blindly retry or assume no commit.
-export async function executeD1Productivity(db:AdmissionDatabase,binding:RequestBinding,request:Request,allocatedId:string,clock:()=>number,policy:Policy,deadlineMs?:number,requireCanonical:AdmissionMode=false):Promise<Result<Receipt>> {
+type CapturedGrant=Readonly<{id:string;deadlineMs:number}>;
+type AuthorizeCaptured=(input:DecodedMutation['input'])=>Promise<CapturedGrant|null>;
+// Existing direct synthetic acceptance entry; actual canonical route uses the
+// captured-command entry below, never an independently supplied decoded plan.
+export function executeD1Productivity(db:AdmissionDatabase,binding:RequestBinding,request:Request,allocatedId:string,clock:()=>number,policy:Policy,deadlineMs?:number,requireCanonical:AdmissionMode=false):Promise<Result<Receipt>> {
+ return execute(db,binding,request,allocatedId,clock,policy,deadlineMs,requireCanonical);
+}
+export function executeCapturedD1Productivity(db:AdmissionDatabase,binding:RequestBinding,request:Request,clock:()=>number,policy:Policy,scopeDeadlineMs:number,authorize:AuthorizeCaptured):Promise<Result<Receipt>> {
+ return execute(db,binding,request,null,clock,policy,scopeDeadlineMs,'canonical-only',authorize);
+}
+async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Request,allocatedId:string|null,clock:()=>number,policy:Policy,deadlineMs?:number,requireCanonical:AdmissionMode=false,authorize?:AuthorizeCaptured):Promise<Result<Receipt>> {
  try{
-  const bound=structuredClone(binding),settings=structuredClone(policy),deadline=deadlineMs??bound.principal.expiresAtMs;
+  const bound=structuredClone(binding),settings=structuredClone(policy);let deadline=deadlineMs??bound.principal.expiresAtMs;
   const start=clock();if(!Number.isSafeInteger(deadline)||deadline>bound.principal.expiresAtMs||!Number.isSafeInteger(start)||start>=deadline)return fail('UNAVAILABLE');
-  // Decode once and durably reserve before any mutation. Never accept a caller-made plan.
-  const admission=await captureAndAdmit(db,bound,request,decodeProductivityMutation,clock,deadline,requireCanonical);if(!admission.ok)return fail('UNAVAILABLE');
+  // The trusted decoder is the only source of the immutable original identity.
+  // An independent issuer sees the minimal fingerprint, never request payload,
+  // planner or credentials, and allocates before the existing durable admission.
+  const decoded=await decodeProductivityMutation(bound,request);if(!decoded.ok)return fail('UNAVAILABLE');
+  if(authorize){
+   if(requireCanonical!=='canonical-only'||request.signal.aborted||clock()>=deadline)return fail('UNAVAILABLE');
+   const g=await authorize(decoded.data.input);
+   if(!g||!opaque(g.id)||(decoded.data.input.id!==null&&g.id!==decoded.data.input.id)||!Number.isSafeInteger(g.deadlineMs)||g.deadlineMs>deadline||request.signal.aborted||clock()>=g.deadlineMs)return fail('UNAVAILABLE');
+   deadline=g.deadlineMs;allocatedId=g.id;
+  }
+  // Only this invocation can supply its own frozen decoded command; the same
+  // planner is admitted and executed without reparsing the original body.
+  const admission=await captureAndAdmit(db,bound,request,async()=>decoded,clock,deadline,requireCanonical);if(!admission.ok)return fail('UNAVAILABLE');
   const {input,arm,plan}=admission.decoded,owner=input.ownerScope,recipient=bound.recipientScope,receiptKey=admission.receiptKey;
   const {authority,receipt:prior}=await readAuthorityReceipt(db,owner,receiptKey);
   // Replays are handled only by the separate read-only reconciliation boundary.

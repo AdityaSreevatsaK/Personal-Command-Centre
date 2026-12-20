@@ -1,6 +1,6 @@
 # Project state and roadmap
 
-**Evidence snapshot: 20 December 2026.** Source master inspected at d6e0728ff958f849fa1767a3aaaea9682e784d8eea0f08f740a97c1f0e8bc2c5; protected hosted release at 2750caa7ada5abc5e0698ef7090180d6e72176f256b9741e9d9ec6b3eeba99f3. Recheck live refs, PRs, code, CI and deployment before substantial work. This is not a runtime configuration or activation approval.
+**Evidence snapshot: 20 December 2026.** Source master inspected at cac179a5efdce9ab3cfbedf03c440da901f993d45542b24a383389967f13a484; protected hosted release at 2750caa7ada5abc5e0698ef7090180d6e72176f256b9741e9d9ec6b3eeba99f3. Recheck live refs, PRs, code, CI and deployment before substantial work. This is not a runtime configuration or activation approval.
 
 ## Vision and requirements
 
@@ -14,7 +14,7 @@ Status vocabulary: **planned** = requirements only; **source** = code exists but
 | --- | --- | --- |
 | Identity and workspace | OIDC/PKCE, RS256 verification, scoped server sessions, protected assets, React session gate. PR23 native START409 recovery redirects only with current scope. PR27/28 promoted and deployed in run 50604544957. | Actual scoped dashboard, session/me read and logout/teardown not confirmed. Pilot remains disabled at verified deployment postflight. |
 | Homepage/preferences | Bounded home and preference reads, revision-aware foundation storage, session-based workspace, theme/density. | Real durable preference writes and richer dashboard/customisation require admitted runtime; hosted pilot is read-only. |
-| Tasks/goals | Domain planning, workload review, milestone edits, canonical write/receipt primitives and scoped browser recovery (PR22/24/26/30). Targeted synthetic persistence/recovery tests. | Production mount with independent current read/page/grant/allocation/retention/receipt, atomic revocation, native D1 and browser recovery, actual hosted CRUD. PR31 at snapshot open, green focused/required checks; captured-command grant binding, not an issuer. |
+| Tasks/goals | Domain planning, workload review, milestone edits, canonical write/receipt primitives and scoped browser recovery (PR22/24/26/30). Targeted synthetic persistence/recovery tests. | Production mount with independent current read/page/grant/allocation/retention/receipt, atomic revocation, native D1 and browser recovery, actual hosted CRUD. PR31 merged on master after green focused/required checks; captured-command grant binding, not an issuer or deployed change. |
 | Migration | Bounded non-sensitive task/goal preview/import/rollback controls, original-key recovery separated from ordinary write permission; Gateway selected export/preview tested on synthetic browser. | Durable mounted admission/recovery and actual import/reload/rollback; no real import enabled. |
 | Intelligence/festivals | Public adapter, recorded snapshots and V2 read composition, festival source/client work, canonical refresh storage compatibility PR25. Pilot optional recorded-only manifest (not base lease). | Actual lawful live issuer, held original command, current rights/retention, terminal receipt/readback; real morning briefing and reminders unverified. |
 | Gateway | Bounded authorised directory, explicit session-only or independently admitted persistent shortcuts; synthetic HTTPS/Chrome pin/receipt/reload and logout. | Hosted directory/shortcut authority, directory editing and migration. No real destinations bundled. |
@@ -29,7 +29,7 @@ Status vocabulary: **planned** = requirements only; **source** = code exists but
 
 - [50594632989](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/actions/runs/50594632989): first assembled disabled release faf5232c; immutable build and provider postflight passed.
 - [50604544957](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/actions/runs/50604544957): updated release 2750caa7 deployed disabled; gate, build, validate-package, deploy passed; PCC_DISABLED_DEPLOYMENT_VERIFIED at 08:57:54 UTC.
-- [PR30](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/pull/30) merged d6e0728f after that deployment; not part of deployed artifact. [PR31](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/pull/31) open as of snapshot; focused 50605693785 and required 50605673606/50605673560 green. Recheck before merging.
+- [PR30](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/pull/30) merged d6e0728f after that deployment; not part of deployed artifact. [PR31](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/pull/31) merged cac179a5 after focused 50605693785 and required 50605673606/50605673560 passed; not part of the deployed artifact.
 - [PR29](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/pull/29) removed three obsolete default-branch workflows (eight to five). Historical entries/evidence retained. Not proof sidebar is fully clean.
 - Remote auth/scope baseline was provisioned; 0003–0005 are source migrations, not verified remote applications. Current authority/session revocation and access must be verified independently of deployment.
 
