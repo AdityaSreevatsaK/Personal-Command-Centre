@@ -1,6 +1,11 @@
 name: Locked synthetic foundation runtime
 on:
   workflow_dispatch:
+# Coalesce queued duplicate manual checks of the same immutable commit.
+# Never interrupt a running lock review or acceptance test.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
