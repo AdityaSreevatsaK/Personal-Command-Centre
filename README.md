@@ -1,24 +1,36 @@
-# Personal Command Centre
+# Personal Command Centre (PCC)
 
-A modular web application foundation with server-enforced access controls and independent domain ownership. This initial candidate contains documentation and an isolated access-policy model, not a running application.
+A modular, private-by-design personal workspace: a daily briefing, personal organisation, health and analytics, and an application gateway. Source is public; authorised access and personal data must remain private. The design target is zero incremental cost, desktop-browser first, with responsive navigation.
 
-Proposed stack: React, TypeScript, Vite, Cloudflare Workers and D1. No resources are provisioned, no production identity is configured and no deployment workflow is included. The policy model accepts already-verified server context; it is not a session verifier or a production request handler.
+**Current delivery:** a reviewed synthetic read-only Cloudflare Worker release has been deployed with its public route disabled. The source includes an authenticated workspace and substantial domain implementations. Successful scoped dashboard access and real hosted domain persistence, migration and live intelligence are not yet verified. Do not use the pilot for real personal records.
 
-## Local prototype checks
+## Start here
 
-With Node.js 22 and TypeScript 5.8.3 installed locally:
+- [AI agent and engineering instructions](AGENTS.md): mandatory current-state discovery and safe delivery.
+- [Current state and roadmap](docs/PROJECT-STATE.md): implementation versus deployment, evidence, priorities.
+- [Architecture and repository map](docs/architecture/FOUNDATION.md): entry points, modules, storage and integrations.
+- [Development and deployment](docs/operations/DEVELOPMENT.md): exact local commands, CI and release procedure.
+- [Security boundaries](docs/security/BOUNDARIES.md) and [acceptance gates](docs/operations/ACCEPTANCE.md).
+- [Project evolution and decisions](docs/DECISIONS.md): durable rationale and lessons.
+- [Productivity](docs/modules/productivity.md), [gateway](docs/modules/gateway.md), [shortcut usage](docs/modules/gateway-shortcuts.md), [job policy](docs/operations/jobs.md).
+
+## Local development
+
+Use the Node version and exact dependencies in [package.json](package.json), the committed lock and reviewed digest. See development instructions before installing. On a reviewed checkout:
 
 ```sh
-tsc -p tsconfig.json
-node --test tests/*.test.cjs
+sha256sum -c reviewed-lock.sha256
+node scripts/validate-lock.mjs
+npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+npm run check:snapshot
+npm run check:local
+npm run check:web
+npm run build:web
+npm run test:worker
 ```
 
-See [architecture](docs/architecture/FOUNDATION.md), [security](docs/security/BOUNDARIES.md) and [verification](docs/operations/ACCEPTANCE.md). Domain contracts, provider configuration, dependency locks and deployment remain gated.
+Run only the relevant affected checks during iteration. The local Worker/D1 and browser fixtures are synthetic and disposable; never deploy them. A static web build by itself is not an authenticated application.
 
-## Synthetic foundation candidate
+## Repository family
 
-The candidate adds a React shell and a same-origin Worker handler with a deliberately locked default verifier. Only the isolated loopback fixture entry can inject a generated synthetic principal. No production identity, provider, deployment config or live data. The fixture D1 schema is not a production migration. The owner-only home is bounded and marks unavailable modules explicitly; preferences use strong revisions and an atomic single-row revision/epoch update. No live domain routes or scheduler are enabled.
-
-Direct dependency versions are proposed in `package.json`. No transitive lock is claimed until dependency resolution succeeds. Manual-only `foundation-lock.yml` produces a public synthetic lock artefact without lifecycle scripts; review registry origin, integrity, advisories, licences and lifecycle before a separately approved lock/digest commit. `foundation-runtime.yml` refuses an absent lock/digest and runs npm ci without scripts, strict checks, web build and local synthetic Worker/D1 smoke. Do not trigger either workflow without exact review and authorisation; no deployment or private data in CI. Browser accessibility, hosted authentication, scheduler/recovery and actual account quota acceptance remain outstanding. Never deploy the fixture config.
-
-Dependency-free local API/unit check: `tsc -p tsconfig.local.json && node --test tests/*.test.cjs`. Node SQLite checks are not D1 runtime evidence.
+This repository owns the web application and Worker. [PCC-Shared-Core](https://github.com/AdityaSreevatsaK/PCC-Shared-Core) owns shared contracts/tokens; [PCC-Integrations](https://github.com/AdityaSreevatsaK/PCC-Integrations) provider adapters; [PCC-Automation](https://github.com/AdityaSreevatsaK/PCC-Automation) execution contracts; [PCC-Health-Connect](https://github.com/AdityaSreevatsaK/PCC-Health-Connect) Android companion. They are source repositories, not separate deployed services. Independent apps remain authoritative. Always inspect current refs and actual runtime before relying on this overview.

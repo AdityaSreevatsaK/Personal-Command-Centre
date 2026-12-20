@@ -1,10 +1,5 @@
-# First local feature tranche
+# Feature implementation overview
 
-The authenticated workspace now includes:
+The original local feature tranche grew into the explicit authenticated assembly, with workspace capability factories and domain modules. The canonical current status and evidence now live in [project state](../PROJECT-STATE.md); the historical version remains in Git.
 
-- Applications: session-scoped favourites, recent launches, search and link-first Entertainment/Engineering categories. No durable shortcut storage; directory editing remains blocked.
-- Tasks and goals: current workload review for 7/30-day due windows. This is a bounded current-state projection, not historical performance. Create/edit controls remain read-only pending shared admission.
-- Health: manual metric entry controls and trends/supplement history, with exact validation. The mounted client still has no write authority. Synthetic module tests exercise persistence; no personal data or native sync is activated.
-- Authentication: optional RS256 OIDC verification building block with PKCE exchange and real signature tests. It is not configured for a live identity provider.
-
-Local test coverage is not a hosted sign-in, actual browser acceptance or production-data admission. The existing workspace session key retires the views when authority changes. No paid service, new dependency, provider credentials, deployment or production migration is included.
+The current code includes task/goal and workload planning, Gateway categories and shortcuts, dual-profile manual health, intelligence V2 and festival data paths, notes, finance and notification inbox. Capability availability depends on real reviewed ports and current scope. The hosted pilot is synthetic read-only with optional recorded-only V2, not a domain-write or live-news host. Missing or revoked authority remains unavailable. See [architecture](../architecture/FOUNDATION.md), [productivity](productivity.md), [gateway](gateway.md) and [acceptance](../operations/ACCEPTANCE.md).
