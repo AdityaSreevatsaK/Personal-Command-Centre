@@ -51,7 +51,7 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  }
  if(root||u.pathname==='/api/v1/auth/start'&&request.method==='POST'||u.pathname===PILOT_CALLBACK_PATH&&request.method==='GET'){stage=await readinessStatus(env.DB,c,clock);if(stage!=='ROOT_READY')return deny(stage);}
  stage='COMPOSITION_UNAVAILABLE';
- const oidc={issuer,clientId:c.clientId,authorizationEndpoint,redirectUri:c.origin+PILOT_CALLBACK_PATH,scope:'openid profile' as const,owner:{ownerId:c.ownerId,issuer,subject:c.subject}};
+ const oidc={issuer,clientId:c.clientId,authorizationEndpoint,redirectUri:c.origin+PILOT_CALLBACK_PATH,...(c.clientId===c.origin+CIMD_PATH?{scope:'openid profile' as const}:{}),owner:{ownerId:c.ownerId,issuer,subject:c.subject}};
  const diagnostic=await beginPilotCallbackDiagnostic(env.DB,request,c.origin,env.PCC_CALLBACK_DIAGNOSTIC==='1');
  const verifier=createRs256OidcVerifier({issuer,clientId:c.clientId,redirectUri:oidc.redirectUri,tokenEndpoint,jwksUri,...(secret===undefined?{}:{clientSecret:secret})},transport,clock,diagnostic?(stage=>diagnostic.mark(verifierStages[stage])):undefined);
  // Exact independently configured owner identity and scope must still match D1.
