@@ -16,7 +16,7 @@ export function takeVerifiedOwner(proof:VerifiedOwner,now:number):OwnerIdentity|
  if(!proof||typeof proof!=='object'||!proofs.delete(proof)||!instant(now)||now>=proof.expiresAtMs)return null;
  return Object.freeze({ownerId:proof.ownerId,issuer:proof.issuer,subject:proof.subject});
 }
-export type OidcConfig=Readonly<{issuer:string;clientId:string;authorizationEndpoint:string;redirectUri:string;owner:OwnerIdentity}>;
+export type OidcConfig=Readonly<{issuer:string;clientId:string;authorizationEndpoint:string;redirectUri:string;owner:OwnerIdentity;scope?:'openid profile'}>;
 export type PendingLogin=Readonly<{stateHash:string;browserHash:string;nonce:string;verifier:string;binding:string;issuedAtMs:number;expiresAtMs:number}>;
 /** Trusted protected store: bounded capacity, unique stateHash, atomic insert and
  * consume-if-exact browser/state, unexpired, never return twice. TTL cleanup only
@@ -35,14 +35,14 @@ export interface OidcVerifier {
 function https(v:string,issuer=false):boolean {try{const u=new URL(v);return u.protocol==='https:'&&(u.href===v||(issuer&&u.href===v+'/'))&&!u.username&&!u.password&&!u.search&&!u.hash&&v.length<=2048;}catch{return false;}}
 export function createOidcFlow(config:OidcConfig,store:LoginStore,verifier:OidcVerifier,clock:()=>number,mark:CallbackMark=()=>{}){
  const c=structuredClone(config),o=c.owner;
- if(!https(c.authorizationEndpoint)||!https(c.redirectUri)||!https(c.issuer,true)||!identity(c.clientId)||!opaque(o.ownerId)||o.issuer!==c.issuer||!identity(o.subject))throw Error('invalid OIDC configuration');
- const binding=JSON.stringify([c.issuer,c.clientId,c.authorizationEndpoint,c.redirectUri,o.ownerId,o.subject]);
+ if(!https(c.authorizationEndpoint)||!https(c.redirectUri)||!https(c.issuer,true)||!identity(c.clientId)||!opaque(o.ownerId)||o.issuer!==c.issuer||!identity(o.subject)||(c.scope!==undefined&&c.scope!=='openid profile'))throw Error('invalid OIDC configuration');
+ const binding=JSON.stringify([c.issuer,c.clientId,c.authorizationEndpoint,c.redirectUri,o.ownerId,o.subject,...(c.scope?[c.scope]:[])]);
  return Object.freeze({
   async begin():Promise<Readonly<{authorizationUrl:string;browserSecret:string;expiresAtMs:number}>|null>{
    try{const now=clock();if(!instant(now)||!instant(now+LOGIN_TTL_MS))return null;
     const state=randomSecret(),browserSecret=randomSecret(),nonce=randomSecret(),pkce=randomSecret();
     const row=Object.freeze({stateHash:await hashSecret(state),browserHash:await hashSecret(browserSecret),nonce,verifier:pkce,binding,issuedAtMs:now,expiresAtMs:now+LOGIN_TTL_MS});
-    const url=new URL(c.authorizationEndpoint);url.search=new URLSearchParams({response_type:'code',client_id:c.clientId,redirect_uri:c.redirectUri,scope:'openid',state,nonce,code_challenge:await challenge(pkce),code_challenge_method:'S256'}).toString();
+    const url=new URL(c.authorizationEndpoint);url.search=new URLSearchParams({response_type:'code',client_id:c.clientId,redirect_uri:c.redirectUri,scope:c.scope??'openid',state,nonce,code_challenge:await challenge(pkce),code_challenge_method:'S256'}).toString();
     if(!await store.insert(row,now))return null;
     const end=clock();return instant(end)&&end>=now&&end<row.expiresAtMs?Object.freeze({authorizationUrl:url.href,browserSecret,expiresAtMs:row.expiresAtMs}):null;
    }catch{return null;}
