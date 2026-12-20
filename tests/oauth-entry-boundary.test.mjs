@@ -35,3 +35,20 @@ test('foreign host, port, path, scheme, userinfo, fragment and relative start re
 });
 
 test('CSP host-token delimiter and wildcard inputs fail closed',()=>{for(const v of ['https://example.com;script-src/','https://foo*bar.test/','https://foo,bar.test/','https://foo\'bar.test/','https://-bad.test/','https://bad-.test/','https://bad..test/'])a.throws(()=>fixture({authorizationEndpoint:v}));});
+
+test('native already-authenticated START rechecks canonical scope; API 409 unchanged; no scope no redirect',async()=>{
+ const nav={Origin:origin,'Sec-Fetch-Site':'same-origin','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document',Cookie:'__Host-pcc-session=fixture-only'};
+ for(const valid of [true,false]){
+  let resolves=0,auths=0,assets=0;
+  const app=createApplicationEntry({origin,allowSignIn:true,authorizationEndpoint:endpoint,clock:()=>1000,
+   auth:async()=>{auths++;return Response.json({code:'ALREADY_AUTHENTICATED'},{status:409})},
+   resolve:async r=>{resolves++;a.equal(r.method,'GET');a.equal(r.url,origin+'/');a.equal(r.headers.get('Cookie'),nav.Cookie);a.equal(r.headers.get('X-CSRF-Token'),null);
+    return valid?{principal:{kind:'owner',revoked:false,expiresAtMs:3000},scopeExpiresAtMs:2000}:null},
+   app:async()=>{assets++;throw Error('no asset read during navigation recovery')}});
+  const call=headers=>app.fetch(new Request(origin+'/api/v1/auth/start',{method:'POST',headers}));
+  const api=await call({Origin:origin,Cookie:nav.Cookie});a.equal(api.status,409);a.equal(resolves,0);
+  const r=await call(nav);a.equal(r.status,valid?303:403);a.equal(r.headers.get('Location'),valid?'/':null);a.equal(r.headers.get('Set-Cookie'),null);a.equal(r.headers.get('Cache-Control'),'private, no-store');
+  if(!valid){const body=await r.text();a.match(body,/Workspace access unavailable/);a.doesNotMatch(body,/<form|<script|fixture-only/);}
+  a.equal(auths,2);a.equal(resolves,1);a.equal(assets,0);
+ }
+});
