@@ -4,7 +4,7 @@ const {createHostedPilot}=require('../.build/apps/api/src/hosted-pilot');
 const origin='https://synthetic-pilot.invalid',issuer='https://huggingface.co';
 const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'='))?.split(';')[0];
 const b64=x=>Buffer.from(x).toString('base64url');
-async function fixture(t,publicClient=false){
+async function fixture(t,publicClient=false,stable=false){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-hosted-pilot-')),db=new DatabaseSync(path.join(dir,'pilot.sqlite'));
  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
  db.exec('PRAGMA foreign_keys=ON');for(const n of ['0001_auth','0002_scope_preferences','0003_mvp_read_storage'])db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
@@ -22,9 +22,10 @@ async function fixture(t,publicClient=false){
   const iat=Math.floor(Date.now()/1000),h=b64(JSON.stringify({alg:'RS256',kid:'fixture-rsa',typ:'JWT'})),p=b64(JSON.stringify({iss:issuer,sub:subject,aud:config.clientId,nonce,iat,exp:iat+300})),sig=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,Buffer.from(h+'.'+p)));return Response.json({id_token:h+'.'+p+'.'+sig});
  };
  const {clientId:ignoredClientId,...publicConfig}=config;
- const env={DB,ASSETS,PCC_PILOT_CONFIG:JSON.stringify(publicClient?publicConfig:config),PCC_AUTH_KEY_HEX:Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),PCC_OIDC_CLIENT_SECRET:'fixture-only-secret'};
+ const {issuedAtMs:ignoredIssue,expiresAtMs:ignoredExpiry,...identity}=publicConfig;
+ const env={DB,ASSETS,PCC_PILOT_CONFIG:JSON.stringify(stable?{...identity,mode:'owner-read-only'}:publicClient?publicConfig:config),PCC_AUTH_KEY_HEX:Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),PCC_OIDC_CLIENT_SECRET:'fixture-only-secret'};
  const pilot=createHostedPilot(transport),req=(p,method='GET',headers={},override=env)=>pilot.fetch(new Request(p.startsWith('https:')?p:origin+p,{method,headers}),override);
- async function login(){const r=await req('/api/v1/auth/start','POST',{Origin:origin});a.equal(r.status,303);const loc=new URL(r.headers.get('location'));a.equal(loc.origin,issuer);a.equal(loc.pathname,'/oauth/authorize');a.equal(loc.searchParams.get('scope'),'openid');a.equal(loc.searchParams.get('client_id'),config.clientId);a.equal(loc.searchParams.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(loc.searchParams.get('code_challenge_method'),'S256');nonce=loc.searchParams.get('nonce');expectedChallenge=loc.searchParams.get('code_challenge');a.ok(nonce);a.ok(expectedChallenge);const state=loc.searchParams.get('state');const loginCookie=cookie(r,'__Host-pcc-login');a.ok(loginCookie);return req('/api/v1/auth/callback?state='+encodeURIComponent(state)+'&code=fixture-code','GET',{Cookie:loginCookie,'Sec-Fetch-Site':'cross-site'});}
+ async function login(beforeCallback=()=>{}){const r=await req('/api/v1/auth/start','POST',{Origin:origin});a.equal(r.status,303);const loc=new URL(r.headers.get('location'));a.equal(loc.origin,issuer);a.equal(loc.pathname,'/oauth/authorize');a.equal(loc.searchParams.get('scope'),publicClient?'openid profile':'openid');a.equal(loc.searchParams.get('client_id'),config.clientId);a.equal(loc.searchParams.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(loc.searchParams.get('code_challenge_method'),'S256');nonce=loc.searchParams.get('nonce');expectedChallenge=loc.searchParams.get('code_challenge');a.ok(nonce);a.ok(expectedChallenge);const state=loc.searchParams.get('state');const loginCookie=cookie(r,'__Host-pcc-login');a.ok(loginCookie);beforeCallback();return req('/api/v1/auth/callback?state='+encodeURIComponent(state)+'&code=fixture-code','GET',{Cookie:loginCookie,'Sec-Fetch-Site':'cross-site'});}
  return {env,db,req,login,config,subject:x=>{subject=x},assetReads:()=>assetReads,calls:()=>calls};
 }
 test('hosted entry denies missing, noncanonical, expired or foreign-origin configuration before network or assets',async t=>{const f=await fixture(t);const cases=[{...f.env,PCC_PILOT_CONFIG:undefined},{...f.env,PCC_AUTH_KEY_HEX:undefined},{...f.env,PCC_OIDC_CLIENT_SECRET:undefined},{...f.env,PCC_PILOT_CONFIG:JSON.stringify({...f.config,expiresAtMs:Date.now()-1})},{...f.env,PCC_PILOT_CONFIG:' '+f.env.PCC_PILOT_CONFIG}];for(const env of cases){a.equal((await f.req('/assets/main.js','GET',{},env)).status,503);}a.equal((await f.req('https://foreign.invalid/assets/main.js')).status,403);a.equal(f.calls(),0);a.equal(f.assetReads(),0);});
@@ -114,4 +115,31 @@ test('CIMD lease preflight is canonical, derives registration without a manual I
  const raw=JSON.stringify(lease);a.equal(readPilotConfig(raw,now).clientId,origin+'/.well-known/oauth-cimd');a.equal(classifyPilotConfig(raw,now),'CONFIG_READY');a.equal(readPilotConfig(' '+raw,now),null);
  const {mode,origin:site,...rest}=lease;
  for(const clientId of ['https://foreign.invalid/.well-known/oauth-cimd',origin+'/different',null,'']){const x=JSON.stringify({mode,origin:site,clientId,...rest});a.equal(readPilotConfig(x,now),null);a.equal(classifyPilotConfig(x,now),'CONFIG_VALUES');}
+});
+
+
+test('stable owner login uses the documented identity scopes without a lease or repository grant, and revokes on current authority denial',async t=>{
+ const f=await fixture(t,true,true);delete f.env.PCC_OIDC_CLIENT_SECRET;
+ const {readPilotConfig,classifyPilotConfig}=require('../.build/apps/api/src/auth/pilot-readiness');
+ const now=Date.now(),raw=f.env.PCC_PILOT_CONFIG,config=JSON.parse(raw);
+ a.equal(readPilotConfig(raw,now+30*86400000).mode,'owner-read-only');
+ a.equal(classifyPilotConfig(raw,now+30*86400000),'CONFIG_READY');
+ for(const extra of [{clientId:'foreign'},{issuedAtMs:now},{expiresAtMs:now+600000},{publicV2:{}}])a.equal(readPilotConfig(JSON.stringify({...config,...extra}),now),null);
+ a.equal((await f.req('/.well-known/oauth-cimd')).status,200);
+ const first=await f.login(),session=cookie(first,'__Host-pcc-session');a.ok(session);
+ const h={Cookie:session},me=await f.req('/api/v1/me','GET',h);a.equal(me.status,200);a.deepEqual((await me.json()).data.capabilities,[]);
+ const status=await f.req('/api/v1/auth/session','GET',h);a.equal(status.status,200);const auth=await status.json();a.ok(auth.expiresAtMs>now&&auth.expiresAtMs<=Date.now()+8*3600000);
+ a.equal((await f.req('/api/v1/intelligence/v2','GET',h)).status,404);
+ a.equal((await f.req('/api/v1/auth/logout','POST',{...h,Origin:origin,'X-CSRF-Token':auth.csrf})).status,204);
+ a.equal((await f.req('/api/v1/me','GET',h)).status,401);
+ const second=await f.login(),again=cookie(second,'__Host-pcc-session');a.ok(again);a.equal(f.env.PCC_PILOT_CONFIG,raw);
+ f.db.prepare('UPDATE auth_owner_authority SET active=0').run();
+ a.equal((await f.req('/api/v1/me','GET',{Cookie:again})).status,401);
+ a.equal((await f.req('/api/v1/auth/start','POST',{Origin:origin})).status,503);
+});
+test('stable owner callback denies revoked scope before exchanging code',async t=>{
+ const f=await fixture(t,true,true);delete f.env.PCC_OIDC_CLIENT_SECRET;
+ const response=await f.login(()=>f.db.prepare('UPDATE app_owner_scope SET enabled=0').run());
+ a.equal(response.status,503);a.equal(cookie(response,'__Host-pcc-session'),undefined);a.equal(f.calls(),0);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM auth_session').get().n,0);
 });
