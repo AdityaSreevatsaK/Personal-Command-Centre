@@ -1,20 +1,21 @@
 {
   "version": 2,
-  "base": "053eec8434aa5fe7042a165e5dec38b52160dc8bb6be97f1f7a99546941bfd38",
-  "source": "e87dbe7f45c08d85d2c41eef06106005791735920825e5c63bab38665fdfcef2",
-  "tree": "2ff8fde94c864e83547706539043d8de6764402b9e27ea6c8d6675d3a43a5f5c",
+  "base": "40a36d15220c689142c468ab680f31f75d8b8baef6d67e5f8306a8317d7bf6dd",
+  "source": "68d3ce2e9bc7fabd08f3bb66fddf4b97b05f8646254d0fd2dfc7dd2d9efa3639",
+  "tree": "9e9b9a754ec461091c388155a35c4010977cb2794601a5bdac16fcb607605750",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
-    "apps/api/src/auth/oidc-flow.ts",
-    "apps/api/src/auth/pilot-readiness.ts",
-    "apps/api/src/hosted-pilot.ts",
+    ".github/workflows/pcc-verify-release.yml",
+    "apps/api/src/pages-entry.ts",
+    "scripts/pcc-pages-package.mjs",
     "tests/hosted-pilot.test.cjs"
   ],
-  "releaseParent": "053eec8434aa5fe7042a165e5dec38b52160dc8bb6be97f1f7a99546941bfd38",
-  "releasePR": 38,
+  "releaseParent": "40a36d15220c689142c468ab680f31f75d8b8baef6d67e5f8306a8317d7bf6dd",
+  "releasePR": 41,
   "reconciliation": {
     "source": "ac756efb7a155d02c9fbc4aae96375cdbe083d2fa026b52c22c4f6a9592c9b45",
     "startedAt": 1797706020000,
     "endedAt": 1797706140000
-  }
+  },
+  "target": "pages"
 }
