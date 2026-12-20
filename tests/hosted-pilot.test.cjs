@@ -67,7 +67,7 @@ test('native START recovers only a scoped existing session; cookie-only and API 
  // resolver only. This models a recognised cookie without current scope.
  const DB={...f.env.DB,async batch(stmts){if(stmts.some(s=>s.sql.startsWith('SELECT recipient,authority_epoch,recovery_epoch,config_revision,enabled,reconciled FROM app_owner_scope')))return [{success:true,results:[]}];return f.env.DB.batch(stmts);}};
  const noScope={...f.env,DB};
- const blocked=await f.req(start,'POST',h,noScope);a.equal(blocked.status,409);a.equal(blocked.headers.get('Location'),null);a.equal(blocked.headers.get('Set-Cookie'),null);const body=await blocked.text();a.match(body,/Workspace unavailable/);a.doesNotMatch(body,/<form|<script|fixture-owner|fixture-subject/);
+ const blocked=await f.req(start,'POST',h,noScope);a.equal(blocked.status,403);a.equal(blocked.headers.get('Location'),null);a.equal(blocked.headers.get('Set-Cookie'),null);const body=await blocked.text();a.match(body,/Workspace access unavailable/);a.doesNotMatch(body,/<form|<script|fixture-owner|fixture-subject/);
  a.equal((await f.req(status,'GET',read,noScope)).status,401);a.equal((await f.req('/assets/main.js','GET',read,noScope)).status,401);
  a.equal((await f.req(start,'POST',{...h,'Sec-Fetch-Site':'cross-site'})).status,403);
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM auth_login').get().n,before);a.equal(f.calls(),2);
