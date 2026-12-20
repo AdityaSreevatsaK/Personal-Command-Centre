@@ -19,6 +19,10 @@ Applies to this repository and its descendants. Read [README](README.md), [curre
 - Public source and examples must be non-sensitive and synthetic. Never publish private coordination history, credentials, actual identity/records, private configuration, employer/client material or sensitive logs. Use [security boundaries](docs/security/BOUNDARIES.md). Default to fail-closed. Independent authority, retention and recovery evidence are not replaceable by primary DB rows, browser assertions or fixture grants.
 - At release boundaries inspect workflow definitions and historical registrations for obsolete one-shots. Remove only demonstrably obsolete definitions via protected review; preserve required checks, recovery, security, active runs and necessary audit evidence. Do not indiscriminately delete history, disable protections, or create a cleanup scheduler.
 
+## Engineering Control Centre synchronisation
+
+After material changes to implementation, release state, dependencies, architecture, security boundaries, priorities or blockers, the responsible agent must update the relevant private Engineering Control Centre project records and operational working memory through the existing coordination process. Record exact evidence, actual versus planned state and remaining dependencies; keep source documentation canonical. Follow each repository's access, review and schema rules, avoid copying private information into public source, and report inaccessible records or pending synchronisation. A routine status check without a changed fact needs no duplicate update. This is a standing responsibility during active work, not unattended automation.
+
 ## Completion checklist
 
 Before handover: verify changed paths and current refs; validate relevant tests/docs/links; distinguish source, CI, deployment and actual owner outcomes; record remaining blockers and the next concrete action. No claims of asynchronous work. Keep concise, durable, self-contained documentation so successors do not need prior chat transcripts.
