@@ -12,3 +12,17 @@ test('invalid or retired attempts deny before transport; aborted acknowledgement
  await assert.rejects(c.create('task',form,{key:'valid-key',signal:s.signal}));assert.equal(calls,1);
  await assert.rejects(c.remove(item,{key:'rollback-key',signal:s.signal}));assert.equal(calls,1);
 });
+
+test('explicit original receipt lookup through scoped transport never resends a command',async()=>{
+ const {createScopedProductivityWrite}=require('../.build/apps/web/src/core/scoped-write');
+ const calls=[],token='fixture-csrf',s=new AbortController();let verify=true,wrong=false,invalidations=0;
+ const transport=createScopedProductivityWrite({verify:async()=>verify,csrf:()=>token,invalidate:()=>invalidations++},async(url,init)=>{calls.push({url,init});return Response.json({ok:true,data:{id:wrong?'wrong-id':item.id,kind:item.kind,revision:2}})});
+ const c=createProductivityClient(()=>'',transport,()=>token),original={key:'original-key',kind:'task',method:'DELETE',id:item.id,expectedRevision:2};
+ assert.deepEqual(await c.reconcile(original,s.signal),{id:item.id,kind:item.kind,revision:2});assert.equal(calls.length,1);
+ const {url,init}=calls[0];assert.equal(url,'/api/v1/productivity/reconcile');assert.equal(init.method,'POST');assert.equal(init.body,undefined);assert.equal(init.headers.get('Idempotency-Key'),'original-key');assert.equal(init.headers.get('X-PCC-Productivity-Operation'),'DELETE:task:fixture-id');assert.equal(init.headers.has('If-Match'),false);assert.equal(init.headers.has('Content-Type'),false);
+ await assert.rejects(c.create('task',form));assert.equal(calls.length,1);
+ await assert.rejects(c.reconcile({...original,key:'invalid key'},s.signal));assert.equal(calls.length,1);
+ wrong=true;await assert.rejects(c.reconcile(original,s.signal));assert.equal(calls.length,2);
+ verify=false;await assert.rejects(c.reconcile(original,s.signal));assert.equal(calls.length,2);
+ assert.equal(invalidations,0);assert.equal(createProductivityClient(()=>token,transport).reconcile,undefined);
+});

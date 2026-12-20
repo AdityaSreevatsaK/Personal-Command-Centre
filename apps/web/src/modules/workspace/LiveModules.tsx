@@ -64,11 +64,14 @@ function ProductivityHost({session,instanceKey}:Host){
  const write=useMemo(()=>createScopedProductivityWrite({verify:s=>session.verifyFeature(instanceKey,'productivity',s),csrf:()=>session.csrfFor(instanceKey),invalidate:()=>session.invalidate(instanceKey)}),[session,instanceKey]);
  const client=useMemo(()=>createProductivityClient(()=>gate.enabled?session.csrfFor(instanceKey)??'':'',async(input,init)=>{
   if(init?.method==='GET')return read(input,init);
+  // Receipt resolution is independent of ordinary write admission; the existing
+  // scoped transport and server still verify the current session and original proof.
+  if(input==='/api/v1/productivity/reconcile')return write(input,init);
   if(!gate.enabled)throw Error('UNAVAILABLE');
   const deny=()=>{gate.enabled=false;setAdmitted(a=>a===gate?null:a);};
   const signal=init?.signal??new AbortController().signal;if(signal.aborted||!await check(signal)||signal.aborted||!gate.enabled){deny();throw Error('UNAVAILABLE');}
   try{return await write(input,init);}catch(e){deny();throw e;}
- }),[read,write,gate,session,instanceKey]);
+ },()=>session.canAccess(instanceKey,'productivity')?session.csrfFor(instanceKey)??'':''),[read,write,gate,session,instanceKey]);
  return <ProductivityPanel client={client} readOnly={!writable}/>;
 }
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
