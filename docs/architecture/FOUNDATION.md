@@ -1,11 +1,34 @@
-# Foundation proposal
+# Architecture and repository map
 
-Use one modular same-origin web application. A Worker mediates access to API routes and static assets; D1 is the proposed structured store. Keep external providers behind server-side adapters, and shared contracts independent of deployment. No additional service is required by this initial candidate.
+PCC is a modular monolith, not a microservice deployment. React/TypeScript/Vite render a same-origin workspace; a TypeScript Cloudflare Worker serves protected static assets and versioned APIs; D1 is structured primary storage. The reviewed synthetic hosted pilot uses an existing isolated Worker/D1 with Worker-first assets. This is not an unrestricted production service. See [current state](../PROJECT-STATE.md) for activation evidence.
 
-Proposed source layout: `apps/web/src/shell`, `apps/web/src/design-system`, `apps/web/src/modules`, `apps/api/src/auth`, `apps/api/src/core`, `apps/api/src/modules`, `apps/api/src/jobs`, `apps/api/src/integrations`, and `migrations`. The current `src` directory is a disposable prototype; it is not the runtime application. Allocate migration identifiers centrally before any SQL changes. Apply additive schema changes and test forward compatibility and rollback/recovery before production use.
+## Runtime map
 
-Use `/api/v1` for versioned same-origin contracts, a bounded batched home projection, explicit freshness, safe errors, revision-aware writes and server-scoped idempotency. Keep domain business logic out of the platform shell. Shared contract adoption requires a pinned revision and consumer compatibility tests. Maintain a central route registry with explicit policies and reject unregistered routes. Use semantic design tokens, accessible navigation and no external artwork or font request during initial render.
+| Location | Responsibility |
+| --- | --- |
+| apps/web/src/main.tsx, modules/workspace | Stable session client; SessionGate verifies session and me, capability-driven module factories, workspace layout and preferences. |
+| apps/web/src/modules | Productivity, Gateway, intelligence, health, finance and automation UI/clients; Notes is under productivity. Scope loss retires state and late results. |
+| apps/api/src/hosted-pilot.ts | Actual reviewed hosted entry, exact lease/config/credentials, D1 readiness, Hugging Face OIDC verifier, assembled application. Base read-only scope; optional explicitly admitted recorded V2, no live writes. |
+| apps/api/src/core/application-entry.ts, authenticated-application.ts, application.ts | Neutral sign-in shell, auth dispatch, independent scope resolution, explicit route/capability registry, no public private-app assets or SPA API fallback. |
+| apps/api/src/core/assembled-application.ts | Explicit injected read/write/proof ports and same-primary domain composition; absence means feature unavailable. |
+| apps/api/src/auth | OIDC/PKCE, RS256, session issuance/revocation, canonical scope, pilot readiness; no default identity. |
+| apps/api/src/core | Shared read fences, page proofs, mutation admission, D1 batches, attempts/receipts, reconciliation, scheduling boundaries. |
+| apps/api/src/modules, jobs, security | Domain logic, storage, worker execution/notifications, encryption/backup/recovery. |
+| packages/shared-core | Reviewed source snapshot of shared contracts and tokens; verify checksum and upstream revision before adoption. |
+| packages/testing, scripts, tests | Synthetic fixtures, native D1/loopback/Chromium journeys, strict tests, release controls. Never deploy fixture configs. |
+| migrations/hosted-pilot | Numbered additive hosted schema, distinct from packages/testing/fixtures. |
+| src/access-policy.ts, apps/api/src/worker.ts | Historical policy bootstrap and fail-closed foundation entry retained for tests; not the hosted runtime. |
 
-Implementation preparation adds `apps/api/src/auth/context.ts`, `apps/api/src/core/home.ts`, `apps/api/src/worker.ts`, and `apps/web/src/shell/`. `packages/testing/fixture-worker.ts` is a separate local test entry with random process credentials and no real identity. Exact registered paths GET /, GET /assets/<hash>.js or .css, GET /api/v1/me, /home, /preferences and PATCH /preferences only. API fallback is never SPA. D1 fixture SQL lives under packages/testing/fixtures, not migrations. No migration identifiers have been allocated to domain tables. Actual schema and recovery/dispatcher paths require coordinated reservations and runtime verification. Shared source snapshot is byte-pinned pending final shared publication and consumption review.
+## Identity, data and control flow
 
-The original `src/access-policy.ts` is retained as historical bootstrap test evidence only; the new handler uses `apps/api/src/auth/context.ts`. Do not consume both policy models. Real identity verification remains fail-closed until implemented and reviewed.
+Browser -> neutral sign-in POST -> fixed OAuth provider -> callback -> server session cookie -> independent scope/lease -> authenticated root/assets -> session and /api/v1/me -> explicitly enabled module API. Fresh scope, CSRF and current revision are checked server-side. API responses are bounded; no implicit route fallback. Native START409 may recover to fixed root only after fresh read-only canonical scope, not merely cookie presence. A session recognised by auth alone does not imply module admission.
+
+The application uses /api/v1 paths and per-capability explicit methods. See application.ts and assembled-application.ts for the current exact registry, not historical core/routes.ts (foundation only). Domain storage uses bounded reads, current page completeness/retention and server-scoped idempotency. A single canonical ledger links source, occurrences, attempt, receipt, event/outbox and mutation epoch; dependent writes must be atomic and fail closed. Independent authority and recovery/retention evidence must not be reconstructed from a restored primary alone. Never mirror raw credentials into canonical transaction rows or introduce a second ledger.
+
+## Storage and integrations
+
+Hosted migrations: 0001 auth; 0002 scope/preferences; 0003 source/retention and Gateway/V2 read storage; 0004 canonical write/attempt/receipt/event/outbox and automation storage; 0005 intelligence review binding. No production grant is created by DDL. Verify actual migration history and recovery before applying to existing D1. Notes/finance/health require their own admitted storage and sensitivity gates; fixture schema is not production schema.
+
+The main repo consumes pinned shared contracts and reviewed upstream adapter snapshots. [PCC-Shared-Core](https://github.com/AdityaSreevatsaK/PCC-Shared-Core) owns reusable schemas/tokens; [PCC-Integrations](https://github.com/AdityaSreevatsaK/PCC-Integrations) provider adapters; [PCC-Automation](https://github.com/AdityaSreevatsaK/PCC-Automation) scheduler/execution contracts; [PCC-Health-Connect](https://github.com/AdityaSreevatsaK/PCC-Health-Connect) Kotlin Android consent/device sync. Keep independent apps authoritative; no shared runtime SSO or provider credentials in browser. Verify source pins and actual current companion repos before extending. Native sync, real backup custody, live scheduler and external AI are not enabled by the current hosted entry.
+
+Design uses capability-driven navigation, shared tokens, bounded homepage projections and explicit stale/unavailable states. Do not block initial view on per-item external requests. Rich personalisation and accessibility/performance targets remain acceptance work.

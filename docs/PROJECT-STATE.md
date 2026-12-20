@@ -1,0 +1,43 @@
+# Project state and roadmap
+
+**Evidence snapshot: 20 December 2026.** Source master inspected at d6e0728ff958f849fa1767a3aaaea9682e784d8eea0f08f740a97c1f0e8bc2c5; protected hosted release at 2750caa7ada5abc5e0698ef7090180d6e72176f256b9741e9d9ec6b3eeba99f3. Recheck live refs, PRs, code, CI and deployment before substantial work. This is not a runtime configuration or activation approval.
+
+## Vision and requirements
+
+One owner-controlled personal OS/browser homepage with editorial daily briefing, agenda, tasks/goals and analytics, health profiles with distinct consent, finance and document records behind stronger protection, link-first application gateway and eventual media/engineering/career integrations. Responsive UI, meaningful freshness, accessible navigation, light/dark and density preferences, later richer customisation; no duplicate independent app databases. Free-tier-only infrastructure; no paid fallback. External AI, if separately enabled, is limited to public information, never private records. Broader notification, reports, backup, festival/calendar and import capabilities are phased.
+
+## Actual state
+
+Status vocabulary: **planned** = requirements only; **source** = code exists but not necessarily mounted; **synthetic verified** = scoped local/CI acceptance only; **merged** = source branch updated; **deployed** = exact reviewed artifact/provider postflight; **owner verified** = actual authorised end-to-end outcome. These are not interchangeable.
+
+| Domain | Implemented and evidenced | Remaining |
+| --- | --- | --- |
+| Identity and workspace | OIDC/PKCE, RS256 verification, scoped server sessions, protected assets, React session gate. PR23 native START409 recovery redirects only with current scope. PR27/28 promoted and deployed in run 50604544957. | Actual scoped dashboard, session/me read and logout/teardown not confirmed. Pilot remains disabled at verified deployment postflight. |
+| Homepage/preferences | Bounded home and preference reads, revision-aware foundation storage, session-based workspace, theme/density. | Real durable preference writes and richer dashboard/customisation require admitted runtime; hosted pilot is read-only. |
+| Tasks/goals | Domain planning, workload review, milestone edits, canonical write/receipt primitives and scoped browser recovery (PR22/24/26/30). Targeted synthetic persistence/recovery tests. | Production mount with independent current read/page/grant/allocation/retention/receipt, atomic revocation, native D1 and browser recovery, actual hosted CRUD. PR31 at snapshot open, green focused/required checks; captured-command grant binding, not an issuer. |
+| Migration | Bounded non-sensitive task/goal preview/import/rollback controls, original-key recovery separated from ordinary write permission; Gateway selected export/preview tested on synthetic browser. | Durable mounted admission/recovery and actual import/reload/rollback; no real import enabled. |
+| Intelligence/festivals | Public adapter, recorded snapshots and V2 read composition, festival source/client work, canonical refresh storage compatibility PR25. Pilot optional recorded-only manifest (not base lease). | Actual lawful live issuer, held original command, current rights/retention, terminal receipt/readback; real morning briefing and reminders unverified. |
+| Gateway | Bounded authorised directory, explicit session-only or independently admitted persistent shortcuts; synthetic HTTPS/Chrome pin/receipt/reload and logout. | Hosted directory/shortcut authority, directory editing and migration. No real destinations bundled. |
+| Health | Profile-scoped manual entry, summary and guarded writes; synthetic dual-profile HTTPS/Chrome acceptance. | Real consent-scoped hosted mount and health synchronisation. Android companion deferred; no verified APK or device sync. |
+| Notes/journal | Encrypted envelope, scoped note routes/storage, device host and synthetic fixture paths. | Independent admission, device key custody, recovery, actual hosted operation. |
+| Finance/vault | Connected finance panel, ledger/commitment/receipt code and synthetic tests. | Step-up, independent authority, retention/recovery, appropriate field encryption/custody; general vault and live bank imports not accepted. |
+| Automation | Shared transitions, scheduled admission/storage/dispatcher, inbox, V2 effects and receipt foundations. | Live Cron/provider scheduling, delivery, quotas, recovery and external integrations not enabled. |
+| Backup/recovery | Encrypted envelopes, keyring, transfer/reconciliation and synthetic restore tests. | Actual export, independent durable custody and restore/deletion/revocation proof; no daily live backup claim. |
+| Entertainment/engineering/career | Link-first category views, approved directory capability. | Dedicated media backlog/recommendations, GitHub analytics, career and other sync are planned. |
+
+## Release evidence
+
+- [50594632989](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/actions/runs/50594632989): first assembled disabled release faf5232c; immutable build and provider postflight passed.
+- [50604544957](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/actions/runs/50604544957): updated release 2750caa7 deployed disabled; gate, build, validate-package, deploy passed; PCC_DISABLED_DEPLOYMENT_VERIFIED at 08:57:54 UTC.
+- [PR30](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/pull/30) merged d6e0728f after that deployment; not part of deployed artifact. [PR31](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/pull/31) open as of snapshot; focused 50605693785 and required 50605673606/50605673560 green. Recheck before merging.
+- [PR29](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/pull/29) removed three obsolete default-branch workflows (eight to five). Historical entries/evidence retained. Not proof sidebar is fully clean.
+- Remote auth/scope baseline was provisioned; 0003–0005 are source migrations, not verified remote applications. Current authority/session revocation and access must be verified independently of deployment.
+
+## Priorities and acceptance
+
+1. Existing reviewed short-lived synthetic base lease, actual scoped sign-in/dashboard and safe teardown. Do not redeploy merely to repeat proof.
+2. Actual same-primary task/goal CRUD and retained receipt across reload, with independent authority and recovery; then non-sensitive bounded migration. Apply exact additive schema only after remote migration/recovery review.
+3. Actual lawful live public intelligence acquisition, independent issuer and durable receipt/readback.
+4. Health synchronisation next, with consent/retention and source rights; Android deferred until browser milestones. Later protected finance/documents, richer analytics, media/engineering/career, notifications and backups.
+
+No owner-visible milestone in this sequence has yet been fully verified. Avoid further detached compatibility increments in place of mounting the real provider. Use [acceptance gates](operations/ACCEPTANCE.md) and [security](security/BOUNDARIES.md); update this page when new evidence changes the status.
