@@ -44,10 +44,11 @@ test('actual hosted Worker composes V2-only admitted recorded snapshot from exis
  a.equal((await f.req(route,'GET',{},active)).status,401);
  const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);
  const h={Cookie:session};const get=async(path,env=active)=>f.req(path,'GET',h,env);
- const me=await get('/api/v1/me');a.equal(me.status,200);a.deepEqual((await me.json()).data.capabilities,['intelligence']);
+ const me=await get('/api/v1/me');a.equal(me.status,200);const meData=(await me.json()).data;a.deepEqual(meData.capabilities,['intelligence']);
  const read=await get(route);a.equal(read.status,200);const view=(await read.json()).data;a.equal(view.version,2);a.equal(view.briefing.data.items[0].title,'Synthetic recorded metadata fixture');a.equal(view.briefing.data.items[0].acquisition,'recorded_public');
  a.equal((await get('/api/v1/briefing')).status,404);a.equal((await get('/api/v1/tasks')).status,404);a.equal((await get(route,f.env)).status,404);
- a.equal((await f.req(route,'POST',{...h,Origin:origin},active)).status,405);
+ a.equal((await f.req(route,'POST',{...h,Origin:origin},active)).status,401);
+ a.equal((await f.req(route,'POST',{...h,Origin:origin,'X-CSRF-Token':meData.csrf},active)).status,405);
  f.db.prepare('UPDATE intelligence_v2_snapshot SET digest=?').run('a'.repeat(64));a.equal((await get(route)).status,503);
  const feed={...publicV2,news:[{...publicV2.news[0],acquisition:'feed'}]};a.equal((await get(route,{...active,PCC_PILOT_CONFIG:JSON.stringify({...f.config,publicV2:feed})})).status,503);
  f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();a.equal((await get(route)).status,401);
