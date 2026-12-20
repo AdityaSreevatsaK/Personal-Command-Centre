@@ -17,6 +17,12 @@ function signInShell(enabled:boolean,authorizationOrigin:string|null){
  const action=enabled?'<form action="/api/v1/auth/start" method="post"><button type="submit">Sign in</button></form>':'<p>Sign-in is not configured.</p>';
  return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Personal Command Centre</title><main><h1>Personal Command Centre</h1><p>Sign in to access your workspace.</p>'+action+'<p><a href="/">Verify access</a></p></main></html>',{headers:h});
 }
+// Reuse the scoped status predicate; cookie recognition alone is not admission.
+const scoped=(ctx:ApplicationContext|null,now:number)=>!!ctx&&ctx.principal.kind==='owner'&&ctx.principal.revoked===false&&Number.isSafeInteger(now)&&Number.isSafeInteger(ctx.scopeExpiresAtMs)&&ctx.scopeExpiresAtMs>now&&ctx.scopeExpiresAtMs<=ctx.principal.expiresAtMs;
+function workspaceUnavailable(){
+ const h=headers();h.set('Content-Type','text/html; charset=utf-8');
+ return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Personal Command Centre</title><main><h1>Workspace access unavailable</h1><p>Close this window and use the approved access recovery procedure.</p></main></html>',{status:403,headers:h});
+}
 export type EntryPorts=Readonly<{origin:string;allowSignIn:boolean;authorizationEndpoint?:string;auth:(r:Request)=>Promise<Response|null>;resolve:(r:Request)=>Promise<ApplicationContext|null>;app:(r:Request)=>Promise<Response>;clock:()=>number}>;
 export function createApplicationEntry(ports:EntryPorts){
  const origin=new URL(ports.origin);if(origin.protocol!=='https:'||origin.origin!==ports.origin)throw Error('canonical origin');
@@ -32,27 +38,23 @@ export function createApplicationEntry(ports:EntryPorts){
    // Only the auth transport may consume the cross-site OAuth callback.
    if(authPaths.has(path)){
     const response=await ports.auth(request)??rejected('UNAVAILABLE',503);
+    // Only the fixed native same-origin form navigation may recover a 409.
+    // The auth handler has already checked the origin, empty body and live cookie.
+    // Resolve a read-only request carrying that same cookie; resolving the POST
+    // itself would require CSRF, and must never weaken mutation authorisation.
+    if(path==='/api/v1/auth/start'&&response.status===409&&ports.allowSignIn&&request.method==='POST'&&!url.search&&request.headers.get('Origin')===ports.origin&&request.headers.get('Sec-Fetch-Site')==='same-origin'&&request.headers.get('Sec-Fetch-Mode')==='navigate'&&request.headers.get('Sec-Fetch-Dest')==='document'){
+     const cookie=request.headers.get('Cookie');
+     if(!cookie||request.signal.aborted)return workspaceUnavailable();
+     const read=new Request(ports.origin+'/',{method:'GET',headers:{Cookie:cookie,'Sec-Fetch-Site':'same-origin'},signal:request.signal});
+     const ctx=await ports.resolve(read);
+     if(response.body)void response.body.cancel().catch(()=>{});
+     if(request.signal.aborted||!scoped(ctx,ports.clock()))return workspaceUnavailable();
+     const h=headers();h.set('Location','/');
+     return new Response(null,{status:303,headers:h});
+    }
     if(path==='/api/v1/auth/start'&&response.status===303&&endpoint){
      const location=response.headers.get('Location'),target=location===null?null:new URL(location);
      if(!target||target.href!==location||target.origin!==endpoint.origin||target.pathname!==endpoint.pathname||target.username||target.password||target.hash)return rejected('UNAVAILABLE',503);
-    }
-    // Native same-origin form recovery only. The auth transport has already
-    // validated POST origin, empty body and the existing session cookie.
-    // Never turn an API conflict into success or initiate another OAuth flow.
-    if(path==='/api/v1/auth/start'&&response.status===409&&request.method==='POST'&&!url.search&&request.headers.get('Origin')===ports.origin&&request.headers.get('Sec-Fetch-Site')==='same-origin'&&request.headers.get('Sec-Fetch-Mode')==='navigate'&&request.headers.get('Sec-Fetch-Dest')==='document'){
-     const conflict=await response.clone().json() as {code?:unknown};
-     if(conflict.code!=='ALREADY_AUTHENTICATED')return response;
-     // START is a POST without CSRF. Only resolve a new read-only root request;
-     // never reinterpret this request as an authorised mutation.
-     const h=new Headers(),cookie=request.headers.get('Cookie');if(cookie!==null)h.set('Cookie',cookie);
-     const ctx=await ports.resolve(new Request(ports.origin+'/',{method:'GET',headers:h,signal:request.signal})),now=ports.clock();
-     if(ctx&&ctx.principal.kind==='owner'&&ctx.principal.revoked===false&&Number.isSafeInteger(now)&&Number.isSafeInteger(ctx.scopeExpiresAtMs)&&now<ctx.scopeExpiresAtMs&&ctx.scopeExpiresAtMs<=ctx.principal.expiresAtMs&&!request.signal.aborted){
-      const redirect=headers();redirect.set('Location','/');return new Response(null,{status:303,headers:redirect});
-     }
-     // Recognised cookie without current scope is not authenticated workspace access.
-     // No sign-in form, automatic retry, token disclosure or external redirect.
-     const denied=headers();denied.set('Content-Type','text/html; charset=utf-8');
-     return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Workspace unavailable</title><main><h1>Workspace unavailable</h1><p>Your existing session cannot currently access the workspace. Contact the owner to restore access securely.</p></main></html>',{status:409,headers:denied});
     }
     return response;
    }
@@ -61,7 +63,7 @@ export function createApplicationEntry(ports:EntryPorts){
     const o=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');
     if(url.search||(o!==null&&o!==ports.origin)||(site!==null&&!['same-origin','none'].includes(site)))return rejected('FORBIDDEN',403);
     const ctx=await ports.resolve(request),now=ports.clock();
-    if(!ctx||ctx.principal.kind!=='owner'||ctx.principal.revoked!==false||!Number.isSafeInteger(now)||!Number.isSafeInteger(ctx.scopeExpiresAtMs)||ctx.scopeExpiresAtMs<=now||ctx.scopeExpiresAtMs>ctx.principal.expiresAtMs)return rejected('UNAUTHENTICATED',401);
+    if(!ctx||!scoped(ctx,now))return rejected('UNAUTHENTICATED',401);
     // Preserve exact S06 status DTO; expiry reflects independent scope, not raw cookie TTL.
     return Response.json({authenticated:true,csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs},{headers:headers()});
    }
