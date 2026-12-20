@@ -36,6 +36,24 @@ export function createApplicationEntry(ports:EntryPorts){
      const location=response.headers.get('Location'),target=location===null?null:new URL(location);
      if(!target||target.href!==location||target.origin!==endpoint.origin||target.pathname!==endpoint.pathname||target.username||target.password||target.hash)return rejected('UNAVAILABLE',503);
     }
+    // Native same-origin form recovery only. The auth transport has already
+    // validated POST origin, empty body and the existing session cookie.
+    // Never turn an API conflict into success or initiate another OAuth flow.
+    if(path==='/api/v1/auth/start'&&response.status===409&&request.method==='POST'&&!url.search&&request.headers.get('Origin')===ports.origin&&request.headers.get('Sec-Fetch-Site')==='same-origin'&&request.headers.get('Sec-Fetch-Mode')==='navigate'&&request.headers.get('Sec-Fetch-Dest')==='document'){
+     const conflict=await response.clone().json() as {code?:unknown};
+     if(conflict.code!=='ALREADY_AUTHENTICATED')return response;
+     // START is a POST without CSRF. Only resolve a new read-only root request;
+     // never reinterpret this request as an authorised mutation.
+     const h=new Headers(),cookie=request.headers.get('Cookie');if(cookie!==null)h.set('Cookie',cookie);
+     const ctx=await ports.resolve(new Request(ports.origin+'/',{method:'GET',headers:h,signal:request.signal})),now=ports.clock();
+     if(ctx&&ctx.principal.kind==='owner'&&ctx.principal.revoked===false&&Number.isSafeInteger(now)&&Number.isSafeInteger(ctx.scopeExpiresAtMs)&&now<ctx.scopeExpiresAtMs&&ctx.scopeExpiresAtMs<=ctx.principal.expiresAtMs&&!request.signal.aborted){
+      const redirect=headers();redirect.set('Location','/');return new Response(null,{status:303,headers:redirect});
+     }
+     // Recognised cookie without current scope is not authenticated workspace access.
+     // No sign-in form, automatic retry, token disclosure or external redirect.
+     const denied=headers();denied.set('Content-Type','text/html; charset=utf-8');
+     return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Workspace unavailable</title><main><h1>Workspace unavailable</h1><p>Your existing session cannot currently access the workspace. Contact the owner to restore access securely.</p></main></html>',{status:409,headers:denied});
+    }
     return response;
    }
    if(path===status){
