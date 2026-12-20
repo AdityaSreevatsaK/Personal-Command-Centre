@@ -1,17 +1,20 @@
 {
   "version": 2,
-  "base": "40a36d15220c689142c468ab680f31f75d8b8baef6d67e5f8306a8317d7bf6dd",
-  "source": "68d3ce2e9bc7fabd08f3bb66fddf4b97b05f8646254d0fd2dfc7dd2d9efa3639",
-  "tree": "9e9b9a754ec461091c388155a35c4010977cb2794601a5bdac16fcb607605750",
+  "base": "f687f32131a367662c251732c13f6541a965dca12ce777310ce659a279a2dceb",
+  "source": "7ba7ebaa884f2277f0e49400ae932710f24e94b90bc0b2f488ceae9c3e7ba6e6",
+  "tree": "4ccc206be277bcb4705d92672a4109618b8c6e8cb880407790e43d352cf0cce0",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
     ".github/workflows/pcc-verify-release.yml",
-    "apps/api/src/pages-entry.ts",
-    "scripts/pcc-pages-package.mjs",
+    "apps/web/src/modules/workspace/SessionGate.tsx",
+    "apps/web/src/modules/workspace/WorkspaceLayout.tsx",
+    "apps/web/src/modules/workspace/preferences-client.ts",
+    "apps/web/src/modules/workspace/workspace.css",
+    "scripts/pages-dashboard-browser.mjs",
     "tests/hosted-pilot.test.cjs"
   ],
-  "releaseParent": "40a36d15220c689142c468ab680f31f75d8b8baef6d67e5f8306a8317d7bf6dd",
-  "releasePR": 41,
+  "releaseParent": "f687f32131a367662c251732c13f6541a965dca12ce777310ce659a279a2dceb",
+  "releasePR": 44,
   "reconciliation": {
     "source": "ac756efb7a155d02c9fbc4aae96375cdbe083d2fa026b52c22c4f6a9592c9b45",
     "startedAt": 1797706020000,
