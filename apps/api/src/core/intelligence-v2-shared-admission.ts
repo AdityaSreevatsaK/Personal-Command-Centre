@@ -4,7 +4,7 @@ import {intelligenceV2CurrentEventEvidence,intelligenceV2NextEventAbsent} from '
 // authority issuer. S01 owns common schema and job/run discriminant migration.
 import type {ApplicationContext} from './application';
 import type {AdmissionDatabase} from './productivity-admission';
-import {canonicalProductivityGuard} from './productivity-canonical-guard';
+import {canonicalProductivityGuard,canonicalIssuedAt} from './productivity-canonical-guard';
 import {noBlockingAttempts,validDigest} from './productivity-attempt-integrity';
 import {deriveOwnerPrincipal} from '../security/session-guard';
 import {prepareBriefingV2Transition,type RefreshTransition} from '../jobs/briefing-v2-transition';
@@ -54,11 +54,13 @@ const meta=(revision:number)=>JSON.stringify({kind:KIND,targetId:ID,revision});
 const event=(revision:number)=>JSON.stringify({kind:KIND,operation:OP,revision});
 const validJob=(j:RefreshJob)=>exact(j,['id','revision','fence','dueMs','leaseUntilMs','deadlineMs','policyRevision'])&&opaque(j.id)&&int(j.revision,1)&&j.revision<Number.MAX_SAFE_INTEGER&&int(j.fence,1)&&int(j.dueMs)&&int(j.leaseUntilMs,1)&&int(j.deadlineMs,1)&&j.dueMs<j.deadlineMs&&j.leaseUntilMs<=j.deadlineMs&&int(j.policyRevision,1);
 const jobPayload=(j:RefreshJob,s:Source,state:'claimed'|'completed')=>JSON.stringify({kind:KIND,jobId:j.id,source:s,revision:j.revision+(state==='completed'?1:0),fence:j.fence,state});
-type Mirror=Readonly<{session:string;authority:string;epoch:number}>;
+type Mirror=Readonly<{session:string|null;authority:string|null;epoch:number;issuedAtMs?:number}>;
 type Active=Readonly<{command:RefreshCommand;commandDigest:string;jobKey:string;recordKey:string;transition:RefreshTransition;proof:RefreshProof;reviewBinding:string|null}>;
-export function createIntelligenceV2SharedPort(db:AdmissionDatabase,verified:ApplicationContext,proofPort:IntelligenceV2ProofPort,current:()=>Promise<ApplicationContext|null>,clock:()=>number,signal:AbortSignal):IntelligenceV2SharedPort {
+export function createIntelligenceV2SharedPort(db:AdmissionDatabase,verified:ApplicationContext,proofPort:IntelligenceV2ProofPort,current:()=>Promise<ApplicationContext|null>,clock:()=>number,signal:AbortSignal,mode:'legacy-mirror'|'canonical-only'='legacy-mirror'):IntelligenceV2SharedPort {
+ if(mode!=='legacy-mirror'&&mode!=='canonical-only')throw Error('UNAVAILABLE');
+ const canonicalOnly=mode==='canonical-only';
  const b=structuredClone(verified),owner=b.principal.ownerId,recipient=b.recipientScope,sourceKey=JSON.stringify([owner,KIND,ID]);
- let deadline=Math.min(b.scopeExpiresAtMs,b.principal.expiresAtMs),last=b.requestNowMs,policyId:string|null=null,spent=false;
+ let deadline=Math.min(b.scopeExpiresAtMs,b.principal.expiresAtMs),last=b.requestNowMs,policyId:string|null=null,spent=false,canonicalIssuedAtMs:number|null=null;
  const now=()=>{const n=clock();if(signal.aborted||!int(n)||n<last||n>=deadline)throw Error('UNAVAILABLE');last=n;return n;};
  const narrow=(n:number)=>{if(!int(n,1))throw Error('UNAVAILABLE');deadline=Math.min(deadline,n);now();};
  async function fresh(){now();const c=await current(),n=now();if(!c||identity(c)!==identity(b)||c.requestNowMs<b.requestNowMs||c.requestNowMs>n)throw Error('UNAVAILABLE');}
@@ -66,6 +68,20 @@ export function createIntelligenceV2SharedPort(db:AdmissionDatabase,verified:App
  async function one(sql:string,args:readonly Value[]=[]){const r=await db.batch([stmt(sql,args)]);now();const x=r[0];if(r.length!==1||x?.success!==true||!Array.isArray(x.results)||x.results.length!==1||!obj(x.results[0]))throw Error('UNAVAILABLE');return x.results[0];}
  async function checked(p:Predicate){if((await one('SELECT 1 AS ok WHERE '+p.sql,p.args)).ok!==1)throw Error('UNAVAILABLE');}
  async function mirror():Promise<Mirror>{
+  // Explicit hosted mode: never select a raw session/authority mirror. Pin
+  // canonical non-secret session issuance and retain the same independent
+  // proof, retention, receipt and mutation-epoch predicates.
+  if(canonicalOnly){
+   const r=await one('SELECT mutation_epoch FROM tx_authority WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND session IS NULL AND authority IS NULL AND enabled=1 AND reconciled=1',[owner,recipient,b.authorityEpoch,b.recoveryEpoch,b.configRevision]);
+   if(!int(r.mutation_epoch)||r.mutation_epoch>=Number.MAX_SAFE_INTEGER)throw Error('UNAVAILABLE');
+   const issued=await canonicalIssuedAt(db,b,deadline,now);now();
+   if(issued===null||(canonicalIssuedAtMs!==null&&issued!==canonicalIssuedAtMs))throw Error('UNAVAILABLE');
+   if(canonicalIssuedAtMs===null){
+    canonicalIssuedAtMs=issued;
+    bindingKey=JSON.stringify(['pcc-v2-core-proof-canonical-v1',owner,recipient,b.principal.sessionId,b.principal.issuer,b.principal.subject,b.principal.expiresAtMs,b.authorityEpoch,b.recoveryEpoch,b.configRevision,b.scopeExpiresAtMs,issued]);
+   }
+   return {session:null,authority:null,epoch:r.mutation_epoch,issuedAtMs:issued};
+  }
   const r=await one('SELECT session,authority,mutation_epoch FROM tx_authority WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND enabled=1 AND reconciled=1',[owner,recipient,b.authorityEpoch,b.recoveryEpoch,b.configRevision]);
   if(typeof r.session!=='string'||typeof r.authority!=='string'||enc.encode(r.session).length>4096||enc.encode(r.authority).length>4096||!int(r.mutation_epoch)||r.mutation_epoch>=Number.MAX_SAFE_INTEGER)throw Error('UNAVAILABLE');
   const a=JSON.parse(r.authority),p=b.principal,live=deriveOwnerPrincipal(JSON.parse(r.session),a,null,now());
@@ -73,12 +89,12 @@ export function createIntelligenceV2SharedPort(db:AdmissionDatabase,verified:App
   return {session:r.session,authority:r.authority,epoch:r.mutation_epoch};
  }
  const reviewAt=(a:Active)=>a.reviewBinding===null?pred('1'):pred(nistReviewCurrentSQL,[a.jobKey,a.reviewBinding]);
- const base=(m:Mirror,a:Active,epoch=m.epoch)=>all(reviewAt(a),canonicalProductivityGuard(b,deadline),pred('EXISTS(SELECT 1 FROM tx_authority WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND session IS ? AND authority IS ? AND mutation_epoch=? AND enabled=1 AND reconciled=1)',[owner,recipient,b.authorityEpoch,b.recoveryEpoch,b.configRevision,m.session,m.authority,epoch]),pred('EXISTS(SELECT 1 FROM tx_retention WHERE source_key=? AND owner=? AND recipient=? AND recovery_epoch=? AND allowed=1)',[sourceKey,owner,recipient,b.recoveryEpoch]));
+ const base=(m:Mirror,a:Active,epoch=m.epoch)=>all(reviewAt(a),canonicalProductivityGuard(b,deadline,m.issuedAtMs),pred('EXISTS(SELECT 1 FROM tx_authority WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND session IS ? AND authority IS ? AND mutation_epoch=? AND enabled=1 AND reconciled=1)',[owner,recipient,b.authorityEpoch,b.recoveryEpoch,b.configRevision,m.session,m.authority,epoch]),pred('EXISTS(SELECT 1 FROM tx_retention WHERE source_key=? AND owner=? AND recipient=? AND recovery_epoch=? AND allowed=1)',[sourceKey,owner,recipient,b.recoveryEpoch]));
  const sourceAt=(revision:number)=>pred("EXISTS(SELECT 1 FROM tx_source WHERE source_key=? AND owner=? AND kind='intelligence-v2' AND id='inventory' AND revision=? AND generation IS NULL AND payload=?)",[sourceKey,owner,revision,meta(revision)]);
  const clear=()=>pred(noBlockingAttempts(),[owner]);
  const noOthers=(a:Active)=>pred(noBlockingAttempts(true),[owner,a.recordKey]);
  const absent=(a:Active)=>pred('NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?) AND NOT EXISTS(SELECT 1 FROM pcc_automation_run WHERE job_key=?)',[a.recordKey,a.jobKey]);
- const bindingKey=JSON.stringify(['pcc-v2-core-proof-v1',owner,recipient,b.principal.sessionId,b.principal.issuer,b.principal.subject,b.principal.expiresAtMs,b.authorityEpoch,b.recoveryEpoch,b.configRevision,b.scopeExpiresAtMs]);
+ let bindingKey=JSON.stringify(['pcc-v2-core-proof-v1',owner,recipient,b.principal.sessionId,b.principal.issuer,b.principal.subject,b.principal.expiresAtMs,b.authorityEpoch,b.recoveryEpoch,b.configRevision,b.scopeExpiresAtMs]);
  const attemptAt=(a:Active,capture:string,state:'open'|'committed',used:0|1)=>pred("EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=? AND owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND kind='intelligence-v2' AND target_id='inventory' AND operation='REFRESH:intelligence:v2' AND idem_key=? AND digest=? AND expected_revision=? AND capture_binding_digest=? AND state=? AND execution_used=? AND finality_id IS NULL AND finality_digest IS NULL AND scheduled_capture IS NULL AND scheduled_settlement IS NULL)",[a.recordKey,owner,recipient,b.authorityEpoch,b.recoveryEpoch,a.command.key,a.commandDigest,a.command.input.stateRevision,capture,state,used]);
  const jobAt=(a:Active,state:'claimed'|'completed')=>{const j=a.command.job;return pred('EXISTS(SELECT 1 FROM pcc_automation_job WHERE record_key=? AND source_key=? AND occurrence_key IS NULL AND owner=? AND recipient=? AND revision=? AND state=? AND fence=? AND lease_until_ms IS ? AND due_ms=? AND deadline_ms=? AND policy_revision=? AND payload=?)',[a.jobKey,sourceKey,owner,recipient,j.revision+(state==='completed'?1:0),state,j.fence,state==='completed'?null:j.leaseUntilMs,j.dueMs,j.deadlineMs,j.policyRevision,jobPayload(j,a.command.input.source,state)]);};
  const receiptPayload=(a:Active,r:RefreshReceipt)=>JSON.stringify({recordKey:a.recordKey,digest:a.commandDigest,data:r});
@@ -112,6 +128,8 @@ export function createIntelligenceV2SharedPort(db:AdmissionDatabase,verified:App
    reviewBinding=nistReviewBinding({owner,recipient,jobId:j.id,jobRevision:j.revision,fence:j.fence,authorityEpoch:b.authorityEpoch,recoveryEpoch:b.recoveryEpoch,configRevision:b.configRevision,policyRevision:j.policyRevision},c.review,now());
   }else if(c.review!==null)throw Error('UNAVAILABLE');
   const bytes=canonical(['pcc-v2-refresh-command-v1',c]);if(enc.encode(bytes).length>131072)throw Error('UNAVAILABLE');const digest=await sha(bytes);
+  // Bind issuance before the independent issuer sees the first proof query.
+  if(canonicalOnly){await fresh();await mirror();}
   const proof=await approve('plan',c,digest,null,null,null);
   // The real S03 candidate checker, not just the structural cache effect validator.
   // NIST has already passed the reviewed-content check inside approve('plan').

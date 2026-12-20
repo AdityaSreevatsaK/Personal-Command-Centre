@@ -41,7 +41,7 @@ export function featureFor(path:string):FeatureId|null{
  if(launcher(path))return 'gateway';
  if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';
  if(path==='/api/v1/intelligence/v2')return 'intelligence';
- if(path==='/api/v1/productivity/write-status')return 'productivity';
+ if(path==='/api/v1/productivity/write-status'||path==='/api/v1/productivity/reconcile')return 'productivity';
  const m=/^\/api\/v1\/([a-z]+)(?:\/[A-Za-z0-9_-]{1,128}){0,4}$/.exec(path);
  if(path==='/api/v1/health/ingest'||path.startsWith('/api/v1/health/ingest/'))return null;
  return m&&Object.hasOwn(roots,m[1]!)?roots[m[1]!]!:null;
@@ -127,7 +127,7 @@ export function createApplication(ports:ApplicationPorts){
      // No intervening asynchronous release step after accepting its bounded acknowledgement.
      return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
     }
-    if(feature==='productivity'&&path==='/api/v1/notes/reconcile'){
+    if(feature==='productivity'&&(path==='/api/v1/notes/reconcile'||path==='/api/v1/productivity/reconcile')){
      if(url.search)return fail('INVALID_INPUT',id);
      if(request.method!=='POST')return method('POST');
      if(!p.reconcile)return fail('UNAVAILABLE',id);

@@ -198,7 +198,7 @@ function notesHandler(port:NonNullable<AssemblyOptions['notes']>,resolve:Resolve
 export function createAssembledApplication(options:AssemblyOptions){
  const {readPorts,productivityWrites,healthWrites,finance,notes,gatewayShortcuts,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
-  const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
+  const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db&&(!productivityWrites.canonicalOnly||Object.is(productivityWrites.db,auth.db))?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;
   const healthWriteEnabled=!!(healthWrites&&health&&Object.is(healthWrites.db,health.db));
   // Bind the entire data request, not merely the latest profile ID. The same
@@ -238,7 +238,7 @@ export function createAssembledApplication(options:AssemblyOptions){
    ...(productivity?{productivity:{enabled:true,
     read:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):new URL(r.url).pathname==='/api/v1/productivity/write-status'?(write?write.status(r,c,id):ok({writable:false})):productivity(r,c,id),
     ...(write||notesRoute?{mutate:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):write?write.mutate(r,c,id):fail('NOT_FOUND',id)}:{}),
-    ...(notesRoute?{reconcile:notesRoute}:{})
+    ...(notesRoute||write?{reconcile:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):write?write.reconcile(r,c,id):fail('UNAVAILABLE',id)}:{})
    } as const}:{}),
    ...(readPorts.gateway?{gateway:{enabled:true,read:gatewayRead(readPorts.gateway,resolve,clock)} as const}:{}),
    ...(health?{health:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>{
