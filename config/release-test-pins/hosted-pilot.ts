@@ -3,11 +3,13 @@ import {beginInitialisationProbe,diagnosticMode,INIT_PROOF,type InitStage} from 
 import {beginPilotCallbackDiagnostic,type CallbackStage} from './auth/callback-diagnostic';
 // Hosted, synthetic, read-only pilot entry. No default credentials, fixture
 // verifier, domain writes, scheduler, real records or production recovery.
-import {createAuthenticatedApplication,type CompositionOptions} from './core/authenticated-application';
+import type {CompositionOptions} from './core/authenticated-application';
+import {createAssembledApplication,type ReadPorts} from './core/assembled-application';
+import type {V2PrimaryDatabase} from './modules/intelligence/v2-primary-read';
 import {createRs256OidcVerifier,type VerifierFailure} from './auth/oidc-rs256';
 import type {AuthDatabase} from './auth/auth-storage';
 import type {PreferencesDatabase} from './core/preferences-storage';
-type DB=AuthDatabase&PreferencesDatabase;
+type DB=AuthDatabase&PreferencesDatabase&V2PrimaryDatabase;
 const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.freeze({
  exchange_input:'TOKEN_INPUT',token_transport:'TOKEN_TRANSPORT',token_http:'TOKEN_HTTP',token_body:'TOKEN_BODY',
  id_token_shape:'TOKEN_SHAPE',jwt_header:'JWT_HEADER',jwks_transport:'JWKS_TRANSPORT',jwks_http:'JWKS_HTTP',
@@ -55,7 +57,15 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  if(rows.length!==1||r?.success!==true||!Array.isArray(r.results)||r.results.length!==1||!object(row)||row.recipient!==c.recipient||row.authority_epoch!==c.authorityEpoch||row.recovery_epoch!==c.recoveryEpoch||row.config_revision!==c.configRevision||row.enabled!==1||row.reconciled!==1||!integer(end,0)||end<now||end>=deadline)return null;
  return Object.freeze({ownerId:c.ownerId,sessionId:p.sessionId,authorityEpoch:c.authorityEpoch,recipientScope:c.recipient,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,expiresAtMs:deadline});
  }};
- const app=createAuthenticatedApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,features:{},assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
+ // A current independent recorded inventory must be explicitly provisioned in
+ // the existing private lease. The primary DB is never its issuer. No live feed,
+ // domain write, fixture grant, extra binding or legacy V1 fallback is mounted.
+ const readPorts:ReadPorts=c.publicV2!==undefined?{intelligence:{db:env.DB,v2:{db:env.DB,async readAuthority(binding,signal){
+  const now=clock(),p=binding.principal,a=c.publicV2;
+  if(signal.aborted||!integer(now,0)||now<c.issuedAtMs||now>=c.expiresAtMs||now>=binding.scopeExpiresAtMs||p.kind!=='owner'||p.revoked!==false||p.ownerId!==c.ownerId||p.issuer!==issuer||p.subject!==c.subject||binding.recipientScope!==c.recipient||binding.authorityEpoch!==c.authorityEpoch||binding.recoveryEpoch!==c.recoveryEpoch||binding.configRevision!==c.configRevision||!object(a)||!integer(a.authorityExpiresAtMs)||now>=a.authorityExpiresAtMs)return null;
+  return structuredClone(a);
+ }}}}:{};
+ const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
  stage='ROOT_RESPONSE_UNVERIFIED';
  // A diagnostic request cannot carry a session or be passed to OAuth; only
  // exercise the anonymous static entry on the exact query-free root.
