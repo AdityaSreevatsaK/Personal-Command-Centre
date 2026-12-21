@@ -1,0 +1,101 @@
+# Master-controlled consumer of the existing immutable protected Pages package.
+name: PCC Pages production deployment
+on:
+  workflow_run:
+    workflows: ['PCC Verify isolated release', 'PCC release CodeQL security analysis']
+    types: [completed]
+    branches: [release-pilot-verified]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: pcc-taiyou-home-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: >-
+      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      github.ref == 'refs/heads/master' &&
+      vars.PCC_PAGES_DEPLOY_ENABLED == 'true' &&
+      vars.PCC_AUTOMATED_DISABLED_RELEASES != 'true' &&
+      vars.PCC_DISABLED_TARGETS_CONFIRMED != 'true' &&
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'release-pilot-verified' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.repository.full_name == github.repository &&
+        github.event.workflow_run.head_repository.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.actor == 'AdityaSreevatsaK' &&
+        github.triggering_actor == 'AdityaSreevatsaK'))
+    runs-on: ubuntu-24.04
+    environment: pcc-pages-production
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - id: gate
+        name: Require exact protected promotion, Verify, CodeQL and schema attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PCC_PAGES_DEPLOY_ENABLED: ${{ vars.PCC_PAGES_DEPLOY_ENABLED }}
+          PCC_PAGES_SCHEMA_SHA256: ${{ vars.PCC_PAGES_SCHEMA_SHA256 }}
+        run: node scripts/pcc-pages-production.mjs gate
+      - name: Download existing immutable verified package once
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ steps.gate.outputs.artifact }}
+          ARCHIVE_DIGEST: ${{ steps.gate.outputs.archive_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT" =~ ^[0-9]+$ && "$ARCHIVE_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$RUNNER_TEMP/pcc-pages.zip"
+          echo "$ARCHIVE_DIGEST  $RUNNER_TEMP/pcc-pages.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import os, pathlib, stat, zipfile
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          with zipfile.ZipFile(root/'pcc-pages.zip') as z:
+              entries = z.infolist()
+              assert 4 <= len(entries) <= 36 and sum(x.file_size for x in entries) <= 9*1024*1024
+              assert len({x.filename for x in entries}) == len(entries)
+              for x in entries:
+                  p = pathlib.PurePosixPath(x.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and '\\' not in x.filename
+                  assert not stat.S_ISLNK(x.external_attr >> 16)
+                  assert p.parts and (p.parts[0] == 'site' or x.filename == 'manifest.json')
+              z.extractall(root/'pcc-pages')
+          PY
+      - name: Install only the existing reviewed lock, without production credentials
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          LOCK: ${{ steps.gate.outputs.lock }}
+        run: |
+          set -euo pipefail
+          test "$(sha256sum package-lock.json | cut -d' ' -f1)" = "$LOCK"
+          test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
+          node scripts/validate-lock.mjs
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
+      - name: Reconcile current production, publish at most once, verify public boundaries
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PCC_PAGES_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PCC_PAGES_API_TOKEN }}
+          PCC_PAGES_DB_ID: ${{ secrets.PCC_PAGES_DB_ID }}
+          PCC_PAGES_SCHEMA_SHA256: ${{ vars.PCC_PAGES_SCHEMA_SHA256 }}
+          SOURCE: ${{ steps.gate.outputs.source }}
+          TREE: ${{ steps.gate.outputs.tree }}
+          LOCK: ${{ steps.gate.outputs.lock }}
+          CONTROL: ${{ steps.gate.outputs.control }}
+          VERIFY_RUN: ${{ steps.gate.outputs.verify_run }}
+          SECURITY_RUN: ${{ steps.gate.outputs.security_run }}
+        run: node scripts/pcc-pages-production.mjs publish "$RUNNER_TEMP/pcc-pages" "$SOURCE" "$TREE" "$LOCK" "$CONTROL" "$VERIFY_RUN" "$SECURITY_RUN"
