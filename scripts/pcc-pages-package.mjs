@@ -34,6 +34,25 @@ export function verify(dir,source,tree,lock,digest){
  const raw=fs.readFileSync(f,'utf8');if(sha(raw)!==digest||raw!==manifest(dir,source,tree,lock))fail();
  return true;
 }
+// Reconstruct the earlier manifest using only its known metadata header and
+// every candidate file triple. A matching pinned digest proves byte equality
+// of the complete payload; verify() separately verifies all actual file bytes.
+export function baselineManifest(raw,source,tree,lock,prior){
+ try{
+  if(typeof raw!=='string'||raw.length>8192||!hex(source)||!hex(tree)||!prior||lock!==prior.lock||source===prior.source||!hex(prior.source)||!hex(prior.tree)||! /^[a-f0-9]{64}$/.test(prior.digest))return null;
+  const m=JSON.parse(raw);
+  if(m.version!==1||m.target!=='pages'||m.source!==source||m.tree!==tree||m.lock!==lock||!Array.isArray(m.files)||raw!==JSON.stringify({version:1,target:'pages',source,tree,lock,files:m.files}))return null;
+  const old=JSON.stringify({version:1,target:'pages',source:prior.source,tree:prior.tree,lock:prior.lock,files:m.files});
+  return sha(old)===prior.digest?old:null;
+ }catch{return null;}
+}
+export const knownGoodBaseline=Object.freeze({source:'86ca3cfcbccd2b8be8a38f5320727a6a60471669de1ee8f1198290d80d94e0dd',tree:'31f087b40d4089fb718d0dbb5a6eae6da88417720158066623dbeda2fc6e859e',lock:'d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5',digest:'b8e9f462067007d27c8034bc8e6735f7b3467279775faf0b82a93a268829c0d7'});
+export function verifyBaseline(dir,source,tree,lock){
+ const raw=fs.readFileSync(path.join(dir,'manifest.json'),'utf8');
+ verify(dir,source,tree,lock,sha(raw));
+ const old=baselineManifest(raw,source,tree,lock,knownGoodBaseline);if(!old)throw Error('PCC_BASELINE_PAYLOAD_MISMATCH');
+ return old;
+}
 export async function build(dir,source,tree,lock){
  const {buildSync}=await import('esbuild');
  fs.mkdirSync(dir,{mode:0o700});const site=path.join(dir,'site');fs.cpSync('dist/web',site,{recursive:true,errorOnExist:true,force:false});
@@ -46,6 +65,7 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
  try{const [mode,dir,source,tree,lock,digest]=process.argv.slice(2);
   if(mode==='build')console.log('PCC_PAGES_PACKAGE_SHA256='+await build(dir,source,tree,lock));
   else if(mode==='verify'){verify(dir,source,tree,lock,digest);console.log('PCC_PAGES_PACKAGE_VERIFIED');}
+  else if(mode==='verify-known-good-baseline'){verifyBaseline(dir,source,tree,lock);console.log('PCC_KNOWN_GOOD_BASELINE_PAYLOAD_VERIFIED');}
   else fail();
  }catch{console.error('PCC_PAGES_PACKAGE_DENIED');process.exitCode=1;}
 }
