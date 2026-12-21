@@ -1,4 +1,4 @@
-import React,{useEffect,useState,useSyncExternalStore,type ReactNode} from 'react';
+import React,{useEffect,useMemo,useState,useSyncExternalStore,type ReactNode} from 'react';
 import type {SessionClient} from './session-client';
 import type {FeatureId} from './application-scope';
 import {instantiateModules,type ModuleFactories} from './module-factories';
@@ -9,7 +9,7 @@ export function SessionGate({session,allowSignIn=false,embeddedControls=false,ch
  const state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
  useEffect(()=>{void session.verify();},[session]);
  if(state.status==='ready'&&state.instanceKey)return <React.Fragment key={state.instanceKey}>{!embeddedControls&&<div className="ws-session-controls"><button type="button" onClick={()=>void session.logout()}>Sign out</button></div>}{children(state.instanceKey,state.capabilities)}</React.Fragment>;
- return <main aria-label="Workspace access"><h1>Taiyou Home</h1><p role="status">{state.notice||(state.status==='signing-out'?'Confirming sign-out…':'Verifying session…')}</p>{state.status==='anonymous'&&allowSignIn&&<form action="/api/v1/auth/start" method="post"><button type="submit">Sign in</button></form>}{(state.status==='anonymous'||state.status==='unavailable')&&<button type="button" onClick={()=>void session.verify()}>Verify session</button>}</main>;
+ return <main className="ws-bootstrap theme-midnight" aria-label="Workspace access"><div className="ws-bootstrap-mark" aria-hidden="true">✦</div><strong>Taiyou Home</strong><p role="status">{state.notice||(state.status==='signing-out'?'Confirming sign-out…':'Verifying your private workspace…')}</p>{state.status==='anonymous'&&allowSignIn&&<a href="/">Return to sign in</a>}{(state.status==='anonymous'||state.status==='unavailable')&&<button type="button" onClick={()=>void session.verify()}>Verify session</button>}</main>;
 }
 
 // Reuse the real workspace layout, not the standalone preview registry. Core owns
@@ -24,9 +24,10 @@ const pendingPreferences=Object.freeze({subscribe:(_fn:()=>void)=>()=>{},getSnap
 function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories}:{session:SessionClient;instanceKey:string;capabilities:readonly FeatureId[];policy:WorkspacePolicy|undefined;moduleFactories:WorkspaceProps['moduleFactories']}){
  const [originalPolicy]=useState(()=>policy);
  const [port,setPort]=useState<PreferencesClient|null>(null);
- useEffect(()=>{const client=createPreferencesClient(session,instanceKey);setPort(client);void client.refresh();return()=>client.dispose();},[session,instanceKey,originalPolicy]);
+ useEffect(()=>{const client=createPreferencesClient(session,instanceKey,()=>session.canWritePreferences(instanceKey)&&(originalPolicy?.canWritePreferences(instanceKey)??true));setPort(client);void client.refresh();return()=>client.dispose();},[session,instanceKey,originalPolicy]);
  useEffect(()=>{if(policy!==originalPolicy)session.invalidate(instanceKey);},[policy,originalPolicy,session,instanceKey]);
+ const modules=useMemo(()=>instantiateModules(instanceKey,capabilities,moduleFactories,()=>{const s=session.getSnapshot();return s.status==='ready'&&s.instanceKey===instanceKey&&s.capabilities===capabilities&&s.expiresAtMs!==null&&s.expiresAtMs>Date.now();}),[instanceKey,capabilities,moduleFactories,session]);
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} preferences={livePort} refresh={()=>{if(port)void port.refresh();}} signOut={()=>void session.logout()} modules={instantiateModules(instanceKey,capabilities,moduleFactories,()=>{const s=session.getSnapshot();return s.status==='ready'&&s.instanceKey===instanceKey&&s.capabilities===capabilities&&s.expiresAtMs!==null&&s.expiresAtMs>Date.now();})}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} preferences={livePort} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={modules}/>;
 }

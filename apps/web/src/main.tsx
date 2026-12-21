@@ -5,4 +5,4 @@ import {createSessionClient} from './modules/workspace/session-client';
 import {createLiveModuleFactories} from './modules/workspace/LiveModules';
 const session=createSessionClient(),moduleFactories=createLiveModuleFactories(session);
 const root=document.getElementById('root');if(!root)throw Error('Missing app root');
-createRoot(root).render(<React.StrictMode><ConnectedWorkspace session={session} moduleFactories={moduleFactories}/></React.StrictMode>);
+createRoot(root).render(<React.StrictMode><ConnectedWorkspace session={session} moduleFactories={moduleFactories} allowSignIn/></React.StrictMode>);

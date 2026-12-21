@@ -37,3 +37,34 @@ export function createProductivityClient(csrf:()=>string,transport:typeof fetch=
  };
  return {...(recoveryCsrf?{reconcile}:{}),list:(kind,cursor,signal)=>call<Page<Detail>>(path(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(path(kind),'POST',null,form,attempt),change:(item,action,attempt)=>write(itemPath(item),'PATCH',item.revision,action,attempt),remove:(item,attempt)=>write(itemPath(item),'DELETE',item.revision,undefined,attempt)};
 }
+
+export type ProductivityWriteStatus=Readonly<{writable:boolean;migration:boolean}>;
+export function decodeProductivityWriteStatus(x:unknown):ProductivityWriteStatus|null{
+ if(!x||typeof x!=='object'||Array.isArray(x))return null;
+ const r=x as Record<string,unknown>;
+ if(typeof r.writable!=='boolean'||!Object.keys(r).every(k=>k==='writable'||k==='migrationRecoveryReady')||Object.hasOwn(r,'migrationRecoveryReady')&&(typeof r.migrationRecoveryReady!=='boolean'||r.migrationRecoveryReady&&!r.writable))return null;
+ return Object.freeze({writable:r.writable,migration:r.writable&&r.migrationRecoveryReady===true});
+}
+type DispatchGate=Readonly<{enabled:boolean;migration:boolean}>;
+type DispatchOptions=Readonly<{
+ read:typeof fetch;write:typeof fetch;
+ check:(signal:AbortSignal)=>Promise<ProductivityWriteStatus|null>;
+ current:()=>DispatchGate;deny:()=>void;loseMigration:()=>void;
+}>;
+// One fresh status check per dispatched mutation (including every batch row).
+// The write transport still verifies scope before and after; the server still
+// owns canonical admission. No caching, automatic retries or reconciliation replay.
+export function createProductivityDispatch(options:DispatchOptions,batch=false):typeof fetch{
+ return async(input,init)=>{
+  if(init?.method==='GET')return options.read(input,init);
+  if(input==='/api/v1/productivity/reconcile')return options.write(input,init);
+  if(!options.current().enabled||batch&&!options.current().migration)throw Error('UNAVAILABLE');
+  const signal=init?.signal??new AbortController().signal;
+  if(signal.aborted)throw Error('UNAVAILABLE');
+  const status=await options.check(signal);
+  if(signal.aborted||!status?.writable||!options.current().enabled){options.deny();throw Error('UNAVAILABLE');}
+  if(!status.migration)options.loseMigration();
+  if(batch&&(!status.migration||!options.current().migration))throw Error('UNAVAILABLE');
+  try{return await options.write(input,init);}catch(e){options.deny();throw e;}
+ };
+}

@@ -16,7 +16,7 @@ function decode(x:unknown,now:number):Readonly<{csrf:string;expiresAtMs:number}>
  return {csrf:r.csrf,expiresAtMs:r.expiresAtMs};
 }
 export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,newKey=()=>crypto.randomUUID()){
- let credential:Credential|null=null,closed=false,operation:AbortController|null=null,timer:ReturnType<typeof setTimeout>|null=null;
+ let credential:Credential|null=null,closed=false,operation:AbortController|null=null,timer:ReturnType<typeof setTimeout>|null=null,verifying:Promise<void>|null=null;
  let snapshot:SessionState=Object.freeze({status:'checking',instanceKey:null,expiresAtMs:null,capabilities:Object.freeze([]),notice:''});
  const listeners=new Set<()=>void>();
  function emit(status:SessionState['status'],notice=''){snapshot=Object.freeze({status,instanceKey:credential?.instanceKey??null,expiresAtMs:credential?.expiresAtMs??null,capabilities:credential?.capabilities??Object.freeze([]),notice});for(const fn of listeners)fn();}
@@ -25,23 +25,28 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  function current(key:string){if(closed||credential?.instanceKey!==key)return false;if(credential.expiresAtMs<=clock()){retire('anonymous','Session expired. Sign in again.');return false;}return true;}
  function schedule(key:string){if(!current(key))return;timer=setTimeout(()=>{if(current(key))schedule(key);},Math.min(2147483647,Math.max(1,credential!.expiresAtMs-clock())));}
  const call=(path:string,init:RequestInit)=>transport(path,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
- async function verify(){
+ function verify():Promise<void>{
+  if(closed||snapshot.status==='signing-out')return Promise.resolve();
+  if(verifying)return verifying;
+  const pending=verifyOnce();verifying=pending;void pending.finally(()=>{if(verifying===pending)verifying=null;});return pending;
+ }
+ async function verifyOnce(){
   if(closed||snapshot.status==='signing-out')return;
   operation?.abort();clear();const abort=new AbortController();operation=abort;emit('checking');
-  try{const r=await call('/api/v1/auth/session',{method:'GET',signal:abort.signal});if(closed||operation!==abort)return;
+  try{const [r,me]=await Promise.all([call('/api/v1/auth/session',{method:'GET',signal:abort.signal}),call('/api/v1/me',{method:'GET',signal:abort.signal})]);if(closed||operation!==abort)return;
    if(r.status===401){retire('anonymous','Sign in to continue.');return;}
    if(r.status!==200)throw Error('UNAVAILABLE');const data=decode(await boundedJson(r),clock());if(closed||operation!==abort)return;
-   if(!data)throw Error('UNAVAILABLE');const me=await call('/api/v1/me',{method:'GET',signal:abort.signal});if(closed||operation!==abort)return;if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),data,clock());if(closed||operation!==abort)return;if(!scope)throw Error('UNAVAILABLE');const instanceKey=newKey();if(!/^[A-Za-z0-9_-]{1,128}$/.test(instanceKey))throw Error('UNAVAILABLE');
+   if(!data)throw Error('UNAVAILABLE');if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),data,clock());if(closed||operation!==abort)return;if(!scope)throw Error('UNAVAILABLE');const instanceKey=newKey();if(!/^[A-Za-z0-9_-]{1,128}$/.test(instanceKey))throw Error('UNAVAILABLE');
    credential=Object.freeze({...scope,instanceKey});operation=null;emit('ready');schedule(instanceKey);
   }catch{if(!closed&&operation===abort)retire('unavailable','Session could not be verified.');}
  }
  // Recheck the exact status credential; never rebind an existing protected view.
  async function verifyCurrent(key:string,signal:AbortSignal):Promise<boolean>{
   if(signal.aborted||!current(key))return false;const prior=credential!;
-  try{const r=await call('/api/v1/auth/session',{method:'GET',signal});if(signal.aborted||!current(key))return false;
+  try{const [r,me]=await Promise.all([call('/api/v1/auth/session',{method:'GET',signal}),call('/api/v1/me',{method:'GET',signal})]);if(signal.aborted||!current(key))return false;
    if(r.status!==200)throw Error('UNAVAILABLE');const data=decode(await boundedJson(r),clock());if(signal.aborted||!current(key))return false;
    if(!data||data.csrf!==prior.csrf||data.expiresAtMs!==prior.expiresAtMs)throw Error('UNAVAILABLE');
-   const me=await call('/api/v1/me',{method:'GET',signal});if(signal.aborted||!current(key))return false;if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),data,clock());if(signal.aborted||!current(key))return false;if(!scope||!sameCapabilities(scope.capabilities,prior.capabilities))throw Error('UNAVAILABLE');return true;
+   if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),data,clock());if(signal.aborted||!current(key))return false;if(!scope||scope.preferencesWritable!==prior.preferencesWritable||!sameCapabilities(scope.capabilities,prior.capabilities))throw Error('UNAVAILABLE');return true;
   }catch{if(!signal.aborted&&current(key))retire('unavailable','Session changed or could not be verified.');return false;}
  }
  async function logout(){
@@ -51,6 +56,6 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
    if(r.status!==204)throw Error('UNAVAILABLE');retire('anonymous','Signed out.');
   }catch{if(!closed&&operation===abort)retire('unavailable','Sign-out could not be confirmed. Verify session again.');}
  }
- return Object.freeze({getSnapshot:()=>snapshot,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},verify,verifyCurrent,logout,current,canAccess:(key:string,id:FeatureId)=>current(key)&&credential!.capabilities.includes(id),verifyFeature:async(key:string,id:FeatureId,signal:AbortSignal)=>current(key)&&credential!.capabilities.includes(id)&&await verifyCurrent(key,signal)&&current(key),csrfFor:(key:string)=>current(key)?credential!.csrf:null,invalidate:(key:string)=>{if(current(key))retire('unavailable','Access ended or could not be verified.');},dispose:()=>{if(!closed){closed=true;retire('unavailable','Session closed.');listeners.clear();}}});
+ return Object.freeze({getSnapshot:()=>snapshot,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},verify,verifyCurrent,logout,current,canAccess:(key:string,id:FeatureId)=>current(key)&&credential!.capabilities.includes(id),verifyFeature:async(key:string,id:FeatureId,signal:AbortSignal)=>current(key)&&credential!.capabilities.includes(id)&&await verifyCurrent(key,signal)&&current(key),canWritePreferences:(key:string)=>current(key)&&credential!.preferencesWritable,csrfFor:(key:string)=>current(key)?credential!.csrf:null,invalidate:(key:string)=>{if(current(key))retire('unavailable','Access ended or could not be verified.');},dispose:()=>{if(!closed){closed=true;retire('unavailable','Session closed.');listeners.clear();}}});
 }
 export type SessionClient=ReturnType<typeof createSessionClient>;
