@@ -12,3 +12,9 @@ import './pcc-release-reconcile.test.mjs';
 
 // Explicit Pages policy cannot be consumed by the retained Worker publisher.
 test('Pages target must be explicitly selected; old Worker publisher fails closed',()=>{const pages={...p,target:'pages'};a.equal(checkEvidence(pages,e),false);a.equal(checkEvidence(pages,e,'pages'),true);a.equal(checkEvidence(p,e,'pages'),false);});
+
+// Trusted control-only deployment and setup checks.
+import './pcc-pages-production.test.mjs';
+import './pcc-production-schema-gate.test.mjs';
+import './pcc-production-initial-setup.test.mjs';
+import './pcc-pages-initial-catchup.test.mjs';
