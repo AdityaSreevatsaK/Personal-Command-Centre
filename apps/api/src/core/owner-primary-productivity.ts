@@ -135,10 +135,17 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
    return a.length===1&&a[0]?.success===true&&a[0].results?.length===1&&typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&await fresh(r,c)?v:null;};
   const before=await epoch();if(before===null)return null;
   const storage=createPersistentProductivityRead(db,c,cursorKey,clock),items:Item[]=[];
-  for(const kind of ['task','goal'] as const){let cursor:string|null=null,done=false,seen=0;
-   for(let i=0;i<Math.ceil(cap/75);i++){const page=await storage.reminderWindow({ownerScope:p.ownerId,kind},cursor);if(!page.ok||!await fresh(r,c))return null;seen+=page.data.items.length;if(seen>cap)return null;items.push(...page.data.items);cursor=page.data.nextCursor;if(cursor===null){done=true;break;}}
-   if(!done)return null;
+  const remaining=new Map<'task'|'goal',string|null>([['task',null],['goal',null]]),counts={task:0,goal:0};
+  for(let round=0;round<Math.ceil(cap/75)&&remaining.size;round++){
+   const page=await storage.reminderRound([...remaining].map(([kind,next])=>({scope:{ownerScope:p.ownerId,kind},next})));
+   if(!page.ok||page.data.length!==remaining.size||!await fresh(r,c))return null;
+   for(const {kind,page:result} of page.data){
+    if(!remaining.has(kind))return null;
+    counts[kind]+=result.items.length;if(counts[kind]>cap)return null;
+    items.push(...result.items);if(result.nextCursor===null)remaining.delete(kind);else remaining.set(kind,result.nextCursor);
+   }
   }
+  if(remaining.size)return null;
   if(await epoch()!==before||!await fresh(r,c))return null;
   const now=clock();return !r.signal.aborted&&Number.isSafeInteger(now)&&now>=c.requestNowMs&&now<c.scopeExpiresAtMs?{items,now}:null;
  }

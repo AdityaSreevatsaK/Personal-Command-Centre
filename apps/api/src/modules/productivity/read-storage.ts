@@ -52,22 +52,40 @@ export function createPersistentProductivityRead(db:ReadDatabase,binding:Product
   const parts=value.split('.'),id=parts[0],sig=parts[1];if(parts.length!==2||!opaque(id)||typeof sig!=='string'||sig.length!==64||/[^a-f0-9]/.test(sig))return null;
   const bytes=Uint8Array.from(sig.match(/../g)??[],v=>parseInt(v,16));return await crypto.subtle.verify('HMAC',cursorKey,bytes,message(kind,id))?id:null;
  }
- async function query(kind:Kind,id:string,limit:number,single:boolean):Promise<{items:Item[];observedAtMs:number}>{
-  const now=clock();if(!validTime(now))throw Error('authority');
-  const batch=await db.batch([db.prepare(select(single)).bind(kind,id,owner,p.sessionId,p.issuer,p.subject,b.authorityEpoch,p.expiresAtMs,b.recipientScope,b.recoveryEpoch,b.configRevision,now,b.scopeExpiresAtMs,limit)]),out=batch[0];
-  const after=clock();if(batch.length!==1||out?.success!==true||!Array.isArray(out.results)||out.results.length<1||out.results.length>limit||!validTime(after)||after<now)throw Error('read');
+ // Keep each original guarded SELECT and strict row decoder, but execute up to
+ // two kind-specific pages in one primary D1 transaction. No new SQL shape.
+ type PageQuery=Readonly<{kind:Kind;id:string;limit:number;single:boolean}>;
+ async function queryMany(queries:readonly PageQuery[]):Promise<readonly {items:Item[];observedAtMs:number}[]>{
+  const now=clock();if(!validTime(now)||queries.length<1||queries.length>2)throw Error('authority');
+  const batch=await db.batch(queries.map(({kind,id,limit,single})=>db.prepare(select(single)).bind(kind,id,owner,p.sessionId,p.issuer,p.subject,b.authorityEpoch,p.expiresAtMs,b.recipientScope,b.recoveryEpoch,b.configRevision,now,b.scopeExpiresAtMs,limit)));
+  const after=clock();if(batch.length!==queries.length||!validTime(after)||after<now)throw Error('read');
+  return queries.map(({kind,id,limit,single},index)=>{
+   const out=batch[index];if(out?.success!==true||!Array.isArray(out.results)||out.results.length<1||out.results.length>limit)throw Error('read');
   const items:Item[]=[];let previous=single?'':id;
   for(const r of out.results){if(!record(r)||r.auth_owner!==owner||r.session_id!==p.sessionId||r.issuer!==p.issuer||r.subject!==p.subject||r.authority_epoch!==b.authorityEpoch||r.expires_at!==p.expiresAtMs||r.revoked!==0||r.auth_active!==1||r.auth_reconciled!==1||r.recipient!==b.recipientScope||r.recovery_epoch!==b.recoveryEpoch||r.config_revision!==b.configRevision||r.enabled!==1||r.scope_reconciled!==1||!integer(r.now_ms,0)||r.now_ms<now||r.now_ms>=b.scopeExpiresAtMs||!integer(r.issued_at,0)||r.issued_at>r.now_ms)throw Error('authority');
    if(r.source_key===null){if(out.results.length!==1||r.id!==null||r.payload!==null)throw Error('empty');continue;}
    const item=decodeSource(r,owner,kind);if((single&&item.id!==id)||item.id<=previous)throw Error('order');previous=item.id;items.push(item);
   }
-  return {items,observedAtMs:after};
+   return {items,observedAtMs:after};
+  });
+ }
+ async function query(kind:Kind,id:string,limit:number,single:boolean):Promise<{items:Item[];observedAtMs:number}>{
+  const result=(await queryMany([{kind,id,limit,single}]))[0];if(!result)throw Error('read');return result;
  }
  function finalTime(observed:number){const end=clock();return validTime(end)&&end>=observed;}
  async function listWindowAt(scope:Scope,limit:number,next:string|null,max:25|75):Promise<Result<{items:Item[];nextCursor:string|null;after:string|null}>>{try{const s=structuredClone(scope);if(!validScope(s))return bad('FORBIDDEN');if(!integer(limit)||limit>max)return bad('INVALID_INPUT');const id=await fromCursor(s.kind,next);if(id===null)return bad('INVALID_INPUT');const result=await query(s.kind,id,limit+1,false),last=result.items[limit-1];const nextCursor=result.items.length>limit&&last?await cursor(s.kind,last.id):null;if(!finalTime(result.observedAtMs))return bad('UNAVAILABLE');return ok({items:result.items,nextCursor,after:id||null});}catch{return bad('UNAVAILABLE');}}
  const listWindow=(scope:Scope,limit:number,next:string|null)=>listWindowAt(scope,limit,next,25);
  return Object.freeze({
   listWindow,
+  // Only the internal ordinary-attention scan may use a two-kind round.
+  async reminderRound(requests:readonly {scope:Scope;next:string|null}[]):Promise<Result<readonly {kind:Kind;page:Page<Item>}[]>>{try{
+   const input=structuredClone(requests);if(input.length<1||input.length>2||new Set(input.map(x=>x.scope.kind)).size!==input.length||input.some(x=>!validScope(x.scope)))return bad('FORBIDDEN');
+   const queries:PageQuery[]=[];
+   for(const {scope,next} of input){const id=await fromCursor(scope.kind,next);if(id===null)return bad('INVALID_INPUT');queries.push({kind:scope.kind,id,limit:76,single:false});}
+   const results=await queryMany(queries),pages:{kind:Kind;page:Page<Item>}[]=[];
+   for(const [i,{scope}] of input.entries()){const result=results[i];if(!result)return bad('UNAVAILABLE');const last=result.items[74],nextCursor=result.items.length>75&&last?await cursor(scope.kind,last.id):null;if(!finalTime(result.observedAtMs))return bad('UNAVAILABLE');pages.push({kind:scope.kind,page:{items:result.items.slice(0,75),nextCursor}});}
+   return ok(pages);
+  }catch{return bad('UNAVAILABLE');}},
   // Internal-only derived reminder scan. No public limit or route change.
   async reminderWindow(scope:Scope,next:string|null):Promise<Result<Page<Item>>>{const r=await listWindowAt(scope,75,next,75);return r.ok?ok({items:r.data.items.slice(0,75),nextCursor:r.data.nextCursor}):r;},
   async read(scope:Scope,id:string):Promise<Result<Item|null>>{try{const s=structuredClone(scope);if(!validScope(s))return bad('FORBIDDEN');if(!opaque(id))return bad('INVALID_INPUT');const result=await query(s.kind,id,1,true);return finalTime(result.observedAtMs)?ok(result.items[0]??null):bad('UNAVAILABLE');}catch{return bad('UNAVAILABLE');}},

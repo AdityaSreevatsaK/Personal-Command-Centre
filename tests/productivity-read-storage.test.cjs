@@ -12,7 +12,7 @@ async function fixture(t){
  const binding={principal,recipientScope:recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2,requestNowMs:now,scopeExpiresAtMs:now+60000};
  const key=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256',length:256},false,['sign','verify']);let calls=0;
  let before=()=>{},after=()=>{};
- const port={prepare(sql){return {bind(...args){return {sql,args}}}},async batch(stmts){calls++;a.equal(stmts.length,1);const {sql,args}=stmts[0];a.match(sql,/^SELECT/);a.doesNotMatch(sql,/\b(?:tx_authority|sealed_csrf|token_hash|csrf)\b/);before();const rows=db.prepare(sql).all(...args);for(const r of rows){a.equal('sealed_csrf' in r,false);a.equal('token_hash' in r,false);a.equal('session' in r,false);}after();return [{success:true,results:rows}];}};
+ const port={prepare(sql){return {bind(...args){return {sql,args}}}},async batch(stmts){calls++;a.ok(stmts.length>=1&&stmts.length<=2);before();db.exec('BEGIN');let result;try{result=stmts.map(({sql,args})=>{a.match(sql,/^SELECT/);a.doesNotMatch(sql,/\b(?:tx_authority|sealed_csrf|token_hash|csrf)\b/);const rows=db.prepare(sql).all(...args);for(const r of rows){a.equal('sealed_csrf' in r,false);a.equal('token_hash' in r,false);a.equal('session' in r,false);}return {success:true,results:rows};});db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}after();return result;}};
  const read=(b=binding,clock=Date.now)=>createPersistentProductivityRead(port,b,key,clock);
  function insert(id,{kind='task',deleted=false,allowed=1,recovery=3}={}){
   const source=JSON.stringify([owner,kind,id]),stamp=new Date(now-100).toISOString(),record={ownerScope:owner,id,kind,title:'Synthetic '+id,due:null,priority:'normal',category:null,status:'open',deleted,revision:1,createdAt:stamp,updatedAt:stamp,generation:null,milestones:[]};
@@ -84,4 +84,15 @@ test('derived reminder scan keeps canonical cursor, public page cap and exact 20
  a.equal(f.calls()-n,8);a.deepEqual(ids,oldIds);n=f.calls();a.deepEqual(await read.list(scope,75,null),{ok:false,code:'INVALID_INPUT'});a.equal(f.calls(),n);
  const first=await read.reminderWindow(scope,null);a.ok(first.ok);a.deepEqual(await read.reminderWindow({...scope,kind:'goal'},first.data.nextCursor),{ok:false,code:'INVALID_INPUT'});
  f.db().exec('UPDATE auth_session SET revoked=1');a.deepEqual(await read.reminderWindow(scope,null),unavailable);
+});
+
+test('paired reminder scan uses one guarded batch per round, preserves exact pages and rejects malformed second kind',async t=>{
+ const f=await fixture(t),goalScope={...scope,kind:'goal'};for(let i=0;i<200;i++){const suffix=String(i).padStart(3,'0');f.insert('t'+suffix);f.insert('g'+suffix,{kind:'goal'});}
+ const read=f.read(),byKind={task:[],goal:[]};let taskNext=null,goalNext=null,n=f.calls();
+ for(let i=0;i<3;i++){const result=await read.reminderRound([{scope,next:taskNext},{scope:goalScope,next:goalNext}]);a.ok(result.ok);a.deepEqual(result.data.map(x=>x.kind),['task','goal']);for(const {kind,page} of result.data){a.ok(page.items.length<=75);byKind[kind].push(...page.items.map(x=>x.id));if(kind==='task')taskNext=page.nextCursor;else goalNext=page.nextCursor;}}
+ a.equal(f.calls()-n,3);a.equal(taskNext,null);a.equal(goalNext,null);a.equal(byKind.task.length,200);a.equal(byKind.goal.length,200);
+ n=f.calls();for(const selected of [scope,goalScope]){const ids=[];let next=null;do{const q=await read.reminderWindow(selected,next);a.ok(q.ok);ids.push(...q.data.items.map(x=>x.id));next=q.data.nextCursor;}while(next!==null);a.deepEqual(ids,byKind[selected.kind]);}a.equal(f.calls()-n,6);
+ const first=await read.reminderWindow(scope,null);a.ok(first.ok&&first.data.nextCursor);n=f.calls();a.deepEqual(await read.reminderRound([{scope:goalScope,next:first.data.nextCursor}]),{ok:false,code:'INVALID_INPUT'});a.equal(f.calls(),n);
+ a.deepEqual(await read.reminderRound([{scope,next:null},{scope,next:null}]),{ok:false,code:'FORBIDDEN'});
+ f.db().prepare("UPDATE tx_source SET payload=json_set(payload,'$.title','') WHERE kind='goal' AND id='g000'").run();a.deepEqual(await read.reminderRound([{scope,next:null},{scope:goalScope,next:null}]),unavailable);
 });

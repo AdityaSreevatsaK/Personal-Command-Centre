@@ -1,11 +1,13 @@
+import {controllerLegacyClientPath} from '../../../../packages/shared-core/controller-routes';
 // Same-origin task/goal write transport; never retries an uncertain mutation.
 export interface WriteGate { verify(signal:AbortSignal):Promise<boolean>; csrf():string|null; invalidate():void }
 export function createScopedProductivityWrite(gate:WriteGate,transport:typeof fetch=fetch):typeof fetch {
  return async(input,init)=>{
   if(typeof input!=='string')throw Error('UNAVAILABLE');
-  const recovery=input==='/api/v1/productivity/reconcile';
-  if(!recovery&&!/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(input))throw Error('UNAVAILABLE');
-  const collection=/^\/api\/v1\/(tasks|goals)$/.test(input),method=init?.method;
+  const canonical=controllerLegacyClientPath(input,init?.method??'');
+  const recovery=canonical==='/api/v1/productivity/reconcile';
+  if(!recovery&&!/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(canonical))throw Error('UNAVAILABLE');
+  const collection=/^\/api\/v1\/(tasks|goals)$/.test(canonical),method=init?.method;
   if(!method||(recovery||collection?method!=='POST':method!=='PATCH'&&method!=='DELETE'))throw Error('UNAVAILABLE');
   if(recovery||method==='DELETE'?init?.body!=null:typeof init?.body!=='string'||new TextEncoder().encode(init.body).length>4096)throw Error('UNAVAILABLE');
   const headers=new Headers(init?.headers),key=headers.get('Idempotency-Key'),rev=headers.get('If-Match');
