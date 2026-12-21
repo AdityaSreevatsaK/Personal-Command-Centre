@@ -143,7 +143,7 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
   for(const c of raw.portable.categories){
    if(!exact(c,['label','order','links'])||typeof c.label!=='string'||typeof c.order!=='number'||!Array.isArray(c.links)||seen.has(norm(c.label)))return null;seen.add(norm(c.label));
    const valid=apply({ownerId:owner,directory:{categories:[],links:[]}},owner,{kind:'createCategory',label:c.label,order:c.order},'validation');if(!valid.ok)return null;
-   const matches=state.directory.categories.filter(x=>norm(x.label)===norm(c.label));if(matches.length>1)return null;
+   const categoryLabel=c.label;const matches=state.directory.categories.filter(x=>norm(x.label)===norm(categoryLabel));if(matches.length>1)return null;
    const id=matches[0]?.id??add({kind:'createCategory',label:c.label,order:c.order});if(!id)return null;
    for(const l of c.links){if(++total>300||!exact(l,['label','url','order'])||typeof l.label!=='string'||typeof l.order!=='number')return null;const label=l.label,url=ordinary(l.url);if(!url)return null;
     const command:Command={kind:'createLink',categoryId:id,label,url,order:l.order};
