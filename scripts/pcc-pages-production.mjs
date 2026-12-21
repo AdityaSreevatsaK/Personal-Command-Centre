@@ -11,6 +11,9 @@ export function eligibleRun(run,source,workflow){return !!run&&id(run.id)&&run.r
 export function exactPromotion(p,master,release,commit,pr,control){
  return p?.target==='pages'&&p.version===2&&hex(control)&&master?.protected===true&&master.commit?.sha===control&&release?.protected===true&&hex(release.commit?.sha)&&hex(p.source)&&hex(p.releaseParent)&&p.source!==p.releaseParent&&hex(p.tree)&&digest(p.lock)&&id(p.releasePR)&&pr?.number===p.releasePR&&pr.merged===true&&pr.merge_commit_sha===release.commit.sha&&pr.head?.sha===p.source&&pr.head?.repo?.full_name===repo&&pr.base?.ref===branch&&pr.base?.repo?.full_name===repo&&commit?.sha===release.commit.sha&&commit.tree?.sha===p.tree&&JSON.stringify(commit.parents?.map(x=>x.sha))===JSON.stringify([p.releaseParent,p.source]);
 }
+export function completeArtifactList(body){
+ return Number.isSafeInteger(body?.total_count)&&body.total_count>=0&&body.total_count<=100&&Array.isArray(body.artifacts)&&body.artifacts.length===body.total_count?body.artifacts:null;
+}
 export function selectArtifact(list,run,source){
  if(!Array.isArray(list)||!eligibleRun(run,source,verifyPath))return null;
  const matches=list.filter(a=>a.name==='pcc-reviewed-pages-package');
@@ -40,7 +43,7 @@ async function gate(){
  if(!eligibleRun(v,source,verifyPath)){console.log('PCC_PAGES_SKIP_NOT_GREEN');return;}
  if(process.env.GITHUB_EVENT_NAME==='workflow_run'){for(let i=0;i<36&&!eligibleRun(q,source,securityPath);i++){if(q?.conclusion)break;await new Promise(r=>setTimeout(r,10000));requireOk(gh('branches/master').commit?.sha===control&&gh('branches/'+branch).commit?.sha===source,'PCC_STALE_RELEASE_DENIED');q=runs('pcc-release-codeql.yml');}}
  if(!eligibleRun(q,source,securityPath)){console.log('PCC_PAGES_SKIP_NOT_BOTH_GREEN');return;}
- const a=selectArtifact(gh('actions/runs/'+v.id+'/artifacts').artifacts,v,source);requireOk(a,'PCC_VERIFIED_ARTIFACT_UNAVAILABLE');
+ const a=selectArtifact(completeArtifactList(gh('actions/runs/'+v.id+'/artifacts?per_page=100&page=1')),v,source);requireOk(a,'PCC_VERIFIED_ARTIFACT_UNAVAILABLE');
  fs.appendFileSync(process.env.GITHUB_OUTPUT,'ready=true\nsource='+source+'\ntree='+p.tree+'\nlock='+p.lock+'\nartifact='+a.id+'\narchive_digest='+a.digest.slice(7)+'\ncontrol='+control+'\nverify_run='+v.id+'\nsecurity_run='+q.id+'\nparent='+p.releaseParent+'\n');
  console.log('PCC_PAGES_GATE_OK');
 }

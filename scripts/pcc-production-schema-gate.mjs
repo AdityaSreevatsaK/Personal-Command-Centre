@@ -88,9 +88,25 @@ export function referenceSchema(files,count){
  check(Number.isInteger(count)&&count>=2&&count<=files.length);
  const db=new DatabaseSync(':memory:');try{db.exec('PRAGMA foreign_keys=ON');for(let i=0;i<count;i++){if(i===8)db.exec("INSERT INTO tx_authority VALUES('schema-fixture','schema-recipient',NULL,NULL,1,1,1,0,0,0)");db.exec('BEGIN IMMEDIATE');try{db.exec(files[i].sql);db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}check(db.prepare('PRAGMA integrity_check').get().integrity_check==='ok'&&db.prepare('PRAGMA foreign_key_check').all().length===0);return db.prepare(schemaSQL).all();}finally{db.close();}
 }
+// Only fixed, sanitised provider classifications; no body/message/URL/SQL output.
+export const providerFailureCodes=Object.freeze(["PCC_CF_PAGINATION_PARAMETER_DENIED","PCC_CF_AUTH_DENIED","PCC_CF_NOT_FOUND","PCC_CF_RATE_LIMITED","PCC_CF_BAD_REQUEST","PCC_CF_CONFLICT","PCC_CF_SERVICE_UNAVAILABLE","PCC_CF_HTTP_DENIED","PCC_CF_RESPONSE_INVALID","PCC_CF_API_DENIED","PCC_CF_TIMEOUT","PCC_CF_TRANSPORT_FAILED"]);
+export async function cloudflareReply(send){
+ let res;try{res=await send();}catch(e){throw Error(e?.name==='TimeoutError'||e?.name==='AbortError'?'PCC_CF_TIMEOUT':'PCC_CF_TRANSPORT_FAILED');}
+ let body;try{body=await res.json();}catch{body=null;}
+ const status=res.status;
+ if(!res.ok){
+  const code=status===400&&Array.isArray(body?.errors)&&body.errors.some(e=>e?.code===8000024)?'PCC_CF_PAGINATION_PARAMETER_DENIED':
+    status===401||status===403?'PCC_CF_AUTH_DENIED':status===404?'PCC_CF_NOT_FOUND':status===429?'PCC_CF_RATE_LIMITED':
+    status===400||status===422?'PCC_CF_BAD_REQUEST':status===409?'PCC_CF_CONFLICT':
+    status>=500&&status<=599?'PCC_CF_SERVICE_UNAVAILABLE':'PCC_CF_HTTP_DENIED';
+  throw Error(code);
+ }
+ check(body&&typeof body==='object'&&!Array.isArray(body)&&typeof body.success==='boolean','PCC_CF_RESPONSE_INVALID');
+ check(body.success===true,'PCC_CF_API_DENIED');return body;
+}
 export function api(account,token,transport=fetch){
  check(typeof account==='string'&&/^[a-f0-9]{32}$/i.test(account)&&typeof token==='string'&&token.length>=16&&!/[\x00-\x20\x7f]/.test(token),'PCC_CREDENTIAL_DENIED');
- return async(route,method='GET',body)=>{check(/^\/(?:pages\/projects\/taiyou-home|d1\/database\/[a-f0-9-]{36}(?:\/query)?)$/i.test(route));const res=await transport('https://api.cloudflare.com/client/v4/accounts/'+account+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000),...(body===undefined?{}:{body:JSON.stringify(body)})});check(res.ok);const x=await res.json();check(x?.success===true);return x;};
+ return async(route,method='GET',body)=>{check(/^\/(?:pages\/projects\/taiyou-home|d1\/database\/[a-f0-9-]{36}(?:\/query)?)$/i.test(route));check((route==='/pages/projects/taiyou-home'&&['GET','PATCH'].includes(method))||(/^\/d1\/database\/[a-f0-9-]{36}$/i.test(route)&&method==='GET')||(/^\/d1\/database\/[a-f0-9-]{36}\/query$/i.test(route)&&method==='POST'),'PCC_CF_BAD_REQUEST');return cloudflareReply(()=>transport('https://api.cloudflare.com/client/v4/accounts/'+account+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000),...(body===undefined?{}:{body:JSON.stringify(body)})}));};
 }
 export function readD1(request,db){
  check(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(db));const allowed=new Set([schemaSQL,historySQL,readySQL,gatewaySQL,diagnosticEmptySQL]);return async sql=>{check(allowed.has(sql),'PCC_READ_ONLY_SQL_DENIED');return readReply(await request('/d1/database/'+db+'/query','POST',{sql}));};

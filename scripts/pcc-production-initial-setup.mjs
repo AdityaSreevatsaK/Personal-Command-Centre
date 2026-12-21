@@ -3,9 +3,9 @@
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash,randomBytes} from 'node:crypto';import {spawnSync,execFileSync} from 'node:child_process';import {DatabaseSync} from 'node:sqlite';
 import {verifySource} from './pcc-release-source.mjs';
-import {exactPromotion,eligibleRun,selectArtifact} from './pcc-pages-production.mjs';
-import {initialCatchup,newAttemptAllowed,readHistory} from './pcc-pages-production-publish.mjs';
-import {check,prefix,target,readReply,api,migrationPins,pinnedFiles,referenceSchema,schemaEqual,verifyCompatibleSchema,diagnosticEmptySQL,schemaSQL,historySQL,basePolicies,policyNames,verifyRemote,readD1} from './pcc-production-schema-gate.mjs';
+import {exactPromotion,eligibleRun,selectArtifact,completeArtifactList} from './pcc-pages-production.mjs';
+import {initialCatchup,newAttemptAllowed,readHistory,historyFailureCodes} from './pcc-pages-production-publish.mjs';
+import {check,prefix,target,readReply,api,migrationPins,pinnedFiles,referenceSchema,schemaEqual,verifyCompatibleSchema,diagnosticEmptySQL,schemaSQL,historySQL,basePolicies,policyNames,verifyRemote,readD1,providerFailureCodes} from './pcc-production-schema-gate.mjs';
 export function freshReenableSQL(verify){
  const needle="mutation_epoch=0 AND enabled=1 AND reconciled=1";
  check(typeof verify==="string"&&verify.split(needle).length===2&&verify.startsWith("SELECT CASE WHEN ")&&verify.endsWith(";\n")&&verify.includes("exact_domain_initial_state"),"PCC_VERIFY_GENERATOR_DENIED");
@@ -24,6 +24,20 @@ function domainTables(schema){return schema.filter(x=>x.type==='table'&&!ignore.
 function countSQL(tables){check(tables.every(n=>/^[A-Za-z0-9_]{1,128}$/.test(n)));return 'SELECT '+tables.map(n=>'(SELECT COUNT(*) FROM "'+n+'") AS "'+n+'"').join(',');}
 function empty(row,tables){check(tables.every(n=>row[n]===0),'PCC_NONEMPTY_DOMAIN_DENIED');}
 const report=x=>console.log('PCC_SETUP_'+x);
+// GitHub variables: max 30/page; environment secrets: max 100/page.
+// Preserve complete 100-record inventory bound, including shadowing checks.
+export function githubInventory(get,endpoint,key){
+ check(['variables','secrets'].includes(key),'PCC_GITHUB_INVENTORY_DENIED');
+ const per=key==='variables'?30:100;let total=null;const rows=[],seen=new Set();
+ for(let page=1;page<=Math.max(1,Math.ceil((total??0)/per));page++){
+  const a=get(endpoint+'?per_page='+per+'&page='+page);
+  check(Number.isSafeInteger(a?.total_count)&&a.total_count>=0&&a.total_count<=100&&Array.isArray(a[key]),'PCC_GITHUB_INVENTORY_DENIED');
+  if(total===null)total=a.total_count;
+  check(a.total_count===total&&a[key].length===Math.min(per,Math.max(0,total-(page-1)*per)),'PCC_GITHUB_INVENTORY_DENIED');
+  for(const row of a[key]){check(typeof row?.name==='string'&&row.name.length>0&&!seen.has(row.name),'PCC_GITHUB_INVENTORY_DENIED');seen.add(row.name);rows.push(row);}
+ }
+ check(rows.length===total,'PCC_GITHUB_INVENTORY_DENIED');return rows;
+}
 let phase='DESCRIPTOR',started=false,remoteWritePossible=false;
 const step=x=>{phase=x;};
 const beforeWrite=()=>{remoteWritePossible=true;};
@@ -87,9 +101,9 @@ async function main(){
  const ghApi=endpoint=>JSON.parse(gh(['api',endpoint]));
  const ghRepo=endpoint=>ghApi('repos/'+repo+'/'+endpoint);
  const branch='release-pilot-verified',verifyPath='.github/workflows/pcc-verify-release.yml',securityPath='.github/workflows/pcc-release-codeql.yml';
- const promotion=()=>{check(ghApi('user').login==='AdityaSreevatsaK','PCC_GITHUB_OWNER_DENIED');check(exactPromotion(policy,ghRepo('branches/master'),ghRepo('branches/'+branch),ghRepo('git/commits/'+q.releaseSha),ghRepo('pulls/'+policy.releasePR),q.controlSha),'PCC_PROTECTED_PROMOTION_DENIED');const runs=w=>ghRepo('actions/workflows/'+w+'/runs?branch='+branch+'&event=push&per_page=50').workflow_runs.find(x=>x.head_sha===q.releaseSha);const a=runs('pcc-verify-release.yml'),b=runs('pcc-release-codeql.yml');check(eligibleRun(a,q.releaseSha,verifyPath)&&eligibleRun(b,q.releaseSha,securityPath)&&selectArtifact(ghRepo('actions/runs/'+a.id+'/artifacts').artifacts,a,q.releaseSha),'PCC_VERIFIED_PACKAGE_REQUIRED');};
+ const promotion=()=>{check(ghApi('user').login==='AdityaSreevatsaK','PCC_GITHUB_OWNER_DENIED');check(exactPromotion(policy,ghRepo('branches/master'),ghRepo('branches/'+branch),ghRepo('git/commits/'+q.releaseSha),ghRepo('pulls/'+policy.releasePR),q.controlSha),'PCC_PROTECTED_PROMOTION_DENIED');const runs=w=>ghRepo('actions/workflows/'+w+'/runs?branch='+branch+'&event=push&per_page=50').workflow_runs.find(x=>x.head_sha===q.releaseSha);const a=runs('pcc-verify-release.yml'),b=runs('pcc-release-codeql.yml');check(eligibleRun(a,q.releaseSha,verifyPath)&&eligibleRun(b,q.releaseSha,securityPath)&&selectArtifact(completeArtifactList(ghRepo('actions/runs/'+a.id+'/artifacts?per_page=100&page=1')),a,q.releaseSha),'PCC_VERIFIED_PACKAGE_REQUIRED');};
  const environment=()=>{const e=ghRepo('environments/'+envName);check(e.name===envName&&e.deployment_branch_policy?.protected_branches===false&&e.deployment_branch_policy?.custom_branch_policies===true&&!(e.protection_rules??[]).some(x=>x.type==='required_reviewers'||x.type==='wait_timer'),'PCC_DEPLOY_ENVIRONMENT_DENIED');const p=ghRepo('environments/'+envName+'/deployment-branch-policies');check(p.total_count===1&&p.branch_policies?.[0]?.name==='master'&&p.branch_policies[0].type==='branch','PCC_DEPLOY_BRANCH_POLICY_DENIED');};
- const inventory=(endpoint,key)=>{const a=ghRepo(endpoint+'?per_page=100');check(Number.isSafeInteger(a.total_count)&&a.total_count<=100&&Array.isArray(a[key])&&a[key].length===a.total_count,'PCC_GITHUB_INVENTORY_DENIED');return a[key];};
+ const inventory=(endpoint,key)=>githubInventory(ghRepo,endpoint,key);
  const vars=()=>Object.fromEntries(inventory('actions/variables','variables').map(x=>[x.name,x.value]));
  const flags=()=>{const v=vars();check((v.PCC_PAGES_DEPLOY_ENABLED===undefined||v.PCC_PAGES_DEPLOY_ENABLED==='false')&&v.PCC_AUTOMATED_DISABLED_RELEASES!=='true'&&v.PCC_DISABLED_TARGETS_CONFIRMED!=='true','PCC_DEPLOY_FLAGS_DENIED');};
  const names=['PCC_PAGES_ACCOUNT_ID','PCC_PAGES_D1_ID','PCC_PAGES_DEPLOY_TOKEN','PCC_D1_READ_TOKEN'];
@@ -104,6 +118,9 @@ async function main(){
  const initialProject=(await pagesRead(projectRoute)).result,initialDeployment=initialProject.canonical_deployment,initialSha=initialDeployment?.deployment_trigger?.metadata?.commit_hash;
  check(initialDeployment?.environment==='production'&&initialDeployment.latest_stage?.status==='success'&&initialDeployment.deployment_trigger?.metadata?.branch===branch&&initialProject.latest_deployment?.id===initialDeployment.id&&(initialSha===policy.releaseParent||initialCatchup(initialSha,policy.releaseParent,'workflow_dispatch',q.stage))&&initialSha!==q.releaseSha,'PCC_INITIAL_DEPLOYMENT_DENIED');
  check(newAttemptAllowed(await readHistory(q.accountId,pagesToken),initialDeployment.id,q.releaseSha),'PCC_PRIOR_ATTEMPT_DENIED');
+ const afterHistory=(await pagesRead(projectRoute)).result;
+ target(afterHistory,q.databaseId,basePolicies);
+ check(afterHistory.canonical_deployment?.id===initialDeployment.id&&afterHistory.latest_deployment?.id===initialDeployment.id&&afterHistory.canonical_deployment?.deployment_trigger?.metadata?.commit_hash===initialSha,'PCC_INITIAL_DEPLOYMENT_DENIED');
  step('OWNER_SCOPE');
  const ownerSQL="SELECT COUNT(*) AS n FROM app_owner_scope s JOIN auth_owner_authority a ON a.owner=s.owner AND a.epoch=s.authority_epoch WHERE s.owner="+lit(c.ownerId)+" AND s.recipient="+lit(c.recipient)+" AND s.authority_epoch="+c.authorityEpoch+" AND s.recovery_epoch="+c.recoveryEpoch+" AND s.config_revision="+c.configRevision+" AND s.enabled=1 AND s.reconciled=1 AND a.active=1 AND a.reconciled=1 AND a.issuer='https://huggingface.co' AND a.subject="+lit(c.subject)+" AND (SELECT COUNT(*) FROM auth_owner_authority)=1 AND (SELECT COUNT(*) FROM app_owner_scope)=1";
  exactOne(await read(ownerSQL),'n',1);
@@ -199,7 +216,7 @@ async function main(){
 }
 // Only exact reviewed error codes and static phases, never raw messages, stack,
  // provider bodies, paths, SQL, record values, tokens or child output.
-const setupCodes=new Set(["PCC_ALREADY_INITIALISED_OR_RECOVERY_REQUIRED","PCC_CREDENTIAL_DENIED","PCC_DENIED","PCC_DEPLOY_BRANCH_POLICY_DENIED","PCC_DEPLOY_ENABLE_ACK_UNKNOWN","PCC_DEPLOY_ENVIRONMENT_DENIED","PCC_DEPLOY_FLAGS_DENIED","PCC_DIAGNOSTIC_NOT_EMPTY","PCC_DIAGNOSTIC_REFERENCE_DENIED","PCC_DIAGNOSTIC_RETENTION_DRIFT","PCC_DOMAIN_DENIED","PCC_ENV_FLAG_SHADOW_DENIED","PCC_EXISTING_DEPLOY_CREDENTIALS_RECONCILE","PCC_EXISTING_SETUP_RECONCILE","PCC_FILES_DENIED","PCC_GATEWAY_BATCH_ACK_UNKNOWN","PCC_GATEWAY_BATCH_SHAPE_DENIED","PCC_GATEWAY_DENIED","PCC_GITHUB_INVENTORY_DENIED","PCC_GITHUB_OPERATION_DENIED_OR_UNKNOWN","PCC_GITHUB_OWNER_DENIED","PCC_HISTORY_DENIED","PCC_INITIAL_DENIED","PCC_INITIAL_DEPLOYMENT_DENIED","PCC_LF_CHECKOUT_REQUIRED","PCC_LOCAL_COMMAND_FAILED_OR_UNKNOWN","PCC_NONEMPTY_DOMAIN_DENIED","PCC_ONBOARDING_PIN_DENIED","PCC_OWNER_LOCAL_ONLY","PCC_PENDING_MIGRATIONS_DENIED","PCC_PIN_DENIED","PCC_POLICY_DENIED","PCC_PRIOR_ATTEMPT_DENIED","PCC_PRIVATE_PATH_DENIED","PCC_PRODUCTION_PREREQUISITES_DENIED","PCC_PROTECTED_PROMOTION_DENIED","PCC_READ_DENIED","PCC_READ_ONLY_SQL_DENIED","PCC_SCHEMA_DENIED","PCC_SCHEMA_DRIFT","PCC_SECRET_READBACK_DENIED","PCC_SEPARATE_CREDENTIALS_REQUIRED","PCC_SOURCE_POLICY_DENIED","PCC_SQL_POSTFLIGHT_DENIED","PCC_STAGE_DENIED","PCC_TARGET_DENIED","PCC_VERIFIED_PACKAGE_REQUIRED","PCC_VERIFY_GENERATOR_DENIED","PCC_WORKFLOW_DENIED","PCC_WRANGLER_DENIED","PCC_WRITE_ACK_UNKNOWN"]);
+const setupCodes=new Set([...["PCC_ALREADY_INITIALISED_OR_RECOVERY_REQUIRED","PCC_CREDENTIAL_DENIED","PCC_DENIED","PCC_DEPLOY_BRANCH_POLICY_DENIED","PCC_DEPLOY_ENABLE_ACK_UNKNOWN","PCC_DEPLOY_ENVIRONMENT_DENIED","PCC_DEPLOY_FLAGS_DENIED","PCC_DIAGNOSTIC_NOT_EMPTY","PCC_DIAGNOSTIC_REFERENCE_DENIED","PCC_DIAGNOSTIC_RETENTION_DRIFT","PCC_DOMAIN_DENIED","PCC_ENV_FLAG_SHADOW_DENIED","PCC_EXISTING_DEPLOY_CREDENTIALS_RECONCILE","PCC_EXISTING_SETUP_RECONCILE","PCC_FILES_DENIED","PCC_GATEWAY_BATCH_ACK_UNKNOWN","PCC_GATEWAY_BATCH_SHAPE_DENIED","PCC_GATEWAY_DENIED","PCC_GITHUB_INVENTORY_DENIED","PCC_GITHUB_OPERATION_DENIED_OR_UNKNOWN","PCC_GITHUB_OWNER_DENIED","PCC_HISTORY_DENIED","PCC_INITIAL_DENIED","PCC_INITIAL_DEPLOYMENT_DENIED","PCC_LF_CHECKOUT_REQUIRED","PCC_LOCAL_COMMAND_FAILED_OR_UNKNOWN","PCC_NONEMPTY_DOMAIN_DENIED","PCC_ONBOARDING_PIN_DENIED","PCC_OWNER_LOCAL_ONLY","PCC_PENDING_MIGRATIONS_DENIED","PCC_PIN_DENIED","PCC_POLICY_DENIED","PCC_PRIOR_ATTEMPT_DENIED","PCC_PRIVATE_PATH_DENIED","PCC_PRODUCTION_PREREQUISITES_DENIED","PCC_PROTECTED_PROMOTION_DENIED","PCC_READ_DENIED","PCC_READ_ONLY_SQL_DENIED","PCC_SCHEMA_DENIED","PCC_SCHEMA_DRIFT","PCC_SECRET_READBACK_DENIED","PCC_SEPARATE_CREDENTIALS_REQUIRED","PCC_SOURCE_POLICY_DENIED","PCC_SQL_POSTFLIGHT_DENIED","PCC_STAGE_DENIED","PCC_TARGET_DENIED","PCC_VERIFIED_PACKAGE_REQUIRED","PCC_VERIFY_GENERATOR_DENIED","PCC_WORKFLOW_DENIED","PCC_WRANGLER_DENIED","PCC_WRITE_ACK_UNKNOWN"],...providerFailureCodes,...historyFailureCodes]);
 const setupPhases=new Set(["DESCRIPTOR","SOURCE_INTEGRITY","MIGRATION_INTEGRITY","OWNER_CONFIG","WRANGLER_LOCK","PROVIDER_PREFLIGHT","SCHEMA_PREFLIGHT","CREDENTIAL_PREFLIGHT","GITHUB_PREFLIGHT","DEPLOYMENT_PREFLIGHT","OWNER_SCOPE","BACKUP","MIGRATIONS","AUTHORITY_INITIALISATION","GATEWAY_MIGRATION","GATEWAY_ONBOARDING","PRODUCTION_POLICIES","PERSISTENCE_POSTFLIGHT","GITHUB_CREDENTIALS","PUBLISH_ENABLE","FIRST_DISPATCH"]);
 export function setupFailure(error,stage,marker,writePossible){
  const code=error instanceof Error&&setupCodes.has(error.message)?error.message:'PCC_UNCLASSIFIED_FAILURE';
