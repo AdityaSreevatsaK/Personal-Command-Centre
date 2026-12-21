@@ -1,4 +1,5 @@
 import {createOwnerPrimaryProductivity,type OwnerPrimaryProductivityPolicy} from './owner-primary-productivity';
+import {createOwnerPrimaryGateway,type OwnerPrimaryGatewayPolicy} from './owner-primary-gateway';
 import {createMountedDirectoryRoute,type GatewayDirectoryWritePort} from '../modules/gateway/directory-route';
 import {createNotesRoute} from '../modules/productivity/notes-route';
 import {envelopeBytes} from '../modules/productivity/note-envelope';
@@ -56,7 +57,7 @@ export type ReadPorts=Readonly<{
  intelligence?:IntelligenceReadPort;
  publicNewsCache?:PublicNewsCachePort;
 }>;
-export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;ownerPrimaryProductivity?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryProductivityPolicy;cursorKey:CryptoKey}>;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>;gatewayDirectory?:GatewayDirectoryWritePort};
+export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;ownerPrimaryProductivity?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryProductivityPolicy;cursorKey:CryptoKey}>;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>;gatewayDirectory?:GatewayDirectoryWritePort;ownerPrimaryGateway?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryGatewayPolicy}>};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 function binding(c:ApplicationContext):ReadBinding{
  const {kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked}=c.principal;
@@ -200,7 +201,7 @@ function notesHandler(port:NonNullable<AssemblyOptions['notes']>,resolve:Resolve
  };
 }
 export function createAssembledApplication(options:AssemblyOptions){
- const {readPorts,productivityWrites,ownerPrimaryProductivity,healthWrites,finance,notes,gatewayShortcuts,gatewayDirectory,...auth}=options,clock=auth.clock??Date.now;
+ const {readPorts,productivityWrites,ownerPrimaryProductivity,healthWrites,finance,notes,gatewayShortcuts,gatewayDirectory,ownerPrimaryGateway,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db&&(!productivityWrites.canonicalOnly||Object.is(productivityWrites.db,auth.db))?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;
@@ -227,6 +228,7 @@ export function createAssembledApplication(options:AssemblyOptions){
   const notesRoute=notes&&Object.is(notes.db,auth.db)&&readPorts.productivity&&Object.is(notes.db,readPorts.productivity.db)?notesHandler(notes,resolve,auth.origin,clock):null;
   const financeRoute=finance&&Object.is(finance.db,auth.db)?createFinanceRoute(finance,resolve,auth.origin,clock):null;
   const g=readPorts.gateway;
+  const primaryGateway=ownerPrimaryGateway&&!g&&!gatewayDirectory&&!gatewayShortcuts&&Object.is(ownerPrimaryGateway.db,auth.db)?createOwnerPrimaryGateway(ownerPrimaryGateway.db,ownerPrimaryGateway.policy,resolve,clock):null;
   const shortcut= gatewayShortcuts&&g&&Object.is(gatewayShortcuts.db,auth.db)&&Object.is(gatewayShortcuts.db,g.db)?createMountedShortcutRoute(gatewayShortcuts.db,{
    currentView:async(c,signal)=>{const v=await gatewayShortcuts.proof.currentView(c,signal);return !signal.aborted&&opaque(v)&&await g.viewKey(binding(c))===v?v:null;},
    prove:(c,q,s)=>gatewayShortcuts.proof.prove(c,q,s)
@@ -242,6 +244,7 @@ export function createAssembledApplication(options:AssemblyOptions){
   const features:FeatureRegistry={
    ...(publicNews?{intelligence:{enabled:true,read:createPublicNewsCacheRead(publicNews,resolve,clock)} as const}:{}),
    ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
+   ...(primaryGateway?{gateway:{enabled:true,read:primaryGateway.directory,mutate:primaryGateway.directory,reconcile:primaryGateway.directory},'gateway-shortcuts':{enabled:true,read:primaryGateway.shortcuts,mutate:primaryGateway.shortcuts,reconcile:primaryGateway.shortcuts}} as const:{}),
    ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),
    ...(mountedIntelligence?{intelligence:{enabled:true,read:intelligenceRead(mountedIntelligence,resolve,clock),...(legacyIntelligence?{prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),legacyIntelligence,signal,clock);}}:{})} as const}:{}),
    ...(primary?{productivity:{enabled:true,read:primary.read,mutate:primary.mutate,reconcile:primary.reconcile} as const}:{}),

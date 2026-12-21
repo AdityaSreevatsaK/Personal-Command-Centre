@@ -40,7 +40,7 @@ function GatewayHost({session,instanceKey}:Host){
  const directoryBinding=useMemo(()=>scope?{
   currentScope:()=>session.canAccess(instanceKey,'gateway')?scope:null,subscribeScope:session.subscribe,
   verifyCurrent:async(s:ViewScope,signal:AbortSignal)=>{try{if(equal(s,await current(signal)))return true;}catch{}if(!signal.aborted)session.invalidate(instanceKey);return false;},
-  csrfFor:()=>null,invalidate:()=>session.invalidate(instanceKey)
+  csrfFor:(s:ViewScope)=>equal(s,scope)&&session.canAccess(instanceKey,'gateway')?session.csrfFor(instanceKey):null,invalidate:()=>session.invalidate(instanceKey)
  }:null,[scope,session,instanceKey,scoped]);
  const port=useMemo(()=>directoryBinding?createGatewayTransport(directoryBinding):null,[directoryBinding]);
  const shortcutScope=useMemo(()=>scope&&directoryBinding&&session.canAccess(instanceKey,'gateway-shortcuts')?bindShortcutScope({

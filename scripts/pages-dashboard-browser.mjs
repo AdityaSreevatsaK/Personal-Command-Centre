@@ -16,10 +16,10 @@ async function cdp(port){
  const run=async expression=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error('Browser evaluation failed');return r.result.value;};
  return {call,run,close:()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();}};
 }
-export async function browserDashboard(f,cookie,{productivity=false,briefing=false,sourceCalls=()=>0}={}){
+export async function browserDashboard(f,cookie,{productivity=false,briefing=false,gateway=false,sourceCalls=()=>0}={}){
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;assert.ok(chrome&&path.isAbsolute(chrome),'installed Chromium required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-dashboard-browser-')),key=path.join(dir,'key.pem'),cert=path.join(dir,'cert.pem'),profile=path.join(dir,'profile');
- let child,server,b,local='',mode='weak',running=false,seen=[],moduleReads=[],bridgeError=false;
+ let child,server,b,local='',mode='weak',running=false,seen=[],moduleReads=[],bridgeError=false,gatewayRequests=[],dropGatewayAck=false;
  try{
   const gen=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore',timeout:30000});assert.equal(gen.status,0);
   const certificate=fs.readFileSync(cert),spki=createHash('sha256').update(new X509Certificate(certificate).publicKey.export({type:'spki',format:'der'})).digest('base64');
@@ -32,14 +32,24 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   server=createServer({key:fs.readFileSync(key),cert:certificate},async(req,res)=>{
    try{
     const url=new URL(req.url,local),method=req.method??'GET';
-    const mutation=productivity&&/^(POST|PATCH|DELETE)$/.test(method)&&/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(url.pathname)&&!url.search&&req.headers.origin===local;
+    const taskMutation=productivity&&/^(POST|PATCH|DELETE)$/.test(method)&&/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(url.pathname)&&!url.search&&req.headers.origin===local;
+    const gatewayMutation=gateway&&/^(POST|PATCH|DELETE|PUT)$/.test(method)&&/^\/api\/v1\/launcher\/(?:(?:categories|links)(?:\/[A-Za-z0-9_-]{1,128})?|shortcuts(?:\/reconcile)?|reconcile|import(?:\/rollback)?)$/.test(url.pathname)&&!url.search&&req.headers.origin===local;
+    const mutation=taskMutation||gatewayMutation;
     if(url.origin!==local||(method!=='GET'&&!mutation)){res.writeHead(405).end();return;}
     let body;
-    if(mutation){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>4096){res.writeHead(413).end();return;}chunks.push(chunk);}if(size)body=Buffer.concat(chunks).toString('utf8');}
+    if(mutation){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>(gatewayMutation&&url.pathname==='/api/v1/launcher/import'?131072:4096)){res.writeHead(413).end();return;}chunks.push(chunk);}if(size)body=Buffer.concat(chunks).toString('utf8');}
     const headers={...req.headers};delete headers.host;if(headers.origin===local)headers.origin=f.config.origin;
     if(method==='GET'&&['/api/v1/notifications','/api/v1/intelligence/v2'].includes(url.pathname))moduleReads.push(url.pathname);
     const result=await f.req(url.pathname+url.search,method,headers,f.env,body);
-    const out=Object.fromEntries(result.headers);
+    if(gatewayMutation){
+      gatewayRequests.push({path:url.pathname,method,status:result.status});
+      // A single actual committed response is lost at the synthetic browser boundary.
+      // No request or response bodies, credentials or keys are logged.
+      if(dropGatewayAck&&method==='POST'&&url.pathname==='/api/v1/launcher/categories'&&result.status===200){
+       const reply=await result.clone().json();assert.equal(reply.data.outcome,'committed');dropGatewayAck=false;res.writeHead(503).end();return;
+      }
+     }
+     const out=Object.fromEntries(result.headers);
     if(url.pathname==='/api/v1/preferences'){
      seen.push(result.status);if(result.status===200&&mode==='weak')out.etag='W/'+out.etag;
      if(result.status===200&&mode==='missing')delete out.etag;
@@ -58,6 +68,51 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   const click=()=>b.run('[...document.querySelectorAll("button")].find(b=>b.textContent==="Refresh preferences"&&!b.disabled)?.click();true');
   const view=()=>b.run('(()=>{const w=document.querySelector(".pcc-workspace");return {theme:w?.dataset.theme,density:w?.dataset.density,display:w?getComputedStyle(w).display:null,cards:document.querySelectorAll(".ws-module-card").length,heading:document.querySelector("h1")?.textContent,nav:[...document.querySelectorAll("nav button")].map(b=>b.textContent),signout:[...document.querySelectorAll("button")].some(b=>b.textContent==="Sign out"),writes:[...document.querySelectorAll(".ws-controls button")].filter(b=>/theme|density/i.test(b.textContent)).every(b=>b.disabled)}})()');
   const branded=theme=>b.run('(()=>{const img=document.querySelector(".ws-brand img"),icon=document.getElementById("taiyou-favicon");return document.title==="Taiyou Home"&&document.querySelector(".ws-brand strong")?.textContent==="Taiyou Home"&&document.querySelector(".ws-footer")?.textContent==="Created by ataiyou"&&img?.complete&&img.naturalWidth>0&&img.getAttribute("src")==='+JSON.stringify('/assets/taiyou-sun-'+theme+'.webp')+'&&icon?.getAttribute("href")==='+JSON.stringify('/assets/taiyou-favicon-transparent-'+theme+'.svg')+'})()');
+  if(gateway){
+   await until(verified);
+   const lit=JSON.stringify,section='document.querySelector(\'section[aria-label="Application directory"]\')';
+   const nav='[...document.querySelectorAll("nav button")].find(x=>x.textContent==="Applications")';
+   const clickExpr=async find=>{await until(()=>b.run('!!('+find+')&&!('+find+').matches(":disabled")'));assert.equal(await b.run('(()=>{const x='+find+';if(!x||x.matches(":disabled"))return false;x.click();return true})()'),true);};
+   const open=()=>clickExpr(nav);
+   const button=(name,aria=false)=>clickExpr('[...('+section+'?.querySelectorAll("button")??[])].find(x=>'+(aria?'x.getAttribute("aria-label")':'x.textContent')+'==='+lit(name)+')');
+   const field=legend=>'[...('+section+'?.querySelectorAll("fieldset:not(:disabled)")??[])].find(x=>x.querySelector("legend")?.textContent==='+lit(legend)+')';
+   async function input(legend,selector,value,select=false){
+    const find='('+field(legend)+')?.querySelector('+lit(selector)+')';
+    await until(()=>b.run('!!('+find+')'));
+    await b.run('(()=>{const x='+find+';Object.getOwnPropertyDescriptor('+(select?'HTMLSelectElement':'HTMLInputElement')+'.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event('+(select?'"change"':'"input"')+',{bubbles:true}));return true})()');
+   }
+   const heading=name=>b.run('[...('+section+'?.querySelectorAll("h3")??[])].some(x=>x.textContent==='+lit(name)+')');
+   const link=name=>b.run('[...('+section+'?.querySelectorAll("a")??[])].some(x=>x.textContent.trim().startsWith('+lit(name)+'))');
+   await open();
+    await input('Add category','input:not([type=number])','Fixture Reference');dropGatewayAck=true;
+    await button('Save category');
+    const recover='[...document.querySelectorAll(\'section[aria-label="Gateway workspace"] button\')].find(x=>x.textContent==="Check previous attempt")';
+    await clickExpr(recover);await until(()=>heading('Fixture Reference'));
+    assert.equal(dropGatewayAck,false);assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/categories').length,1);
+    assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/reconcile'&&x.status===200).length,1);
+    await button('Edit category');await input('Edit category','input:not([type=number])','Fixture Renamed Category');await button('Save category');await until(()=>heading('Fixture Renamed Category'));
+   const category=await b.run('('+field('Add application')+')?.querySelector("select")?.options[1]?.value');assert.ok(category);
+   await input('Add application','select',category,true);await input('Add application','input:not([type])','Fixture Public Link');await input('Add application','input[type=url]','https://example.invalid/');await button('Save application');await until(()=>link('Fixture Public Link'));
+   await button('Add favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
+   await b.call('Page.reload');await until(verified);await open();await until(()=>link('Fixture Public Link'));await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
+   await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');await button('Save application');await until(()=>link('Fixture Edited Link'));
+   await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Edited Link"]\')'));
+   await button('Delete Fixture Edited Link',true);await until(async()=>!(await link('Fixture Edited Link')));
+   await button('Delete empty category');await until(async()=>!(await heading('Fixture Renamed Category')));
+    await button('Import / export links');
+    const fileData=JSON.stringify({version:1,categories:[{label:'Fixture Imported Category',order:1,links:[{label:'Fixture Imported Link',url:'https://public.invalid/',order:1}]}]});
+    assert.equal(await b.run('(()=>{const x=document.querySelector(\'section[aria-label="Gateway migration"] input[type=file]\');if(!x)return false;const d=new DataTransfer();d.items.add(new File(['+lit(fileData)+'],"fixture.json",{type:"application/json"}));x.files=d.files;x.dispatchEvent(new Event("change",{bubbles:true}));return true})()'),true);
+    const confirm='document.querySelector(\'section[aria-label="Gateway migration"] input[type=checkbox]\')';
+    await clickExpr(confirm);await button('Import new records');await until(()=>link('Fixture Imported Link'));
+    await b.call('Page.reload');await until(verified);await open();await until(()=>link('Fixture Imported Link'));
+    await button('Import / export links');await button('Undo latest unchanged import');await until(async()=>!(await link('Fixture Imported Link')));
+    assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/import'&&x.status===200).length,1);
+    assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/import/rollback'&&x.status===200).length,1);
+   await b.call('Page.reload');await until(verified);await open();await until(()=>b.run('('+section+')?.textContent.includes("Add a category to get started.")'));
+   assert.equal(bridgeError,false);assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_batch_guard').get().n,0);
+   console.log('PCC_BROWSER_GATEWAY_OK actual directory category/link CRUD, original receipt recovery without replay, persistent favourite, revision pruning, import and undo across reload');
+   return;
+  }
   if(briefing){
    await until(verified);
    assert.equal(sourceCalls(),0);assert.deepEqual(moduleReads,[]);

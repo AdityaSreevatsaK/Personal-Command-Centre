@@ -1,15 +1,16 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import type {Directory} from '../../../../api/src/modules/gateway/domain';
 import {PORTABLE_LIMIT,portableSelection,previewMigration} from './migration';
-export function GatewayMigration({directory}:{directory:Directory}){
- const [open,setOpen]=useState(false),[selected,setSelected]=useState<ReadonlySet<string>>(new Set()),[preview,setPreview]=useState<ReturnType<typeof previewMigration>|null>(null),[message,setMessage]=useState('');
+import type {GatewayMutation} from './directory-controller';
+export function GatewayMigration({directory,commit,rollbackKey}:{directory:Directory;commit?:((command:GatewayMutation)=>void)|undefined;rollbackKey?:string|null|undefined}){
+ const [open,setOpen]=useState(false),[selected,setSelected]=useState<ReadonlySet<string>>(new Set()),[preview,setPreview]=useState<ReturnType<typeof previewMigration>|null>(null),[message,setMessage]=useState(''),[portable,setPortable]=useState<unknown>(null),[confirmed,setConfirmed]=useState(false);
  const revision=useRef(0);
- useLayoutEffect(()=>{revision.current++;setSelected(new Set());setPreview(null);setMessage('');return()=>{revision.current++;};},[directory]);
- const clear=()=>{revision.current++;setSelected(new Set());setPreview(null);setMessage('');setOpen(false);};
+ useLayoutEffect(()=>{revision.current++;setSelected(new Set());setPreview(null);setPortable(null);setConfirmed(false);setMessage('');return()=>{revision.current++;};},[directory]);
+ const clear=()=>{revision.current++;setSelected(new Set());setPreview(null);setPortable(null);setConfirmed(false);setMessage('');setOpen(false);};
  async function inspect(file:File){
-  const ticket=++revision.current;setPreview(null);setMessage('');
+  const ticket=++revision.current;setPreview(null);setPortable(null);setConfirmed(false);setMessage('');
   if(file.size>PORTABLE_LIMIT){setMessage('File exceeds the import limit.');return;}
-  try{const bytes=await file.arrayBuffer();if(ticket!==revision.current)return;if(bytes.byteLength>PORTABLE_LIMIT)throw Error('invalid');const data:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes));setPreview(previewMigration(directory,data));}
+  try{const bytes=await file.arrayBuffer();if(ticket!==revision.current)return;if(bytes.byteLength>PORTABLE_LIMIT)throw Error('invalid');const data:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes));const result=previewMigration(directory,data);setPreview(result);if(result.ok&&bytes.byteLength<=65536)setPortable(data);}
   catch{if(ticket===revision.current)setMessage('Invalid migration file. No records changed.');}
  }
  function download(){
@@ -21,9 +22,11 @@ export function GatewayMigration({directory}:{directory:Directory}){
  }
  if(!open)return <button type="button" onClick={()=>setOpen(true)}>Import / export links</button>;
  return <section aria-label="Gateway migration">
- <h3>Import / export links</h3><p>Select only non-sensitive links. Files remain on this device. Import preview does not save anything; import commit requires verified directory admission and rollback.</p>
+ <h3>Import / export links</h3><p>Select only non-sensitive public HTTPS links. Preview stays on this device; an explicitly confirmed import sends the file to your authenticated workspace. {commit?'A single import adds at most 20 records, without overwriting existing links.':'Import commit requires verified directory admission and rollback.'}</p>
  <label>Preview a PCC JSON file <input type="file" accept=".json,application/json" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void inspect(file);}}/></label>
  {preview&&<p role="status">{preview.ok?'New categories: '+preview.categoriesToAdd+'; new links: '+preview.linksToAdd+'; duplicates: '+preview.duplicates+'; conflicts: '+preview.conflicts+'. No records changed.':'Invalid or over-limit migration. No records changed.'}</p>}
+ {commit&&preview?.ok&&<div><label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.currentTarget.checked)}/>I confirm all selected records and URLs are non-sensitive.</label><button type="button" disabled={!confirmed||portable===null||preview.conflicts!==0||preview.categoriesToAdd+preview.linksToAdd<1||preview.categoriesToAdd+preview.linksToAdd>20} onClick={()=>{if(!confirmed||portable===null)return;commit({kind:'importPortable',portable,expected:[...directory.categories,...directory.links].map(x=>({id:x.id,revision:x.revision}))});setConfirmed(false);}}>Import new records</button></div>}
+ {commit&&rollbackKey&&<button type="button" onClick={()=>commit({kind:'rollbackImport',originalKey:rollbackKey})}>Undo latest unchanged import</button>}
  <fieldset><legend>Export selected non-sensitive links</legend>{directory.categories.map(c=><div key={c.id}><h4>{c.label}</h4>{directory.links.filter(l=>l.categoryId===c.id).map(l=>{const key=JSON.stringify([l.id,l.revision]);return <label key={key}><input type="checkbox" checked={selected.has(key)} onChange={e=>{const checked=e.currentTarget.checked;setSelected(old=>{const next=new Set(old);if(checked)next.add(key);else next.delete(key);return next;});}}/>{l.label} ({l.url})</label>;})}</div>)}</fieldset>
  <button type="button" disabled={!selected.size} onClick={download}>Export selected links</button> <button type="button" onClick={clear}>Close and clear</button>
  {message&&<p role="status">{message}</p>}

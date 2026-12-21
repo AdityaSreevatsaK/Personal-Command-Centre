@@ -8,7 +8,7 @@ export type GatewayRetentionProof=RetentionPort<GatewayPrimaryBinding>;
 export interface GatewayStatement {bind(...values:unknown[]):GatewayStatement;all<T>():Promise<{results:T[]}>}
 export interface GatewayDatabase {prepare(sql:string):GatewayStatement}
 export interface GatewayAuthority {current():Promise<GatewayPrimaryBinding|null>}
-export type GatewayRead=Readonly<{scope:ViewScope;projection:unknown;writeAdmission:'clear'|'blocked'}>;
+export type GatewayRead=Readonly<{scope:ViewScope;projection:unknown;writeAdmission:'clear'|'blocked';importReady?:true;rollbackKey?:string|null}>;
 export type GatewayOutcome=Readonly<{attemptKey:string;outcome:'unresolved'}>|Readonly<{attemptKey:string;outcome:'committed'|'not-applied';code?:Failure}>;
 export type GatewayReply=Readonly<{attemptKey:string;outcome:'unresolved'}>|Readonly<{attemptKey:string;outcome:'committed'|'not-applied';snapshot:GatewayRead;code?:Failure}>;
 export type GatewayCapture=Readonly<{scope:ViewScope;recipientScope:string;recoveryEpoch:number;configRevision:number;attemptKey:string;commandDigest:string;command:Readonly<Command>;allocatedId:string|null}>;
