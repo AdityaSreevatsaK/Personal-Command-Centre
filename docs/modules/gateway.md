@@ -17,3 +17,6 @@ See [Application shortcuts and link-first views](gateway-shortcuts.md) for usage
 
 
 P1 news expansion occupies migration 0008; the separate Gateway 0009 candidate uses S06 aggregate discriminator and S07 disabled/drained ordinary-only preflight. Do not apply until independent native atomicity, receipt preservation and owner-local re-enable procedure are reviewed; no change to already applied migrations. No automatic import admission or replay.
+
+### Ordinary Gateway integration acceptance
+The verified workspace host supplies the current Gateway-scoped CSRF token to the existing directory transport. Mutation and original-key receipt checks still require current scope and server-side admission. The signed Pages Chromium regression exercises category and application CRUD, a deliberately lost synthetic acknowledgement (receipt lookup without replay), persistent favourites, revision pruning and bounded import/undo across reload. Import is enabled only for the synthetic test; production remains subject to the explicit policy and reviewed activation. The native D1 regression exercises the same aggregate after the atomic migration and retained-task receipt check. These are acceptance requirements, not a claim of a successful run or production activation.

@@ -43,4 +43,34 @@ test('native D1 Gateway migration denies active authority, rolls back a failed b
  // Re-enable only this synthetic fixture; production recovery is separate.
  a.equal((await run('UPDATE tx_authority SET enabled=1,reconciled=1 WHERE owner=? AND recipient=? AND enabled=0 AND reconciled=0',owner,recipient)).meta.changes,1);
  const reconciled=await port.reconcile(new Request(origin+'/api/v1/productivity/reconcile',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':'fixture-task','X-PCC-Productivity-Operation':'POST:task:collection'}}),context(),'fixture');a.equal(reconciled.status,200);a.deepEqual((await reconciled.json()).data,{id:item.id,kind:'task',revision:1});
+ // Exercise the actual Gateway aggregate on native D1 after the atomic schema migration.
+ const {ownerPrimaryGatewayOnboarding}=await import('../scripts/owner-primary-onboarding.mjs');
+ const seed=ownerPrimaryGatewayOnboarding(JSON.stringify({...cfg,subject}));
+ const seedBatch=seed.initialiseGateway.trim().split('\n').map(s=>db.prepare(s));
+ a.ok((await db.batch(seedBatch)).every(x=>x.success===true));a.equal((await db.prepare(seed.verifyGateway).first()).exact_gateway_initial_state,1);
+ const {createOwnerPrimaryGateway,parseOwnerPrimaryGatewayPolicy}=require('../.build/apps/api/src/core/owner-primary-gateway');
+ const gp=parseOwnerPrimaryGatewayPolicy(JSON.stringify({...JSON.parse(seed.policy),importEnabled:true}),cfg);a.ok(gp);
+ const gw=createOwnerPrimaryGateway(db,gp,async()=>context(),Date.now);
+ const call=async(p,method='GET',body,key,rev)=>{const headers={};if(method!=='GET'){headers.Origin=origin;headers['X-CSRF-Token']=csrf;}if(body!==undefined)headers['Content-Type']='application/json';if(key)headers['Idempotency-Key']=key;if(rev!==undefined)headers['If-Match']='"'+rev+'"';const result=await (p.startsWith('shortcuts')?gw.shortcuts:gw.directory)(new Request(origin+'/api/v1/launcher/'+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),context(),'fixture');a.equal(result.status,200);return (await result.json()).data;};
+ const saved=async(...args)=>{const r=await call(...args);a.equal(r.outcome,'committed');return r.snapshot;};
+ const cat=(await saved('categories','POST',{label:'Reference',order:0},'native-cat')).projection.categories[0];
+ const link=(await saved('links','POST',{label:'Public link',url:'https://example.invalid/',order:0,categoryId:cat.id},'native-link')).projection.links[0];
+ const preferences=(await call('shortcuts')).preferences;
+ await saved('shortcuts','PUT',{kind:'toggle-favourite',link:{id:link.id,revision:link.revision}},'native-pin',preferences.revision);
+ a.equal((await call('shortcuts')).preferences.favourites[0].id,link.id);
+ const edited=await saved('links/'+link.id,'PATCH',{label:'Edited public link',url:link.url,order:1,categoryId:cat.id},'native-edit',link.revision);
+ a.deepEqual((await call('shortcuts')).preferences.favourites,[]);
+ const expected=[...edited.projection.categories,...edited.projection.links].map(x=>({id:x.id,revision:x.revision}));
+ const portable={version:1,categories:[{label:'Imported',order:1,links:[{label:'Imported link',url:'https://public.invalid/',order:1}]}]};
+ await saved('import','POST',{expected,portable},'native-import');
+ a.equal((await call('directory')).rollbackKey,'native-import');
+ a.equal((await call('reconcile','POST',{attemptKey:'native-import'})).outcome,'committed');
+ a.equal((await call('reconcile','POST',{attemptKey:'unrecognised'})).outcome,'unresolved');
+ a.equal((await saved('import','POST',{expected,portable},'native-import')).projection.links.length,2);
+ a.equal((await saved('import/rollback','POST',{originalKey:'native-import'},'native-undo')).projection.links.length,1);
+ await saved('links/'+link.id,'DELETE',undefined,'native-delete-link',2);
+ await saved('categories/'+cat.id,'DELETE',undefined,'native-delete-cat',1);
+ a.deepEqual((await call('directory')).projection.categories,[]);
+ a.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results,[]);
+ a.equal((await db.prepare('SELECT COUNT(*) n FROM tx_batch_guard').first()).n,0);
 });

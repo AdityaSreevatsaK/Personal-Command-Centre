@@ -437,6 +437,6 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway ca
  a.equal(Number(f.db.prepare('UPDATE tx_authority SET enabled=1,reconciled=1 WHERE owner=? AND recipient=? AND enabled=0 AND reconciled=0').run(owner,recipient).changes),1);
  const seed=ownerPrimaryGatewayOnboarding(f.env.PCC_PILOT_CONFIG);atomic(seed.initialiseGateway);
  a.equal(f.db.prepare(seed.verifyGateway).get().exact_gateway_initial_state,1);
- f.env.PCC_OWNER_PRIMARY_GATEWAY_POLICY=seed.policy;
+ f.env.PCC_OWNER_PRIMARY_GATEWAY_POLICY=JSON.stringify({...JSON.parse(seed.policy),importEnabled:true}); // synthetic acceptance only
  await browserDashboard(f,cookie,{gateway:true});
 });
