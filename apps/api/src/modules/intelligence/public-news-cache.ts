@@ -4,9 +4,11 @@ import type {PilotConfig} from '../../auth/pilot-readiness';
 import type {ApplicationContext,ModuleHandler} from '../../core/application';
 import type {AuthDatabase} from '../../auth/auth-storage';
 import {canonicalIssuedAt,canonicalProductivityGuard} from '../../core/productivity-canonical-guard';
-import {fetchFeed,importRecordedPublic,projectPublic,type SourcePolicy,type SourceBatch} from './upstream/public-feeds';
+import {fetchFeed,importRecordedPublic,projectPublic,projectPublicReader,readerHeadlineLink,type SourcePolicy,type SourceBatch} from './upstream/public-feeds';
 import type {V2View} from './upstream/v2-projection';
-const SOURCES=['un-geneva','arxiv-ai'] as const;
+import {reviewedKarnatakaCalendar,CALENDAR_CHECKED_AT} from './reviewed-karnataka-calendar';
+export const PUBLIC_READER_SOURCES=['un-geneva','arxiv-ai','ht-india','ht-world','ht-technology'] as const;
+const SOURCES=PUBLIC_READER_SOURCES;
 type Source=typeof SOURCES[number];
 const INTERVAL=21600000,MAX_AGE=86400000,DB_NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const enc=new TextEncoder();
@@ -27,7 +29,8 @@ export function readPublicNewsPolicy(raw:unknown,c:PilotConfig,now:number):Publi
 const policy=(p:PublicNewsPolicy,source:Source):SourcePolicy=>({source,revision:p.revision,validUntil:p.validUntil,display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false});
 // UN Geneva permits RSS display on personal pages; arXiv descriptive metadata
 // is CC0. No general PIB/NIST third-party rights are inferred from a hostname.
-function firstParty(s:Source,url:string):boolean{
+export function publicReaderLink(s:Source,url:string):boolean{
+ if(s==='ht-india'||s==='ht-world'||s==='ht-technology')return readerHeadlineLink(s,url)?.url===url;
  if(s==='arxiv-ai')return /^https:\/\/arxiv\.org\/abs\/\d{4}\.\d{4,5}$/.test(url);
  return /^https:\/\/www\.ungeneva\.org\/en\/news-media\/press-release\/\d{4}\/\d{2}\/[a-z0-9-]{1,180}$/.test(url);
 }
@@ -36,7 +39,7 @@ function cached(s:Source,row:unknown,p:SourcePolicy,now:number):{batch:SourceBat
   if(!exact(row,['attempted_ms','snapshot_json'])||!ms(row.attempted_ms)||row.attempted_ms>now||typeof row.snapshot_json!=='string'||enc.encode(row.snapshot_json).length>8192)return null;
   const raw:unknown=JSON.parse(row.snapshot_json);
   if(!exact(raw,['policy','observedAt','items'])||JSON.stringify(raw.policy)!==JSON.stringify(p)||!instant(raw.observedAt)||Date.parse(raw.observedAt)>now||now-Date.parse(raw.observedAt)>=MAX_AGE||!Array.isArray(raw.items)||raw.items.length<1||raw.items.length>4)return null;
-  const metadata=raw.items.map((x:unknown)=>{if(!object(x)||typeof x.url!=='string'||!firstParty(s,x.url))throw Error('metadata');return {title:x.title,url:x.url,date:x.date};});
+  const metadata=raw.items.map((x:unknown)=>{if(!object(x)||typeof x.url!=='string'||!publicReaderLink(s,x.url))throw Error('metadata');return {title:x.title,url:x.url,date:x.date};});
   const normalized=importRecordedPublic(s,metadata,p,raw.observedAt,new Date(now).toISOString());
   if(!normalized||JSON.stringify(normalized)!==row.snapshot_json)return null;
   return {batch:normalized,stale:row.attempted_ms>Date.parse(raw.observedAt)||now-Date.parse(raw.observedAt)>=INTERVAL};
@@ -72,7 +75,7 @@ export function createPublicNewsCacheRead(port:PublicNewsCachePort,resolve:(r:Re
     const c=claim[0];if(!exact(c,['attempted_ms'])||!ms(c.attempted_ms)||c.attempted_ms>now())throw Error('UNAVAILABLE');
     await fresh();
     const started=now(),signal=AbortSignal.any([r.signal,AbortSignal.timeout(Math.min(5000,deadline-started))]);
-    const batch=await fetchFeed(s,policy(p,s),new Date(started).toISOString(),signal,port.fetcher,url=>firstParty(s,url));
+    const batch=await fetchFeed(s,policy(p,s),new Date(started).toISOString(),signal,port.fetcher,url=>publicReaderLink(s,url));
     if(signal.aborted||!batch)return;
     const bytes=JSON.stringify(batch);
     if(enc.encode(bytes).length>8192||!cached(s,{attempted_ms:c.attempted_ms,snapshot_json:bytes},policy(p,s),now()))return;
@@ -81,17 +84,24 @@ export function createPublicNewsCacheRead(port:PublicNewsCachePort,resolve:(r:Re
     // publish. A lost write ACK is never a reason to retry the provider.
     await rows("UPDATE pcc_public_news_cache SET snapshot_json=? WHERE source=? AND attempted_ms=? AND next_ms>"+DB_NOW+" AND "+gate.sql+" RETURNING attempted_ms",[bytes,s,c.attempted_ms,...gate.args]);
    }
-   // Two different providers; only one arXiv query and one durable 6h source
-   // reservation across concurrent owner sessions/isolates. No auto retry.
+   // Five fixed feeds, one arXiv query and one durable 6h reservation per
+   // source across sessions/isolates: at most 20 requests/day in normal
+   // operation. No automatic retry, forced refresh or user-provided URL.
    const outcomes=await Promise.allSettled(SOURCES.map(refresh));await fresh();
    const batches:SourceBatch[]=[];let stale=outcomes.some(x=>x.status==='rejected');
+   const sources:{source:Source;status:'fresh'|'stale'|'unavailable';observedAt:string|null;nextAttemptAt:string|null}[]=[];
    for(const s of SOURCES){
-    const result=await rows("SELECT attempted_ms,snapshot_json FROM pcc_public_news_cache WHERE source=? AND snapshot_json IS NOT NULL AND length(CAST(snapshot_json AS BLOB))<=8192 AND "+gate.sql,[s,...gate.args]);
-    const accepted=cached(s,result[0],policy(p,s),now());
-    if(accepted){batches.push(accepted.batch);stale||=accepted.stale;}else stale=true;
+    const result=await rows("SELECT attempted_ms,next_ms,snapshot_json FROM pcc_public_news_cache WHERE source=? AND (snapshot_json IS NULL OR length(CAST(snapshot_json AS BLOB))<=8192) AND "+gate.sql,[s,...gate.args]);
+    const row=result[0],t=now();
+    const valid=exact(row,['attempted_ms','next_ms','snapshot_json'])&&ms(row.attempted_ms)&&ms(row.next_ms)&&row.next_ms===row.attempted_ms+INTERVAL&&row.attempted_ms<=t;
+    const accepted=valid?cached(s,{attempted_ms:row.attempted_ms,snapshot_json:row.snapshot_json},policy(p,s),t):null;
+    const projected=accepted?projectPublic([accepted.batch],[policy(p,s)],new Date(t).toISOString(),accepted.stale):null;
+    sources.push({source:s,status:projected?.freshness??'unavailable',observedAt:projected?.observedAt??null,nextAttemptAt:valid?new Date(row.next_ms as number).toISOString():null});
+    if(accepted){batches.push(accepted.batch);stale||=projected?.freshness!=='fresh';}else stale=true;
    }
-   await fresh();const at=now(),view=projectPublic(batches,SOURCES.map(s=>policy(p,s)),new Date(at).toISOString(),stale);
-   const data:V2View={version:2,briefing:view.freshness==='unavailable'||view.observedAt===null?unavailable():{freshness:{status:view.freshness,observedAt:view.observedAt},coverage:'partial',data:{categories:view.categories,items:view.items.map(x=>({...x,acquisition:'feed' as const}))}},calendar:unavailable()};
+   await fresh();const at=now(),view=projectPublicReader(batches,SOURCES.map(s=>policy(p,s)),new Date(at).toISOString(),stale);
+   const calendar=reviewedKarnatakaCalendar(at);
+   const data:V2View&{sources:typeof sources}={version:2,sources,briefing:view.freshness==='unavailable'||view.observedAt===null?unavailable():{freshness:{status:view.freshness,observedAt:view.observedAt},coverage:'partial',data:{categories:view.categories,items:view.items.map(x=>({...x,acquisition:'feed' as const}))}},calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
    // Final scoped release, no private history or authoritative receipt claim.
    await fresh();if(now()-at>1000)return failure(id);
    return Response.json({ok:true,data});

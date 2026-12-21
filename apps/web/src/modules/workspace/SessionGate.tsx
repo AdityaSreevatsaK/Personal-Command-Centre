@@ -9,7 +9,7 @@ export function SessionGate({session,allowSignIn=false,embeddedControls=false,ch
  const state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
  useEffect(()=>{void session.verify();},[session]);
  if(state.status==='ready'&&state.instanceKey)return <React.Fragment key={state.instanceKey}>{!embeddedControls&&<div className="ws-session-controls"><button type="button" onClick={()=>void session.logout()}>Sign out</button></div>}{children(state.instanceKey,state.capabilities)}</React.Fragment>;
- return <main aria-label="Workspace access"><h1>Personal Command Centre</h1><p role="status">{state.notice||(state.status==='signing-out'?'Confirming sign-out…':'Verifying session…')}</p>{state.status==='anonymous'&&allowSignIn&&<form action="/api/v1/auth/start" method="post"><button type="submit">Sign in</button></form>}{(state.status==='anonymous'||state.status==='unavailable')&&<button type="button" onClick={()=>void session.verify()}>Verify session</button>}</main>;
+ return <main aria-label="Workspace access"><h1>Taiyou Home</h1><p role="status">{state.notice||(state.status==='signing-out'?'Confirming sign-out…':'Verifying session…')}</p>{state.status==='anonymous'&&allowSignIn&&<form action="/api/v1/auth/start" method="post"><button type="submit">Sign in</button></form>}{(state.status==='anonymous'||state.status==='unavailable')&&<button type="button" onClick={()=>void session.verify()}>Verify session</button>}</main>;
 }
 
 // Reuse the real workspace layout, not the standalone preview registry. Core owns

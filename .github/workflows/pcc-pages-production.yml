@@ -2,7 +2,7 @@
 name: PCC Pages production deployment
 on:
   workflow_run:
-    workflows: ['PCC Verify isolated release', 'PCC release CodeQL security analysis']
+    workflows: ['PCC Verify isolated release']
     types: [completed]
     branches: [release-pilot-verified]
   workflow_dispatch:
@@ -18,6 +18,7 @@ jobs:
     if: >-
       github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
       github.ref == 'refs/heads/master' &&
+      github.run_attempt == 1 &&
       vars.PCC_PAGES_DEPLOY_ENABLED == 'true' &&
       vars.PCC_AUTOMATED_DISABLED_RELEASES != 'true' &&
       vars.PCC_DISABLED_TARGETS_CONFIRMED != 'true' &&
@@ -32,22 +33,22 @@ jobs:
         github.triggering_actor == 'AdityaSreevatsaK'))
     runs-on: ubuntu-24.04
     environment: pcc-pages-production
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.workflow_sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.24.0'
           package-manager-cache: false
       - id: gate
-        name: Require exact protected promotion, Verify, CodeQL and schema attestation
+        name: Require exact protected promotion, Verify and CodeQL
         env:
           GH_TOKEN: ${{ github.token }}
           PCC_PAGES_DEPLOY_ENABLED: ${{ vars.PCC_PAGES_DEPLOY_ENABLED }}
-          PCC_PAGES_SCHEMA_SHA256: ${{ vars.PCC_PAGES_SCHEMA_SHA256 }}
         run: node scripts/pcc-pages-production.mjs gate
       - name: Download existing immutable verified package once
         if: steps.gate.outputs.ready == 'true'
@@ -74,28 +75,54 @@ jobs:
                   assert p.parts and (p.parts[0] == 'site' or x.filename == 'manifest.json')
               z.extractall(root/'pcc-pages')
           PY
-      - name: Install only the existing reviewed lock, without production credentials
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          ref: ${{ steps.gate.outputs.source }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source against trusted master, install reviewed lock without credentials
         if: steps.gate.outputs.ready == 'true'
         env:
           LOCK: ${{ steps.gate.outputs.lock }}
+          CONTROL: ${{ steps.gate.outputs.control }}
         run: |
           set -euo pipefail
+          # Source checkout is moved outside control to preserve clean status.
+          mv source "$RUNNER_TEMP/pcc-source"
+          node scripts/pcc-release-source.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pcc-source" "$CONTROL" pages
           test "$(sha256sum package-lock.json | cut -d' ' -f1)" = "$LOCK"
           test "$(cat reviewed-lock.sha256)" = "$(sha256sum package-lock.json)"
           node scripts/validate-lock.mjs
           npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000
-      - name: Reconcile current production, publish at most once, verify public boundaries
+      - name: Verify live schema, exact refs, then publish at most once
         if: steps.gate.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PCC_PAGES_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.PCC_PAGES_API_TOKEN }}
-          PCC_PAGES_DB_ID: ${{ secrets.PCC_PAGES_DB_ID }}
-          PCC_PAGES_SCHEMA_SHA256: ${{ vars.PCC_PAGES_SCHEMA_SHA256 }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PCC_PAGES_DEPLOY_TOKEN }}
+          PCC_D1_READ_TOKEN: ${{ secrets.PCC_D1_READ_TOKEN }}
+          PCC_PAGES_D1_ID: ${{ secrets.PCC_PAGES_D1_ID }}
           SOURCE: ${{ steps.gate.outputs.source }}
+          PARENT: ${{ steps.gate.outputs.parent }}
           TREE: ${{ steps.gate.outputs.tree }}
           LOCK: ${{ steps.gate.outputs.lock }}
           CONTROL: ${{ steps.gate.outputs.control }}
           VERIFY_RUN: ${{ steps.gate.outputs.verify_run }}
           SECURITY_RUN: ${{ steps.gate.outputs.security_run }}
-        run: node scripts/pcc-pages-production.mjs publish "$RUNNER_TEMP/pcc-pages" "$SOURCE" "$TREE" "$LOCK" "$CONTROL" "$VERIFY_RUN" "$SECURITY_RUN"
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/master" --jq '.protected')" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/master" --jq '.commit.sha')" = "$CONTROL"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/release-pilot-verified" --jq '.protected')" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/release-pilot-verified" --jq '.commit.sha')" = "$SOURCE"
+          for run in "$VERIFY_RUN" "$SECURITY_RUN"; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$SOURCE" --arg repo "$GITHUB_REPOSITORY" '.head_sha==$sha and .head_branch=="release-pilot-verified" and .head_repository.full_name==$repo and .repository.full_name==$repo and .event=="push" and .status=="completed" and .conclusion=="success"' >/dev/null
+          done
+          dir="$RUNNER_TEMP/pcc-source/migrations/hosted-pilot"
+          stage="$(find "$dir" -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
+          [[ "$stage" =~ ^[789]$ ]]
+          same=no
+          if git -C "$RUNNER_TEMP/pcc-source" diff --quiet "$PARENT" "$SOURCE" -- migrations/; then same=yes; fi
+          node scripts/pcc-pages-production-publish.mjs "$RUNNER_TEMP/pcc-pages" "$SOURCE" "$PARENT" "$TREE" "$LOCK" "$dir" "$stage" "$same"

@@ -15,13 +15,13 @@ function signInShell(enabled:boolean,authorizationOrigin:string|null){
  h.set('Referrer-Policy','same-origin');
  // Static, non-sensitive, no scripts, styles, identifiers or CSRF token.
  const action=enabled?'<form action="/api/v1/auth/start" method="post"><button type="submit">Sign in</button></form>':'<p>Sign-in is not configured.</p>';
- return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Personal Command Centre</title><main><h1>Personal Command Centre</h1><p>Sign in to access your workspace.</p>'+action+'<p><a href="/">Verify access</a></p></main></html>',{headers:h});
+ return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Taiyou Home</title><main><h1>Taiyou Home</h1><p>Sign in to access your workspace.</p>'+action+'<p><a href="/">Verify access</a></p></main></html>',{headers:h});
 }
 // Reuse the scoped status predicate; cookie recognition alone is not admission.
 const scoped=(ctx:ApplicationContext|null,now:number)=>!!ctx&&ctx.principal.kind==='owner'&&ctx.principal.revoked===false&&Number.isSafeInteger(now)&&Number.isSafeInteger(ctx.scopeExpiresAtMs)&&ctx.scopeExpiresAtMs>now&&ctx.scopeExpiresAtMs<=ctx.principal.expiresAtMs;
 function workspaceUnavailable(){
  const h=headers();h.set('Content-Type','text/html; charset=utf-8');
- return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Personal Command Centre</title><main><h1>Workspace access unavailable</h1><p>Close this window and use the approved access recovery procedure.</p></main></html>',{status:403,headers:h});
+ return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Taiyou Home</title><main><h1>Workspace access unavailable</h1><p>Close this window and use the approved access recovery procedure.</p></main></html>',{status:403,headers:h});
 }
 export type EntryPorts=Readonly<{origin:string;allowSignIn:boolean;authorizationEndpoint?:string;auth:(r:Request)=>Promise<Response|null>;resolve:(r:Request)=>Promise<ApplicationContext|null>;app:(r:Request)=>Promise<Response>;clock:()=>number}>;
 export function createApplicationEntry(ports:EntryPorts){
