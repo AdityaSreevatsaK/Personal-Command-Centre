@@ -23,3 +23,24 @@ export function ownerPrimaryOnboarding(raw){
   verifyDisabled:`SELECT CASE WHEN (SELECT COUNT(*) FROM tx_authority)=1 AND EXISTS(SELECT 1 FROM tx_authority WHERE ${exact} AND enabled=0 AND reconciled=0) THEN 1 ELSE 0 END AS exact_domain_disabled;\n`
  });
 }
+
+// Separate guarded empty-Gateway onboarding on the already initialised shared
+// authority. Does not reinitialise or require emptiness of existing tasks/news.
+export function ownerPrimaryGatewayOnboarding(raw){
+ ownerPrimaryOnboarding(raw); // reuse exact local canonical config validation
+ const c=JSON.parse(raw),o=lit(c.ownerId),r=lit(c.recipient),subject=lit(c.subject),a=c.authorityEpoch,e=c.recoveryEpoch,v=c.configRevision;
+ const source="json_array("+o+",'gateway-directory','directory')";
+ const payload="json_object('kind','gateway-directory','targetId','directory','revision',1,'directoryDigest','4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945','favourites',json('[]'),'recent',json('[]'))";
+ const authority="EXISTS(SELECT 1 FROM tx_authority WHERE owner="+o+" AND recipient="+r+" AND authority_epoch="+a+" AND recovery_epoch="+e+" AND config_revision="+v+" AND session IS NULL AND authority IS NULL AND enabled=1 AND reconciled=1)";
+ const current="EXISTS(SELECT 1 FROM app_owner_scope s JOIN auth_owner_authority a ON a.owner=s.owner AND a.epoch=s.authority_epoch WHERE s.owner="+o+" AND s.recipient="+r+" AND s.authority_epoch="+a+" AND s.recovery_epoch="+e+" AND s.config_revision="+v+" AND s.enabled=1 AND s.reconciled=1 AND a.issuer='https://huggingface.co' AND a.subject="+subject+" AND a.active=1 AND a.reconciled=1)";
+ const related="CASE WHEN json_valid(source_key) THEN json_extract(source_key,'$[1]') IN('gateway-directory','gateway-category','gateway-link','gateway-shortcuts') ELSE 0 END";
+ const empty="NOT EXISTS(SELECT 1 FROM gateway_directory_rows WHERE owner_id="+o+") AND NOT EXISTS(SELECT 1 FROM tx_source WHERE owner="+o+" AND kind IN('gateway-directory','gateway-shortcuts')) AND NOT EXISTS(SELECT 1 FROM tx_retention WHERE owner="+o+" AND "+related+") AND NOT EXISTS(SELECT 1 FROM tx_attempt WHERE owner="+o+" AND (state='open' OR kind IN('gateway-directory','gateway-shortcuts'))) AND NOT EXISTS(SELECT 1 FROM tx_batch_guard)";
+ const verify=authority+" AND "+current+" AND EXISTS(SELECT 1 FROM tx_source WHERE source_key="+source+" AND owner="+o+" AND kind='gateway-directory' AND id='directory' AND revision=1 AND generation IS NULL AND payload="+payload+") AND EXISTS(SELECT 1 FROM tx_retention WHERE source_key="+source+" AND owner="+o+" AND recipient="+r+" AND recovery_epoch="+e+" AND allowed=1) AND NOT EXISTS(SELECT 1 FROM gateway_directory_rows WHERE owner_id="+o+") AND (SELECT COUNT(*) FROM tx_retention WHERE owner="+o+" AND "+related+")=1";
+ return Object.freeze({
+  // Must execute as one reviewed atomic D1 operation, not separate statements.
+  initialiseGateway:"INSERT INTO tx_batch_guard(id,ok) SELECT 1,CASE WHEN "+authority+" AND "+current+" AND "+empty+" THEN 1 ELSE 0 END;\nINSERT INTO tx_source(source_key,owner,kind,id,revision,generation,payload) VALUES("+source+","+o+",'gateway-directory','directory',1,NULL,"+payload+");\nINSERT INTO tx_retention(source_key,owner,recipient,recovery_epoch,allowed) VALUES("+source+","+o+","+r+","+e+",1);\nINSERT INTO tx_batch_guard(id,ok) SELECT 2,CASE WHEN "+verify+" THEN 1 ELSE 0 END;\nDELETE FROM tx_batch_guard WHERE id IN(1,2);\n",
+  verifyGateway:"SELECT CASE WHEN "+verify+" AND NOT EXISTS(SELECT 1 FROM tx_batch_guard) THEN 1 ELSE 0 END AS exact_gateway_initial_state;\n",
+  // The owner sets this only after review of the exact existing production binding.
+  policy:JSON.stringify({mode:'owner-primary-gateway-v1',origin:c.origin,ownerId:c.ownerId,recipient:c.recipient,authorityEpoch:c.authorityEpoch,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,importEnabled:false})
+ });
+}

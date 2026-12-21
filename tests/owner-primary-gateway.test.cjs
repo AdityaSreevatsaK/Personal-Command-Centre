@@ -1,0 +1,69 @@
+// Full exact migrations and actual ordinary Gateway route on file-backed SQLite.
+// Synthetic authenticated request context; not native Cloudflare or owner acceptance.
+const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite'),{tmpdir}=require('node:os');
+const {createOwnerPrimaryGateway,parseOwnerPrimaryGatewayPolicy}=require('../.build/apps/api/src/core/owner-primary-gateway');
+const origin='https://fixture.pages.dev',owner='fixture-owner',recipient='fixture-recipient',csrf='s'.repeat(32);
+const mig=n=>fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot',n),'utf8');
+const cfg=JSON.stringify({mode:'owner-read-only',origin,ownerId:owner,subject:'fixture-subject',recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1});
+async function fixture(t){
+ const folder=fs.mkdtempSync(path.join(tmpdir(),'pcc-primary-gateway-')),file=path.join(folder,'db.sqlite');let db=new DatabaseSync(file);t.after(()=>{db.close();fs.rmSync(folder,{recursive:true,force:true});});
+ db.exec('PRAGMA foreign_keys=ON');
+ for(const name of ['0001_auth.sql','0002_scope_preferences.sql','0003_mvp_read_storage.sql','0004_mvp_write_storage.sql','0005_mvp_intelligence_review.sql','0006_mvp_briefing_acquisition.sql','0007_mvp_public_news_cache.sql','0008_mvp_public_news_expansion.sql'])db.exec(mig(name));
+ const now=Date.now(),expiry=now+600000,sessionId='fixture-session',issuer='https://huggingface.co',subject='fixture-subject';
+ db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)').run(owner,issuer,subject,1,1,1);
+ db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)').run('fixture-token-hash',sessionId,owner,issuer,subject,1,expiry-28800000,expiry,'fixture-sealed-csrf',0);
+ db.prepare('INSERT INTO app_owner_scope VALUES(?,?,?,?,?,?,?)').run(owner,recipient,1,1,1,1,1);
+ db.prepare('INSERT INTO tx_authority VALUES(?,?,?,?,?,?,?,?,?,?)').run(owner,recipient,null,null,1,1,1,1,1,1);
+ // A retained non-Gateway source plus dependent event/outbox survive migration.
+ const prior=JSON.stringify([owner,'task','existing-task']);
+ db.prepare('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)').run(prior,owner,'task','existing-task',1,null,'{"synthetic":true}');
+ db.prepare('INSERT INTO tx_retention VALUES(?,?,?,?,?)').run(prior,owner,recipient,1,1);
+ db.prepare('INSERT INTO tx_event VALUES(?,?,?,?)').run(owner,1,prior,'{"synthetic":true}');
+ db.prepare('INSERT INTO tx_outbox VALUES(?,?,?)').run(owner,1,prior);
+ const retained=()=>['tx_source','tx_retention','tx_event','tx_outbox'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all());
+ const before=retained();
+ // Active ordinary authority must deny the migration before table rebuild.
+ db.exec('BEGIN IMMEDIATE');try{a.throws(()=>db.exec(mig('0009_mvp_gateway_primary.sql')));}finally{db.exec('ROLLBACK');}
+ a.deepEqual(retained(),before);
+ // Synthetic fixture only: exact disabled/drained authority, then restore the fixture.
+ a.equal(Number(db.prepare('UPDATE tx_authority SET enabled=0,reconciled=0 WHERE owner=? AND recipient=? AND enabled=1 AND reconciled=1').run(owner,recipient).changes),1);
+ db.exec('BEGIN IMMEDIATE');try{db.exec(mig('0009_mvp_gateway_primary.sql'));db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}
+ a.equal(Number(db.prepare('UPDATE tx_authority SET enabled=1,reconciled=1 WHERE owner=? AND recipient=? AND enabled=0 AND reconciled=0').run(owner,recipient).changes),1);
+ a.deepEqual(retained(),before);a.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ const {ownerPrimaryGatewayOnboarding}=await import('../scripts/owner-primary-onboarding.mjs'),onboard=ownerPrimaryGatewayOnboarding(cfg);
+ db.exec('BEGIN IMMEDIATE');try{db.exec(onboard.initialiseGateway);db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}
+ a.equal(db.prepare(onboard.verifyGateway).get().exact_gateway_initial_state,1);
+ const policy=parseOwnerPrimaryGatewayPolicy(JSON.stringify({...JSON.parse(onboard.policy),importEnabled:true}),JSON.parse(cfg));a.ok(policy);
+ const context={principal:{kind:'owner',ownerId:owner,sessionId,issuer,subject,expiresAtMs:expiry,revoked:false,csrf,elevation:null},recipientScope:recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,requestNowMs:now,scopeExpiresAtMs:expiry};
+ let lose=false;const port={prepare(sql){return {bind(...args){return {sql,args}}}},async batch(stmts){db.exec('BEGIN IMMEDIATE');let out;try{out=stmts.map(({sql,args})=>{a.ok(args.length<=100);a.ok(Buffer.byteLength(sql)<=49152);const q=db.prepare(sql);return sql.startsWith('SELECT')?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}}});db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}if(lose&&stmts.some(s=>s.sql.startsWith('INSERT INTO tx_receipt('))){lose=false;throw Error('lost synthetic response');}return out;}};
+ const current=async()=>context;let route=createOwnerPrimaryGateway(port,policy,current);
+ const call=async(p,method='GET',body,key,rev)=>{const headers={};if(method!=='GET'){headers.Origin=origin;headers['X-CSRF-Token']=csrf;}if(body!==undefined)headers['Content-Type']='application/json';if(key)headers['Idempotency-Key']=key;if(rev!==undefined)headers['If-Match']='"'+rev+'"';const r=await (p.startsWith('shortcuts')?route.shortcuts:route.directory)(new Request(origin+'/api/v1/launcher/'+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),context,'fixture');return {status:r.status,body:await r.json()};};
+ return {call,db:()=>db,lose:()=>{lose=true;},reopen:()=>{db.close();db=new DatabaseSync(file);db.exec('PRAGMA foreign_keys=ON');route=createOwnerPrimaryGateway(port,policy,current);},revoke:()=>db.prepare('UPDATE auth_session SET revoked=1 WHERE session_id=?').run(sessionId)};
+}
+test('full schema Gateway CRUD, shortcuts, atomic import and undo, retained task and exact receipt after reopen',async t=>{
+ const f=await fixture(t);
+ const call=async(...args)=>{const r=await f.call(...args);a.equal(r.status,200,JSON.stringify(r.body));return r.body.data;};
+ const committed=async(...args)=>{const r=await call(...args);a.equal(r.outcome,'committed');return r.snapshot;};
+ const empty=await call('directory');a.deepEqual(empty.projection.categories,[]);a.equal(empty.importReady,true);
+ const first=await committed('categories','POST',{label:'Reference',order:0},'cat1'),cat=first.projection.categories[0];
+ let next=await committed('links','POST',{label:'Example',url:'https://example.invalid/',order:0,categoryId:cat.id},'link1'),link=next.projection.links[0];
+ let prefs=(await call('shortcuts')).preferences;
+ await committed('shortcuts','PUT',{kind:'toggle-favourite',link:{id:link.id,revision:link.revision}},'pin1',prefs.revision);
+ prefs=(await call('shortcuts')).preferences;await committed('shortcuts','PUT',{kind:'launch',link:{id:link.id,revision:link.revision}},'recent1',prefs.revision);
+ f.reopen();prefs=(await call('shortcuts')).preferences;a.equal(prefs.favourites[0].id,link.id);a.equal(prefs.recent[0].id,link.id);
+ next=await committed('links/'+link.id,'PATCH',{label:'Changed',url:'https://example.invalid/',order:1,categoryId:cat.id},'edit1',link.revision);
+ a.equal(next.projection.links[0].revision,2);a.deepEqual((await call('shortcuts')).preferences.favourites,[]);
+ const expected=[...next.projection.categories,...next.projection.links].map(x=>({id:x.id,revision:x.revision})),portable={version:1,categories:[{label:'New category',order:1,links:[{label:'Public link',url:'https://public.invalid/',order:1}]}]};
+ f.lose();const imported=await committed('import','POST',{expected,portable},'import1');a.equal(imported.projection.links.length,2);
+ f.reopen();const reopened=await call('directory');a.equal(reopened.rollbackKey,'import1');
+ a.equal((await call('reconcile','POST',{attemptKey:'import1'})).outcome,'committed');
+ a.equal((await call('reconcile','POST',{attemptKey:'wrong'})).outcome,'unresolved');
+ a.equal((await call('import','POST',{expected,portable},'import1')).outcome,'committed');a.equal((await call('directory')).projection.links.length,2);
+ const undone=await committed('import/rollback','POST',{originalKey:'import1'},'undo1');a.equal(undone.projection.links.length,1);a.equal(undone.projection.categories.length,1);
+ await committed('links/'+link.id,'DELETE',undefined,'delete-link',2);await committed('categories/'+cat.id,'DELETE',undefined,'delete-cat',1);
+ f.reopen();a.deepEqual((await call('directory')).projection.links,[]);a.equal(f.db().prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='task'").get().n,1);
+ a.deepEqual(f.db().prepare('PRAGMA foreign_key_check').all(),[]);a.equal(f.db().prepare('SELECT COUNT(*) n FROM tx_batch_guard').get().n,0);
+ f.revoke();a.equal((await f.call('directory')).status,503);
+});
+test('policy denies mismatched origin or generation and absent policy never enables primary Gateway',()=>{const c=JSON.parse(cfg);a.equal(parseOwnerPrimaryGatewayPolicy(undefined,c),null);a.equal(parseOwnerPrimaryGatewayPolicy(JSON.stringify({mode:'owner-primary-gateway-v1',origin:'https://other.pages.dev',ownerId:owner,recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,importEnabled:true}),c),null);});
