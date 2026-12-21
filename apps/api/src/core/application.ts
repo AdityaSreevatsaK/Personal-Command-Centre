@@ -39,7 +39,7 @@ function launcher(path:string):LauncherRoute|null{
 }
 // Fixed route ownership; specialists validate their subpath, query, scope and body.
 export function featureFor(path:string):FeatureId|null{
- if(path===workspaceOperations.getDailyOverview.path)return 'automation';
+ if(path===workspaceOperations.getDailyPriorities.path)return 'productivity';
  if(['/api/v1/launcher/shortcuts','/api/v1/launcher/shortcuts/write-status','/api/v1/launcher/shortcuts/reconcile'].includes(path))return 'gateway-shortcuts';
  if(launcher(path))return 'gateway';
  if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';

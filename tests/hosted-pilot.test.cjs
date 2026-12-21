@@ -502,3 +502,37 @@ test('productivity dispatch performs exactly one fresh status check per ordinary
  failWrite=false;await one('/api/v1/productivity/reconcile',post);a.equal(checks,4);a.equal(writes,4);
  await a.rejects(one('/api/v1/tasks',post));a.equal(checks,4);a.equal(writes,4);
 });
+
+const {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_PATH}=require('../.build/packages/shared-core/daily-overview');
+test('daily priorities projection uses exact IST boundaries, complete bounded counts and actual goal deadlines',()=>{
+ const now=Date.parse('2026-12-21T12:00:00.000Z'),instant=ms=>new Date(ms).toISOString(),day=86400000;
+ const item=(id,delta,extra={})=>({id,kind:'task',title:'Synthetic '+id,due:delta===null?null:instant(now+delta),priority:'normal',status:'open',deleted:false,milestones:[],...extra});
+ a.equal(classifyDeadline(instant(now-1),now),'overdue');a.equal(classifyDeadline(instant(now),now),'today');
+ a.equal(classifyDeadline('2026-12-21T18:29:59.999Z',now),'today');a.equal(classifyDeadline('2026-12-21T18:30:00.000Z',now),'upcoming');
+ a.equal(classifyDeadline('2026-12-28T18:29:59.999Z',now),'upcoming');a.equal(classifyDeadline('2026-12-28T18:30:00.000Z',now),'later');
+ const rows=[item('past',-1),item('today',1),item('future',day),item('complete',-1,{status:'complete'}),item('deleted',-1,{deleted:true}),item('undated',null),item('later',8*day),item('goal',day,{kind:'goal',milestones:[{id:'a',title:'Done',done:true},{id:'b',title:'Next',done:false},{id:'c',title:'Later',done:false}]})];
+ const x=projectDailyPriorities(rows,now);a.deepEqual([x.overdue.total,x.today.total,x.upcoming.total],[1,1,2]);a.deepEqual(x.milestones.items,[{goalId:'goal',goalTitle:'Synthetic goal',goalDue:instant(now+day),milestoneId:'b',title:'Next',remaining:2}]);
+ const full=projectDailyPriorities(Array.from({length:400},(_,i)=>item('r'+i,-day,{kind:i<200?'task':'goal'})),now);a.equal(full.overdue.total,400);a.equal(full.overdue.items.length,4);
+ a.throws(()=>projectDailyPriorities(Array.from({length:401},(_,i)=>item('r'+i,1)),now));a.throws(()=>projectDailyPriorities([],NaN));
+});
+test('signed Pages daily priorities uses current persistent records, not a write or independent provider',async t=>{
+ const f=await fixture(t,true,true,true),site=f.config.origin;ordinaryTasksFixture(f);
+ const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);
+ const h={Cookie:session},csrf=(await (await f.req('/api/v1/auth/session','GET',h)).json()).csrf;
+ const {createProductivityClient}=require('../.build/apps/web/src/modules/productivity/client'),signal=new AbortController().signal;
+ const client=createProductivityClient(()=>csrf,async(url,init)=>{const headers=new Headers(init.headers);headers.set('Cookie',session);if(init.method!=='GET')headers.set('Origin',site);return f.req(url,init.method,headers,f.env,init.body);},()=>csrf);
+ const past=new Date(Date.now()-86400000).toISOString(),future=new Date(Date.now()+86400000).toISOString();
+ const task=await client.create('task',{title:'Synthetic overdue',due:past,priority:'high',category:null});
+ const goal=await client.create('goal',{title:'Synthetic goal',due:future,priority:'normal',category:null});
+ const g=(await client.list('goal',null,signal)).items.find(x=>x.id===goal.id);
+ await client.change(g,{op:'milestone',id:'next',title:'Synthetic next',done:false});
+ const receipts=f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n;
+ const read=async()=>{const r=await f.req(DAILY_PRIORITIES_PATH,'GET',h);a.equal(r.status,200);return (await r.json()).data;};
+ const x=await read();a.equal(x.overdue.total,1);a.equal(x.overdue.items[0].id,task.id);a.equal(x.upcoming.total,1);a.equal(x.milestones.items[0].milestoneId,'next');a.equal(x.milestones.items[0].goalDue,future);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,receipts);
+ a.notEqual((await f.req(DAILY_PRIORITIES_PATH)).status,200);a.notEqual((await f.req(DAILY_PRIORITIES_PATH+'?limit=25','GET',h)).status,200);
+ a.notEqual((await f.req(DAILY_PRIORITIES_PATH,'POST',{...h,Origin:site,'X-CSRF-Token':csrf})).status,200);
+ const t1=(await client.list('task',null,signal)).items.find(x=>x.id===task.id);await client.change(t1,{op:'complete'});a.equal((await read()).overdue.total,0);
+ f.db.prepare('UPDATE tx_authority SET enabled=0').run();a.notEqual((await f.req(DAILY_PRIORITIES_PATH,'GET',h)).status,200);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,receipts+1);
+});

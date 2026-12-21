@@ -22,7 +22,7 @@ const catalogue:readonly Destination[]=[
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},
  {id:'automation',title:'Notifications',description:'Verified reminders',icon:'bell'}
 ];
-type Props={sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort;refresh?:()=>void;signOut?:()=>void};
+type Props={sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;refresh?:()=>void;signOut?:()=>void};
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
 function Workspace({modules,preferences,dailyOverview,refresh,signOut}:Omit<Props,'sessionKey'>){
  const state=useSyncExternalStore(preferences.subscribe,preferences.getSnapshot,preferences.getSnapshot);

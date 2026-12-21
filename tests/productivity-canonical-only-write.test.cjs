@@ -117,13 +117,13 @@ test('primary due reminders reflect committed ordinary tasks and goals, not deli
  async function add(kind,key,date){const res=await mount().mutate(new Request(config.origin+'/api/v1/'+kind+'s',{method:'POST',headers:headers(key),body:JSON.stringify({title:key,due:date,priority:'normal',category:null})}),c(),'x');a.equal(res.status,201);return (await res.json()).data;}
  const task=await add('task','due-task',due),goal=await add('goal','due-goal',due);await add('task','future-task',future);
  const before=f.rows('authority')[0].mutation_epoch,receiptCount=f.rows('receipt').length,read=async(route=mount())=>{const r=await route.reminders(req(),c(),'x');a.equal(r.status,200);return (await r.json()).data;};
- const daily=async(route=mount())=>{const response=await route.reminders(new Request(config.origin+'/api/v1/automation/getDailyOverview'),c(),'x');a.equal(response.status,200);return (await response.json()).data;};
- const summary=await daily();a.equal(summary.mode,'daily-overview-v1');a.equal(summary.overdue,2);a.equal(summary.dueToday,0);a.equal(summary.upcomingCount,1);a.equal(summary.highPriorityCount,0);a.equal(summary.priorities.length,2);a.equal(summary.upcoming[0].title,'future-task');
- a.equal((await mount().reminders(new Request(config.origin+'/api/v1/automation/getDailyOverview?unexpected=true'),c(),'x')).status,404);
+ const daily=async(route=mount())=>{const response=await route.read(new Request(config.origin+'/api/v1/productivity/getDailyPriorities'),c(),'x');a.equal(response.status,200);return (await response.json()).data;};
+ const summary=await daily();a.equal(summary.mode,'daily-priorities-v1');a.equal(summary.overdue.total,2);a.equal(summary.today.total,0);a.equal(summary.upcoming.total,1);a.equal(summary.overdue.items.length,2);a.equal(summary.upcoming.items[0].title,'future-task');
+ a.equal((await mount().read(new Request(config.origin+'/api/v1/productivity/getDailyPriorities?unexpected=true'),c(),'x')).status,400);
  let view=await read();a.equal(view.mode,'derived-due-v1');a.equal(view.total,2);a.deepEqual(view.items.map(x=>[x.category,x.id,x.state]),[['goal',goal.id,'overdue'],['task',task.id,'overdue']]);a.ok(view.items.every(x=>!Object.hasOwn(x,'readAt')));
  a.equal(f.rows('authority')[0].mutation_epoch,before);a.equal(f.rows('receipt').length,receiptCount);
  const complete=new Request(config.origin+'/api/v1/tasks/'+task.id,{method:'PATCH',headers:headers('complete-due-task',1),body:JSON.stringify({op:'complete'})});a.equal((await mount().mutate(complete,c(),'x')).status,200);
- view=await read();a.equal(view.total,1);a.equal(view.items[0].id,goal.id);a.equal((await daily()).overdue,1);
+ view=await read();a.equal(view.total,1);a.equal(view.items[0].id,goal.id);a.equal((await daily()).overdue.total,1);
  let changed=false;const racing=f.port({after(stmts){if(!changed&&stmts.some(s=>s.sql.includes('LEFT JOIN tx_source s'))){changed=true;f.db.prepare('UPDATE tx_authority SET mutation_epoch=mutation_epoch+1').run();}}});
  a.equal((await mount(p,racing).reminders(req(),c(),'x')).status,503);a.equal(changed,true);
  f.db.prepare('UPDATE auth_session SET revoked=1').run();a.equal((await mount().reminders(req(),c(),'x')).status,503);

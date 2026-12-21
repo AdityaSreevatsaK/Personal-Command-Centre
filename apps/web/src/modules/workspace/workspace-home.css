@@ -25,3 +25,5 @@
 @media(max-width:800px){.home-hero,.home-summary-grid{grid-template-columns:minmax(0,1fr)}.home-attention{gap:10px}.home-insight{flex-wrap:wrap}.home-insight>button{margin-left:0}.pcc-workspace .ws-controls{width:auto;flex-wrap:nowrap}.pcc-workspace .ws-toolbar{flex-wrap:wrap;align-items:center}.pcc-workspace .ws-header-start h1{display:none}.home-greeting{padding:28px 16px}.home-destinations{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:430px){.home-destinations{grid-template-columns:minmax(0,1fr)}.ws-palette-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.home-priority-row{grid-template-columns:7px minmax(0,1fr)}.home-priority-row time{grid-column:2;text-align:left}.pcc-workspace .ws-header-start .ws-brand strong{font-size:20px}}
 @media(prefers-reduced-motion:reduce){.home-destination,.home-greeting,.ws-settings{animation:none!important;transition:none!important}}
+
+.home-hero:not(:has(.home-attention)){grid-template-columns:minmax(0,1fr)}.home-milestones{grid-column:1/-1}
