@@ -157,6 +157,8 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
  a.match(await (await f.req('/')).text(),/Sign in/);
  const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);const h={Cookie:session};
  const prefs=await f.req('/api/v1/preferences','GET',h);a.equal(prefs.status,200);a.equal(prefs.headers.get('ETag'),'"1"');a.deepEqual(await prefs.json(),{ok:true,data:{theme:'dark',density:'comfortable',revision:1}});
+ const csrf=(await (await f.req('/api/v1/me','GET',h)).json()).data.csrf;const writeHeaders={...h,Origin:site,'X-CSRF-Token':csrf,'Content-Type':'application/json','If-Match':'"1"'};
+ const changed=await f.req('/api/v1/preferences','PATCH',writeHeaders,f.env,JSON.stringify({theme:'light',density:'compact'}));a.equal(changed.status,200);a.deepEqual((await changed.json()).data,{theme:'light',density:'compact',revision:2});a.equal((await f.req('/api/v1/preferences','PATCH',writeHeaders,f.env,JSON.stringify({theme:'dark',density:'comfortable'}))).status,412);a.equal((await f.req('/api/v1/preferences','PATCH',{...writeHeaders,'X-CSRF-Token':'wrong'},f.env,JSON.stringify({theme:'dark',density:'comfortable'}))).status,401);
  a.equal(await (await f.req('/','GET',h)).text(),'synthetic pilot asset');
  a.equal((await f.req('/api/v1/auth/session','GET',h)).status,200);const me=await f.req('/api/v1/me','GET',h);a.equal(me.status,200);a.deepEqual((await me.json()).data.capabilities,[]);
  a.equal((await f.req('/assets/main.js','GET',h)).status,200);

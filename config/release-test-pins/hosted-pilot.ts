@@ -82,7 +82,7 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  // Failure of the optional domain key cannot break the verified base login.
  const primary=primaryPolicy?await ownerPrimaryCursorKey(primaryPolicy).then(cursorKey=>({db:env.DB,policy:primaryPolicy,cursorKey}),()=>undefined):undefined;
  const gatewayPolicy=parseOwnerPrimaryGatewayPolicy(env.PCC_OWNER_PRIMARY_GATEWAY_POLICY,c);
- const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(primary?{ownerPrimaryProductivity:primary}:{}),...(gatewayPolicy?{ownerPrimaryGateway:{db:env.DB,policy:gatewayPolicy}}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
+ const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(c.mode==='owner-read-only'?{allowPreferenceWrites:true}:{}),...(primary?{ownerPrimaryProductivity:primary}:{}),...(gatewayPolicy?{ownerPrimaryGateway:{db:env.DB,policy:gatewayPolicy}}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
  stage='ROOT_RESPONSE_UNVERIFIED';
  // A diagnostic request cannot carry a session or be passed to OAuth; only
  // exercise the anonymous static entry on the exact query-free root.

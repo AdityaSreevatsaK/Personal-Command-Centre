@@ -14,10 +14,10 @@ function decode(x:unknown,etag:string|null):WorkspacePreferences|null{
 }
 // The existing persistent GET/PATCH route uses strong ETags and expected revision.
 // Core supplies a current write capability only after its real authority/admission review.
-export function createPreferencesClient(session:SessionClient,instanceKey:string,_canWrite:()=>boolean=()=>false,transport:typeof fetch=fetch){
+export function createPreferencesClient(session:SessionClient,instanceKey:string,canWrite:()=>boolean=()=>false,transport:typeof fetch=fetch){
  let prefs:WorkspacePreferences|null=null,busy=false,closed=false,notice='',active:AbortController|null=null;
  const listeners=new Set<()=>void>();
- function permitted(){return false;}
+ function permitted(){return session.canWritePreferences(instanceKey)&&canWrite();}
  const derive=():PreferenceState=>Object.freeze({preferences:prefs,pending:busy,writeBlocked:busy||!prefs||!permitted(),notice});let snapshot=derive();
  function publish(){snapshot=derive();for(const fn of listeners)fn();}
  function retire(){if(closed)return;closed=true;active?.abort();active=null;busy=false;prefs=null;notice='Workspace access ended.';publish();}
@@ -33,11 +33,26 @@ export function createPreferencesClient(session:SessionClient,instanceKey:string
    const r=await call({method:'GET',signal:a.signal});if(!current(a))return;
    if(r.status===401||r.status===403){session.invalidate(instanceKey);return;}
    if(r.status!==200)throw Error('UNAVAILABLE');const result=decode(await boundedJson(r),r.headers.get('ETag'));
-   if(!result||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');prefs=result;notice='Preferences are read-only.';
+   if(!result||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');prefs=result;notice=permitted()?'Saved preferences loaded.':'Preferences are read-only.';
   }catch{if(current(a)){prefs=null;notice='Preferences unavailable.';}}finally{finish(a);}
  }
- // APP-03: server read-only; no client PATCH even if an old policy returns true.
- async function change(_next:Readonly<Omit<WorkspacePreferences,'revision'>>,_expectedRevision:number):Promise<void>{return;}
+ // Never optimistically claim persistence or replay an uncertain PATCH.
+ async function change(next:Readonly<Omit<WorkspacePreferences,'revision'>>,expectedRevision:number):Promise<void>{
+  if(closed||busy||!prefs||prefs.revision!==expectedRevision||!permitted())return;
+  if((next.theme!=='light'&&next.theme!=='dark')||(next.density!=='comfortable'&&next.density!=='compact'))return;
+  const a=start();try{
+   if(!await session.verifyCurrent(instanceKey,a.signal)||!current(a)||!permitted())return;
+   const csrf=session.csrfFor(instanceKey);if(!csrf)throw Error('UNAVAILABLE');
+   const r=await call({method:'PATCH',headers:{'Content-Type':'application/json','If-Match':'"'+expectedRevision+'"','X-CSRF-Token':csrf},body:JSON.stringify(next),signal:a.signal});
+   if(!current(a))return;
+   if(r.status===401){session.invalidate(instanceKey);return;}
+   if(r.status===412){prefs=null;notice='Preferences changed elsewhere. Refresh before saving.';return;}
+   if(r.status!==200)throw Error('UNAVAILABLE');
+   const saved=decode(await boundedJson(r),r.headers.get('ETag'));
+   if(!saved||saved.theme!==next.theme||saved.density!==next.density||![expectedRevision,expectedRevision+1].includes(saved.revision)||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');
+   prefs=saved;notice='Preferences saved.';
+  }catch{if(current(a)){prefs=null;notice='Save could not be confirmed. Refresh preferences before another change.';}}finally{finish(a);}
+ }
  return Object.freeze({getSnapshot:()=>snapshot,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},refresh,change,dispose:()=>{retire();unsubscribe();listeners.clear();}});
 }
 export type PreferencesClient=ReturnType<typeof createPreferencesClient>;

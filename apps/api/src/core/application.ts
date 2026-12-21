@@ -10,7 +10,7 @@ export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 // requires an aggregate independent-proof protocol, not sequential stale release.
 export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
-export interface PreferencesPort {read(context:ApplicationContext):Promise<unknown>}
+export interface PreferencesPort {read(context:ApplicationContext):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
 export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
@@ -106,11 +106,27 @@ export function createApplication(ports:ApplicationPorts){
    if(!current(ctx,clock()))return fail('FORBIDDEN',id);
    if(path==='/api/v1/me'||path==='/api/v1/home'||path==='/api/v1/preferences'){
     if(url.search)return fail('INVALID_INPUT',id);
-    if(path==='/api/v1/me'){if(request.method!=='GET')return method('GET');const data:ApplicationSession={capabilities:[...features.keys()],csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs};return ok(data);}
+    if(path==='/api/v1/me'){if(request.method!=='GET')return method('GET');const data:ApplicationSession={capabilities:[...features.keys()],csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs,...(ports.preferences.update?{preferencesWritable:true as const}:{})};return ok(data);}
     if(path==='/api/v1/home'){if(request.method!=='GET')return method('GET');return await project(request,ctx,id);}
-    // APP-03: no persistent preference write until a reviewed shared owner-wide
-    // admission, effect/receipt/epoch and recovery contract is actually wired.
-    if(request.method!=='GET')return method('GET');
+    // Only explicit hosted owner preference admission. Exact current scope and
+    // atomic revision CAS; no automatic replay after an ambiguous outcome.
+    if(request.method==='PATCH'&&ports.preferences.update){
+     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
+     const match=request.headers.get('If-Match');if(match===null)return fail('PRECONDITION_REQUIRED',id);
+     if(!/^"[1-9][0-9]{0,15}"$/.test(match)||!Number.isSafeInteger(Number(match.slice(1,-1))))return fail('INVALID_INPUT',id);
+     if(request.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'||!request.body)return fail('INVALID_INPUT',id);
+     const reader=request.body.getReader(),chunks:Uint8Array[]=[];let size=0;
+     try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>256||request.signal.aborted){await reader.cancel();return fail('INVALID_INPUT',id);}chunks.push(value);}}finally{reader.releaseLock();}
+     const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+     let next:unknown;try{next=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{return fail('INVALID_INPUT',id);}
+     if(!object(next)||Object.keys(next).length!==2||(next.theme!=='light'&&next.theme!=='dark')||(next.density!=='comfortable'&&next.density!=='compact'))return fail('INVALID_INPUT',id);
+     if(!await freshRelease(request,ctx)||request.signal.aborted)return fail('UNAVAILABLE',id);
+     const result=await ports.preferences.update(ctx,Number(match.slice(1,-1)),{theme:next.theme,density:next.density});
+     if(!await freshRelease(request,ctx))return fail('UNAVAILABLE',id);
+     if(!result.ok)return fail(result.code,id);
+     const v=preferences(result.data);return v?ok(v,v.revision):fail('UNAVAILABLE',id);
+    }
+    if(request.method!=='GET')return method(ports.preferences.update?'GET, PATCH':'GET');
     const v=preferences(await ports.preferences.read(ctx));return v&&await freshRelease(request,ctx)?ok(v,v.revision):fail('UNAVAILABLE',id);
    }
    if(path.startsWith('/api/')){
