@@ -423,3 +423,20 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React daily briefing refreshes 
  f.env.PCC_PUBLIC_NEWS_POLICY=JSON.stringify({mode:'public-metadata-cache-v1',origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision,revision:1,validUntil:new Date(Date.now()+86400000).toISOString()});
  await browserDashboard(f,cookie,{briefing:true,sourceCalls:()=>calls});
 });
+
+if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway category, application and shortcut persistence across reload',{timeout:120000},async t=>{
+ const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
+ const {ownerPrimaryGatewayOnboarding}=await import('../scripts/owner-primary-onboarding.mjs');
+ const f=await fixture(t,true,true,true);ordinaryTasksFixture(f);
+ for(const n of ['0005_mvp_intelligence_review','0006_mvp_briefing_acquisition','0007_mvp_public_news_cache','0008_mvp_public_news_expansion'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
+ const owner=f.config.ownerId,recipient=f.config.recipient;
+ a.equal(Number(f.db.prepare('UPDATE tx_authority SET enabled=0,reconciled=0 WHERE owner=? AND recipient=? AND enabled=1 AND reconciled=1').run(owner,recipient).changes),1);
+ const atomic=sql=>{f.db.exec('BEGIN IMMEDIATE');try{f.db.exec(sql);f.db.exec('COMMIT');}catch(e){f.db.exec('ROLLBACK');throw e;}};
+ atomic(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/0009_mvp_gateway_primary.sql'),'utf8'));
+ // Isolated synthetic authority only, not a production re-enable procedure.
+ a.equal(Number(f.db.prepare('UPDATE tx_authority SET enabled=1,reconciled=1 WHERE owner=? AND recipient=? AND enabled=0 AND reconciled=0').run(owner,recipient).changes),1);
+ const seed=ownerPrimaryGatewayOnboarding(f.env.PCC_PILOT_CONFIG);atomic(seed.initialiseGateway);
+ a.equal(f.db.prepare(seed.verifyGateway).get().exact_gateway_initial_state,1);
+ f.env.PCC_OWNER_PRIMARY_GATEWAY_POLICY=JSON.stringify({...JSON.parse(seed.policy),importEnabled:true}); // synthetic acceptance only
+ await browserDashboard(f,cookie,{gateway:true});
+});

@@ -22,6 +22,6 @@ function GatewayView({controller,shortcutScope}:{controller:DirectoryController;
   {state.notice&&<p role="status">{state.notice}</p>}
   {state.writeBlocked&&state.status==='ready'&&!state.busy&&<p>Directory is read-only until write admission is verified.</p>}
   {/* Keep the persistent controller mounted across temporary directory failures. */}
-  {shortcutScope?<PersistentGatewayLauncher directory={state.directory} status={state.status} editorKey={state.resetVersion} writeBlocked={state.writeBlocked} mutate={controller.mutate} scope={shortcutScope}/>:<GatewayLauncher key={state.resetVersion} directory={state.directory} status={state.status} writeBlocked={state.writeBlocked} mutate={controller.mutate}/>}
+  {shortcutScope?<PersistentGatewayLauncher directory={state.directory} status={state.status} editorKey={state.resetVersion} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} scope={shortcutScope}/>:<GatewayLauncher key={state.resetVersion} directory={state.directory} status={state.status} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey}/>}
  </section>;
 }

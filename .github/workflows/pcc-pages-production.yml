@@ -122,7 +122,7 @@ jobs:
           done
           dir="$RUNNER_TEMP/pcc-source/migrations/hosted-pilot"
           stage="$(find "$dir" -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')"
-          [[ "$stage" =~ ^[789]$ ]]
+          [[ "$stage" =~ ^(7|8|9|10)$ ]]
           same=no
           if git -C "$RUNNER_TEMP/pcc-source" diff --quiet "$PARENT" "$SOURCE" -- migrations/; then same=yes; fi
           node scripts/pcc-pages-production-publish.mjs "$RUNNER_TEMP/pcc-pages" "$SOURCE" "$PARENT" "$TREE" "$LOCK" "$dir" "$stage" "$same"
