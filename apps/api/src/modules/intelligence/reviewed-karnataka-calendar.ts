@@ -4,6 +4,9 @@
 import {importFestivalCalendar,type FestivalRow} from './upstream/public-feeds';
 const DOCUMENT='https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf';
 export const CALENDAR_CHECKED_AT='2026-12-21T06:14:22.000Z';
+// Seven independently selected factual Bengaluru dates, not a scraped calendar.
+const KANNADA_SOURCE="https://www.drikpanchang.com/kannada/calendar/kannada-calendar.html?geoname-id=1277333&year=2027";
+const regionalObservances=[["rama-navami","Shri Rama Navami","2027-04-15"],["hanuman-jayanti","Hanuman Jayanti (Chaitra)","2027-04-20"],["guru-purnima","Guru Purnima","2027-07-18"],["nagara-panchami","Nagara Panchami","2027-08-06"],["varalakshmi-vrat","Varalakshmi Vrat","2027-08-13"],["raksha-bandhan","Raksha Bandhan","2027-08-17"],["krishna-janmashtami","Krishna Janmashtami","2027-08-25"]] as const;
 const publicHolidays=[
  ['makara-sankranti','Makara Sankranti','2027-01-15'],
  ['republic-day','Republic Day','2027-01-26'],
@@ -40,6 +43,7 @@ export function reviewedKarnatakaCalendar(now:number):readonly FestivalRow[]|nul
  return importFestivalCalendar([
   ...publicHolidays.map(([id,title,date])=>({id,title,date,kind:'public_holiday',sources:[DOCUMENT]})),
   ...notedObservances.map(([id,title,date])=>({id,title,date,kind:'observance',sources:[DOCUMENT]})),
+  ...regionalObservances.map(([id,title,date])=>({id,title,date,kind:'observance',sources:[KANNADA_SOURCE]})),
   {id:'yugadi',title:'Yugadi (Kannada New Year)',date:'2027-04-07',kind:'observance',sources:['https://www.mypanchang.com/ugadi?locid=8388604&yr=2027','https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027']}
  ]);
 }

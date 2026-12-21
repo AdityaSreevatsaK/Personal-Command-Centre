@@ -54,7 +54,7 @@ export function createPublicNewsCacheRead(port:PublicNewsCachePort,resolve:(r:Re
  return async(r,b,id)=>{
   try{
    const u=new URL(r.url);
-   if(r.method!=='GET'||u.origin!==p.origin||u.pathname!=='/api/v1/intelligence/v2'||u.search)return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:id}},{status:404});
+   if(!['GET','POST'].includes(r.method)||u.origin!==p.origin||u.pathname!=='/api/v1/intelligence/v2'||u.search||r.method==='POST'&&(r.body!==null||r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==b.principal.csrf))return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:id}},{status:404});
    if(b.principal.ownerId!==p.ownerId||b.principal.revoked!==false||b.recipientScope!==p.recipient||b.authorityEpoch!==p.authorityEpoch||b.recoveryEpoch!==p.recoveryEpoch||b.configRevision!==p.configRevision)return failure(id);
    const deadline=Math.min(b.scopeExpiresAtMs,b.principal.expiresAtMs,Date.parse(p.validUntil));let last=b.requestNowMs;
    const now=()=>{const n=clock();if(r.signal.aborted||!ms(n)||n<last||n>=deadline)throw Error('UNAVAILABLE');last=n;return n;};
@@ -74,13 +74,13 @@ export function createPublicNewsCacheRead(port:PublicNewsCachePort,resolve:(r:Re
    // A warm read incurs no claim writes or external calls. A malformed or
    // absent snapshot does not waive the existing durable six-hour CAS.
    let snapshots=await readAll();
-   const dueAt=now(),due=SOURCES.filter((_s,i)=>{const row=snapshots[i][0];return !exact(row,['attempted_ms','next_ms','snapshot_json'])||!ms(row.next_ms)||row.next_ms<=dueAt;});
+   const dueAt=now(),due=SOURCES.filter((_s,i)=>{const row=snapshots[i]?.[0];return !exact(row,['attempted_ms','next_ms','snapshot_json'])||!ms(row.next_ms)||row.next_ms<=dueAt;});
    let stale=false;
-   if(due.length){
+   if(r.method==='POST'&&due.length){
     await fresh();
     const claimSQL="INSERT INTO pcc_public_news_cache(source,attempted_ms,next_ms,snapshot_json) SELECT ?,"+DB_NOW+","+DB_NOW+"+"+INTERVAL+",NULL WHERE "+gate.sql+" ON CONFLICT(source) DO UPDATE SET attempted_ms=excluded.attempted_ms,next_ms=excluded.next_ms WHERE pcc_public_news_cache.next_ms<="+DB_NOW+" RETURNING attempted_ms";
     const claims=await batchRows(due.map(s=>({sql:claimSQL,args:[s,...gate.args]})));
-    const accepted=due.flatMap((s,i)=>{const c=claims[i][0];if(c===undefined)return [];if(!exact(c,['attempted_ms'])||!ms(c.attempted_ms)||c.attempted_ms>now())throw Error('UNAVAILABLE');return [{s,attempted:c.attempted_ms}];});
+    const accepted=due.flatMap((s,i)=>{const c=claims[i]?.[0];if(c===undefined)return [];if(!exact(c,['attempted_ms'])||!ms(c.attempted_ms)||c.attempted_ms>now())throw Error('UNAVAILABLE');return [{s,attempted:c.attempted_ms}];});
     if(accepted.length){
      await fresh();
      const outcomes=await Promise.allSettled(accepted.map(async({s,attempted})=>{
@@ -105,7 +105,7 @@ export function createPublicNewsCacheRead(port:PublicNewsCachePort,resolve:(r:Re
    const batches:SourceBatch[]=[];
    const sources:{source:Source;status:'fresh'|'stale'|'unavailable';observedAt:string|null;nextAttemptAt:string|null}[]=[];
    for(let i=0;i<SOURCES.length;i++){
-    const s=SOURCES[i],row=snapshots[i][0],t=now();
+    const s=SOURCES[i]!,row=snapshots[i]?.[0],t=now();
     const valid=exact(row,['attempted_ms','next_ms','snapshot_json'])&&ms(row.attempted_ms)&&ms(row.next_ms)&&row.next_ms===row.attempted_ms+INTERVAL&&row.attempted_ms<=t;
     const accepted=valid?cached(s,{attempted_ms:row.attempted_ms,snapshot_json:row.snapshot_json},policy(p,s),t):null;
     const projected=accepted?projectPublic([accepted.batch],[policy(p,s)],new Date(t).toISOString(),accepted.stale):null;

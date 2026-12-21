@@ -191,7 +191,7 @@ export function createApplication(ports:ApplicationPorts){
      const response=await p.reconcile(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
     }
     if(request.method==='GET'){const response=await p.read(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);}
-    const root=path.split('/')[3]!,allowed=p.mutate&&Object.hasOwn(writes,root)?writes[root]!:[];
+    const root=path.split('/')[3]!,allowed=path==='/api/v1/intelligence/v2'&&p.mutate?['POST']:p.mutate&&Object.hasOwn(writes,root)?writes[root]!:[];
     if(!p.mutate||!allowed.includes(request.method))return method(['GET',...allowed].join(', '));
     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
    }
