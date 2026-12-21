@@ -1,3 +1,5 @@
+import {createOwnerPrimaryProductivity,type OwnerPrimaryProductivityPolicy} from './owner-primary-productivity';
+import {createMountedDirectoryRoute,type GatewayDirectoryWritePort} from '../modules/gateway/directory-route';
 import {createNotesRoute} from '../modules/productivity/notes-route';
 import {envelopeBytes} from '../modules/productivity/note-envelope';
 import {createNotesSharedPort,type NotesSharedProofPort} from './notes-shared-admission';
@@ -52,7 +54,7 @@ export type ReadPorts=Readonly<{
  automation?:Readonly<{db:PreferencesDatabase;retention:PageRetention}>;
  intelligence?:IntelligenceReadPort;
 }>;
-export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>};
+export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;ownerPrimaryProductivity?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryProductivityPolicy;cursorKey:CryptoKey}>;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>;gatewayDirectory?:GatewayDirectoryWritePort};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 function binding(c:ApplicationContext):ReadBinding{
  const {kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked}=c.principal;
@@ -196,7 +198,7 @@ function notesHandler(port:NonNullable<AssemblyOptions['notes']>,resolve:Resolve
  };
 }
 export function createAssembledApplication(options:AssemblyOptions){
- const {readPorts,productivityWrites,healthWrites,finance,notes,gatewayShortcuts,...auth}=options,clock=auth.clock??Date.now;
+ const {readPorts,productivityWrites,ownerPrimaryProductivity,healthWrites,finance,notes,gatewayShortcuts,gatewayDirectory,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db&&(!productivityWrites.canonicalOnly||Object.is(productivityWrites.db,auth.db))?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;
@@ -216,6 +218,7 @@ export function createAssembledApplication(options:AssemblyOptions){
    return {read:healthRead(port,resolve,clock),write:healthWriteEnabled&&healthWrites?createHealthWriteRoute(healthWrites,{profile:b=>port.profile(binding(b)),grant:(p,id,n)=>port.authority.grant(p,id,n)},resolve,auth.origin,clock):null};
   };
   const healthSelect=health?.selection?healthSelection(health,resolve,auth.origin,clock):null;
+  const primary=ownerPrimaryProductivity&&!readPorts.productivity&&!productivityWrites&&!notes&&Object.is(ownerPrimaryProductivity.db,auth.db)?createOwnerPrimaryProductivity(ownerPrimaryProductivity.db,ownerPrimaryProductivity.policy,ownerPrimaryProductivity.cursorKey,resolve,clock):null;
   const productivity=readPorts.productivity?productivityRead(readPorts.productivity,resolve,clock):null;
   // The notes mount is admitted only on the same authenticated primary DB and
   // with explicit independent proof; existing productivity routes remain intact.
@@ -231,16 +234,19 @@ export function createAssembledApplication(options:AssemblyOptions){
   // Only V2-only mounting is new; bind it to the actual authenticated primary.
   // The original legacy/dual contract and request-level V2 DB identity remain.
   const mountedIntelligence=intelligence&&(legacyIntelligence||Object.is(intelligence.db,auth.db))?intelligence:null;
+  // Directory mutations exist only with the explicit shared provider on the authenticated primary.
+  const directory=g&&gatewayDirectory&&Object.is(g.db,auth.db)&&Object.is(gatewayDirectory.db,auth.db)?createMountedDirectoryRoute(g,gatewayDirectory,resolve,auth.origin,clock):null;
   const features:FeatureRegistry={
    ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
    ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),
    ...(mountedIntelligence?{intelligence:{enabled:true,read:intelligenceRead(mountedIntelligence,resolve,clock),...(legacyIntelligence?{prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),legacyIntelligence,signal,clock);}}:{})} as const}:{}),
+   ...(primary?{productivity:{enabled:true,...primary} as const}:{}),
    ...(productivity?{productivity:{enabled:true,
     read:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):new URL(r.url).pathname==='/api/v1/productivity/write-status'?(write?write.status(r,c,id):ok({writable:false})):productivity(r,c,id),
     ...(write||notesRoute?{mutate:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):write?write.mutate(r,c,id):fail('NOT_FOUND',id)}:{}),
     ...(notesRoute||write?{reconcile:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):write?write.reconcile(r,c,id):fail('UNAVAILABLE',id)}:{})
    } as const}:{}),
-   ...(readPorts.gateway?{gateway:{enabled:true,read:gatewayRead(readPorts.gateway,resolve,clock)} as const}:{}),
+   ...(g?{gateway:{enabled:true,read:directory??gatewayRead(g,resolve,clock),...(directory?{mutate:directory,reconcile:directory}:{})} as const}:{}),
    ...(health?{health:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>{
     const routes=healthData(r)!;
     return /^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/write-status$/.test(new URL(r.url).pathname)?(routes.write?routes.write.status(r,c,id):ok({state:'unavailable'})):routes.read(r,c,id);

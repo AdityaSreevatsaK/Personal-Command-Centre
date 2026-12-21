@@ -3,13 +3,15 @@ import {beginInitialisationProbe,diagnosticMode,INIT_PROOF,type InitStage} from 
 import {beginPilotCallbackDiagnostic,type CallbackStage} from './auth/callback-diagnostic';
 // Hosted, synthetic, read-only pilot entry. No default credentials, fixture
 // verifier, domain writes, scheduler, real records or production recovery.
+import {parseOwnerPrimaryPolicy,ownerPrimaryCursorKey} from './core/owner-primary-productivity';
+import type {AdmissionDatabase} from './core/productivity-admission';
 import type {CompositionOptions} from './core/authenticated-application';
 import {createAssembledApplication,type ReadPorts} from './core/assembled-application';
 import type {V2PrimaryDatabase} from './modules/intelligence/v2-primary-read';
 import {createRs256OidcVerifier,type VerifierFailure} from './auth/oidc-rs256';
 import type {AuthDatabase} from './auth/auth-storage';
 import type {PreferencesDatabase} from './core/preferences-storage';
-type DB=AuthDatabase&PreferencesDatabase&V2PrimaryDatabase;
+type DB=AuthDatabase&PreferencesDatabase&V2PrimaryDatabase&AdmissionDatabase;
 const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.freeze({
  exchange_input:'TOKEN_INPUT',token_transport:'TOKEN_TRANSPORT',token_http:'TOKEN_HTTP',token_body:'TOKEN_BODY',
  id_token_shape:'TOKEN_SHAPE',jwt_header:'JWT_HEADER',jwks_transport:'JWKS_TRANSPORT',jwks_http:'JWKS_HTTP',
@@ -17,7 +19,7 @@ const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.free
  claims_clock:'CLAIMS_CLOCK',claims_issuer:'CLAIMS_ISSUER',claims_subject:'CLAIMS_SUBJECT',claims_audience:'CLAIMS_AUDIENCE',
  claims_nonce:'CLAIMS_NONCE',claims_time:'CLAIMS_TIME',claims_hash:'TOKEN_HASH',final_clock:'TOKEN_TIME'
 });
-export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string}>;
+export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string}>;
 const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/authorize',tokenEndpoint=issuer+'/oauth/token',jwksUri=issuer+'/oauth/jwks';
 async function readinessStatus(db:DB,c:Config,clock:()=>number):Promise<InitStage>{
  const start=clock();if(!configCurrent(c,start))return 'D1_CLOCK_UNVERIFIED';
@@ -71,7 +73,11 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
   if(signal.aborted||!integer(now,0)||now<c.issuedAtMs||now>=c.expiresAtMs||now>=binding.scopeExpiresAtMs||p.kind!=='owner'||p.revoked!==false||p.ownerId!==c.ownerId||p.issuer!==issuer||p.subject!==c.subject||binding.recipientScope!==c.recipient||binding.authorityEpoch!==c.authorityEpoch||binding.recoveryEpoch!==c.recoveryEpoch||binding.configRevision!==c.configRevision||!object(a)||!integer(a.authorityExpiresAtMs)||now>=a.authorityExpiresAtMs)return null;
   return structuredClone(a);
  }}}}:{};
- const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
+ // Separate optional policy, never part of the working auth config. Invalid/absent policy leaves base login intact.
+ const primaryPolicy=parseOwnerPrimaryPolicy(env.PCC_OWNER_PRIMARY_TASKS_POLICY,c);
+ // Failure of the optional domain key cannot break the verified base login.
+ const primary=primaryPolicy?await ownerPrimaryCursorKey(primaryPolicy).then(cursorKey=>({db:env.DB,policy:primaryPolicy,cursorKey}),()=>undefined):undefined;
+ const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(primary?{ownerPrimaryProductivity:primary}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
  stage='ROOT_RESPONSE_UNVERIFIED';
  // A diagnostic request cannot carry a session or be passed to OAuth; only
  // exercise the anonymous static entry on the exact query-free root.

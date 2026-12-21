@@ -13,9 +13,10 @@ export function createPagesApplication(transport:typeof fetch=fetch,clock:()=>nu
    if(typeof raw!=='string'||!c||c.mode!=='owner-read-only')return pilotDenied(request);
    if(url.origin!==c.origin)return pilotDenied(request,403);
    const key=env.PCC_AUTH_KEY_HEX;if(typeof key!=='string')return pilotDenied(request);
-   // Only the existing production DB/assets/config/key bindings; no diagnostic
-   // mode, legacy confidential fallback or independent domain grant.
-   return await app.fetch(request,{DB:env.DB,ASSETS:env.ASSETS,PCC_PILOT_CONFIG:raw,PCC_AUTH_KEY_HEX:key});
+   // Forward only the explicitly proposed ordinary-task policy, never arbitrary
+   // environment bindings. Absent/malformed policy cannot grant a domain.
+   const policy=env.PCC_OWNER_PRIMARY_TASKS_POLICY;
+   return await app.fetch(request,{DB:env.DB,ASSETS:env.ASSETS,PCC_PILOT_CONFIG:raw,PCC_AUTH_KEY_HEX:key,...(typeof policy==='string'?{PCC_OWNER_PRIMARY_TASKS_POLICY:policy}:{})});
   }catch{return pilotDenied(request);}
  }});
 }

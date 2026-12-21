@@ -81,3 +81,27 @@ test('canonical write issuer receives exact decoded command fingerprint before d
  wrong=false;const response=await route.mutate(request('original'),await current(),'fixture');a.equal(response.status,201);a.deepEqual(await response.json(),{ok:true,data:{id:target,kind:'task',revision:1}});a.equal(calls,2);
  a.equal(f.rows('attempt')[0].idem_key,'original');a.equal(f.rows('attempt')[0].digest,digest);a.equal(f.rows('receipt').length,1);
 });
+
+test('explicit ordinary primary policy mounts actual canonical task CRUD and receipt across route recreation',async t=>{
+ const f=fixture(t),{createOwnerPrimaryProductivity,parseOwnerPrimaryPolicy,ownerPrimaryCursorKey}=require('../.build/apps/api/src/core/owner-primary-productivity');
+ const c=()=>({...f.current(),scopeExpiresAtMs:f.expiry});
+ const config={mode:'owner-read-only',origin:'https://fixture-pcc.pages.dev',ownerId:owner,recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2};
+ const raw=JSON.stringify({...config,mode:'owner-primary-tasks-v1',cursorKeyHex:'ab'.repeat(32)});
+ const p=parseOwnerPrimaryPolicy(raw,config);a.ok(p);a.equal(parseOwnerPrimaryPolicy(raw,{...config,recoveryEpoch:4}),null);a.equal(parseOwnerPrimaryPolicy(raw,{...config,mode:'synthetic-read-only'}),null);
+ const cursor=await ownerPrimaryCursorKey(p),mount=(db=f.port())=>createOwnerPrimaryProductivity(db,p,cursor,async()=>c(),Date.now);
+ const headers=(key,rev)=>({Origin:config.origin,'X-CSRF-Token':csrf,'Idempotency-Key':key,'Content-Type':'application/json',...(rev?{'If-Match':'"'+rev+'"'}:{})});
+ const create=(key)=>new Request(config.origin+'/api/v1/tasks',{method:'POST',headers:headers(key),body:JSON.stringify({title:'Ordinary task',due:null,priority:'normal',category:null})});
+ const list=()=>new Request(config.origin+'/api/v1/tasks?limit=25');
+ let route=mount();a.deepEqual(await (await route.read(list(),c(),'x')).json(),{ok:true,data:{items:[],nextCursor:null}});
+ const malformed=new Request(config.origin+'/api/v1/tasks',{method:'POST',headers:headers('malformed'),body:JSON.stringify({title:'',due:null,priority:'normal',category:null})});
+ a.equal((await route.mutate(malformed,c(),'x')).status,503);a.equal(f.rows('attempt').length,0);a.equal(f.rows('retention').length,1);
+ const res=await route.mutate(create('owner-create'),c(),'x');a.equal(res.status,201);const item=(await res.json()).data;
+ route=mount();const found=(await (await route.read(list(),c(),'x')).json()).data.items;a.equal(found.length,1);a.equal(found[0].id,item.id);
+ const patch=new Request(config.origin+'/api/v1/tasks/'+item.id,{method:'PATCH',headers:headers('owner-complete',1),body:JSON.stringify({op:'complete'})});a.equal((await route.mutate(patch,c(),'x')).status,200);
+ const duplicate=new Request(config.origin+'/api/v1/tasks/'+item.id,{method:'PATCH',headers:headers('owner-noop',2),body:JSON.stringify({op:'complete'})});a.equal((await route.mutate(duplicate,c(),'x')).status,503);a.equal(f.rows('attempt').length,2);
+ const receipt=()=>new Request(config.origin+'/api/v1/productivity/reconcile',{method:'POST',headers:{Origin:config.origin,'X-CSRF-Token':csrf,'Idempotency-Key':'owner-complete','X-PCC-Productivity-Operation':'PATCH:task:'+item.id}});
+ a.deepEqual(await (await mount().reconcile(receipt(),c(),'x')).json(),{ok:true,data:{id:item.id,kind:'task',revision:2}});
+ const del=new Request(config.origin+'/api/v1/tasks/'+item.id,{method:'DELETE',headers:headers('owner-delete',2)});a.equal((await route.mutate(del,c(),'x')).status,200);a.equal((await (await mount().read(list(),c(),'x')).json()).data.items.length,0);
+ a.equal(f.rows('receipt').length,3);a.equal(f.rows('authority')[0].mutation_epoch,3);
+ f.db.prepare('UPDATE tx_authority SET enabled=0').run();a.equal((await route.read(list(),c(),'x')).status,503);a.equal((await route.mutate(create('blocked'),c(),'x')).status,503);
+});
