@@ -1,5 +1,6 @@
 // Real application composition. No default verifier, persistence, module or fixture mount.
 import {authorize,type Principal} from '../auth/context';
+import {workspaceOperations} from '../../../../packages/shared-core/daily-overview';
 import {HTTP_STATUS,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
 export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number}>;
@@ -38,6 +39,7 @@ function launcher(path:string):LauncherRoute|null{
 }
 // Fixed route ownership; specialists validate their subpath, query, scope and body.
 export function featureFor(path:string):FeatureId|null{
+ if(path===workspaceOperations.getDailyPriorities.path)return 'productivity';
  if(['/api/v1/launcher/shortcuts','/api/v1/launcher/shortcuts/write-status','/api/v1/launcher/shortcuts/reconcile'].includes(path))return 'gateway-shortcuts';
  if(launcher(path))return 'gateway';
  if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';

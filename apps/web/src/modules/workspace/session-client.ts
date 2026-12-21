@@ -43,10 +43,11 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  // Recheck the exact status credential; never rebind an existing protected view.
  async function verifyCurrent(key:string,signal:AbortSignal):Promise<boolean>{
   if(signal.aborted||!current(key))return false;const prior=credential!;
-  try{const [r,me]=await Promise.all([call('/api/v1/auth/session',{method:'GET',signal}),call('/api/v1/me',{method:'GET',signal})]);if(signal.aborted||!current(key))return false;
-   if(r.status!==200)throw Error('UNAVAILABLE');const data=decode(await boundedJson(r),clock());if(signal.aborted||!current(key))return false;
-   if(!data||data.csrf!==prior.csrf||data.expiresAtMs!==prior.expiresAtMs)throw Error('UNAVAILABLE');
-   if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),data,clock());if(signal.aborted||!current(key))return false;if(!scope||scope.preferencesWritable!==prior.preferencesWritable||!sameCapabilities(scope.capabilities,prior.capabilities))throw Error('UNAVAILABLE');return true;
+  try{const me=await call('/api/v1/me',{method:'GET',signal});if(signal.aborted||!current(key))return false;
+   // /me independently resolves the same owner session + scope and returns exact
+   // csrf, expiry, capabilities and write admission. Recheck against prior, not
+   // a caller claim; no TTL reuse or skipping pre/post verification.
+   if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),prior,clock());if(signal.aborted||!current(key))return false;if(!scope||scope.preferencesWritable!==prior.preferencesWritable||!sameCapabilities(scope.capabilities,prior.capabilities))throw Error('UNAVAILABLE');return true;
   }catch{if(!signal.aborted&&current(key))retire('unavailable','Session changed or could not be verified.');return false;}
  }
  async function logout(){
