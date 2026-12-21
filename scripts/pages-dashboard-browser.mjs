@@ -162,12 +162,12 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await nav('Notifications');await until(()=>visible('No open tasks or goals due today or overdue.'));
    assert.equal(await visible('fixture-deadline-first'),false);
    const second=await task('fixture-deadline-second');assert.ok(second.id);
-   await nav('Briefing and calendar');await until(()=>visible('Synthetic UN briefing'));await until(()=>visible('fixture-deadline-second'));
+   await nav('Notifications');await until(()=>visible('fixture-deadline-second'));await nav('Briefing and calendar');await until(()=>visible('Synthetic UN briefing'));
    assert.equal(await visible('Daily briefing'),true);assert.equal(await visible('Synthetic AI metadata'),true);assert.equal(sourceCalls(),5);
    const reload='[...document.querySelectorAll("button")].find(x=>x.textContent==="Refresh sources"&&!x.disabled)';
    await until(()=>b.run('!!('+reload+')'));await b.run('('+reload+').click();true');
    await until(()=>visible('Synthetic UN briefing'));assert.equal(sourceCalls(),5);
-   await nav('Overview');await nav('Briefing and calendar');await until(()=>visible('Synthetic UN briefing'));await until(()=>visible('fixture-deadline-second'));
+   await nav('Overview');await nav('Briefing and calendar');await until(()=>visible('Synthetic UN briefing'));await nav('Notifications');await until(()=>visible('fixture-deadline-second'));
    assert.equal(sourceCalls(),5);assert.equal(bridgeError,false);
    console.log('PCC_BROWSER_BRIEFING_OK visible-only refresh, persisted deadline removal, daily briefing and bounded source reload');
    return;
