@@ -77,6 +77,11 @@ export function mutate(c:Context,current:Item|null,expected:number|null,command:
    const next:Milestone={id:command.id,title:command.title.trim(),done:command.done};
    item={...item,milestones:existing?current.milestones.map(m=>m.id===next.id?next:m):[...current.milestones,next]};break;
   }
+  case 'milestone-remove': {
+   if(!fields(command,['op','id'])||current.kind!=='goal'||!id(command.id))return bad('INVALID_INPUT');
+   if(!current.milestones.some(m=>m.id===command.id))return bad('NOT_FOUND');
+   item={...item,milestones:current.milestones.filter(m=>m.id!==command.id)};break;
+  }
   case 'arm': {
    if(!fields(command,['op','confirmDuplicateRisk'])||typeof command.confirmDuplicateRisk!=='boolean'||current.status!=='open'||!current.due||current.due<c.now)return bad('INVALID_INPUT');
    // A claimed generation must settle or be reconciled before explicit reissue.

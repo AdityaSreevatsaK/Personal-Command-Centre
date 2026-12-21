@@ -178,7 +178,7 @@ export function createApplication(ports:ApplicationPorts){
     if(!p.mutate||!allowed.includes(request.method))return method(['GET',...allowed].join(', '));
     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
    }
-   if(request.method!=='GET'||url.search||!(path==='/'||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)))return fail('NOT_FOUND',id);
+   if(request.method!=='GET'||url.search||!(path==='/'||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg"].includes(path)))return fail('NOT_FOUND',id);
    const response=await ports.assets(request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}return secure(response,false);
   }catch{return fail('INTERNAL',id);}
  }};
