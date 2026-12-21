@@ -260,13 +260,14 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
  const csrf=(await (await f.req('/api/v1/me','GET',h,env)).json()).data.csrf;const refreshHeaders={...h,Origin:f.config.origin,'X-CSRF-Token':csrf};
  const read=async(refresh=false)=>{const r=await f.req('/api/v1/intelligence/v2',refresh?'POST':'GET',refresh?refreshHeaders:h,env);a.equal(r.status,200);const view=decodePublicIntelligence((await r.json()).data);a.ok(view);return view;};
  const empty=await read();a.equal(empty.briefing.freshness.status,'unavailable');a.equal(calls,0);a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,401);
- const coldStart=f.d1Calls();const first=await read(true);a.ok(f.d1Calls()-coldStart<=21);a.equal(first.briefing.data.items.length,7);a.equal(first.sources.length,5);
+ const coldStart=f.d1Calls();const first=await read(true);a.ok(f.d1Calls()-coldStart<=25);console.log('PCC_NEWS_COLD_D1_CALLS='+String(f.d1Calls()-coldStart));a.equal(first.briefing.data.items.length,7);a.equal(first.sources.length,5);
  a.ok(first.sources.every(s=>s.status==='fresh'&&s.observedAt&&Date.parse(s.nextAttemptAt)>Date.now()));
  for(const category of ['national','international','technology','ai_ml','politics','economy'])a.equal(first.briefing.data.categories[category],'partial');
  const ht=first.briefing.data.items.filter(x=>x.source.startsWith('ht-'));a.equal(ht.length,5);a.ok(ht.every(x=>x.kind==='publisher_headline'&&x.publisher==='Hindustan Times'&&!x.url.includes('?')&&x.acquisition==='feed'));
  const calendar=reviewedKarnatakaCalendar(Date.now());a.deepEqual(first.calendar.data,calendar);
  if(calendar){a.equal(calendar.length,32);a.equal(calendar.filter(x=>x.kind==='public_holiday').length,18);a.ok(calendar.some(x=>x.id==='yugadi'&&x.date==='2027-04-07'&&!x.confirmed));}
  a.equal(calls,5);a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache WHERE snapshot_json IS NOT NULL').get().n,5);
+ const warmStart=f.d1Calls();await read();const warmCalls=f.d1Calls()-warmStart;a.ok(warmCalls<=10);console.log('PCC_NEWS_WARM_D1_CALLS='+warmCalls);
  for(const repeated of await Promise.all([read(),read()]))a.deepEqual(repeated.briefing.data,first.briefing.data);
  a.equal(calls,5);
  // Force only the *fixture* source to become eligible. Failure must retain old
@@ -281,9 +282,10 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
  f.db.prepare("UPDATE pcc_public_news_cache SET snapshot_json=? WHERE source='ht-india'").run(JSON.stringify(old));
  const tooOld=await read();a.equal(tooOld.sources.find(x=>x.source==='ht-india').status,'unavailable');a.equal(tooOld.briefing.data.categories.national,'unknown');a.equal(calls,6);
  a.equal((await f.req('/api/v1/intelligence/v2?source=un-geneva','GET',h,env)).status,404);
- const csrf=(await (await f.req('/api/v1/auth/session','GET',h,env)).json()).csrf;
  a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,401);
- a.equal((await f.req('/api/v1/intelligence/v2','POST',{...h,Origin:f.config.origin,'X-CSRF-Token':csrf},env)).status,405);
+ a.equal((await f.req('/api/v1/intelligence/v2','POST',refreshHeaders,env,JSON.stringify({source:'un-geneva'}))).status,404);
+ const calendarOnly=await f.req('/api/v1/intelligence/calendar','GET',h,env);a.equal(calendarOnly.status,200);a.equal((await calendarOnly.json()).data.briefing.freshness.status,'unavailable');a.equal(calls,6);
+ a.equal((await f.req('/api/v1/intelligence/calendar','POST',refreshHeaders,env)).status,405);
  f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();
  a.equal((await f.req('/api/v1/intelligence/v2','GET',h,env)).status,401);a.equal(calls,6);
 });

@@ -107,15 +107,16 @@ function LegacyIntelligenceHost({session,instanceKey}:Host){
  return <section aria-label="Intelligence"><h2>Briefing and calendar</h2><div role="group" aria-label="Choose intelligence view"><button aria-pressed={kind==='briefing'} onClick={()=>{setView(null);setKind('briefing')}}>Briefing</button><button aria-pressed={kind==='calendar'} onClick={()=>{setView(null);setKind('calendar')}}>Calendar</button><button onClick={()=>setRefresh(x=>x+1)}>Refresh</button></div>{failed?<p role="alert">Intelligence unavailable.</p>:!view?<p role="status">Loading verified sources…</p>:view.status==='unavailable'?<p role="status">No independently admitted source coverage.</p>:<><p>{view.status==='fresh'?'Fresh':'Stale'} · Partial coverage · {view.observedAt}</p>{view.items.length===0?<p>No items in the available source coverage.</p>:<ul>{view.items.map(x=><li key={x.id}><strong>{x.title}</strong><p>{x.publisher} · {x.date}</p></li>)}</ul>}</>}</section>;
 }
 function IntelligenceHost({session,instanceKey,page='briefing'}:Host&{page?:'briefing'|'calendar'}){
- const read=useMemo(()=>transport({session,instanceKey},'intelligence',p=>p==='/api/v1/intelligence/v2'),[session,instanceKey]);
- const port=useMemo(()=>({read:(signal:AbortSignal)=>data(read,'/api/v1/intelligence/v2',signal),refresh:async(signal:AbortSignal)=>{
+ const path=page==='calendar'?'/api/v1/intelligence/calendar':'/api/v1/intelligence/v2';
+ const read=useMemo(()=>transport({session,instanceKey},'intelligence',p=>p===path),[session,instanceKey,path]);
+ const port=useMemo(()=>({read:(signal:AbortSignal)=>data(read,path,signal),refresh:async(signal:AbortSignal)=>{
   if(!await session.verifyFeature(instanceKey,'intelligence',signal)||signal.aborted)throw Error('UNAVAILABLE');
   const csrf=session.csrfFor(instanceKey);if(!csrf)throw Error('UNAVAILABLE');
   const r=await fetch('/api/v1/intelligence/v2',{method:'POST',headers:{'X-CSRF-Token':csrf},credentials:'same-origin',cache:'no-store',redirect:'error',signal});
   if(!r.ok||!await session.verifyFeature(instanceKey,'intelligence',signal)||signal.aborted)throw Error('UNAVAILABLE');
-  const x:unknown=await r.json();if(!object(x)||x.ok!==true||Object.keys(x).length!==2||!Object.hasOwn(x,'data')||!session.canAccess(instanceKey,'intelligence'))throw Error('UNAVAILABLE');
-  return x.data;
- },current:()=>session.canAccess(instanceKey,'intelligence'),subscribe:session.subscribe}),[read,session,instanceKey]);
+  const x:unknown=await r.json();if(!object(x)||x.ok!==true||Object.keys(x).length!==3||!Object.hasOwn(x,'data')||!object(x.refresh)||Object.keys(x.refresh).length!==2||typeof x.refresh.claimed!=='number'||!Number.isSafeInteger(x.refresh.claimed)||x.refresh.claimed<0||x.refresh.claimed>5||typeof x.refresh.published!=='number'||!Number.isSafeInteger(x.refresh.published)||x.refresh.published<0||x.refresh.published>x.refresh.claimed||!session.canAccess(instanceKey,'intelligence'))throw Error('UNAVAILABLE');
+  return {data:x.data,claimed:x.refresh.claimed,published:x.refresh.published};
+ },current:()=>session.canAccess(instanceKey,'intelligence'),subscribe:session.subscribe}),[read,session,instanceKey,path]);
  return <ConnectedPublicIntelligence port={port} sessionKey={instanceKey} page={page}/>;
 }
 function FinanceHost({session,instanceKey}:Host){

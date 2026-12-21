@@ -41,7 +41,7 @@ export function featureFor(path:string):FeatureId|null{
  if(['/api/v1/launcher/shortcuts','/api/v1/launcher/shortcuts/write-status','/api/v1/launcher/shortcuts/reconcile'].includes(path))return 'gateway-shortcuts';
  if(launcher(path))return 'gateway';
  if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';
- if(path==='/api/v1/intelligence/v2')return 'intelligence';
+ if(path==='/api/v1/intelligence/v2'||path==='/api/v1/intelligence/calendar')return 'intelligence';
  if(path==='/api/v1/productivity/write-status'||path==='/api/v1/productivity/reconcile')return 'productivity';
  const m=/^\/api\/v1\/([a-z]+)(?:\/[A-Za-z0-9_-]{1,128}){0,4}$/.exec(path);
  if(path==='/api/v1/health/ingest'||path.startsWith('/api/v1/health/ingest/'))return null;

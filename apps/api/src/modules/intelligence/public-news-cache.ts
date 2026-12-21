@@ -26,7 +26,8 @@ export function readPublicNewsPolicy(raw:unknown,c:PilotConfig,now:number):Publi
   return Object.freeze({mode:'public-metadata-cache-v1',origin:c.origin,ownerId:c.ownerId,recipient:c.recipient,authorityEpoch:c.authorityEpoch,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,revision:p.revision,validUntil:p.validUntil});
  }catch{return null;}
 }
-const policy=(p:PublicNewsPolicy,source:Source):SourcePolicy=>({source,revision:p.revision,validUntil:p.validUntil,display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false});
+type PublicAcquisitionPolicy=Pick<PublicNewsPolicy,'revision'|'validUntil'>;
+const policy=(p:PublicAcquisitionPolicy,source:Source):SourcePolicy=>({source,revision:p.revision,validUntil:p.validUntil,display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false});
 // UN Geneva permits RSS display on personal pages; arXiv descriptive metadata
 // is CC0. No general PIB/NIST third-party rights are inferred from a hostname.
 export function publicReaderLink(s:Source,url:string):boolean{
@@ -49,59 +50,79 @@ export type PublicNewsCachePort=Readonly<{db:AuthDatabase;policy:PublicNewsPolic
 const unavailable=()=>({freshness:{status:'unavailable' as const,observedAt:null},coverage:'unknown' as const,data:null});
 const identity=(c:ApplicationContext)=>JSON.stringify([c.principal,c.recipientScope,c.authorityEpoch,c.recoveryEpoch,c.configRevision,c.scopeExpiresAtMs]);
 const failure=(id:string)=>Response.json({ok:false,error:{code:'UNAVAILABLE',correlationId:id}},{status:503});
-export function createPublicNewsCacheRead(port:PublicNewsCachePort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{
+type ReadPort=Pick<PublicNewsCachePort,'db'|'policy'>;
+type RefreshGate=Readonly<{sql:string;args:(string|number|null)[]}>;
+type RefreshAccess=Readonly<{guard:RefreshGate;fresh:()=>Promise<void>;clock:()=>number;deadline:number;signal:AbortSignal}>;
+type CacheRows=readonly (readonly unknown[])[];
+async function batchRows(db:AuthDatabase,statements:readonly {sql:string;args:(string|number|null)[]}[],now:()=>number):Promise<CacheRows>{
+ if(!statements.length||statements.length>SOURCES.length)throw Error('UNAVAILABLE');
+ const out=await db.batch(statements.map(x=>db.prepare(x.sql).bind(...x.args)));now();
+ if(out.length!==statements.length||out.some(x=>x?.success!==true||!Array.isArray(x.results)||x.results.length>1))throw Error('UNAVAILABLE');
+ return out.map(x=>x.results!);
+}
+function readAll(db:AuthDatabase,guard:RefreshGate,now:()=>number):Promise<CacheRows>{
+ const sql="SELECT attempted_ms,next_ms,snapshot_json FROM pcc_public_news_cache WHERE source=? AND (snapshot_json IS NULL OR length(CAST(snapshot_json AS BLOB))<=8192) AND "+guard.sql;
+ return batchRows(db,SOURCES.map(s=>({sql,args:[s,...guard.args]})),now);
+}
+// Acquisition is a separate internal operation, never callable by a GET.
+// Only the authenticated POST adapter below constructs an access witness today.
+// A scheduled actor must supply its own independently reviewed public-cache-only
+// authority and SQL predicate; no session emulation or unsigned HTTP trigger.
+export async function refreshPublicNewsCache(port:Readonly<{db:AuthDatabase;policy:PublicAcquisitionPolicy;fetcher:typeof fetch}>,access:RefreshAccess):Promise<Readonly<{snapshots:CacheRows;claimed:number;published:number;stale:boolean}>>{
+ const {guard:gate,fresh,clock:now,deadline,signal:requestSignal}=access;
+ const p=port.policy;
+ await fresh();let snapshots=await readAll(port.db,gate,now);
+ const dueAt=now(),due=SOURCES.filter((_s,i)=>{const row=snapshots[i]?.[0];return !exact(row,['attempted_ms','next_ms','snapshot_json'])||!ms(row.next_ms)||row.next_ms<=dueAt;});
+ let stale=false,claimed=0,published=0;
+ if(due.length){
+  await fresh();
+  const claimSQL="INSERT INTO pcc_public_news_cache(source,attempted_ms,next_ms,snapshot_json) SELECT ?,"+DB_NOW+","+DB_NOW+"+"+INTERVAL+",NULL WHERE "+gate.sql+" ON CONFLICT(source) DO UPDATE SET attempted_ms=excluded.attempted_ms,next_ms=excluded.next_ms WHERE pcc_public_news_cache.next_ms<="+DB_NOW+" RETURNING attempted_ms";
+  const claims=await batchRows(port.db,due.map(s=>({sql:claimSQL,args:[s,...gate.args]})),now);
+  const accepted=due.flatMap((s,i)=>{const c=claims[i]?.[0];if(c===undefined)return [];if(!exact(c,['attempted_ms'])||!ms(c.attempted_ms)||c.attempted_ms>now())throw Error('UNAVAILABLE');return [{s,attempted:c.attempted_ms}];});
+  claimed=accepted.length;
+  if(accepted.length){
+   await fresh();
+   const outcomes=await Promise.allSettled(accepted.map(async({s,attempted})=>{
+    const started=now(),signal=AbortSignal.any([requestSignal,AbortSignal.timeout(Math.min(5000,deadline-started))]);
+    const batch=await fetchFeed(s,policy(p,s),new Date(started).toISOString(),signal,port.fetcher,url=>publicReaderLink(s,url));
+    if(signal.aborted||!batch)return null;
+    const bytes=JSON.stringify(batch);
+    return enc.encode(bytes).length<=8192&&cached(s,{attempted_ms:attempted,snapshot_json:bytes},policy(p,s),now())?{s,attempted,bytes}:null;
+   }));
+   stale=outcomes.some(x=>x.status==='rejected'||x.value===null);
+   const publish=outcomes.flatMap(x=>x.status==='fulfilled'&&x.value!==null?[x.value]:[]);
+   if(publish.length){
+    await fresh();
+    const updateSQL="UPDATE pcc_public_news_cache SET snapshot_json=? WHERE source=? AND attempted_ms=? AND next_ms>"+DB_NOW+" AND "+gate.sql+" RETURNING attempted_ms";
+    const written=await batchRows(port.db,publish.map(x=>({sql:updateSQL,args:[x.bytes,x.s,x.attempted,...gate.args]})),now);
+    for(const [i,rows] of written.entries()){const row=rows[0];if(row===undefined)continue;if(!exact(row,['attempted_ms'])||row.attempted_ms!==publish[i]?.attempted)throw Error('UNAVAILABLE');published++;}
+    stale||=published!==publish.length;
+   }
+  }
+  await fresh();snapshots=await readAll(port.db,gate,now);
+ }
+ await fresh();return {snapshots,claimed,published,stale};
+}
+function createReadHandler(port:ReadPort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number,acquire?: (access:RefreshAccess)=>Promise<Readonly<{snapshots:CacheRows;claimed:number;published:number;stale:boolean}>>):ModuleHandler{
  const p=structuredClone(port.policy);
  return async(r,b,id)=>{
   try{
    const u=new URL(r.url);
-   if(!['GET','POST'].includes(r.method)||u.origin!==p.origin||u.pathname!=='/api/v1/intelligence/v2'||u.search||r.method==='POST'&&(r.body!==null||r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==b.principal.csrf))return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:id}},{status:404});
+   if(r.method!==(acquire?'POST':'GET')||u.origin!==p.origin||!(u.pathname==='/api/v1/intelligence/v2'||!acquire&&u.pathname==='/api/v1/intelligence/calendar')||u.search||r.body!==null||(acquire&&(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==b.principal.csrf)))return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:id}},{status:404});
    if(b.principal.ownerId!==p.ownerId||b.principal.revoked!==false||b.recipientScope!==p.recipient||b.authorityEpoch!==p.authorityEpoch||b.recoveryEpoch!==p.recoveryEpoch||b.configRevision!==p.configRevision)return failure(id);
    const deadline=Math.min(b.scopeExpiresAtMs,b.principal.expiresAtMs,Date.parse(p.validUntil));let last=b.requestNowMs;
    const now=()=>{const n=clock();if(r.signal.aborted||!ms(n)||n<last||n>=deadline)throw Error('UNAVAILABLE');last=n;return n;};
    const fresh=async()=>{now();const next=await resolve(r),n=now();if(!next||identity(next)!==identity(b)||next.requestNowMs<b.requestNowMs||next.requestNowMs>n)throw Error('UNAVAILABLE');};
    await fresh();const issued=await canonicalIssuedAt(port.db,b,deadline,now);if(issued===null)return failure(id);
    const gate=canonicalProductivityGuard(b,deadline,issued);
-   // One D1 invocation per phase, not one per feed. Keep exact original
-   // per-source canonical predicates and durable CAS; no remote retry.
-   async function batchRows(statements:{sql:string;args:(string|number|null)[]}[]){
-    if(!statements.length||statements.length>SOURCES.length)throw Error('UNAVAILABLE');
-    const out=await port.db.batch(statements.map(x=>port.db.prepare(x.sql).bind(...x.args)));now();
-    if(out.length!==statements.length||out.some(x=>x?.success!==true||!Array.isArray(x.results)||x.results.length>1))throw Error('UNAVAILABLE');
-    return out.map(x=>x.results!);
+   if(u.pathname==='/api/v1/intelligence/calendar'){
+    await fresh();const at=now(),calendar=reviewedKarnatakaCalendar(at);
+    const data:V2View={version:2,briefing:unavailable(),calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
+    await fresh();return Response.json({ok:true,data});
    }
-   const readSQL="SELECT attempted_ms,next_ms,snapshot_json FROM pcc_public_news_cache WHERE source=? AND (snapshot_json IS NULL OR length(CAST(snapshot_json AS BLOB))<=8192) AND "+gate.sql;
-   const readAll=()=>batchRows(SOURCES.map(s=>({sql:readSQL,args:[s,...gate.args]})));
-   // A warm read incurs no claim writes or external calls. A malformed or
-   // absent snapshot does not waive the existing durable six-hour CAS.
-   let snapshots=await readAll();
-   const dueAt=now(),due=SOURCES.filter((_s,i)=>{const row=snapshots[i]?.[0];return !exact(row,['attempted_ms','next_ms','snapshot_json'])||!ms(row.next_ms)||row.next_ms<=dueAt;});
-   let stale=false;
-   if(r.method==='POST'&&due.length){
-    await fresh();
-    const claimSQL="INSERT INTO pcc_public_news_cache(source,attempted_ms,next_ms,snapshot_json) SELECT ?,"+DB_NOW+","+DB_NOW+"+"+INTERVAL+",NULL WHERE "+gate.sql+" ON CONFLICT(source) DO UPDATE SET attempted_ms=excluded.attempted_ms,next_ms=excluded.next_ms WHERE pcc_public_news_cache.next_ms<="+DB_NOW+" RETURNING attempted_ms";
-    const claims=await batchRows(due.map(s=>({sql:claimSQL,args:[s,...gate.args]})));
-    const accepted=due.flatMap((s,i)=>{const c=claims[i]?.[0];if(c===undefined)return [];if(!exact(c,['attempted_ms'])||!ms(c.attempted_ms)||c.attempted_ms>now())throw Error('UNAVAILABLE');return [{s,attempted:c.attempted_ms}];});
-    if(accepted.length){
-     await fresh();
-     const outcomes=await Promise.allSettled(accepted.map(async({s,attempted})=>{
-      const started=now(),signal=AbortSignal.any([r.signal,AbortSignal.timeout(Math.min(5000,deadline-started))]);
-      const batch=await fetchFeed(s,policy(p,s),new Date(started).toISOString(),signal,port.fetcher,url=>publicReaderLink(s,url));
-      if(signal.aborted||!batch)return null;
-      const bytes=JSON.stringify(batch);
-      return enc.encode(bytes).length<=8192&&cached(s,{attempted_ms:attempted,snapshot_json:bytes},policy(p,s),now())?{s,attempted,bytes}:null;
-     }));
-     stale=outcomes.some(x=>x.status==='rejected');
-     const publish=outcomes.flatMap(x=>x.status==='fulfilled'&&x.value!==null?[x.value]:[]);
-     if(publish.length){
-      await fresh();
-      const updateSQL="UPDATE pcc_public_news_cache SET snapshot_json=? WHERE source=? AND attempted_ms=? AND next_ms>"+DB_NOW+" AND "+gate.sql+" RETURNING attempted_ms";
-      // Each update independently checks exact claim and current scope; one
-      // transactional batch means a failed batch cannot partially publish.
-      await batchRows(publish.map(x=>({sql:updateSQL,args:[x.bytes,x.s,x.attempted,...gate.args]})));
-     }
-    }
-    await fresh();snapshots=await readAll();
-   }
+   const result=acquire?await acquire({guard:gate,fresh,clock:now,deadline,signal:r.signal}):null;
+   const snapshots=result?result.snapshots:await readAll(port.db,gate,now);
+   let stale=result?.stale??false;
    const batches:SourceBatch[]=[];
    const sources:{source:Source;status:'fresh'|'stale'|'unavailable';observedAt:string|null;nextAttemptAt:string|null}[]=[];
    for(let i=0;i<SOURCES.length;i++){
@@ -117,7 +138,11 @@ export function createPublicNewsCacheRead(port:PublicNewsCachePort,resolve:(r:Re
    const data:V2View&{sources:typeof sources}={version:2,sources,briefing:view.freshness==='unavailable'||view.observedAt===null?unavailable():{freshness:{status:view.freshness,observedAt:view.observedAt},coverage:'partial',data:{categories:view.categories,items:view.items.map(x=>({...x,acquisition:'feed' as const}))}},calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
    // Final scoped release, no private history or authoritative receipt claim.
    await fresh();if(now()-at>1000)return failure(id);
-   return Response.json({ok:true,data});
+   return Response.json(result?{ok:true,data,refresh:{claimed:result.claimed,published:result.published}}:{ok:true,data});
   }catch{return failure(id);}
  };
 }
+
+// No transport is required or retained by the read-only route.
+export function createPublicNewsCacheRead(port:ReadPort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{return createReadHandler({db:port.db,policy:port.policy},resolve,clock);}
+export function createPublicNewsCacheRefresh(port:PublicNewsCachePort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{return createReadHandler({db:port.db,policy:port.policy},resolve,clock,access=>refreshPublicNewsCache({db:port.db,policy:{revision:port.policy.revision,validUntil:port.policy.validUntil},fetcher:port.fetcher},access));}
