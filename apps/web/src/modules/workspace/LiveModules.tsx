@@ -53,27 +53,38 @@ function GatewayHost({session,instanceKey}:Host){
 }
 function ProductivityHost({session,instanceKey}:Host){
  const read=useMemo(()=>transport({session,instanceKey},'productivity',p=>p==='/api/v1/productivity/write-status'||/^\/api\/v1\/(tasks|goals)\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?$/.test(p)),[session,instanceKey]);
- // The client belongs to the verified instance, not to its current write availability.
- // Keep readback and confirmed migration receipts alive on a write-only rejection.
- // A replacement session/instance still retires this gate and replaces the client.
- const gate=useMemo(()=>({enabled:false}),[read]);
- const [admitted,setAdmitted]=useState<typeof gate|null>(null);
+ const gate=useMemo(()=>({enabled:false,migration:false}),[read]);
+ const [admitted,setAdmitted]=useState<typeof gate|null>(null),[migrationReady,setMigrationReady]=useState<typeof gate|null>(null),[admissionRefresh,setAdmissionRefresh]=useState(0);
  const writable=admitted===gate&&gate.enabled;
- const check=async(signal:AbortSignal)=>{try{const x=await data(read,'/api/v1/productivity/write-status',signal);return !signal.aborted&&object(x)&&Object.keys(x).length===1&&x.writable===true;}catch{return false;}};
- useEffect(()=>{const c=new AbortController();gate.enabled=false;setAdmitted(a=>a===gate?null:a);void check(c.signal).then(ok=>{if(!c.signal.aborted&&ok){gate.enabled=true;setAdmitted(gate)}});return()=>{c.abort();gate.enabled=false}},[read,gate]);
+ const check=async(signal:AbortSignal)=>{try{
+  const x=await data(read,'/api/v1/productivity/write-status',signal);
+  if(signal.aborted||!object(x)||typeof x.writable!=='boolean'||!Object.keys(x).every(k=>k==='writable'||k==='migrationRecoveryReady')||Object.hasOwn(x,'migrationRecoveryReady')&&(typeof x.migrationRecoveryReady!=='boolean'||x.migrationRecoveryReady&&!x.writable))return {writable:false,migration:false};
+  return {writable:x.writable,migration:x.writable&&x.migrationRecoveryReady===true};
+ }catch{return {writable:false,migration:false}}};
+ const deny=()=>{gate.enabled=false;gate.migration=false;setAdmitted(a=>a===gate?null:a);setMigrationReady(a=>a===gate?null:a);};
+ useEffect(()=>{const c=new AbortController();deny();void check(c.signal).then(status=>{if(!c.signal.aborted&&status.writable){gate.enabled=true;gate.migration=status.migration;setAdmitted(gate);if(status.migration)setMigrationReady(gate)}});return()=>{c.abort();gate.enabled=false;gate.migration=false}},[read,gate,admissionRefresh]);
  const write=useMemo(()=>createScopedProductivityWrite({verify:s=>session.verifyFeature(instanceKey,'productivity',s),csrf:()=>session.csrfFor(instanceKey),invalidate:()=>session.invalidate(instanceKey)}),[session,instanceKey]);
  const client=useMemo(()=>createProductivityClient(()=>gate.enabled?session.csrfFor(instanceKey)??'':'',async(input,init)=>{
   if(init?.method==='GET')return read(input,init);
-  // Receipt resolution is independent of ordinary write admission; the existing
-  // scoped transport and server still verify the current session and original proof.
+  // Original receipt resolution remains available when ordinary admission is blocked.
+  // Do not replay the original mutation or automatically reopen the write gate.
   if(input==='/api/v1/productivity/reconcile')return write(input,init);
   if(!gate.enabled)throw Error('UNAVAILABLE');
-  const deny=()=>{gate.enabled=false;setAdmitted(a=>a===gate?null:a);};
-  const signal=init?.signal??new AbortController().signal;if(signal.aborted||!await check(signal)||signal.aborted||!gate.enabled){deny();throw Error('UNAVAILABLE');}
+  const signal=init?.signal??new AbortController().signal,status=await check(signal);
+  if(signal.aborted||!status.writable||!gate.enabled){deny();throw Error('UNAVAILABLE');}
+  if(!status.migration){gate.migration=false;setMigrationReady(a=>a===gate?null:a);}
   try{return await write(input,init);}catch(e){deny();throw e;}
  },()=>session.canAccess(instanceKey,'productivity')?session.csrfFor(instanceKey)??'':''),[read,write,gate,session,instanceKey]);
- return <ProductivityPanel client={client} readOnly={!writable}/>;
+ // Same scoped client and same D1 routes. Every batch write checks the separate
+ // explicit batch UI policy before dispatch; absence is never inferred as ready.
+ const migrationClient=useMemo(()=>{async function allowed(signal:AbortSignal){
+  const status=await check(signal);if(signal.aborted||!gate.enabled||!gate.migration||!status.writable||!status.migration){gate.migration=false;setMigrationReady(a=>a===gate?null:a);if(!status.writable)deny();throw Error('UNAVAILABLE');}
+ }
+ return {...client,create:async(kind:Parameters<typeof client.create>[0],form:Parameters<typeof client.create>[1],attempt?:Parameters<typeof client.create>[2])=>{if(!attempt)throw Error('UNAVAILABLE');await allowed(attempt.signal);return client.create(kind,form,attempt);},remove:async(item:Parameters<typeof client.remove>[0],attempt?:Parameters<typeof client.remove>[1])=>{if(!attempt)throw Error('UNAVAILABLE');await allowed(attempt.signal);return client.remove(item,attempt);}};
+ },[client,gate,read]);
+ return <ProductivityPanel client={client} migrationClient={migrationClient} readOnly={!writable} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
 }
+
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
 function AutomationHost({session,instanceKey}:Host){
  const client=useMemo(()=>createAutomationClient(noAdmission,transport({session,instanceKey},'automation',p=>/^\/api\/v1\/notifications\?limit=25(?:&cursor=[A-Za-z0-9_-]+)?$/.test(p))),[session,instanceKey]);
@@ -104,7 +115,7 @@ function IntelligenceHost({session,instanceKey}:Host){
  const [detail,setDetail]=useState(true);
  const read=useMemo(()=>transport({session,instanceKey},'intelligence',p=>p==='/api/v1/intelligence/v2'),[session,instanceKey]);
  const port=useMemo(()=>({read:(signal:AbortSignal)=>data(read,'/api/v1/intelligence/v2',signal),current:()=>session.canAccess(instanceKey,'intelligence'),subscribe:session.subscribe}),[read,session,instanceKey]);
- return <><div role="group" aria-label="Intelligence version"><button aria-pressed={!detail} onClick={()=>setDetail(false)}>Briefing overview</button><button aria-pressed={detail} onClick={()=>setDetail(true)}>Source detail and regional calendar</button></div>{detail?<ConnectedPublicIntelligence port={port} sessionKey={instanceKey}/>:<LegacyIntelligenceHost session={session} instanceKey={instanceKey}/>}</>;
+ return <><header><h2>Daily briefing</h2><p>{new Date().toLocaleDateString('en-GB',{timeZone:'Asia/Kolkata',weekday:'long',day:'numeric',month:'long',year:'numeric'})} · India time</p></header><div role="group" aria-label="Intelligence version"><button aria-pressed={detail} onClick={()=>setDetail(true)}>Current sources and calendar</button><button aria-pressed={!detail} onClick={()=>setDetail(false)}>Legacy overview</button></div>{detail?<><ConnectedPublicIntelligence port={port} sessionKey={instanceKey}/>{session.canAccess(instanceKey,'automation')&&<AutomationHost session={session} instanceKey={instanceKey}/>}</>:<LegacyIntelligenceHost session={session} instanceKey={instanceKey}/>}</>;
 }
 function FinanceHost({session,instanceKey}:Host){
  const gate=useMemo<FinancePanelGate>(()=>({

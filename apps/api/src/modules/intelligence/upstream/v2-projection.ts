@@ -19,7 +19,8 @@ const hex=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
 const ms=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=8640000000000000-330*60000;
 const instant=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const day=(n:number)=>new Date(n+330*60000).toISOString().slice(0,10);
-const source=(v:unknown):v is Source=>typeof v==='string'&&Object.hasOwn(FEEDS,v);
+// Independent V2 is unchanged. Personal newsreader publisher licences do not grant private recovery/admission.
+const source=(v:unknown):v is Source=>typeof v==='string'&&['pib','un-geneva','arxiv-ai','arxiv-se','nist-it'].includes(v)&&Object.hasOwn(FEEDS,v);
 const bindingValid=(b:RequestBinding,n:number)=>ms(n)&&b.principal.kind==='owner'&&b.principal.revoked===false&&opaque(b.principal.ownerId)&&opaque(b.principal.sessionId)&&identity(b.principal.issuer)&&identity(b.principal.subject)&&opaque(b.recipientScope)&&positive(b.authorityEpoch)&&positive(b.recoveryEpoch)&&positive(b.configRevision)&&ms(b.requestNowMs)&&b.requestNowMs<=n&&ms(b.scopeExpiresAtMs)&&ms(b.principal.expiresAtMs)&&b.scopeExpiresAtMs<=b.principal.expiresAtMs&&n<b.scopeExpiresAtMs;
 function canonicalPolicy(v:unknown,s:Source,now:number):SourcePolicy|null{
  if(!exact(v,['source','revision','validUntil','display','store','firstPartyMetadataOnly','allowFetch','allowAI'])||v.source!==s||!positive(v.revision)||!instant(v.validUntil)||Date.parse(v.validUntil)<=now||v.display!==true||v.store!==true||v.firstPartyMetadataOnly!==true||typeof v.allowFetch!=='boolean'||v.allowAI!==false)return null;

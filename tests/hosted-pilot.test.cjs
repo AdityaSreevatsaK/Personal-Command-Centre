@@ -17,7 +17,7 @@ async function fixture(t,publicClient=false,stable=false,pages=false,newsTranspo
  let assetReads=0,calls=0,nonce='',expectedChallenge='',subject=config.subject;const ASSETS={async fetch(){assetReads++;return new Response('synthetic pilot asset',{headers:{'Content-Type':'text/html'}})}};
  const signing=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
  const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid:'fixture-rsa',alg:'RS256',use:'sig'};
- const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&(input.startsWith('https://www.ungeneva.org/')||input.startsWith('https://export.arxiv.org/')))return newsTransport(input,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
+ const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&(input.startsWith('https://www.ungeneva.org/')||input.startsWith('https://export.arxiv.org/')||input.startsWith('https://www.hindustantimes.com/feeds/rss/')))return newsTransport(input,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
   if(input===issuer+'/oauth/jwks'){a.equal(init.method,'GET');return Response.json({keys:[jwk]});}
   a.equal(input,issuer+'/oauth/token');a.equal(init.method,'POST');a.equal(init.body.get('client_id'),config.clientId);a.equal(init.body.get('client_secret'),publicClient?null:'fixture-only-secret');a.equal(init.body.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(init.body.get('grant_type'),'authorization_code');a.ok(init.body.get('code_verifier').length>=43);a.equal(b64(await crypto.subtle.digest('SHA-256',Buffer.from(init.body.get('code_verifier')))),expectedChallenge);
   const iat=Math.floor(Date.now()/1000),h=b64(JSON.stringify({alg:'RS256',kid:'fixture-rsa',typ:'JWT'})),p=b64(JSON.stringify({iss:issuer,sub:subject,aud:config.clientId,nonce,iat,exp:iat+300})),sig=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,Buffer.from(h+'.'+p)));return Response.json({id_token:h+'.'+p+'.'+sig});
@@ -160,6 +160,8 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
  a.equal(await (await f.req('/','GET',h)).text(),'synthetic pilot asset');
  a.equal((await f.req('/api/v1/auth/session','GET',h)).status,200);const me=await f.req('/api/v1/me','GET',h);a.equal(me.status,200);a.deepEqual((await me.json()).data.capabilities,[]);
  a.equal((await f.req('/assets/main.js','GET',h)).status,200);
+ for(const asset of ["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg"]){a.equal((await f.req(asset)).status,401);a.equal((await f.req(asset,'GET',h)).status,200);a.equal((await f.req(asset+'?x=1','GET',h)).status,404);}
+ a.equal((await f.req('/assets/unreviewed.svg','GET',h)).status,404);
  a.equal((await f.req('/_worker.js','GET',h)).status,404);a.equal((await f.req('/_routes.json','GET',h)).status,404);
  a.equal((await f.req('https://branch.fixture-pcc.pages.dev/','GET',h)).status,403);
  f.db.prepare('UPDATE auth_owner_authority SET active=0').run();
@@ -222,19 +224,29 @@ test('Pages forwards only explicit ordinary productivity policy; same signed ses
  a.equal(f.calls(),2);
 });
 
-test('actual Pages public news cache is opt-in, scoped, current, reloadable and globally throttled',async t=>{
+test('actual Pages expanded private newsreader is opt-in, attributed, reloadable, fresh and globally throttled',async t=>{
  const {FEEDS}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
  const {decodePublicIntelligence}=require('../.build/apps/web/src/modules/intelligence/public-intelligence-model');
- let calls=0;const f=await fixture(t,true,true,true,async(url,init)=>{
+ const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar');
+ let calls=0,failedSource=null;const f=await fixture(t,true,true,true,async(url,init)=>{
   calls++;a.equal(init.method,'GET');a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.equal(init.cache,'no-store');
   a.equal(new Headers(init.headers).has('Cookie'),false);a.equal(new Headers(init.headers).has('Authorization'),false);
   const now=new Date(),date=now.toISOString(),day=date.slice(0,7).replace('-','/');
   let xml,type;
   if(url===FEEDS['un-geneva'].url){xml='<rss version="2.0"><channel><item><title>Synthetic UN briefing</title><link>https://www.ungeneva.org/en/news-media/press-release/'+day+'/synthetic-briefing</link><pubDate>'+now.toUTCString()+'</pubDate></item></channel></rss>';type='application/rss+xml';}
-  else{a.equal(url,FEEDS['arxiv-ai'].url);xml='<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Synthetic AI metadata</title><id>https://arxiv.org/abs/2612.12345v1</id><published>'+date+'</published><category term="cs.AI"/></entry></feed>';type='application/atom+xml';}
+  else if(url===FEEDS['arxiv-ai'].url){xml='<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Synthetic AI metadata</title><id>https://arxiv.org/abs/2612.12345v1</id><published>'+date+'</published><category term="cs.AI"/></entry></feed>';type='application/atom+xml';}
+  else{
+   const source=['ht-india','ht-world','ht-technology'].find(s=>FEEDS[s].url===url);a.ok(source);
+   if(source===failedSource)return new Response(null,{status:503});
+   const section=source==='ht-india'?'india-news':source==='ht-world'?'world-news':'technology';
+   const base='https://www.hindustantimes.com/'+section+'/';
+   const suffix=source==='ht-india'?'100':source==='ht-world'?'200':'300';
+   const item=(i)=>'<item><title>Synthetic '+section+' '+i+'</title><link>'+base+'headline-101797829934'+suffix+i+'.html?utm_source=rss</link><pubDate>'+now.toUTCString()+'</pubDate></item>';
+   xml='<rss version="2.0"><channel>'+item(1)+(source==='ht-technology'?'':item(2))+'</channel></rss>';type='application/rss+xml';
+  }
   const response=new Response(xml,{headers:{'Content-Type':type}});Object.defineProperty(response,'url',{value:url});return response;
  });
- f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/0007_mvp_public_news_cache.sql'),'utf8'));
+ for(const n of ['0007_mvp_public_news_cache','0008_mvp_public_news_expansion'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
  const policy={mode:'public-metadata-cache-v1',origin:f.config.origin,ownerId:f.config.ownerId,recipient:f.config.recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,revision:1,validUntil:new Date(Date.now()+86400000).toISOString()};
  const env={...f.env,PCC_PUBLIC_NEWS_POLICY:JSON.stringify(policy)};
  a.equal((await f.req('/api/v1/intelligence/v2','GET',{},env)).status,401);a.equal(calls,0);
@@ -242,18 +254,33 @@ test('actual Pages public news cache is opt-in, scoped, current, reloadable and 
  a.equal((await f.req('/api/v1/intelligence/v2','GET',h)).status,404);
  a.equal((await f.req('/api/v1/intelligence/v2','GET',h,{...env,PCC_PUBLIC_NEWS_POLICY:JSON.stringify({...policy,ownerId:'wrong-owner'})})).status,404);
  a.deepEqual((await (await f.req('/api/v1/me','GET',h,env)).json()).data.capabilities,['intelligence']);
- const response=await f.req('/api/v1/intelligence/v2','GET',h,env);a.equal(response.status,200);
- const first=decodePublicIntelligence((await response.json()).data);a.ok(first);a.equal(first.briefing.data.items.length,2);a.ok(first.briefing.data.items.every(x=>x.acquisition==='feed'));a.equal(first.calendar.data,null);a.equal(calls,2);
- a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache WHERE snapshot_json IS NOT NULL').get().n,2);
- const repeat=await Promise.all([f.req('/api/v1/intelligence/v2','GET',h,env),f.req('/api/v1/intelligence/v2','GET',h,env)]);
- for(const r of repeat){a.equal(r.status,200);a.deepEqual(decodePublicIntelligence((await r.json()).data).briefing.data,first.briefing.data);}
- a.equal(calls,2);
+ const read=async()=>{const r=await f.req('/api/v1/intelligence/v2','GET',h,env);a.equal(r.status,200);const view=decodePublicIntelligence((await r.json()).data);a.ok(view);return view;};
+ const first=await read();a.equal(first.briefing.data.items.length,7);a.equal(first.sources.length,5);
+ a.ok(first.sources.every(s=>s.status==='fresh'&&s.observedAt&&Date.parse(s.nextAttemptAt)>Date.now()));
+ for(const category of ['national','international','technology','ai_ml'])a.equal(first.briefing.data.categories[category],'partial');
+ const ht=first.briefing.data.items.filter(x=>x.source.startsWith('ht-'));a.equal(ht.length,5);a.ok(ht.every(x=>x.kind==='publisher_headline'&&x.publisher==='Hindustan Times'&&!x.url.includes('?')&&x.acquisition==='feed'));
+ const calendar=reviewedKarnatakaCalendar(Date.now());a.deepEqual(first.calendar.data,calendar);
+ if(calendar){a.equal(calendar.length,25);a.equal(calendar.filter(x=>x.kind==='public_holiday').length,18);a.ok(calendar.some(x=>x.id==='yugadi'&&x.date==='2027-04-07'&&!x.confirmed));}
+ a.equal(calls,5);a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache WHERE snapshot_json IS NOT NULL').get().n,5);
+ for(const repeated of await Promise.all([read(),read()]))a.deepEqual(repeated.briefing.data,first.briefing.data);
+ a.equal(calls,5);
+ // Force only the *fixture* source to become eligible. Failure must retain old
+ // valid metadata with stale status, and a later immediate reload must not retry.
+ const row=f.db.prepare("SELECT snapshot_json FROM pcc_public_news_cache WHERE source='ht-india'").get(),old=JSON.parse(row.snapshot_json);
+ const before=Date.now()-60000;old.observedAt=new Date(before).toISOString();for(const x of old.items)x.observedAt=old.observedAt;
+ const expired=Date.now()-21600001;f.db.prepare("UPDATE pcc_public_news_cache SET attempted_ms=?,next_ms=?,snapshot_json=? WHERE source='ht-india'").run(expired,expired+21600000,JSON.stringify(old));
+ failedSource='ht-india';const failed=await read();a.equal(calls,6);a.equal(failed.sources.find(x=>x.source==='ht-india').status,'stale');a.equal(failed.briefing.freshness.status,'stale');a.ok(failed.briefing.data.items.some(x=>x.source==='ht-india'));
+ await read();a.equal(calls,6);
+ // No stale content beyond the bounded display window.
+ old.observedAt=new Date(Date.now()-86400001).toISOString();for(const x of old.items)x.observedAt=old.observedAt;
+ f.db.prepare("UPDATE pcc_public_news_cache SET snapshot_json=? WHERE source='ht-india'").run(JSON.stringify(old));
+ const tooOld=await read();a.equal(tooOld.sources.find(x=>x.source==='ht-india').status,'unavailable');a.equal(tooOld.briefing.data.categories.national,'unknown');a.equal(calls,6);
  a.equal((await f.req('/api/v1/intelligence/v2?source=un-geneva','GET',h,env)).status,404);
  const csrf=(await (await f.req('/api/v1/auth/session','GET',h,env)).json()).csrf;
  a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,401);
  a.equal((await f.req('/api/v1/intelligence/v2','POST',{...h,Origin:f.config.origin,'X-CSRF-Token':csrf},env)).status,405);
  f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();
- a.equal((await f.req('/api/v1/intelligence/v2','GET',h,env)).status,401);a.equal(calls,2);
+ a.equal((await f.req('/api/v1/intelligence/v2','GET',h,env)).status,401);a.equal(calls,6);
 });
 
 // Existing signed synthetic Pages fixture, file-backed SQLite, no live resource.
@@ -309,4 +336,90 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary task and g
  const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
  const f=await fixture(t,true,true,true);ordinaryTasksFixture(f);
  await browserDashboard(f,cookie,{productivity:true});
+});
+
+// Follow-up: real signed Pages and file SQLite, not another provider.
+test('ordinary Pages explicitly admitted bounded import and rollback preserve existing records and original receipts',async t=>{
+ const f=await fixture(t,true,true,true),site=f.config.origin;ordinaryTasksFixture(f);
+ const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);
+ const h={Cookie:session},status=async(env=f.env)=>(await (await f.req('/api/v1/productivity/write-status','GET',h,env)).json()).data;
+ const base=JSON.parse(f.env.PCC_OWNER_PRIMARY_TASKS_POLICY),env={...f.env,PCC_OWNER_PRIMARY_TASKS_POLICY:JSON.stringify({...base,migrationRecovery:true,dueReminders:true})};
+ a.deepEqual(await status(),{writable:true});a.deepEqual(await status(env),{writable:true,migrationRecoveryReady:true});
+ const rejected={...env,PCC_OWNER_PRIMARY_TASKS_POLICY:JSON.stringify({...base,migrationRecovery:false})};
+ a.deepEqual((await (await f.req('/api/v1/me','GET',h,rejected)).json()).data.capabilities,[]);
+ const {csrf}=(await (await f.req('/api/v1/me','GET',h,env)).json()).data;
+ const {createProductivityClient}=require('../.build/apps/web/src/modules/productivity/client');
+ const {prepareImport,executeImport,rollbackImport,exportMigration}=require('../.build/apps/web/src/modules/productivity/migration');
+ const signal=new AbortController().signal;
+ let active=env;
+ const client=createProductivityClient(()=>csrf,async(url,init)=>{
+  const headers=new Headers(init.headers);headers.set('Cookie',session);
+  if(init.method!=='GET')headers.set('Origin',site);
+  return f.req(url,init.method,headers,active,init.body);
+ },()=>csrf);
+ const guarded={...client,create:async(k,form,attempt)=>{const x=await status(active);if(!attempt||x.writable!==true||x.migrationRecoveryReady!==true)throw Error('UNAVAILABLE');return client.create(k,form,attempt);},remove:async(item,attempt)=>{const x=await status(active);if(!attempt||x.writable!==true||x.migrationRecoveryReady!==true)throw Error('UNAVAILABLE');return client.remove(item,attempt);}};
+ const existing={title:'Synthetic existing',due:null,priority:'normal',category:null};await client.create('task',existing);
+ const rows=[{kind:'task',...existing},{kind:'task',title:'Synthetic added task',due:null,priority:'high',category:'Example'},{kind:'goal',title:'Synthetic added goal',due:null,priority:'normal',category:null}];
+ const plan=await prepareImport(guarded,rows,signal);a.equal(plan.duplicates,1);a.equal(plan.adds.length,2);
+ active=f.env;const refused=await executeImport(guarded,plan,signal);a.equal(refused.status,'unverified');a.equal(refused.confirmed.length,0);a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,1);
+ // The test knows the denial occurred before any dispatch; production may not
+ // infer that from an unavailable response. No original key is replayed.
+ active=env;const selected=await prepareImport(guarded,rows,signal),result=await executeImport(guarded,selected,signal);
+ a.equal(result.status,'complete');a.equal(result.confirmed.length,2);a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,3);
+ a.equal(JSON.parse((await exportMigration(client,signal)).json).records.length,3);
+ const rollback=await rollbackImport(guarded,result,signal);a.equal(rollback.status,'complete');a.equal(rollback.remaining.length,0);
+ a.deepEqual(JSON.parse((await exportMigration(client,signal)).json).records,[rows[0]]);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,5);
+ a.equal(f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE json_extract(payload,'$.deleted')=1").get().n,2);
+ f.db.prepare('UPDATE tx_authority SET enabled=0').run();
+ a.deepEqual(await status(env),{writable:false,migrationRecoveryReady:false});
+});
+test('ordinary Pages milestone removal is revision-bound, preserves other milestones and retains original receipt',async t=>{
+ const f=await fixture(t,true,true,true),site=f.config.origin;ordinaryTasksFixture(f);
+ const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);
+ const h={Cookie:session},me=(await (await f.req('/api/v1/me','GET',h)).json()).data;
+ const {createProductivityClient}=require('../.build/apps/web/src/modules/productivity/client'),signal=new AbortController().signal;
+ const client=createProductivityClient(()=>me.csrf,async(url,init)=>{const headers=new Headers(init.headers);headers.set('Cookie',session);if(init.method!=='GET')headers.set('Origin',site);return f.req(url,init.method,headers,f.env,init.body);},()=>me.csrf);
+ const receipt=await client.create('goal',{title:'Synthetic milestone goal',due:null,priority:'normal',category:null});
+ const current=async()=>{const x=await client.list('goal',null,signal);const item=x.items.find(x=>x.id===receipt.id);a.ok(item);return item;};
+ await client.change(await current(),{op:'milestone',id:'first',title:'First',done:false});
+ await client.change(await current(),{op:'milestone',id:'second',title:'Second',done:true});
+ const before=await current(),key='remove-original';const removed=await client.change(before,{op:'milestone-remove',id:'first'},{key,signal});
+ a.equal(removed.revision,before.revision+1);
+ a.deepEqual((await current()).milestones,[{id:'second',title:'Second',done:true}]);
+ const receipts=f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n;
+ await a.rejects(client.change(before,{op:'milestone-remove',id:'second'}));
+ await a.rejects(client.change(await current(),{op:'milestone-remove',id:'missing'}));
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,receipts);
+ a.deepEqual(await client.reconcile({key,kind:'goal',method:'PATCH',id:receipt.id,expectedRevision:removed.revision},signal),removed);
+ a.deepEqual((await current()).milestones,[{id:'second',title:'Second',done:true}]);
+});
+
+if(process.env.PCC_REVIEWED_CHROMIUM)test('built React daily briefing refreshes admitted deadlines and respects the public source cache',{timeout:120000},async t=>{
+ const {FEEDS}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
+ const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
+ let calls=0,failedSource=null;const f=await fixture(t,true,true,true,async(url,init)=>{
+  calls++;a.equal(init.method,'GET');a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.equal(init.cache,'no-store');
+  a.equal(new Headers(init.headers).has('Cookie'),false);a.equal(new Headers(init.headers).has('Authorization'),false);
+  const now=new Date(),date=now.toISOString(),day=date.slice(0,7).replace('-','/');
+  let xml,type;
+  if(url===FEEDS['un-geneva'].url){xml='<rss version="2.0"><channel><item><title>Synthetic UN briefing</title><link>https://www.ungeneva.org/en/news-media/press-release/'+day+'/synthetic-briefing</link><pubDate>'+now.toUTCString()+'</pubDate></item></channel></rss>';type='application/rss+xml';}
+  else if(url===FEEDS['arxiv-ai'].url){xml='<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Synthetic AI metadata</title><id>https://arxiv.org/abs/2612.12345v1</id><published>'+date+'</published><category term="cs.AI"/></entry></feed>';type='application/atom+xml';}
+  else{
+   const source=['ht-india','ht-world','ht-technology'].find(s=>FEEDS[s].url===url);a.ok(source);
+   if(source===failedSource)return new Response(null,{status:503});
+   const section=source==='ht-india'?'india-news':source==='ht-world'?'world-news':'technology';
+   const base='https://www.hindustantimes.com/'+section+'/';
+   const suffix=source==='ht-india'?'100':source==='ht-world'?'200':'300';
+   const item=(i)=>'<item><title>Synthetic '+section+' '+i+'</title><link>'+base+'headline-101797829934'+suffix+i+'.html?utm_source=rss</link><pubDate>'+now.toUTCString()+'</pubDate></item>';
+   xml='<rss version="2.0"><channel>'+item(1)+(source==='ht-technology'?'':item(2))+'</channel></rss>';type='application/rss+xml';
+  }
+  const response=new Response(xml,{headers:{'Content-Type':type}});Object.defineProperty(response,'url',{value:url});return response;
+ });
+ ordinaryTasksFixture(f);
+ f.env.PCC_OWNER_PRIMARY_TASKS_POLICY=JSON.stringify({...JSON.parse(f.env.PCC_OWNER_PRIMARY_TASKS_POLICY),dueReminders:true});
+ for(const n of ['0007_mvp_public_news_cache','0008_mvp_public_news_expansion'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
+ const {origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision}=f.config;
+ f.env.PCC_PUBLIC_NEWS_POLICY=JSON.stringify({mode:'public-metadata-cache-v1',origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision,revision:1,validUntil:new Date(Date.now()+86400000).toISOString()});
+ await browserDashboard(f,cookie,{briefing:true,sourceCalls:()=>calls});
 });

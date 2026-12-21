@@ -11,7 +11,7 @@ import {createPersistentProductivityRead} from '../modules/productivity/read-sto
 import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import type {Item} from '../modules/productivity/domain';
 import type {PilotConfig} from '../auth/pilot-readiness';
-type Policy=Readonly<{mode:'owner-primary-tasks-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;cursorKeyHex:string;dueReminders?:true}>;
+type Policy=Readonly<{mode:'owner-primary-tasks-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;cursorKeyHex:string;dueReminders?:true;migrationRecovery?:true}>;
 type Input=DecodedMutation['input'];
 type Value=string|number|null;
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
@@ -22,8 +22,8 @@ export function parseOwnerPrimaryPolicy(raw:unknown,c:Pick<PilotConfig,'mode'|'o
  try{
   if(c.mode!=='owner-read-only'||!/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.pages\.dev$/.test(c.origin)||typeof raw!=='string'||raw.length>2048)return null;
   const x:unknown=JSON.parse(raw);
-  if(!record(x)||!(Object.keys(x).length===fields.length||Object.keys(x).length===fields.length+1&&x.dueReminders===true)||!fields.every(k=>Object.hasOwn(x,k))||x.mode!=='owner-primary-tasks-v1'||x.origin!==c.origin||x.ownerId!==c.ownerId||x.recipient!==c.recipient||x.authorityEpoch!==c.authorityEpoch||x.recoveryEpoch!==c.recoveryEpoch||x.configRevision!==c.configRevision||typeof x.cursorKeyHex!=='string'||!/^[a-f0-9]{64}$/.test(x.cursorKeyHex)||x.cursorKeyHex==='0'.repeat(64))return null;
-  return Object.freeze({mode:x.mode,origin:c.origin,ownerId:c.ownerId,recipient:c.recipient,authorityEpoch:c.authorityEpoch,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,cursorKeyHex:x.cursorKeyHex,...(x.dueReminders===true?{dueReminders:true as const}:{})});
+  if(!record(x)||!Object.keys(x).every(k=>fields.includes(k)||(k==='dueReminders'||k==='migrationRecovery')&&x[k]===true)||!fields.every(k=>Object.hasOwn(x,k))||x.mode!=='owner-primary-tasks-v1'||x.origin!==c.origin||x.ownerId!==c.ownerId||x.recipient!==c.recipient||x.authorityEpoch!==c.authorityEpoch||x.recoveryEpoch!==c.recoveryEpoch||x.configRevision!==c.configRevision||typeof x.cursorKeyHex!=='string'||!/^[a-f0-9]{64}$/.test(x.cursorKeyHex)||x.cursorKeyHex==='0'.repeat(64))return null;
+  return Object.freeze({mode:x.mode,origin:c.origin,ownerId:c.ownerId,recipient:c.recipient,authorityEpoch:c.authorityEpoch,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,cursorKeyHex:x.cursorKeyHex,...(x.dueReminders===true?{dueReminders:true as const}:{}),...(x.migrationRecovery===true?{migrationRecovery:true as const}:{})});
  }catch{return null}
 }
 const fail=(code:ErrorCode,id:string)=>Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]});
@@ -87,7 +87,10 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(r.method!=='GET')return fail('INVALID_INPUT',id);
   if(u.pathname==='/api/v1/productivity/write-status'){
    if(u.search)return fail('INVALID_INPUT',id);
-   return ok({writable:await current(r,c)&&await readAdmission(db,c,clock,c.scopeExpiresAtMs,'canonical-only')==='clear'&&await current(r,c)});
+   const writable=await current(r,c)&&await readAdmission(db,c,clock,c.scopeExpiresAtMs,'canonical-only')==='clear'&&await current(r,c);
+   // Explicit batch UI admission after reviewed recovery acceptance. Individual
+   // owner CRUD remains governed by the same canonical SQL guards and receipts.
+   return ok({writable,...(p.migrationRecovery===true?{migrationRecoveryReady:writable}:{})});
   }
   const m=/^\/api\/v1\/(tasks|goals)(?:\/([A-Za-z0-9_-]{1,128}))?$/.exec(u.pathname);
   if(!m)return fail('NOT_FOUND',id);
