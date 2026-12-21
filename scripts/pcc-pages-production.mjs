@@ -36,6 +36,7 @@ async function gate(){
  requireOk(exactPromotion(p,master,release,gh('git/commits/'+source),gh('pulls/'+p.releasePR),control),'PCC_RELEASE_DENIED');
  const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
  if(process.env.GITHUB_EVENT_NAME==='workflow_run'){
+  if(p.recovery?.mode==='KNOWN_GOOD_BASELINE'){console.log('PCC_BASELINE_OWNER_DISPATCH_REQUIRED');return;}
   const run=event.workflow_run;if(!eligibleRun(run,source,verifyPath)){console.log('PCC_PAGES_SKIP_NONCURRENT_EVENT');return;}
  }else requireOk(process.env.GITHUB_EVENT_NAME==='workflow_dispatch'&&process.env.GITHUB_ACTOR==='AdityaSreevatsaK'&&process.env.GITHUB_TRIGGERING_ACTOR==='AdityaSreevatsaK','PCC_DISPATCH_DENIED');
  const runs=workflow=>gh('actions/workflows/'+workflow+'/runs?branch='+branch+'&event=push&per_page=50').workflow_runs?.find(x=>x.head_sha===source&&x.head_branch===branch&&x.event==='push');

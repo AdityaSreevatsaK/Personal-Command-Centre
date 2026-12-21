@@ -38,3 +38,23 @@ test('forward recovery admits only independently pinned exact same-schema correc
 });
 
 test('recovery expiry and complete prior package manifest gate fail closed',()=>{const i=pr68Incident,digest=x=>createHash('sha256').update(x).digest('hex');const m={version:1,target:'pages',source:i.restored,tree:i.restoredTree,lock:i.restoredLock,files:['_routes.json','_worker.js','assets/index-fixture.js','index.html'].map(path=>({path,size:1,sha256:'e'.repeat(64)}))};const raw=JSON.stringify(m);assert.deepEqual(priorManifestAssets(raw,digest(raw)),['assets/index-fixture.js']);assert.equal(priorManifestAssets(raw),null);for(const bad of [{...m,source:i.failed},{...m,tree:i.failedTree},{...m,files:m.files.slice(1)},{...m,files:[...m.files,m.files[0]]},{...m,files:[...m.files,{path:'assets/private.txt',size:1,sha256:'e'.repeat(64)}]}]){const s=JSON.stringify(bad);assert.equal(priorManifestAssets(s,digest(s)),null);}assert.equal(recoveryWindow({approvedAtMs:1000,expiresAtMs:2000},1000),true);assert.equal(recoveryWindow({approvedAtMs:1000,expiresAtMs:2000},2000),false);assert.equal(recoveryWindow({approvedAtMs:1000,expiresAtMs:1000+86400001},2000),false);});
+
+import {baselineManifest,knownGoodBaseline} from '../scripts/pcc-pages-package.mjs';
+test('known-good baseline binds every file triple to prior verified manifest digest and only changes header',()=>{
+ const i=pr68Incident,source='c'.repeat(64),tree='e'.repeat(64),lock=i.restoredLock;
+ const files=['_routes.json','_worker.js','assets/index-fixture.js','index.html'].map(path=>({path,size:1,sha256:'e'.repeat(64)}));
+ const old=JSON.stringify({version:1,target:'pages',source:i.restored,tree:i.restoredTree,lock,files}),digest=createHash('sha256').update(old).digest('hex'),pin={source:i.restored,tree:i.restoredTree,lock,digest};
+ const m={version:1,target:'pages',source,tree,lock,files},raw=JSON.stringify(m);
+ assert.equal(baselineManifest(raw,source,tree,lock,pin),old);assert.equal(baselineManifest(raw,source,tree,lock,knownGoodBaseline),null);
+ for(const bad of [{...m,files:files.slice(1)},{...m,files:[...files,{path:'extra',size:1,sha256:'e'.repeat(64)}]},{...m,files:files.map((f,j)=>j===0?{...f,size:2}:f)},{...m,files:files.map((f,j)=>j===0?{...f,sha256:'f'.repeat(64)}:f)},{...m,source:i.failed},{...m,lock:'f'.repeat(64)}])assert.equal(baselineManifest(JSON.stringify(bad),source,tree,lock,pin),null);
+});
+test('UNKNOWN only allowed in explicit baseline mode with exact payload, config, owner dispatch and same-schema evidence',async()=>{
+ const i=pr68Incident,digest=x=>createHash('sha256').update(x).digest('hex'),source='c'.repeat(64),tree='e'.repeat(64),configDigest='a'.repeat(64);
+ const history=await readHistory(account,token,provider([row(0,i.restored),row(1,i.failed)]).fetch);
+ const recovery={version:1,incidentRun:50868158289,restored:i.restored,failed:i.failed,restoredIdDigest:digest(id(0)),failedIdDigest:digest(id(1)),latestRole:'failed',historyDigest:recoveryHistoryDigest(history),mode:'KNOWN_GOOD_BASELINE',historicalFailure:'UNKNOWN',configDigest,priorManifestDigest:i.restoredManifestDigest,evidenceDigest:'d'.repeat(64),clearanceCommit:'f'.repeat(64),approvedAtMs:1000,expiresAtMs:2000};
+ const policy={base:i.restored,releaseParent:i.failed,tree,lock:i.restoredLock,recovery};
+ const input={policy,source,parent:i.failed,tree,stage:9,sameSchema:'yes',prior:{id:id(0),sha:i.restored},latest:{id:id(1),environment:'production',latest_stage:{status:'success'},deployment_trigger:{metadata:{branch:'release-pilot-verified',commit_hash:i.failed}}},history,restoredSchemaEqual:true,failedCommit:{sha:i.failed,tree:{sha:i.failedTree},parents:[{sha:i.restored}]},now:1500,priorManifestVerified:true,baselineVerified:true,configDigest,event:'workflow_dispatch'};
+ assert.equal(pr68RecoveryAllowed(input),true);
+ for(const bad of [{baselineVerified:false},{priorManifestVerified:false},{configDigest:'b'.repeat(64)},{event:'workflow_run'},{stage:10},{now:2000},{source:i.failed},{tree:i.failedTree}])assert.equal(pr68RecoveryAllowed({...input,...bad}),false);
+ for(const bad of [{mode:'UNKNOWN'},{historicalFailure:'PCC_POSTFLIGHT_ASSET'},{failureCode:'PCC_POSTFLIGHT_ASSET'},{priorManifestDigest:'c'.repeat(64)}])assert.equal(pr68RecoveryAllowed({...input,policy:{...policy,recovery:{...recovery,...bad}}}),false);
+});

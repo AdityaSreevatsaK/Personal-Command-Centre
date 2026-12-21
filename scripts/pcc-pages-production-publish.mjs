@@ -1,5 +1,5 @@
 // Trusted protected master only. Never run uploaded application code with credentials.
-import fs from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';import {spawnSync,execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {verify} from './pcc-pages-package.mjs';
+import fs from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';import {spawnSync,execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {verify,verifyBaseline} from './pcc-pages-package.mjs';
 import {exactPromotion,eligibleRun} from './pcc-pages-production.mjs';
 import {api as apiForGate,pinnedFiles,verifyRemote,policyNames,optionalAI,target,cloudflareReply,providerFailureCodes} from './pcc-production-schema-gate.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),project='taiyou-home',branch='release-pilot-verified',origin='https://taiyou-home.pages.dev';
@@ -106,14 +106,15 @@ export function recoveryWindow(a,now){
  return Number.isSafeInteger(now)&&Number.isSafeInteger(a?.approvedAtMs)&&Number.isSafeInteger(a?.expiresAtMs)&&
   a.approvedAtMs<=now&&now<a.expiresAtMs&&a.expiresAtMs-a.approvedAtMs<=86400000;
 }
-export function pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest,history,restoredSchemaEqual,failedCommit,now=Date.now(),priorManifestVerified=false}){
+export function pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest,history,restoredSchemaEqual,failedCommit,now=Date.now(),priorManifestVerified=false,baselineVerified=false,configDigest,event}){
  const a=policy?.recovery, i=pr68Incident;
- const fields=['version','incidentRun','restored','failed','restoredIdDigest','failedIdDigest','latestRole','historyDigest','failureCode','evidenceDigest','clearanceCommit','approvedAtMs','expiresAtMs','priorManifest'];
+ const baseline=a?.mode==='KNOWN_GOOD_BASELINE';
+ const fields=['version','incidentRun','restored','failed','restoredIdDigest','failedIdDigest','latestRole','historyDigest','evidenceDigest','clearanceCommit','approvedAtMs','expiresAtMs',...(baseline?['mode','historicalFailure','configDigest','priorManifestDigest']:['failureCode','priorManifest'])];
  if(!a||Object.keys(a).length!==fields.length||!fields.every(k=>Object.hasOwn(a,k))||
   !recoveryWindow(a,now)||priorManifestVerified!==true||a.version!==1||a.incidentRun!==50868158289||a.restored!==i.restored||a.failed!==i.failed||
   ![a.restoredIdDigest,a.failedIdDigest,a.historyDigest,a.evidenceDigest,a.clearanceCommit].every(digest)||
   a.restoredIdDigest===a.failedIdDigest||!['restored','failed'].includes(a.latestRole)||
-  !postflightCodes.includes(a.failureCode)||policy.base!==i.restored||policy.releaseParent!==i.failed||
+  (baseline?!(a.historicalFailure==='UNKNOWN'&&digest(a.configDigest)&&a.configDigest===configDigest&&a.priorManifestDigest===i.restoredManifestDigest&&baselineVerified===true&&event==='workflow_dispatch'&&policy.lock===i.restoredLock):!postflightCodes.includes(a.failureCode))||policy.base!==i.restored||policy.releaseParent!==i.failed||
   parent!==i.failed||policy.tree!==tree||!hex(tree)||tree===i.failedTree||!hex(source)||[i.restored,i.failed].includes(source)||
   stage!==9||sameSchema!=='yes'||restoredSchemaEqual!==true||
   failedCommit?.sha!==i.failed||failedCommit.tree?.sha!==i.failedTree||failedCommit.parents?.[0]?.sha!==i.restored||
@@ -154,13 +155,15 @@ async function main(){
  if(prior.sha===source){ok(before.latest_deployment?.id===prior.id);await smoke(assetPaths);console.log('PCC_PAGES_ALREADY_CURRENT');return;}
  const catchup=initialCatchup(prior.sha,parent,process.env.GITHUB_EVENT_NAME,stage);
  const history=await readHistory(account,token);
- let recovery=false,priorAssets=null;
+ let recovery=false,priorAssets=null,baselineVerified=false;
+ const baseline=policy.recovery?.mode==='KNOWN_GOOD_BASELINE';
  if(Object.hasOwn(policy,'recovery')){
-  priorAssets=priorManifestAssets(policy.recovery?.priorManifest);
+  const priorManifest=baseline?verifyBaseline(pkg,source,tree,lock):policy.recovery?.priorManifest;
+  priorAssets=priorManifestAssets(priorManifest);baselineVerified=baseline&&priorAssets!==null;
   if(!priorAssets)throw Error('PCC_PR68_RECOVERY_DENIED');
   let restoredSchemaEqual=false;
   try{execFileSync('git',['-C',root,'diff','--quiet',pr68Incident.restored,source,'--','migrations/'],{stdio:'ignore',timeout:30000});restoredSchemaEqual=true;}catch{}
-  recovery=pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest:before.latest_deployment,history,restoredSchemaEqual,failedCommit:gh('git/commits/'+pr68Incident.failed),priorManifestVerified:priorAssets!==null});
+  recovery=pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest:before.latest_deployment,history,restoredSchemaEqual,failedCommit:gh('git/commits/'+pr68Incident.failed),priorManifestVerified:priorAssets!==null,baselineVerified,configDigest:sha(fingerprint),event:process.env.GITHUB_EVENT_NAME});
   if(!recovery)throw Error('PCC_PR68_RECOVERY_DENIED');
   await smoke(priorAssets);
  }else ok(before.latest_deployment?.id===prior.id&&(prior.sha===parent||catchup));
@@ -169,7 +172,8 @@ async function main(){
  await liveSchema();currentPromotion();
  if(recovery)historyCheck(recoveryHistoryDigest(await readHistory(account,token))===policy.recovery.historyDigest,'PCC_PAGES_HISTORY_CHANGED');
  const justBefore=await api();ok(config(justBefore)===fingerprint&&justBefore.canonical_deployment?.id===prior.id&&justBefore.latest_deployment?.id===before.latest_deployment?.id);
- if(recovery)ok(pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior:deployment(justBefore),latest:justBefore.latest_deployment,history,restoredSchemaEqual:true,failedCommit:gh('git/commits/'+pr68Incident.failed),priorManifestVerified:priorAssets!==null}));
+ if(recovery)ok(pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior:deployment(justBefore),latest:justBefore.latest_deployment,history,restoredSchemaEqual:true,failedCommit:gh('git/commits/'+pr68Incident.failed),priorManifestVerified:priorAssets!==null,baselineVerified,configDigest:sha(config(justBefore)),event:process.env.GITHUB_EVENT_NAME}));
+ if(recovery){currentPromotion();ok(recoveryWindow(policy.recovery,Date.now()));}
  const cmd=path.join(root,'node_modules','wrangler','bin','wrangler.js');ok(JSON.parse(fs.readFileSync(path.join(root,'node_modules','wrangler','package.json'),'utf8')).version==='4.173.1');
  // No source scripts, arbitrary command, provider output, shell tracing or token argument.
  const env={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.RUNNER_TEMP,CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token,CI:'true',WRANGLER_SEND_METRICS:'false'};
@@ -178,7 +182,9 @@ async function main(){
  if(result.status!==0||result.error)throw Error('PCC_PAGES_UPLOAD_UNCONFIRMED');
  let current=null;for(let i=0;i<12;i++){const p=await api();ok(config(p)===fingerprint);const d=deployment(p);if(d.sha===source&&d.id!==prior.id&&p.latest_deployment?.id===d.id){current=d;break;}ok(d.id===prior.id&&d.sha===prior.sha);await sleep(5000);}
  ok(current);
- try{await probe('PCC_POSTFLIGHT_SCHEMA',liveSchema);await smoke(assetPaths);console.log('PCC_PAGES_PRODUCTION_VERIFIED');}
+ try{await probe('PCC_POSTFLIGHT_SCHEMA',liveSchema);await smoke(assetPaths);
+  if(recovery){await liveSchema();const p=await api(),d=deployment(p);ok(config(p)===fingerprint&&d.id===current.id&&d.sha===source&&p.latest_deployment?.id===current.id);const h=await readHistory(account,token);const attempts=h.result.filter(x=>x.commit_hash===source||source.startsWith(x.commit_hash));ok(attempts.length===1&&attempts[0].commit_hash===source&&attempts[0].id===current.id.toLowerCase()&&attempts[0].environment==='production'&&JSON.stringify(h.result.filter(x=>x.id!==current.id.toLowerCase()))===JSON.stringify(history.result));currentPromotion();const final=await api(),f=deployment(final);ok(config(final)===fingerprint&&f.id===current.id&&f.sha===source&&final.latest_deployment?.id===current.id);currentPromotion();}
+  console.log('PCC_PAGES_PRODUCTION_VERIFIED');}
  catch(e){
   console.error('PCC_PAGES_POSTFLIGHT_FAILED code='+(postflightCodes.includes(e?.message)?e.message:'PCC_POSTFLIGHT_UNKNOWN'));
   // Code-only rollback only after positive exact current deployment confirmation;
@@ -209,4 +215,4 @@ async function main(){
  }
 }
 export const historyFailureCodes=Object.freeze(["PCC_PAGES_HISTORY_INCOMPLETE","PCC_PAGES_HISTORY_MALFORMED","PCC_PAGES_HISTORY_BOUND_EXCEEDED","PCC_PAGES_HISTORY_DUPLICATE","PCC_PAGES_HISTORY_CHANGED","PCC_PRIOR_ATTEMPT_DENIED"]);
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(e=>{const codes=new Set([...providerFailureCodes,...historyFailureCodes,...postflightCodes,'PCC_PAGES_PRODUCTION_DENIED','PCC_PAGES_UPLOAD_UNCONFIRMED','PCC_SCHEMA_CHANGED_ROLLBACK_DENIED','PCC_PR68_RECOVERY_DENIED']);console.error('PCC_PAGES_RELEASE_STOPPED_RECONCILE code='+(codes.has(e?.message)?e.message:'PCC_UNCLASSIFIED_FAILURE'));process.exitCode=1;});
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(e=>{const codes=new Set([...providerFailureCodes,...historyFailureCodes,...postflightCodes,'PCC_PAGES_PRODUCTION_DENIED','PCC_PAGES_UPLOAD_UNCONFIRMED','PCC_SCHEMA_CHANGED_ROLLBACK_DENIED','PCC_PR68_RECOVERY_DENIED','PCC_BASELINE_PAYLOAD_MISMATCH']);console.error('PCC_PAGES_RELEASE_STOPPED_RECONCILE code='+(codes.has(e?.message)?e.message:'PCC_UNCLASSIFIED_FAILURE'));process.exitCode=1;});
