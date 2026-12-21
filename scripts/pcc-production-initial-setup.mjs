@@ -24,6 +24,13 @@ function domainTables(schema){return schema.filter(x=>x.type==='table'&&!ignore.
 function countSQL(tables){check(tables.every(n=>/^[A-Za-z0-9_]{1,128}$/.test(n)));return 'SELECT '+tables.map(n=>'(SELECT COUNT(*) FROM "'+n+'") AS "'+n+'"').join(',');}
 function empty(row,tables){check(tables.every(n=>row[n]===0),'PCC_NONEMPTY_DOMAIN_DENIED');}
 const report=x=>console.log('PCC_SETUP_'+x);
+// Exercise the documented REST batch envelope using fixed harmless SELECTs
+// before the setup marker or any remote write. Never expose results.
+export async function verifyD1BatchContract(request,route){
+ const x=await request(route,'POST',{batch:[{sql:'SELECT 1 AS n'},{sql:'SELECT 2 AS n'}]});
+ check(x?.success===true&&Array.isArray(x.result)&&x.result.length===2&&x.result.every((r,i)=>r?.success===true&&r.meta?.changed_db!==true&&Array.isArray(r.results)&&r.results.length===1&&Object.keys(r.results[0]??{}).length===1&&r.results[0]?.n===i+1),'PCC_D1_BATCH_CONTRACT_DENIED');
+ return true;
+}
 // GitHub variables: max 30/page; environment secrets: max 100/page.
 // Preserve complete 100-record inventory bound, including shadowing checks.
 export function githubInventory(get,endpoint,key){
@@ -117,7 +124,7 @@ async function main(){
  step('DEPLOYMENT_PREFLIGHT');
  const initialProject=(await pagesRead(projectRoute)).result,initialDeployment=initialProject.canonical_deployment,initialSha=initialDeployment?.deployment_trigger?.metadata?.commit_hash;
  check(initialDeployment?.environment==='production'&&initialDeployment.latest_stage?.status==='success'&&initialDeployment.deployment_trigger?.metadata?.branch===branch&&initialProject.latest_deployment?.id===initialDeployment.id&&(initialSha===policy.releaseParent||initialCatchup(initialSha,policy.releaseParent,'workflow_dispatch',q.stage))&&initialSha!==q.releaseSha,'PCC_INITIAL_DEPLOYMENT_DENIED');
- check(newAttemptAllowed(await readHistory(q.accountId,pagesToken),initialDeployment.id,q.releaseSha),'PCC_PRIOR_ATTEMPT_DENIED');
+ check(newAttemptAllowed(await readHistory(q.accountId,pagesToken),initialDeployment.id,q.releaseSha,initialSha),'PCC_PRIOR_ATTEMPT_DENIED');
  const afterHistory=(await pagesRead(projectRoute)).result;
  target(afterHistory,q.databaseId,basePolicies);
  check(afterHistory.canonical_deployment?.id===initialDeployment.id&&afterHistory.latest_deployment?.id===initialDeployment.id&&afterHistory.canonical_deployment?.deployment_trigger?.metadata?.commit_hash===initialSha,'PCC_INITIAL_DEPLOYMENT_DENIED');
@@ -127,6 +134,9 @@ async function main(){
  const initialTables=domainTables(schema);if(initialTables.length)empty((await read(countSQL(initialTables)))[0],initialTables);
  // A persistent local exclusive marker is NOT cleared on failure. Any unknown
  // remote acknowledgement requires controlled reconciliation, not a rerun.
+ step('D1_BATCH_PREFLIGHT');
+ await verifyD1BatchContract(request,dbRoute);
+ report('D1_BATCH_CONTRACT_VERIFIED');
  step('BACKUP');
  const work=path.join(root,'pcc-production-initial-setup');check(!fs.existsSync(work),'PCC_EXISTING_SETUP_RECONCILE');fs.mkdirSync(work,{mode:0o700});
  const mark=(name)=>fs.writeFileSync(path.join(work,name),'1\n',{flag:'wx',mode:0o600});
@@ -200,7 +210,7 @@ async function main(){
  await verifyRemote({stage:q.stage,files,db:q.databaseId,pagesRequest:pagesRead,d1Request:d1Read});
  step('GITHUB_CREDENTIALS');
  const secrets={PCC_PAGES_ACCOUNT_ID:q.accountId,PCC_PAGES_D1_ID:q.databaseId,PCC_PAGES_DEPLOY_TOKEN:pagesToken,PCC_D1_READ_TOKEN:d1Token};
- for(const [name,value] of Object.entries(secrets)){beforeWrite();gh(['secret','set',name,'--repo',repo,'--env',envName],value+'\n');}
+ for(const [name,value] of Object.entries(secrets)){beforeWrite();gh(['secret','set',name,'--repo',repo,'--env',envName],value);}
  const installed=inventory('environments/'+envName+'/secrets','secrets').map(x=>x.name);
  check(names.every(n=>installed.includes(n)),'PCC_SECRET_READBACK_DENIED');mark('CREDENTIALS_INSTALLED');
  promotion();environment();flags();
@@ -216,8 +226,8 @@ async function main(){
 }
 // Only exact reviewed error codes and static phases, never raw messages, stack,
  // provider bodies, paths, SQL, record values, tokens or child output.
-const setupCodes=new Set([...["PCC_ALREADY_INITIALISED_OR_RECOVERY_REQUIRED","PCC_CREDENTIAL_DENIED","PCC_DENIED","PCC_DEPLOY_BRANCH_POLICY_DENIED","PCC_DEPLOY_ENABLE_ACK_UNKNOWN","PCC_DEPLOY_ENVIRONMENT_DENIED","PCC_DEPLOY_FLAGS_DENIED","PCC_DIAGNOSTIC_NOT_EMPTY","PCC_DIAGNOSTIC_REFERENCE_DENIED","PCC_DIAGNOSTIC_RETENTION_DRIFT","PCC_DOMAIN_DENIED","PCC_ENV_FLAG_SHADOW_DENIED","PCC_EXISTING_DEPLOY_CREDENTIALS_RECONCILE","PCC_EXISTING_SETUP_RECONCILE","PCC_FILES_DENIED","PCC_GATEWAY_BATCH_ACK_UNKNOWN","PCC_GATEWAY_BATCH_SHAPE_DENIED","PCC_GATEWAY_DENIED","PCC_GITHUB_INVENTORY_DENIED","PCC_GITHUB_OPERATION_DENIED_OR_UNKNOWN","PCC_GITHUB_OWNER_DENIED","PCC_HISTORY_DENIED","PCC_INITIAL_DENIED","PCC_INITIAL_DEPLOYMENT_DENIED","PCC_LF_CHECKOUT_REQUIRED","PCC_LOCAL_COMMAND_FAILED_OR_UNKNOWN","PCC_NONEMPTY_DOMAIN_DENIED","PCC_ONBOARDING_PIN_DENIED","PCC_OWNER_LOCAL_ONLY","PCC_PENDING_MIGRATIONS_DENIED","PCC_PIN_DENIED","PCC_POLICY_DENIED","PCC_PRIOR_ATTEMPT_DENIED","PCC_PRIVATE_PATH_DENIED","PCC_PRODUCTION_PREREQUISITES_DENIED","PCC_PROTECTED_PROMOTION_DENIED","PCC_READ_DENIED","PCC_READ_ONLY_SQL_DENIED","PCC_SCHEMA_DENIED","PCC_SCHEMA_DRIFT","PCC_SECRET_READBACK_DENIED","PCC_SEPARATE_CREDENTIALS_REQUIRED","PCC_SOURCE_POLICY_DENIED","PCC_SQL_POSTFLIGHT_DENIED","PCC_STAGE_DENIED","PCC_TARGET_DENIED","PCC_VERIFIED_PACKAGE_REQUIRED","PCC_VERIFY_GENERATOR_DENIED","PCC_WORKFLOW_DENIED","PCC_WRANGLER_DENIED","PCC_WRITE_ACK_UNKNOWN"],...providerFailureCodes,...historyFailureCodes]);
-const setupPhases=new Set(["DESCRIPTOR","SOURCE_INTEGRITY","MIGRATION_INTEGRITY","OWNER_CONFIG","WRANGLER_LOCK","PROVIDER_PREFLIGHT","SCHEMA_PREFLIGHT","CREDENTIAL_PREFLIGHT","GITHUB_PREFLIGHT","DEPLOYMENT_PREFLIGHT","OWNER_SCOPE","BACKUP","MIGRATIONS","AUTHORITY_INITIALISATION","GATEWAY_MIGRATION","GATEWAY_ONBOARDING","PRODUCTION_POLICIES","PERSISTENCE_POSTFLIGHT","GITHUB_CREDENTIALS","PUBLISH_ENABLE","FIRST_DISPATCH"]);
+const setupCodes=new Set([...["PCC_ALREADY_INITIALISED_OR_RECOVERY_REQUIRED","PCC_CREDENTIAL_DENIED","PCC_DENIED","PCC_DEPLOY_BRANCH_POLICY_DENIED","PCC_DEPLOY_ENABLE_ACK_UNKNOWN","PCC_DEPLOY_ENVIRONMENT_DENIED","PCC_DEPLOY_FLAGS_DENIED","PCC_DIAGNOSTIC_NOT_EMPTY","PCC_DIAGNOSTIC_REFERENCE_DENIED","PCC_DIAGNOSTIC_RETENTION_DRIFT","PCC_DOMAIN_DENIED","PCC_ENV_FLAG_SHADOW_DENIED","PCC_EXISTING_DEPLOY_CREDENTIALS_RECONCILE","PCC_EXISTING_SETUP_RECONCILE","PCC_FILES_DENIED","PCC_GATEWAY_BATCH_ACK_UNKNOWN","PCC_GATEWAY_BATCH_SHAPE_DENIED","PCC_GATEWAY_DENIED","PCC_GITHUB_INVENTORY_DENIED","PCC_GITHUB_OPERATION_DENIED_OR_UNKNOWN","PCC_GITHUB_OWNER_DENIED","PCC_HISTORY_DENIED","PCC_INITIAL_DENIED","PCC_INITIAL_DEPLOYMENT_DENIED","PCC_LF_CHECKOUT_REQUIRED","PCC_LOCAL_COMMAND_FAILED_OR_UNKNOWN","PCC_NONEMPTY_DOMAIN_DENIED","PCC_ONBOARDING_PIN_DENIED","PCC_OWNER_LOCAL_ONLY","PCC_PENDING_MIGRATIONS_DENIED","PCC_PIN_DENIED","PCC_POLICY_DENIED","PCC_PRIOR_ATTEMPT_DENIED","PCC_PRIVATE_PATH_DENIED","PCC_PRODUCTION_PREREQUISITES_DENIED","PCC_PROTECTED_PROMOTION_DENIED","PCC_READ_DENIED","PCC_READ_ONLY_SQL_DENIED","PCC_SCHEMA_DENIED","PCC_SCHEMA_DRIFT","PCC_SECRET_READBACK_DENIED","PCC_SEPARATE_CREDENTIALS_REQUIRED","PCC_SOURCE_POLICY_DENIED","PCC_SQL_POSTFLIGHT_DENIED","PCC_STAGE_DENIED","PCC_TARGET_DENIED","PCC_VERIFIED_PACKAGE_REQUIRED","PCC_VERIFY_GENERATOR_DENIED","PCC_WORKFLOW_DENIED","PCC_WRANGLER_DENIED","PCC_WRITE_ACK_UNKNOWN"],...providerFailureCodes,...historyFailureCodes,'PCC_D1_BATCH_CONTRACT_DENIED']);
+const setupPhases=new Set(["DESCRIPTOR","SOURCE_INTEGRITY","MIGRATION_INTEGRITY","OWNER_CONFIG","WRANGLER_LOCK","PROVIDER_PREFLIGHT","SCHEMA_PREFLIGHT","CREDENTIAL_PREFLIGHT","GITHUB_PREFLIGHT","DEPLOYMENT_PREFLIGHT","OWNER_SCOPE","D1_BATCH_PREFLIGHT","BACKUP","MIGRATIONS","AUTHORITY_INITIALISATION","GATEWAY_MIGRATION","GATEWAY_ONBOARDING","PRODUCTION_POLICIES","PERSISTENCE_POSTFLIGHT","GITHUB_CREDENTIALS","PUBLISH_ENABLE","FIRST_DISPATCH"]);
 export function setupFailure(error,stage,marker,writePossible){
  const code=error instanceof Error&&setupCodes.has(error.message)?error.message:'PCC_UNCLASSIFIED_FAILURE';
  const phase=setupPhases.has(stage)?stage:'UNKNOWN';

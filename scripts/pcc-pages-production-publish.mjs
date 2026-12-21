@@ -15,18 +15,17 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 const historyPageSize=25,historyMax=100;
 const historyCheck=(b,c='PCC_PAGES_HISTORY_INCOMPLETE')=>{if(!b)throw Error(c);};
 const historyRow=x=>{
- historyCheck(uuid(x?.id)&&['production','preview'].includes(x.environment)&&x.project_name===project&&typeof x.deployment_trigger?.metadata?.commit_hash==='string'&&x.deployment_trigger.metadata.commit_hash.length<=128,'PCC_PAGES_HISTORY_MALFORMED');
+ historyCheck(uuid(x?.id)&&['production','preview'].includes(x.environment)&&x.project_name===project&&hex(x.deployment_trigger?.metadata?.commit_hash?.toLowerCase?.()),'PCC_PAGES_HISTORY_MALFORMED');
  const hash=x.deployment_trigger.metadata.commit_hash;
- // The provider documents a string; production provenance must not be empty.
- historyCheck(x.environment!=='production'||hash.length>0,'PCC_PAGES_HISTORY_MALFORMED');
+ // Unknown or abbreviated commit provenance cannot establish the attempt fence.
  return {id:x.id.toLowerCase(),environment:x.environment,commit_hash:hash.toLowerCase()};
 };
 function validHistory(history){
  const info=history?.result_info,rows=history?.result;
- return history?.complete===true&&Array.isArray(rows)&&Number.isSafeInteger(info?.total_count)&&info.total_count>=0&&info.total_count<=historyMax&&rows.length===info.total_count&&info.per_page===historyPageSize&&info.total_pages===Math.max(1,Math.ceil(info.total_count/historyPageSize))&&new Set(rows.map(x=>x?.id)).size===rows.length&&rows.every(x=>uuid(x.id)&&['production','preview'].includes(x.environment)&&typeof x.commit_hash==='string'&&x.commit_hash.length<=128&&(x.environment!=='production'||x.commit_hash.length>0));
+ return history?.complete===true&&Array.isArray(rows)&&Number.isSafeInteger(info?.total_count)&&info.total_count>=0&&info.total_count<=historyMax&&rows.length===info.total_count&&info.per_page===historyPageSize&&info.total_pages===Math.max(1,Math.ceil(info.total_count/historyPageSize))&&new Set(rows.map(x=>x?.id)).size===rows.length&&rows.every(x=>uuid(x?.id)&&['production','preview'].includes(x.environment)&&hex(x.commit_hash));
 }
-export function newAttemptAllowed(history,priorId,source){
- return validHistory(history)&&uuid(priorId)&&hex(source)&&history.result.some(x=>x.id===priorId.toLowerCase()&&x.environment==='production')&&!history.result.some(x=>x.commit_hash===source||(x.commit_hash.length>=7&&/^[a-f0-9]+$/.test(x.commit_hash)&&source.startsWith(x.commit_hash)));
+export function newAttemptAllowed(history,priorId,source,priorSha){
+ return validHistory(history)&&uuid(priorId)&&hex(source)&&hex(priorSha)&&history.result.some(x=>x.id===priorId.toLowerCase()&&x.environment==='production'&&x.commit_hash===priorSha)&&!history.result.some(x=>x.commit_hash===source||source.startsWith(x.commit_hash));
 }
 export async function readHistory(account,token,transport=fetch){
  historyCheck(/^[a-f0-9]{32}$/.test(account)&&typeof token==='string'&&token.length>=16&&!/[\x00-\x20\x7f]/.test(token),'PCC_CREDENTIAL_DENIED');
@@ -89,7 +88,7 @@ async function main(){
  if(prior.sha===source){await smoke(assetPaths);console.log('PCC_PAGES_ALREADY_CURRENT');return;}
  const catchup=initialCatchup(prior.sha,parent,process.env.GITHUB_EVENT_NAME,stage);ok(prior.sha===parent||catchup);
  ok(sameSchema==='yes'||process.env.GITHUB_EVENT_NAME==='workflow_dispatch');
- historyCheck(newAttemptAllowed(await readHistory(account,token),prior.id,source),'PCC_PRIOR_ATTEMPT_DENIED');
+ historyCheck(newAttemptAllowed(await readHistory(account,token),prior.id,source,prior.sha),'PCC_PRIOR_ATTEMPT_DENIED');
  await liveSchema();currentPromotion();
  const justBefore=await api();ok(config(justBefore)===fingerprint&&justBefore.canonical_deployment?.id===prior.id&&justBefore.latest_deployment?.id===prior.id);
  const cmd=path.join(root,'node_modules','wrangler','bin','wrangler.js');ok(JSON.parse(fs.readFileSync(path.join(root,'node_modules','wrangler','package.json'),'utf8')).version==='4.173.1');
