@@ -61,38 +61,51 @@ export function createPublicNewsCacheRead(port:PublicNewsCachePort,resolve:(r:Re
    const fresh=async()=>{now();const next=await resolve(r),n=now();if(!next||identity(next)!==identity(b)||next.requestNowMs<b.requestNowMs||next.requestNowMs>n)throw Error('UNAVAILABLE');};
    await fresh();const issued=await canonicalIssuedAt(port.db,b,deadline,now);if(issued===null)return failure(id);
    const gate=canonicalProductivityGuard(b,deadline,issued);
-   async function rows(sql:string,args:(string|number|null)[]){
-    const out=await port.db.batch([port.db.prepare(sql).bind(...args)]);now();
-    if(out.length!==1||out[0]?.success!==true||!Array.isArray(out[0].results)||out[0].results.length>1)throw Error('UNAVAILABLE');
-    return out[0].results;
+   // One D1 invocation per phase, not one per feed. Keep exact original
+   // per-source canonical predicates and durable CAS; no remote retry.
+   async function batchRows(statements:{sql:string;args:(string|number|null)[]}[]){
+    if(!statements.length||statements.length>SOURCES.length)throw Error('UNAVAILABLE');
+    const out=await port.db.batch(statements.map(x=>port.db.prepare(x.sql).bind(...x.args)));now();
+    if(out.length!==statements.length||out.some(x=>x?.success!==true||!Array.isArray(x.results)||x.results.length>1))throw Error('UNAVAILABLE');
+    return out.map(x=>x.results!);
    }
-   // No external request without positive durable CAS acknowledgement. Source
-   // rows contain no owner/session/IP/credentials, just public metadata and quota.
-   async function refresh(s:Source){
+   const readSQL="SELECT attempted_ms,next_ms,snapshot_json FROM pcc_public_news_cache WHERE source=? AND (snapshot_json IS NULL OR length(CAST(snapshot_json AS BLOB))<=8192) AND "+gate.sql;
+   const readAll=()=>batchRows(SOURCES.map(s=>({sql:readSQL,args:[s,...gate.args]})));
+   // A warm read incurs no claim writes or external calls. A malformed or
+   // absent snapshot does not waive the existing durable six-hour CAS.
+   let snapshots=await readAll();
+   const dueAt=now(),due=SOURCES.filter((_s,i)=>{const row=snapshots[i][0];return !exact(row,['attempted_ms','next_ms','snapshot_json'])||!ms(row.next_ms)||row.next_ms<=dueAt;});
+   let stale=false;
+   if(due.length){
     await fresh();
-    const claim=await rows("INSERT INTO pcc_public_news_cache(source,attempted_ms,next_ms,snapshot_json) SELECT ?,"+DB_NOW+","+DB_NOW+"+"+INTERVAL+",NULL WHERE "+gate.sql+" ON CONFLICT(source) DO UPDATE SET attempted_ms=excluded.attempted_ms,next_ms=excluded.next_ms WHERE pcc_public_news_cache.next_ms<="+DB_NOW+" RETURNING attempted_ms",[s,...gate.args]);
-    if(claim.length===0)return;
-    const c=claim[0];if(!exact(c,['attempted_ms'])||!ms(c.attempted_ms)||c.attempted_ms>now())throw Error('UNAVAILABLE');
-    await fresh();
-    const started=now(),signal=AbortSignal.any([r.signal,AbortSignal.timeout(Math.min(5000,deadline-started))]);
-    const batch=await fetchFeed(s,policy(p,s),new Date(started).toISOString(),signal,port.fetcher,url=>publicReaderLink(s,url));
-    if(signal.aborted||!batch)return;
-    const bytes=JSON.stringify(batch);
-    if(enc.encode(bytes).length>8192||!cached(s,{attempted_ms:c.attempted_ms,snapshot_json:bytes},policy(p,s),now()))return;
-    await fresh();
-    // Prior cache remains on failure; an expired or superseded claim cannot
-    // publish. A lost write ACK is never a reason to retry the provider.
-    await rows("UPDATE pcc_public_news_cache SET snapshot_json=? WHERE source=? AND attempted_ms=? AND next_ms>"+DB_NOW+" AND "+gate.sql+" RETURNING attempted_ms",[bytes,s,c.attempted_ms,...gate.args]);
+    const claimSQL="INSERT INTO pcc_public_news_cache(source,attempted_ms,next_ms,snapshot_json) SELECT ?,"+DB_NOW+","+DB_NOW+"+"+INTERVAL+",NULL WHERE "+gate.sql+" ON CONFLICT(source) DO UPDATE SET attempted_ms=excluded.attempted_ms,next_ms=excluded.next_ms WHERE pcc_public_news_cache.next_ms<="+DB_NOW+" RETURNING attempted_ms";
+    const claims=await batchRows(due.map(s=>({sql:claimSQL,args:[s,...gate.args]})));
+    const accepted=due.flatMap((s,i)=>{const c=claims[i][0];if(c===undefined)return [];if(!exact(c,['attempted_ms'])||!ms(c.attempted_ms)||c.attempted_ms>now())throw Error('UNAVAILABLE');return [{s,attempted:c.attempted_ms}];});
+    if(accepted.length){
+     await fresh();
+     const outcomes=await Promise.allSettled(accepted.map(async({s,attempted})=>{
+      const started=now(),signal=AbortSignal.any([r.signal,AbortSignal.timeout(Math.min(5000,deadline-started))]);
+      const batch=await fetchFeed(s,policy(p,s),new Date(started).toISOString(),signal,port.fetcher,url=>publicReaderLink(s,url));
+      if(signal.aborted||!batch)return null;
+      const bytes=JSON.stringify(batch);
+      return enc.encode(bytes).length<=8192&&cached(s,{attempted_ms:attempted,snapshot_json:bytes},policy(p,s),now())?{s,attempted,bytes}:null;
+     }));
+     stale=outcomes.some(x=>x.status==='rejected');
+     const publish=outcomes.flatMap(x=>x.status==='fulfilled'&&x.value!==null?[x.value]:[]);
+     if(publish.length){
+      await fresh();
+      const updateSQL="UPDATE pcc_public_news_cache SET snapshot_json=? WHERE source=? AND attempted_ms=? AND next_ms>"+DB_NOW+" AND "+gate.sql+" RETURNING attempted_ms";
+      // Each update independently checks exact claim and current scope; one
+      // transactional batch means a failed batch cannot partially publish.
+      await batchRows(publish.map(x=>({sql:updateSQL,args:[x.bytes,x.s,x.attempted,...gate.args]})));
+     }
+    }
+    await fresh();snapshots=await readAll();
    }
-   // Five fixed feeds, one arXiv query and one durable 6h reservation per
-   // source across sessions/isolates: at most 20 requests/day in normal
-   // operation. No automatic retry, forced refresh or user-provided URL.
-   const outcomes=await Promise.allSettled(SOURCES.map(refresh));await fresh();
-   const batches:SourceBatch[]=[];let stale=outcomes.some(x=>x.status==='rejected');
+   const batches:SourceBatch[]=[];
    const sources:{source:Source;status:'fresh'|'stale'|'unavailable';observedAt:string|null;nextAttemptAt:string|null}[]=[];
-   for(const s of SOURCES){
-    const result=await rows("SELECT attempted_ms,next_ms,snapshot_json FROM pcc_public_news_cache WHERE source=? AND (snapshot_json IS NULL OR length(CAST(snapshot_json AS BLOB))<=8192) AND "+gate.sql,[s,...gate.args]);
-    const row=result[0],t=now();
+   for(let i=0;i<SOURCES.length;i++){
+    const s=SOURCES[i],row=snapshots[i][0],t=now();
     const valid=exact(row,['attempted_ms','next_ms','snapshot_json'])&&ms(row.attempted_ms)&&ms(row.next_ms)&&row.next_ms===row.attempted_ms+INTERVAL&&row.attempted_ms<=t;
     const accepted=valid?cached(s,{attempted_ms:row.attempted_ms,snapshot_json:row.snapshot_json},policy(p,s),t):null;
     const projected=accepted?projectPublic([accepted.batch],[policy(p,s)],new Date(t).toISOString(),accepted.stale):null;
