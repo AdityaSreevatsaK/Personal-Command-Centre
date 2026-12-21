@@ -95,7 +95,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" | jq -e --arg sha "$GITHUB_SHA" '.merged==true and .merge_commit_sha==$sha and .base.ref=="release-pilot-verified"' >/dev/null
           node .build/pcc-control/scripts/pcc-release-source.mjs "$GITHUB_WORKSPACE/.build/pcc-control" "$GITHUB_WORKSPACE" "$control" pages
           node .build/pcc-control/scripts/pcc-pages-package.mjs verify dist/pages-package "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$(sha256sum package-lock.json | cut -d' ' -f1)" "$(sha256sum dist/pages-package/manifest.json | cut -d' ' -f1)"
-          if [ "$(jq -r '.recovery.mode // empty' .build/pcc-control/config/pcc-disabled-release-policy.json)" = KNOWN_GOOD_BASELINE ]; then
+          if [ "$(jq -r '.recovery.mode // .recoveryPreparation.mode // empty' .build/pcc-control/config/pcc-disabled-release-policy.json)" = KNOWN_GOOD_BASELINE ]; then
             node .build/pcc-control/scripts/pcc-pages-package.mjs verify-known-good-baseline dist/pages-package "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$(sha256sum package-lock.json | cut -d' ' -f1)"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

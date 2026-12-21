@@ -106,15 +106,50 @@ export function recoveryWindow(a,now){
  return Number.isSafeInteger(now)&&Number.isSafeInteger(a?.approvedAtMs)&&Number.isSafeInteger(a?.expiresAtMs)&&
   a.approvedAtMs<=now&&now<a.expiresAtMs&&a.expiresAtMs-a.approvedAtMs<=86400000;
 }
-export function pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest,history,restoredSchemaEqual,failedCommit,now=Date.now(),priorManifestVerified=false,baselineVerified=false,configDigest,event}){
+// Independently observed owner evidence (S00 e3620c82). No raw provider IDs or private records.
+export const pr68OwnerEvidence=Object.freeze({
+ evidenceDigest:'ab4ab6de50c85e62fe6c5d7260ff3e59f81fff124c231206e5526ef894fc2757',
+ configDigest:'904e358cc71eeb249069499914aeed54a2cb3d44a4e1a3bb9c39d86446543725',
+ restoredIdDigest:'8e4c70ba9d50ab8dfc8d69d2669015eb50a42b35bc14b84dbdfe26657516a885',
+ failedIdDigest:'5c6ced8434b18fe3455075e6ec8e3ee124549421dc50164c754ea89420eff40e',
+ historyDigest:'82c5d49926b92b34586cba3ff6a0bde3ecd5d1ce659e1b1c2f339d555893874c',
+ latestRole:'failed',historyCount:8
+});
+// The package verifier has already checked every actual deployed file against
+// the new manifest. Compare the complete ordered path/size/SHA256 triples to
+// the independently pinned immutable prior manifest, not just JS or assets.
+export function baselinePayloadMatches(priorRaw,candidateRaw,source,tree,lock,expectedPriorDigest=pr68Incident.restoredManifestDigest){
+ if(!priorManifestAssets(priorRaw,expectedPriorDigest)||typeof candidateRaw!=='string'||candidateRaw.length>8192||
+  !hex(source)||[pr68Incident.restored,pr68Incident.failed].includes(source)||!hex(tree)||tree===pr68Incident.failedTree||lock!==pr68Incident.restoredLock)return false;
+ try{
+  const old=JSON.parse(priorRaw),next=JSON.parse(candidateRaw);
+  if(Object.keys(next).length!==6||next.version!==1||next.target!=='pages'||next.source!==source||next.tree!==tree||next.lock!==lock||!Array.isArray(next.files)||next.files.length!==old.files.length)return false;
+  return next.files.every((f,i)=>f&&Object.keys(f).length===3&&f.path===old.files[i].path&&f.size===old.files[i].size&&f.sha256===old.files[i].sha256);
+ }catch{return false;}
+}
+export function knownGoodBaselineAllowed(a,{source,tree,lock,manifestRaw,configDigest,event,history}){
+ const e=pr68OwnerEvidence;
+ return a.version===2&&a.mode==='KNOWN_GOOD_BASELINE'&&a.historicalFailure==='UNKNOWN'&&event==='workflow_dispatch'&&
+  a.candidateSource===source&&a.candidateTree===tree&&a.candidateLock===lock&&digest(a.candidateManifestDigest)&&typeof manifestRaw==='string'&&sha(manifestRaw)===a.candidateManifestDigest&&
+  digest(a.acceptanceCommit)&&digest(a.clearanceCommit)&&a.configDigest===configDigest&&configDigest===e.configDigest&&
+  a.evidenceDigest===e.evidenceDigest&&a.restoredIdDigest===e.restoredIdDigest&&a.failedIdDigest===e.failedIdDigest&&a.historyDigest===e.historyDigest&&a.latestRole===e.latestRole&&history?.result?.length===e.historyCount&&
+  a.priorManifestDigest===pr68Incident.restoredManifestDigest;
+}
+export function exactlyOneNewProduction(history,after,source,currentId){
+ if(!validHistory(history)||!validHistory(after)||!uuid(currentId)||!hex(source)||after.result.length!==history.result.length+1)return false;
+ const fresh=after.result.filter(x=>x.commit_hash===source||source.startsWith(x.commit_hash));
+ return fresh.length===1&&fresh[0].commit_hash===source&&fresh[0].id===currentId.toLowerCase()&&fresh[0].environment==='production'&&JSON.stringify(after.result.filter(x=>x.id!==currentId.toLowerCase()))===JSON.stringify(history.result);
+}
+export function pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest,history,restoredSchemaEqual,failedCommit,now=Date.now(),priorManifestVerified=false,baselineVerified=false,lock,manifestRaw,configDigest,event}){
  const a=policy?.recovery, i=pr68Incident;
  const baseline=a?.mode==='KNOWN_GOOD_BASELINE';
- const fields=['version','incidentRun','restored','failed','restoredIdDigest','failedIdDigest','latestRole','historyDigest','evidenceDigest','clearanceCommit','approvedAtMs','expiresAtMs',...(baseline?['mode','historicalFailure','configDigest','priorManifestDigest']:['failureCode','priorManifest'])];
+ const common=['version','incidentRun','restored','failed','restoredIdDigest','failedIdDigest','latestRole','historyDigest','evidenceDigest','clearanceCommit','approvedAtMs','expiresAtMs'];
+ const fields=baseline?[...common,'mode','historicalFailure','candidateSource','candidateTree','candidateLock','candidateManifestDigest','configDigest','acceptanceCommit','priorManifestDigest']:[...common,'failureCode','priorManifest'];
  if(!a||Object.keys(a).length!==fields.length||!fields.every(k=>Object.hasOwn(a,k))||
-  !recoveryWindow(a,now)||priorManifestVerified!==true||a.version!==1||a.incidentRun!==50868158289||a.restored!==i.restored||a.failed!==i.failed||
+  !recoveryWindow(a,now)||priorManifestVerified!==true||a.incidentRun!==50868158289||a.restored!==i.restored||a.failed!==i.failed||
   ![a.restoredIdDigest,a.failedIdDigest,a.historyDigest,a.evidenceDigest,a.clearanceCommit].every(digest)||
   a.restoredIdDigest===a.failedIdDigest||!['restored','failed'].includes(a.latestRole)||
-  (baseline?!(a.historicalFailure==='UNKNOWN'&&digest(a.configDigest)&&a.configDigest===configDigest&&a.priorManifestDigest===i.restoredManifestDigest&&baselineVerified===true&&event==='workflow_dispatch'&&policy.lock===i.restoredLock):!postflightCodes.includes(a.failureCode))||policy.base!==i.restored||policy.releaseParent!==i.failed||
+  !(baseline?baselineVerified===true&&knownGoodBaselineAllowed(a,{source,tree,lock,manifestRaw,configDigest,event,history}):a.version===1&&postflightCodes.includes(a.failureCode))||policy.base!==i.restored||policy.releaseParent!==i.failed||
   parent!==i.failed||policy.tree!==tree||!hex(tree)||tree===i.failedTree||!hex(source)||[i.restored,i.failed].includes(source)||
   stage!==9||sameSchema!=='yes'||restoredSchemaEqual!==true||
   failedCommit?.sha!==i.failed||failedCommit.tree?.sha!==i.failedTree||failedCommit.parents?.[0]?.sha!==i.restored||
@@ -140,6 +175,7 @@ async function main(){
  const policy=JSON.parse(fs.readFileSync(path.join(root,'config/pcc-disabled-release-policy.json'),'utf8')),control=process.env.CONTROL;
  const currentPromotion=()=>ok(exactPromotion(policy,gh('branches/master'),gh('branches/'+branch),gh('git/commits/'+source),gh('pulls/'+policy.releasePR),control)&&policy.tree===tree&&policy.lock===lock&&policy.releaseParent===parent&&eligibleRun(gh('actions/runs/'+process.env.VERIFY_RUN),source,'.github/workflows/pcc-verify-release.yml')&&eligibleRun(gh('actions/runs/'+process.env.SECURITY_RUN),source,'.github/workflows/pcc-release-codeql.yml'));
  currentPromotion();
+ if(Object.hasOwn(policy,'recoveryPreparation'))throw Error('PCC_BASELINE_NOT_AUTHORIZED');
  const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects/'+project;
  async function api(suffix='',method='GET'){const j=await cloudflareReply(()=>fetch(base+suffix,{method,redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'},signal:AbortSignal.timeout(20000)}));ok(j.result&&typeof j.result==='object');return j.result;}
  function config(p){const prod=p.deployment_configs?.production,preview=p.deployment_configs?.preview;
@@ -152,18 +188,18 @@ async function main(){
  const raw=fs.readFileSync(path.join(pkg,'manifest.json')),manifest=sha(raw);verify(pkg,source,tree,lock,manifest);const assetPaths=JSON.parse(raw.toString('utf8')).files.filter(x=>x.path.startsWith('assets/')).map(x=>x.path);ok(assetPaths.length>0);
  await liveSchema();
  const before=await api(),fingerprint=config(before),prior=deployment(before);
- if(prior.sha===source){ok(before.latest_deployment?.id===prior.id);await smoke(assetPaths);console.log('PCC_PAGES_ALREADY_CURRENT');return;}
+ if(prior.sha===source){if(Object.hasOwn(policy,'recovery'))throw Error('PCC_PRIOR_ATTEMPT_DENIED');ok(before.latest_deployment?.id===prior.id);await smoke(assetPaths);console.log('PCC_PAGES_ALREADY_CURRENT');return;}
  const catchup=initialCatchup(prior.sha,parent,process.env.GITHUB_EVENT_NAME,stage);
  const history=await readHistory(account,token);
  let recovery=false,priorAssets=null,baselineVerified=false;
- const baseline=policy.recovery?.mode==='KNOWN_GOOD_BASELINE';
  if(Object.hasOwn(policy,'recovery')){
+  const baseline=policy.recovery?.mode==='KNOWN_GOOD_BASELINE';
   const priorManifest=baseline?verifyBaseline(pkg,source,tree,lock):policy.recovery?.priorManifest;
   priorAssets=priorManifestAssets(priorManifest);baselineVerified=baseline&&priorAssets!==null;
   if(!priorAssets)throw Error('PCC_PR68_RECOVERY_DENIED');
   let restoredSchemaEqual=false;
   try{execFileSync('git',['-C',root,'diff','--quiet',pr68Incident.restored,source,'--','migrations/'],{stdio:'ignore',timeout:30000});restoredSchemaEqual=true;}catch{}
-  recovery=pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest:before.latest_deployment,history,restoredSchemaEqual,failedCommit:gh('git/commits/'+pr68Incident.failed),priorManifestVerified:priorAssets!==null,baselineVerified,configDigest:sha(fingerprint),event:process.env.GITHUB_EVENT_NAME});
+  recovery=pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest:before.latest_deployment,history,restoredSchemaEqual,failedCommit:gh('git/commits/'+pr68Incident.failed),priorManifestVerified:priorAssets!==null,baselineVerified,lock,manifestRaw:raw.toString('utf8'),configDigest:sha(fingerprint),event:process.env.GITHUB_EVENT_NAME});
   if(!recovery)throw Error('PCC_PR68_RECOVERY_DENIED');
   await smoke(priorAssets);
  }else ok(before.latest_deployment?.id===prior.id&&(prior.sha===parent||catchup));
@@ -172,19 +208,17 @@ async function main(){
  await liveSchema();currentPromotion();
  if(recovery)historyCheck(recoveryHistoryDigest(await readHistory(account,token))===policy.recovery.historyDigest,'PCC_PAGES_HISTORY_CHANGED');
  const justBefore=await api();ok(config(justBefore)===fingerprint&&justBefore.canonical_deployment?.id===prior.id&&justBefore.latest_deployment?.id===before.latest_deployment?.id);
- if(recovery)ok(pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior:deployment(justBefore),latest:justBefore.latest_deployment,history,restoredSchemaEqual:true,failedCommit:gh('git/commits/'+pr68Incident.failed),priorManifestVerified:priorAssets!==null,baselineVerified,configDigest:sha(config(justBefore)),event:process.env.GITHUB_EVENT_NAME}));
- if(recovery){currentPromotion();ok(recoveryWindow(policy.recovery,Date.now()));}
+ if(recovery)ok(pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior:deployment(justBefore),latest:justBefore.latest_deployment,history,restoredSchemaEqual:true,failedCommit:gh('git/commits/'+pr68Incident.failed),priorManifestVerified:priorAssets!==null,baselineVerified,lock,manifestRaw:raw.toString('utf8'),configDigest:sha(config(justBefore)),event:process.env.GITHUB_EVENT_NAME}));
  const cmd=path.join(root,'node_modules','wrangler','bin','wrangler.js');ok(JSON.parse(fs.readFileSync(path.join(root,'node_modules','wrangler','package.json'),'utf8')).version==='4.173.1');
  // No source scripts, arbitrary command, provider output, shell tracing or token argument.
  const env={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.RUNNER_TEMP,CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token,CI:'true',WRANGLER_SEND_METRICS:'false'};
+ if(recovery){currentPromotion();ok(recoveryWindow(policy.recovery,Date.now()));}
  const result=spawnSync(process.execPath,[cmd,'pages','deploy',path.join(pkg,'site'),'--project-name',project,'--branch',branch,'--no-bundle','--commit-hash',source],{cwd:pkg,env,stdio:'ignore',timeout:180000});
  // Lost/ambiguous acknowledgement never triggers a second upload or blind rollback.
  if(result.status!==0||result.error)throw Error('PCC_PAGES_UPLOAD_UNCONFIRMED');
  let current=null;for(let i=0;i<12;i++){const p=await api();ok(config(p)===fingerprint);const d=deployment(p);if(d.sha===source&&d.id!==prior.id&&p.latest_deployment?.id===d.id){current=d;break;}ok(d.id===prior.id&&d.sha===prior.sha);await sleep(5000);}
  ok(current);
- try{await probe('PCC_POSTFLIGHT_SCHEMA',liveSchema);await smoke(assetPaths);
-  if(recovery){await liveSchema();const p=await api(),d=deployment(p);ok(config(p)===fingerprint&&d.id===current.id&&d.sha===source&&p.latest_deployment?.id===current.id);const h=await readHistory(account,token);const attempts=h.result.filter(x=>x.commit_hash===source||source.startsWith(x.commit_hash));ok(attempts.length===1&&attempts[0].commit_hash===source&&attempts[0].id===current.id.toLowerCase()&&attempts[0].environment==='production'&&JSON.stringify(h.result.filter(x=>x.id!==current.id.toLowerCase()))===JSON.stringify(history.result));currentPromotion();const final=await api(),f=deployment(final);ok(config(final)===fingerprint&&f.id===current.id&&f.sha===source&&final.latest_deployment?.id===current.id);currentPromotion();}
-  console.log('PCC_PAGES_PRODUCTION_VERIFIED');}
+ try{await probe('PCC_POSTFLIGHT_SCHEMA',liveSchema);await smoke(assetPaths);}
  catch(e){
   console.error('PCC_PAGES_POSTFLIGHT_FAILED code='+(postflightCodes.includes(e?.message)?e.message:'PCC_POSTFLIGHT_UNKNOWN'));
   // Code-only rollback only after positive exact current deployment confirmation;
@@ -211,8 +245,18 @@ async function main(){
    const final=await api();ok(config(final)===fingerprint&&deployment(final).id===prior.id&&deployment(final).sha===prior.sha&&final.latest_deployment?.id===latest.id);
    await liveSchema();currentPromotion();
   }else await smoke();
-  console.error('PCC_PAGES_ROLLED_BACK');process.exitCode=1;
+  console.error('PCC_PAGES_ROLLED_BACK');process.exitCode=1;return;
  }
+ // A successful smoke is not publication evidence until the exact new identity,
+ // stable prior+one history, unchanged schema/config and current promotion are rechecked.
+ // Unknown post-success evidence stops without initiating another rollback or upload.
+ if(recovery){
+  await liveSchema();
+  const afterHistory=await readHistory(account,token);ok(exactlyOneNewProduction(history,afterHistory,source,current.id));
+  const final=await api();ok(config(final)===fingerprint&&deployment(final).id===current.id&&deployment(final).sha===source&&final.latest_deployment?.id===current.id&&final.latest_deployment?.environment==='production'&&final.latest_deployment?.latest_stage?.status==='success'&&final.latest_deployment?.deployment_trigger?.metadata?.branch===branch&&final.latest_deployment?.deployment_trigger?.metadata?.commit_hash===source);
+  currentPromotion();
+ }
+ console.log('PCC_PAGES_PRODUCTION_VERIFIED');
 }
 export const historyFailureCodes=Object.freeze(["PCC_PAGES_HISTORY_INCOMPLETE","PCC_PAGES_HISTORY_MALFORMED","PCC_PAGES_HISTORY_BOUND_EXCEEDED","PCC_PAGES_HISTORY_DUPLICATE","PCC_PAGES_HISTORY_CHANGED","PCC_PRIOR_ATTEMPT_DENIED"]);
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(e=>{const codes=new Set([...providerFailureCodes,...historyFailureCodes,...postflightCodes,'PCC_PAGES_PRODUCTION_DENIED','PCC_PAGES_UPLOAD_UNCONFIRMED','PCC_SCHEMA_CHANGED_ROLLBACK_DENIED','PCC_PR68_RECOVERY_DENIED','PCC_BASELINE_PAYLOAD_MISMATCH']);console.error('PCC_PAGES_RELEASE_STOPPED_RECONCILE code='+(codes.has(e?.message)?e.message:'PCC_UNCLASSIFIED_FAILURE'));process.exitCode=1;});
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(e=>{const codes=new Set([...providerFailureCodes,...historyFailureCodes,...postflightCodes,'PCC_PAGES_PRODUCTION_DENIED','PCC_PAGES_UPLOAD_UNCONFIRMED','PCC_SCHEMA_CHANGED_ROLLBACK_DENIED','PCC_PR68_RECOVERY_DENIED','PCC_BASELINE_PAYLOAD_MISMATCH','PCC_BASELINE_NOT_AUTHORIZED']);console.error('PCC_PAGES_RELEASE_STOPPED_RECONCILE code='+(codes.has(e?.message)?e.message:'PCC_UNCLASSIFIED_FAILURE'));process.exitCode=1;});
