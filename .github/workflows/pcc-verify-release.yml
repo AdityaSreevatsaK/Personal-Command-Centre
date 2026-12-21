@@ -56,6 +56,13 @@ jobs:
             node --test tests/pilot-root-readiness-native.test.cjs tests/pilot-init-diagnostic-native.test.cjs tests/pilot-config-preflight.test.mjs tests/pcc-automated-release.test.mjs
           fi
 
+      - name: Verify functional integration with existing synthetic storage and native runtime
+        run: |
+          set -euo pipefail
+          node --test --test-name-pattern 'explicit ordinary primary policy' tests/productivity-canonical-only-write.test.cjs
+          node --test tests/productivity-migration-recovery.test.cjs tests/gateway-directory-route.test.cjs
+          node --test --test-name-pattern 'native D1 (held source job|scheduled briefing)' tests/intelligence-v2-shared-native.test.cjs
+
       - name: Build and validate Pages advanced-mode package
         run: |
           set -euo pipefail
