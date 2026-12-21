@@ -10,7 +10,10 @@ const PUBLISHERS:Record<Source,string>={pib:'Press Information Bureau','un-genev
 export type Headline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint'|'publisher_headline';observedAt:string;acquisition:'recorded_public'|'feed'}>;
 export type Festival=Readonly<{id:string;title:string;date:string;region:'Bengaluru, Karnataka';kind:'observance'|'public_holiday';sources:readonly string[];confirmed:false}>;
 export type Projection<T>=Readonly<{freshness:Readonly<{status:'fresh'|'stale';observedAt:string}>;coverage:'partial';data:T}>|Readonly<{freshness:Readonly<{status:'unavailable';observedAt:null}>;coverage:'unknown';data:null}>;
-export type View=Readonly<{version:2;briefing:Projection<Readonly<{categories:Readonly<Record<Category,'partial'|'unknown'>>;items:readonly Headline[]}>>;calendar:Projection<readonly Festival[]>;sources?:readonly SourceRefresh[]}>;
+export type AIUsage=Readonly<{model:string;requests:number;reservedTokens:number;confirmedTokens:number;uncertain:number;circuitUntil:string|null}>;
+export type ResearchBrief=Readonly<{id:string;topics:readonly string[]}>;
+const RESEARCH_TOPICS=new Set(['language-models','retrieval','reasoning','evaluation','vision','robotics','efficiency','security','learning','other']);
+export type View=Readonly<{version:2;briefing:Projection<Readonly<{categories:Readonly<Record<Category,'partial'|'unknown'>>;items:readonly Headline[]}>>;calendar:Projection<readonly Festival[]>;sources?:readonly SourceRefresh[];aiUsage?:readonly AIUsage[];researchBrief?:readonly ResearchBrief[]}>;
 const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const exact=(v:unknown,ks:readonly string[]):v is Record<string,unknown>=>object(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
 const plain=(v:unknown,max:number):v is string=>typeof v==='string'&&v.length>=1&&v.length<=max&&v.trim()===v&&!/[<>\p{Cc}\p{Cf}\p{Cs}]/u.test(v);
@@ -57,12 +60,18 @@ function decodeSourceRefresh(value:unknown,now:number):readonly SourceRefresh[]|
  }
  return rows;
 }
+function decodeAIUsage(v:unknown,now:number):readonly AIUsage[]|null{
+ if(!Array.isArray(v)||v.length>3)return null;const rows:AIUsage[]=[];const num=(x:unknown,min:number,max:number):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min&&x<=max;
+ for(const x of v){if(!exact(x,['model','requests','reservedTokens','confirmedTokens','uncertain','circuitUntil'])||typeof x.model!=='string'||!['groq-oss20','cf-oss20'].includes(x.model)||rows.some(y=>y.model===x.model)||!num(x.requests,1,8)||!num(x.reservedTokens,4096,32768)||x.reservedTokens!==x.requests*4096||!num(x.confirmedTokens,0,x.reservedTokens)||!num(x.uncertain,0,x.requests)||!(x.circuitUntil===null||instant(x.circuitUntil)&&Date.parse(x.circuitUntil)<=now+21600000))return null;rows.push({model:x.model,requests:x.requests,reservedTokens:x.reservedTokens,confirmedTokens:x.confirmedTokens,uncertain:x.uncertain,circuitUntil:x.circuitUntil});}return rows;
+}
 export function decodePublicIntelligence(v:unknown,now:number=Date.now()):View|null{
- try{if(!Number.isSafeInteger(now)||now<0||!object(v)||!(exact(v,['version','briefing','calendar'])||exact(v,['version','briefing','calendar','sources']))||v.version!==2)return null;
+ try{if(!Number.isSafeInteger(now)||now<0||!object(v)||!(exact(v,['version','briefing','calendar'])||exact(v,['version','briefing','calendar','sources'])||exact(v,['version','briefing','calendar','sources','aiUsage'])||exact(v,['version','briefing','calendar','sources','researchBrief'])||exact(v,['version','briefing','calendar','sources','researchBrief','aiUsage']))||v.version!==2)return null;
  const expanded=Object.hasOwn(v,'sources'),sources=expanded?decodeSourceRefresh(v.sources,now):null;if(expanded&&!sources)return null;
+ const hasAI=Object.hasOwn(v,'aiUsage'),aiUsage=hasAI?decodeAIUsage(v.aiUsage,now):null;if(hasAI&&!aiUsage)return null;
  const briefing=project(v.briefing,now,(data)=>{if(!exact(data,['categories','items'])||!exact(data.categories,CATEGORIES)||!Array.isArray(data.items)||data.items.length<1||data.items.length>(expanded?18:6))return null;const items:Headline[]=[];for(const x of data.items){const h=decodeNews(x,now);if(!h||(!expanded&&h.source.startsWith('ht-'))||items.some(y=>y.id===h.id)||items.filter(y=>y.category===h.category).length>=(expanded?3:1))return null;items.push(h);}const categories=Object.fromEntries(CATEGORIES.map(c=>[c,items.some(h=>h.category===c)?'partial':'unknown'])) as Record<Category,'partial'|'unknown'>;const raw=data.categories;if(CATEGORIES.some(c=>raw[c]!==categories[c]))return null;return {categories,items};});
  const calendar=project(v.calendar,now,(data)=>{if(!Array.isArray(data)||data.length<1||data.length>64)return null;const rows:Festival[]=[];for(const x of data){const r=decodeFestival(x);if(!r||rows.some(y=>y.id===r.id))return null;rows.push(r);}return rows.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));});
- return briefing&&calendar?{version:2,briefing,calendar,...(sources?{sources}:{})}:null;
+ const researchBrief:ResearchBrief[]=[];if(Object.hasOwn(v,'researchBrief')){if(!briefing?.data||!Array.isArray(v.researchBrief)||v.researchBrief.length<1||v.researchBrief.length>4)return null;for(const x of v.researchBrief){if(!exact(x,['id','topics'])||typeof x.id!=='string'||!briefing.data.items.some(h=>h.id===x.id&&h.source==='arxiv-ai')||researchBrief.some(y=>y.id===x.id)||!Array.isArray(x.topics)||x.topics.length<1||x.topics.length>4||new Set(x.topics).size!==x.topics.length||!x.topics.every(t=>typeof t==='string'&&RESEARCH_TOPICS.has(t)))return null;researchBrief.push({id:x.id,topics:[...x.topics]});}}
+ return briefing&&calendar?{version:2,briefing,calendar,...(sources?{sources}:{}),...(aiUsage?{aiUsage}:{}),...(researchBrief.length?{researchBrief}:{})}:null;
  }catch{return null;}
 }
 export function filterNews(rows:readonly Headline[],cat:Category|'all',query:string):readonly Headline[]{const q=query.trim().toLowerCase().slice(0,120);return rows.filter(x=>(cat==='all'||x.category===cat)&&(!q||`${x.title} ${x.publisher}`.toLowerCase().includes(q)));}

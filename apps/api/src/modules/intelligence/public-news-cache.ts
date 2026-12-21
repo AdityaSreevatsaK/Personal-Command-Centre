@@ -6,6 +6,8 @@ import type {AuthDatabase} from '../../auth/auth-storage';
 import {canonicalIssuedAt,canonicalProductivityGuard} from '../../core/productivity-canonical-guard';
 import {fetchFeed,importRecordedPublic,projectPublic,projectPublicReader,readerHeadlineLink,type SourcePolicy,type SourceBatch} from './upstream/public-feeds';
 import type {V2View} from './upstream/v2-projection';
+import {rankPublicResearch,readPublicAIUsage,type PublicAIConfig,type PublicAIUsage} from './public-ai-orchestration';
+import {type ProviderKeys,technicalTopics} from './public-ai-providers';
 import {reviewedKarnatakaCalendar,CALENDAR_CHECKED_AT} from './reviewed-karnataka-calendar';
 export const PUBLIC_READER_SOURCES=['un-geneva','arxiv-ai','ht-india','ht-world','ht-technology'] as const;
 const SOURCES=PUBLIC_READER_SOURCES;
@@ -45,7 +47,7 @@ function cached(s:Source,row:unknown,p:SourcePolicy,now:number):{batch:SourceBat
   return {batch:normalized,stale:row.attempted_ms>Date.parse(raw.observedAt)||now-Date.parse(raw.observedAt)>=INTERVAL};
  }catch{return null;}
 }
-export type PublicNewsCachePort=Readonly<{db:AuthDatabase;policy:PublicNewsPolicy;fetcher:typeof fetch}>;
+export type PublicNewsCachePort=Readonly<{db:AuthDatabase;policy:PublicNewsPolicy;fetcher:typeof fetch;ai?:Readonly<{config:PublicAIConfig;keys:ProviderKeys}>}>;
 const unavailable=()=>({freshness:{status:'unavailable' as const,observedAt:null},coverage:'unknown' as const,data:null});
 const identity=(c:ApplicationContext)=>JSON.stringify([c.principal,c.recipientScope,c.authorityEpoch,c.recoveryEpoch,c.configRevision,c.scopeExpiresAtMs]);
 const failure=(id:string)=>Response.json({ok:false,error:{code:'UNAVAILABLE',correlationId:id}},{status:503});
@@ -99,9 +101,22 @@ export function createPublicNewsCacheRead(port:PublicNewsCachePort,resolve:(r:Re
     sources.push({source:s,status:projected?.freshness??'unavailable',observedAt:projected?.observedAt??null,nextAttemptAt:valid?new Date(row.next_ms as number).toISOString():null});
     if(accepted){batches.push(accepted.batch);stale||=projected?.freshness!=='fresh';}else stale=true;
    }
+   await fresh();const projectedAt=now(),initialView=projectPublicReader(batches,SOURCES.map(s=>policy(p,s)),new Date(projectedAt).toISOString(),stale);
+   // Public-only AI sees only canonical validated public feed metadata. No
+   // session, reminders, owner attributes, arbitrary prompt or private data.
+   const ai=port.ai&&port.ai.config.newsRevision===p.revision&&port.ai.config.validUntilMs<=Date.parse(p.validUntil)&&projectedAt<port.ai.config.validUntilMs&&projectedAt<port.ai.config.rightsUntilMs?{...port.ai,db:port.db,guard:gate,fresh,clock:now,signal:r.signal,fetcher:port.fetcher}:null;
+   // The base policy allows display/store only. A separate short-lived
+   // reviewed arXiv descriptive-metadata grant is mandatory; other feeds
+   // remain excluded. A failed AI operation cannot block the base briefing.
+   const ranked=ai?await rankPublicResearch(initialView.items,ai):initialView.items;
+   const aiUsage=ai?await readPublicAIUsage(ai):null;
    await fresh();const at=now(),view=projectPublicReader(batches,SOURCES.map(s=>policy(p,s)),new Date(at).toISOString(),stale);
+   const items=JSON.stringify(view.items)===JSON.stringify(initialView.items)&&(!ai||at<ai.config.validUntilMs&&at<ai.config.rightsUntilMs)?ranked:view.items;
    const calendar=reviewedKarnatakaCalendar(at);
-   const data:V2View&{sources:typeof sources}={version:2,sources,briefing:view.freshness==='unavailable'||view.observedAt===null?unavailable():{freshness:{status:view.freshness,observedAt:view.observedAt},coverage:'partial',data:{categories:view.categories,items:view.items.map(x=>({...x,acquisition:'feed' as const}))}},calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
+   // Extractive briefing: same admitted source links and exact local titles.
+   // Group exact normalized duplicate titles in this summary only; never delete base headlines.
+   const seenTitles=new Set<string>(),researchBrief=items.filter(x=>{if(x.source!=='arxiv-ai')return false;const k=x.title.toLowerCase().replace(/\s+/g,' ').trim();if(seenTitles.has(k))return false;seenTitles.add(k);return true;}).map(x=>({id:x.id,topics:technicalTopics(x.title)}));
+   const data:V2View&{sources:typeof sources;aiUsage?:readonly PublicAIUsage[];researchBrief?:readonly {id:string;topics:readonly string[]}[]}={version:2,sources,...(ai&&at<ai.config.validUntilMs&&at<ai.config.rightsUntilMs&&researchBrief.length?{researchBrief}:{}),...(aiUsage&&ai&&at<ai.config.validUntilMs&&at<ai.config.rightsUntilMs?{aiUsage}:{}),briefing:view.freshness==='unavailable'||view.observedAt===null?unavailable():{freshness:{status:view.freshness,observedAt:view.observedAt},coverage:'partial',data:{categories:view.categories,items:items.map(x=>({...x,acquisition:'feed' as const}))}},calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
    // Final scoped release, no private history or authoritative receipt claim.
    await fresh();if(now()-at>1000)return failure(id);
    return Response.json({ok:true,data});

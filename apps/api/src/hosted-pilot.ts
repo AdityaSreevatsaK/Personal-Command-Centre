@@ -7,6 +7,7 @@ import {parseOwnerPrimaryPolicy,ownerPrimaryCursorKey} from './core/owner-primar
 import type {AdmissionDatabase} from './core/productivity-admission';
 import type {CompositionOptions} from './core/authenticated-application';
 import {createAssembledApplication,type ReadPorts} from './core/assembled-application';
+import {parsePublicAIConfig} from './modules/intelligence/public-ai-orchestration';
 import {readPublicNewsPolicy} from './modules/intelligence/public-news-cache';
 import type {V2PrimaryDatabase} from './modules/intelligence/v2-primary-read';
 import {createRs256OidcVerifier,type VerifierFailure} from './auth/oidc-rs256';
@@ -20,7 +21,7 @@ const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.free
  claims_clock:'CLAIMS_CLOCK',claims_issuer:'CLAIMS_ISSUER',claims_subject:'CLAIMS_SUBJECT',claims_audience:'CLAIMS_AUDIENCE',
  claims_nonce:'CLAIMS_NONCE',claims_time:'CLAIMS_TIME',claims_hash:'TOKEN_HASH',final_clock:'TOKEN_TIME'
 });
-export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string}>;
+export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string;PCC_PUBLIC_AI_POLICY?:string;PCC_PUBLIC_AI_GROQ_KEY?:string;PCC_PUBLIC_AI_CF_KEY?:string;PCC_PUBLIC_AI_CF_ACCOUNT?:string}>;
 const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/authorize',tokenEndpoint=issuer+'/oauth/token',jwksUri=issuer+'/oauth/jwks';
 async function readinessStatus(db:DB,c:Config,clock:()=>number):Promise<InitStage>{
  const start=clock();if(!configCurrent(c,start))return 'D1_CLOCK_UNVERIFIED';
@@ -76,7 +77,9 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
   return structuredClone(a);
  }}}}:{};
  // Separate optional policy, never part of the working auth config. Invalid/absent policy leaves base login intact.
- const readPorts:ReadPorts={...recordedPorts,...(newsPolicy?{publicNewsCache:{db:env.DB,policy:newsPolicy,fetcher:transport}}:{})};
+ const aiPolicy=newsPolicy?parsePublicAIConfig(env.PCC_PUBLIC_AI_POLICY,clock()):null;
+ const publicAI=aiPolicy&&newsPolicy&&aiPolicy.newsRevision===newsPolicy.revision?{config:aiPolicy,keys:{...(typeof env.PCC_PUBLIC_AI_GROQ_KEY==='string'?{groq:env.PCC_PUBLIC_AI_GROQ_KEY}:{}),...(typeof env.PCC_PUBLIC_AI_CF_KEY==='string'?{cloudflare:env.PCC_PUBLIC_AI_CF_KEY}:{}),...(typeof env.PCC_PUBLIC_AI_CF_ACCOUNT==='string'?{cloudflareAccount:env.PCC_PUBLIC_AI_CF_ACCOUNT}:{})}}:undefined;
+ const readPorts:ReadPorts={...recordedPorts,...(newsPolicy?{publicNewsCache:{db:env.DB,policy:newsPolicy,fetcher:transport,...(publicAI?{ai:publicAI}:{})}}:{})};
  const primaryPolicy=parseOwnerPrimaryPolicy(env.PCC_OWNER_PRIMARY_TASKS_POLICY,c);
  // Failure of the optional domain key cannot break the verified base login.
  const primary=primaryPolicy?await ownerPrimaryCursorKey(primaryPolicy).then(cursorKey=>({db:env.DB,policy:primaryPolicy,cursorKey}),()=>undefined):undefined;
