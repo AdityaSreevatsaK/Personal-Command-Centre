@@ -1,0 +1,46 @@
+// Native local D1 batch atomicity of the exact Gateway migration. No remote resource.
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite');
+const {Miniflare,convertV4MiniflareOptions}=require('node:module').createRequire(path.join(__dirname,'../node_modules/wrangler/package.json'))('miniflare');
+const root=path.join(__dirname,'../migrations/hosted-pilot'),read=n=>fs.readFileSync(path.join(root,n),'utf8');
+const names=['0001_auth.sql','0002_scope_preferences.sql','0003_mvp_read_storage.sql','0004_mvp_write_storage.sql','0005_mvp_intelligence_review.sql','0006_mvp_briefing_acquisition.sql','0007_mvp_public_news_cache.sql','0008_mvp_public_news_expansion.sql'];
+function statements(sql){
+ // The exact reviewed 0009 file starts every statement at column zero.
+ // Trigger body stays one statement; no arbitrary SQL parser or remote input.
+ const out=[];let current='';
+ for(const line of sql.split('\n')){if(!line.trim()||line.startsWith('--'))continue;
+  if(/^(?:INSERT INTO|CREATE TABLE|CREATE (?:UNIQUE )?INDEX|CREATE TRIGGER|DROP TABLE|ALTER TABLE|DELETE FROM) /.test(line)){if(current){a.ok(current.trimEnd().endsWith(';'));out.push(current);}current=line;}
+  else{a.ok(current);current+='\n'+line;}
+ }
+ if(current){a.ok(current.trimEnd().endsWith(';'));out.push(current);}a.ok(out.length>40&&out.length<100);return out;
+}
+test('native D1 Gateway migration denies active authority, rolls back a failed batch and retains exact task receipts',async t=>{
+ const opts=convertV4MiniflareOptions({modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',host:'127.0.0.1',port:0,cf:false,compatibilityDate:'2025-12-01',d1Databases:{DB:'00000000-0000-4000-8000-000000000009'}});
+ const mf=new Miniflare({...opts,enableDevRegistry:false});t.after(()=>mf.dispose());const db=await mf.getD1Database('DB');
+ const run=async(sql,...args)=>{const r=await db.prepare(sql).bind(...args).run();a.equal(r.success,true);return r;};
+ const catalog=new DatabaseSync(':memory:');try{for(const n of names)catalog.exec(read(n));for(const row of catalog.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all())await run(row.sql);}finally{catalog.close();}
+ const origin='https://fixture.pages.dev',owner='fixture-owner',recipient='fixture-recipient',issuer='https://huggingface.co',subject='fixture-subject',sessionId='fixture-session',csrf='s'.repeat(32),now=Date.now(),expiry=now+600000;
+ await run('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)',owner,issuer,subject,1,1,1);
+ await run('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)','fixture-token-hash',sessionId,owner,issuer,subject,1,expiry-28800000,expiry,'fixture-sealed-csrf',0);
+ await run('INSERT INTO app_owner_scope VALUES(?,?,?,?,?,?,?)',owner,recipient,1,1,1,1,1);
+ await run('INSERT INTO tx_authority VALUES(?,?,?,?,?,?,?,?,?,?)',owner,recipient,null,null,1,1,1,0,1,1);
+ const {createOwnerPrimaryProductivity,parseOwnerPrimaryPolicy,ownerPrimaryCursorKey}=require('../.build/apps/api/src/core/owner-primary-productivity');
+ const cfg={mode:'owner-read-only',origin,ownerId:owner,recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1};
+ const policy=parseOwnerPrimaryPolicy(JSON.stringify({...cfg,mode:'owner-primary-tasks-v1',cursorKeyHex:'ab'.repeat(32)}),cfg);a.ok(policy);
+ const context=()=>({principal:{kind:'owner',ownerId:owner,sessionId,issuer,subject,expiresAtMs:expiry,revoked:false,csrf,elevation:null},recipientScope:recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,requestNowMs:Date.now(),scopeExpiresAtMs:expiry});
+ const port=createOwnerPrimaryProductivity(db,policy,await ownerPrimaryCursorKey(policy),async()=>context(),Date.now);
+ const created=await port.mutate(new Request(origin+'/api/v1/tasks',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':'fixture-task','Content-Type':'application/json'},body:JSON.stringify({title:'Retained synthetic task',due:null,priority:'normal',category:null})}),context(),'fixture');a.equal(created.status,201);const item=(await created.json()).data;
+ const tables=['tx_source','tx_attempt','tx_retention','tx_receipt','tx_event','tx_outbox'];
+ const snapshot=async()=>Promise.all(tables.map(async k=>(await db.prepare('SELECT * FROM '+k+' ORDER BY rowid').all()).results));
+ const before=await snapshot(),schema=async()=>(await db.prepare("SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all()).results,oldSchema=await schema();
+ const sql=statements(read('0009_mvp_gateway_primary.sql')),batch=extra=>db.batch([...sql,...extra].map(s=>db.prepare(s)));
+ await a.rejects(batch([]));a.deepEqual(await snapshot(),before);a.deepEqual(await schema(),oldSchema);
+ a.equal((await run('UPDATE tx_authority SET enabled=0,reconciled=0 WHERE owner=? AND recipient=? AND enabled=1 AND reconciled=1',owner,recipient)).meta.changes,1);
+ await a.rejects(batch(['INSERT INTO tx_batch_guard(id,ok) VALUES(1,0);']));a.deepEqual(await snapshot(),before);a.deepEqual(await schema(),oldSchema);
+ const migrated=await batch([]);a.ok(migrated.every(x=>x.success===true));a.deepEqual(await snapshot(),before);
+ const fk=await db.prepare('PRAGMA foreign_key_check').all();a.deepEqual(fk.results,[]);
+ a.equal((await db.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name LIKE 'pcc_gateway_migration_copy_%'").first()).n,0);
+ // Re-enable only this synthetic fixture; production recovery is separate.
+ a.equal((await run('UPDATE tx_authority SET enabled=1,reconciled=1 WHERE owner=? AND recipient=? AND enabled=0 AND reconciled=0',owner,recipient)).meta.changes,1);
+ const reconciled=await port.reconcile(new Request(origin+'/api/v1/productivity/reconcile',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':'fixture-task','X-PCC-Productivity-Operation':'POST:task:collection'}}),context(),'fixture');a.equal(reconciled.status,200);a.deepEqual((await reconciled.json()).data,{id:item.id,kind:'task',revision:1});
+});
