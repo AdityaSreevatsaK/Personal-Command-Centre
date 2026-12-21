@@ -31,6 +31,7 @@ function launcher(path:string):LauncherRoute|null{
  if(path==='/api/v1/launcher/directory')return 'directory';
  if(path==='/api/v1/launcher/scope')return 'scope';
  if(path==='/api/v1/launcher/reconcile')return 'reconcile';
+ if(path==='/api/v1/launcher/import'||path==='/api/v1/launcher/import/rollback')return 'collection';
  if(/^\/api\/v1\/launcher\/(categories|links)$/.test(path))return 'collection';
  if(/^\/api\/v1\/launcher\/(categories|links)\/[A-Za-z0-9_-]{1,128}$/.test(path))return 'item';
  return null;

@@ -1,4 +1,5 @@
-import type {Command,Failure} from '../../../../api/src/modules/gateway/domain';
+import type {GatewayMutation} from './directory-controller';
+import type {Failure} from '../../../../api/src/modules/gateway/domain';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import type {GatewayRead,GatewayReply} from '../../../../api/src/modules/gateway/storage';
 import {boundedJson} from '../workspace/session-client';
@@ -19,9 +20,9 @@ const failures:readonly Failure[]=['INVALID_INPUT','FORBIDDEN','NOT_FOUND','CONF
 function object(x:unknown):x is Record<string,unknown>{return !!x&&typeof x==='object'&&!Array.isArray(x);}
 function exact(x:Record<string,unknown>,keys:readonly string[]){return Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));}
 function readReply(scope:ViewScope,value:unknown):GatewayRead|null{
- if(!object(value)||!exact(value,['scope','projection','writeAdmission'])||!object(value.scope)||!same(scope,value.scope as ViewScope)||(value.writeAdmission!=='clear'&&value.writeAdmission!=='blocked')||!projectDirectory(scope,value.projection))return null;
+ if(!object(value)||(!exact(value,['scope','projection','writeAdmission'])&&!(exact(value,['scope','projection','writeAdmission','importReady','rollbackKey'])&&value.importReady===true&&(value.rollbackKey===null||opaque(value.rollbackKey))))||!object(value.scope)||!same(scope,value.scope as ViewScope)||(value.writeAdmission!=='clear'&&value.writeAdmission!=='blocked')||!projectDirectory(scope,value.projection))return null;
  if(!exact(value.scope,['ownerId','viewKey','authorityEpoch','visibility']))return null;
- return {scope:Object.freeze({...scope}),projection:value.projection,writeAdmission:value.writeAdmission};
+ return {scope:Object.freeze({...scope}),projection:value.projection,writeAdmission:value.writeAdmission,...(value.importReady===true?{importReady:true as const,rollbackKey:value.rollbackKey as string|null}:{})};
 }
 function attemptReply(scope:ViewScope,key:string,value:unknown):GatewayReply|null{
  if(!object(value)||value.attemptKey!==key)return null;
@@ -31,7 +32,9 @@ function attemptReply(scope:ViewScope,key:string,value:unknown):GatewayReply|nul
  const snapshot=readReply(scope,value.snapshot);if(!snapshot)return null;
  return {attemptKey:key,outcome:value.outcome,snapshot,...(value.code?{code:value.code as Failure}:{})};
 }
-function commandRequest(command:Readonly<Command>){
+function commandRequest(command:Readonly<GatewayMutation>){
+ if(command.kind==='importPortable')return {path:'/api/v1/launcher/import',method:'POST',revision:null,body:{expected:command.expected,portable:command.portable}};
+ if(command.kind==='rollbackImport')return {path:'/api/v1/launcher/import/rollback',method:'POST',revision:null,body:{originalKey:command.originalKey}};
  const category=command.kind.endsWith('Category'),create=command.kind.startsWith('create'),remove=command.kind.startsWith('delete');
  let path='/api/v1/launcher/'+(category?'categories':'links');let revision:number|null=null;
  if(!create){if(!('id' in command)||!opaque(command.id)||!Number.isSafeInteger(command.revision)||command.revision<1)throw Error('UNAVAILABLE');path+='/'+command.id;revision=command.revision;}
@@ -56,7 +59,7 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
  }
  const scopeFor=()=>{const s=binding.currentScope();if(!s||!projectDirectory(s,{scope:s,complete:true,categories:[],links:[]}))throw Error('UNAVAILABLE');return Object.freeze({...s});};
  async function read(signal:AbortSignal):Promise<GatewayRead>{const scope=scopeFor(),r=readReply(scope,await call('/api/v1/launcher/directory',{method:'GET'},scope,signal));if(!r)throw Error('UNAVAILABLE');return r;}
- async function submit(attemptKey:string,command:Readonly<Command>,signal:AbortSignal):Promise<GatewayReply>{
+ async function submit(attemptKey:string,command:Readonly<GatewayMutation>,signal:AbortSignal):Promise<GatewayReply>{
   const unresolved=():GatewayReply=>({attemptKey,outcome:'unresolved'});
   try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor(),r=commandRequest(Object.freeze({...command}));const headers=new Headers({'Idempotency-Key':attemptKey});if(r.revision!==null)headers.set('If-Match',`"${r.revision}"`);if(r.body)headers.set('Content-Type','application/json');
    return attemptReply(scope,attemptKey,await call(r.path,{method:r.method,headers,...(r.body?{body:JSON.stringify(r.body)}:{})},scope,signal))??unresolved();

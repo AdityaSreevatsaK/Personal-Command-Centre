@@ -3,26 +3,27 @@ import {httpsUrl,searchDirectory,LIMITS,type Category,type Link,type Command,typ
 import {VIEWS,emptyShortcuts,changeShortcuts,pruneShortcuts,isFavourite,shortcutView,filterShortcutCategory,type ShortcutView} from './shortcuts';
 import type {Snapshot as PersistentSnapshot,Command as PersistentCommand} from './persistent-shortcuts';
 import {GatewayMigration} from './GatewayMigration';
+import type {GatewayMutation} from './directory-controller';
 import './gateway.css';
 // Integration supplies an authorised complete bounded snapshot and mutation adapter.
 // No default links, network requests, browser storage, or production route here.
 type MutationResult = {ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNAUTHENTICATED'};
 type Persistent=Readonly<{state:PersistentSnapshot;submit:(command:PersistentCommand)=>Promise<void>}>;
-type Props = {persistent?:Persistent;directory:Directory|null; status:'loading'|'ready'|'unavailable'; writeBlocked:boolean; mutate:(command:Command)=>Promise<MutationResult>};
+type Props = {persistent?:Persistent;directory:Directory|null; status:'loading'|'ready'|'unavailable'; writeBlocked:boolean; mutate:(command:GatewayMutation)=>Promise<MutationResult>;importReady?:boolean|undefined;rollbackKey?:string|null|undefined};
 const emptyCategory={label:'',order:0};
 const emptyLink={label:'',url:'',categoryId:'',order:0};
 const messages:Record<Failure|'UNAVAILABLE'|'UNAUTHENTICATED',string>={INVALID_INPUT:'Check the fields and HTTPS destination.',FORBIDDEN:'Access denied.',NOT_FOUND:'This item is no longer available.',CONFLICT:'The change conflicts with existing items.',PRECONDITION_REQUIRED:'Refresh before editing.',PRECONDITION_FAILED:'The item changed. Refresh and review your draft.',RATE_LIMITED:'Directory limit reached.',UNAVAILABLE:'Save could not be confirmed. Check the directory status before another action.',UNAUTHENTICATED:'Sign in again before editing.'};
 export function GatewayLauncher(props:Props){
  if(props.status==='loading')return <section aria-label="Application directory"><p role="status">Loading directory…</p></section>;
  if(props.status!=='ready'||!props.directory)return <section aria-label="Application directory"><p role="alert">Directory unavailable.</p></section>;
- return <ReadyLauncher directory={props.directory} mutate={props.mutate} writeBlocked={props.writeBlocked!==false} persistent={props.persistent}/>;
+ return <ReadyLauncher directory={props.directory} mutate={props.mutate} writeBlocked={props.writeBlocked!==false} persistent={props.persistent} importReady={props.importReady} rollbackKey={props.rollbackKey}/>;
 }
 // Parent must remount on any authenticated principal/session change.
-function ReadyLauncher({directory,mutate,writeBlocked,persistent}:{directory:Directory;mutate:Props['mutate'];writeBlocked:boolean;persistent?:Persistent|undefined}){
+function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rollbackKey}:{directory:Directory;mutate:Props['mutate'];writeBlocked:boolean;persistent?:Persistent|undefined;importReady?:boolean|undefined;rollbackKey?:string|null|undefined}){
  const [query,setQuery]=useState('');const [category,setCategory]=useState(emptyCategory);const [link,setLink]=useState(emptyLink);
  const [editingCategory,setEditingCategory]=useState<Category|null>(null);const [editingLink,setEditingLink]=useState<Link|null>(null);
  const [pending,setPending]=useState(false);const busy=useRef(false);const [notice,setNotice]=useState('');
- async function run(command:Command,after?:()=>void){if(busy.current||writeBlocked)return;busy.current=true;setPending(true);setNotice('');try{const r=await mutate(command);if(r.ok){after?.();setNotice('Saved.');}else setNotice(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setPending(false)}}
+ async function run(command:GatewayMutation,after?:()=>void){if(busy.current||writeBlocked)return;busy.current=true;setPending(true);setNotice('');try{const r=await mutate(command);if(r.ok){after?.();setNotice('Saved.');}else setNotice(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setPending(false)}}
  const resetCategory=()=>{setEditingCategory(null);setCategory(emptyCategory)};
  const resetLink=()=>{setEditingLink(null);setLink(emptyLink)};
  const [view,setView]=useState<ShortcutView>('all');
@@ -45,7 +46,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent}:{directory:Dir
  <div className="gateway-actions" role="group" aria-label="Application views">{VIEWS.map(v=><button type="button" key={v.id} aria-pressed={view===v.id} onClick={()=>{setView(v.id);setCategoryFilter('')}}>{v.label}</button>)}{view==='recent'&&<button type="button" disabled={blocked||!shortcuts.recent.length} onClick={()=>persistent?save({kind:'clear-recent'}):setShortcuts(s=>changeShortcuts(directory,s,{type:'clear-recent'}))}>Clear recent launches</button>}</div>
  <label>Search applications <input type="search" maxLength={120} value={query} onChange={e=>setQuery(e.target.value)}/></label>
  {categorySelectable&&<label>Filter by category <select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">All categories</option>{categoryFilter&&!directory.categories.some(c=>c.id===categoryFilter)&&<option value={categoryFilter}>Unavailable category</option>}{directory.categories.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label>}
- <GatewayMigration directory={directory}/>
+ <GatewayMigration directory={directory} commit={importReady&&!writeBlocked&&!pending?(command=>void run(command)):undefined} rollbackKey={rollbackKey}/>
  <p role="status" aria-live="polite">{notice}</p>
  <div className="gateway-forms">
  <form onSubmit={e=>{e.preventDefault();void run(editingCategory?{kind:'editCategory',id:editingCategory.id,revision:editingCategory.revision,...category}:{kind:'createCategory',...category},resetCategory)}}>
