@@ -58,13 +58,13 @@ const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length
 const title=(x:unknown):x is string=>typeof x==='string'&&x.trim().length>0&&x.length<=200&&!/[\x00-\x1f\x7f]/.test(x);
 const count=(x:unknown,max:number):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0&&x<=max;
 const keys=(x:Record<string,unknown>,names:readonly string[])=>Object.keys(x).length===names.length&&names.every(k=>Object.hasOwn(x,k));
-function group<T>(x:unknown,max:number,valid:(row:unknown)=>row is T):x is PriorityGroup<T>{return record(x)&&keys(x,['total','items'])&&count(x.total,max)&&Array.isArray(x.items)&&x.items.length===Math.min(x.total,DAILY_PRIORITIES_LIMIT)&&x.items.every(valid);}
+function isPriorityGroup<T>(x:unknown,max:number,valid:(row:unknown)=>row is T):x is PriorityGroup<T>{return record(x)&&keys(x,['total','items'])&&count(x.total,max)&&Array.isArray(x.items)&&x.items.length===Math.min(x.total,DAILY_PRIORITIES_LIMIT)&&x.items.every(valid);}
 export function decodeDailyPriorities(x:unknown):DailyPriorities|null{
  if(!record(x)||!keys(x,['mode','observedAt','horizonDays','overdue','today','upcoming','milestones'])||x.mode!=='daily-priorities-v1'||!isUtcInstant(x.observedAt)||x.horizonDays!==DAILY_PRIORITIES_HORIZON)return null;
  const now=Date.parse(x.observedAt);
  const deadline=(bucket:'overdue'|'today'|'upcoming')=>(row:unknown):row is DeadlinePriority=>record(row)&&keys(row,['id','kind','title','due','priority'])&&opaque(row.id)&&(row.kind==='task'||row.kind==='goal')&&title(row.title)&&isUtcInstant(row.due)&&classifyDeadline(row.due,now)===bucket&&(row.priority==='high'||row.priority==='normal'||row.priority==='low');
  const milestone=(row:unknown):row is MilestonePriority=>record(row)&&keys(row,['goalId','goalTitle','goalDue','milestoneId','title','remaining'])&&opaque(row.goalId)&&title(row.goalTitle)&&isUtcInstant(row.goalDue)&&classifyDeadline(row.goalDue,now)!=='later'&&opaque(row.milestoneId)&&title(row.title)&&count(row.remaining,50)&&row.remaining>0;
- if(!group(x.overdue,400,deadline('overdue'))||!group(x.today,400,deadline('today'))||!group(x.upcoming,400,deadline('upcoming'))||!group(x.milestones,200,milestone))return null;
+ if(!isPriorityGroup(x.overdue,400,deadline('overdue'))||!isPriorityGroup(x.today,400,deadline('today'))||!isPriorityGroup(x.upcoming,400,deadline('upcoming'))||!isPriorityGroup(x.milestones,200,milestone))return null;
  const entries=[...x.overdue.items,...x.today.items,...x.upcoming.items],identities=entries.map(r=>r.kind+':'+r.id);
  if(x.overdue.total+x.today.total+x.upcoming.total>400||new Set(identities).size!==identities.length||new Set(x.milestones.items.map(m=>m.goalId)).size!==x.milestones.items.length)return null;
  return {mode:x.mode,observedAt:x.observedAt,horizonDays:7,overdue:x.overdue,today:x.today,upcoming:x.upcoming,milestones:x.milestones};
