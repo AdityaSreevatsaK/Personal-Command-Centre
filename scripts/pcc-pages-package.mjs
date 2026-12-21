@@ -5,7 +5,8 @@ import fs from 'node:fs';import path from 'node:path';import {createHash} from '
 const sha=b=>createHash('sha256').update(b).digest('hex'),hex=x=>typeof x==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(x);
 const fail=()=>{throw Error('PCC_PAGES_PACKAGE_DENIED');};
 const routes=JSON.stringify({version:1,include:['/*'],exclude:[]});
-const allowed=p=>['_worker.js','_routes.json','index.html'].includes(p)||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p);
+const taiyouAssets=Object.freeze({"assets/taiyou-sun-dark.webp":"565156eb5da784cdf1c4117a5d300b05dae71d35","assets/taiyou-sun-light.webp":"d292f5b3f8306925b93f1db4b7bee77324072a01","assets/taiyou-favicon-transparent-dark.svg":"42e095d41b8249e68c65dcf6b6301b254c99aa26","assets/taiyou-favicon-transparent-light.svg":"d707389b385d6322824b3e4e3ac5f4b96dd47df4"});
+const allowed=p=>['_worker.js','_routes.json','index.html'].includes(p)||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p)||Object.hasOwn(taiyouAssets,p);
 function scan(dir,rel=''){
  const root=fs.lstatSync(dir);if(!root.isDirectory()||root.isSymbolicLink())fail();
  const out=[];
@@ -14,6 +15,7 @@ function scan(dir,rel=''){
   if(s.isSymbolicLink())fail();
   if(s.isDirectory()){if(p!=='assets')fail();out.push(...scan(absolute,p));}
   else {if(!s.isFile()||!allowed(p)||s.size<1||s.size>4*1024*1024)fail();const bytes=fs.readFileSync(absolute),str=bytes.toString('utf8');
+   if(Object.hasOwn(taiyouAssets,p)&&createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')!==taiyouAssets[p])fail();
    if(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|hf_[A-Za-z0-9]{24,}|__fixture_authorize|Lock synthetic notes device|Synthetic secret text|sourceMappingURL=/.test(str))fail();
    out.push({path:p,size:s.size,sha256:sha(bytes)});
   }

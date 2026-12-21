@@ -16,16 +16,16 @@ async function cdp(port){
  const run=async expression=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error('Browser evaluation failed');return r.result.value;};
  return {call,run,close:()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();}};
 }
-export async function browserDashboard(f,cookie,{productivity=false}={}){
+export async function browserDashboard(f,cookie,{productivity=false,briefing=false,sourceCalls=()=>0}={}){
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;assert.ok(chrome&&path.isAbsolute(chrome),'installed Chromium required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-dashboard-browser-')),key=path.join(dir,'key.pem'),cert=path.join(dir,'cert.pem'),profile=path.join(dir,'profile');
- let child,server,b,local='',mode='weak',running=false,seen=[],bridgeError=false;
+ let child,server,b,local='',mode='weak',running=false,seen=[],moduleReads=[],bridgeError=false;
  try{
   const gen=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore',timeout:30000});assert.equal(gen.status,0);
   const certificate=fs.readFileSync(cert),spki=createHash('sha256').update(new X509Certificate(certificate).publicKey.export({type:'spki',format:'der'})).digest('base64');
   const web=path.join(root,'dist/web');f.env.ASSETS={async fetch(r){
-   const p=new URL(r.url).pathname,relative=p==='/'?'index.html':p.slice(1);assert.ok(relative==='index.html'||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(relative));
-   return new Response(fs.readFileSync(path.join(web,relative)),{headers:{'Content-Type':relative.endsWith('.js')?'application/javascript':relative.endsWith('.css')?'text/css':'text/html; charset=utf-8'}});
+   const p=new URL(r.url).pathname,relative=p==='/'?'index.html':p.slice(1);assert.ok(relative==='index.html'||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(relative)||["assets/taiyou-sun-dark.webp","assets/taiyou-sun-light.webp","assets/taiyou-favicon-transparent-dark.svg","assets/taiyou-favicon-transparent-light.svg"].includes(relative));
+   return new Response(fs.readFileSync(path.join(web,relative)),{headers:{'Content-Type':relative.endsWith('.js')?'application/javascript':relative.endsWith('.css')?'text/css':relative.endsWith('.webp')?'image/webp':relative.endsWith('.svg')?'image/svg+xml':'text/html; charset=utf-8'}});
   }};
   // Signed synthetic cookie via the existing in-process OIDC fixture; no live OAuth.
   const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');assert.ok(session);
@@ -37,6 +37,7 @@ export async function browserDashboard(f,cookie,{productivity=false}={}){
     let body;
     if(mutation){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>4096){res.writeHead(413).end();return;}chunks.push(chunk);}if(size)body=Buffer.concat(chunks).toString('utf8');}
     const headers={...req.headers};delete headers.host;if(headers.origin===local)headers.origin=f.config.origin;
+    if(method==='GET'&&['/api/v1/notifications','/api/v1/intelligence/v2'].includes(url.pathname))moduleReads.push(url.pathname);
     const result=await f.req(url.pathname+url.search,method,headers,f.env,body);
     const out=Object.fromEntries(result.headers);
     if(url.pathname==='/api/v1/preferences'){
@@ -56,6 +57,39 @@ export async function browserDashboard(f,cookie,{productivity=false}={}){
   const verified=()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"');
   const click=()=>b.run('[...document.querySelectorAll("button")].find(b=>b.textContent==="Refresh preferences"&&!b.disabled)?.click();true');
   const view=()=>b.run('(()=>{const w=document.querySelector(".pcc-workspace");return {theme:w?.dataset.theme,density:w?.dataset.density,display:w?getComputedStyle(w).display:null,cards:document.querySelectorAll(".ws-module-card").length,heading:document.querySelector("h1")?.textContent,nav:[...document.querySelectorAll("nav button")].map(b=>b.textContent),signout:[...document.querySelectorAll("button")].some(b=>b.textContent==="Sign out"),writes:[...document.querySelectorAll(".ws-controls button")].filter(b=>/theme|density/i.test(b.textContent)).every(b=>b.disabled)}})()');
+  const branded=theme=>b.run('(()=>{const img=document.querySelector(".ws-brand img"),icon=document.getElementById("taiyou-favicon");return document.title==="Taiyou Home"&&document.querySelector(".ws-brand strong")?.textContent==="Taiyou Home"&&document.querySelector(".ws-footer")?.textContent==="Created by ataiyou"&&img?.complete&&img.naturalWidth>0&&img.getAttribute("src")==='+JSON.stringify('/assets/taiyou-sun-'+theme+'.webp')+'&&icon?.getAttribute("href")==='+JSON.stringify('/assets/taiyou-favicon-transparent-'+theme+'.svg')+'})()');
+  if(briefing){
+   await until(verified);
+   assert.equal(sourceCalls(),0);assert.deepEqual(moduleReads,[]);
+   const me=(await (await f.req('/api/v1/me','GET',{Cookie:session})).json()).data;
+   const h={Cookie:session,Origin:f.config.origin,'X-CSRF-Token':me.csrf,'Content-Type':'application/json'};
+   const due=new Date(Date.now()-86400000).toISOString();
+   async function task(key){
+    const r=await f.req('/api/v1/tasks','POST',{...h,'Idempotency-Key':key},f.env,JSON.stringify({title:key,due,priority:'normal',category:null}));
+    assert.equal(r.status,201);return (await r.json()).data;
+   }
+   async function nav(label){
+    const find='[...document.querySelectorAll("nav button")].find(x=>x.textContent==='+JSON.stringify(label)+')';
+    await until(()=>b.run('!!('+find+')'));await b.run('('+find+').click();true');
+   }
+   const visible=text=>b.run('document.querySelector("main")?.innerText.includes('+JSON.stringify(text)+')');
+   const first=await task('fixture-deadline-first');
+   await nav('Notifications');await until(()=>visible('fixture-deadline-first'));assert.equal(sourceCalls(),0);
+   await nav('Tasks and goals');
+   const completed=await f.req('/api/v1/tasks/'+first.id,'PATCH',{...h,'Idempotency-Key':'complete-briefing','If-Match':'"1"'},f.env,JSON.stringify({op:'complete'}));assert.equal(completed.status,200);
+   await nav('Notifications');await until(()=>visible('No open tasks or goals due today or overdue.'));
+   assert.equal(await visible('fixture-deadline-first'),false);
+   const second=await task('fixture-deadline-second');assert.ok(second.id);
+   await nav('Briefing and calendar');await until(()=>visible('Synthetic UN briefing'));await until(()=>visible('fixture-deadline-second'));
+   assert.equal(await visible('Daily briefing'),true);assert.equal(await visible('Synthetic AI metadata'),true);assert.equal(sourceCalls(),5);
+   const reload='[...document.querySelectorAll("button")].find(x=>x.textContent==="Refresh sources"&&!x.disabled)';
+   await until(()=>b.run('!!('+reload+')'));await b.run('('+reload+').click();true');
+   await until(()=>visible('Synthetic UN briefing'));assert.equal(sourceCalls(),5);
+   await nav('Overview');await nav('Briefing and calendar');await until(()=>visible('Synthetic UN briefing'));await until(()=>visible('fixture-deadline-second'));
+   assert.equal(sourceCalls(),5);assert.equal(bridgeError,false);
+   console.log('PCC_BROWSER_BRIEFING_OK visible-only refresh, persisted deadline removal, daily briefing and bounded source reload');
+   return;
+  }
   if(productivity){
    await until(verified);
    const section="document.querySelector('section[aria-label=\"Productivity\"]')";
@@ -82,20 +116,35 @@ export async function browserDashboard(f,cookie,{productivity=false}={}){
    await button('Goals');
    await until(()=>b.run('('+section+')?.querySelector("fieldset:not(:disabled) legend")?.textContent==="New goal"'));
    await title(goal);await button('Create item');await until(()=>visible(goal,'open'));
+   await button('Add milestone',goal);
+   const msSelector="section[aria-label='Milestones']";
+   const input=section+"?.querySelector("+lit(msSelector+" form input")+")";
+   async function milestoneTitle(value){await until(()=>b.run('!!('+input+')&&!('+input+').matches(":disabled")'));await b.run('(()=>{const x='+input+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');}
+   await milestoneTitle('First milestone');await button('Add milestone',goal);
+   const milestone=section+"?.querySelector("+lit(msSelector+" ul li")+")";
+   await until(()=>b.run('('+milestone+')?.textContent.includes("First milestone")'));
+   await button('Rename milestone',goal);await milestoneTitle('Renamed milestone');await button('Save milestone name',goal);
+   await until(()=>b.run('('+milestone+')?.textContent.includes("Renamed milestone")'));
+   await until(()=>b.run('!!(('+milestone+')?.querySelector("input:not(:disabled)"))'));await b.run('('+milestone+').querySelector("input").click();true');
+   await until(()=>b.run('('+section+')?.textContent.includes("1 of 1 milestones complete")'));
    await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await button('Goals');await until(()=>visible(goal,'open'));
+   await until(()=>b.run('('+milestone+')?.textContent.includes("Renamed milestone")&&('+milestone+').querySelector("input")?.checked===true'));
+   await b.run('window.confirm=()=>true;true');await button('Remove milestone',goal);
+   await until(()=>b.run('('+section+')?.textContent.includes("No milestones defined")'));
    // Confirmation override is isolated to synthetic browser test only.
    await b.run('window.confirm=()=>true;true');await button('Delete',goal);
    await until(async()=>!(await visible(goal))&&f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='goal' AND json_extract(payload,'$.deleted')=1").get().n===1);
    await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await button('Goals');await until(()=>b.run('('+section+')?.textContent.includes("No items on this page.")'));
    const migration=await b.run('(()=>{const x='+section+';const d=[...x.querySelectorAll("details")].find(y=>y.querySelector("summary")?.textContent.includes("Import and export"));d.open=true;return d.textContent.includes("Import and rollback require verified write admission and durable recovery")&&!Array.from(d.querySelectorAll("button")).some(y=>/^Import [0-9]/.test(y.textContent)&&!y.disabled)})()');
-   assert.equal(migration,true);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,5);
+   assert.equal(migration,true);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,9);
    assert.equal(f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='task' AND json_extract(payload,'$.title')=? AND json_extract(payload,'$.status')='complete' AND revision=3").get(edited).n,1);
-   assert.equal(bridgeError,false);console.log('PCC_BROWSER_PRODUCTIVITY_OK admitted task create edit complete, goal create delete, reload, migration gated');
+   assert.equal(bridgeError,false);console.log('PCC_BROWSER_PRODUCTIVITY_OK task CRUD, goal milestone add rename complete remove and delete, reload, migration gated');
    return;
   }
   await until(verified);assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'grid',cards:6,heading:'Overview',nav:['Overview'],signout:true,writes:true});assert.ok(seen.includes(200));
+  await until(()=>branded('dark'));
   // Actual persisted data changed in the isolated test database, not in a mocked API.
-  f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=2").run();mode='missing';await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal((await view()).density,'compact');
+  f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=2").run();mode='missing';await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal((await view()).density,'compact');await until(()=>branded('light'));
   f.db.prepare("DELETE FROM app_preferences").run();mode='normal';await click();
   await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="unavailable"&&document.querySelector(".ws-notice")?.textContent.includes("Preferences unavailable")'));
   assert.ok(seen.includes(503));assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'grid',cards:6,heading:'Overview',nav:['Overview'],signout:true,writes:true});
