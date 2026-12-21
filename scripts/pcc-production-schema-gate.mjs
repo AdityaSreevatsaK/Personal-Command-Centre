@@ -51,6 +51,31 @@ export const migrationPins=Object.freeze([
   }
 ]);
 export const schemaSQL="SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name,1,7)<>'sqlite_' AND name NOT IN('_cf_KV','d1_migrations') ORDER BY name";
+// Exact historical a02e88bc arm SQL (blob 5d32cc7a); cleanup a0d207e4
+// deleted the slot and explicitly retained the blank table. Never create,
+// drop or repair it here. The normal strict schema comparator is unchanged.
+export const retainedDiagnosticDDL="CREATE TABLE IF NOT EXISTS pcc_callback_diagnostic(slot INTEGER PRIMARY KEY CHECK(slot=1),stage TEXT NOT NULL CHECK(stage IN('ARMED','CALLBACK_ENTERED','QUERY','COOKIE','ACTIVE_SESSION','FLOW_INPUT','LOGIN_CONSUME','LOGIN_ROW','LOGIN_DECRYPT','FLOW_BINDING','TOKEN_INPUT','TOKEN_TRANSPORT','TOKEN_HTTP','TOKEN_BODY','TOKEN_SHAPE','JWT_HEADER','JWKS_TRANSPORT','JWKS_HTTP','JWKS_BODY','JWKS_SELECTION','JWKS_KEY','SIGNATURE','CLAIMS_CLOCK','CLAIMS_ISSUER','CLAIMS_SUBJECT','CLAIMS_AUDIENCE','CLAIMS_NONCE','CLAIMS_TIME','TOKEN_HASH','TOKEN_TIME','FLOW_TIME','FLOW_IDENTITY','SESSION_ISSUE','COMPLETE')));";
+const diagnosticName='pcc_callback_diagnostic';
+export const diagnosticEmptySQL='SELECT COUNT(*) AS n FROM pcc_callback_diagnostic';
+const diagnosticObject=Object.freeze({type:'table',name:diagnosticName,tbl_name:diagnosticName,sql:retainedDiagnosticDDL.replace('CREATE TABLE IF NOT EXISTS ','CREATE TABLE ').replace(/;$/,'')});
+export function expectedSchemaWithDiagnostic(expected,present){
+ check(!expected.some(x=>x.name===diagnosticName),'PCC_DIAGNOSTIC_REFERENCE_DENIED');
+ return present?[...expected,diagnosticObject]:expected;
+}
+export async function verifyRetainedSchema(read,expected,requiredPresence){
+ const actual=await read(schemaSQL);
+ check(Array.isArray(actual),'PCC_SCHEMA_DENIED');
+ const present=actual.some(x=>x?.name===diagnosticName);
+ check(requiredPresence===undefined||present===requiredPresence,'PCC_DIAGNOSTIC_PRESENCE_DRIFT');
+ const full=expectedSchemaWithDiagnostic(expected,present);
+ // Match every object and the exact historical DDL before querying the table.
+ schemaEqual(actual,full);
+ if(present){
+  const rows=await read(diagnosticEmptySQL);
+  check(Array.isArray(rows)&&rows.length===1&&Object.keys(rows[0]??{}).length===1&&rows[0].n===0,'PCC_DIAGNOSTIC_NOT_EMPTY');
+ }
+ return {present,schema:full};
+}
 export const historySQL="SELECT name FROM d1_migrations ORDER BY id";
 export const readySQL="SELECT (SELECT COUNT(*) FROM tx_authority) AS authorities,(SELECT COUNT(*) FROM tx_authority t JOIN app_owner_scope s ON s.owner=t.owner AND s.recipient=t.recipient AND s.authority_epoch=t.authority_epoch AND s.recovery_epoch=t.recovery_epoch AND s.config_revision=t.config_revision JOIN auth_owner_authority a ON a.owner=s.owner AND a.epoch=s.authority_epoch WHERE t.enabled=1 AND t.reconciled=1 AND t.session IS NULL AND t.authority IS NULL AND s.enabled=1 AND s.reconciled=1 AND a.active=1 AND a.reconciled=1) AS current,(SELECT COUNT(*) FROM tx_attempt WHERE state='open') AS open_attempts,(SELECT COUNT(*) FROM tx_batch_guard) AS guards";
 export const gatewaySQL="SELECT (SELECT COUNT(*) FROM tx_source WHERE kind='gateway-directory' AND id='directory') AS gateway,(SELECT COUNT(*) FROM tx_source s JOIN tx_authority a ON a.owner=s.owner JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner AND t.recipient=a.recipient AND t.recovery_epoch=a.recovery_epoch AND t.allowed=1 WHERE s.kind='gateway-directory' AND s.id='directory') AS retained";
@@ -72,12 +97,12 @@ export function api(account,token,transport=fetch){
  return async(route,method='GET',body)=>{check(/^\/(?:pages\/projects\/taiyou-home|d1\/database\/[a-f0-9-]{36}(?:\/query)?)$/i.test(route));const res=await transport('https://api.cloudflare.com/client/v4/accounts/'+account+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000),...(body===undefined?{}:{body:JSON.stringify(body)})});check(res.ok);const x=await res.json();check(x?.success===true);return x;};
 }
 export function readD1(request,db){
- check(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(db));const allowed=new Set([schemaSQL,historySQL,readySQL,gatewaySQL]);return async sql=>{check(allowed.has(sql),'PCC_READ_ONLY_SQL_DENIED');return readReply(await request('/d1/database/'+db+'/query','POST',{sql}));};
+ check(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(db));const allowed=new Set([schemaSQL,historySQL,readySQL,gatewaySQL,diagnosticEmptySQL]);return async sql=>{check(allowed.has(sql),'PCC_READ_ONLY_SQL_DENIED');return readReply(await request('/d1/database/'+db+'/query','POST',{sql}));};
 }
 export async function verifyRemote({stage,files,db,pagesRequest,d1Request}){
  target((await pagesRequest('/pages/projects/taiyou-home')).result,db,policyNames(stage),optionalAI(stage));
  const meta=(await d1Request('/d1/database/'+db)).result;check(meta?.uuid===db&&meta.name==='pcc-hosted-synthetic-pilot-db');
- const read=readD1(d1Request,db),count=prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage));check(count===stage,'PCC_PENDING_MIGRATIONS_DENIED');schemaEqual(await read(schemaSQL),referenceSchema(files,count));
+ const read=readD1(d1Request,db),count=prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage));check(count===stage,'PCC_PENDING_MIGRATIONS_DENIED');await verifyRetainedSchema(read,referenceSchema(files,count));
  const a=await read(readySQL);check(a.length===1);ready(a[0]);if(stage>=9){const g=await read(gatewaySQL);check(g.length===1);gatewayReady(g[0]);}check(prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage))===stage);return true;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){try{const [dir,n]=process.argv.slice(2),stage=Number(n);check(process.argv.length===4);await verifyRemote({stage,files:pinnedFiles(dir,stage),db:process.env.PCC_EXISTING_D1_ID,pagesRequest:api(process.env.CLOUDFLARE_ACCOUNT_ID,process.env.PCC_PAGES_TOKEN),d1Request:api(process.env.CLOUDFLARE_ACCOUNT_ID,process.env.PCC_D1_READ_TOKEN)});console.log('PCC_PRODUCTION_SCHEMA_COMPATIBLE');}catch{console.error('PCC_PRODUCTION_PREREQUISITES_DENIED');process.exitCode=1;}}

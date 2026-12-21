@@ -5,7 +5,7 @@ import {createHash,randomBytes} from 'node:crypto';import {spawnSync,execFileSyn
 import {verifySource} from './pcc-release-source.mjs';
 import {exactPromotion,eligibleRun,selectArtifact} from './pcc-pages-production.mjs';
 import {initialCatchup,newAttemptAllowed,readHistory} from './pcc-pages-production-publish.mjs';
-import {check,prefix,target,readReply,api,migrationPins,pinnedFiles,referenceSchema,schemaEqual,schemaSQL,historySQL,basePolicies,policyNames,verifyRemote,readD1} from './pcc-production-schema-gate.mjs';
+import {check,prefix,target,readReply,api,migrationPins,pinnedFiles,referenceSchema,schemaEqual,schemaSQL,historySQL,basePolicies,policyNames,verifyRemote,readD1,verifyRetainedSchema} from './pcc-production-schema-gate.mjs';
 export function freshReenableSQL(verify){
  const needle="mutation_epoch=0 AND enabled=1 AND reconciled=1";
  check(typeof verify==="string"&&verify.split(needle).length===2&&verify.startsWith("SELECT CASE WHEN ")&&verify.endsWith(";\n")&&verify.includes("exact_domain_initial_state"),"PCC_VERIFY_GENERATOR_DENIED");
@@ -24,6 +24,16 @@ function domainTables(schema){return schema.filter(x=>x.type==='table'&&!ignore.
 function countSQL(tables){check(tables.every(n=>/^[A-Za-z0-9_]{1,128}$/.test(n)));return 'SELECT '+tables.map(n=>'(SELECT COUNT(*) FROM "'+n+'") AS "'+n+'"').join(',');}
 function empty(row,tables){check(tables.every(n=>row[n]===0),'PCC_NONEMPTY_DOMAIN_DENIED');}
 const report=x=>console.log('PCC_SETUP_'+x);
+// Only fixed local codes/phases; never expose provider text, SQL, paths, stack or records.
+const setupCodes=new Set(["PCC_ALREADY_INITIALISED_OR_RECOVERY_REQUIRED","PCC_CREDENTIAL_DENIED","PCC_DENIED","PCC_DEPLOY_BRANCH_POLICY_DENIED","PCC_DEPLOY_ENABLE_ACK_UNKNOWN","PCC_DEPLOY_ENVIRONMENT_DENIED","PCC_DEPLOY_FLAGS_DENIED","PCC_DIAGNOSTIC_NOT_EMPTY","PCC_DIAGNOSTIC_PRESENCE_DRIFT","PCC_DIAGNOSTIC_REFERENCE_DENIED","PCC_DOMAIN_DENIED","PCC_ENV_FLAG_SHADOW_DENIED","PCC_EXISTING_DEPLOY_CREDENTIALS_RECONCILE","PCC_EXISTING_SETUP_RECONCILE","PCC_FILES_DENIED","PCC_GATEWAY_BATCH_ACK_UNKNOWN","PCC_GATEWAY_BATCH_SHAPE_DENIED","PCC_GATEWAY_DENIED","PCC_GITHUB_INVENTORY_DENIED","PCC_GITHUB_OPERATION_DENIED_OR_UNKNOWN","PCC_GITHUB_OWNER_DENIED","PCC_HISTORY_DENIED","PCC_INITIAL_DENIED","PCC_INITIAL_DEPLOYMENT_DENIED","PCC_LOCAL_COMMAND_FAILED_OR_UNKNOWN","PCC_NONEMPTY_DOMAIN_DENIED","PCC_ONBOARDING_PIN_DENIED","PCC_OWNER_LOCAL_ONLY","PCC_PENDING_MIGRATIONS_DENIED","PCC_PIN_DENIED","PCC_POLICY_DENIED","PCC_PRIOR_ATTEMPT_DENIED","PCC_PRIVATE_PATH_DENIED","PCC_PRODUCTION_PREREQUISITES_DENIED","PCC_PRODUCTION_SCHEMA_COMPATIBLE","PCC_PROTECTED_PROMOTION_DENIED","PCC_READ_DENIED","PCC_READ_ONLY_SQL_DENIED","PCC_SCHEMA_DENIED","PCC_SCHEMA_DRIFT","PCC_SECRET_READBACK_DENIED","PCC_SEPARATE_CREDENTIALS_REQUIRED","PCC_SETUP_","PCC_SQL_POSTFLIGHT_DENIED","PCC_STAGE_DENIED","PCC_TARGET_DENIED","PCC_VERIFIED_PACKAGE_REQUIRED","PCC_VERIFY_GENERATOR_DENIED","PCC_WORKFLOW_DENIED","PCC_WRANGLER_DENIED","PCC_WRITE_ACK_UNKNOWN"]);
+const setupPhases=new Set(["DESCRIPTOR","SOURCE_INTEGRITY","MIGRATION_INTEGRITY","OWNER_CONFIG","WRANGLER_LOCK","REMOTE_PREFLIGHT","SCHEMA_PREFLIGHT","CREDENTIAL_AND_RELEASE_PREFLIGHT","LOCAL_MARKER","MUTATION","PERSISTENCE_POSTFLIGHT","CREDENTIAL_INSTALL","ACTIVATION"]);
+let setupPhase='DESCRIPTOR';
+export function sanitisedSetupFailure(error,phase){
+ const safePhase=setupPhases.has(phase)?phase:'UNKNOWN';
+ const code=setupCodes.has(error?.message)?error.message:'PCC_UNCLASSIFIED_FAILURE';
+ const prewrite=['DESCRIPTOR','SOURCE_INTEGRITY','MIGRATION_INTEGRITY','OWNER_CONFIG','WRANGLER_LOCK','REMOTE_PREFLIGHT','SCHEMA_PREFLIGHT','CREDENTIAL_AND_RELEASE_PREFLIGHT'].includes(safePhase)&&code!=='PCC_EXISTING_SETUP_RECONCILE';
+ return 'PCC_SETUP_FAILED phase='+safePhase+' code='+code+' disposition='+(prewrite?'PREWRITE_STOP_VERIFY_STATE':'STOP_RECONCILE_ACTUAL_STATE_NO_RETRY');
+}
 async function main(){
  check(!process.env.CI&&!process.env.GITHUB_ACTIONS&&process.argv.length===3,'PCC_OWNER_LOCAL_ONLY');
  const control=fs.realpathSync(fileURLToPath(new URL('../',import.meta.url)));
@@ -35,16 +45,21 @@ async function main(){
  // The encrypted/private directory and owner-exclusive control are operator
  // prerequisites; Windows ACL/volume encryption cannot be proved by this script.
  if(process.platform!=='win32')check((fs.statSync(root).mode&0o077)===0&&(fs.statSync(ownerFile).mode&0o077)===0);
+ setupPhase='SOURCE_INTEGRITY';
  const policy=verifySource(control,source,q.controlSha,'pages');
  check(git(source,['rev-parse','HEAD'])===q.releaseSha&&git(control,['rev-parse','HEAD'])===q.controlSha);
+ setupPhase='MIGRATION_INTEGRITY';
  const files=pinnedFiles(path.join(source,'migrations','hosted-pilot'),q.stage);
  const onboardingPath=path.join(source,'scripts','owner-primary-onboarding.mjs');
  const expectedOnboarding=q.stage>=9?'ba2ead4a89f448715eafbcfdcef1b25cecbbdc3a73a09e6adc16637539c5d9c6':'6749f26cd973eaef2c022da57924eb391758c1a35d1c107e07d80947caf12a3d';
  check(blob(file(onboardingPath,50000))===expectedOnboarding,'PCC_ONBOARDING_PIN_DENIED');
+ setupPhase='OWNER_CONFIG';
  const onboard=await import(pathToFileURL(onboardingPath).href),raw=file(ownerFile,4096).toString('utf8'),seed=onboard.ownerPrimaryOnboarding(raw),c=JSON.parse(raw);
  check(c.origin==='https://taiyou-home.pages.dev');
+ setupPhase='WRANGLER_LOCK';
  const wp=path.join(wr,'node_modules','wrangler','package.json'),w=JSON.parse(file(wp,100000).toString('utf8')),bin=path.join(path.dirname(wp),w.bin.wrangler);
  check(w.version==='4.173.1'&&within(path.dirname(wp),fs.realpathSync(bin))&&sha(file(path.join(wr,'package-lock.json'),8*1024*1024))===policy.lock,'PCC_WRANGLER_DENIED');
+ setupPhase='REMOTE_PREFLIGHT';
  let childEnv={...process.env,CLOUDFLARE_ACCOUNT_ID:q.accountId};
  const run=(args,input)=>{const out=spawnSync(process.execPath,[bin,...args],{cwd:root,env:childEnv,input,encoding:'utf8',stdio:['pipe','pipe','pipe'],maxBuffer:8*1024*1024,timeout:300000});check(!out.error&&out.status===0,'PCC_LOCAL_COMMAND_FAILED_OR_UNKNOWN');return out.stdout;};
  const auth=JSON.parse(run(['auth','token','--json']));check(['oauth','api_token'].includes(auth.type)&&typeof auth.token==='string');
@@ -58,9 +73,12 @@ async function main(){
  check(meta?.uuid===q.databaseId&&meta.name==='pcc-hosted-synthetic-pilot-db');
  const getHistory=async()=> (await read(historySQL)).map(x=>x.name);
  let count=prefix(await getHistory(),migrationPins.slice(0,q.stage));check(count<=8,'PCC_ALREADY_INITIALISED_OR_RECOVERY_REQUIRED');
- let schema=referenceSchema(files,count);schemaEqual(await read(schemaSQL),schema);
+ setupPhase='SCHEMA_PREFLIGHT';
+ const initialSchema=await verifyRetainedSchema(read,referenceSchema(files,count));
+ const retainedDiagnostic=initialSchema.present;let schema=initialSchema.schema;
  // Owner-confirmed least-privilege scopes; provider token metadata does not
  // establish absence of broader permissions. No owner OAuth bearer in CI.
+ setupPhase='CREDENTIAL_AND_RELEASE_PREFLIGHT';
  const repo='AdityaSreevatsaK/Personal-Command-Centre',envName='pcc-pages-production';
  const tokenFile=f=>{const real=fs.realpathSync(f);check(!within(control,real)&&!within(source,real)&&!within(wr,real));if(process.platform!=='win32')check((fs.statSync(real).mode&0o077)===0);return file(real,4096).toString('utf8').trim();};
  const pagesToken=tokenFile(q.pagesTokenFile),d1Token=tokenFile(q.d1ReadTokenFile);
@@ -68,7 +86,9 @@ async function main(){
  const pagesRead=api(q.accountId,pagesToken),d1Read=api(q.accountId,d1Token);
  target((await pagesRead(projectRoute)).result,q.databaseId,basePolicies);
  const d1Meta=(await d1Read('/d1/database/'+q.databaseId)).result;check(d1Meta?.uuid===q.databaseId&&d1Meta.name==='pcc-hosted-synthetic-pilot-db');
- check(prefix((await readD1(d1Read,q.databaseId)(historySQL)).map(x=>x.name),migrationPins.slice(0,q.stage))===count);
+ const restrictedRead=readD1(d1Read,q.databaseId);
+ check(prefix((await restrictedRead(historySQL)).map(x=>x.name),migrationPins.slice(0,q.stage))===count);
+ await verifyRetainedSchema(restrictedRead,referenceSchema(files,count),retainedDiagnostic);
  const gh=(args,input)=>{const o=spawnSync('gh',args,{cwd:root,input,encoding:'utf8',stdio:['pipe','pipe','pipe'],maxBuffer:8*1024*1024,timeout:30000,env:{...process.env,GH_PROMPT_DISABLED:'1'}});check(!o.error&&o.status===0,'PCC_GITHUB_OPERATION_DENIED_OR_UNKNOWN');return o.stdout.trim();};
  const ghApi=endpoint=>JSON.parse(gh(['api',endpoint]));
  const ghRepo=endpoint=>ghApi('repos/'+repo+'/'+endpoint);
@@ -93,27 +113,29 @@ async function main(){
  const initialTables=domainTables(schema);if(initialTables.length)empty((await read(countSQL(initialTables)))[0],initialTables);
  // A persistent local exclusive marker is NOT cleared on failure. Any unknown
  // remote acknowledgement requires controlled reconciliation, not a rerun.
- const work=path.join(root,'pcc-production-initial-setup');fs.mkdirSync(work,{mode:0o700});
+ const work=path.join(root,'pcc-production-initial-setup');
+ check(!fs.existsSync(work),'PCC_EXISTING_SETUP_RECONCILE');setupPhase='LOCAL_MARKER';fs.mkdirSync(work,{mode:0o700});
  const mark=(name)=>fs.writeFileSync(path.join(work,name),'1\n',{flag:'wx',mode:0o600});
  mark('STARTED');const migrationDir=path.join(work,'migrations');fs.mkdirSync(migrationDir,{mode:0o700});
  const config=path.join(work,'wrangler.json'),backup=path.join(work,'before.sql');
  fs.writeFileSync(config,JSON.stringify({name:'pcc-hosted-synthetic-pilot',compatibility_date:'2025-12-01',account_id:q.accountId,d1_databases:[{binding:'DB',database_name:'pcc-hosted-synthetic-pilot-db',database_id:q.databaseId,migrations_dir:'migrations',migrations_table:'d1_migrations'}]}),{flag:'wx',mode:0o600});
  const args=['DB','--remote','--config',config];
- const stable=['auth_owner_authority','app_owner_scope','app_preferences','d1_migrations',...initialTables];
+ const stable=['auth_owner_authority','app_owner_scope','app_preferences','auth_login','auth_session','d1_migrations',...initialTables];
  const counts=(await read(countSQL(stable)))[0];
  run(['d1','export',...args,'--output',backup]);const bytes=file(backup,32*1024*1024);
  const offline=new DatabaseSync(':memory:');
- try{offline.exec('PRAGMA foreign_keys=ON');offline.exec(bytes.toString('utf8'));check(offline.prepare('PRAGMA integrity_check').get().integrity_check==='ok'&&offline.prepare('PRAGMA foreign_key_check').all().length===0);schemaEqual(offline.prepare(schemaSQL).all(),schema);check(JSON.stringify(offline.prepare(historySQL).all().map(x=>x.name))===JSON.stringify(await getHistory()));const restored=offline.prepare(countSQL(stable)).get();check(stable.every(n=>Number.isSafeInteger(counts[n])&&restored[n]===counts[n]));check(offline.prepare(ownerSQL).get().n===1);}finally{offline.close();}
+ try{offline.exec('PRAGMA foreign_keys=ON');offline.exec(bytes.toString('utf8'));check(offline.prepare('PRAGMA integrity_check').get().integrity_check==='ok'&&offline.prepare('PRAGMA foreign_key_check').all().length===0);schemaEqual(offline.prepare(schemaSQL).all(),schema);if(retainedDiagnostic)check(offline.prepare('SELECT COUNT(*) AS n FROM pcc_callback_diagnostic').get().n===0,'PCC_DIAGNOSTIC_NOT_EMPTY');check(JSON.stringify(offline.prepare(historySQL).all().map(x=>x.name))===JSON.stringify(await getHistory()));const restored=offline.prepare(countSQL(stable)).get();check(stable.every(n=>Number.isSafeInteger(counts[n])&&restored[n]===counts[n]));check(offline.prepare(ownerSQL).get().n===1);}finally{offline.close();}
  fs.writeFileSync(path.join(work,'before.sha256'),sha(bytes)+'\n',{flag:'wx',mode:0o600});mark('BACKUP_VERIFIED');report('BACKUP_VERIFIED');
  const stageFiles=async(end)=>{check(count<=end);for(const f of files.slice(0,end)){const dest=path.join(migrationDir,f.name);if(!fs.existsSync(dest))fs.writeFileSync(dest,f.sql,{flag:'wx',mode:0o600});}
   const staged=pinnedFiles(migrationDir,end);check(staged.length===end);
   check(prefix(await getHistory(),migrationPins.slice(0,end))===count);
-  if(count<end){run(['d1','migrations','apply',...args]);}
-  check(prefix(await getHistory(),migrationPins.slice(0,end))===end);schema=referenceSchema(files,end);schemaEqual(await read(schemaSQL),schema);count=end;exactOne(await read(ownerSQL),'n',1);
+  await verifyRetainedSchema(read,referenceSchema(files,count),retainedDiagnostic);
+  if(count<end){setupPhase='MUTATION';run(['d1','migrations','apply',...args]);}
+  check(prefix(await getHistory(),migrationPins.slice(0,end))===end);schema=(await verifyRetainedSchema(read,referenceSchema(files,end),retainedDiagnostic)).schema;count=end;exactOne(await read(ownerSQL),'n',1);
  };
  const first=Math.min(q.stage,8);await stageFiles(first);const tables=domainTables(schema);empty((await read(countSQL(tables)))[0],tables);
  target(await getProject(),q.databaseId,basePolicies);
- await write(seed.initialise,1);exactOne(await read(seed.verifyInitial),'exact_domain_initial_state',1);
+ setupPhase='MUTATION';await write(seed.initialise,1);exactOne(await read(seed.verifyInitial),'exact_domain_initial_state',1);
  mark('AUTHORITY_INITIALISED');
  if(q.stage>=9){
   // ONLY fresh, never enabled domain policies; not a restore or quiescence
@@ -148,17 +170,21 @@ async function main(){
   await request(projectRoute,'PATCH',{deployment_configs:{production:{env_vars:{[name]:{type:'secret_text',value}}}}});
   current.push(name);target(await getProject(),q.databaseId,current);
  }
+ setupPhase='PERSISTENCE_POSTFLIGHT';
+ await verifyRetainedSchema(read,referenceSchema(files,q.stage),retainedDiagnostic);
  await verifyRemote({stage:q.stage,files,db:q.databaseId,pagesRequest:request,d1Request:request});
  mark('PERSISTENCE_VERIFIED');report('PERSISTENCE_VERIFIED');
  // Final exact promotion and flags again; do not enable publishing on a stale
  // control revision, stale artifact or mismatched remote schema.
  promotion();environment();flags();namesAbsent();
  await verifyRemote({stage:q.stage,files,db:q.databaseId,pagesRequest:pagesRead,d1Request:d1Read});
+ setupPhase='CREDENTIAL_INSTALL';
  const secrets={PCC_PAGES_ACCOUNT_ID:q.accountId,PCC_PAGES_D1_ID:q.databaseId,PCC_PAGES_DEPLOY_TOKEN:pagesToken,PCC_D1_READ_TOKEN:d1Token};
  for(const [name,value] of Object.entries(secrets))gh(['secret','set',name,'--repo',repo,'--env',envName],value+'\n');
  const installed=inventory('environments/'+envName+'/secrets','secrets').map(x=>x.name);
  check(names.every(n=>installed.includes(n)),'PCC_SECRET_READBACK_DENIED');mark('CREDENTIALS_INSTALLED');
  promotion();environment();flags();
+ setupPhase='ACTIVATION';
  gh(['variable','set','PCC_PAGES_DEPLOY_ENABLED','--repo',repo,'--body','true']);
  check(vars().PCC_PAGES_DEPLOY_ENABLED==='true','PCC_DEPLOY_ENABLE_ACK_UNKNOWN');mark('PUBLISH_ENABLED');
  // Exactly one owner dispatch for the current already-green release. Later
@@ -168,5 +194,5 @@ async function main(){
  mark('SETUP_VERIFIED');report('VERIFIED');
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- try{await main();}catch{console.error('PCC_SETUP_STOP_RECONCILE_ACTUAL_STATE_NO_RETRY');process.exitCode=1;}
+ try{await main();}catch(e){console.error(sanitisedSetupFailure(e,setupPhase));process.exitCode=1;}
 }
