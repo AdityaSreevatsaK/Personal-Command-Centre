@@ -1,3 +1,4 @@
+import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
 import {decodeScope,sameCapabilities,type FeatureId,type ScopeStatus} from './application-scope';
 // Browser transport for the reviewed auth HTTP contract. No identity or authority claims.
 export type SessionState=Readonly<{status:'checking'|'anonymous'|'ready'|'unavailable'|'signing-out';instanceKey:string|null;expiresAtMs:number|null;capabilities:readonly FeatureId[];notice:string}>;
@@ -33,7 +34,7 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  async function verifyOnce(){
   if(closed||snapshot.status==='signing-out')return;
   operation?.abort();clear();const abort=new AbortController();operation=abort;emit('checking');
-  try{const [r,me]=await Promise.all([call('/api/v1/auth/session',{method:'GET',signal:abort.signal}),call('/api/v1/me',{method:'GET',signal:abort.signal})]);if(closed||operation!==abort)return;
+  try{const [r,me]=await Promise.all([call('/api/v1/auth/session',{method:'GET',signal:abort.signal}),call(controllerPath('getSessionScope'),{method:'GET',signal:abort.signal})]);if(closed||operation!==abort)return;
    if(r.status===401){retire('anonymous','Sign in to continue.');return;}
    if(r.status!==200)throw Error('UNAVAILABLE');const data=decode(await boundedJson(r),clock());if(closed||operation!==abort)return;
    if(!data)throw Error('UNAVAILABLE');if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),data,clock());if(closed||operation!==abort)return;if(!scope)throw Error('UNAVAILABLE');const instanceKey=newKey();if(!/^[A-Za-z0-9_-]{1,128}$/.test(instanceKey))throw Error('UNAVAILABLE');
@@ -43,7 +44,7 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  // Recheck the exact status credential; never rebind an existing protected view.
  async function verifyCurrent(key:string,signal:AbortSignal):Promise<boolean>{
   if(signal.aborted||!current(key))return false;const prior=credential!;
-  try{const me=await call('/api/v1/me',{method:'GET',signal});if(signal.aborted||!current(key))return false;
+  try{const me=await call(controllerPath('getSessionScope'),{method:'GET',signal});if(signal.aborted||!current(key))return false;
    // /me independently resolves the same owner session + scope and returns exact
    // csrf, expiry, capabilities and write admission. Recheck against prior, not
    // a caller claim; no TTL reuse or skipping pre/post verification.

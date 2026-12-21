@@ -27,7 +27,7 @@ export function createPreferencesClient(session:SessionClient,instanceKey:string
  function current(a:AbortController){return !closed&&active===a&&!a.signal.aborted&&session.current(instanceKey);}
  function start(){const a=new AbortController();active=a;busy=true;notice='';publish();return a;}
  function finish(a:AbortController){if(active!==a)return;active=null;busy=false;publish();}
- const call=(init:RequestInit)=>transport(workspaceOperations.getPreferences.path,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
+ const call=(init:RequestInit)=>transport((init.method==='PATCH'?workspaceOperations.updatePreferences:workspaceOperations.getPreferences).path,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
  async function refresh(){
   if(closed||busy||!session.current(instanceKey))return;const a=start();prefs=null;publish();
   try{if(!await session.verifyCurrent(instanceKey,a.signal)||!current(a))return;

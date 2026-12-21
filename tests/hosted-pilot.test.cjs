@@ -328,7 +328,7 @@ test('Pages ordinary policy and saved reference recover committed lost acknowled
  a.deepEqual((await (await f.req('/api/v1/productivity/write-status','GET',h)).json()).data,{writable:false});
  const fresh=client(),at=requests.length,checked=await recoverMigrationReference(fresh,reference,true,signal);
  a.equal(checked.length,1);a.equal(checked[0].create.kind,'goal');a.equal(checked[0].create.revision,1);a.equal(checked[0].rollback,null);a.equal(checked[0].rollbackChecked,true);
- a.deepEqual(requests.slice(at),[['/api/v1/productivity/reconcile','POST',attempt.createKey],['/api/v1/productivity/reconcile','POST',attempt.rollbackKey]]);
+ a.deepEqual(requests.slice(at),[['/api/v1/productivity/reconcileProductivityMutation','POST',attempt.createKey],['/api/v1/productivity/reconcileProductivityMutation','POST',attempt.rollbackKey]]);
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,1);
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_source').get().n,1);
  a.deepEqual(JSON.parse((await exportMigration(fresh,signal)).json).records,[row]);
@@ -535,4 +535,19 @@ test('signed Pages daily priorities uses current persistent records, not a write
  const t1=(await client.list('task',null,signal)).items.find(x=>x.id===task.id);await client.change(t1,{op:'complete'});a.equal((await read()).overdue.total,0);
  f.db.prepare('UPDATE tx_authority SET enabled=0').run();a.notEqual((await f.req(DAILY_PRIORITIES_PATH,'GET',h)).status,200);
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,receipts+1);
+});
+
+test('descriptive controller aliases share actual signed Pages scope, ordinary storage and receipts',async t=>{
+ const f=await fixture(t,true,true,true),site=f.config.origin;ordinaryTasksFixture(f);
+ const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);
+ const headers={Cookie:session},legacySession=await f.req('/api/v1/me','GET',headers),namedSession=await f.req('/api/v1/session/getSessionScope','GET',headers);a.equal(legacySession.status,200);a.equal(namedSession.status,200);const me=(await legacySession.json()).data;a.deepEqual((await namedSession.json()).data,me);
+ const legacyPrefs=await f.req('/api/v1/preferences','GET',headers),namedPrefs=await f.req('/api/v1/preferences/getPreferences','GET',headers);a.equal(legacyPrefs.status,200);a.equal(namedPrefs.status,200);a.deepEqual(await legacyPrefs.json(),await namedPrefs.json());
+ const writeHeaders={...headers,Origin:site,'X-CSRF-Token':me.csrf,'Idempotency-Key':'fixture-named-task','Content-Type':'application/json'},form=JSON.stringify({title:'Synthetic named task',due:null,priority:'normal',category:null});
+ const invalid=await f.req('/api/v1/productivity/addTask','GET',headers);a.equal(invalid.status,405);a.equal(invalid.headers.get('Allow'),'POST');
+ a.notEqual((await f.req('/api/v1/productivity/addTask','POST',{...writeHeaders,'X-CSRF-Token':'invalid'},f.env,form)).status,201);
+ const created=await f.req('/api/v1/productivity/addTask','POST',writeHeaders,f.env,form);a.equal(created.status,201);const receipt=(await created.json()).data;
+ const before=f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n;const repeat=await f.req('/api/v1/tasks','POST',writeHeaders,f.env,form);a.notEqual(repeat.status,201);a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,before);
+ const legacy=await f.req('/api/v1/tasks?limit=25','GET',headers),named=await f.req('/api/v1/productivity/getTasks?limit=25','GET',headers);a.equal(legacy.status,200);a.equal(named.status,200);a.deepEqual(await legacy.json(),await named.json());
+ const item=await f.req('/api/v1/productivity/getTask/'+receipt.id,'GET',headers);a.equal(item.status,200);
+ a.notEqual((await f.req('/api/v1/productivity/getTask','GET',headers)).status,200);a.notEqual((await f.req('/api/v1/productivity/getTasks?unexpected=1','GET',headers)).status,200);a.notEqual((await f.req('/api/v1/productivity/getTasks')).status,200);
 });
