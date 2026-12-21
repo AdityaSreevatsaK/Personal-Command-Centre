@@ -73,3 +73,15 @@ test('malformed canonical payload denies whole page; missing, foreign and other-
  for(const id of ['missing','other-recipient','foreign'])a.deepEqual(await f.read().read(scope,id),{ok:true,data:null});
  db.prepare("UPDATE tx_source SET payload=json_set(payload,'$.revision',2) WHERE id='bad'").run();a.deepEqual(await f.read().list(scope,25,null),unavailable);a.deepEqual(await f.read().read(scope,'bad'),unavailable);a.equal((await f.read().read(scope,'a')).ok,true);
 });
+
+// S07: Internal bounded 75-row reminder window, public cap unchanged.
+test('derived reminder scan keeps canonical cursor, public page cap and exact 200-record projection',async t=>{
+ const f=await fixture(t);for(let i=0;i<200;i++)f.insert('fixture-'+String(i).padStart(3,'0'));
+ const read=f.read(),ids=[],oldIds=[];let cursor=null,n=f.calls();
+ do{const x=await read.reminderWindow(scope,cursor);a.ok(x.ok);a.ok(x.data.items.length<=75);ids.push(...x.data.items.map(y=>y.id));cursor=x.data.nextCursor;}while(cursor!==null);
+ a.equal(f.calls()-n,3);a.equal(ids.length,200);
+ cursor=null;n=f.calls();do{const x=await read.list(scope,25,cursor);a.ok(x.ok);oldIds.push(...x.data.items.map(y=>y.id));cursor=x.data.nextCursor;}while(cursor!==null);
+ a.equal(f.calls()-n,8);a.deepEqual(ids,oldIds);n=f.calls();a.deepEqual(await read.list(scope,75,null),{ok:false,code:'INVALID_INPUT'});a.equal(f.calls(),n);
+ const first=await read.reminderWindow(scope,null);a.ok(first.ok);a.deepEqual(await read.reminderWindow({...scope,kind:'goal'},first.data.nextCursor),{ok:false,code:'INVALID_INPUT'});
+ f.db().exec('UPDATE auth_session SET revoked=1');a.deepEqual(await read.reminderWindow(scope,null),unavailable);
+});

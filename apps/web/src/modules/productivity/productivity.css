@@ -1,0 +1,59 @@
+/* Private planner surfaces use shared workspace palette/density and focus
+   tokens, following Taiyou Novel Library's card, typography and control system.
+   No external fonts/assets, global theme override or private data. */
+.pcc-productivity{--pd-muted:var(--muted,var(--subtext,#58677d));--pd-soft:var(--surface-2,var(--pale,#ecf2fa));--pd-ink:var(--on-accent,var(--accent-ink,#fff));--pd-radius:var(--radius,16px);display:grid;gap:clamp(12px,2vw,20px);min-width:0;color:var(--text)}
+.pcc-productivity h2,.pcc-productivity h3,.pcc-productivity h4,.pcc-productivity p{margin:0;overflow-wrap:anywhere}
+.pcc-productivity .pd-heading,.pcc-productivity .pd-list-heading,.pcc-productivity .pd-item-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0}
+.pcc-productivity .pd-heading h2{font:500 clamp(1.8rem,3.2vw,2.7rem)/1.12 Georgia,serif;letter-spacing:-.035em;margin:7px 0}
+.pcc-productivity .pd-overline{color:var(--pd-muted);font-size:10px;font-weight:750;letter-spacing:.13em}
+.pcc-productivity .pd-muted{color:var(--pd-muted);font-size:.85rem;line-height:1.6}
+.pcc-productivity .pd-card,.pcc-productivity .pd-secondary>details{background:var(--surface);border:1px solid var(--border);border-radius:var(--pd-radius);padding:clamp(12px,2vw,var(--space,24px));min-width:0;box-shadow:var(--shadow,none)}
+.pcc-productivity .pd-card h3{font-size:1.08rem;font-weight:650;letter-spacing:-.015em}
+.pcc-productivity button,.pcc-productivity input,.pcc-productivity select{font:inherit;font-size:.85rem;max-width:100%}
+.pcc-productivity button{border:1px solid var(--border);border-radius:9px;color:var(--text);background:var(--surface);min-height:36px;padding:8px 13px;cursor:pointer}
+.pcc-productivity button:hover:not(:disabled){background:var(--pd-soft)}
+.pcc-productivity button:disabled,.pcc-productivity fieldset:disabled button{opacity:.55;cursor:not-allowed}
+.pcc-productivity .pd-primary,.pcc-productivity .pd-segment button[aria-pressed=true]{background:var(--accent);color:var(--pd-ink);border-color:var(--accent);font-weight:650}
+.pcc-productivity .pd-primary:hover:not(:disabled),.pcc-productivity .pd-segment button[aria-pressed=true]:hover:not(:disabled){filter:brightness(.93);background:var(--accent)}
+.pcc-productivity .pd-quiet{background:transparent;justify-self:start}
+.pcc-productivity label{display:grid;gap:5px;min-width:0;font-size:.82rem;color:var(--pd-muted);font-weight:550}
+.pcc-productivity input:not([type=checkbox]),.pcc-productivity select{width:100%;min-width:0;min-height:40px;padding:8px 10px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:9px}
+.pcc-productivity input[type=checkbox],.pcc-productivity progress{accent-color:var(--accent)}
+.pcc-productivity label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:8px;color:var(--text);overflow-wrap:anywhere}
+.pcc-productivity input[type=checkbox]{margin:3px 0 0;flex:none}
+.pcc-productivity fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:12px}
+.pcc-productivity legend{padding:0;margin-bottom:8px;font-size:1.12rem;font-weight:650}
+.pcc-productivity .pd-capture-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}
+.pcc-productivity .pd-capture-row>button{min-height:40px}
+.pcc-productivity .pd-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px}
+.pcc-productivity .pd-segment,.pcc-productivity .pd-actions,.pcc-productivity .pd-filters{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.pcc-productivity .pd-segment{padding:3px;border-radius:12px;background:var(--pd-soft);justify-self:start}
+.pcc-productivity .pd-segment button{min-width:90px}
+.pcc-productivity .pd-chip,.pcc-productivity .pd-category{display:inline-flex;max-width:100%;width:fit-content;border-radius:8px;background:var(--pd-soft);color:var(--pd-muted);padding:5px 9px;font-size:.75rem;font-weight:600;overflow-wrap:anywhere}
+.pcc-productivity .pd-chip[data-priority=high]{border:1px solid var(--accent);color:var(--text)}
+.pcc-productivity .pd-items,.pcc-productivity .pd-milestones ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.pcc-productivity .pd-item{display:grid;gap:10px}
+.pcc-productivity .pd-item-heading h3{flex:1;min-width:0}
+.pcc-productivity .pd-item-actions{padding-top:8px;border-top:1px solid var(--border)}
+.pcc-productivity .pd-milestones{display:grid;gap:10px;background:var(--pd-soft);border-radius:10px;padding:12px}
+.pcc-productivity .pd-milestones progress{width:100%;height:8px}
+.pcc-productivity .pd-milestones li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pcc-productivity .pd-milestones li label{flex:1 1 170px}
+.pcc-productivity .pd-milestones form{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.pcc-productivity .pd-milestones form label{flex:1 1 170px}
+.pcc-productivity .pd-notice{padding:12px 15px;background:var(--pd-soft);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:.85rem}
+.pcc-productivity .pd-error{border-left:3px solid var(--accent)}
+.pcc-productivity .pd-empty,.pcc-productivity .pd-loading{min-height:112px;display:grid;align-content:center;gap:8px}
+.pcc-productivity .pd-empty p,.pcc-productivity .pd-loading p{color:var(--pd-muted);font-size:.85rem}
+.pcc-productivity .pd-skeleton{display:block;height:12px;background:var(--pd-soft);border-radius:5px;width:65%}
+.pcc-productivity .pd-skeleton:nth-child(2){width:40%}
+.pcc-productivity .pd-secondary{display:grid;gap:10px}
+.pcc-productivity .pd-secondary summary{cursor:pointer;font-size:.92rem;font-weight:650}
+.pcc-productivity .pd-secondary details[open]>summary{margin-bottom:14px}
+.pcc-productivity .pd-secondary details p{margin:9px 0;font-size:.85rem;line-height:1.55}
+.pcc-productivity .pd-secondary details button{margin:4px 4px 4px 0}
+.pcc-productivity .pd-secondary details label{margin:8px 0}
+.pcc-productivity .pd-secondary details section{min-width:0;overflow-wrap:anywhere}
+.pcc-productivity .pd-secondary table{width:100%;border-collapse:collapse;font-size:.82rem;table-layout:fixed}
+.pcc-productivity .pd-secondary th,.pcc-productivity .pd-secondary td{padding:7px 5px;border-bottom:1px solid var(--border);overflow-wrap:anywhere;text-align:left}
+@media(max-width:640px){.pcc-productivity .pd-capture-row{grid-template-columns:minmax(0,1fr)}.pcc-productivity .pd-filters{width:100%;align-items:flex-end}.pcc-productivity .pd-filters label{flex:1 1 130px}.pcc-productivity .pd-heading{align-items:flex-start}.pcc-productivity .pd-actions button{min-height:40px}.pcc-productivity .pd-secondary>details{padding:12px}}

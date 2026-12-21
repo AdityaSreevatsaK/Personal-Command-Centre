@@ -4,7 +4,7 @@ export type FeatureId=typeof FEATURE_IDS[number];
 export type Preferences=Readonly<{theme:'light'|'dark';density:'comfortable'|'compact';revision:number}>;
 export type Summary=Projection<Readonly<{count:number}>>;
 export type ApplicationHome=Readonly<{preferences:Preferences;generatedAt:string;features:readonly Readonly<{id:FeatureId;enabled:boolean;summary:Summary}>[]}>;
-export type ApplicationSession=Readonly<{capabilities:readonly FeatureId[];csrf:string;expiresAtMs:number}>;
+export type ApplicationSession=Readonly<{capabilities:readonly FeatureId[];csrf:string;expiresAtMs:number;preferencesWritable?:true}>;
 export const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 export const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
 export const positive=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0;

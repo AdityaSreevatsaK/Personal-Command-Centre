@@ -64,9 +64,12 @@ export function createPersistentProductivityRead(db:ReadDatabase,binding:Product
   return {items,observedAtMs:after};
  }
  function finalTime(observed:number){const end=clock();return validTime(end)&&end>=observed;}
- async function listWindow(scope:Scope,limit:number,next:string|null):Promise<Result<{items:Item[];nextCursor:string|null;after:string|null}>>{try{const s=structuredClone(scope);if(!validScope(s))return bad('FORBIDDEN');if(!integer(limit)||limit>25)return bad('INVALID_INPUT');const id=await fromCursor(s.kind,next);if(id===null)return bad('INVALID_INPUT');const result=await query(s.kind,id,limit+1,false),last=result.items[limit-1];const nextCursor=result.items.length>limit&&last?await cursor(s.kind,last.id):null;if(!finalTime(result.observedAtMs))return bad('UNAVAILABLE');return ok({items:result.items,nextCursor,after:id||null});}catch{return bad('UNAVAILABLE');}}
+ async function listWindowAt(scope:Scope,limit:number,next:string|null,max:25|75):Promise<Result<{items:Item[];nextCursor:string|null;after:string|null}>>{try{const s=structuredClone(scope);if(!validScope(s))return bad('FORBIDDEN');if(!integer(limit)||limit>max)return bad('INVALID_INPUT');const id=await fromCursor(s.kind,next);if(id===null)return bad('INVALID_INPUT');const result=await query(s.kind,id,limit+1,false),last=result.items[limit-1];const nextCursor=result.items.length>limit&&last?await cursor(s.kind,last.id):null;if(!finalTime(result.observedAtMs))return bad('UNAVAILABLE');return ok({items:result.items,nextCursor,after:id||null});}catch{return bad('UNAVAILABLE');}}
+ const listWindow=(scope:Scope,limit:number,next:string|null)=>listWindowAt(scope,limit,next,25);
  return Object.freeze({
   listWindow,
+  // Internal-only derived reminder scan. No public limit or route change.
+  async reminderWindow(scope:Scope,next:string|null):Promise<Result<Page<Item>>>{const r=await listWindowAt(scope,75,next,75);return r.ok?ok({items:r.data.items.slice(0,75),nextCursor:r.data.nextCursor}):r;},
   async read(scope:Scope,id:string):Promise<Result<Item|null>>{try{const s=structuredClone(scope);if(!validScope(s))return bad('FORBIDDEN');if(!opaque(id))return bad('INVALID_INPUT');const result=await query(s.kind,id,1,true);return finalTime(result.observedAtMs)?ok(result.items[0]??null):bad('UNAVAILABLE');}catch{return bad('UNAVAILABLE');}},
   async list(scope:Scope,limit:number,next:string|null):Promise<Result<Page<Item>>>{const r=await listWindow(scope,limit,next);return r.ok?ok({items:r.data.items.slice(0,limit),nextCursor:r.data.nextCursor}):r;}
  });
