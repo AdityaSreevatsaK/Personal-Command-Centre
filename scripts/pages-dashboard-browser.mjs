@@ -16,7 +16,7 @@ async function cdp(port){
  const run=async expression=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error('Browser evaluation failed');return r.result.value;};
  return {call,run,close:()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();}};
 }
-export async function browserDashboard(f,cookie){
+export async function browserDashboard(f,cookie,{productivity=false}={}){
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;assert.ok(chrome&&path.isAbsolute(chrome),'installed Chromium required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-dashboard-browser-')),key=path.join(dir,'key.pem'),cert=path.join(dir,'cert.pem'),profile=path.join(dir,'profile');
  let child,server,b,local='',mode='weak',running=false,seen=[],bridgeError=false;
@@ -31,9 +31,13 @@ export async function browserDashboard(f,cookie){
   const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');assert.ok(session);
   server=createServer({key:fs.readFileSync(key),cert:certificate},async(req,res)=>{
    try{
-    const url=new URL(req.url,local);if(url.origin!==local||req.method!=='GET'){res.writeHead(405).end();return;}
+    const url=new URL(req.url,local),method=req.method??'GET';
+    const mutation=productivity&&/^(POST|PATCH|DELETE)$/.test(method)&&/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(url.pathname)&&!url.search&&req.headers.origin===local;
+    if(url.origin!==local||(method!=='GET'&&!mutation)){res.writeHead(405).end();return;}
+    let body;
+    if(mutation){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>4096){res.writeHead(413).end();return;}chunks.push(chunk);}if(size)body=Buffer.concat(chunks).toString('utf8');}
     const headers={...req.headers};delete headers.host;if(headers.origin===local)headers.origin=f.config.origin;
-    const result=await f.req(url.pathname+url.search,'GET',headers);
+    const result=await f.req(url.pathname+url.search,method,headers,f.env,body);
     const out=Object.fromEntries(result.headers);
     if(url.pathname==='/api/v1/preferences'){
      seen.push(result.status);if(result.status===200&&mode==='weak')out.etag='W/'+out.etag;
@@ -52,6 +56,41 @@ export async function browserDashboard(f,cookie){
   const verified=()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"');
   const click=()=>b.run('[...document.querySelectorAll("button")].find(b=>b.textContent==="Refresh preferences"&&!b.disabled)?.click();true');
   const view=()=>b.run('(()=>{const w=document.querySelector(".pcc-workspace");return {theme:w?.dataset.theme,density:w?.dataset.density,display:w?getComputedStyle(w).display:null,cards:document.querySelectorAll(".ws-module-card").length,heading:document.querySelector("h1")?.textContent,nav:[...document.querySelectorAll("nav button")].map(b=>b.textContent),signout:[...document.querySelectorAll("button")].some(b=>b.textContent==="Sign out"),writes:[...document.querySelectorAll(".ws-controls button")].filter(b=>/theme|density/i.test(b.textContent)).every(b=>b.disabled)}})()');
+  if(productivity){
+   await until(verified);
+   const section="document.querySelector('section[aria-label=\"Productivity\"]')";
+   const lit=JSON.stringify;
+   async function button(label,title=null){
+    const scope=title===null?section:'[...'+section+'.querySelectorAll("li")].find(x=>x.querySelector("h3")?.textContent==='+lit(title)+')';
+    const find='[...('+scope+'?.querySelectorAll("button")??[])].find(x=>x.textContent==='+lit(label)+'&&!x.disabled)';
+    await until(()=>b.run('!!('+find+')'));assert.equal(await b.run('(()=>{const x='+find+';if(!x)return false;x.click();return true})()'),true);
+   }
+   async function nav(){
+    const find='[...document.querySelectorAll("nav button")].find(x=>x.textContent==="Tasks and goals"&&!x.disabled)';
+    await until(()=>b.run('!!('+find+')'));await b.run('('+find+').click();true');
+   }
+   async function title(value){
+    const find=section+'?.querySelector("fieldset input")';
+    await until(()=>b.run('!!('+find+')&&!('+find+').disabled'));
+    await b.run('(()=>{const x='+find+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');
+   }
+   const visible=(name,status)=>b.run('(()=>{const item=[...('+section+'?.querySelectorAll("li")??[])].find(x=>x.querySelector("h3")?.textContent==='+lit(name)+');return !!item'+(status?'&&item.querySelector("p")?.textContent.startsWith('+lit(status+' ·')+')':'')+'})()');
+   const task='Synthetic browser task',edited='Synthetic browser task edited',goal='Synthetic browser goal';
+   await nav();await title(task);await button('Capture task');await until(()=>visible(task,'open'));
+   await button('Edit',task);await title(edited);await button('Save changes');await until(()=>visible(edited,'open'));
+   await button('Complete',edited);await until(()=>visible(edited,'complete'));
+   await button('Goals');await title(goal);await button('Create item');await until(()=>visible(goal,'open'));
+   await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await button('Goals');await until(()=>visible(goal,'open'));
+   // Confirmation override is isolated to synthetic browser test only.
+   await b.run('window.confirm=()=>true;true');await button('Delete',goal);
+   await until(async()=>!(await visible(goal))&&f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='goal' AND json_extract(payload,'$.deleted')=1").get().n===1);
+   await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await button('Goals');await until(()=>b.run('('+section+')?.textContent.includes("No items on this page.")'));
+   const migration=await b.run('(()=>{const x='+section+';const d=[...x.querySelectorAll("details")].find(y=>y.querySelector("summary")?.textContent.includes("Import and export"));d.open=true;return d.textContent.includes("Import and rollback require verified write admission and durable recovery")&&!Array.from(d.querySelectorAll("button")).some(y=>/^Import [0-9]/.test(y.textContent)&&!y.disabled)})()');
+   assert.equal(migration,true);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,5);
+   assert.equal(f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='task' AND json_extract(payload,'$.title')=? AND json_extract(payload,'$.status')='complete' AND revision=3").get(edited).n,1);
+   assert.equal(bridgeError,false);console.log('PCC_BROWSER_PRODUCTIVITY_OK admitted task create edit complete, goal create delete, reload, migration gated');
+   return;
+  }
   await until(verified);assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'grid',cards:6,heading:'Overview',nav:['Overview'],signout:true,writes:true});assert.ok(seen.includes(200));
   // Actual persisted data changed in the isolated test database, not in a mocked API.
   f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=2").run();mode='missing';await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal((await view()).density,'compact');

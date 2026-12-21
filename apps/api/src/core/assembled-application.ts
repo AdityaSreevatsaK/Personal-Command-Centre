@@ -26,6 +26,7 @@ import type {Database} from './productivity-d1-batch';
 import {createInboxPageReadStorage} from '../jobs/storage';
 import {createInboxService,type InboxBinding} from '../jobs/inbox';
 import type {PreferencesDatabase} from './preferences-storage';
+import {createPublicNewsCacheRead,type PublicNewsCachePort} from '../modules/intelligence/public-news-cache';
 import {createV2PrimaryPort,type V2PrimaryDatabase} from '../modules/intelligence/v2-primary-read';
 import {readAuthenticatedPublicV2} from '../modules/intelligence/public-v2-read';
 import {V2_PRIMARY_SELECT} from '../modules/intelligence/v2-primary-query';
@@ -53,6 +54,7 @@ export type ReadPorts=Readonly<{
  health?:Readonly<{db:Database;profile(binding:ReadBinding):Promise<string|null>;authority:HealthAdmission;selection?:HealthSelectionAuthority<ReadBinding>}>;
  automation?:Readonly<{db:PreferencesDatabase;retention:PageRetention}>;
  intelligence?:IntelligenceReadPort;
+ publicNewsCache?:PublicNewsCachePort;
 }>;
 export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;ownerPrimaryProductivity?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryProductivityPolicy;cursorKey:CryptoKey}>;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>;gatewayDirectory?:GatewayDirectoryWritePort};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
@@ -236,11 +238,13 @@ export function createAssembledApplication(options:AssemblyOptions){
   const mountedIntelligence=intelligence&&(legacyIntelligence||Object.is(intelligence.db,auth.db))?intelligence:null;
   // Directory mutations exist only with the explicit shared provider on the authenticated primary.
   const directory=g&&gatewayDirectory&&Object.is(g.db,auth.db)&&Object.is(gatewayDirectory.db,auth.db)?createMountedDirectoryRoute(g,gatewayDirectory,resolve,auth.origin,clock):null;
+  const publicNews=readPorts.publicNewsCache&&!intelligence&&Object.is(readPorts.publicNewsCache.db,auth.db)?readPorts.publicNewsCache:null;
   const features:FeatureRegistry={
+   ...(publicNews?{intelligence:{enabled:true,read:createPublicNewsCacheRead(publicNews,resolve,clock)} as const}:{}),
    ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
    ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),
    ...(mountedIntelligence?{intelligence:{enabled:true,read:intelligenceRead(mountedIntelligence,resolve,clock),...(legacyIntelligence?{prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),legacyIntelligence,signal,clock);}}:{})} as const}:{}),
-   ...(primary?{productivity:{enabled:true,...primary} as const}:{}),
+   ...(primary?{productivity:{enabled:true,read:primary.read,mutate:primary.mutate,reconcile:primary.reconcile} as const}:{}),
    ...(productivity?{productivity:{enabled:true,
     read:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):new URL(r.url).pathname==='/api/v1/productivity/write-status'?(write?write.status(r,c,id):ok({writable:false})):productivity(r,c,id),
     ...(write||notesRoute?{mutate:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):write?write.mutate(r,c,id):fail('NOT_FOUND',id)}:{}),
@@ -251,7 +255,7 @@ export function createAssembledApplication(options:AssemblyOptions){
     const routes=healthData(r)!;
     return /^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/write-status$/.test(new URL(r.url).pathname)?(routes.write?routes.write.status(r,c,id):ok({state:'unavailable'})):routes.read(r,c,id);
    },...(healthWriteEnabled?{mutate:(r:Request,c:ApplicationContext,id:string)=>healthData(r)!.write!.mutate(r,c,id),reconcile:(r:Request,c:ApplicationContext,id:string)=>healthData(r)!.write!.reconcile(r,c,id)}:{}),...(healthSelect?{selectProfile:healthSelect}:{})} as const}:{}),
-   ...(readPorts.automation?{automation:{enabled:true,read:automationRead(readPorts.automation,resolve,clock)} as const}:{})
+   ...(readPorts.automation?{automation:{enabled:true,read:automationRead(readPorts.automation,resolve,clock)} as const}:primary?.reminders?{automation:{enabled:true,read:primary.reminders} as const}:{})
   };
   return Object.freeze(features);
  }});

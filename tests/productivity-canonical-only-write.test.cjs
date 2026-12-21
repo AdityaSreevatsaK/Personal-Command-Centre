@@ -105,3 +105,23 @@ test('explicit ordinary primary policy mounts actual canonical task CRUD and rec
  a.equal(f.rows('receipt').length,3);a.equal(f.rows('authority')[0].mutation_epoch,3);
  f.db.prepare('UPDATE tx_authority SET enabled=0').run();a.equal((await route.read(list(),c(),'x')).status,503);a.equal((await route.mutate(create('blocked'),c(),'x')).status,503);
 });
+
+test('primary due reminders reflect committed ordinary tasks and goals, not delivered receipts',async t=>{
+ const f=fixture(t),{createOwnerPrimaryProductivity,parseOwnerPrimaryPolicy,ownerPrimaryCursorKey}=require('../.build/apps/api/src/core/owner-primary-productivity');
+ const c=()=>({...f.current(),scopeExpiresAtMs:f.expiry}),config={mode:'owner-read-only',origin:'https://fixture-pcc.pages.dev',ownerId:owner,recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2},base={...config,mode:'owner-primary-tasks-v1',cursorKeyHex:'ab'.repeat(32)};
+ const absent=parseOwnerPrimaryPolicy(JSON.stringify(base),config),p=parseOwnerPrimaryPolicy(JSON.stringify({...base,dueReminders:true}),config);a.ok(absent&&p);a.equal(parseOwnerPrimaryPolicy(JSON.stringify({...base,dueReminders:false}),config),null);
+ const cursor=await ownerPrimaryCursorKey(p),mount=(policy=p,db=f.port())=>createOwnerPrimaryProductivity(db,policy,cursor,async()=>c(),Date.now),req=()=>new Request(config.origin+'/api/v1/notifications?limit=25');
+ a.equal(mount(absent).reminders,undefined);
+ const due=new Date(Date.now()-86400000).toISOString(),future=new Date(Date.now()+3*86400000).toISOString();
+ const headers=(key,rev)=>({Origin:config.origin,'X-CSRF-Token':csrf,'Idempotency-Key':key,'Content-Type':'application/json',...(rev?{'If-Match':'"'+rev+'"'}:{})});
+ async function add(kind,key,date){const res=await mount().mutate(new Request(config.origin+'/api/v1/'+kind+'s',{method:'POST',headers:headers(key),body:JSON.stringify({title:key,due:date,priority:'normal',category:null})}),c(),'x');a.equal(res.status,201);return (await res.json()).data;}
+ const task=await add('task','due-task',due),goal=await add('goal','due-goal',due);await add('task','future-task',future);
+ const before=f.rows('authority')[0].mutation_epoch,receiptCount=f.rows('receipt').length,read=async(route=mount())=>{const r=await route.reminders(req(),c(),'x');a.equal(r.status,200);return (await r.json()).data;};
+ let view=await read();a.equal(view.mode,'derived-due-v1');a.equal(view.total,2);a.deepEqual(view.items.map(x=>[x.category,x.id,x.state]),[['goal',goal.id,'overdue'],['task',task.id,'overdue']]);a.ok(view.items.every(x=>!Object.hasOwn(x,'readAt')));
+ a.equal(f.rows('authority')[0].mutation_epoch,before);a.equal(f.rows('receipt').length,receiptCount);
+ const complete=new Request(config.origin+'/api/v1/tasks/'+task.id,{method:'PATCH',headers:headers('complete-due-task',1),body:JSON.stringify({op:'complete'})});a.equal((await mount().mutate(complete,c(),'x')).status,200);
+ view=await read();a.equal(view.total,1);a.equal(view.items[0].id,goal.id);
+ let changed=false;const racing=f.port({after(stmts){if(!changed&&stmts.some(s=>s.sql.includes('LEFT JOIN tx_source s'))){changed=true;f.db.prepare('UPDATE tx_authority SET mutation_epoch=mutation_epoch+1').run();}}});
+ a.equal((await mount(p,racing).reminders(req(),c(),'x')).status,503);a.equal(changed,true);
+ f.db.prepare('UPDATE auth_session SET revoked=1').run();a.equal((await mount().reminders(req(),c(),'x')).status,503);
+});

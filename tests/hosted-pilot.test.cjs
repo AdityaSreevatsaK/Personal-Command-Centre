@@ -4,7 +4,7 @@ const {createHostedPilot}=require('../.build/apps/api/src/hosted-pilot');
 const globalOrigin='https://synthetic-pilot.invalid',origin=globalOrigin,issuer='https://huggingface.co';
 const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'='))?.split(';')[0];
 const b64=x=>Buffer.from(x).toString('base64url');
-async function fixture(t,publicClient=false,stable=false,pages=false){
+async function fixture(t,publicClient=false,stable=false,pages=false,newsTransport=null){
  const origin=pages?'https://fixture-pcc.pages.dev':globalOrigin;
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-hosted-pilot-')),db=new DatabaseSync(path.join(dir,'pilot.sqlite'));
  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
@@ -17,7 +17,7 @@ async function fixture(t,publicClient=false,stable=false,pages=false){
  let assetReads=0,calls=0,nonce='',expectedChallenge='',subject=config.subject;const ASSETS={async fetch(){assetReads++;return new Response('synthetic pilot asset',{headers:{'Content-Type':'text/html'}})}};
  const signing=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
  const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid:'fixture-rsa',alg:'RS256',use:'sig'};
- const transport=async(input,init)=>{calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
+ const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&(input.startsWith('https://www.ungeneva.org/')||input.startsWith('https://export.arxiv.org/')))return newsTransport(input,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
   if(input===issuer+'/oauth/jwks'){a.equal(init.method,'GET');return Response.json({keys:[jwk]});}
   a.equal(input,issuer+'/oauth/token');a.equal(init.method,'POST');a.equal(init.body.get('client_id'),config.clientId);a.equal(init.body.get('client_secret'),publicClient?null:'fixture-only-secret');a.equal(init.body.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(init.body.get('grant_type'),'authorization_code');a.ok(init.body.get('code_verifier').length>=43);a.equal(b64(await crypto.subtle.digest('SHA-256',Buffer.from(init.body.get('code_verifier')))),expectedChallenge);
   const iat=Math.floor(Date.now()/1000),h=b64(JSON.stringify({alg:'RS256',kid:'fixture-rsa',typ:'JWT'})),p=b64(JSON.stringify({iss:issuer,sub:subject,aud:config.clientId,nonce,iat,exp:iat+300})),sig=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,Buffer.from(h+'.'+p)));return Response.json({id_token:h+'.'+p+'.'+sig});
@@ -25,7 +25,7 @@ async function fixture(t,publicClient=false,stable=false,pages=false){
  const {clientId:ignoredClientId,...publicConfig}=config;
  const {issuedAtMs:ignoredIssue,expiresAtMs:ignoredExpiry,...identity}=publicConfig;
  const env={DB,ASSETS,PCC_PILOT_CONFIG:JSON.stringify(stable?{...identity,mode:'owner-read-only'}:publicClient?publicConfig:config),PCC_AUTH_KEY_HEX:Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),PCC_OIDC_CLIENT_SECRET:'fixture-only-secret'};
- const pilot=pages?require('../.build/apps/api/src/pages-entry').createPagesApplication(transport):createHostedPilot(transport),req=(p,method='GET',headers={},override=env)=>pilot.fetch(new Request(p.startsWith('https:')?p:origin+p,{method,headers}),override);
+ const pilot=pages?require('../.build/apps/api/src/pages-entry').createPagesApplication(transport):createHostedPilot(transport),req=(p,method='GET',headers={},override=env,body)=>pilot.fetch(new Request(p.startsWith('https:')?p:origin+p,{method,headers,...(body===undefined?{}:{body})}),override);
  async function login(beforeCallback=()=>{}){const r=await req('/api/v1/auth/start','POST',{Origin:origin});a.equal(r.status,303);const loc=new URL(r.headers.get('location'));a.equal(loc.origin,issuer);a.equal(loc.pathname,'/oauth/authorize');a.equal(loc.searchParams.get('scope'),publicClient?'openid profile':'openid');a.equal(loc.searchParams.get('client_id'),config.clientId);a.equal(loc.searchParams.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(loc.searchParams.get('code_challenge_method'),'S256');nonce=loc.searchParams.get('nonce');expectedChallenge=loc.searchParams.get('code_challenge');a.ok(nonce);a.ok(expectedChallenge);const state=loc.searchParams.get('state');const loginCookie=cookie(r,'__Host-pcc-login');a.ok(loginCookie);beforeCallback();return req('/api/v1/auth/callback?state='+encodeURIComponent(state)+'&code=fixture-code','GET',{Cookie:loginCookie,'Sec-Fetch-Site':'cross-site'});}
  return {env,db,req,login,config,subject:x=>{subject=x},assetReads:()=>assetReads,calls:()=>calls};
 }
@@ -211,4 +211,91 @@ test('Pages forwards only explicit ordinary productivity policy; same signed ses
  a.equal((await get('/api/v1/auth/session')).status,200);
  a.equal(Number(f.db.prepare(seed.initialise).run().changes),0);
  a.equal(f.calls(),2);
+});
+
+test('actual Pages public news cache is opt-in, scoped, current, reloadable and globally throttled',async t=>{
+ const {FEEDS}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
+ const {decodePublicIntelligence}=require('../.build/apps/web/src/modules/intelligence/public-intelligence-model');
+ let calls=0;const f=await fixture(t,true,true,true,async(url,init)=>{
+  calls++;a.equal(init.method,'GET');a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.equal(init.cache,'no-store');
+  a.equal(new Headers(init.headers).has('Cookie'),false);a.equal(new Headers(init.headers).has('Authorization'),false);
+  const now=new Date(),date=now.toISOString(),day=date.slice(0,7).replace('-','/');
+  let xml,type;
+  if(url===FEEDS['un-geneva'].url){xml='<rss version="2.0"><channel><item><title>Synthetic UN briefing</title><link>https://www.ungeneva.org/en/news-media/press-release/'+day+'/synthetic-briefing</link><pubDate>'+now.toUTCString()+'</pubDate></item></channel></rss>';type='application/rss+xml';}
+  else{a.equal(url,FEEDS['arxiv-ai'].url);xml='<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Synthetic AI metadata</title><id>https://arxiv.org/abs/2612.12345v1</id><published>'+date+'</published><category term="cs.AI"/></entry></feed>';type='application/atom+xml';}
+  const response=new Response(xml,{headers:{'Content-Type':type}});Object.defineProperty(response,'url',{value:url});return response;
+ });
+ f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/0007_mvp_public_news_cache.sql'),'utf8'));
+ const policy={mode:'public-metadata-cache-v1',origin:f.config.origin,ownerId:f.config.ownerId,recipient:f.config.recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,revision:1,validUntil:new Date(Date.now()+86400000).toISOString()};
+ const env={...f.env,PCC_PUBLIC_NEWS_POLICY:JSON.stringify(policy)};
+ a.equal((await f.req('/api/v1/intelligence/v2','GET',{},env)).status,401);a.equal(calls,0);
+ const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);const h={Cookie:session};
+ a.equal((await f.req('/api/v1/intelligence/v2','GET',h)).status,404);
+ a.equal((await f.req('/api/v1/intelligence/v2','GET',h,{...env,PCC_PUBLIC_NEWS_POLICY:JSON.stringify({...policy,ownerId:'wrong-owner'})})).status,404);
+ a.deepEqual((await (await f.req('/api/v1/me','GET',h,env)).json()).data.capabilities,['intelligence']);
+ const response=await f.req('/api/v1/intelligence/v2','GET',h,env);a.equal(response.status,200);
+ const first=decodePublicIntelligence((await response.json()).data);a.ok(first);a.equal(first.briefing.data.items.length,2);a.ok(first.briefing.data.items.every(x=>x.acquisition==='feed'));a.equal(first.calendar.data,null);a.equal(calls,2);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache WHERE snapshot_json IS NOT NULL').get().n,2);
+ const repeat=await Promise.all([f.req('/api/v1/intelligence/v2','GET',h,env),f.req('/api/v1/intelligence/v2','GET',h,env)]);
+ for(const r of repeat){a.equal(r.status,200);a.deepEqual(decodePublicIntelligence((await r.json()).data).briefing.data,first.briefing.data);}
+ a.equal(calls,2);
+ a.equal((await f.req('/api/v1/intelligence/v2?source=un-geneva','GET',h,env)).status,404);
+ a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,405);
+ f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();
+ a.equal((await f.req('/api/v1/intelligence/v2','GET',h,env)).status,401);a.equal(calls,2);
+});
+
+// Existing signed synthetic Pages fixture, file-backed SQLite, no live resource.
+function ordinaryTasksFixture(f){
+ f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/0004_mvp_write_storage.sql'),'utf8'));
+ const {origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision}=f.config;
+ f.db.prepare('INSERT INTO tx_authority VALUES(?,?,?,?,?,?,?,?,?,?)').run(ownerId,recipient,null,null,authorityEpoch,recoveryEpoch,configRevision,0,1,1);
+ f.env.PCC_OWNER_PRIMARY_TASKS_POLICY=JSON.stringify({mode:'owner-primary-tasks-v1',origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision,cursorKeyHex:'ab'.repeat(32)});
+}
+test('Pages ordinary policy and saved reference recover committed lost acknowledgement with no replay',async t=>{
+ const f=await fixture(t,true,true,true),site=f.config.origin;
+ const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');a.ok(session);
+ const h={Cookie:session},initial=(await (await f.req('/api/v1/me','GET',h)).json()).data;a.deepEqual(initial.capabilities,[]);
+ ordinaryTasksFixture(f);
+ const active=(await (await f.req('/api/v1/me','GET',h)).json()).data;a.deepEqual(active.capabilities,['productivity']);a.equal(active.csrf,initial.csrf);
+ const disabled={...f.env,PCC_OWNER_PRIMARY_TASKS_POLICY:'{}'};
+ a.deepEqual((await (await f.req('/api/v1/me','GET',h,disabled)).json()).data.capabilities,[]);
+ a.notEqual((await f.req('/api/v1/tasks?limit=25','GET',h,disabled)).status,200);
+ a.equal((await f.req('/api/v1/preferences','GET',h,disabled)).status,200);
+ a.equal((await f.req('/api/v1/tasks?limit=25')).status,401);
+ const {createProductivityClient}=require('../.build/apps/web/src/modules/productivity/client');
+ const {prepareImport,attemptReference,exportMigration}=require('../.build/apps/web/src/modules/productivity/migration');
+ const {recoverMigrationReference}=require('../.build/apps/web/src/modules/productivity/migration-recovery');
+ const signal=new AbortController().signal,requests=[];
+ function client(env=f.env){
+  return createProductivityClient(()=>active.csrf,async(url,init)=>{
+   const headers=new Headers(init.headers);headers.set('Cookie',session);if(init.method!=='GET')headers.set('Origin',site);
+   requests.push([url,init.method,headers.get('Idempotency-Key')]);
+   return f.req(url,init.method,headers,env,init.body);
+  },()=>active.csrf);
+ }
+ const row={kind:'goal',title:'Synthetic migration recovery goal',due:null,priority:'normal',category:null};
+ const plan=await prepareImport(client(),[row],signal),reference=attemptReference(plan),attempt=plan.attempts[0];a.ok(attempt);
+ let lost=false;const DB={...f.env.DB,async batch(stmts){const result=await f.env.DB.batch(stmts);if(!lost&&stmts.some(s=>s.sql.startsWith('INSERT INTO tx_receipt('))){lost=true;throw Error('synthetic lost acknowledgement after commit');}return result;}};
+ const {kind,...form}=row;await a.rejects(client({...f.env,DB}).create(kind,form,{key:attempt.createKey,signal}));a.equal(lost,true);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_source').get().n,1);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,1);
+ a.deepEqual((await (await f.req('/api/v1/productivity/write-status','GET',h)).json()).data,{writable:false});
+ const fresh=client(),at=requests.length,checked=await recoverMigrationReference(fresh,reference,true,signal);
+ a.equal(checked.length,1);a.equal(checked[0].create.kind,'goal');a.equal(checked[0].create.revision,1);a.equal(checked[0].rollback,null);a.equal(checked[0].rollbackChecked,true);
+ a.deepEqual(requests.slice(at),[['/api/v1/productivity/reconcile','POST',attempt.createKey],['/api/v1/productivity/reconcile','POST',attempt.rollbackKey]]);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,1);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_source').get().n,1);
+ a.deepEqual(JSON.parse((await exportMigration(fresh,signal)).json).records,[row]);
+ a.deepEqual((await (await f.req('/api/v1/productivity/write-status','GET',h)).json()).data,{writable:true});
+ f.db.prepare('UPDATE tx_authority SET enabled=0').run();
+ a.equal((await f.req('/api/v1/preferences','GET',h)).status,200);
+ a.equal((await f.req('/api/v1/tasks?limit=25','GET',h)).status,503);
+ a.equal((await recoverMigrationReference(client(),reference,false,signal))[0].create,null);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,1);
+});
+if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary task and goal CRUD persists across reload; migration stays gated',{timeout:120000},async t=>{
+ const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
+ const f=await fixture(t,true,true,true);ordinaryTasksFixture(f);
+ await browserDashboard(f,cookie,{productivity:true});
 });

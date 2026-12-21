@@ -9,8 +9,9 @@ import {executeCapturedD1Productivity} from './productivity-d1';
 import type {DecodedMutation} from './productivity-command';
 import {createPersistentProductivityRead} from '../modules/productivity/read-storage';
 import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
+import type {Item} from '../modules/productivity/domain';
 import type {PilotConfig} from '../auth/pilot-readiness';
-type Policy=Readonly<{mode:'owner-primary-tasks-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;cursorKeyHex:string}>;
+type Policy=Readonly<{mode:'owner-primary-tasks-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;cursorKeyHex:string;dueReminders?:true}>;
 type Input=DecodedMutation['input'];
 type Value=string|number|null;
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
@@ -21,8 +22,8 @@ export function parseOwnerPrimaryPolicy(raw:unknown,c:Pick<PilotConfig,'mode'|'o
  try{
   if(c.mode!=='owner-read-only'||!/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.pages\.dev$/.test(c.origin)||typeof raw!=='string'||raw.length>2048)return null;
   const x:unknown=JSON.parse(raw);
-  if(!record(x)||Object.keys(x).length!==fields.length||!fields.every(k=>Object.hasOwn(x,k))||x.mode!=='owner-primary-tasks-v1'||x.origin!==c.origin||x.ownerId!==c.ownerId||x.recipient!==c.recipient||x.authorityEpoch!==c.authorityEpoch||x.recoveryEpoch!==c.recoveryEpoch||x.configRevision!==c.configRevision||typeof x.cursorKeyHex!=='string'||!/^[a-f0-9]{64}$/.test(x.cursorKeyHex)||x.cursorKeyHex==='0'.repeat(64))return null;
-  return Object.freeze({mode:x.mode,origin:c.origin,ownerId:c.ownerId,recipient:c.recipient,authorityEpoch:c.authorityEpoch,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,cursorKeyHex:x.cursorKeyHex});
+  if(!record(x)||!(Object.keys(x).length===fields.length||Object.keys(x).length===fields.length+1&&x.dueReminders===true)||!fields.every(k=>Object.hasOwn(x,k))||x.mode!=='owner-primary-tasks-v1'||x.origin!==c.origin||x.ownerId!==c.ownerId||x.recipient!==c.recipient||x.authorityEpoch!==c.authorityEpoch||x.recoveryEpoch!==c.recoveryEpoch||x.configRevision!==c.configRevision||typeof x.cursorKeyHex!=='string'||!/^[a-f0-9]{64}$/.test(x.cursorKeyHex)||x.cursorKeyHex==='0'.repeat(64))return null;
+  return Object.freeze({mode:x.mode,origin:c.origin,ownerId:c.ownerId,recipient:c.recipient,authorityEpoch:c.authorityEpoch,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,cursorKeyHex:x.cursorKeyHex,...(x.dueReminders===true?{dueReminders:true as const}:{})});
  }catch{return null}
 }
 const fail=(code:ErrorCode,id:string)=>Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]});
@@ -30,7 +31,15 @@ const ok=(data:unknown,status=200,revision?:number)=>Response.json({ok:true,data
 const ownerGuard='EXISTS(SELECT 1 FROM tx_authority a WHERE a.owner=? AND a.recipient=? AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.session IS NULL AND a.authority IS NULL AND a.enabled=1 AND a.reconciled=1)';
 const cap=200; // includes deleted and reserved targets, per kind; no silent purge
 const schedulerPolicy={maxAttempts:3,maxContinuations:0,leaseMs:1000,maxBackoffMs:60000};
-export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Policy,cursorKey:CryptoKey,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler}>{
+// Deterministic current-date view of validated ordinary rows, never a delivery receipt.
+export function projectDueReminders(items:readonly Item[],now:number){
+ const day=new Date(now+330*60000).toISOString().slice(0,10);
+ const due=items.filter(x=>x.status==='open'&&x.deleted===false&&x.due!==null&&new Date(Date.parse(x.due)+330*60000).toISOString().slice(0,10)<=day)
+  .map(x=>({id:x.id,category:x.kind,title:x.title,due:x.due!,state:Date.parse(x.due!)<now?'overdue' as const:'due' as const}))
+  .sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.category<b.category?-1:a.category>b.category?1:a.id<b.id?-1:a.id>b.id?1:0);
+ return {mode:'derived-due-v1' as const,observedAt:new Date(now).toISOString(),total:due.length,items:due.slice(0,25)};
+}
+export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Policy,cursorKey:CryptoKey,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler;reminders?:ModuleHandler}>{
  const p=Object.freeze({...policy});
  const scope=[p.ownerId,p.recipient,p.authorityEpoch,p.recoveryEpoch,p.configRevision];
  const matches=(c:ApplicationContext)=>c.principal.kind==='owner'&&c.principal.revoked===false&&c.principal.ownerId===p.ownerId&&c.recipientScope===p.recipient&&c.authorityEpoch===p.authorityEpoch&&c.recoveryEpoch===p.recoveryEpoch&&c.configRevision===p.configRevision;
@@ -110,7 +119,23 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(x.status!=='committed'||x.receipt.kind!==m[2]||(m[1]==='POST'?x.receipt.revision!==1:x.receipt.id!==m[3])||!await current(r,c))return fail('UNAVAILABLE',id);
   return ok(x.receipt,200,x.receipt.revision);
  }catch{return fail('UNAVAILABLE',id)}};
- return Object.freeze({read,mutate,reconcile});
+ // Reuse validated storage and the approved ordinary-record cap; fence the
+ // bounded scan with the primary epoch. No independent restore proof claimed.
+ const reminders:ModuleHandler=async(r,c,id)=>{try{
+  const u=new URL(r.url);if(p.dueReminders!==true||r.method!=='GET'||u.pathname!=='/api/v1/notifications'||u.search!=='?limit=25')return fail('NOT_FOUND',id);
+  const epoch=async()=>{if(!await current(r,c)||await readAdmission(db,c,clock,c.scopeExpiresAtMs,'canonical-only')!=='clear')return null;
+   const g=guards(c),a=await db.batch([db.prepare('SELECT mutation_epoch FROM tx_authority WHERE owner=? AND recipient=? AND '+g.sql).bind(p.ownerId,p.recipient,...g.args)]),v=(a[0]?.results?.[0] as {mutation_epoch?:unknown}|undefined)?.mutation_epoch;
+   return a.length===1&&a[0]?.success===true&&a[0].results?.length===1&&typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&await fresh(r,c)?v:null;};
+  const before=await epoch();if(before===null)return fail('UNAVAILABLE',id);
+  const storage=createPersistentProductivityRead(db,c,cursorKey,clock),items:Item[]=[];
+  for(const kind of ['task','goal'] as const){let cursor:string|null=null,done=false;
+   for(let i=0;i<Math.ceil(cap/25);i++){const page=await storage.list({ownerScope:p.ownerId,kind},25,cursor);if(!page.ok||!await fresh(r,c))return fail('UNAVAILABLE',id);items.push(...page.data.items);cursor=page.data.nextCursor;if(cursor===null){done=true;break;}}
+   if(!done)return fail('UNAVAILABLE',id);
+  }
+  if(await epoch()!==before||!await fresh(r,c))return fail('UNAVAILABLE',id);
+  const now=clock();return Number.isSafeInteger(now)&&now>=c.requestNowMs&&now<c.scopeExpiresAtMs?ok(projectDueReminders(items,now)):fail('UNAVAILABLE',id);
+ }catch{return fail('UNAVAILABLE',id)}};
+ return Object.freeze({read,mutate,reconcile,...(p.dueReminders===true?{reminders}:{})});
 }
 export async function ownerPrimaryCursorKey(policy:Policy):Promise<CryptoKey>{
  const bytes=Uint8Array.from(policy.cursorKeyHex.match(/../g)!,v=>parseInt(v,16));
