@@ -41,8 +41,10 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     const headers={...req.headers};delete headers.host;if(headers.origin===local)headers.origin=f.config.origin;
     if(method==='GET'&&['/api/v1/notifications','/api/v1/intelligence/v2'].includes(url.pathname))moduleReads.push(url.pathname);
     const result=await f.req(url.pathname+url.search,method,headers,f.env,body);
-    if(gatewayMutation){
+    if(gateway&&(gatewayMutation||method==='GET'&&/^\/api\/v1\/launcher\//.test(url.pathname))){
       gatewayRequests.push({path:url.pathname,method,status:result.status});
+     }
+     if(gatewayMutation){
       // A single actual committed response is lost at the synthetic browser boundary.
       // No request or response bodies, credentials or keys are logged.
       if(dropGatewayAck&&method==='POST'&&url.pathname==='/api/v1/launcher/categories'&&result.status===200){
@@ -66,7 +68,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   await b.call('Page.navigate',{url:local+'/'});
   const verified=()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"');
   const click=()=>b.run('[...document.querySelectorAll("button")].find(b=>b.textContent==="Refresh preferences"&&!b.disabled)?.click();true');
-  const view=()=>b.run('(()=>{const w=document.querySelector(".pcc-workspace");return {theme:w?.dataset.theme,density:w?.dataset.density,display:w?getComputedStyle(w).display:null,cards:document.querySelectorAll(".ws-module-card").length,heading:document.querySelector("h1")?.textContent,nav:[...document.querySelectorAll("nav button")].map(b=>b.textContent),signout:[...document.querySelectorAll("button")].some(b=>b.textContent==="Sign out"),writes:[...document.querySelectorAll(".ws-controls button")].filter(b=>/theme|density/i.test(b.textContent)).every(b=>b.disabled)&&!!document.querySelector('[aria-label="Theme"]')?.disabled}})()');
+  const view=()=>b.run('(()=>{const w=document.querySelector(".pcc-workspace");return {theme:w?.dataset.theme,density:w?.dataset.density,display:w?getComputedStyle(w).display:null,cards:document.querySelectorAll(".ws-module-card").length,heading:document.querySelector("h1")?.textContent,nav:[...document.querySelectorAll("nav button")].map(b=>b.textContent),signout:[...document.querySelectorAll("button")].some(b=>b.textContent==="Sign out"),writes:document.querySelector(".ws-theme-picker select")?.disabled===true&&[...document.querySelectorAll(".ws-controls button")].filter(b=>/density/i.test(b.textContent)).every(b=>b.disabled)}})()');
   const branded=theme=>b.run('(()=>{const img=document.querySelector(".ws-brand img"),icon=document.getElementById("taiyou-favicon");return document.title==="Taiyou Home"&&document.querySelector(".ws-brand strong")?.textContent==="Taiyou Home"&&document.querySelector(".ws-footer")?.textContent==="Created by ataiyou"&&img?.complete&&img.naturalWidth>0&&img.getAttribute("src")==='+JSON.stringify('/assets/taiyou-sun-'+theme+'.webp')+'&&icon?.getAttribute("href")==='+JSON.stringify('/assets/taiyou-favicon-transparent-'+theme+'.svg')+'})()');
   if(gateway){
    await until(verified);
@@ -84,17 +86,42 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    const heading=name=>b.run('[...('+section+'?.querySelectorAll("h3")??[])].some(x=>x.textContent==='+lit(name)+')');
    const link=name=>b.run('[...('+section+'?.querySelectorAll("a")??[])].some(x=>x.textContent.trim().startsWith('+lit(name)+'))');
    await open();
-    await input('Add category','input:not([type=number])','Fixture Reference');dropGatewayAck=true;
+    await until(()=>b.run('!!('+section+')?.querySelector(".gw-header")'));
+    assert.equal(await b.run('('+section+')?.querySelectorAll(".gateway-forms form").length'),0);
+    await button('Add category');await input('Add category','input:not([type=number])','Fixture Reference');dropGatewayAck=true;
     await button('Save category');
     const recover='[...document.querySelectorAll(\'section[aria-label="Gateway workspace"] button\')].find(x=>x.textContent==="Check previous attempt")';
     await clickExpr(recover);await until(()=>heading('Fixture Reference'));
     assert.equal(dropGatewayAck,false);assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/categories').length,1);
     assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/reconcile'&&x.status===200).length,1);
     await button('Edit category');await input('Edit category','input:not([type=number])','Fixture Renamed Category');await button('Save category');await until(()=>heading('Fixture Renamed Category'));
-   const category=await b.run('('+field('Add application')+')?.querySelector("select")?.options[1]?.value');assert.ok(category);
+   await button('Add application');const category=await until(()=>b.run('('+field('Add application')+')?.querySelector("select")?.options[1]?.value'));assert.ok(category);
    await input('Add application','select',category,true);await input('Add application','input:not([type])','Fixture Public Link');await input('Add application','input[type=url]','https://example.invalid/');await button('Save application');await until(()=>link('Fixture Public Link'));
    await button('Add favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
+   // Search, category and shelf navigation must not call the API; real rendered UI.
+   const search='('+section+')?.querySelector("input[type=search]")';
+   const setSearch=async value=>{assert.equal(await b.run('(()=>{const x='+search+';if(!x)return false;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()'),true);};
+   await until(()=>b.run('!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')?.disabled'));
+   const callsBefore=gatewayRequests.length;
+   await setSearch('nonmatching');await until(async()=>!(await link('Fixture Public Link')));await button('Clear search',true);await until(()=>link('Fixture Public Link'));
+   await button('Favourites');await until(()=>link('Fixture Public Link'));await button('All applications');await until(()=>link('Fixture Public Link'));
+   const categoryChip='[...('+section+'?.querySelectorAll(".gw-categories button")??[])].find(x=>x.textContent.startsWith("Fixture Renamed Category"))';
+   await clickExpr(categoryChip);await until(()=>b.run('('+categoryChip+')?.getAttribute("aria-pressed")==="true"'));await button('All categories');
+   await sleep(200);assert.equal(gatewayRequests.length,callsBefore);
+   console.log('PCC_GATEWAY_LOCAL_NAVIGATION_REQUESTS='+String(gatewayRequests.length-callsBefore));
+   assert.equal(await b.run('('+section+')?.querySelectorAll(".gw-card").length'),1);
+   await b.call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+   await until(()=>b.run('innerWidth===390||document.documentElement.clientWidth===390'));
+   assert.equal(await b.run('document.documentElement.scrollWidth<=document.documentElement.clientWidth+1'),true);
+   await b.call('Emulation.clearDeviceMetricsOverride');
+   // The reserved synthetic .invalid destination is DNS-blocked by the browser harness.
+   // Native link activation still exercises the actual launch handler and stored recent list.
+   const launch='[...('+section+'?.querySelectorAll(".gw-card-link")??[])].find(x=>x.textContent.startsWith("Fixture Public Link"))';
+   await clickExpr(launch);await button('Recently launched');await until(()=>link('Fixture Public Link'));
    await b.call('Page.reload');await until(verified);await open();await until(()=>link('Fixture Public Link'));await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
+   await button('Recently launched');await until(()=>link('Fixture Public Link'));await button('Clear recent launches');await until(async()=>!(await link('Fixture Public Link')));
+   await button('All applications');await button('Remove favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Public Link"]\')'));
+   await button('Add favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
    await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');await button('Save application');await until(()=>link('Fixture Edited Link'));
    await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Edited Link"]\')'));
    await button('Delete Fixture Edited Link',true);await until(async()=>!(await link('Fixture Edited Link')));
@@ -196,7 +223,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    assert.equal(bridgeError,false);console.log('PCC_BROWSER_PRODUCTIVITY_OK task CRUD, goal milestone add rename complete remove and delete, reload, migration gated');
    return;
   }
-  await until(verified);assert.ok(apiReads.length<=7,'bounded bootstrap API reads');console.log('PCC_BROWSER_BOOTSTRAP_REQUESTS='+apiReads.length);assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'grid',cards:6,heading:'Overview',nav:['Overview'],signout:true,writes:true});assert.ok(seen.includes(200));
+  await until(verified);console.log('PCC_BROWSER_BOOTSTRAP_API_READS='+apiReads.length);assert.ok(apiReads.length<=7,'bounded bootstrap request count');assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'grid',cards:6,heading:'Overview',nav:['Overview'],signout:true,writes:true});assert.ok(seen.includes(200));
   await until(()=>branded('dark'));
   // Actual persisted data changed in the isolated test database, not in a mocked API.
   f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=2").run();mode='missing';await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal((await view()).density,'compact');await until(()=>branded('light'));
