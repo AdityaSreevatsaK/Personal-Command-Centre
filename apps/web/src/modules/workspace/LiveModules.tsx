@@ -106,11 +106,17 @@ function LegacyIntelligenceHost({session,instanceKey}:Host){
  useEffect(()=>{const c=new AbortController();setView(null);setFailed(false);void data(read,'/api/v1/'+kind,c.signal).then(x=>{const v=projection(x,kind);if(!c.signal.aborted)setView(v);}).catch(()=>{if(!c.signal.aborted)setFailed(true);});return()=>c.abort();},[read,kind,refresh]);
  return <section aria-label="Intelligence"><h2>Briefing and calendar</h2><div role="group" aria-label="Choose intelligence view"><button aria-pressed={kind==='briefing'} onClick={()=>{setView(null);setKind('briefing')}}>Briefing</button><button aria-pressed={kind==='calendar'} onClick={()=>{setView(null);setKind('calendar')}}>Calendar</button><button onClick={()=>setRefresh(x=>x+1)}>Refresh</button></div>{failed?<p role="alert">Intelligence unavailable.</p>:!view?<p role="status">Loading verified sources…</p>:view.status==='unavailable'?<p role="status">No independently admitted source coverage.</p>:<><p>{view.status==='fresh'?'Fresh':'Stale'} · Partial coverage · {view.observedAt}</p>{view.items.length===0?<p>No items in the available source coverage.</p>:<ul>{view.items.map(x=><li key={x.id}><strong>{x.title}</strong><p>{x.publisher} · {x.date}</p></li>)}</ul>}</>}</section>;
 }
-function IntelligenceHost({session,instanceKey}:Host){
- const [detail,setDetail]=useState(true);
+function IntelligenceHost({session,instanceKey,page='briefing'}:Host&{page?:'briefing'|'calendar'}){
  const read=useMemo(()=>transport({session,instanceKey},'intelligence',p=>p==='/api/v1/intelligence/v2'),[session,instanceKey]);
- const port=useMemo(()=>({read:(signal:AbortSignal)=>data(read,'/api/v1/intelligence/v2',signal),current:()=>session.canAccess(instanceKey,'intelligence'),subscribe:session.subscribe}),[read,session,instanceKey]);
- return <><header><h2>Daily briefing</h2><p>{new Date().toLocaleDateString('en-GB',{timeZone:'Asia/Kolkata',weekday:'long',day:'numeric',month:'long',year:'numeric'})} · India time</p></header><div role="group" aria-label="Intelligence version"><button aria-pressed={detail} onClick={()=>setDetail(true)}>Current sources and calendar</button><button aria-pressed={!detail} onClick={()=>setDetail(false)}>Legacy overview</button></div>{detail?<><ConnectedPublicIntelligence port={port} sessionKey={instanceKey}/></>:<LegacyIntelligenceHost session={session} instanceKey={instanceKey}/>}</>;
+ const port=useMemo(()=>({read:(signal:AbortSignal)=>data(read,'/api/v1/intelligence/v2',signal),refresh:async(signal:AbortSignal)=>{
+  if(!await session.verifyFeature(instanceKey,'intelligence',signal)||signal.aborted)throw Error('UNAVAILABLE');
+  const csrf=session.csrfFor(instanceKey);if(!csrf)throw Error('UNAVAILABLE');
+  const r=await fetch('/api/v1/intelligence/v2',{method:'POST',headers:{'X-CSRF-Token':csrf},credentials:'same-origin',cache:'no-store',redirect:'error',signal});
+  if(!r.ok||!await session.verifyFeature(instanceKey,'intelligence',signal)||signal.aborted)throw Error('UNAVAILABLE');
+  const x:unknown=await r.json();if(!object(x)||x.ok!==true||Object.keys(x).length!==2||!Object.hasOwn(x,'data')||!session.canAccess(instanceKey,'intelligence'))throw Error('UNAVAILABLE');
+  return x.data;
+ },current:()=>session.canAccess(instanceKey,'intelligence'),subscribe:session.subscribe}),[read,session,instanceKey]);
+ return <ConnectedPublicIntelligence port={port} sessionKey={instanceKey} page={page}/>;
 }
 function FinanceHost({session,instanceKey}:Host){
  const gate=useMemo<FinancePanelGate>(()=>({
@@ -126,7 +132,7 @@ function FinanceHost({session,instanceKey}:Host){
 // Pure factories: SessionGate selects the approved capability before invocation.
 export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
-  intelligence:(key:string)=>({id:'intelligence',title:'Briefing and calendar',content:<IntelligenceHost session={session} instanceKey={key}/>}),
+  intelligence:(key:string)=>({id:'intelligence',title:'News',content:<IntelligenceHost session={session} instanceKey={key}/>,secondary:{id:'calendar',title:'Calendar & festivals',content:<IntelligenceHost session={session} instanceKey={key} page="calendar"/>}}),
   productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<><ProductivityHost session={session} instanceKey={key}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:<section aria-label="Notes and journal"><h2>Notes and journal</h2><p role="status">Encrypted notes are unavailable until an independently authorised device and retention service are configured. No notes are loaded or changed.</p></section>}</>}),
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
   health:(key:string)=>({id:'health',title:'Health and analytics',content:<HealthProfileHost session={session} instanceKey={key}/>}),
