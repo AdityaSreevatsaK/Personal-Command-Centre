@@ -62,7 +62,7 @@ export async function browserDashboard(f,cookie,{productivity=false}={}){
    const lit=JSON.stringify;
    async function button(label,title=null){
     const scope=title===null?section:'[...'+section+'.querySelectorAll("li")].find(x=>x.querySelector("h3")?.textContent==='+lit(title)+')';
-    const find='[...('+scope+'?.querySelectorAll("button")??[])].find(x=>x.textContent==='+lit(label)+'&&!x.disabled)';
+    const find='[...('+scope+'?.querySelectorAll("button")??[])].find(x=>x.textContent==='+lit(label)+'&&!x.matches(":disabled"))';
     await until(()=>b.run('!!('+find+')'));assert.equal(await b.run('(()=>{const x='+find+';if(!x)return false;x.click();return true})()'),true);
    }
    async function nav(){
@@ -70,8 +70,8 @@ export async function browserDashboard(f,cookie,{productivity=false}={}){
     await until(()=>b.run('!!('+find+')'));await b.run('('+find+').click();true');
    }
    async function title(value){
-    const find=section+'?.querySelector("fieldset input")';
-    await until(()=>b.run('!!('+find+')&&!('+find+').disabled'));
+    const find=section+'?.querySelector("fieldset:not(:disabled) input:not(:disabled)")';
+    await until(()=>b.run('!!('+find+')'));
     await b.run('(()=>{const x='+find+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');
    }
    const visible=(name,status)=>b.run('(()=>{const item=[...('+section+'?.querySelectorAll("li")??[])].find(x=>x.querySelector("h3")?.textContent==='+lit(name)+');return !!item'+(status?'&&item.querySelector("p")?.textContent.startsWith('+lit(status+' ·')+')':'')+'})()');
@@ -79,7 +79,9 @@ export async function browserDashboard(f,cookie,{productivity=false}={}){
    await nav();await title(task);await button('Capture task');await until(()=>visible(task,'open'));
    await button('Edit',task);await title(edited);await button('Save changes');await until(()=>visible(edited,'open'));
    await button('Complete',edited);await until(()=>visible(edited,'complete'));
-   await button('Goals');await title(goal);await button('Create item');await until(()=>visible(goal,'open'));
+   await button('Goals');
+   await until(()=>b.run('('+section+')?.querySelector("fieldset:not(:disabled) legend")?.textContent==="New goal"'));
+   await title(goal);await button('Create item');await until(()=>visible(goal,'open'));
    await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await button('Goals');await until(()=>visible(goal,'open'));
    // Confirmation override is isolated to synthetic browser test only.
    await b.run('window.confirm=()=>true;true');await button('Delete',goal);

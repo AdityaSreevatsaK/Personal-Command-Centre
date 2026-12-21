@@ -195,9 +195,18 @@ test('Pages forwards only explicit ordinary productivity policy; same signed ses
  a.equal((await get('https://preview.fixture-pcc.pages.dev/api/v1/tasks')).status,403);
  const me=(await (await get('/api/v1/me')).json()).data;a.deepEqual(me.capabilities,['productivity']);
  const req=(p,method,key,body,rev,env=active)=>require('../.build/apps/api/src/pages-entry').createPagesApplication().fetch(new Request(site+p,{method,headers:{...h,Origin:site,'X-CSRF-Token':me.csrf,'Idempotency-Key':key,...(body?{'Content-Type':'application/json'}:{}),...(rev?{'If-Match':'"'+rev+'"'}:{})},...(body?{body:JSON.stringify(body)}:{})}),env);
- const created=await req('/api/v1/tasks','POST','pages-create',{title:'Synthetic task',due:null,priority:'normal',category:null});a.equal(created.status,201);const item=(await created.json()).data;
+ const due=new Date(Date.now()-86400000).toISOString();
+ const created=await req('/api/v1/tasks','POST','pages-create',{title:'Synthetic task',due,priority:'normal',category:null});a.equal(created.status,201);const item=(await created.json()).data;
+ const reminderEnv={...active,PCC_OWNER_PRIMARY_TASKS_POLICY:JSON.stringify({...JSON.parse(policy),dueReminders:true})};
+ a.equal((await get('/api/v1/notifications?limit=25')).status,404);
+ a.deepEqual((await (await get('/api/v1/me',reminderEnv)).json()).data.capabilities.sort(),['automation','productivity']);
+ const notice=await get('/api/v1/notifications?limit=25',reminderEnv);a.equal(notice.status,200);
+ const view=(await notice.json()).data;a.equal(view.mode,'derived-due-v1');a.equal(view.total,1);a.deepEqual(view.items,[{id:item.id,category:'task',title:'Synthetic task',due,state:'overdue'}]);
+ a.equal((await f.req('/api/v1/notifications','PATCH',h,reminderEnv)).status,401);
+ a.equal((await f.req('/api/v1/notifications','PATCH',{...h,Origin:site,'X-CSRF-Token':me.csrf},reminderEnv)).status,405);
  a.equal((await (await get('/api/v1/tasks')).json()).data.items[0].id,item.id);
  a.equal((await req('/api/v1/tasks/'+item.id,'PATCH','pages-complete',{op:'complete'},1)).status,200);
+ const afterReminder=await get('/api/v1/notifications?limit=25',reminderEnv);a.equal(afterReminder.status,200);a.equal((await afterReminder.json()).data.total,0);
  const recovered=await f.req('/api/v1/productivity/reconcile','POST',{...h,Origin:site,'X-CSRF-Token':me.csrf,'Idempotency-Key':'pages-complete','X-PCC-Productivity-Operation':'PATCH:task:'+item.id},active);
  a.deepEqual((await recovered.json()).data,{id:item.id,kind:'task',revision:2});
  a.equal((await req('/api/v1/tasks/'+item.id,'DELETE','pages-delete',null,2)).status,200);
@@ -240,7 +249,9 @@ test('actual Pages public news cache is opt-in, scoped, current, reloadable and 
  for(const r of repeat){a.equal(r.status,200);a.deepEqual(decodePublicIntelligence((await r.json()).data).briefing.data,first.briefing.data);}
  a.equal(calls,2);
  a.equal((await f.req('/api/v1/intelligence/v2?source=un-geneva','GET',h,env)).status,404);
- a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,405);
+ const csrf=(await (await f.req('/api/v1/auth/session','GET',h,env)).json()).csrf;
+ a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,401);
+ a.equal((await f.req('/api/v1/intelligence/v2','POST',{...h,Origin:f.config.origin,'X-CSRF-Token':csrf},env)).status,405);
  f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();
  a.equal((await f.req('/api/v1/intelligence/v2','GET',h,env)).status,401);a.equal(calls,2);
 });
