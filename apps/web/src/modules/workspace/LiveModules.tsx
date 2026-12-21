@@ -133,10 +133,10 @@ function FinanceHost({session,instanceKey}:Host){
 // Pure factories: SessionGate selects the approved capability before invocation.
 export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
-  intelligence:(key:string)=>({id:'intelligence',title:'News',content:<IntelligenceHost session={session} instanceKey={key}/>,secondary:{id:'calendar',title:'Calendar & festivals',content:<IntelligenceHost session={session} instanceKey={key} page="calendar"/>}}),
+  intelligence:(key:string)=>({id:'intelligence',title:'News',content:<IntelligenceHost session={session} instanceKey={key}/>,secondary:{id:'calendar',title:'Festivals',content:<IntelligenceHost session={session} instanceKey={key} page="calendar"/>}}),
   productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<><ProductivityHost session={session} instanceKey={key}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:<section aria-label="Notes and journal"><h2>Notes and journal</h2><p role="status">Encrypted notes are unavailable until an independently authorised device and retention service are configured. No notes are loaded or changed.</p></section>}</>}),
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
-  health:(key:string)=>({id:'health',title:'Health and analytics',content:<HealthProfileHost session={session} instanceKey={key}/>}),
+  health:(key:string)=>({id:'health',title:'Wellness',content:<HealthProfileHost session={session} instanceKey={key}/>}),
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
   automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})
  });

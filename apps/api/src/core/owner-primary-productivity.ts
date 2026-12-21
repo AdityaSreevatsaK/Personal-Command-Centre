@@ -10,6 +10,7 @@ import type {DecodedMutation} from './productivity-command';
 import {createPersistentProductivityRead} from '../modules/productivity/read-storage';
 import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import type {Item} from '../modules/productivity/domain';
+import {indiaDateKey,workspaceOperations,type DailyOverview,type DailyOverviewItem} from '../../../../packages/shared-core/daily-overview';
 import type {PilotConfig} from '../auth/pilot-readiness';
 type Policy=Readonly<{mode:'owner-primary-tasks-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;cursorKeyHex:string;dueReminders?:true;migrationRecovery?:true}>;
 type Input=DecodedMutation['input'];
@@ -38,6 +39,21 @@ export function projectDueReminders(items:readonly Item[],now:number){
   .map(x=>({id:x.id,category:x.kind,title:x.title,due:x.due!,state:Date.parse(x.due!)<now?'overdue' as const:'due' as const}))
   .sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.category<b.category?-1:a.category>b.category?1:a.id<b.id?-1:a.id>b.id?1:0);
  return {mode:'derived-due-v1' as const,observedAt:new Date(now).toISOString(),total:due.length,items:due.slice(0,25)};
+}
+// Same complete, bounded, epoch-fenced ordinary scan as derived reminders.
+// Never infer a total from one paginated task list or publish delivery claims.
+export function projectDailyOverview(items:readonly Item[],now:number):DailyOverview{
+ const today=indiaDateKey(now),week=indiaDateKey(now+7*86400000);
+ const openItems=items.filter(item=>item.status==='open'&&!item.deleted);
+ const overdue=openItems.filter(item=>item.due!==null&&Date.parse(item.due)<now);
+ const dueToday=openItems.filter(item=>item.due!==null&&Date.parse(item.due)>=now&&indiaDateKey(Date.parse(item.due))===today);
+ const upcoming=openItems.filter(item=>item.due!==null&&indiaDateKey(Date.parse(item.due))>today&&indiaDateKey(Date.parse(item.due))<=week);
+ const highPriority=openItems.filter(item=>item.priority==='high');
+ const dueOrder=(first:Item,second:Item)=>(first.due??'9999').localeCompare(second.due??'9999')||first.kind.localeCompare(second.kind)||first.id.localeCompare(second.id);
+ const rank=(item:Item)=>item.due!==null&&Date.parse(item.due)<now?0:item.due!==null&&indiaDateKey(Date.parse(item.due))===today?1:2;
+ const project=(item:Item):DailyOverviewItem=>({id:item.id,kind:item.kind,title:item.title,due:item.due,priority:item.priority});
+ const priorities=openItems.filter(item=>rank(item)<2||item.priority==='high').sort((first,second)=>rank(first)-rank(second)||Number(second.priority==='high')-Number(first.priority==='high')||dueOrder(first,second));
+ return {mode:'daily-overview-v1',observedAt:new Date(now).toISOString(),overdue:overdue.length,dueToday:dueToday.length,upcomingCount:upcoming.length,highPriorityCount:highPriority.length,priorities:priorities.slice(0,5).map(project),upcoming:upcoming.sort(dueOrder).slice(0,5).map(project)};
 }
 export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Policy,cursorKey:CryptoKey,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler;reminders?:ModuleHandler}>{
  const p=Object.freeze({...policy});
@@ -125,7 +141,8 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
  // Reuse validated storage and the approved ordinary-record cap; fence the
  // bounded scan with the primary epoch. No independent restore proof claimed.
  const reminders:ModuleHandler=async(r,c,id)=>{try{
-  const u=new URL(r.url);if(p.dueReminders!==true||r.method!=='GET'||u.pathname!=='/api/v1/notifications'||u.search!=='?limit=25')return fail('NOT_FOUND',id);
+  const u=new URL(r.url),dailyOverview=u.pathname===workspaceOperations.getDailyOverview.path&&!u.search;
+  if(p.dueReminders!==true||r.method!=='GET'||!(dailyOverview||u.pathname==='/api/v1/notifications'&&u.search==='?limit=25'))return fail('NOT_FOUND',id);
   const epoch=async()=>{if(!await current(r,c)||await readAdmission(db,c,clock,c.scopeExpiresAtMs,'canonical-only')!=='clear')return null;
    const g=guards(c),a=await db.batch([db.prepare('SELECT mutation_epoch FROM tx_authority WHERE owner=? AND recipient=? AND '+g.sql).bind(p.ownerId,p.recipient,...g.args)]),v=(a[0]?.results?.[0] as {mutation_epoch?:unknown}|undefined)?.mutation_epoch;
    return a.length===1&&a[0]?.success===true&&a[0].results?.length===1&&typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&await fresh(r,c)?v:null;};
@@ -136,7 +153,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
    if(!done)return fail('UNAVAILABLE',id);
   }
   if(await epoch()!==before||!await fresh(r,c))return fail('UNAVAILABLE',id);
-  const now=clock();return Number.isSafeInteger(now)&&now>=c.requestNowMs&&now<c.scopeExpiresAtMs?ok(projectDueReminders(items,now)):fail('UNAVAILABLE',id);
+  const now=clock();return Number.isSafeInteger(now)&&now>=c.requestNowMs&&now<c.scopeExpiresAtMs?ok(dailyOverview?projectDailyOverview(items,now):projectDueReminders(items,now)):fail('UNAVAILABLE',id);
  }catch{return fail('UNAVAILABLE',id)}};
  return Object.freeze({read,mutate,reconcile,...(p.dueReminders===true?{reminders}:{})});
 }
