@@ -30,15 +30,17 @@ function link(s:Source,url:string,id:string):boolean{
  const m=/^https:\/\/www\.ungeneva\.org(\/en\/news-media\/(?:press-release|press-briefing|presentation-of-credentials|meeting-summary)\/\d{4}\/\d{2}\/[a-z0-9-]{1,180})$/.exec(url);return !!m&&id==='un:'+m[1];
 }
 const FESTIVAL_LINKS=new Set(['https://www.gopuja.com/hindu-calendar-2027','https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027','https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf','https://www.stutimandir.com/hindu-calendar-2027']);
+const REVIEWED_KANNADA_SOURCE="https://www.drikpanchang.com/kannada/calendar/kannada-calendar.html?geoname-id=1277333&year=2027";
+const REVIEWED_KANNADA_FACTS=[["rama-navami","Shri Rama Navami","2027-04-15"],["hanuman-jayanti","Hanuman Jayanti (Chaitra)","2027-04-20"],["guru-purnima","Guru Purnima","2027-07-18"],["nagara-panchami","Nagara Panchami","2027-08-06"],["varalakshmi-vrat","Varalakshmi Vrat","2027-08-13"],["raksha-bandhan","Raksha Bandhan","2027-08-17"],["krishna-janmashtami","Krishna Janmashtami","2027-08-25"]] as const;
 const MANUAL_UGADI_SOURCE='https://www.mypanchang.com/ugadi?locid=8388604&yr=2027';
 const UGADI_CORROBORATION='https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027';
 function decodeNews(v:unknown,now:number):Headline|null{
  if(!exact(v,['id','source','title','category','date','dateKind','publisher','url','kind','observedAt','acquisition'])||!source(v.source)||!plain(v.id,512)||!plain(v.title,300)||!category(v.category)||!civil(v.date)||!plain(v.url,512)||!link(v.source,v.url,v.id)||v.publisher!==PUBLISHERS[v.source]||!instant(v.observedAt)||Date.parse(v.observedAt)>now||v.date>new Date(Date.parse(v.observedAt)+330*60000).toISOString().slice(0,10)||(v.acquisition!=='recorded_public'&&v.acquisition!=='feed'))return null;
- const research=v.source.startsWith('arxiv'),ht=v.source.startsWith('ht-'),kind=research?'research_preprint':ht?'publisher_headline':'official_release';if(v.kind!==kind||(ht&&v.acquisition!=='feed')||(v.source==='ht-india'&&v.category!=='national')||(v.source==='ht-world'&&v.category!=='international')||(v.source==='ht-technology'&&v.category!=='technology')||v.dateKind!==(research?'first_submitted':'published')||(v.source==='arxiv-ai'&&v.category!=='ai_ml')||(v.source==='arxiv-se'&&v.category!=='technology')||(v.source==='un-geneva'&&v.category!=='international')||(v.source==='nist-it'&&(v.category!==(/\b(?:artificial intelligence|machine learning|super intelligence|agentic ai|generative ai|ai)\b/i.test(v.title)?'ai_ml':'technology')||new URL(v.url).pathname.slice(18,25).replace('/','-')!==v.date.slice(0,7))))return null;
+ const research=v.source.startsWith('arxiv'),ht=v.source.startsWith('ht-'),kind=research?'research_preprint':ht?'publisher_headline':'official_release';if(v.kind!==kind||(ht&&v.acquisition!=='feed')||(v.source==='ht-india'&&!['national','politics','economy'].includes(v.category))||(v.source==='ht-world'&&!['international','politics','economy'].includes(v.category))||(v.source==='ht-technology'&&!['technology','ai_ml'].includes(v.category))||v.dateKind!==(research?'first_submitted':'published')||(v.source==='arxiv-ai'&&v.category!=='ai_ml')||(v.source==='arxiv-se'&&v.category!=='technology')||(v.source==='un-geneva'&&v.category!=='international')||(v.source==='nist-it'&&(v.category!==(/\b(?:artificial intelligence|machine learning|super intelligence|agentic ai|generative ai|ai)\b/i.test(v.title)?'ai_ml':'technology')||new URL(v.url).pathname.slice(18,25).replace('/','-')!==v.date.slice(0,7))))return null;
  return {id:v.id,source:v.source,title:v.title,category:v.category,date:v.date,dateKind:research?'first_submitted':'published',publisher:PUBLISHERS[v.source],url:v.url,kind,observedAt:v.observedAt,acquisition:v.acquisition};
 }
 function decodeFestival(v:unknown):Festival|null{
- if(!exact(v,['id','title','date','region','kind','sources','confirmed'])||!plain(v.id,80)||!/^[a-z0-9-]+$/.test(v.id)||!plain(v.title,100)||!civil(v.date)||!v.date.startsWith('2027-')||v.region!=='Bengaluru, Karnataka'||(v.kind!=='observance'&&v.kind!=='public_holiday')||v.confirmed!==false||!Array.isArray(v.sources)||v.sources.length<1||v.sources.length>3||!v.sources.every((s:unknown)=>typeof s==='string'&&(FESTIVAL_LINKS.has(s)||(s===MANUAL_UGADI_SOURCE&&v.id==='yugadi'&&v.title==='Yugadi (Kannada New Year)'&&v.date==='2027-04-07'&&v.kind==='observance'&&Array.isArray(v.sources)&&v.sources.length===2&&v.sources.includes(UGADI_CORROBORATION))))||new Set(v.sources).size!==v.sources.length)return null;
+ if(!exact(v,['id','title','date','region','kind','sources','confirmed'])||!plain(v.id,80)||!/^[a-z0-9-]+$/.test(v.id)||!plain(v.title,100)||!civil(v.date)||!v.date.startsWith('2027-')||v.region!=='Bengaluru, Karnataka'||(v.kind!=='observance'&&v.kind!=='public_holiday')||v.confirmed!==false||!Array.isArray(v.sources)||v.sources.length<1||v.sources.length>3||!v.sources.every((s:unknown)=>typeof s==='string'&&(FESTIVAL_LINKS.has(s)||(s===REVIEWED_KANNADA_SOURCE&&v.kind==='observance'&&Array.isArray(v.sources)&&v.sources.length===1&&REVIEWED_KANNADA_FACTS.some(([id,title,date])=>id===v.id&&title===v.title&&date===v.date))||(s===MANUAL_UGADI_SOURCE&&v.id==='yugadi'&&v.title==='Yugadi (Kannada New Year)'&&v.date==='2027-04-07'&&v.kind==='observance'&&Array.isArray(v.sources)&&v.sources.length===2&&v.sources.includes(UGADI_CORROBORATION))))||new Set(v.sources).size!==v.sources.length)return null;
  return {id:v.id,title:v.title,date:v.date,region:v.region,kind:v.kind,sources:[...v.sources],confirmed:false};
 }
 function project<T>(v:unknown,now:number,decode:(data:unknown)=>T|null):Projection<T>|null{
@@ -67,3 +69,29 @@ export function decodePublicIntelligence(v:unknown,now:number=Date.now()):View|n
 }
 export function filterNews(rows:readonly Headline[],cat:Category|'all',query:string):readonly Headline[]{const q=query.trim().toLowerCase().slice(0,120);return rows.filter(x=>(cat==='all'||x.category===cat)&&(!q||`${x.title} ${x.publisher}`.toLowerCase().includes(q)));}
 export function filterCalendar(rows:readonly Festival[],month:string,kind:'all'|Festival['kind']):readonly Festival[]{return /^2027-(0[1-9]|1[0-2])$/.test(month)?rows.filter(x=>x.date.startsWith(month+'-')&&(kind==='all'||x.kind===kind)):[];}
+
+// Local extractive overview of the already validated reader response. No
+// additional fetch, user data, provider request, inferred facts or fuzzy merge.
+// Exact normalized headline groups retain each publisher's original link.
+export function buildDailyPublicBrief(view:View,now:number=Date.now()){
+ if(!Number.isSafeInteger(now)||now<0)return null;
+ const day=new Date(now+330*60000).toISOString().slice(0,10);
+ const endDay=new Date(now+330*60000+30*86400000).toISOString().slice(0,10);
+ const input=view.briefing.data?.items??[];
+ const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
+ const rows=input.filter(h=>Date.parse(h.observedAt)<=now&&Date.parse(h.observedAt)>now-86400000&&h.date<=day).slice();
+ const categories=CATEGORIES.map(category=>{
+  const groups=new Map<string,Headline[]>();
+  for(const h of rows){
+   if(h.category!==category)continue;
+   const key=JSON.stringify([h.kind,h.date,h.title.normalize('NFC').toLowerCase().replace(/\s+/g,' ').trim()]);
+   const group=groups.get(key);
+   if(group){if(!group.some(x=>x.id===h.id||x.url===h.url))group.push(h);}
+   else groups.set(key,[h]);
+  }
+  const entries=Array.from(groups.values(),members=>({primary:members[0]!,alternatives:members.slice(1)}));
+  return {category,entries,today:entries.filter(e=>e.primary.date===day).length};
+ });
+ const upcoming=(view.calendar.data??[]).filter(e=>e.date>=day&&e.date<=endDay).slice().sort((a,b)=>compare(a.date,b.date)||compare(a.id,b.id)).slice(0,3);
+ return {day,categories,headlineCount:rows.length,distinctCount:categories.reduce((n,g)=>n+g.entries.length,0),upcoming};
+}

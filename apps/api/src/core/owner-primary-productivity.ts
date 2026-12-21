@@ -131,8 +131,8 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
    return a.length===1&&a[0]?.success===true&&a[0].results?.length===1&&typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&await fresh(r,c)?v:null;};
   const before=await epoch();if(before===null)return fail('UNAVAILABLE',id);
   const storage=createPersistentProductivityRead(db,c,cursorKey,clock),items:Item[]=[];
-  for(const kind of ['task','goal'] as const){let cursor:string|null=null,done=false;
-   for(let i=0;i<Math.ceil(cap/25);i++){const page=await storage.list({ownerScope:p.ownerId,kind},25,cursor);if(!page.ok||!await fresh(r,c))return fail('UNAVAILABLE',id);items.push(...page.data.items);cursor=page.data.nextCursor;if(cursor===null){done=true;break;}}
+  for(const kind of ['task','goal'] as const){let cursor:string|null=null,done=false,seen=0;
+   for(let i=0;i<Math.ceil(cap/75);i++){const page=await storage.reminderWindow({ownerScope:p.ownerId,kind},cursor);if(!page.ok||!await fresh(r,c))return fail('UNAVAILABLE',id);seen+=page.data.items.length;if(seen>cap)return fail('UNAVAILABLE',id);items.push(...page.data.items);cursor=page.data.nextCursor;if(cursor===null){done=true;break;}}
    if(!done)return fail('UNAVAILABLE',id);
   }
   if(await epoch()!==before||!await fresh(r,c))return fail('UNAVAILABLE',id);

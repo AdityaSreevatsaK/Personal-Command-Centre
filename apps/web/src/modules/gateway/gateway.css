@@ -1,13 +1,65 @@
-.gateway { display:grid; gap:1rem; min-width:0; }
-.gateway-forms { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:1rem; }
-.gateway fieldset { display:grid; gap:.65rem; min-width:0; border:1px solid currentColor; border-radius:.5rem; padding:1rem; }
-.gateway label { display:grid; gap:.25rem; }
-.gateway input,.gateway select,.gateway button { font:inherit; color:inherit; background:transparent; border:1px solid currentColor; border-radius:.35rem; padding:.5rem; max-width:100%; }
-.gateway select option { color:CanvasText; background:Canvas; }
-.gateway button:disabled { opacity:.55; }
-.gateway :focus-visible { outline:2px solid currentColor; outline-offset:3px; }
-.gateway-category { border-block-start:1px solid currentColor; padding-block-start:1rem; }
-.gateway-category ul { list-style:none; padding:0; display:grid; gap:.5rem; }
-.gateway-category li { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.5rem; overflow-wrap:anywhere; }
-.gateway small { display:block; }
-.gateway-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
+/* Gateway uses workspace theme tokens. No remote icons, artwork or fonts. */
+.gateway{display:grid;gap:.85rem;min-width:0;color:var(--text,CanvasText);font-size:.875rem}
+.gateway *{box-sizing:border-box;min-width:0}
+.gateway h2,.gateway h3,.gateway p{margin:0}
+.gateway .gw-header{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:1rem;padding:.6rem 0}
+.gateway .gw-header h2{font:500 clamp(1.65rem,3vw,2rem)/1.2 Georgia,"Times New Roman",serif;letter-spacing:-.035em;margin:.25rem 0}
+.gateway .gw-overline{font-size:.65rem;font-weight:700;letter-spacing:.13em;color:var(--muted,CanvasText)}
+.gateway .gw-muted,.gateway small{color:var(--muted,CanvasText);font-size:.76rem}
+.gateway .gw-count{display:inline-flex;align-items:center;font:600 .72rem/1 system-ui,sans-serif;background:var(--surface-2,var(--pale,Canvas));color:var(--muted,CanvasText);border-radius:999px;padding:.35rem .55rem;vertical-align:middle}
+.gateway button,.gateway input,.gateway select{font:inherit;color:inherit;border:1px solid var(--border,GrayText);background:var(--surface,Canvas);border-radius:8px;padding:.45rem .65rem;max-width:100%;min-height:36px}
+.gateway button{cursor:pointer;font-weight:550}
+.gateway button:not(:disabled):hover{border-color:var(--accent,Highlight);background:var(--surface-2,var(--pale,Canvas))}
+.gateway button:disabled{opacity:.55;cursor:not-allowed}
+.gateway .gw-primary{background:var(--accent,Highlight);color:var(--on-accent,var(--accent-ink,HighlightText));border-color:var(--accent,Highlight)}
+.gateway .gw-primary:not(:disabled):hover{background:var(--accent,Highlight);filter:brightness(1.08)}
+.gateway :focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:3px}
+.gateway select option{color:CanvasText;background:Canvas}
+.gateway-actions,.gateway .gw-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
+.gateway .gw-tabs,.gateway .gw-categories{display:flex;align-items:center;gap:.35rem;overflow-x:auto;padding:4px;scrollbar-width:thin}
+.gateway .gw-tabs{border-bottom:1px solid var(--border,GrayText)}
+.gateway .gw-tabs button,.gateway .gw-categories button{flex:none;white-space:nowrap}
+.gateway .gw-tabs button{border-color:transparent;background:transparent;color:var(--muted,CanvasText)}
+.gateway button[aria-pressed=true]{background:var(--accent-soft,var(--surface-2,Canvas));border-color:var(--accent,Highlight);color:var(--text,CanvasText);font-weight:700}
+.gateway .gw-categories button{border-radius:999px;font-size:.78rem}
+.gateway .gw-categories button span{margin-left:.2rem;color:var(--muted,CanvasText)}
+.gateway .gw-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.gateway .gw-search{display:flex;flex:1 1 16rem;align-items:center;border:1px solid var(--border,GrayText);background:var(--surface,Canvas);border-radius:9px;padding:0 .4rem}
+.gateway .gw-search:focus-within{border-color:var(--accent,Highlight)}
+.gateway .gw-search input{border:0;flex:1;background:transparent;width:100%;min-width:0}
+.gateway .gw-search button{border:0;background:transparent;font-size:.75rem}
+.gateway .gw-sort select{min-width:7.5rem}
+.gateway .gw-utility{display:flex;align-items:flex-start;flex-wrap:wrap;gap:.6rem;font-size:.78rem;color:var(--muted,CanvasText)}
+.gateway .gw-utility>section{flex-basis:100%;background:var(--surface,Canvas);border:1px solid var(--border,GrayText);padding:.8rem;border-radius:10px;display:grid;gap:.5rem}
+.gateway .gw-utility details{padding:.5rem 0}
+.gateway .gw-utility summary{cursor:pointer}
+.gateway .gw-utility details p{max-width:60ch;margin:.4rem 0;line-height:1.5}
+.gateway .gateway-forms{background:var(--surface,Canvas);border:1px solid var(--border,GrayText);border-radius:var(--radius,12px);padding:.8rem}
+.gateway fieldset{display:flex;align-items:end;flex-wrap:wrap;gap:.55rem;border:0;padding:0;margin:0;min-width:0}
+.gateway .gw-editor-help{flex-basis:100%;color:var(--muted,CanvasText);font-size:.76rem}
+.gateway fieldset legend{font:600 1.05rem Georgia,serif;margin-bottom:.5rem}
+.gateway fieldset label{display:grid;gap:.2rem;flex:1 1 10rem;font-size:.76rem}
+.gateway fieldset label:has(input[type=number]){flex:0 1 5rem}
+.gateway fieldset input,.gateway fieldset select{width:100%;min-width:0}
+.gateway fieldset input[type=checkbox]{width:auto;min-height:0}
+.gateway .gw-category-heading{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.65rem}
+.gateway .gw-category-heading h3{font:500 1.25rem Georgia,serif;overflow-wrap:anywhere}
+.gateway .gw-category-heading .gateway-actions{margin-inline-start:auto}
+.gateway .gateway-category{padding-block:.6rem;border-top:1px solid var(--border,GrayText)}
+.gateway .gateway-category ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:.65rem}
+.gateway .gw-card{display:flex;flex-direction:column;gap:.6rem;min-height:142px;background:var(--surface,Canvas);border:1px solid var(--border,GrayText);border-radius:var(--radius,12px);padding:.8rem;overflow-wrap:anywhere}
+.gateway .gw-card:hover,.gateway .gw-card:focus-within{border-color:var(--accent,Highlight)}
+.gateway .gw-card-top{display:flex;align-items:center;justify-content:space-between}
+.gateway .gw-monogram{display:grid;place-items:center;width:36px;height:36px;border-radius:9px;background:var(--accent-soft,var(--surface-2,Canvas));color:var(--accent,Highlight);font:600 1.2rem Georgia,serif}
+.gateway .gw-star{font-size:1.1rem;padding:.25rem .5rem;min-width:36px}
+.gateway .gw-card-copy{display:grid;gap:.15rem;flex:1}
+.gateway .gw-card-link{color:var(--text,CanvasText);font:600 1rem/1.35 Georgia,serif;text-decoration:none;overflow-wrap:anywhere}
+.gateway .gw-card-link:hover{text-decoration:underline;text-underline-offset:3px}
+.gateway .gw-card-actions{border-top:1px solid var(--border,GrayText);padding-top:.4rem}
+.gateway .gw-card-actions button{font-size:.72rem;padding:.25rem .55rem;min-height:32px}
+.gateway .gw-empty{border:1px dashed var(--border,GrayText);background:var(--surface,Canvas);border-radius:var(--radius,12px);padding:1.5rem;text-align:center;color:var(--muted,CanvasText)}
+.gateway .gw-empty h2{font:500 1.3rem Georgia,serif;color:var(--text,CanvasText)}
+.gateway .gw-skeleton{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:.6rem;margin-top:.7rem}
+.gateway .gw-skeleton span{height:90px;border-radius:9px;background:var(--surface-2,var(--pale,Canvas));border:1px solid var(--border,GrayText)}
+.gateway .gw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:600px){.gateway .gw-header{align-items:flex-start}.gateway .gw-header .gateway-actions{width:100%}.gateway .gateway-category ul{grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr))}.gateway .gw-category-heading .gateway-actions{margin-inline-start:0}.gateway .gateway-forms fieldset label{flex-basis:100%}.gateway .gateway-forms fieldset label:has(input[type=number]){flex-basis:5rem}}

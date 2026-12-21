@@ -11,17 +11,17 @@ export function ConnectedGateway({port,sessionKey,shortcutScope}:{port:GatewayPo
 function BoundGateway({port,shortcutScope}:{port:GatewayPort;shortcutScope?:Scope|undefined}){
  const [bound,setBound]=useState<{port:GatewayPort;controller:DirectoryController}|null>(null);
  useEffect(()=>{const controller=createDirectoryController(port);setBound({port,controller});void controller.refresh();return()=>controller.dispose();},[port]);
- if(!bound||bound.port!==port)return <p role="status">Loading application directory…</p>;
+ if(!bound||bound.port!==port)return <section className="gateway" aria-label="Gateway workspace" aria-busy="true"><p className="gw-empty" role="status">Loading application directory…</p></section>;
  return <GatewayView controller={bound.controller} shortcutScope={shortcutScope}/>;
 }
 function GatewayView({controller,shortcutScope}:{controller:DirectoryController;shortcutScope?:Scope|undefined}){
  const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
- if(state.retired)return <p role="alert">Application directory unavailable. Sign in again.</p>;
+ if(state.retired)return <section className="gateway" aria-label="Gateway workspace"><p className="gw-empty" role="alert">Application directory unavailable. Sign in again.</p></section>;
  return <section aria-label="Gateway workspace" className="gateway">
   <div className="gateway-actions"><button type="button" disabled={state.busy} onClick={()=>void controller.refresh()}>Refresh directory</button>{state.canReconcile&&<button type="button" onClick={()=>void controller.reconcile()}>Check previous attempt</button>}</div>
   {state.notice&&<p role="status">{state.notice}</p>}
   {state.writeBlocked&&state.status==='ready'&&!state.busy&&<p>Directory is read-only until write admission is verified.</p>}
   {/* Keep the persistent controller mounted across temporary directory failures. */}
-  {shortcutScope?<PersistentGatewayLauncher directory={state.directory} status={state.status} editorKey={state.resetVersion} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} scope={shortcutScope}/>:<GatewayLauncher key={state.resetVersion} directory={state.directory} status={state.status} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey}/>}
+  {shortcutScope?<PersistentGatewayLauncher directory={state.directory} status={state.status} editorKey={state.resetVersion} directoryBusy={state.busy} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} scope={shortcutScope}/>:<GatewayLauncher key={state.resetVersion} directory={state.directory} status={state.status} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey}/>}
  </section>;
 }

@@ -1,9 +1,9 @@
-import React,{useEffect,useState,useSyncExternalStore} from 'react';
+import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {GatewayLauncher} from './GatewayLauncher';
 import {createPersistentShortcuts,type PersistentShortcuts,type Scope} from './persistent-shortcuts';
 import type {GatewayMutation} from './directory-controller';
 import type {Directory,Failure} from '../../../../api/src/modules/gateway/domain';
-type Props={directory:Directory|null;status:'loading'|'ready'|'unavailable';writeBlocked:boolean;mutate:(command:GatewayMutation)=>Promise<{ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNAUTHENTICATED'}>;scope:Scope;editorKey:number;importReady?:boolean|undefined;rollbackKey?:string|null|undefined};
+type Props={directory:Directory|null;status:'loading'|'ready'|'unavailable';writeBlocked:boolean;mutate:(command:GatewayMutation)=>Promise<{ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNAUTHENTICATED'}>;scope:Scope;editorKey:number;directoryBusy:boolean;importReady?:boolean|undefined;rollbackKey?:string|null|undefined};
 // Mount only for an explicitly enabled, current, reviewed scope/route. Never
 // substitute session-only metadata if the persistent reader is unavailable.
 export function PersistentGatewayLauncher({scope,...props}:Props){
@@ -12,12 +12,16 @@ export function PersistentGatewayLauncher({scope,...props}:Props){
  if(!bound||bound.scope!==scope)return <p role="status">Loading saved application shortcuts…</p>;
  return <BoundLauncher {...props} client={bound.client}/>;
 }
-function BoundLauncher({client,editorKey,directory,status,writeBlocked,mutate,importReady,rollbackKey}:Omit<Props,'scope'>&{client:PersistentShortcuts}){
+function BoundLauncher({client,editorKey,directory,status,writeBlocked,directoryBusy,mutate,importReady,rollbackKey}:Omit<Props,'scope'>&{client:PersistentShortcuts}){
  const state=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot);
  const ready=status==='ready'&&directory!==null;
- // Read again when the directory returns; refresh never clears a held receipt.
- useEffect(()=>{if(ready)void client.refresh();},[client,ready,directory]);
- const launcher=<GatewayLauncher key={editorKey} directory={directory} status={status} writeBlocked={!ready||writeBlocked} mutate={mutate} importReady={importReady} rollbackKey={rollbackKey} persistent={{state,submit:client.submit}}/>;
+ // One verified shortcut refresh per accepted directory snapshot. A directory
+ // mutation can advance the shared aggregate revision even if links are unchanged.
+ // Queue behind an in-flight shortcut operation; never clear a held receipt.
+ const loaded=useRef<{client:PersistentShortcuts;directory:Directory}|null>(null);
+ const needsRefresh=ready&&(loaded.current?.client!==client||loaded.current?.directory!==directory);
+ useEffect(()=>{if(!ready){loaded.current=null;return;}if(!directory||state.busy||directoryBusy||loaded.current?.client===client&&loaded.current.directory===directory)return;loaded.current={client,directory};void client.refresh();},[client,ready,directory,state.busy,directoryBusy]);
+ const launcher=<GatewayLauncher key={editorKey} directory={directory} status={status} writeBlocked={!ready||writeBlocked||state.busy} mutate={mutate} importReady={importReady} rollbackKey={rollbackKey} persistent={{state:{...state,blocked:state.blocked||needsRefresh||directoryBusy},submit:client.submit}}/>;
  if(!ready)return launcher;
- return <><div className="gateway-actions"><button type="button" disabled={state.busy} onClick={()=>void client.refresh()}>Refresh saved shortcuts</button>{state.canReconcile&&<button type="button" disabled={state.busy} onClick={()=>void client.reconcile()}>Check shortcut save receipt</button>}</div>{state.notice&&<p role="status">{state.notice}</p>}{launcher}</>;
+ return <><div className="gateway-actions"><button type="button" disabled={state.busy||needsRefresh||directoryBusy} onClick={()=>void client.refresh()}>Refresh saved shortcuts</button>{state.canReconcile&&<button type="button" disabled={state.busy||needsRefresh||directoryBusy} onClick={()=>void client.reconcile()}>Check shortcut save receipt</button>}</div>{state.notice&&<p role="status">{state.notice}</p>}{launcher}</>;
 }
