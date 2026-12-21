@@ -1,14 +1,9 @@
 // Shared descriptive operation IDs, canonical paths and runtime wire contract.
 // Existing REST paths remain supported. No alias adds new authority.
 import {isUtcInstant} from './contracts';
-export const workspaceOperations=Object.freeze({
- getPreferences:{method:'GET',path:'/api/v1/preferences'},
- updatePreferences:{method:'PATCH',path:'/api/v1/preferences'},
- getDailyPriorities:{method:'GET',path:'/api/v1/productivity/getDailyPriorities'},
- getSessionScope:{method:'GET',path:'/api/v1/me'},
- getTasks:{method:'GET',path:'/api/v1/tasks'},
- getGoals:{method:'GET',path:'/api/v1/goals'}
-} as const);
+import {CONTROLLER_OPERATIONS} from './controller-routes';
+export const workspaceOperations=CONTROLLER_OPERATIONS;
+
 type Item=Readonly<{id:string;kind:'task'|'goal';title:string;due:string|null;priority:'low'|'normal'|'high';status:'open'|'complete';deleted:boolean;milestones:readonly Readonly<{id:string;title:string;done:boolean}>[]}>;
 export const DAILY_PRIORITIES_PATH=workspaceOperations.getDailyPriorities.path;
 export const DAILY_PRIORITIES_LIMIT=4;

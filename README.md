@@ -2,7 +2,7 @@
 
 A modular, private-by-design personal workspace: a daily briefing, personal organisation, health and analytics, and an application gateway. Source is public; authorised access and personal data must remain private. The design target is zero incremental cost, desktop-browser first, with responsive navigation.
 
-**Current delivery:** a reviewed synthetic read-only Cloudflare Worker release has been deployed with its public route disabled. The source includes an authenticated workspace and substantial domain implementations. Successful scoped dashboard access and real hosted domain persistence, migration and live intelligence are not yet verified. Do not use the pilot for real personal records.
+**Current delivery (21 December 2026):** authenticated Cloudflare Pages production is active, with protected personalised homepage release `c5a331e9` verified in [deployment run 50851221867](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/actions/runs/50851221867). The previous Worker remains disabled. Ordinary planner, application directory, derived reminders and cached public news use separately admitted policies; signed owner acceptance of this newest release remains distinct from synthetic CI. Sensitive wellness/medical data, email delivery, public AI and scheduled acquisition are not authorised merely by this deployment. See the dated state and exact operational gates.
 
 ## Start here
 

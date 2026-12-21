@@ -1,6 +1,8 @@
 // Credential-free real browser regression. The existing hosted fixture issues a
 // signed synthetic owner session; the loopback bridge serves actual built assets
 // via the same Pages application, not canned API responses. No browser install.
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import os from 'node:os';
 import {spawn,spawnSync} from 'node:child_process';import {createServer} from 'node:https';import {createHash,X509Certificate} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -17,6 +19,7 @@ async function cdp(port){
  return {call,run,close:()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();}};
 }
 export async function browserDashboard(f,cookie,{productivity=false,briefing=false,gateway=false,sourceCalls=()=>0}={}){
+ const {controllerLegacyClientPath}=require('../.build/packages/shared-core/controller-routes');
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;assert.ok(chrome&&path.isAbsolute(chrome),'installed Chromium required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-dashboard-browser-')),key=path.join(dir,'key.pem'),cert=path.join(dir,'cert.pem'),profile=path.join(dir,'profile');
  let child,server,b,local='',mode='weak',running=false,seen=[],moduleReads=[],apiReads=[],bridgeError=false,gatewayRequests=[],dropGatewayAck=false;
@@ -31,17 +34,17 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');assert.ok(session);
   server=createServer({key:fs.readFileSync(key),cert:certificate},async(req,res)=>{
    try{
-    const url=new URL(req.url,local),method=req.method??'GET';if(method==='GET'&&url.pathname.startsWith('/api/v1/'))apiReads.push(url.pathname);
-    const taskMutation=productivity&&/^(POST|PATCH|DELETE)$/.test(method)&&/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(url.pathname)&&!url.search&&req.headers.origin===local;
-    const gatewayMutation=gateway&&/^(POST|PATCH|DELETE|PUT)$/.test(method)&&/^\/api\/v1\/launcher\/(?:(?:categories|links)(?:\/[A-Za-z0-9_-]{1,128})?|shortcuts(?:\/reconcile)?|reconcile|import(?:\/rollback)?)$/.test(url.pathname)&&!url.search&&req.headers.origin===local;
-    const newsRefresh=briefing&&method==='POST'&&url.pathname==='/api/v1/intelligence/v2'&&!url.search&&req.headers.origin===local;
-    const preferenceMutation=method==='PATCH'&&url.pathname==='/api/v1/preferences'&&!url.search&&req.headers.origin===local;
+    const url=new URL(req.url,local),method=req.method??'GET',canonicalPath=controllerLegacyClientPath(url.pathname,method);if(method==='GET'&&url.pathname.startsWith('/api/v1/'))apiReads.push(url.pathname);
+    const taskMutation=productivity&&/^(POST|PATCH|DELETE)$/.test(method)&&/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(canonicalPath)&&!url.search&&req.headers.origin===local;
+    const gatewayMutation=gateway&&/^(POST|PATCH|DELETE|PUT)$/.test(method)&&/^\/api\/v1\/launcher\/(?:(?:categories|links)(?:\/[A-Za-z0-9_-]{1,128})?|shortcuts(?:\/reconcile)?|reconcile|import(?:\/rollback)?)$/.test(canonicalPath)&&!url.search&&req.headers.origin===local;
+    const newsRefresh=briefing&&method==='POST'&&canonicalPath==='/api/v1/intelligence/v2'&&!url.search&&req.headers.origin===local;
+    const preferenceMutation=method==='PATCH'&&canonicalPath==='/api/v1/preferences'&&!url.search&&req.headers.origin===local;
     const mutation=taskMutation||gatewayMutation||newsRefresh||preferenceMutation;
     if(url.origin!==local||(method!=='GET'&&!mutation)){res.writeHead(405).end();return;}
     let body;
     if(mutation){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>(gatewayMutation&&url.pathname==='/api/v1/launcher/import'?131072:4096)){res.writeHead(413).end();return;}chunks.push(chunk);}if(size)body=Buffer.concat(chunks).toString('utf8');}
     const headers={...req.headers};delete headers.host;if(headers.origin===local)headers.origin=f.config.origin;
-    if(method==='GET'&&['/api/v1/notifications','/api/v1/intelligence/v2'].includes(url.pathname))moduleReads.push(url.pathname);
+    if(method==='GET'&&['/api/v1/notifications','/api/v1/intelligence/v2'].includes(canonicalPath))moduleReads.push(canonicalPath);
     const result=await f.req(url.pathname+url.search,method,headers,f.env,body);
     if(gateway&&(gatewayMutation||method==='GET'&&/^\/api\/v1\/launcher\//.test(url.pathname))){
       gatewayRequests.push({path:url.pathname,method,status:result.status});
@@ -54,7 +57,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
       }
      }
      const out=Object.fromEntries(result.headers);
-    if(url.pathname==='/api/v1/preferences'){
+    if(canonicalPath==='/api/v1/preferences'){
      seen.push(result.status);if(result.status===200&&mode==='weak')out.etag='W/'+out.etag;
      if(result.status===200&&mode==='missing')delete out.etag;
     }
@@ -143,7 +146,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    return;
   }
   if(briefing){
-   await until(verified);
+   await until(verified);await until(()=>b.run('document.querySelector(".home-overview")?.dataset.overview==="ready"'));const overviewReads=apiReads.length;assert.ok(overviewReads<=8,'admitted Overview request budget');assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,1);await sleep(1000);assert.equal(apiReads.length,overviewReads,'admitted Overview idle requests');console.log('PCC_BROWSER_ADMITTED_OVERVIEW_API_READS='+overviewReads);
    assert.equal(sourceCalls(),0);assert.deepEqual(moduleReads,[]);
    const me=(await (await f.req('/api/v1/me','GET',{Cookie:session})).json()).data;
    const h={Cookie:session,Origin:f.config.origin,'X-CSRF-Token':me.csrf,'Content-Type':'application/json'};
@@ -234,8 +237,9 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    assert.equal(bridgeError,false);console.log('PCC_BROWSER_PRODUCTIVITY_OK task CRUD, goal milestone add rename complete remove and delete, reload, migration gated');
    return;
   }
-  await until(verified);await until(()=>b.run('document.querySelector(".home-overview")?.dataset.overview!=="loading"'));console.log('PCC_BROWSER_BOOTSTRAP_API_READS='+apiReads.length);assert.ok(apiReads.length<=8,'bounded bootstrap request count');const initialRequestCount=apiReads.length;await sleep(1000);assert.equal(apiReads.length,initialRequestCount,'idle Overview requests');assert.ok(apiReads.every(route=>['/api/v1/auth/session','/api/v1/me','/api/v1/preferences','/api/v1/productivity/getDailyPriorities'].includes(route)),'hidden domain fetch');assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'block',cards:0,heading:'Overview',nav:['Overview'],signout:true,writes:true});assert.ok(seen.includes(200));assert.equal(await b.run('(()=>{const d=document.querySelector(".ws-navigation"),m=document.querySelector(".ws-main");return !d.open&&getComputedStyle(d).display==="none"&&m.getBoundingClientRect().left===0&&Math.abs(m.getBoundingClientRect().width-document.documentElement.clientWidth)<=1})()'),true);await b.run('document.querySelector(".ws-menu-toggle").click();true');await until(()=>b.run('document.querySelector(".ws-navigation")?.open'));await b.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await b.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await until(()=>b.run('!document.querySelector(".ws-navigation")?.open'));
+  await until(verified);await until(()=>b.run('document.querySelector(".home-overview")?.dataset.overview!=="loading"'));console.log('PCC_BROWSER_BOOTSTRAP_API_READS='+apiReads.length);assert.ok(apiReads.length<=8,'bounded bootstrap request count');const initialRequestCount=apiReads.length;await sleep(1000);assert.equal(apiReads.length,initialRequestCount,'idle Overview requests');assert.ok(apiReads.every(route=>['/api/v1/auth/session','/api/v1/session/getSessionScope','/api/v1/preferences/getPreferences','/api/v1/productivity/getDailyPriorities'].includes(route)),'hidden domain fetch');assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'block',cards:1,heading:'Overview',nav:['Overview'],signout:true,writes:true});assert.ok(seen.includes(200));assert.equal(await b.run('(()=>{const d=document.querySelector(".ws-navigation"),m=document.querySelector(".ws-main");return !d.open&&getComputedStyle(d).display==="none"&&m.getBoundingClientRect().left===0&&Math.abs(m.getBoundingClientRect().width-document.documentElement.clientWidth)<=1})()'),true);await b.run('document.querySelector(".ws-menu-toggle").click();true');await until(()=>b.run('document.querySelector(".ws-navigation")?.open'));await b.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await b.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await until(()=>b.run('!document.querySelector(".ws-navigation")?.open'));
   await until(()=>branded('dark'));
+  assert.equal(await b.run('(()=>{const link=document.querySelector("a.home-entertainment");return link?.href==="https://taiyous-shared-core.pages.dev/"&&link.target==="_blank"&&link.relList.contains("noopener")&&link.relList.contains("noreferrer")&&link.referrerPolicy==="no-referrer"})()'),true);
   const beforePreview=apiReads.length;await b.run('document.querySelector(\'[aria-label="Appearance and settings"]\').click();true');await until(()=>b.run('document.querySelector(".ws-settings")?.open'));await b.run('document.querySelector(\'[aria-label="Preview sepia"]\').click();true');await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.theme==="sepia"'));await b.run('document.querySelector(\'[aria-label="Close settings"]\').click();true');await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.theme==="dark"'));assert.equal(apiReads.length,beforePreview,'preview and cancel must not fetch');
   await b.run('document.querySelector(\'[aria-label="Appearance and settings"]\').click();true');await until(()=>b.run('document.querySelector(".ws-settings")?.open'));await b.run('document.querySelector(\'[aria-label="Preview light"]\').click();true');await b.run('document.querySelector(".ws-apply").click();true');await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal(f.db.prepare('SELECT theme FROM app_preferences').get().theme,'light');
   await b.call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});await until(()=>b.run('innerWidth===390'));assert.equal(await b.run('document.documentElement.scrollWidth<=document.documentElement.clientWidth+1'),true);await b.call('Emulation.clearDeviceMetricsOverride');
@@ -243,7 +247,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=3").run();mode='missing';await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal((await view()).density,'compact');await until(()=>branded('light'));
   f.db.prepare("DELETE FROM app_preferences").run();mode='normal';await click();
   await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="unavailable"&&document.querySelector(".ws-notice")?.textContent.includes("Preferences unavailable")'));
-  assert.ok(seen.includes(503));assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'block',cards:0,heading:'Overview',nav:['Overview'],signout:true,writes:true});
+  assert.ok(seen.includes(503));assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'block',cards:1,heading:'Overview',nav:['Overview'],signout:true,writes:true});
   f.db.prepare("INSERT INTO app_preferences VALUES(?,?,?,?)").run(f.config.ownerId,'light','compact',4);await click();await until(verified);assert.equal((await view()).theme,'light');
   f.db.prepare("UPDATE auth_owner_authority SET active=0").run();await click();await until(()=>b.run('!document.querySelector(".pcc-workspace")&&!!document.querySelector("main[aria-label=\'Workspace access\']")'));
   assert.equal(bridgeError,false);console.log('PCC_BROWSER_DASHBOARD_OK persistent preference read, weak/missing ETag, styled outage, refresh recovery and revocation');

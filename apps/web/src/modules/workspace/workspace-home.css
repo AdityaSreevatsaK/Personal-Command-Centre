@@ -27,3 +27,5 @@
 @media(prefers-reduced-motion:reduce){.home-destination,.home-greeting,.ws-settings{animation:none!important;transition:none!important}}
 
 .home-hero:not(:has(.home-attention)){grid-template-columns:minmax(0,1fr)}.home-milestones{grid-column:1/-1}
+
+.pcc-workspace a.home-entertainment{color:var(--text);text-decoration:none}.pcc-workspace a.home-entertainment:hover{transform:translateY(-2px);border-color:var(--accent)}

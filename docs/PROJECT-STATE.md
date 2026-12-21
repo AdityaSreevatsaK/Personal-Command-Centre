@@ -1,5 +1,13 @@
 # Project state and roadmap
 
+## Current verified delivery | 21 December 2026
+
+Production Pages release `c5a331e9d01a5f12524584d015f62f2006a95b696711169c5823aeea3e34ae82`, protected master control `d656241b`, automatic deployment run [50851221867](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/actions/runs/50851221867), actual provider postflight `PCC_PAGES_PRODUCTION_VERIFIED`. PR62 implements the personalised homepage, strict admitted planner priorities and goal milestones, native appearance previews and exact current `/me` verification. Prior PR59–61 release provided ordinary planner/gateway policy, due reminders and cached News/Festivals. Existing database, identity, migrations and credentials are preserved; no repeated initialisation. Prior owner feedback confirms improved planner typography and signed access, not full acceptance of this latest release. Production request/latency and new functionality acceptance are still required. Health/medical, external AI, email, scheduled news and financial sensitive authority are not established by the homepage. All follow-ons remain independently reviewed and zero-cost.
+
+The material below is retained historical evidence, not the current activation or deployment procedure. Use [Pages production CI/CD](operations/PAGES-PRODUCTION-CICD.md) for current releases.
+
+## Historical roadmap and checkpoints
+
 **Evidence snapshot: 20 December 2026.** Source master inspected at cac179a5efdce9ab3cfbedf03c440da901f993d45542b24a383389967f13a484; protected hosted release at 2750caa7ada5abc5e0698ef7090180d6e72176f256b9741e9d9ec6b3eeba99f3. Recheck live refs, PRs, code, CI and deployment before substantial work. This is not a runtime configuration or activation approval.
 
 ## Vision and requirements
