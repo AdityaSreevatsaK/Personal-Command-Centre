@@ -1,3 +1,4 @@
+import {resolveControllerRoute} from '../../../../packages/shared-core/controller-routes';
 // Real application composition. No default verifier, persistence, module or fixture mount.
 import {authorize,type Principal} from '../auth/context';
 import {workspaceOperations} from '../../../../packages/shared-core/daily-overview';
@@ -101,11 +102,15 @@ export function createApplication(ports:ApplicationPorts){
  }
  return {async fetch(request:Request):Promise<Response>{
   const id=crypto.randomUUID();try{
-   const url=new URL(request.url),path=url.pathname,headerOrigin=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');
+   const url=new URL(request.url),headerOrigin=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');let path=url.pathname;
    if(url.origin!==ports.origin||(headerOrigin!==null&&headerOrigin!==ports.origin)||(site!==null&&!['same-origin','none'].includes(site)))return fail('FORBIDDEN',id);
    const verified=await ports.verify(request);if(!verified)return fail('UNAUTHENTICATED',id);
    const clone=structuredClone(verified),ctx=Object.freeze({...clone,principal:Object.freeze(clone.principal)});
    if(!current(ctx,clock()))return fail('FORBIDDEN',id);
+   const controller=resolveControllerRoute(path,request.method);
+   if(controller?.kind==='invalid')return fail('INVALID_INPUT',id);
+   if(controller?.kind==='method')return method(controller.allow);
+   if(controller?.kind==='route'&&controller.legacyPath!==path){path=controller.legacyPath;url.pathname=path;request=new Request(url.href,request);}
    if(path==='/api/v1/me'||path==='/api/v1/home'||path==='/api/v1/preferences'){
     if(url.search)return fail('INVALID_INPUT',id);
     if(path==='/api/v1/me'){if(request.method!=='GET')return method('GET');const data:ApplicationSession={capabilities:[...features.keys()],csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs,...(ports.preferences.update?{preferencesWritable:true as const}:{})};return ok(data);}

@@ -59,6 +59,7 @@ jobs:
       - name: Verify functional integration with existing synthetic storage and native runtime
         run: |
           set -euo pipefail
+          node --test tests/controller-route-registry.test.cjs tests/productivity-read-storage.test.cjs
           node --test --test-name-pattern 'explicit ordinary primary policy|derived due|due reminder' tests/productivity-canonical-only-write.test.cjs
           node --test tests/productivity-migration-recovery.test.cjs tests/gateway-directory-route.test.cjs tests/owner-primary-gateway.test.cjs tests/owner-primary-gateway-native.test.cjs
           node --test --test-name-pattern 'native D1 (held source job|scheduled briefing)' tests/intelligence-v2-shared-native.test.cjs

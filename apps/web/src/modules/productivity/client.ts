@@ -1,3 +1,4 @@
+import {controllerPath,controllerLegacyClientPath} from '../../../../../packages/shared-core/controller-routes';
 import type {ApiResult,Page} from '../../../../../packages/shared-core/contracts';
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
 import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
@@ -15,8 +16,9 @@ export interface ProductivityClient {
  remove(item:Detail,attempt?:MutationAttempt):Promise<Receipt>;
  reconcile?(original:ReceiptLookup,signal:AbortSignal):Promise<Receipt>;
 }
-const path=(kind:Kind)=>'/api/v1/'+(kind==='task'?'tasks':'goals');
-function itemPath(item:Detail){if(!/^[A-Za-z0-9_-]{1,128}$/.test(item.id)||/[^A-Za-z0-9_-]/.test(item.id))throw Error('INVALID_INPUT');return path(item.kind)+'/'+item.id}
+const getCollectionPath=(kind:Kind)=>controllerPath(kind==='task'?'getTasks':'getGoals');
+const addCollectionPath=(kind:Kind)=>controllerPath(kind==='task'?'addTask':'addGoal');
+function itemPath(item:Detail,operation:'update'|'delete'){return controllerPath(operation==='update'?(item.kind==='task'?'updateTask':'updateGoal'):(item.kind==='task'?'deleteTask':'deleteGoal'),item.id);}
 // No automatic mutation retry. On uncertain response, refresh before any new user action.
 export function createProductivityClient(csrf:()=>string,transport:typeof fetch=fetch,recoveryCsrf?:()=>string):ProductivityClient{
  async function call<T>(url:string,init:RequestInit):Promise<T>{const r=await transport(url,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});const envelope=await r.json() as ApiResult<T>;if(!r.ok||!envelope.ok)throw Error('REQUEST_FAILED');return envelope.data}
@@ -31,11 +33,11 @@ export function createProductivityClient(csrf:()=>string,transport:typeof fetch=
   const x=structuredClone(original);if(!recoveryCsrf||signal.aborted||!opaque(x.key)||(x.kind!=='task'&&x.kind!=='goal')||!Number.isSafeInteger(x.expectedRevision)||x.expectedRevision<1||(x.method==='POST'?(x.id!==null||x.expectedRevision!==1):((x.method!=='PATCH'&&x.method!=='DELETE')||!opaque(x.id)||x.expectedRevision<2)))throw Error('UNAVAILABLE');
   const token=recoveryCsrf();if(!token||signal.aborted)throw Error('UNAVAILABLE');
   const operation=x.method+':'+x.kind+':'+(x.id??'collection');
-  const receipt=await call<Receipt>('/api/v1/productivity/reconcile',{method:'POST',headers:new Headers({'X-CSRF-Token':token,'Idempotency-Key':x.key,'X-PCC-Productivity-Operation':operation}),signal});
+  const receipt=await call<Receipt>(controllerPath('reconcileProductivityMutation'),{method:'POST',headers:new Headers({'X-CSRF-Token':token,'Idempotency-Key':x.key,'X-PCC-Productivity-Operation':operation}),signal});
   if(signal.aborted||recoveryCsrf()!==token||!receipt||Object.keys(receipt).length!==3||!opaque(receipt.id)||receipt.kind!==x.kind||receipt.revision!==x.expectedRevision||(x.id!==null&&receipt.id!==x.id))throw Error('UNAVAILABLE');
   return receipt;
  };
- return {...(recoveryCsrf?{reconcile}:{}),list:(kind,cursor,signal)=>call<Page<Detail>>(path(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(path(kind),'POST',null,form,attempt),change:(item,action,attempt)=>write(itemPath(item),'PATCH',item.revision,action,attempt),remove:(item,attempt)=>write(itemPath(item),'DELETE',item.revision,undefined,attempt)};
+ return {...(recoveryCsrf?{reconcile}:{}),list:(kind,cursor,signal)=>call<Page<Detail>>(getCollectionPath(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(addCollectionPath(kind),'POST',null,form,attempt),change:(item,action,attempt)=>write(itemPath(item,'update'),'PATCH',item.revision,action,attempt),remove:(item,attempt)=>write(itemPath(item,'delete'),'DELETE',item.revision,undefined,attempt)};
 }
 
 export type ProductivityWriteStatus=Readonly<{writable:boolean;migration:boolean}>;
@@ -57,7 +59,7 @@ type DispatchOptions=Readonly<{
 export function createProductivityDispatch(options:DispatchOptions,batch=false):typeof fetch{
  return async(input,init)=>{
   if(init?.method==='GET')return options.read(input,init);
-  if(input==='/api/v1/productivity/reconcile')return options.write(input,init);
+  if(typeof input==='string'&&controllerLegacyClientPath(input,init?.method??'')==='/api/v1/productivity/reconcile')return options.write(input,init);
   if(!options.current().enabled||batch&&!options.current().migration)throw Error('UNAVAILABLE');
   const signal=init?.signal??new AbortController().signal;
   if(signal.aborted)throw Error('UNAVAILABLE');
