@@ -67,3 +67,29 @@ export function decodePublicIntelligence(v:unknown,now:number=Date.now()):View|n
 }
 export function filterNews(rows:readonly Headline[],cat:Category|'all',query:string):readonly Headline[]{const q=query.trim().toLowerCase().slice(0,120);return rows.filter(x=>(cat==='all'||x.category===cat)&&(!q||`${x.title} ${x.publisher}`.toLowerCase().includes(q)));}
 export function filterCalendar(rows:readonly Festival[],month:string,kind:'all'|Festival['kind']):readonly Festival[]{return /^2027-(0[1-9]|1[0-2])$/.test(month)?rows.filter(x=>x.date.startsWith(month+'-')&&(kind==='all'||x.kind===kind)):[];}
+
+// Local extractive overview of the already validated reader response. No
+// additional fetch, user data, provider request, inferred facts or fuzzy merge.
+// Exact normalized headline groups retain each publisher's original link.
+export function buildDailyPublicBrief(view:View,now:number=Date.now()){
+ if(!Number.isSafeInteger(now)||now<0)return null;
+ const day=new Date(now+330*60000).toISOString().slice(0,10);
+ const endDay=new Date(now+330*60000+30*86400000).toISOString().slice(0,10);
+ const input=view.briefing.data?.items??[];
+ const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
+ const rows=input.filter(h=>Date.parse(h.observedAt)<=now&&h.date<=day).slice();
+ const categories=CATEGORIES.map(category=>{
+  const groups=new Map<string,Headline[]>();
+  for(const h of rows){
+   if(h.category!==category)continue;
+   const key=JSON.stringify([h.kind,h.date,h.title.normalize('NFC').toLowerCase().replace(/\s+/g,' ').trim()]);
+   const group=groups.get(key);
+   if(group){if(!group.some(x=>x.id===h.id||x.url===h.url))group.push(h);}
+   else groups.set(key,[h]);
+  }
+  const entries=Array.from(groups.values(),members=>({primary:members[0]!,alternatives:members.slice(1)}));
+  return {category,entries,today:entries.filter(e=>e.primary.date===day).length};
+ });
+ const upcoming=(view.calendar.data??[]).filter(e=>e.date>=day&&e.date<=endDay).slice().sort((a,b)=>compare(a.date,b.date)||compare(a.id,b.id)).slice(0,3);
+ return {day,categories,headlineCount:rows.length,distinctCount:categories.reduce((n,g)=>n+g.entries.length,0),upcoming};
+}
