@@ -14,15 +14,16 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 // No provider row details returned or logged beyond minimal internal evidence.
 const historyPageSize=25,historyMax=100;
 const historyCheck=(b,c='PCC_PAGES_HISTORY_INCOMPLETE')=>{if(!b)throw Error(c);};
+const historyHash=x=>typeof x==='string'&&/^[a-f0-9]{7,64}$/i.test(x);
 const historyRow=x=>{
- historyCheck(uuid(x?.id)&&['production','preview'].includes(x.environment)&&x.project_name===project&&hex(x.deployment_trigger?.metadata?.commit_hash?.toLowerCase?.()),'PCC_PAGES_HISTORY_MALFORMED');
- const hash=x.deployment_trigger.metadata.commit_hash;
- // Unknown or abbreviated commit provenance cannot establish the attempt fence.
+ const hash=x?.deployment_trigger?.metadata?.commit_hash;
+ historyCheck(uuid(x?.id)&&['production','preview'].includes(x.environment)&&x.project_name===project&&historyHash(hash),'PCC_PAGES_HISTORY_MALFORMED');
+ // Unknown provenance denies. Valid abbreviations are compared as prefixes.
  return {id:x.id.toLowerCase(),environment:x.environment,commit_hash:hash.toLowerCase()};
 };
 function validHistory(history){
  const info=history?.result_info,rows=history?.result;
- return history?.complete===true&&Array.isArray(rows)&&Number.isSafeInteger(info?.total_count)&&info.total_count>=0&&info.total_count<=historyMax&&rows.length===info.total_count&&info.per_page===historyPageSize&&info.total_pages===Math.max(1,Math.ceil(info.total_count/historyPageSize))&&new Set(rows.map(x=>x?.id)).size===rows.length&&rows.every(x=>uuid(x?.id)&&['production','preview'].includes(x.environment)&&hex(x.commit_hash));
+ return history?.complete===true&&Array.isArray(rows)&&Number.isSafeInteger(info?.total_count)&&info.total_count>=0&&info.total_count<=historyMax&&rows.length===info.total_count&&info.per_page===historyPageSize&&info.total_pages===Math.max(1,Math.ceil(info.total_count/historyPageSize))&&new Set(rows.map(x=>typeof x?.id==='string'?x.id.toLowerCase():null)).size===rows.length&&rows.every(x=>uuid(x?.id)&&['production','preview'].includes(x.environment)&&historyHash(x.commit_hash)&&x.commit_hash===x.commit_hash.toLowerCase());
 }
 export function newAttemptAllowed(history,priorId,source,priorSha){
  return validHistory(history)&&uuid(priorId)&&hex(source)&&hex(priorSha)&&history.result.some(x=>x.id===priorId.toLowerCase()&&x.environment==='production'&&x.commit_hash===priorSha)&&!history.result.some(x=>x.commit_hash===source||source.startsWith(x.commit_hash));
