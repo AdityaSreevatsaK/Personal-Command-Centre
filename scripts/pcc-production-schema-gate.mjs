@@ -3,6 +3,27 @@ import fs from 'node:fs';import path from 'node:path';import {createHash} from '
 export function check(b,c="PCC_DENIED"){if(!b)throw Error(c)}
 export function prefix(names,expected){check(Array.isArray(names)&&names.length>=2&&names.length<=expected.length&&names.every((n,i)=>n===expected[i].name),"PCC_HISTORY_DENIED");return names.length}
 export function schemaEqual(actual,expected){const normalize=rows=>{check(Array.isArray(rows)&&rows.length<=128,"PCC_SCHEMA_DENIED");const seen=new Set();return rows.map(x=>{check(x&&["table","index","trigger","view"].includes(x.type)&&typeof x.name==="string"&&/^[A-Za-z0-9_]{1,128}$/.test(x.name)&&typeof x.tbl_name==="string"&&typeof x.sql==="string"&&x.sql.length<=100000&&!seen.has(x.name),"PCC_SCHEMA_DENIED");seen.add(x.name);return [x.type,x.name,x.tbl_name,x.sql.trim().replace(/;$/,"")]}).sort((a,b)=>a[1]<b[1]?-1:a[1]>b[1]?1:0)};check(JSON.stringify(normalize(actual))===JSON.stringify(normalize(expected)),"PCC_SCHEMA_DRIFT");return true}
+// Exact historical retained blank diagnostic table only. DDL pinned from
+// a02e88bc / arm blob 5d32cc7a; retention 6e7e5e64, cleanup b50a9b5b.
+// Never delete, read stage values, accept a nonempty slot or ignore a schema name.
+export const retainedDiagnosticDDL="CREATE TABLE IF NOT EXISTS pcc_callback_diagnostic(slot INTEGER PRIMARY KEY CHECK(slot=1),stage TEXT NOT NULL CHECK(stage IN('ARMED','CALLBACK_ENTERED','QUERY','COOKIE','ACTIVE_SESSION','FLOW_INPUT','LOGIN_CONSUME','LOGIN_ROW','LOGIN_DECRYPT','FLOW_BINDING','TOKEN_INPUT','TOKEN_TRANSPORT','TOKEN_HTTP','TOKEN_BODY','TOKEN_SHAPE','JWT_HEADER','JWKS_TRANSPORT','JWKS_HTTP','JWKS_BODY','JWKS_SELECTION','JWKS_KEY','SIGNATURE','CLAIMS_CLOCK','CLAIMS_ISSUER','CLAIMS_SUBJECT','CLAIMS_AUDIENCE','CLAIMS_NONCE','CLAIMS_TIME','TOKEN_HASH','TOKEN_TIME','FLOW_TIME','FLOW_IDENTITY','SESSION_ISSUE','COMPLETE')));";
+export const diagnosticEmptySQL="SELECT COUNT(*) AS n FROM pcc_callback_diagnostic";
+function retainedDiagnosticReference(){
+ const scratch=new DatabaseSync(':memory:');try{scratch.exec(retainedDiagnosticDDL);const rows=scratch.prepare(schemaSQL).all();check(rows.length===1&&rows[0].type==='table'&&rows[0].name==='pcc_callback_diagnostic'&&rows[0].tbl_name==='pcc_callback_diagnostic','PCC_DIAGNOSTIC_REFERENCE_DENIED');return rows[0];}finally{scratch.close();}
+}
+export async function verifyCompatibleSchema(read,reference,requiredRetained){
+ const actual=await read(schemaSQL);
+ check(Array.isArray(actual),'PCC_SCHEMA_DENIED');
+ const retained=actual.some(row=>row?.name==='pcc_callback_diagnostic');
+ check(requiredRetained===undefined||retained===requiredRetained,'PCC_DIAGNOSTIC_RETENTION_DRIFT');
+ check(Array.isArray(reference)&&!reference.some(row=>row?.name==='pcc_callback_diagnostic'),'PCC_DIAGNOSTIC_REFERENCE_DENIED');
+ const expected=retained?[...reference,retainedDiagnosticReference()]:reference;
+ // Full exact comparison includes the historical row and every other object.
+ // A forged name, altered CHECK, extra index/trigger/table still denies.
+ schemaEqual(actual,expected);
+ if(retained){const rows=await read(diagnosticEmptySQL);check(Array.isArray(rows)&&rows.length===1&&Object.keys(rows[0]??{}).length===1&&rows[0]?.n===0,'PCC_DIAGNOSTIC_NOT_EMPTY');}
+ return {schema:expected,retainedDiagnostic:retained};
+}
 export function target(project,db,required,optional=[]){const p=project?.deployment_configs?.production,v=project?.deployment_configs?.preview;check(project?.name==="taiyou-home"&&project.subdomain==="taiyou-home.pages.dev"&&project.production_branch==="release-pilot-verified"&&p&&v&&/^2025-12-01(?:T00:00:00(?:\.000)?Z)?$/.test(p.compatibility_date)&&p.fail_open===false&&(!Object.hasOwn(p,"always_use_latest_compatibility_date")||p.always_use_latest_compatibility_date===false)&&JSON.stringify(p.compatibility_flags)===JSON.stringify(["fetch_redirect_error"])&&p.d1_databases?.DB?.id===db&&Object.keys(p.d1_databases).length===1&&Object.keys(v.d1_databases??{}).length===0&&Object.keys(v.env_vars??{}).length===0,"PCC_TARGET_DENIED");const e=p.env_vars??{};check(required.every(k=>e[k]?.type==="secret_text")&&Object.keys(e).every(k=>[...required,...optional].includes(k)&&e[k]?.type==="secret_text"),"PCC_POLICY_DENIED");return true}
 export function readReply(x){check(x?.success===true&&Array.isArray(x.result)&&x.result.length===1&&x.result[0]?.success===true&&Array.isArray(x.result[0].results)&&x.result[0]?.meta?.changed_db!==true,"PCC_READ_DENIED");return x.result[0].results}
 export function ready(x){check(x&&x.authorities===1&&x.current===1&&x.open_attempts===0&&x.guards===0,"PCC_DOMAIN_DENIED");return true}
@@ -61,7 +82,7 @@ export function pinnedFiles(dir,stage){
  check([7,8,9,10].includes(stage),'PCC_STAGE_DENIED');
  const expected=migrationPins.slice(0,stage),names=fs.readdirSync(dir).filter(n=>n.endsWith('.sql')).sort();
  check(JSON.stringify(names)===JSON.stringify(expected.map(x=>x.name)),'PCC_FILES_DENIED');
- return expected.map(p=>{const f=path.join(dir,p.name),st=fs.lstatSync(f);check(st.isFile()&&!st.isSymbolicLink()&&st.size<=200000);const b=fs.readFileSync(f);check(createHash('sha256').update('blob '+b.length+'\0').update(b).digest('hex')===p.blob,'PCC_PIN_DENIED');return {name:p.name,sql:b.toString('utf8')};});
+ return expected.map(p=>{const f=path.join(dir,p.name),st=fs.lstatSync(f);check(st.isFile()&&!st.isSymbolicLink()&&st.size<=200000);const b=fs.readFileSync(f);check(!b.includes(Buffer.from('\r\n')),'PCC_LF_CHECKOUT_REQUIRED');check(createHash('sha256').update('blob '+b.length+'\0').update(b).digest('hex')===p.blob,'PCC_PIN_DENIED');return {name:p.name,sql:b.toString('utf8')};});
 }
 export function referenceSchema(files,count){
  check(Number.isInteger(count)&&count>=2&&count<=files.length);
@@ -72,12 +93,12 @@ export function api(account,token,transport=fetch){
  return async(route,method='GET',body)=>{check(/^\/(?:pages\/projects\/taiyou-home|d1\/database\/[a-f0-9-]{36}(?:\/query)?)$/i.test(route));const res=await transport('https://api.cloudflare.com/client/v4/accounts/'+account+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000),...(body===undefined?{}:{body:JSON.stringify(body)})});check(res.ok);const x=await res.json();check(x?.success===true);return x;};
 }
 export function readD1(request,db){
- check(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(db));const allowed=new Set([schemaSQL,historySQL,readySQL,gatewaySQL]);return async sql=>{check(allowed.has(sql),'PCC_READ_ONLY_SQL_DENIED');return readReply(await request('/d1/database/'+db+'/query','POST',{sql}));};
+ check(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(db));const allowed=new Set([schemaSQL,historySQL,readySQL,gatewaySQL,diagnosticEmptySQL]);return async sql=>{check(allowed.has(sql),'PCC_READ_ONLY_SQL_DENIED');return readReply(await request('/d1/database/'+db+'/query','POST',{sql}));};
 }
 export async function verifyRemote({stage,files,db,pagesRequest,d1Request}){
  target((await pagesRequest('/pages/projects/taiyou-home')).result,db,policyNames(stage),optionalAI(stage));
  const meta=(await d1Request('/d1/database/'+db)).result;check(meta?.uuid===db&&meta.name==='pcc-hosted-synthetic-pilot-db');
- const read=readD1(d1Request,db),count=prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage));check(count===stage,'PCC_PENDING_MIGRATIONS_DENIED');schemaEqual(await read(schemaSQL),referenceSchema(files,count));
- const a=await read(readySQL);check(a.length===1);ready(a[0]);if(stage>=9){const g=await read(gatewaySQL);check(g.length===1);gatewayReady(g[0]);}check(prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage))===stage);return true;
+ const read=readD1(d1Request,db),count=prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage));check(count===stage,'PCC_PENDING_MIGRATIONS_DENIED');const compatibility=await verifyCompatibleSchema(read,referenceSchema(files,count));
+ const a=await read(readySQL);check(a.length===1);ready(a[0]);if(stage>=9){const g=await read(gatewaySQL);check(g.length===1);gatewayReady(g[0]);}check(prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage))===stage);await verifyCompatibleSchema(read,referenceSchema(files,count),compatibility.retainedDiagnostic);return true;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){try{const [dir,n]=process.argv.slice(2),stage=Number(n);check(process.argv.length===4);await verifyRemote({stage,files:pinnedFiles(dir,stage),db:process.env.PCC_EXISTING_D1_ID,pagesRequest:api(process.env.CLOUDFLARE_ACCOUNT_ID,process.env.PCC_PAGES_TOKEN),d1Request:api(process.env.CLOUDFLARE_ACCOUNT_ID,process.env.PCC_D1_READ_TOKEN)});console.log('PCC_PRODUCTION_SCHEMA_COMPATIBLE');}catch{console.error('PCC_PRODUCTION_PREREQUISITES_DENIED');process.exitCode=1;}}
