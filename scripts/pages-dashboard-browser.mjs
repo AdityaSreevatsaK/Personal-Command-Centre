@@ -165,9 +165,9 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    const second=await task('fixture-deadline-second');assert.ok(second.id);
    await nav('Notifications');await until(()=>visible('fixture-deadline-second'));await nav('Calendar & festivals');await until(()=>visible('reviewed dates'));assert.equal(sourceCalls(),0);await nav('News');
    const reload='[...document.querySelectorAll("button")].find(x=>x.textContent==="Refresh sources"&&!x.disabled)';
-   await until(()=>b.run('!!('+reload+')'));await b.run('('+reload+').click();true');
+   await until(()=>b.run('!!('+reload+')'));assert.equal(sourceCalls(),0);await b.run('('+reload+').click();true');
    await until(()=>visible('Synthetic UN briefing'));assert.equal(sourceCalls(),5);assert.equal(await visible('Synthetic AI metadata'),true);assert.equal(await b.run('document.querySelector(".intel-lead")?.getBoundingClientRect().bottom < innerHeight'),true);
-   await nav('Overview');await nav('News');await until(()=>visible('Synthetic UN briefing'));await nav('Notifications');await until(()=>visible('fixture-deadline-second'));
+   await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('document.querySelector("h1")?.textContent==="Overview"'));await nav('News');await until(()=>visible('Synthetic UN briefing'));await nav('Notifications');await until(()=>visible('fixture-deadline-second'));
    assert.equal(sourceCalls(),5);assert.equal(bridgeError,false);
    console.log('PCC_BROWSER_BRIEFING_OK visible-only refresh, persisted deadline removal, daily briefing and bounded source reload');
    return;
@@ -193,6 +193,16 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    const visible=(name,status)=>b.run('(()=>{const item=[...('+section+'?.querySelectorAll("li")??[])].find(x=>x.querySelector("h3")?.textContent==='+lit(name)+');return !!item'+(status?'&&item.querySelector("p")?.textContent.startsWith('+lit(status+' ·')+')':'')+'})()');
    const task='Synthetic browser task',edited='Synthetic browser task edited',goal='Synthetic browser goal';
    await nav();await title(task);await button('Capture task');await until(()=>visible(task,'open'));
+   // Local presentation controls must not issue domain or session requests.
+   const beforeFilter=apiReads.length,search=section+'?.querySelector("input[type=search]")';
+   async function filter(value){await b.run('(()=>{const x='+search+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');}
+   await filter('synthetic-no-match');await until(()=>b.run('('+section+')?.textContent.includes("No items match these filters")'));await filter('');await until(()=>visible(task,'open'));
+   assert.equal(apiReads.length,beforeFilter,'local search initiated unexpected GET');
+   await b.call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
+   await until(()=>b.run('window.innerWidth===390'));
+   assert.equal(await b.run('(()=>{const x='+section+';return x.scrollWidth<=x.clientWidth+1})()'),true,'planner overflow at 390px');
+   await b.call('Emulation.clearDeviceMetricsOverride');
+   console.log('PCC_PRODUCTIVITY_LOCAL_FILTER_GETS=0 mobile_width=390');
    await button('Edit',task);await title(edited);await button('Save changes');await until(()=>visible(edited,'open'));
    await button('Complete',edited);await until(()=>visible(edited,'complete'));
    await button('Goals');
@@ -223,7 +233,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    assert.equal(bridgeError,false);console.log('PCC_BROWSER_PRODUCTIVITY_OK task CRUD, goal milestone add rename complete remove and delete, reload, migration gated');
    return;
   }
-  await until(verified);console.log('PCC_BROWSER_BOOTSTRAP_API_READS='+apiReads.length);assert.ok(apiReads.length<=7,'bounded bootstrap request count');assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'block',cards:7,heading:'Overview',nav:['Overview'],signout:true,writes:false});assert.ok(seen.includes(200));assert.equal(await b.run('(()=>{const d=document.querySelector(".ws-navigation"),m=document.querySelector(".ws-main");return !d.open&&getComputedStyle(d).display==="none"&&m.getBoundingClientRect().left===0&&m.getBoundingClientRect().width===innerWidth})()'),true);await b.run('document.querySelector(".ws-menu-toggle").click();true');await until(()=>b.run('document.querySelector(".ws-navigation")?.open'));await b.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await b.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await until(()=>b.run('!document.querySelector(".ws-navigation")?.open'));
+  await until(verified);console.log('PCC_BROWSER_BOOTSTRAP_API_READS='+apiReads.length);assert.ok(apiReads.length<=7,'bounded bootstrap request count');assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'block',cards:7,heading:'Overview',nav:['Overview'],signout:true,writes:false});assert.ok(seen.includes(200));assert.equal(await b.run('(()=>{const d=document.querySelector(".ws-navigation"),m=document.querySelector(".ws-main");return !d.open&&getComputedStyle(d).display==="none"&&m.getBoundingClientRect().left===0&&Math.abs(m.getBoundingClientRect().width-document.documentElement.clientWidth)<=1})()'),true);await b.run('document.querySelector(".ws-menu-toggle").click();true');await until(()=>b.run('document.querySelector(".ws-navigation")?.open'));await b.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await b.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await until(()=>b.run('!document.querySelector(".ws-navigation")?.open'));
   await until(()=>branded('dark'));
   // Actual persisted data changed in the isolated test database, not in a mocked API.
   f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=2").run();mode='missing';await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal((await view()).density,'compact');await until(()=>branded('light'));

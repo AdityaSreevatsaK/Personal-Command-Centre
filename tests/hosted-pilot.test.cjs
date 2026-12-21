@@ -447,3 +447,58 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway ca
  f.env.PCC_OWNER_PRIMARY_GATEWAY_POLICY=JSON.stringify({...JSON.parse(seed.policy),importEnabled:true}); // synthetic acceptance only
  await browserDashboard(f,cookie,{gateway:true});
 });
+
+test('ordinary signed productivity survives logout and new sign-in with deadlines, milestones and due reminders',async t=>{
+ const f=await fixture(t,true,true,true),site=f.config.origin;ordinaryTasksFixture(f);
+ f.env.PCC_OWNER_PRIMARY_TASKS_POLICY=JSON.stringify({...JSON.parse(f.env.PCC_OWNER_PRIMARY_TASKS_POLICY),dueReminders:true});
+ const {createProductivityClient}=require('../.build/apps/web/src/modules/productivity/client');
+ const signal=new AbortController().signal;
+ let session,csrf;
+ async function signIn(){
+  const cb=await f.login();session=cookie(cb,'__Host-pcc-session');a.ok(session);
+  const status=await f.req('/api/v1/auth/session','GET',{Cookie:session});a.equal(status.status,200);csrf=(await status.json()).csrf;a.ok(csrf);
+  const write=await f.req('/api/v1/productivity/write-status','GET',{Cookie:session});a.equal(write.status,200);a.equal((await write.json()).data.writable,true);
+ }
+ function client(){const key=csrf,token=session;return createProductivityClient(()=>key,async(url,init)=>{
+  const headers=new Headers(init.headers);headers.set('Cookie',token);if(init.method!=='GET')headers.set('Origin',site);return f.req(url,init.method,headers,f.env,init.body);
+ },()=>key);}
+ async function item(c,kind,id){const page=await c.list(kind,null,signal),result=page.items.find(x=>x.id===id);a.ok(result);return result;}
+ async function dueIds(){const r=await f.req('/api/v1/notifications?limit=25','GET',{Cookie:session});a.equal(r.status,200);const d=(await r.json()).data;a.equal(d.mode,'derived-due-v1');return d.items.map(x=>x.id);}
+ await signIn();let c=client();const overdue=new Date(Date.now()-86400000).toISOString(),future=new Date(Date.now()+3*86400000).toISOString();
+ const task=await c.create('task',{title:'Synthetic task',due:overdue,priority:'high',category:'Fixture'});
+ const goal=await c.create('goal',{title:'Synthetic goal',due:overdue,priority:'normal',category:null});
+ a.deepEqual(new Set(await dueIds()),new Set([task.id,goal.id]));
+ await c.change(await item(c,'task',task.id),{op:'edit',title:'Synthetic edited task',due:overdue,priority:'normal',category:null});
+ await c.change(await item(c,'goal',goal.id),{op:'milestone',id:'fixture-milestone',title:'First',done:false});
+ await c.change(await item(c,'goal',goal.id),{op:'milestone',id:'fixture-milestone',title:'Renamed',done:true});
+ await c.change(await item(c,'task',task.id),{op:'complete'});a.deepEqual(await dueIds(),[goal.id]);
+ const oldSession=session,oldCsrf=csrf;
+ a.equal((await f.req('/api/v1/auth/logout','POST',{Cookie:session,Origin:site,'X-CSRF-Token':csrf})).status,204);
+ a.equal((await f.req('/api/v1/tasks?limit=25','GET',{Cookie:oldSession})).status,401);
+ await signIn();a.notEqual(session,oldSession);a.notEqual(csrf,oldCsrf);c=client();
+ const t1=await item(c,'task',task.id);a.equal(t1.title,'Synthetic edited task');a.equal(t1.status,'complete');a.equal(t1.due,overdue);a.equal(t1.revision,3);
+ const g1=await item(c,'goal',goal.id);a.deepEqual(g1.milestones,[{id:'fixture-milestone',title:'Renamed',done:true}]);a.equal(g1.revision,3);a.deepEqual(await dueIds(),[goal.id]);
+ const stale=await f.req('/api/v1/tasks/'+task.id,'PATCH',{Cookie:session,Origin:site,'X-CSRF-Token':oldCsrf,'Idempotency-Key':'old-csrf','If-Match':'"3"','Content-Type':'application/json'},f.env,JSON.stringify({op:'reopen'}));a.notEqual(stale.status,200);
+ await c.change(t1,{op:'reopen'});a.deepEqual(new Set(await dueIds()),new Set([task.id,goal.id]));
+ await c.change(await item(c,'task',task.id),{op:'edit',title:'Synthetic edited task',due:future,priority:'normal',category:null});a.deepEqual(await dueIds(),[goal.id]);
+ await c.change(g1,{op:'milestone-remove',id:'fixture-milestone'});a.deepEqual((await item(c,'goal',goal.id)).milestones,[]);
+ await c.remove(await item(c,'task',task.id));await c.remove(await item(c,'goal',goal.id));
+ a.deepEqual((await c.list('task',null,signal)).items,[]);a.deepEqual((await c.list('goal',null,signal)).items,[]);a.deepEqual(await dueIds(),[]);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,11);
+ a.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+test('productivity dispatch performs exactly one fresh status check per ordinary or batch mutation and no automatic replay',async()=>{
+ const {decodeProductivityWriteStatus:decode,createProductivityDispatch:dispatch}=require('../.build/apps/web/src/modules/productivity/client');
+ a.deepEqual(decode({writable:true,migrationRecoveryReady:true}),{writable:true,migration:true});a.equal(decode({writable:false,migrationRecoveryReady:true}),null);a.equal(decode({writable:true,extra:true}),null);
+ let status={writable:true,migration:true},checks=0,writes=0,reads=0,denials=0,lose=0,failWrite=false;
+ const gate={enabled:true,migration:true},signal=new AbortController().signal;
+ const options={read:async()=>{reads++;return Response.json({})},write:async()=>{writes++;if(failWrite)throw Error('lost acknowledgement');return Response.json({})},check:async()=>{checks++;return status},current:()=>gate,deny:()=>{denials++;gate.enabled=false;gate.migration=false},loseMigration:()=>{lose++;gate.migration=false}};
+ const one=dispatch(options),batch=dispatch(options,true),post={method:'POST',signal};
+ await one('/api/v1/tasks',post);a.equal(checks,1);a.equal(writes,1);
+ await batch('/api/v1/goals',post);a.equal(checks,2);a.equal(writes,2);
+ await batch('/api/v1/goals?limit=25',{method:'GET',signal});a.equal(reads,1);a.equal(checks,2);
+ status={writable:true,migration:false};await a.rejects(batch('/api/v1/goals',post));a.equal(checks,3);a.equal(writes,2);a.equal(lose,1);a.equal(gate.enabled,true);
+ failWrite=true;await a.rejects(one('/api/v1/tasks',post));a.equal(checks,4);a.equal(writes,3);a.equal(denials,1);
+ failWrite=false;await one('/api/v1/productivity/reconcile',post);a.equal(checks,4);a.equal(writes,4);
+ await a.rejects(one('/api/v1/tasks',post));a.equal(checks,4);a.equal(writes,4);
+});
