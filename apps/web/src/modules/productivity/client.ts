@@ -2,7 +2,7 @@ import type {ApiResult,Page} from '../../../../../packages/shared-core/contracts
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
 import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
 export type FormData = {title:string;due:string|null;priority:Priority;category:string|null};
-export type Action = ({op:'edit'}&FormData)|{op:'complete'|'reopen'|'restore'}|{op:'arm';confirmDuplicateRisk:boolean}|{op:'milestone';id:string;title:string;done:boolean};
+export type Action = ({op:'edit'}&FormData)|{op:'complete'|'reopen'|'restore'}|{op:'arm';confirmDuplicateRisk:boolean}|{op:'milestone';id:string;title:string;done:boolean}|{op:'milestone-remove';id:string};
 // Migration captures the attempt key before dispatch. This is not permission to replay.
 export type MutationAttempt=Readonly<{key:string;signal:AbortSignal}>;
 // Original attempt identity is an opaque lookup, not authority or a replay.
@@ -11,7 +11,7 @@ const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length
 export interface ProductivityClient {
  list(kind:Kind,cursor:string|null,signal:AbortSignal):Promise<Page<Detail>>;
  create(kind:Kind,form:FormData,attempt?:MutationAttempt):Promise<Receipt>;
- change(item:Detail,action:Action):Promise<Receipt>;
+ change(item:Detail,action:Action,attempt?:MutationAttempt):Promise<Receipt>;
  remove(item:Detail,attempt?:MutationAttempt):Promise<Receipt>;
  reconcile?(original:ReceiptLookup,signal:AbortSignal):Promise<Receipt>;
 }
@@ -35,5 +35,5 @@ export function createProductivityClient(csrf:()=>string,transport:typeof fetch=
   if(signal.aborted||recoveryCsrf()!==token||!receipt||Object.keys(receipt).length!==3||!opaque(receipt.id)||receipt.kind!==x.kind||receipt.revision!==x.expectedRevision||(x.id!==null&&receipt.id!==x.id))throw Error('UNAVAILABLE');
   return receipt;
  };
- return {...(recoveryCsrf?{reconcile}:{}),list:(kind,cursor,signal)=>call<Page<Detail>>(path(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(path(kind),'POST',null,form,attempt),change:(item,action)=>write(itemPath(item),'PATCH',item.revision,action),remove:(item,attempt)=>write(itemPath(item),'DELETE',item.revision,undefined,attempt)};
+ return {...(recoveryCsrf?{reconcile}:{}),list:(kind,cursor,signal)=>call<Page<Detail>>(path(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(path(kind),'POST',null,form,attempt),change:(item,action,attempt)=>write(itemPath(item),'PATCH',item.revision,action,attempt),remove:(item,attempt)=>write(itemPath(item),'DELETE',item.revision,undefined,attempt)};
 }

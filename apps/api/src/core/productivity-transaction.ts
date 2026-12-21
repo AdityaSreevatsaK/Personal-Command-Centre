@@ -138,7 +138,7 @@ export function prepareProductivityCommit(binding:RequestBinding,snapshot:Snapsh
     if(!validItem(item)||item.ownerScope!==input.ownerScope||item.id!==id||item.kind!==input.kind||item.revision!==(source===null?1:source.revision+1)
       ||v.expectedRevision!==input.expectedRevision||item.updatedAt!==requestAt||item.createdAt!==(source===null?requestAt:source.createdAt)
       ||v.event.sourceId!==id||v.event.sourceRevision!==item.revision||v.event.occurredAtUtc!==requestAt||v.event.safeLabel!=='Productivity item updated'
-      ||!(source===null?v.event.type==='create':input.operation.startsWith('DELETE:')?v.event.type==='delete':['edit','complete','reopen','delete','restore','milestone','arm'].includes(v.event.type)))return fail('UNAVAILABLE');
+      ||!(source===null?v.event.type==='create':input.operation.startsWith('DELETE:')?v.event.type==='delete':['edit','complete','reopen','delete','restore','milestone','milestone-remove','arm'].includes(v.event.type)))return fail('UNAVAILABLE');
     const isArm=v.intent!==null;
     if(isArm!== (v.event.type==='arm')||(!isArm&&item.generation!==(source?.generation??null)))return fail('UNAVAILABLE');
     const active=n!==null&&(n.state==='pending'||n.state==='claimed');
