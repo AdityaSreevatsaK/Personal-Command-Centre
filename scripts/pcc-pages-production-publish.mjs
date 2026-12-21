@@ -1,16 +1,60 @@
 // Trusted protected master only. Never run uploaded application code with credentials.
 import fs from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';import {spawnSync,execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {verify} from './pcc-pages-package.mjs';
 import {exactPromotion,eligibleRun} from './pcc-pages-production.mjs';
-import {api as apiForGate,pinnedFiles,verifyRemote,policyNames,optionalAI,target} from './pcc-production-schema-gate.mjs';
+import {api as apiForGate,pinnedFiles,verifyRemote,policyNames,optionalAI,target,cloudflareReply,providerFailureCodes} from './pcc-production-schema-gate.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),project='taiyou-home',branch='release-pilot-verified',origin='https://taiyou-home.pages.dev';
 const ok=(x)=>{if(!x)throw Error('PCC_PAGES_PRODUCTION_DENIED');};
 const hex=x=>typeof x==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(x);
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const sha=b=>createHash('sha256').update(b).digest('hex');
-// Complete bounded provider history must prove no prior attempted source.
-export function newAttemptAllowed(history,priorId,source){return Array.isArray(history?.result)&&history.result.length<=100&&history.result_info?.total_pages===1&&history.result.some(x=>x.id===priorId)&&!history.result.some(x=>x.deployment_trigger?.metadata?.commit_hash===source);}
-export async function readHistory(account,token,transport=fetch){const response=await transport('https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects/'+project+'/deployments?env=production&per_page=100&page=1',{headers:{Authorization:'Bearer '+token},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});ok(response.ok);const body=await response.json();ok(body.success===true);return body;}
+// Cloudflare Pages deployment list: max 25/page. Keep the original 100-record
+// safety bound. Unfiltered inventory avoids ambiguous filtered total_count;
+// only production can be the predecessor, any exact-source attempt denies.
+// No provider row details returned or logged beyond minimal internal evidence.
+const historyPageSize=25,historyMax=100;
+const historyCheck=(b,c='PCC_PAGES_HISTORY_INCOMPLETE')=>{if(!b)throw Error(c);};
+const historyHash=x=>typeof x==='string'&&/^[a-f0-9]{7,64}$/i.test(x);
+const historyRow=x=>{
+ const hash=x?.deployment_trigger?.metadata?.commit_hash;
+ historyCheck(uuid(x?.id)&&['production','preview'].includes(x.environment)&&x.project_name===project&&historyHash(hash),'PCC_PAGES_HISTORY_MALFORMED');
+ // Unknown provenance denies. Valid abbreviations are compared as prefixes.
+ return {id:x.id.toLowerCase(),environment:x.environment,commit_hash:hash.toLowerCase()};
+};
+function validHistory(history){
+ const info=history?.result_info,rows=history?.result;
+ return history?.complete===true&&Array.isArray(rows)&&Number.isSafeInteger(info?.total_count)&&info.total_count>=0&&info.total_count<=historyMax&&rows.length===info.total_count&&info.per_page===historyPageSize&&info.total_pages===Math.max(1,Math.ceil(info.total_count/historyPageSize))&&new Set(rows.map(x=>typeof x?.id==='string'?x.id.toLowerCase():null)).size===rows.length&&rows.every(x=>uuid(x?.id)&&['production','preview'].includes(x.environment)&&historyHash(x.commit_hash)&&x.commit_hash===x.commit_hash.toLowerCase());
+}
+export function newAttemptAllowed(history,priorId,source,priorSha){
+ return validHistory(history)&&uuid(priorId)&&hex(source)&&hex(priorSha)&&history.result.some(x=>x.id===priorId.toLowerCase()&&x.environment==='production'&&x.commit_hash===priorSha)&&!history.result.some(x=>x.commit_hash===source||source.startsWith(x.commit_hash));
+}
+export async function readHistory(account,token,transport=fetch){
+ historyCheck(/^[a-f0-9]{32}$/.test(account)&&typeof token==='string'&&token.length>=16&&!/[\x00-\x20\x7f]/.test(token),'PCC_CREDENTIAL_DENIED');
+ const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects/'+project+'/deployments';
+ async function scan(){
+  let total=null,pages=null;const rows=[],ids=new Set();
+  for(let page=1;page<=(pages??1);page++){
+   const body=await cloudflareReply(()=>transport(base+'?per_page='+historyPageSize+'&page='+page,{headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)}));
+   const info=body.result_info;
+   historyCheck(Array.isArray(body.result)&&Number.isSafeInteger(info?.total_count)&&info.total_count>=0&&Number.isSafeInteger(info?.total_pages)&&info.page===page&&info.per_page===historyPageSize&&info.count===body.result.length,'PCC_PAGES_HISTORY_MALFORMED');
+   historyCheck(info.total_count<=historyMax,'PCC_PAGES_HISTORY_BOUND_EXCEEDED');
+   // Empty inventory never authorises a prior deployment. Accept documented
+   // zero-page or single-empty-page representation only for total zero.
+   const expectedPages=Math.max(1,Math.ceil(info.total_count/historyPageSize));
+   historyCheck(info.total_pages===expectedPages||(info.total_count===0&&info.total_pages===0));
+   if(total===null){total=info.total_count;pages=expectedPages;}
+   historyCheck(info.total_count===total&&expectedPages===pages&&body.result.length===Math.min(historyPageSize,Math.max(0,total-(page-1)*historyPageSize)));
+   for(const raw of body.result){const x=historyRow(raw);historyCheck(!ids.has(x.id),'PCC_PAGES_HISTORY_DUPLICATE');ids.add(x.id);rows.push(x);}
+  }
+  const out={complete:true,result:rows,result_info:{total_count:total,total_pages:pages,per_page:historyPageSize}};
+  historyCheck(validHistory(out));return out;
+ }
+ const first=await scan();
+ // For offset pagination, rescan all pages if more than one and require the
+ // exact stable inventory/order. No automatic retry on any discrepancy.
+ if(first.result_info.total_pages>1){const second=await scan();historyCheck(JSON.stringify(first)===JSON.stringify(second),'PCC_PAGES_HISTORY_CHANGED');}
+ return first;
+}
 // Initial catch-up only from the exact owner-verified dashboard; the normal
 // protected predecessor rule remains mandatory for every automatic push.
 export function initialCatchup(prior,parent,event,stage){return prior!==parent&&prior==='ab2474197fa163ec3348f6fb4ce3ebfd136ad0abd04e2c869079a4e7f756baa8'&&event==='workflow_dispatch'&&[9,10].includes(stage);}
@@ -26,7 +70,7 @@ async function main(){
  const currentPromotion=()=>ok(exactPromotion(policy,gh('branches/master'),gh('branches/'+branch),gh('git/commits/'+source),gh('pulls/'+policy.releasePR),control)&&policy.tree===tree&&policy.lock===lock&&policy.releaseParent===parent&&eligibleRun(gh('actions/runs/'+process.env.VERIFY_RUN),source,'.github/workflows/pcc-verify-release.yml')&&eligibleRun(gh('actions/runs/'+process.env.SECURITY_RUN),source,'.github/workflows/pcc-release-codeql.yml'));
  currentPromotion();
  const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects/'+project;
- async function api(suffix='',method='GET'){const res=await fetch(base+suffix,{method,redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/json'},signal:AbortSignal.timeout(20000)});ok(res.ok);const j=await res.json();ok(j.success===true&&j.result&&typeof j.result==='object');return j.result;}
+ async function api(suffix='',method='GET'){const j=await cloudflareReply(()=>fetch(base+suffix,{method,redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'},signal:AbortSignal.timeout(20000)}));ok(j.result&&typeof j.result==='object');return j.result;}
  function config(p){const prod=p.deployment_configs?.production,preview=p.deployment_configs?.preview;
   ok((p.source==null||(typeof p.source==='object'&&Object.keys(p.source).length===0))&&p.name===project&&p.subdomain===project+'.pages.dev'&&p.production_branch===branch&&/^2025-12-01(?:T00:00:00(?:\.000)?Z)?$/.test(prod?.compatibility_date)&&JSON.stringify(prod.compatibility_flags)==='["fetch_redirect_error"]'&&prod.fail_open===false&&preview&&Object.keys(preview.env_vars??{}).length===0&&Object.keys(preview.d1_databases??{}).length===0);
   ok(Object.keys(prod.d1_databases??{}).length===1&&prod.d1_databases.DB?.id===db);
@@ -45,7 +89,7 @@ async function main(){
  if(prior.sha===source){await smoke(assetPaths);console.log('PCC_PAGES_ALREADY_CURRENT');return;}
  const catchup=initialCatchup(prior.sha,parent,process.env.GITHUB_EVENT_NAME,stage);ok(prior.sha===parent||catchup);
  ok(sameSchema==='yes'||process.env.GITHUB_EVENT_NAME==='workflow_dispatch');
- ok(newAttemptAllowed(await readHistory(account,token),prior.id,source));
+ historyCheck(newAttemptAllowed(await readHistory(account,token),prior.id,source,prior.sha),'PCC_PRIOR_ATTEMPT_DENIED');
  await liveSchema();currentPromotion();
  const justBefore=await api();ok(config(justBefore)===fingerprint&&justBefore.canonical_deployment?.id===prior.id&&justBefore.latest_deployment?.id===prior.id);
  const cmd=path.join(root,'node_modules','wrangler','bin','wrangler.js');ok(JSON.parse(fs.readFileSync(path.join(root,'node_modules','wrangler','package.json'),'utf8')).version==='4.173.1');
@@ -69,4 +113,5 @@ async function main(){
   console.error('PCC_PAGES_ROLLED_BACK');process.exitCode=1;
  }
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(()=>{console.error('PCC_PAGES_RELEASE_STOPPED_RECONCILE');process.exitCode=1;});
+export const historyFailureCodes=Object.freeze(["PCC_PAGES_HISTORY_INCOMPLETE","PCC_PAGES_HISTORY_MALFORMED","PCC_PAGES_HISTORY_BOUND_EXCEEDED","PCC_PAGES_HISTORY_DUPLICATE","PCC_PAGES_HISTORY_CHANGED","PCC_PRIOR_ATTEMPT_DENIED"]);
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(e=>{const codes=new Set([...providerFailureCodes,...historyFailureCodes,'PCC_PAGES_PRODUCTION_DENIED','PCC_PAGES_UPLOAD_UNCONFIRMED','PCC_SCHEMA_CHANGED_ROLLBACK_DENIED']);console.error('PCC_PAGES_RELEASE_STOPPED_RECONCILE code='+(codes.has(e?.message)?e.message:'PCC_UNCLASSIFIED_FAILURE'));process.exitCode=1;});
