@@ -35,6 +35,9 @@ async function gate(){
  requireOk(hex(source)&&id(p.releasePR),'PCC_RELEASE_DENIED');
  requireOk(exactPromotion(p,master,release,gh('git/commits/'+source),gh('pulls/'+p.releasePR),control),'PCC_RELEASE_DENIED');
  const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
+ if(Object.hasOwn(p,'recoveryPreparation')){console.log('PCC_BASELINE_NOT_AUTHORIZED');return;}
+ // Known-good incident recovery is attended dispatch only, never an automated retry.
+ if(p.recovery?.mode==='KNOWN_GOOD_BASELINE'&&process.env.GITHUB_EVENT_NAME!=='workflow_dispatch'){console.log('PCC_PAGES_SKIP_RECOVERY_REQUIRES_DISPATCH');return;}
  if(process.env.GITHUB_EVENT_NAME==='workflow_run'){
   const run=event.workflow_run;if(!eligibleRun(run,source,verifyPath)){console.log('PCC_PAGES_SKIP_NONCURRENT_EVENT');return;}
  }else requireOk(process.env.GITHUB_EVENT_NAME==='workflow_dispatch'&&process.env.GITHUB_ACTOR==='AdityaSreevatsaK'&&process.env.GITHUB_TRIGGERING_ACTOR==='AdityaSreevatsaK','PCC_DISPATCH_DENIED');
