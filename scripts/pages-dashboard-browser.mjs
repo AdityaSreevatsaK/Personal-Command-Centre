@@ -19,7 +19,7 @@ async function cdp(port){
 export async function browserDashboard(f,cookie,{productivity=false,briefing=false,gateway=false,sourceCalls=()=>0}={}){
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;assert.ok(chrome&&path.isAbsolute(chrome),'installed Chromium required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-dashboard-browser-')),key=path.join(dir,'key.pem'),cert=path.join(dir,'cert.pem'),profile=path.join(dir,'profile');
- let child,server,b,local='',mode='weak',running=false,seen=[],moduleReads=[],bridgeError=false,gatewayRequests=[],dropGatewayAck=false;
+ let child,server,b,local='',mode='weak',running=false,seen=[],moduleReads=[],apiReads=[],bridgeError=false,gatewayRequests=[],dropGatewayAck=false;
  try{
   const gen=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore',timeout:30000});assert.equal(gen.status,0);
   const certificate=fs.readFileSync(cert),spki=createHash('sha256').update(new X509Certificate(certificate).publicKey.export({type:'spki',format:'der'})).digest('base64');
@@ -31,7 +31,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');assert.ok(session);
   server=createServer({key:fs.readFileSync(key),cert:certificate},async(req,res)=>{
    try{
-    const url=new URL(req.url,local),method=req.method??'GET';
+    const url=new URL(req.url,local),method=req.method??'GET';if(method==='GET'&&url.pathname.startsWith('/api/v1/'))apiReads.push(url.pathname);
     const taskMutation=productivity&&/^(POST|PATCH|DELETE)$/.test(method)&&/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(url.pathname)&&!url.search&&req.headers.origin===local;
     const gatewayMutation=gateway&&/^(POST|PATCH|DELETE|PUT)$/.test(method)&&/^\/api\/v1\/launcher\/(?:(?:categories|links)(?:\/[A-Za-z0-9_-]{1,128})?|shortcuts(?:\/reconcile)?|reconcile|import(?:\/rollback)?)$/.test(url.pathname)&&!url.search&&req.headers.origin===local;
     const mutation=taskMutation||gatewayMutation;
@@ -196,7 +196,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    assert.equal(bridgeError,false);console.log('PCC_BROWSER_PRODUCTIVITY_OK task CRUD, goal milestone add rename complete remove and delete, reload, migration gated');
    return;
   }
-  await until(verified);assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'grid',cards:6,heading:'Overview',nav:['Overview'],signout:true,writes:true});assert.ok(seen.includes(200));
+  await until(verified);assert.ok(apiReads.length<=7,'bounded bootstrap API reads');console.log('PCC_BROWSER_BOOTSTRAP_REQUESTS='+apiReads.length);assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'grid',cards:6,heading:'Overview',nav:['Overview'],signout:true,writes:true});assert.ok(seen.includes(200));
   await until(()=>branded('dark'));
   // Actual persisted data changed in the isolated test database, not in a mocked API.
   f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=2").run();mode='missing';await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal((await view()).density,'compact');await until(()=>branded('light'));

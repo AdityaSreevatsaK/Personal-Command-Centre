@@ -13,14 +13,14 @@ function fixture({enabled=true,authorizationEndpoint=endpoint,location=endpoint+
 }
 test('configured provider added only to public unauthenticated root form; no request-derived source',async()=>{
  const f=fixture(),r=await f.req('/','GET',{'Origin':'https://evil.invalid'});
- a.equal(r.status,200);a.equal(r.headers.get('Content-Security-Policy'),csp+' '+provider);a.equal(r.headers.get('Referrer-Policy'),'same-origin');a.equal(r.headers.get('Cache-Control'),'private, no-store');
+ a.equal(r.status,200);a.match(r.headers.get('Content-Security-Policy'),new RegExp('^'+(csp+' '+provider).replace(/[.*+?^${}()|[\]\\]/g,'\\a.equal(r.headers.get('Content-Security-Policy'),csp+' '+provider);')+"; style-src 'sha256-[A-Za-z0-9+/=]+'$"));a.equal(r.headers.get('Referrer-Policy'),'same-origin');a.equal(r.headers.get('Cache-Control'),'private, no-store');
  const body=await r.text();a.match(body,/<form action="\/api\/v1\/auth\/start" method="post">/);a.ok(!body.includes(provider)&&!body.includes('evil.invalid'));a.equal(f.calls(),0);
  for(const p of ['/assets/main.js','/?next=https://evil.invalid','/api/v1/auth/session']){const x=await f.req(p);a.equal(x.status,401);a.equal(x.headers.get('Content-Security-Policy'),csp);}
  const authenticated=await fixture({authenticated:true}).req('/');a.equal(authenticated.headers.get('Content-Security-Policy'),csp);a.equal(await authenticated.text(),'protected fixture');
 });
 test('disabled and same-origin sign-in shells keep original form-action self',async()=>{
- const disabled=await fixture({enabled:false}).req('/');a.equal(disabled.headers.get('Content-Security-Policy'),csp);a.doesNotMatch(await disabled.text(),/<form/);
- const same=await fixture({authorizationEndpoint:origin+'/authorize'}).req('/');a.equal(same.headers.get('Content-Security-Policy'),csp);
+ const disabled=await fixture({enabled:false}).req('/');a.ok(disabled.headers.get('Content-Security-Policy').startsWith(csp+"; style-src 'sha256-"));a.doesNotMatch(await disabled.text(),/<form/);
+ const same=await fixture({authorizationEndpoint:origin+'/authorize'}).req('/');a.ok(same.headers.get('Content-Security-Policy').startsWith(csp+"; style-src 'sha256-"));
 });
 test('noncanonical/insecure endpoint configuration rejected before request handling',()=>{
  for(const v of ['http://provider.invalid/oauth/authorize','https://user@provider.invalid/oauth/authorize','https://provider.invalid/oauth/authorize?x=1','https://provider.invalid/oauth/authorize#frag','https://provider.invalid:443/oauth/authorize',' https://provider.invalid/oauth/authorize','https://provider.invalid/oauth/authorize\n','https://provider.invalid/a/../oauth/authorize'])a.throws(()=>fixture({authorizationEndpoint:v}),/canonical authorization endpoint/);
@@ -52,3 +52,5 @@ test('native already-authenticated START rechecks canonical scope; API 409 uncha
   a.equal(auths,2);a.equal(resolves,1);a.equal(assets,0);
  }
 });
+
+test('public login is branded and only fixed CSS hash is permitted',async()=>{const r=await fixture().req('/'),body=await r.text(),style=body.match(/<style>([\\s\\S]+)<\\/style>/)[1],digest=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(style))).toString('base64');a.ok(r.headers.get('Content-Security-Policy').includes("style-src 'sha256-"+digest+"'"));a.match(body,/Taiyou Home/);a.match(body,/Sign in with Hugging Face/);a.doesNotMatch(body,/<script|<img|https:\\/\\//);});
