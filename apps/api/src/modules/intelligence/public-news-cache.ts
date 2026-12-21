@@ -60,9 +60,19 @@ async function batchRows(db:AuthDatabase,statements:readonly {sql:string;args:(s
  if(out.length!==statements.length||out.some(x=>x?.success!==true||!Array.isArray(x.results)||x.results.length>1))throw Error('UNAVAILABLE');
  return out.map(x=>x.results!);
 }
-function readAll(db:AuthDatabase,guard:RefreshGate,now:()=>number):Promise<CacheRows>{
- const sql="SELECT attempted_ms,next_ms,snapshot_json FROM pcc_public_news_cache WHERE source=? AND (snapshot_json IS NULL OR length(CAST(snapshot_json AS BLOB))<=8192) AND "+guard.sql;
- return batchRows(db,SOURCES.map(s=>({sql,args:[s,...guard.args]})),now);
+async function readAll(db:AuthDatabase,guard:RefreshGate,now:()=>number):Promise<CacheRows>{
+ // One indexed statement per read phase, same existing guard and positional
+ // CacheRows contract. Missing row is a legitimate cache miss, not a missing
+ // response slot. Never trust the provider result ordering.
+ const sql="SELECT source,attempted_ms,next_ms,snapshot_json FROM pcc_public_news_cache WHERE source IN("+SOURCES.map(()=>'?').join(',')+") AND (snapshot_json IS NULL OR length(CAST(snapshot_json AS BLOB))<=8192) AND "+guard.sql;
+ const out=await db.batch([db.prepare(sql).bind(...SOURCES,...guard.args)]);now();
+ const slot=out[0];if(out.length!==1||slot?.success!==true||!Array.isArray(slot.results)||slot.results.length>SOURCES.length)throw Error('UNAVAILABLE');
+ const rows=new Map<string,unknown>();
+ for(const row of slot.results){
+  if(!exact(row,['source','attempted_ms','next_ms','snapshot_json'])||typeof row.source!=='string'||!SOURCES.some(s=>s===row.source)||rows.has(row.source))throw Error('UNAVAILABLE');
+  rows.set(row.source,{attempted_ms:row.attempted_ms,next_ms:row.next_ms,snapshot_json:row.snapshot_json});
+ }
+ return SOURCES.map(s=>rows.has(s)?[rows.get(s)]:[]);
 }
 // Acquisition is a separate internal operation, never callable by a GET.
 // Only the authenticated POST adapter below constructs an access witness today.
