@@ -77,17 +77,40 @@ export async function smokeProduction(origin,assetPaths=[],transport=fetch){
 export const pr68Incident=Object.freeze({
  restored:'86ca3cfcbccd2b8be8a38f5320727a6a60471669de1ee8f1198290d80d94e0dd',
  failed:'bead8a9cd04a05562d1744a4c854e279de30e1d9d56dd8ef211a8b5c42350ae9',
- failedTree:'cf15ede8aefe7153cb46962fdf859b5b2060a353309f46a8d3927aa02bd91438'
+ failedTree:'cf15ede8aefe7153cb46962fdf859b5b2060a353309f46a8d3927aa02bd91438',
+ restoredTree:'31f087b40d4089fb718d0dbb5a6eae6da88417720158066623dbeda2fc6e859e',
+ restoredManifestDigest:'b8e9f462067007d27c8034bc8e6735f7b3467279775faf0b82a93a268829c0d7',
+ restoredLock:'d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5'
 });
 const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 export function recoveryHistoryDigest(history){
  return validHistory(history)?sha(JSON.stringify(history.result)):null;
 }
-export function pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest,history,restoredSchemaEqual,failedCommit}){
+// Exact previously verified immutable package manifest, no credentialed rebuild.
+// The manifest digest was recorded by prior Verify50862584981/job156988078814.
+export function priorManifestAssets(raw,expectedDigest=pr68Incident.restoredManifestDigest){
+ if(typeof raw!=='string'||raw.length>8192||sha(raw)!==expectedDigest)return null;
+ try{
+  const m=JSON.parse(raw);
+  if(m.version!==1||m.target!=='pages'||m.source!==pr68Incident.restored||m.tree!==pr68Incident.restoredTree||m.lock!==pr68Incident.restoredLock||
+   !Array.isArray(m.files)||m.files.length<4||m.files.length>32||new Set(m.files.map(f=>f.path)).size!==m.files.length||
+   !m.files.every(f=>f&&typeof f.path==='string'&&Number.isSafeInteger(f.size)&&f.size>0&&digest(f.sha256)))return null;
+  const names=m.files.map(f=>f.path),assets=names.filter(x=>x.startsWith('assets/'));
+  if(!['_worker.js','_routes.json','index.html'].every(x=>names.includes(x))||names.length!==assets.length+3||
+   !assets.some(x=>/^assets\/[A-Za-z0-9_-]+\.js$/.test(x))||
+   !assets.every(x=>/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(x)||['assets/taiyou-sun-dark.webp','assets/taiyou-sun-light.webp','assets/taiyou-favicon-transparent-dark.svg','assets/taiyou-favicon-transparent-light.svg'].includes(x)))return null;
+  return assets;
+ }catch{return null;}
+}
+export function recoveryWindow(a,now){
+ return Number.isSafeInteger(now)&&Number.isSafeInteger(a?.approvedAtMs)&&Number.isSafeInteger(a?.expiresAtMs)&&
+  a.approvedAtMs<=now&&now<a.expiresAtMs&&a.expiresAtMs-a.approvedAtMs<=86400000;
+}
+export function pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest,history,restoredSchemaEqual,failedCommit,now=Date.now(),priorManifestVerified=false}){
  const a=policy?.recovery, i=pr68Incident;
- const fields=['version','incidentRun','restored','failed','restoredIdDigest','failedIdDigest','latestRole','historyDigest','failureCode','evidenceDigest','clearanceCommit'];
+ const fields=['version','incidentRun','restored','failed','restoredIdDigest','failedIdDigest','latestRole','historyDigest','failureCode','evidenceDigest','clearanceCommit','approvedAtMs','expiresAtMs','priorManifest'];
  if(!a||Object.keys(a).length!==fields.length||!fields.every(k=>Object.hasOwn(a,k))||
-  a.version!==1||a.incidentRun!==50868158289||a.restored!==i.restored||a.failed!==i.failed||
+  !recoveryWindow(a,now)||priorManifestVerified!==true||a.version!==1||a.incidentRun!==50868158289||a.restored!==i.restored||a.failed!==i.failed||
   ![a.restoredIdDigest,a.failedIdDigest,a.historyDigest,a.evidenceDigest,a.clearanceCommit].every(digest)||
   a.restoredIdDigest===a.failedIdDigest||!['restored','failed'].includes(a.latestRole)||
   !postflightCodes.includes(a.failureCode)||policy.base!==i.restored||policy.releaseParent!==i.failed||
@@ -131,19 +154,22 @@ async function main(){
  if(prior.sha===source){ok(before.latest_deployment?.id===prior.id);await smoke(assetPaths);console.log('PCC_PAGES_ALREADY_CURRENT');return;}
  const catchup=initialCatchup(prior.sha,parent,process.env.GITHUB_EVENT_NAME,stage);
  const history=await readHistory(account,token);
- let recovery=false;
+ let recovery=false,priorAssets=null;
  if(Object.hasOwn(policy,'recovery')){
+  priorAssets=priorManifestAssets(policy.recovery?.priorManifest);
+  if(!priorAssets)throw Error('PCC_PR68_RECOVERY_DENIED');
   let restoredSchemaEqual=false;
   try{execFileSync('git',['-C',root,'diff','--quiet',pr68Incident.restored,source,'--','migrations/'],{stdio:'ignore',timeout:30000});restoredSchemaEqual=true;}catch{}
-  recovery=pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest:before.latest_deployment,history,restoredSchemaEqual,failedCommit:gh('git/commits/'+pr68Incident.failed)});
+  recovery=pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior,latest:before.latest_deployment,history,restoredSchemaEqual,failedCommit:gh('git/commits/'+pr68Incident.failed),priorManifestVerified:priorAssets!==null});
   if(!recovery)throw Error('PCC_PR68_RECOVERY_DENIED');
+  await smoke(priorAssets);
  }else ok(before.latest_deployment?.id===prior.id&&(prior.sha===parent||catchup));
  ok(sameSchema==='yes'||process.env.GITHUB_EVENT_NAME==='workflow_dispatch');
  historyCheck(newAttemptAllowed(history,prior.id,source,prior.sha),'PCC_PRIOR_ATTEMPT_DENIED');
  await liveSchema();currentPromotion();
  if(recovery)historyCheck(recoveryHistoryDigest(await readHistory(account,token))===policy.recovery.historyDigest,'PCC_PAGES_HISTORY_CHANGED');
  const justBefore=await api();ok(config(justBefore)===fingerprint&&justBefore.canonical_deployment?.id===prior.id&&justBefore.latest_deployment?.id===before.latest_deployment?.id);
- if(recovery)ok(pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior:deployment(justBefore),latest:justBefore.latest_deployment,history,restoredSchemaEqual:true,failedCommit:gh('git/commits/'+pr68Incident.failed)}));
+ if(recovery)ok(pr68RecoveryAllowed({policy,source,parent,tree,stage,sameSchema,prior:deployment(justBefore),latest:justBefore.latest_deployment,history,restoredSchemaEqual:true,failedCommit:gh('git/commits/'+pr68Incident.failed),priorManifestVerified:priorAssets!==null}));
  const cmd=path.join(root,'node_modules','wrangler','bin','wrangler.js');ok(JSON.parse(fs.readFileSync(path.join(root,'node_modules','wrangler','package.json'),'utf8')).version==='4.173.1');
  // No source scripts, arbitrary command, provider output, shell tracing or token argument.
  const env={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.RUNNER_TEMP,CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token,CI:'true',WRANGLER_SEND_METRICS:'false'};
@@ -162,7 +188,23 @@ async function main(){
   await liveSchema();currentPromotion();
   const last=await api();ok(config(last)===fingerprint&&last.canonical_deployment?.id===current.id&&last.latest_deployment?.id===current.id);
   await api('/deployments/'+prior.id+'/rollback','POST');
-  const restored=await api();ok(config(restored)===fingerprint&&deployment(restored).sha===prior.sha);await smoke();
+  const restored=await api();ok(config(restored)===fingerprint&&deployment(restored).sha===prior.sha);
+  if(recovery){
+   // Do not claim recovery rollback verified unless the exact restored ID and
+   // the complete prior asset contract, schema, history and refs are confirmed.
+   ok(deployment(restored).id===prior.id);
+   await liveSchema();currentPromotion();
+   const afterHistory=await readHistory(account,token);
+   const old=afterHistory.result.filter(x=>x.commit_hash===prior.sha||prior.sha.startsWith(x.commit_hash));
+   const attempted=afterHistory.result.filter(x=>x.commit_hash===source||source.startsWith(x.commit_hash));
+   ok(old.length===1&&old[0].commit_hash===prior.sha&&old[0].id===prior.id.toLowerCase()&&old[0].environment==='production'&&attempted.length===1&&attempted[0].commit_hash===source&&attempted[0].id===current.id.toLowerCase()&&attempted[0].environment==='production');
+   ok(JSON.stringify(afterHistory.result.filter(x=>x.id!==current.id.toLowerCase()))===JSON.stringify(history.result));
+   const latest=restored.latest_deployment;
+   ok(latest?.environment==='production'&&latest.latest_stage?.status==='success'&&latest.deployment_trigger?.metadata?.branch===branch&&((latest.id===prior.id&&latest.deployment_trigger.metadata.commit_hash===prior.sha)||(latest.id===current.id&&latest.deployment_trigger.metadata.commit_hash===source)));
+   await smoke(priorAssets);
+   const final=await api();ok(config(final)===fingerprint&&deployment(final).id===prior.id&&deployment(final).sha===prior.sha&&final.latest_deployment?.id===latest.id);
+   await liveSchema();currentPromotion();
+  }else await smoke();
   console.error('PCC_PAGES_ROLLED_BACK');process.exitCode=1;
  }
 }
