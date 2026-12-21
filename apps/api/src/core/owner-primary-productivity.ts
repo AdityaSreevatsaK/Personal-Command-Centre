@@ -10,6 +10,7 @@ import type {DecodedMutation} from './productivity-command';
 import {createPersistentProductivityRead} from '../modules/productivity/read-storage';
 import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import type {Item} from '../modules/productivity/domain';
+import {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_PATH} from '../../../../packages/shared-core/daily-overview';
 import type {PilotConfig} from '../auth/pilot-readiness';
 type Policy=Readonly<{mode:'owner-primary-tasks-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;cursorKeyHex:string;dueReminders?:true;migrationRecovery?:true}>;
 type Input=DecodedMutation['input'];
@@ -33,9 +34,8 @@ const cap=200; // includes deleted and reserved targets, per kind; no silent pur
 const schedulerPolicy={maxAttempts:3,maxContinuations:0,leaseMs:1000,maxBackoffMs:60000};
 // Deterministic current-date view of validated ordinary rows, never a delivery receipt.
 export function projectDueReminders(items:readonly Item[],now:number){
- const day=new Date(now+330*60000).toISOString().slice(0,10);
- const due=items.filter(x=>x.status==='open'&&x.deleted===false&&x.due!==null&&new Date(Date.parse(x.due)+330*60000).toISOString().slice(0,10)<=day)
-  .map(x=>({id:x.id,category:x.kind,title:x.title,due:x.due!,state:Date.parse(x.due!)<now?'overdue' as const:'due' as const}))
+ const due=items.filter(x=>x.status==='open'&&x.deleted===false&&x.due!==null&&['overdue','today'].includes(classifyDeadline(x.due,now)))
+  .map(x=>({id:x.id,category:x.kind,title:x.title,due:x.due!,state:classifyDeadline(x.due!,now)==='overdue'?'overdue' as const:'due' as const}))
   .sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.category<b.category?-1:a.category>b.category?1:a.id<b.id?-1:a.id>b.id?1:0);
  return {mode:'derived-due-v1' as const,observedAt:new Date(now).toISOString(),total:due.length,items:due.slice(0,25)};
 }
@@ -85,6 +85,11 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
  const read:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url);
   if(r.method!=='GET')return fail('INVALID_INPUT',id);
+  if(u.pathname===DAILY_PRIORITIES_PATH){
+   if(u.search)return fail('INVALID_INPUT',id);
+   const result=await scanCurrentProductivity(r,c);
+   return result?ok(projectDailyPriorities(result.items,result.now)):fail('UNAVAILABLE',id);
+  }
   if(u.pathname==='/api/v1/productivity/write-status'){
    if(u.search)return fail('INVALID_INPUT',id);
    const writable=await current(r,c)&&await readAdmission(db,c,clock,c.scopeExpiresAtMs,'canonical-only')==='clear'&&await current(r,c);
@@ -122,21 +127,24 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(x.status!=='committed'||x.receipt.kind!==m[2]||(m[1]==='POST'?x.receipt.revision!==1:x.receipt.id!==m[3])||!await current(r,c))return fail('UNAVAILABLE',id);
   return ok(x.receipt,200,x.receipt.revision);
  }catch{return fail('UNAVAILABLE',id)}};
- // Reuse validated storage and the approved ordinary-record cap; fence the
- // bounded scan with the primary epoch. No independent restore proof claimed.
- const reminders:ModuleHandler=async(r,c,id)=>{try{
-  const u=new URL(r.url);if(p.dueReminders!==true||r.method!=='GET'||u.pathname!=='/api/v1/notifications'||u.search!=='?limit=25')return fail('NOT_FOUND',id);
+ // One shared bounded scan for current reminders and homepage priorities.
+ // Retention, scope and mutation epoch checks remain identical.
+ async function scanCurrentProductivity(r:Request,c:ApplicationContext):Promise<{items:Item[];now:number}|null>{
   const epoch=async()=>{if(!await current(r,c)||await readAdmission(db,c,clock,c.scopeExpiresAtMs,'canonical-only')!=='clear')return null;
    const g=guards(c),a=await db.batch([db.prepare('SELECT mutation_epoch FROM tx_authority WHERE owner=? AND recipient=? AND '+g.sql).bind(p.ownerId,p.recipient,...g.args)]),v=(a[0]?.results?.[0] as {mutation_epoch?:unknown}|undefined)?.mutation_epoch;
    return a.length===1&&a[0]?.success===true&&a[0].results?.length===1&&typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&await fresh(r,c)?v:null;};
-  const before=await epoch();if(before===null)return fail('UNAVAILABLE',id);
+  const before=await epoch();if(before===null)return null;
   const storage=createPersistentProductivityRead(db,c,cursorKey,clock),items:Item[]=[];
   for(const kind of ['task','goal'] as const){let cursor:string|null=null,done=false,seen=0;
-   for(let i=0;i<Math.ceil(cap/75);i++){const page=await storage.reminderWindow({ownerScope:p.ownerId,kind},cursor);if(!page.ok||!await fresh(r,c))return fail('UNAVAILABLE',id);seen+=page.data.items.length;if(seen>cap)return fail('UNAVAILABLE',id);items.push(...page.data.items);cursor=page.data.nextCursor;if(cursor===null){done=true;break;}}
-   if(!done)return fail('UNAVAILABLE',id);
+   for(let i=0;i<Math.ceil(cap/75);i++){const page=await storage.reminderWindow({ownerScope:p.ownerId,kind},cursor);if(!page.ok||!await fresh(r,c))return null;seen+=page.data.items.length;if(seen>cap)return null;items.push(...page.data.items);cursor=page.data.nextCursor;if(cursor===null){done=true;break;}}
+   if(!done)return null;
   }
-  if(await epoch()!==before||!await fresh(r,c))return fail('UNAVAILABLE',id);
-  const now=clock();return Number.isSafeInteger(now)&&now>=c.requestNowMs&&now<c.scopeExpiresAtMs?ok(projectDueReminders(items,now)):fail('UNAVAILABLE',id);
+  if(await epoch()!==before||!await fresh(r,c))return null;
+  const now=clock();return !r.signal.aborted&&Number.isSafeInteger(now)&&now>=c.requestNowMs&&now<c.scopeExpiresAtMs?{items,now}:null;
+ }
+ const reminders:ModuleHandler=async(r,c,id)=>{try{
+  const u=new URL(r.url);if(p.dueReminders!==true||r.method!=='GET'||u.pathname!=='/api/v1/notifications'||u.search!=='?limit=25')return fail('NOT_FOUND',id);
+  const result=await scanCurrentProductivity(r,c);return result?ok(projectDueReminders(result.items,result.now)):fail('UNAVAILABLE',id);
  }catch{return fail('UNAVAILABLE',id)}};
  return Object.freeze({read,mutate,reconcile,...(p.dueReminders===true?{reminders}:{})});
 }

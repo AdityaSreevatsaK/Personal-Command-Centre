@@ -4,6 +4,9 @@ import type {FeatureId} from './application-scope';
 import {instantiateModules,type ModuleFactories} from './module-factories';
 import {createPreferencesClient,type PreferencesClient} from './preferences-client';
 import {WorkspaceLayout,type WorkspaceModule} from './WorkspaceLayout';
+import {createScopedReadTransport} from '../../core/scoped-read';
+import {decodeDailyPriorities,workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
+import type {DailyOverviewPort} from './DailyOverview';
 // Root composition owns the stable client, verified registry and provider enablement.
 export function SessionGate({session,allowSignIn=false,embeddedControls=false,children}:{session:SessionClient;allowSignIn?:boolean;embeddedControls?:boolean;children:(instanceKey:string,capabilities:readonly FeatureId[])=>ReactNode}){
  const state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
@@ -27,7 +30,11 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  useEffect(()=>{const client=createPreferencesClient(session,instanceKey,()=>session.canWritePreferences(instanceKey)&&(originalPolicy?.canWritePreferences(instanceKey)??true));setPort(client);void client.refresh();return()=>client.dispose();},[session,instanceKey,originalPolicy]);
  useEffect(()=>{if(policy!==originalPolicy)session.invalidate(instanceKey);},[policy,originalPolicy,session,instanceKey]);
  const modules=useMemo(()=>instantiateModules(instanceKey,capabilities,moduleFactories,()=>{const s=session.getSnapshot();return s.status==='ready'&&s.instanceKey===instanceKey&&s.capabilities===capabilities&&s.expiresAtMs!==null&&s.expiresAtMs>Date.now();}),[instanceKey,capabilities,moduleFactories,session]);
+ const dailyOverview=useMemo<DailyOverviewPort|undefined>(()=>{if(!capabilities.includes('productivity'))return undefined;
+  const operation=workspaceOperations.getDailyPriorities,transport=createScopedReadTransport({verify:signal=>session.verifyFeature(instanceKey,'productivity',signal),invalidate:()=>session.invalidate(instanceKey)},path=>path===operation.path);
+  return {async getDailyPriorities(signal){const response=await transport(operation.path,{method:operation.method,signal});const envelope:unknown=await response.json();if(!envelope||typeof envelope!=='object'||Array.isArray(envelope)||Object.keys(envelope).length!==2||!('ok' in envelope)||envelope.ok!==true||!('data' in envelope))throw Error('UNAVAILABLE');const summary=decodeDailyPriorities(envelope.data);if(!summary||signal.aborted||!session.canAccess(instanceKey,'productivity'))throw Error('UNAVAILABLE');return summary;}};
+ },[session,instanceKey,capabilities]);
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} preferences={livePort} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={modules}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} preferences={livePort} dailyOverview={dailyOverview} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={modules}/>;
 }
