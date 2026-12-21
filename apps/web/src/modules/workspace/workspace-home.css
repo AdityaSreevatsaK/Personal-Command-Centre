@@ -29,3 +29,6 @@
 .home-hero:not(:has(.home-attention)){grid-template-columns:minmax(0,1fr)}.home-milestones{grid-column:1/-1}
 
 .pcc-workspace a.home-entertainment{color:var(--text);text-decoration:none}.pcc-workspace a.home-entertainment:hover{transform:translateY(-2px);border-color:var(--accent)}
+
+/* Non-modal, header-anchored appearance popover; the workspace stays full width. */
+.pcc-workspace .ws-settings{position:fixed;inset:66px clamp(12px,3vw,40px) auto auto;margin:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 78px);overflow:auto;z-index:20;padding:18px}.ws-settings fieldset{margin:12px 0}.ws-settings .ws-settings-actions{justify-content:flex-end}.ws-settings-heading h2{font-size:22px}.ws-settings-heading button{display:grid;place-items:center}
