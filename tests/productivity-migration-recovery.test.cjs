@@ -1,0 +1,17 @@
+const test=require('node:test'),a=require('node:assert/strict');
+const {createProductivityClient}=require('../.build/apps/web/src/modules/productivity/client');
+const {parseAttemptReference,recoverMigrationReference}=require('../.build/apps/web/src/modules/productivity/migration-recovery');
+const row=(i,kind='task')=>({index:i,kind,createKey:'create-'+i,rollbackKey:'rollback-'+i,digest:'a'.repeat(64)});
+const file=(attempts=[row(0),row(1,'goal'),row(2)])=>JSON.stringify({format:'pcc-productivity-attempt-reference-v1',attempts});
+const signal=()=>new AbortController().signal;
+function fixture(respond){const calls=[],c=createProductivityClient(()=>'',async(url,init)=>{a.equal(url,'/api/v1/productivity/reconcile');a.equal(init.method,'POST');a.equal(init.body,undefined);a.equal(init.headers.has('If-Match'),false);a.equal(init.headers.get('X-CSRF-Token'),'fixture-csrf');a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');a.equal(init.redirect,'error');const key=init.headers.get('Idempotency-Key'),op=init.headers.get('X-PCC-Productivity-Operation');calls.push([key,op]);return respond(key,op,init);},()=> 'fixture-csrf');return {c,calls};}
+const receipt=(kind,id,revision)=>Response.json({ok:true,data:{kind,id,revision}});
+const missing=()=>Response.json({ok:false,error:{code:'UNAVAILABLE'}},{status:503});
+test('restart checks original keys newest first, independently verifies receipts and never replays a mutation',async()=>{
+ const f=fixture((key)=>key==='create-2'?missing():key==='create-1'?receipt('goal','goal-1',1):key==='rollback-1'?receipt('goal','goal-1',2):key==='create-0'?receipt('task','task-0',1):missing());
+ const out=await recoverMigrationReference(f.c,file(),true,signal());
+ a.deepEqual(f.calls,[['create-2','POST:task:collection'],['create-1','POST:goal:collection'],['rollback-1','DELETE:goal:goal-1'],['create-0','POST:task:collection'],['rollback-0','DELETE:task:task-0']]);a.equal(out[0].create.id,'task-0');a.equal(out[0].rollback,null);a.equal(out[0].rollbackChecked,true);a.equal(out[1].rollback.revision,2);a.equal(out[2].create,null);a.equal(out[2].rollbackChecked,false);
+});
+test('read-only create lookup ignores wrong receipt and does not request rollback',async()=>{const f=fixture(k=>k==='create-1'?receipt('task','wrong-kind',1):receipt('task','task-0',1));const out=await recoverMigrationReference(f.c,file([row(0),row(1,'goal')]),false,signal());a.equal(out[1].create,null);a.equal(out[0].rollbackChecked,false);a.equal(f.calls.length,2);});
+test('malformed, duplicate or oversized references are rejected before any request',async()=>{const f=fixture(()=>missing());for(const raw of [file([row(0),{...row(1),createKey:'rollback-0'}]),file([{...row(0),id:'injected'}]),file(Array.from({length:51},(_,i)=>row(i))),file([{...row(0),digest:'a'.repeat(63)}]),' '.repeat(65537)])await a.rejects(recoverMigrationReference(f.c,raw,true,signal()));a.equal(f.calls.length,0);a.equal(parseAttemptReference(file()).length,3);});
+test('session retirement or cancellation aborts further lookups and cannot publish late receipts',async()=>{const controller=new AbortController(),f=fixture(()=>{controller.abort();return receipt('task','late',1)});await a.rejects(recoverMigrationReference(f.c,file(),true,controller.signal));a.equal(f.calls.length,1);await a.rejects(recoverMigrationReference(f.c,file(),true,controller.signal));a.equal(f.calls.length,1);});
