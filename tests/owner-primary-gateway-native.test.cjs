@@ -45,7 +45,7 @@ test('native D1 Gateway migration denies active authority, rolls back a failed b
  const reconciled=await port.reconcile(new Request(origin+'/api/v1/productivity/reconcile',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':'fixture-task','X-PCC-Productivity-Operation':'POST:task:collection'}}),context(),'fixture');a.equal(reconciled.status,200);a.deepEqual((await reconciled.json()).data,{id:item.id,kind:'task',revision:1});
  // Exercise the actual Gateway aggregate on native D1 after the atomic schema migration.
  const {ownerPrimaryGatewayOnboarding}=await import('../scripts/owner-primary-onboarding.mjs');
- const seed=ownerPrimaryGatewayOnboarding(JSON.stringify({...cfg,subject}));
+ const seed=ownerPrimaryGatewayOnboarding(JSON.stringify({mode:cfg.mode,origin:cfg.origin,ownerId:cfg.ownerId,subject,recipient:cfg.recipient,authorityEpoch:cfg.authorityEpoch,recoveryEpoch:cfg.recoveryEpoch,configRevision:cfg.configRevision}));
  const seedBatch=seed.initialiseGateway.trim().split('\n').map(s=>db.prepare(s));
  a.ok((await db.batch(seedBatch)).every(x=>x.success===true));a.equal((await db.prepare(seed.verifyGateway).first()).exact_gateway_initial_state,1);
  const {createOwnerPrimaryGateway,parseOwnerPrimaryGatewayPolicy}=require('../.build/apps/api/src/core/owner-primary-gateway');
