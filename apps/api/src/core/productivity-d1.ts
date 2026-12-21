@@ -43,22 +43,34 @@ type AuthorizeCaptured=(input:DecodedMutation['input'])=>Promise<CapturedGrant|n
 export function executeD1Productivity(db:AdmissionDatabase,binding:RequestBinding,request:Request,allocatedId:string,clock:()=>number,policy:Policy,deadlineMs?:number,requireCanonical:AdmissionMode=false):Promise<Result<Receipt>> {
  return execute(db,binding,request,allocatedId,clock,policy,deadlineMs,requireCanonical);
 }
-export function executeCapturedD1Productivity(db:AdmissionDatabase,binding:RequestBinding,request:Request,clock:()=>number,policy:Policy,scopeDeadlineMs:number,authorize:AuthorizeCaptured):Promise<Result<Receipt>> {
- return execute(db,binding,request,null,clock,policy,scopeDeadlineMs,'canonical-only',authorize);
+export function executeCapturedD1Productivity(db:AdmissionDatabase,binding:RequestBinding,request:Request,clock:()=>number,policy:Policy,scopeDeadlineMs:number,authorize:AuthorizeCaptured,allowArm=true):Promise<Result<Receipt>> {
+ return execute(db,binding,request,null,clock,policy,scopeDeadlineMs,'canonical-only',authorize,allowArm);
 }
-async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Request,allocatedId:string|null,clock:()=>number,policy:Policy,deadlineMs?:number,requireCanonical:AdmissionMode=false,authorize?:AuthorizeCaptured):Promise<Result<Receipt>> {
+async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Request,allocatedId:string|null,clock:()=>number,policy:Policy,deadlineMs?:number,requireCanonical:AdmissionMode=false,authorize?:AuthorizeCaptured,allowArm=true):Promise<Result<Receipt>> {
  try{
   const bound=structuredClone(binding),settings=structuredClone(policy);let deadline=deadlineMs??bound.principal.expiresAtMs;
   const start=clock();if(!Number.isSafeInteger(deadline)||deadline>bound.principal.expiresAtMs||!Number.isSafeInteger(start)||start>=deadline)return fail('UNAVAILABLE');
   // The trusted decoder is the only source of the immutable original identity.
   // An independent issuer sees the minimal fingerprint, never request payload,
   // planner or credentials, and allocates before the existing durable admission.
-  const decoded=await decodeProductivityMutation(bound,request);if(!decoded.ok)return fail('UNAVAILABLE');
+  const decoded=await decodeProductivityMutation(bound,request);if(!decoded.ok||!allowArm&&decoded.data.arm!==null)return fail('UNAVAILABLE');
+  // In the explicitly proposed ordinary-only mount, reject invalid creates
+  // before allocating retention and reject semantic/stale updates before
+  // reservation. The normal post-reservation planner/CAS still rechecks.
+  if(!allowArm&&decoded.data.input.id===null&&!decoded.data.plan(null,null,'preview').ok)return fail('UNAVAILABLE');
   if(authorize){
    if(requireCanonical!=='canonical-only'||request.signal.aborted||clock()>=deadline)return fail('UNAVAILABLE');
    const g=await authorize(decoded.data.input);
    if(!g||!opaque(g.id)||(decoded.data.input.id!==null&&g.id!==decoded.data.input.id)||!Number.isSafeInteger(g.deadlineMs)||g.deadlineMs>deadline||request.signal.aborted||clock()>=g.deadlineMs)return fail('UNAVAILABLE');
    deadline=g.deadlineMs;allocatedId=g.id;
+  }
+  if(!allowArm){
+   const i=decoded.data.input,target=i.id??allocatedId;
+   if(!opaque(target))return fail('UNAVAILABLE');
+   const scope:Scope={owner:i.ownerScope,recipient:bound.recipientScope,receiptKey:JSON.stringify([i.ownerScope,bound.recipientScope,i.operation,i.key]),sourceKey:keyFor(i.ownerScope,i.kind,target),recoveryEpoch:bound.recoveryEpoch};
+   const rows=await readTarget(db,scope),source=sourceFrom(rows.source,scope,i.kind,target);
+   // The ordinary-only mode never adopts prior scheduler generations.
+   if((source!==null&&source.generation!==null)||rows.latest!==null||rows.active!==null||!decoded.data.plan(source,null,target).ok)return fail('UNAVAILABLE');
   }
   // Only this invocation can supply its own frozen decoded command; the same
   // planner is admitted and executed without reparsing the original body.

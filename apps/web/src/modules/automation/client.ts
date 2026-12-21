@@ -8,7 +8,16 @@ export interface AdmittedReadPort {
  markRead(id:string,revision:number):Promise<ReadReceipt>;
  reconcile():Promise<ReadReceipt|null>;
 }
-export interface AutomationClient extends AdmittedReadPort {list(cursor:string|null,signal:AbortSignal):Promise<Page<InboxItem>>}
+export type DueReminder=Readonly<{id:string;category:'task'|'goal';title:string;due:string;state:'due'|'overdue'}>;
+export type DueReminderView=Readonly<{mode:'derived-due-v1';observedAt:string;total:number;items:readonly DueReminder[]}>;
+export type AutomationPage=Page<InboxItem>&{derived?:DueReminderView};
+export interface AutomationClient extends AdmittedReadPort {list(cursor:string|null,signal:AbortSignal):Promise<AutomationPage>}
+function decodeDue(v:unknown):DueReminderView|null{
+ const p=v as DueReminderView;if(!p||typeof p!=='object'||Object.keys(p).length!==4||p.mode!=='derived-due-v1'||!isUtcInstant(p.observedAt)||!Number.isSafeInteger(p.total)||p.total<0||p.total>400||!Array.isArray(p.items)||p.items.length!==Math.min(p.total,25))return null;
+ const day=new Date(Date.parse(p.observedAt)+330*60000).toISOString().slice(0,10),seen=new Set<string>();
+ for(const x of p.items){if(!x||typeof x!=='object'||Object.keys(x).length!==5||!opaque(x.id)||(x.category!=='task'&&x.category!=='goal')||typeof x.title!=='string'||x.title.trim().length===0||x.title.length>200||/[\x00-\x1f\x7f]/.test(x.title)||!isUtcInstant(x.due)||new Date(Date.parse(x.due)+330*60000).toISOString().slice(0,10)>day||x.state!==(Date.parse(x.due)<Date.parse(p.observedAt)?'overdue':'due')||seen.has(x.category+':'+x.id))return null;seen.add(x.category+':'+x.id);}
+ return {mode:p.mode,observedAt:p.observedAt,total:p.total,items:p.items.map(x=>({id:x.id,category:x.category,title:x.title,due:x.due,state:x.state}))};
+}
 const opaque=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v)&&!/[^A-Za-z0-9_-]/.test(v);
 function validItem(x:unknown):x is InboxItem {if(!x||typeof x!=='object')return false;const n=x as InboxItem;return opaque(n.id)&&Number.isSafeInteger(n.revision)&&n.revision>0&&(n.category==='task'||n.category==='goal')&&n.safeTitle===(n.category==='task'?'Task reminder':'Goal reminder')&&isUtcInstant(n.scheduledForUtc)&&(n.readAt===null||isUtcInstant(n.readAt));}
 const validCommand=(c:ReadCommand)=>opaque(c.id)&&opaque(c.key)&&Number.isSafeInteger(c.expectedRevision)&&c.expectedRevision>0&&c.expectedRevision<Number.MAX_SAFE_INTEGER;
@@ -20,6 +29,7 @@ export function createAutomationClient(admitted:AdmittedReadPort,transport:typeo
   if(cursor!==null&&!opaque(cursor))throw Error('INVALID_INPUT');
   const r=await transport('/api/v1/notifications?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal});
   if(!r.ok)throw Error('UNAVAILABLE');const body=await r.json();const p=body?.data;
+  if(body?.ok===true&&p?.mode==='derived-due-v1'){const derived=decodeDue(p);if(cursor!==null||!derived)throw Error('UNAVAILABLE');return {items:[],nextCursor:null,derived};}
   if(body?.ok!==true||!p||!Array.isArray(p.items)||p.items.length>25||!p.items.every(validItem)||(p.nextCursor!==null&&!opaque(p.nextCursor))||new Set(p.items.map((x:InboxItem)=>x.id)).size!==p.items.length)throw Error('UNAVAILABLE');return {items:p.items.map((x:InboxItem)=>({id:x.id,revision:x.revision,category:x.category,scheduledForUtc:x.scheduledForUtc,readAt:x.readAt,safeTitle:x.safeTitle})),nextCursor:p.nextCursor};
  }};
 }
