@@ -42,7 +42,9 @@ function Workspace({modules,preferences,refresh,signOut}:Omit<Props,'sessionKey'
    {!active&&<section aria-label="Dashboard overview"><div className="ws-welcome"><small>YOUR PRIVATE WORKSPACE</small><h2>Welcome to Taiyou Home</h2><p>Open an available module, or see what still needs to be connected.</p><span className="ws-status">{modules.length} available {modules.length===1?'module':'modules'}</span></div>
    <div className="ws-module-grid">{catalogue.map(item=>{const m=modules.find(x=>x.id===item.id);return <article key={item.id} className="ws-module-card"><small className="ws-status">{m?'Available':'Not connected'}</small><h3>{item.title}</h3><p>{item.description}</p>{m?<button type="button" onClick={()=>setSelected(m.id)}>Open {m.title}</button>:<p className="ws-muted">No data loaded.</p>}</article>;})}</div>
    {modules.length===0&&<p className="ws-muted">Modules require separate verified access before records can be displayed or changed.</p>}</section>}
-   {modules.map(m=><section key={m.id} hidden={active?.id!==m.id} aria-label={m.title}>{m.content}</section>)}
+   {/* Keep command-bearing modules mounted; current read-only news and reminders
+       load on open, so returning from productivity reads current deadlines. */}
+   {modules.map(m=><section key={m.id} hidden={active?.id!==m.id} aria-label={m.title}>{active?.id===m.id||!['intelligence','automation'].includes(m.id)?m.content:null}</section>)}
   </main><footer className="ws-footer">Created by ataiyou</footer></div>
  </div>;
 }
