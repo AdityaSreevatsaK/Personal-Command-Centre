@@ -9,6 +9,11 @@ The launcher is mounted in the authenticated workspace when its reviewed directo
 
 The shared application supports an explicit request-scoped directory write provider on the same authenticated primary database. Without that provider, the existing directory remains read-only; an absent provider cannot confer write authority. The mounted route consumes the existing directory decoder, independently prepared original-command capture and allocation, retained directory view, and atomic guard. Exact-key reconciliation can resolve a retained attempt while ordinary writes are blocked. No separate ledger or caller-supplied identity is introduced. Actual hosted provider composition and locked end-to-end acceptance remain required.
 
+The separately scoped ordinary primary mode uses the existing owner-wide transactional ledger with a distinct Gateway aggregate, row retention and canonical session/scope checks. Categories, links, shortcuts, and explicitly enabled imports use one atomic guarded batch with the original receipt, revision and epoch. No independent recovery proof is claimed. Imports add at most 20 records, skip exact duplicates, reject conflicts, and never overwrite. The latest unchanged import can be undone by its exact receipt; a later Gateway change conservatively disables undo. Restore or uncertain effects require quarantine and reconciliation. No private URLs or data are admitted. Existing independently authorised mode is retained. Production activation and native/browser acceptance remain separate.
+
 Selected local export/preview has synthetic browser acceptance (50599581967): duplicate preview, invalid rejection, unchanged directory after reload, zero mutations and logout denial. Actual directory import remains gated by independent admission and recovery.
 
 See [Application shortcuts and link-first views](gateway-shortcuts.md) for usage and limitations.
+
+
+P1 news expansion occupies migration 0008; the separate Gateway 0009 candidate uses S06 aggregate discriminator and S07 disabled/drained ordinary-only preflight. Do not apply until independent native atomicity, receipt preservation and owner-local re-enable procedure are reviewed; no change to already applied migrations. No automatic import admission or replay.
