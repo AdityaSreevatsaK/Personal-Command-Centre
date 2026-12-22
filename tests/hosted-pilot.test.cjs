@@ -227,11 +227,11 @@ test('Pages forwards only explicit ordinary productivity policy; same signed ses
  a.equal(f.calls(),2);
 });
 
-test('actual Pages expanded private newsreader is opt-in, attributed, reloadable, fresh and globally throttled',async t=>{
+test('stage9 bridge denies all mounted acquisition; retained signed cache and existing synthetic engine preserve freshness and cooldown',async t=>{
  const {FEEDS}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
  const {decodePublicIntelligence}=require('../.build/apps/web/src/modules/intelligence/public-intelligence-model');
  const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar');
- let calls=0,failedSource=null;const f=await fixture(t,true,true,true,async(url,init)=>{
+ let calls=0,failedSource=null;const fetchNews=async(url,init)=>{
   calls++;a.equal(init.method,'GET');a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.equal(init.cache,'no-store');
   a.equal(new Headers(init.headers).has('Cookie'),false);a.equal(new Headers(init.headers).has('Authorization'),false);
   const now=new Date(),date=now.toISOString(),day=date.slice(0,7).replace('-','/');
@@ -248,7 +248,7 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
    xml='<rss version="2.0"><channel>'+item(1)+(source==='ht-technology'?'':item(2))+'</channel></rss>';type='application/rss+xml';
   }
   const response=new Response(xml,{headers:{'Content-Type':type}});Object.defineProperty(response,'url',{value:url});return response;
- });
+ };const f=await fixture(t,true,true,true,fetchNews);
  for(const n of ['0007_mvp_public_news_cache','0008_mvp_public_news_expansion'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
  const policy={mode:'public-metadata-cache-v1',origin:f.config.origin,ownerId:f.config.ownerId,recipient:f.config.recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,revision:1,validUntil:new Date(Date.now()+86400000).toISOString()};
  const env={...f.env,PCC_PUBLIC_NEWS_POLICY:JSON.stringify(policy)};
@@ -258,15 +258,23 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
  a.equal((await f.req('/api/v1/intelligence/v2','GET',h,{...env,PCC_PUBLIC_NEWS_POLICY:JSON.stringify({...policy,ownerId:'wrong-owner'})})).status,404);
  a.deepEqual((await (await f.req('/api/v1/me','GET',h,env)).json()).data.capabilities,['intelligence']);
  const csrf=(await (await f.req('/api/v1/me','GET',h,env)).json()).data.csrf;const refreshHeaders={...h,Origin:f.config.origin,'X-CSRF-Token':csrf};
- const read=async(refresh=false)=>{const r=await f.req('/api/v1/intelligence/v2',refresh?'POST':'GET',refresh?refreshHeaders:h,env);a.equal(r.status,200);const view=decodePublicIntelligence((await r.json()).data);a.ok(view);return view;};
+ // Synthetic isolated fixture only: exercise the retained acquisition algorithm directly.
+ const {refreshPublicNewsCache}=require('../.build/apps/api/src/modules/intelligence/public-news-cache');
+ const refreshFixture=()=>refreshPublicNewsCache({db:f.env.DB,policy:{revision:policy.revision,validUntil:policy.validUntil},fetcher:fetchNews},{guard:{sql:'1=1',args:[]},fresh:async()=>{},clock:Date.now,deadline:Date.now()+30000,signal:new AbortController().signal});
+ const read=async(refresh=false)=>{if(refresh)await refreshFixture();const r=await f.req('/api/v1/intelligence/v2','GET',h,env);a.equal(r.status,200);const view=decodePublicIntelligence((await r.json()).data);a.ok(view);return view;};
  const empty=await read();a.equal(empty.briefing.freshness.status,'unavailable');a.equal(calls,0);a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,401);
- const coldStart=f.d1Calls();const first=await read(true);a.ok(f.d1Calls()-coldStart<=25);console.log('PCC_NEWS_COLD_D1_CALLS='+String(f.d1Calls()-coldStart));a.equal(first.briefing.data.items.length,7);a.equal(first.sources.length,5);
+ for(const route of ['/api/v1/intelligence/v2','/api/v1/intelligence/refreshNews'])a.equal((await f.req(route,'POST',refreshHeaders,env)).status,503);
+ a.equal(calls,0);a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache').get().n,0);
+ const coldStart=f.d1Calls();const first=await read(true);a.ok(f.d1Calls()-coldStart<=25);console.log('PCC_NEWS_BRIDGE_FIXTURE_COLD_D1_CALLS='+String(f.d1Calls()-coldStart));a.equal(first.briefing.data.items.length,7);a.equal(first.sources.length,5);
  a.ok(first.sources.every(s=>s.status==='fresh'&&s.observedAt&&Date.parse(s.nextAttemptAt)>Date.now()));
  for(const category of ['national','international','technology','ai_ml','politics','economy'])a.equal(first.briefing.data.categories[category],'partial');
  const ht=first.briefing.data.items.filter(x=>x.source.startsWith('ht-'));a.equal(ht.length,5);a.ok(ht.every(x=>x.kind==='publisher_headline'&&x.publisher==='Hindustan Times'&&!x.url.includes('?')&&x.acquisition==='feed'));
  const calendar=reviewedKarnatakaCalendar(Date.now());a.deepEqual(first.calendar.data,calendar);
  if(calendar){a.equal(calendar.length,64);a.equal(calendar.filter(x=>x.kind==='public_holiday').length,18);a.ok(calendar.some(x=>x.id==='yugadi'&&x.date==='2027-04-07'&&!x.confirmed));}
  a.equal(calls,5);a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache WHERE snapshot_json IS NOT NULL').get().n,5);
+ const retainedBefore=f.db.prepare('SELECT * FROM pcc_public_news_cache ORDER BY source').all();
+ for(const route of ['/api/v1/intelligence/v2','/api/v1/intelligence/refreshNews'])a.equal((await f.req(route,'POST',refreshHeaders,env)).status,503);
+ a.deepEqual(f.db.prepare('SELECT * FROM pcc_public_news_cache ORDER BY source').all(),retainedBefore);a.equal(calls,5);
  const warmStart=f.d1Calls();await read();const warmCalls=f.d1Calls()-warmStart;a.ok(warmCalls<=10);console.log('PCC_NEWS_WARM_D1_CALLS='+warmCalls);
  for(const repeated of await Promise.all([read(),read()]))a.deepEqual(repeated.briefing.data,first.briefing.data);
  a.equal(calls,5);
@@ -405,7 +413,7 @@ test('ordinary Pages milestone removal is revision-bound, preserves other milest
 if(process.env.PCC_REVIEWED_CHROMIUM)test('built React daily briefing refreshes admitted deadlines and respects the public source cache',{timeout:120000},async t=>{
  const {FEEDS}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
  const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
- let calls=0,failedSource=null;const f=await fixture(t,true,true,true,async(url,init)=>{
+ let calls=0,failedSource=null;const fetchNews=async(url,init)=>{
   calls++;a.equal(init.method,'GET');a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.equal(init.cache,'no-store');
   a.equal(new Headers(init.headers).has('Cookie'),false);a.equal(new Headers(init.headers).has('Authorization'),false);
   const now=new Date(),date=now.toISOString(),day=date.slice(0,7).replace('-','/');
@@ -422,13 +430,20 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React daily briefing refreshes 
    xml='<rss version="2.0"><channel>'+item(1)+(source==='ht-technology'?'':item(2))+'</channel></rss>';type='application/rss+xml';
   }
   const response=new Response(xml,{headers:{'Content-Type':type}});Object.defineProperty(response,'url',{value:url});return response;
- });
+ };const f=await fixture(t,true,true,true,fetchNews);
  ordinaryTasksFixture(f);
  f.env.PCC_OWNER_PRIMARY_TASKS_POLICY=JSON.stringify({...JSON.parse(f.env.PCC_OWNER_PRIMARY_TASKS_POLICY),dueReminders:true});
  for(const n of ['0007_mvp_public_news_cache','0008_mvp_public_news_expansion'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
  const {origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision}=f.config;
  f.env.PCC_PUBLIC_NEWS_POLICY=JSON.stringify({mode:'public-metadata-cache-v1',origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision,revision:1,validUntil:new Date(Date.now()+86400000).toISOString()});
- await browserDashboard(f,cookie,{briefing:true,sourceCalls:()=>calls});
+ // Seed only the isolated SQLite fixture through the retained engine. The
+ // actual mounted browser POST is denied and must not cause any acquisition.
+ const p=JSON.parse(f.env.PCC_PUBLIC_NEWS_POLICY),{refreshPublicNewsCache}=require('../.build/apps/api/src/modules/intelligence/public-news-cache');
+ const seeded=await refreshPublicNewsCache({db:f.env.DB,policy:{revision:p.revision,validUntil:p.validUntil},fetcher:fetchNews},{guard:{sql:'1=1',args:[]},fresh:async()=>{},clock:Date.now,deadline:Date.now()+30000,signal:new AbortController().signal});
+ a.equal(seeded.claimed,5);a.equal(seeded.published,5);a.equal(calls,5);
+ const before=f.db.prepare('SELECT * FROM pcc_public_news_cache ORDER BY source').all();
+ await browserDashboard(f,cookie,{briefing:true,sourceCalls:()=>calls-5});
+ a.deepEqual(f.db.prepare('SELECT * FROM pcc_public_news_cache ORDER BY source').all(),before);
 });
 
 if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway category, application and shortcut persistence across reload',{timeout:120000},async t=>{
