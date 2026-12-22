@@ -29,7 +29,7 @@ function envelope(raw:unknown):CapturedEnvelope|null{
 }
 export async function createSensitiveWellnessReader(db:AuthDatabase,a:SensitiveReadAdmission,ctx:ApplicationContext,rawKeyring:unknown,generation:number,today:string,clock:()=>number=Date.now){
  try{
-  if(a.domain!=='wellness'||a.ownerId!==ctx.principal.ownerId||a.recipient!==ctx.recipientScope||!date(today)||!a.keyVersions.length||!await a.current())return null;
+  if(a.domain!=='wellness'||a.ownerId!==ctx.principal.ownerId||a.recipient!==ctx.recipientScope||a.sessionId!==ctx.principal.sessionId||generation!==a.recoveryGeneration||!date(today)||!a.keyVersions.length||!await a.current())return null;
   const ring=await importWellnessReadKeyring(rawKeyring,a.ownerId,a.recipient,generation);if(!ring||!await a.current())return null;
   const scope=[a.ownerId,a.recipient,a.profileId,generation],keyCheck=(alias:string,col:string)=>`EXISTS(SELECT 1 FROM pcc_sensitive_key_version v WHERE v.owner=${alias}.owner_id AND v.recipient=? AND v.domain='wellness' AND v.profile_id=${alias}.profile_id AND v.generation=? AND v.consent_revision=json_extract(${alias}.${col},'$.consentEpoch') AND v.key_version=json_extract(${alias}.${col},'$.envelope.keyVersion') AND v.key_version IN(${a.keyVersions.map(()=>'?').join(',')}) AND v.retained=1 AND v.revoked=0)`;
   const keyArgs:V[]=[a.recipient,generation,...a.keyVersions];

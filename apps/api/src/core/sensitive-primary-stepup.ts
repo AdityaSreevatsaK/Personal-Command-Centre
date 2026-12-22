@@ -90,5 +90,31 @@ export function createSensitivePrimaryStepup(db:AuthDatabase,rawPolicy:unknown,c
    return obj(retained)&&retained.ok===1&&v.now()<expiresAtMs&&await v.fresh()?Object.freeze({grantId,expiresAtMs,domain:d,profileId:profile,purpose}):null;
   }catch{return null;}
  }
- return Object.freeze({begin,finish});
+ // A fresh verified consent-purpose grant may revoke existing consent. It
+ // never issues initial self-consent or delegated consent; those require their
+ // separately verified ceremony and explicit owner review.
+ async function revokeConsent(request:Request,b:ApplicationContext,d:SensitiveDomain,profile:string,fingerprint:string,grantId:string,resolve:()=>Promise<ApplicationContext|null>){
+  try{
+   if(!opaque(grantId)||grantId.length!==43)return false;
+   const v=await context(request,b,d,profile,fingerprint,'consent',resolve);if(!v)return false;
+   const p=v.p,g=v.condition(),join=scopeFrom+" JOIN pcc_sensitive_stepup u ON u.owner=c.owner AND u.recipient=c.recipient AND u.domain=c.domain AND u.profile_id=c.profile_id AND u.session_id=s.session_id AND u.generation=a.generation AND u.policy_revision=a.policy_revision AND u.consent_revision=c.revision AND u.selection_revision=s.revision AND u.fingerprint=k.fingerprint JOIN pcc_sensitive_challenge h ON h.id=u.challenge_id AND h.owner=u.owner AND h.recipient=u.recipient AND h.domain=u.domain AND h.profile_id=u.profile_id AND h.session_id=u.session_id AND h.generation=u.generation AND h.policy_revision=u.policy_revision AND h.consent_revision=u.consent_revision AND h.selection_revision=u.selection_revision AND h.fingerprint=u.fingerprint AND h.purpose=u.purpose";
+   const freshGrant="u.id=? AND u.purpose='consent' AND u.uv=1 AND u.revoked=0 AND h.consumed_ms=u.issued_ms AND h.issued_ms<=h.consumed_ms AND h.consumed_ms<h.expires_ms AND u.issued_ms<="+DB_NOW+" AND u.expires_ms>"+DB_NOW+" AND u.expires_ms-u.issued_ms BETWEEN 1 AND 120000";
+   const captured=snapshot(await v.row('SELECT '+columns+' '+join+' WHERE '+g.sql+' AND '+freshGrant,[...g.args,grantId]));
+   if(!captured||captured.consentRevision>=Number.MAX_SAFE_INTEGER||captured.mutationEpoch>=Number.MAX_SAFE_INTEGER||!await v.fresh())return false;
+   const fixed=v.condition(captured),pre='EXISTS(SELECT 1 '+join+' WHERE '+fixed.sql+' AND '+freshGrant+')',canon=v.canonical(),batchId=id();
+   const post="EXISTS(SELECT 1 FROM pcc_sensitive_consent c JOIN pcc_sensitive_authority a ON a.owner=c.owner AND a.recipient=c.recipient AND a.domain=c.domain AND a.generation=c.generation JOIN pcc_sensitive_stepup u ON u.owner=c.owner AND u.recipient=c.recipient AND u.domain=c.domain AND u.profile_id=c.profile_id AND u.generation=c.generation WHERE c.owner=? AND c.recipient=? AND c.domain=? AND c.profile_id=? AND c.generation=? AND c.revision=? AND c.revoked=1 AND a.policy_revision=? AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.enabled=1 AND a.reconciled=1 AND a.mutation_epoch=? AND u.id=? AND u.revoked=1 AND ("+canon.sql+"))";
+   const args:Value[]=[p.ownerId,p.recipient,d,profile,p.recoveryGeneration,captured.consentRevision+1,p.revision,p.authorityEpoch,p.recoveryEpoch,p.configRevision,captured.mutationEpoch+1,grantId,...canon.args];
+   const batch=[
+    v.stmt('INSERT INTO pcc_sensitive_batch_guard VALUES(?,CASE WHEN '+pre+' THEN 1 ELSE 0 END)',[batchId,...fixed.args,grantId]),
+    v.stmt('UPDATE pcc_sensitive_consent SET revoked=1,revision=revision+1 WHERE owner=? AND recipient=? AND domain=? AND profile_id=? AND generation=? AND revision=? AND revoked=0',[p.ownerId,p.recipient,d,profile,p.recoveryGeneration,captured.consentRevision]),
+    v.stmt('UPDATE pcc_sensitive_authority SET mutation_epoch=mutation_epoch+1 WHERE owner=? AND recipient=? AND domain=? AND generation=? AND mutation_epoch=?',[p.ownerId,p.recipient,d,p.recoveryGeneration,captured.mutationEpoch]),
+    v.stmt('UPDATE pcc_sensitive_stepup SET revoked=1 WHERE id=? AND purpose=\'consent\' AND revoked=0',[grantId]),
+    v.stmt('UPDATE pcc_sensitive_batch_guard SET passed=CASE WHEN '+post+' THEN 1 ELSE 0 END WHERE id=?',[...args,batchId]),
+    v.stmt('DELETE FROM pcc_sensitive_batch_guard WHERE id=?',[batchId])
+   ];
+   const out=await db.batch(batch);if(out.length!==batch.length||out.some(x=>x.success!==true||x.meta?.changes!==1)||!await v.fresh())return false;
+   const final=await v.row('SELECT 1 AS ok WHERE '+post,args);return obj(final)&&final.ok===1&&await v.fresh();
+  }catch{return false;}
+ }
+ return Object.freeze({begin,finish,revokeConsent});
 }

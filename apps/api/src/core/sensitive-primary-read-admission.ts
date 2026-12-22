@@ -35,7 +35,7 @@ const DB_NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('
 const contextKey=(b:ApplicationContext)=>JSON.stringify([b.principal,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,b.scopeExpiresAtMs]);
 type Capture=Readonly<{issuedMs:number;expiresMs:number;consentRevision:number;selectionRevision:number;mutationEpoch:number;fingerprint:string}>;
 export type SensitiveReadAdmission=Readonly<{
- domain:SensitiveDomain;ownerId:string;recipient:string;profileId:string;keyVersions:readonly number[];consentRevision:number;selectionRevision:number;mutationEpoch:number;expiresAtMs:number;
+ domain:SensitiveDomain;ownerId:string;recipient:string;sessionId:string;recoveryGeneration:number;profileId:string;keyVersions:readonly number[];consentRevision:number;selectionRevision:number;mutationEpoch:number;expiresAtMs:number;
  // For the SAME read transaction only. It is not an independent witness,
  // a mutation reservation, or a substitute for the final current() check.
  readPredicate:Readonly<{sql:string;args:readonly Value[]}>;
@@ -96,7 +96,7 @@ export function createSensitivePrimaryReadAdmission(db:AuthDatabase,rawPolicy:un
     }catch{retired=true;return false;}
    }
    if(!await current())return null;
-   return Object.freeze({domain:d,ownerId:p.ownerId,recipient:p.recipient,profileId,keyVersions:p.allowedKeyVersions[d],consentRevision:captured.consentRevision,selectionRevision:captured.selectionRevision,mutationEpoch:captured.mutationEpoch,expiresAtMs:captured.expiresMs,readPredicate,current});
+   return Object.freeze({domain:d,ownerId:p.ownerId,recipient:p.recipient,sessionId:owner.sessionId,recoveryGeneration:p.recoveryGeneration,profileId,keyVersions:p.allowedKeyVersions[d],consentRevision:captured.consentRevision,selectionRevision:captured.selectionRevision,mutationEpoch:captured.mutationEpoch,expiresAtMs:captured.expiresMs,readPredicate,current});
   }catch{return null;}
  }
  return Object.freeze({admitRead});
