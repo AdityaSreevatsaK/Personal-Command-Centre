@@ -1,3 +1,4 @@
+import {SensitiveConsentHost} from './SensitiveConsentHost';
 import {SensitiveDocumentsHost,SensitiveWellnessHost} from './SensitiveHosts';
 import {controllerPath,controllerLegacyClientPath} from '../../../../../packages/shared-core/controller-routes';
 import {NotesHost,type NotesDeviceHost} from '../productivity/NotesHost';
@@ -116,6 +117,7 @@ export function createLiveModuleFactories(session:SessionClient,notes?:NotesDevi
   productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<><ProductivityHost session={session} instanceKey={key}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>}),
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
   health:(key:string)=>({id:'health',title:'Wellness',content:sensitiveHosted?<SensitiveWellnessHost session={session} instanceKey={key}/>:<HealthProfileHost session={session} instanceKey={key}/>}),
+  'sensitive-admin':(key:string)=>({id:'sensitive-admin',title:'Private consent',content:<SensitiveConsentHost session={session} instanceKey={key}/>}),
   documents:(key:string)=>({id:'documents',title:'Notes',content:<SensitiveDocumentsHost session={session} instanceKey={key}/>,secondary:{id:'prompts',title:'Prompt Library',content:<SensitiveDocumentsHost session={session} instanceKey={key} page="prompts"/>}}),
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
   automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})

@@ -6,7 +6,7 @@ import {createPrimaryMedical} from './sensitive-medical';
 import type {ApplicationContext,ModuleHandler} from './application';
 import type {AuthDatabase} from '../auth/auth-storage';
 import type {PilotConfig} from '../auth/pilot-readiness';
-import {createSensitiveEnrolment} from './sensitive-enrolment';
+import {createSensitiveEnrolment,describeSensitiveEnrolment} from './sensitive-enrolment';
 import {createSensitivePrimaryStepup} from './sensitive-primary-stepup';
 import {createSensitivePrimaryReadAdmission,readSensitivePrimaryPolicy,type SensitiveDomain,type SensitiveMutationPurpose} from './sensitive-primary-read-admission';
 import {selectSensitiveProfile} from './sensitive-profile-selection';
@@ -21,7 +21,7 @@ import {MAX_BATCH,validImportRow} from '../modules/health/pacer-import';
 import type {ImportCommand,ImportReceipt} from '../modules/health/pacer-persistence';
 type Resolve=(r:Request)=>Promise<ApplicationContext|null>;
 export type SensitiveHostedOptions=Readonly<{db:AuthDatabase;config:PilotConfig;policy:unknown;enrolment:unknown;wellnessRing:unknown;receiptKey:unknown;writeVersion:unknown}>;
-export type SensitiveHostedMount=Readonly<{health:boolean;documents:boolean;matches(path:string):boolean;handle:ModuleHandler}>;
+export type SensitiveHostedMount=Readonly<{health:boolean;documents:boolean;enrolment:boolean;matches(path:string):boolean;handle:ModuleHandler}>;
 const obj=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>obj(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const opaque=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -43,7 +43,8 @@ const importReceipt=(v:unknown):v is ImportReceipt=>exact(v,['key','profileId','
 export function createSensitiveHostedRoutes(o:SensitiveHostedOptions,resolve:Resolve,clock:()=>number=Date.now):SensitiveHostedMount|null{
  const {db,config:c}=o,p=readSensitivePrimaryPolicy(o.policy,c,clock());
  const enabled=!!p&&!p.recoveryHold,health=enabled&&p.domains.wellness,documents=enabled&&p.domains.documents;
- if(!health&&!documents&&typeof o.enrolment!=='string')return null;
+ const enrolment=!!describeSensitiveEnrolment(o.enrolment,c,clock());
+ if(!health&&!documents&&!enrolment)return null;
  const matches=(path:string)=>/^\/api\/v1\/sensitive\//.test(path)||documents&&/^\/api\/v1\/notes(?:\/|$)/.test(path)||health&&/^\/api\/v1\/health(?:\/|$)/.test(path);
  const handle:ModuleHandler=async(r,ctx,id)=>{
   try{
@@ -53,6 +54,7 @@ export function createSensitiveHostedRoutes(o:SensitiveHostedOptions,resolve:Res
    if(!await fresh())return denied(id);
    const signal=r.signal,admission=createSensitivePrimaryReadAdmission(db,o.policy,c,clock),step=createSensitivePrimaryStepup(db,o.policy,c,clock);
    const post=async()=>{if(method!=='POST'||u.search)throw fail();return json(r);};
+   if(path==='/api/v1/sensitive/enrol/plan'&&method==='GET'&&!u.search){const desc=describeSensitiveEnrolment(o.enrolment,c,clock());return desc&&await fresh()?ok(desc):denied(id);}
    if(path==='/api/v1/sensitive/enrol/begin'||path==='/api/v1/sensitive/enrol/finish'){
     const x=await post(),port=createSensitiveEnrolment(db,o.enrolment,c,clock);
     if(path.endsWith('/begin')){if(!exact(x,['ticket','consent'])||!opaque(x.ticket))return denied(id,400);const result=await port.begin(r,ctx,x.ticket,x.consent,fresh);return result?ok(result):denied(id);}
@@ -152,5 +154,5 @@ export function createSensitiveHostedRoutes(o:SensitiveHostedOptions,resolve:Res
    return denied(id,404);
   }catch{return denied(id,503);}
  };
- return Object.freeze({health,documents,matches,handle});
+ return Object.freeze({health,documents,enrolment,matches,handle});
 }

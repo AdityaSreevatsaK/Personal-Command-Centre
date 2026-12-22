@@ -50,11 +50,11 @@ export function createSensitiveBrowserSession(session:SessionClient,instanceKey:
   if(!exact(result,['grantId','expiresAtMs','domain','profileId','purpose'])||!opaque(result.grantId)||!pos(result.expiresAtMs)||result.expiresAtMs<=Date.now()||result.domain!==domain||result.profileId!==profileId||result.purpose!==purpose)throw unavailable();
   return Object.freeze(result) as Grant;
  }
- async function open(){
+ async function open(selectedFingerprint?:string){
   try{
    const p=await call(base+'config',undefined,undefined,false);
-   if(!exact(p,['domains','fingerprints'])||!object(p.domains)||p.domains[domain]!==true||!Array.isArray(p.fingerprints)||p.fingerprints.length!==1||typeof p.fingerprints[0]!=='string'||! /^[a-f0-9]{64}$/.test(p.fingerprints[0]))throw unavailable();
-   fingerprint=p.fingerprints[0];await call(base+'select',{domain,profileId},undefined,false);
+   if(!exact(p,['domains','fingerprints'])||!object(p.domains)||p.domains[domain]!==true||!Array.isArray(p.fingerprints)||p.fingerprints.length<1||p.fingerprints.length>8||!p.fingerprints.every(x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x))||new Set(p.fingerprints).size!==p.fingerprints.length)throw unavailable();
+   const selected=selectedFingerprint?.trim()|| (p.fingerprints.length===1?p.fingerprints[0]:null);if(typeof selected!=='string'||!p.fingerprints.includes(selected))throw unavailable();fingerprint=selected;await call(base+'select',{domain,profileId},undefined,false);
    read=await step('read');const response=await call(base+'scope',undefined,undefined,false),s=readScope(response,profileId);if(!s||s.expiresAtMs>read.expiresAtMs||!baseCurrent())throw unavailable();
    scope=s;timer=setTimeout(retire,Math.max(0,s.expiresAtMs-Date.now()));
    // Only while unlocked; no polling inactive modules or background tabs.
@@ -62,6 +62,7 @@ export function createSensitiveBrowserSession(session:SessionClient,instanceKey:
   }catch(e){retire();throw e;}
  }
  async function verify(requestSignal:AbortSignal){try{if(requestSignal.aborted||!current()||!await session.verifyFeature(instanceKey,feature,requestSignal))throw unavailable();const n=readScope(await call(base+'scope',undefined,undefined,true,undefined,requestSignal),profileId);if(!n||JSON.stringify(n)!==JSON.stringify(scope)||!current())throw unavailable();return true;}catch{if(!requestSignal.aborted)retire();return false;}}
- return Object.freeze({open,step,call,raw,current,verify,retire,subscribe:(f:()=>void)=>{listeners.add(f);return()=>{listeners.delete(f);};},csrf:()=>current()?session.csrfFor(instanceKey):null});
+ async function revokeConsent(){if(!current()||!fingerprint)throw unavailable();const g=await step('consent');const result=await call(base+'consent/revoke',{domain,profileId,fingerprint,grantId:g.grantId});if(!exact(result,['revoked'])||result.revoked!==true)throw unavailable();retire();}
+ return Object.freeze({open,step,call,raw,current,verify,retire,revokeConsent,subscribe:(f:()=>void)=>{listeners.add(f);return()=>{listeners.delete(f);};},csrf:()=>current()?session.csrfFor(instanceKey):null});
 }
 export type SensitiveBrowserSession=ReturnType<typeof createSensitiveBrowserSession>;

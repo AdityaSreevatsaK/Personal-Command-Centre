@@ -27,6 +27,7 @@ function plan(raw:unknown,c:PilotConfig,now:number):Plan|null{
   return Object.freeze({...p}) as Plan;
  }catch{return null;}
 }
+export function describeSensitiveEnrolment(raw:unknown,c:PilotConfig,now:number){const p=plan(raw,c,now);return p?Object.freeze({mode:p.mode,domain:p.domain,profileId:p.profileId,read:true as const,write:p.write,import:p.import,expiresAtMs:p.consentUntilMs,validUntilMs:p.validUntilMs}):null;}
 export function createSensitiveEnrolment(db:AuthDatabase,rawPlan:unknown,config:PilotConfig,clock:()=>number=Date.now){
  async function prepare(request:Request,initial:ApplicationContext,ticket:string,consent:unknown,resolve:()=>Promise<ApplicationContext|null>){
   const p=plan(rawPlan,config,clock()),b=structuredClone(initial),o=b.principal;
