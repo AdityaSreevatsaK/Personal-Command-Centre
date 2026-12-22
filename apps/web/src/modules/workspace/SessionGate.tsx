@@ -4,11 +4,11 @@ import type {FeatureId} from './application-scope';
 import {instantiateModules,type ModuleFactories} from './module-factories';
 import {createPreferencesClient,type PreferencesClient} from './preferences-client';
 import {WorkspaceLayout,type WorkspaceModule} from './WorkspaceLayout';
-import {createScopedReadTransport} from '../../core/scoped-read';
+import {ReadError} from '../../core/scoped-read';
+import {featureTransport,readData} from './feature-read';
+import {createResilientRead} from './resilient-read';
 import {decodeDailyPriorities,workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
-import type {DailyOverviewPort,HomeBriefingPort} from './DailyOverview';
-import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
-import {decodePublicIntelligence} from '../intelligence/public-intelligence-model';
+import type {DailyOverviewPort} from './DailyOverview';
 // Root composition owns the stable client, verified registry and provider enablement.
 export function SessionGate({session,allowSignIn=false,embeddedControls=false,children}:{session:SessionClient;allowSignIn?:boolean;embeddedControls?:boolean;children:(instanceKey:string,capabilities:readonly FeatureId[])=>ReactNode}){
  const state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
@@ -32,15 +32,13 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  useEffect(()=>{const client=createPreferencesClient(session,instanceKey,()=>session.canWritePreferences(instanceKey)&&(originalPolicy?.canWritePreferences(instanceKey)??true));setPort(client);void client.refresh();return()=>client.dispose();},[session,instanceKey,originalPolicy]);
  useEffect(()=>{if(policy!==originalPolicy)session.invalidate(instanceKey);},[policy,originalPolicy,session,instanceKey]);
  const modules=useMemo(()=>instantiateModules(instanceKey,capabilities,moduleFactories,()=>{const s=session.getSnapshot();return s.status==='ready'&&s.instanceKey===instanceKey&&s.capabilities===capabilities&&s.expiresAtMs!==null&&s.expiresAtMs>Date.now();}),[instanceKey,capabilities,moduleFactories,session]);
+ // Owned here, not by the homepage, so the last good summary survives page changes
+ // and is dropped with this session instance. It is never written to storage.
  const dailyOverview=useMemo<DailyOverviewPort|undefined>(()=>{if(!capabilities.includes('productivity'))return undefined;
-  const operation=workspaceOperations.getDailyPriorities,transport=createScopedReadTransport({verify:signal=>session.verifyFeature(instanceKey,'productivity',signal),invalidate:()=>session.invalidate(instanceKey)},path=>path===operation.path);
-  return {async getDailyPriorities(signal){const response=await transport(operation.path,{method:operation.method,signal});const envelope:unknown=await response.json();if(!envelope||typeof envelope!=='object'||Array.isArray(envelope)||Object.keys(envelope).length!==2||!('ok' in envelope)||envelope.ok!==true||!('data' in envelope))throw Error('UNAVAILABLE');const summary=decodeDailyPriorities(envelope.data);if(!summary||signal.aborted||!session.canAccess(instanceKey,'productivity'))throw Error('UNAVAILABLE');return summary;}};
+  const {path}=workspaceOperations.getDailyPriorities,read=featureTransport(session,instanceKey,'productivity',p=>p===path),current=()=>session.canAccess(instanceKey,'productivity');
+  return createResilientRead(async signal=>{const summary=decodeDailyPriorities(await readData(read,path,signal));if(!summary||signal.aborted||!current())throw new ReadError('failed');return summary;},current);
  },[session,instanceKey,capabilities]);
- // One cached read supplies both the news and festival cards. It never acquires news.
- const homeBriefing=useMemo<HomeBriefingPort|undefined>(()=>{if(!capabilities.includes('intelligence'))return undefined;
-  const newsPath=controllerPath('getNews'),transport=createScopedReadTransport({verify:signal=>session.verifyFeature(instanceKey,'intelligence',signal),invalidate:()=>session.invalidate(instanceKey)},path=>path===newsPath);
-  return {async read(signal){const response=await transport(newsPath,{method:'GET',signal});const envelope:unknown=await response.json();if(!envelope||typeof envelope!=='object'||Array.isArray(envelope)||Object.keys(envelope).length!==2||!('ok' in envelope)||envelope.ok!==true||!('data' in envelope))throw Error('UNAVAILABLE');const view=decodePublicIntelligence(envelope.data);if(!view||signal.aborted||!session.canAccess(instanceKey,'intelligence'))throw Error('UNAVAILABLE');return view;}};
- },[session,instanceKey,capabilities]);
+ const homeBriefing=modules.find(module=>module.briefing)?.briefing;
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
  return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={dailyOverview} homeBriefing={homeBriefing} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={modules}/>;

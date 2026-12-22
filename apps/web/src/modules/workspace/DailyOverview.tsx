@@ -1,14 +1,14 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {formatPlannerDeadline,formatPlannerInstant,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
 import {workspaceHref} from './workspace-navigation';
 import {prioritySentence,todayPrioritySummary} from './home-priorities';
 import {clockLabel,moonPath,skyAt,type SkyStyle} from './sky-model';
-import {homeHeadlines,nextFestival} from './home-briefing';
-import {festivalDate,festivalDetail} from '../intelligence/festival-year-model';
-import type {View} from '../intelligence/public-intelligence-model';
+import {countdown,festivalDay,hasEligibleFeed,homeHeadlines,newsNotice,nextFestival} from './home-briefing';
+import type {PublicNews} from './public-news';
+import {failureReason,staleNotice,type Reading,type ResilientRead} from './resilient-read';
+import {festivalDetail} from '../intelligence/festival-year-model';
 import {indiaDateKey,type DailyPriorities as DailyOverviewData,type DeadlinePriority} from '../../../../../packages/shared-core/daily-overview';
-export type DailyOverviewPort=Readonly<{getDailyPriorities(signal:AbortSignal):Promise<DailyOverviewData>}>;
-export type HomeBriefingPort=Readonly<{read(signal:AbortSignal):Promise<View>}>;
+export type DailyOverviewPort=ResilientRead<DailyOverviewData>;
 export type Destination={id:string;title:string;description:string;icon:HomeIconName};
 export type HomeIconName='menu'|'bell'|'settings'|'news'|'calendar'|'planner'|'wellness'|'applications'|'entertainment'|'finance'|'arrow'|'close'|'sun';
 const paths:Record<HomeIconName,string>={menu:'M4 6h16M4 12h16M4 18h16',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2',news:'M4 3h16v18H4zM8 7h8M8 11h8M8 15h5',calendar:'M3 6h18v15H3zM7 3v6m10-6v6M3 11h18M8 15h3m2 0h3',planner:'M4 4h16v16H4zM8 9l2 2 5-5M8 16h8',wellness:'M3 12h4l2-6 4 12 3-6h5',applications:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',entertainment:'M3 5h18v14H3zM3 9h18M8 5v4m8-4v4M9 12l5 3-5 3z',finance:'M3 7h18v13H3zM3 7l3-4h12l3 4M8 13h8',arrow:'M5 12h14m-6-6 6 6-6 6',close:'M6 6l12 12M18 6 6 18',sun:'M12 3v2m0 14v2M3 12h2m14 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10'};
@@ -23,38 +23,44 @@ function PriorityRow({item,observedAt}:{item:DeadlinePriority;observedAt:string}
 function SkyScene({sky}:{sky:ReturnType<typeof skyAt>}){
  return <div className="sky-scene" aria-hidden="true"><div className="sky-stars"/><div className="sky-track"><svg className="sky-arc" viewBox="0 0 1000 300" preserveAspectRatio="none"><path d="M0 300Q500 -210 1000 300" vectorEffect="non-scaling-stroke"/></svg><div className="sky-body" style={{left:sky.left+'%',top:sky.top+'%'}}>{sky.phase==='night'?<svg className="sky-moon" viewBox="-32 -32 64 64"><circle r="30"/><path d={moonPath(sky.moon)}/></svg>:<div className="sky-sun"/>}</div></div><svg className="sky-hills" viewBox="0 0 1200 160" preserveAspectRatio="none"><path d="M0 95C160 30 270 85 410 62S690 18 830 66 1080 50 1200 78V160H0Z"/><path d="M0 130C200 80 330 125 520 104S880 78 1200 122V160H0Z"/></svg></div>;
 }
-type Loaded={port:HomeBriefingPort;generation:number;view:View|null};
-function BriefingCards({port,now}:{port:HomeBriefingPort;now:number}){
- const [generation,setGeneration]=useState(0),[result,setResult]=useState<Loaded|null>(null);
- useEffect(()=>{const abort=new AbortController();void port.read(abort.signal).then(view=>{if(!abort.signal.aborted)setResult({port,generation,view})}).catch(()=>{if(!abort.signal.aborted)setResult({port,generation,view:null})});return()=>abort.abort()},[port,generation]);
- const accepted=result?.port===port&&result.generation===generation?result:null,view=accepted?.view??null;
+// The refresh waits for the planner summary, so the two never compete.
+function BriefingCards({port,now,settled}:{port:PublicNews;now:number;settled:boolean}){
+ const reading=useSyncExternalStore(port.briefing.subscribe,port.briefing.getSnapshot),refreshing=useSyncExternalStore(port.refreshing.subscribe,port.refreshing.getSnapshot);
+ const {data:view,pending,failure}=reading;
+ useEffect(()=>{port.open();return()=>port.briefing.cancel()},[port]);
+ useEffect(()=>{if(settled&&!pending)port.refreshIfEmpty()},[port,settled,pending]);
  const news=view?homeHeadlines(view,now):null,next=view?nextFestival(view,now):null;
+ const lagging=view&&failure?(pending?'Still trying to update…':'Couldn’t update: '+failureReason(failure)+'. Showing what was loaded earlier.'):null;
  const story=(h:NonNullable<typeof news>['lead'])=><a href={h.url} target="_blank" rel="noopener noreferrer">{h.title}</a>;
- return <div className="home-column" data-briefing={!accepted?'loading':view?'ready':'unavailable'}>
-  <section className="home-panel home-news" aria-label="News briefing"><div className="home-card-heading"><h3>News briefing</h3>{news&&<small>{news.state==='current'?'Updated ':'Older stories · updated '}{formatPlannerInstant(news.observedAt)}</small>}</div>{!accepted?<p role="status">Loading saved headlines…</p>:!view?<><p role="status">News and festivals are unavailable right now.</p><button type="button" onClick={()=>setGeneration(value=>value+1)}>Try again</button></>:!news?<p>No recent headlines. Refresh sources on the News page.</p>:<><p className="home-lead">{story(news.lead)}</p><small>{news.lead.publisher} · {news.lead.date}</small>{news.more.length>0&&<ul>{news.more.map(h=><li key={h.id}>{story(h)}<small>{h.publisher}</small></li>)}</ul>}</>}</section>
-  {next&&<section className="home-panel home-festival" aria-label="Next festival"><h3>Next festival</h3><p className="home-countdown">{next.days===0?<strong>Today</strong>:<><strong>{next.days}</strong> {next.days===1?'day':'days'} to go</>}</p><p className="home-festival-name">{next.festival.title}</p><p>{festivalDetail(next.festival)[1]}</p><small>{festivalDate(next.festival.date)}{next.sameDay.length>0?' · also '+next.sameDay.join(', '):''} · Regional dates can vary</small></section>}
+ return <div className="home-column" data-briefing={pending?'loading':failure?'unavailable':'ready'}>
+  <section className="home-panel home-news" aria-label="News briefing"><div className="home-card-heading"><h3>News briefing</h3>{news&&<small>{news.state==='current'?'Updated ':'Older stories · updated '}{formatPlannerInstant(news.observedAt)}</small>}</div>
+   {!view?<p role="status">{pending?(failure?'Still trying to load news and festivals…':'Loading saved headlines…'):'News and festivals couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</p>:lagging&&<p role="status">{lagging}</p>}
+   {!pending&&failure&&<button type="button" onClick={port.briefing.load}>Try again</button>}
+   {view&&!news&&<><p role="status">{newsNotice(view,refreshing,now)}</p>{!pending&&!failure&&!refreshing.running&&hasEligibleFeed(view,now)&&<button type="button" onClick={port.refresh}>Fetch headlines</button>}</>}
+   {news&&<><p className="home-lead">{story(news.lead)}</p><small>{news.lead.publisher} · {news.lead.date}</small>{news.more.length>0&&<ul>{news.more.map(h=><li key={h.id}>{story(h)}<small>{h.publisher}</small></li>)}</ul>}</>}</section>
+  {next&&<section className="home-panel home-festival" aria-label="Next festival"><h3>Next festival</h3><p className="home-festival-name">{next.festival.title}</p><p className="home-festival-date"><time dateTime={next.festival.date}>{festivalDay(next.festival.date,now)}</time></p><p className="home-countdown">{countdown(next.days)}</p><p>{festivalDetail(next.festival)[1]}</p><small>{next.sameDay.length>0?'Also '+next.sameDay.join(', ')+' · ':''}Regional dates can vary</small></section>}
  </div>;
 }
-export function DailyOverview({port,briefing,sky:style='living',destinations,displayName}:{displayName?:string|undefined;port?:DailyOverviewPort|undefined;briefing?:HomeBriefingPort|undefined;sky?:SkyStyle;destinations:readonly Destination[]}){
- const [now,setNow]=useState(Date.now),[generation,setGeneration]=useState(0);
- const [result,setResult]=useState<{port:DailyOverviewPort;generation:number;data:DailyOverviewData|null}|null>(null);
+const notConnected:Reading<DailyOverviewData>=Object.freeze({data:null,pending:false,failure:null}),idle=()=>()=>{},none=()=>notConnected;
+export function DailyOverview({port,briefing,sky:style='living',destinations,displayName}:{displayName?:string|undefined;port?:DailyOverviewPort|undefined;briefing?:PublicNews|undefined;sky?:SkyStyle;destinations:readonly Destination[]}){
+ const [now,setNow]=useState(Date.now),reading=useSyncExternalStore(port?.subscribe??idle,port?.getSnapshot??none);
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),60000);return()=>clearInterval(timer)},[]);
- useEffect(()=>{if(!port)return;const abort=new AbortController();void port.getDailyPriorities(abort.signal).then(data=>{if(!abort.signal.aborted)setResult({port,generation,data})}).catch(()=>{if(!abort.signal.aborted)setResult({port,generation,data:null})});return()=>abort.abort()},[port,generation]);
- const accepted=result?.port===port&&result?.generation===generation?result:null;
- const summary=accepted?.data??null;
+ useEffect(()=>{if(!port)return;port.load();return()=>port.cancel()},[port]);
+ const {data:summary,pending,failure}=reading;
  const expired=summary!==null&&indiaDateKey(Date.parse(summary.observedAt))!==indiaDateKey(now);
  const data=expired?null:summary;
- const pending=!!port&&!accepted,priorities=todayPrioritySummary(data);
+ const priorities=todayPrioritySummary(data),stale=data?staleNotice(reading,formatPlannerTime(data.observedAt)):null;
+ const absent=pending?(failure?'Still trying to reach your planner…':'Checking your planner…'):expired&&!failure?'Today has changed. Refresh to check current deadlines.':'Your planner summary couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.';
  const sky=skyAt(now),sentence=prioritySentence(data),next=data?[...data.today.items,...data.upcoming.items].find(item=>Date.parse(item.due)>now):undefined;
- return <section className="home-overview" aria-label="Dashboard overview" data-overview={pending?'loading':data?'ready':port?'unavailable':'not-connected'}>
+ return <section className="home-overview" aria-label="Dashboard overview" data-overview={!port?'not-connected':pending?'loading':!data?'unavailable':failure?'stale':'ready'}>
   <div className="home-greeting" data-sky={style} data-phase={sky.phase}>{style==='living'&&<SkyScene sky={sky}/>}
-   <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2>{greetingAt(now)}{displayName?', '+displayName:''}.</h2>{port&&<p className="home-sentence">{pending?'Checking your planner…':sentence??'Your planner summary is unavailable.'}</p>}{next&&<p className="home-next"><strong>Next</strong> {next.title}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</p>}</div>
+   <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2>{greetingAt(now)}{displayName?', '+displayName:''}.</h2>{port&&<p className="home-sentence">{sentence===null?absent:data&&stale?sentence+' (as of '+formatPlannerTime(data.observedAt)+')':sentence}</p>}{next&&<p className="home-next"><strong>Next</strong> {next.title}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</p>}</div>
    <div className="home-clock"><strong>{clockLabel(sky.minute)}</strong><span>{sky.next.kind} in Bengaluru at {clockLabel(sky.next.minute)}</span></div>
   </div>
-  <nav className="home-destinations" aria-label="Your destinations">{destinations.filter(item=>item.id!=='automation').map(item=>{const href=workspaceHref(item.id);return href?<a key={item.id} className="home-destination" href={href} title={item.description}><HomeIcon name={item.icon}/><strong>{item.title}</strong></a>:null;})}<a className="home-destination home-entertainment" href="https://taiyous-shared-core.pages.dev/" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><HomeIcon name="entertainment"/><strong>Entertainment</strong></a></nav>
-  <div className="home-summary-grid" data-columns={port&&briefing?2:1}>{port&&<div className="home-column"><section className="home-panel home-today" aria-label="Today's priorities"><div className="home-card-heading"><h3>Today's priorities</h3>{priorities&&<p className="home-priority-counts"><span><strong>{priorities.overdue}</strong> overdue</span><span><strong>{priorities.today}</strong> due today</span></p>}</div>{pending?<p role="status">Checking your planner…</p>:!data||!priorities?<><p role="status">{expired?'Today has changed. Refresh to check current deadlines.':'Priorities unavailable. No totals assumed.'}</p><button type="button" onClick={()=>setGeneration(value=>value+1)}>Retry summary</button></>:<><small>Open tasks and goals · As of {formatPlannerTime(data.observedAt)}</small>{priorities.items.length>0?<><ul>{priorities.items.map(item=><PriorityRow key={item.kind+':'+item.id} item={item} observedAt={data.observedAt}/>)}</ul>{priorities.hidden>0&&<p>{priorities.hidden} more {priorities.hidden===1?'deadline':'deadlines'} in your planner.</p>}</>:<p>No overdue or due-today open items.</p>}</>}</section>
-  <section className="home-panel" aria-label="Upcoming deadlines"><div className="home-card-heading"><h3>Upcoming deadlines</h3><small>Next 7 days</small></div>{pending?<p role="status">Checking deadlines…</p>:!data?<p>Deadlines cannot be verified right now.</p>:data.upcoming.items.length?<><ul>{data.upcoming.items.map(item=><PriorityRow key={item.kind+':'+item.id} item={item} observedAt={data.observedAt}/>)}</ul>{data.upcoming.total>data.upcoming.items.length&&<p>{data.upcoming.total-data.upcoming.items.length} more in your planner.</p>}</>:<p>No open deadlines in the next seven days.</p>}</section>
+  <nav className="home-destinations" aria-label="Your destinations">{destinations.filter(item=>item.id!=='automation').map(item=>{const href=workspaceHref(item.id);return href?<a key={item.id} className="home-destination" href={href} title={item.description}><HomeIcon name={item.icon}/><strong>{item.title}</strong></a>:null;})}<a className="home-destination home-entertainment" href="https://taiyous-shared-core.pages.dev/" rel="noreferrer" referrerPolicy="no-referrer"><HomeIcon name="entertainment"/><strong>Entertainment</strong></a></nav>
+  <div className="home-summary-grid" data-columns={port&&briefing?2:1}>{port&&<div className="home-column"><section className="home-panel home-today" aria-label="Today's priorities"><div className="home-card-heading"><h3>Today's priorities</h3>{priorities&&<p className="home-priority-counts"><span><strong>{priorities.overdue}</strong> overdue</span><span><strong>{priorities.today}</strong> due today</span></p>}</div>{!data||!priorities?<><p role="status">{absent}</p>{!pending&&<button type="button" onClick={port.load}>{failure?'Try again':'Refresh'}</button>}</>:<><small role="status">{stale??'Open tasks and goals · As of '+formatPlannerTime(data.observedAt)}</small>{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}{priorities.items.length>0?<><ul>{priorities.items.map(item=><PriorityRow key={item.kind+':'+item.id} item={item} observedAt={data.observedAt}/>)}</ul>{priorities.hidden>0&&<p>{priorities.hidden} more {priorities.hidden===1?'deadline':'deadlines'} in your planner.</p>}</>:<p>No overdue or due-today open items.</p>}</>}</section>
+  <section className="home-panel" aria-label="Upcoming deadlines"><div className="home-card-heading"><h3>Upcoming deadlines</h3><small>Next 7 days</small></div>{!data?<p>{pending?'Checking deadlines…':'Deadlines can’t be checked right now.'}</p>:data.upcoming.items.length?<><ul>{data.upcoming.items.map(item=><PriorityRow key={item.kind+':'+item.id} item={item} observedAt={data.observedAt}/>)}</ul>{data.upcoming.total>data.upcoming.items.length&&<p>{data.upcoming.total-data.upcoming.items.length} more in your planner.</p>}</>:<p>No open deadlines in the next seven days.</p>}</section>
   {data&&data.milestones.total>0&&<section className="home-panel home-milestones" aria-label="Next milestones"><div className="home-card-heading"><h3>Next milestones</h3><small>Goal deadlines, not milestone dates</small></div><ul>{data.milestones.items.map(milestone=><li className="home-priority-row" key={milestone.goalId}><span className="home-priority-mark"/><span><strong>{milestone.title}</strong><small>{milestone.goalTitle} · {milestone.remaining} unfinished</small></span><time>{formatPlannerDeadline(milestone.goalDue)}</time></li>)}</ul>{data.milestones.total>data.milestones.items.length&&<p>More dated goals in your planner.</p>}</section>}
-  </div>}{briefing&&<BriefingCards port={briefing} now={now}/>}</div>
+  </div>}{briefing&&<BriefingCards port={briefing} now={now} settled={!port||!pending}/>}</div>
  </section>;
 }
