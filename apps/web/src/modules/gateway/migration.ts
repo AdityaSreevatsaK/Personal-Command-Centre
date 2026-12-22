@@ -51,3 +51,30 @@ export function previewMigration(directory:Directory,raw:unknown):Preview{
  }
  return Object.freeze({ok:true,categoriesToAdd,linksToAdd,duplicates,conflicts});
 }
+
+// Optional owner-selected seed mode. Validate the whole file before omitting
+// existing destinations; never overwrite, move or rename an accepted row.
+// Exact canonical HTTPS URL equality is global across categories, not just
+// the proposed group. A changed URL with the same name remains a conflict.
+export function prepareMissingDestinations(directory:Directory,raw:unknown):{portable:Portable;preview:Preview}|null{
+ const check=previewMigration({categories:[],links:[]},raw);
+ if(!check.ok||check.conflicts)return null;
+ const input=raw as Portable;
+ const urls=new Set(directory.links.flatMap(l=>{const u=httpsUrl(l.url);return u?[u.url]:[]}));
+ const names=new Set(directory.links.map(l=>normal(l.label)));
+ const categories:PortableCategory[]=[];let duplicates=0,conflicts=0;
+ for(const c of input.categories){
+  const links:PortableLink[]=[];
+  for(const l of c.links){
+   const safe=httpsUrl(l.url);if(!safe)return null;
+   if(urls.has(safe.url)){duplicates++;continue;}
+   const key=normal(l.label);
+   if(names.has(key)){conflicts++;continue;}
+   urls.add(safe.url);names.add(key);links.push({...l,url:safe.url});
+  }
+  if(links.length)categories.push({...c,links});
+ }
+ const portable:Portable={version:1,categories},preview=previewMigration(directory,portable);
+ if(!preview.ok)return null;
+ return {portable,preview:{...preview,duplicates:preview.duplicates+duplicates,conflicts:preview.conflicts+conflicts}};
+}

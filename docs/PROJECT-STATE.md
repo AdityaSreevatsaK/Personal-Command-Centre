@@ -6,6 +6,8 @@ Production Pages release `c5a331e9d01a5f12524584d015f62f2006a95b696711169c5823ae
 
 Next code-only usability candidate: annual reviewed 2027 Festivals (64 entries across twelve months), fixed route titles, right-hand navigation and single-choice appearance. Source integration is not production evidence; required browser/CI, independent review and protected promotion remain.
 
+Successor integration after the annual calendar: private scoped display name, dynamic Novel-style footer, single calendar source index, bounded directory import with repeat-preview no-op. Source and synthetic validation are not production activation. Existing import policy and private presentation binding are separately reviewed; no bundled personal links or name.
+
 The material below is retained historical evidence, not the current activation or deployment procedure. Use [Pages production CI/CD](operations/PAGES-PRODUCTION-CICD.md) for current releases.
 
 ## Historical roadmap and checkpoints
