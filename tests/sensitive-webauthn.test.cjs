@@ -195,3 +195,37 @@ test('real Wellness writes and Pacer import use S04 ciphertext, duplicate/confli
  a.deepEqual((await reader.observations(today,today)).map(x=>[x.metric,x.value,x.source]),[['steps',15000,'pacer'],['weightG',95000,'manual']]);a.equal(q.db.prepare("SELECT COUNT(*) n FROM pcc_sensitive_attempt WHERE state='committed'").get().n,4);
  q.db.exec('UPDATE pcc_sensitive_key_version SET revoked=1');await a.rejects(reader.settings());
 });
+
+test('mounted primary-sensitive HTTP task note CRUD isolates task, library and retention',async t=>{
+ const q=await authority(t,'documents');
+ for(const n of ['0003_mvp_read_storage.sql','0004_mvp_write_storage.sql'])q.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot',n),'utf8'));
+ q.db.exec(fs.readFileSync(path.join(__dirname,'sensitive-note-source-proposed.sql'),'utf8'));
+ const {createSensitiveHostedRoutes}=require('../.build/apps/api/src/core/sensitive-hosted-routes'),{newWrappedDocumentKey,unlockDocumentKeys}=require('../.build/apps/web/src/modules/productivity/document-keyring'),{sealNote,openNote}=require('../.build/apps/web/src/modules/productivity/notes-client');
+ const owner=q.ctx.principal.ownerId,recipient=q.ctx.recipientScope,opts={db:q.DB,config:q.config,policy:q.policy,receiptKey:randomBytes(32).toString('hex')},mount=createSensitiveHostedRoutes(opts,q.resolve);
+ a.equal(createSensitiveHostedRoutes({...opts,policy:undefined},q.resolve),null);a.ok(mount.documents);a.ok(mount.matches('/api/v1/notes'));
+ const read=await grantFor(q,'read'),keyGrant=await grantFor(q,'key-recovery'),write=await grantFor(q,'write'),scope={ownerScope:owner,recipient,profileId:'self',generation:4,instanceKey:'test'},secret=randomBytes(32),wrapped=await newWrappedDocumentKey(scope,secret,1,async()=>true);a.ok(wrapped);
+ const task='task-one',source=JSON.stringify([owner,'task',task]),payload=JSON.stringify({ownerScope:owner,id:task,kind:'task',deleted:false});
+ q.db.prepare("INSERT INTO tx_source VALUES(?,?,'task',?,1,NULL,?)").run(source,owner,task,payload);
+ q.db.prepare('INSERT INTO tx_retention VALUES(?,?,?,?,1)').run(source,owner,recipient,2);
+ const call=async(method,p,body,extra={},status=200)=>{
+  const r=new Request(origin+p,{method,headers:{Origin:origin,'X-CSRF-Token':q.ctx.principal.csrf,'X-PCC-Sensitive-Read':read,'X-PCC-Sensitive-Write':write,'X-PCC-Key-Ref':wrapped.keyRef,...(body===undefined?{}:{'Content-Type':'application/json'}),...extra},...(body===undefined?{}:{body:JSON.stringify(body)})}),res=await mount.handle(r,await q.resolve(),'test');
+  a.equal(res.status,status,method+' '+p);return (await res.json()).data;
+ };
+ await call('POST','/api/v1/sensitive/documents/keyring',{key:'hosted-key',wrapped},{'X-PCC-Sensitive-Write':keyGrant,'X-CSRF-Token':'bad'},403);
+ await call('POST','/api/v1/sensitive/documents/keyring',{key:'hosted-key',wrapped},{'X-PCC-Sensitive-Write':keyGrant});
+ const ring=await call('GET','/api/v1/sensitive/documents/keyring'),keys=await unlockDocumentKeys(scope,secret,ring,[1],wrapped.keyRef,async()=>true),dek=await keys.write({ownerScope:owner,instanceKey:'test'});
+ const th={'X-PCC-Task-Note':task},allocation=await call('POST','/api/v1/notes/create-target',{},th),content={kind:'task-note',title:'Task note',body:'synthetic private task details',taskId:task},sealed=await sealNote({ownerScope:owner,id:allocation.noteId,revision:1},content,dek);
+ await call('POST','/api/v1/notes',{op:'create',id:allocation.noteId,sealed},{...th,'Idempotency-Key':allocation.allocationId});
+ const page=await call('GET','/api/v1/notes?limit=10',undefined,th);a.equal(page.items.length,1);a.equal(page.nextCursor,null);a.deepEqual(await openNote({ownerScope:owner,id:allocation.noteId,revision:1},page.items[0].sealed,dek),content);
+ a.equal((await call('GET','/api/v1/notes?limit=10')).items.length,0);
+ a.equal(q.db.prepare('SELECT payload FROM tx_source WHERE source_key=?').get(source).payload,payload);
+ q.db.prepare("UPDATE tx_retention SET allowed=0 WHERE source_key=?").run(source);
+ await call('GET','/api/v1/notes?limit=10',undefined,th,503);
+ secret.fill(0);
+});
+test('profile re-selection revokes previous grants and read-only consent cannot change keys',async t=>{
+ const q=await authority(t),g=await grantFor(q,'read'),a0=await q.admit(g);a.ok(a0);
+ const {selectSensitiveProfile}=require('../.build/apps/api/src/core/sensitive-profile-selection');
+ const s=await selectSensitiveProfile(q.DB,q.policy,q.config,q.req(),q.ctx,'wellness','self',q.resolve);a.equal(s.consentRevision,2);a.equal(s.selectionRevision,4);a.equal(await a0.current(),false);
+ q.db.exec('UPDATE pcc_sensitive_consent SET write_allowed=0,import_allowed=0');a.equal(await q.begin('key-recovery'),null);a.equal(await q.begin('write'),null);
+});
