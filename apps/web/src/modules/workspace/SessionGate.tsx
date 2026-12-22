@@ -6,7 +6,9 @@ import {createPreferencesClient,type PreferencesClient} from './preferences-clie
 import {WorkspaceLayout,type WorkspaceModule} from './WorkspaceLayout';
 import {createScopedReadTransport} from '../../core/scoped-read';
 import {decodeDailyPriorities,workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
-import type {DailyOverviewPort} from './DailyOverview';
+import type {DailyOverviewPort,HomeBriefingPort} from './DailyOverview';
+import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
+import {decodePublicIntelligence} from '../intelligence/public-intelligence-model';
 // Root composition owns the stable client, verified registry and provider enablement.
 export function SessionGate({session,allowSignIn=false,embeddedControls=false,children}:{session:SessionClient;allowSignIn?:boolean;embeddedControls?:boolean;children:(instanceKey:string,capabilities:readonly FeatureId[])=>ReactNode}){
  const state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
@@ -34,7 +36,12 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
   const operation=workspaceOperations.getDailyPriorities,transport=createScopedReadTransport({verify:signal=>session.verifyFeature(instanceKey,'productivity',signal),invalidate:()=>session.invalidate(instanceKey)},path=>path===operation.path);
   return {async getDailyPriorities(signal){const response=await transport(operation.path,{method:operation.method,signal});const envelope:unknown=await response.json();if(!envelope||typeof envelope!=='object'||Array.isArray(envelope)||Object.keys(envelope).length!==2||!('ok' in envelope)||envelope.ok!==true||!('data' in envelope))throw Error('UNAVAILABLE');const summary=decodeDailyPriorities(envelope.data);if(!summary||signal.aborted||!session.canAccess(instanceKey,'productivity'))throw Error('UNAVAILABLE');return summary;}};
  },[session,instanceKey,capabilities]);
+ // One cached read supplies both the news and festival cards. It never acquires news.
+ const homeBriefing=useMemo<HomeBriefingPort|undefined>(()=>{if(!capabilities.includes('intelligence'))return undefined;
+  const newsPath=controllerPath('getNews'),transport=createScopedReadTransport({verify:signal=>session.verifyFeature(instanceKey,'intelligence',signal),invalidate:()=>session.invalidate(instanceKey)},path=>path===newsPath);
+  return {async read(signal){const response=await transport(newsPath,{method:'GET',signal});const envelope:unknown=await response.json();if(!envelope||typeof envelope!=='object'||Array.isArray(envelope)||Object.keys(envelope).length!==2||!('ok' in envelope)||envelope.ok!==true||!('data' in envelope))throw Error('UNAVAILABLE');const view=decodePublicIntelligence(envelope.data);if(!view||signal.aborted||!session.canAccess(instanceKey,'intelligence'))throw Error('UNAVAILABLE');return view;}};
+ },[session,instanceKey,capabilities]);
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={dailyOverview} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={modules}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={dailyOverview} homeBriefing={homeBriefing} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={modules}/>;
 }
