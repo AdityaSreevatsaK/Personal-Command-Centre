@@ -54,7 +54,7 @@ export function createSensitivePrimaryReadAdmission(db:AuthDatabase,rawPolicy:un
  const p=readSensitivePrimaryPolicy(rawPolicy,config,clock());
  async function admit(initial:ApplicationContext,d:SensitiveDomain,profileId:string,stepUpId:string,purpose:Purpose,resolve:()=>Promise<ApplicationContext|null>,signal:AbortSignal){
   try{
-   if(!p||p.recoveryHold||!domain(d)||p.domains[d]!==true||!opaque(profileId)||!opaque(stepUpId)||signal.aborted)return null;
+   if(!p||p.recoveryHold||!domain(d)||p.domains[d]!==true||profileId!=='self'||!opaque(stepUpId)||signal.aborted)return null;
    const b=structuredClone(initial),owner=b.principal;
    if(owner.kind!=='owner'||owner.revoked!==false||owner.ownerId!==p.ownerId||owner.subject!==config.subject||b.recipientScope!==p.recipient||b.authorityEpoch!==p.authorityEpoch||b.recoveryEpoch!==p.recoveryEpoch||b.configRevision!==p.configRevision||!opaque(owner.sessionId)||!int(b.requestNowMs)||!pos(b.scopeExpiresAtMs)||b.scopeExpiresAtMs>owner.expiresAtMs)return null;
    const key=contextKey(b),limit=Math.min(b.scopeExpiresAtMs,owner.expiresAtMs,p.validUntilMs);let last=b.requestNowMs;
@@ -66,7 +66,7 @@ export function createSensitivePrimaryReadAdmission(db:AuthDatabase,rawPolicy:un
     const deadline=captured?Math.min(limit,captured.expiresMs):limit,canon=canonicalProductivityGuard(b,deadline,issued!);
     const where=`g.id=? AND g.owner=? AND g.recipient=? AND g.domain=? AND g.profile_id=? AND g.session_id=? AND g.purpose=? AND g.generation=? AND g.policy_revision=? AND g.uv=1 AND g.revoked=0
      AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.policy_revision=g.policy_revision AND a.enabled=1 AND a.reconciled=1
-     AND c.read_allowed=1 ${purpose==='import'?'AND c.import_allowed=1':purpose==='write'||purpose==='delete'||purpose==='key-recovery'?'AND c.write_allowed=1':''} AND c.revoked=0 AND c.issued_ms<=g.issued_ms AND c.issued_ms<=${DB_NOW} AND c.expires_ms>${DB_NOW}
+     AND c.kind='self' AND c.read_allowed=1 ${purpose==='import'?'AND c.import_allowed=1':purpose==='write'||purpose==='delete'||purpose==='key-recovery'?'AND c.write_allowed=1':''} AND c.revoked=0 AND c.issued_ms<=g.issued_ms AND c.issued_ms<=${DB_NOW} AND c.expires_ms>${DB_NOW}
      AND s.revoked=0 AND s.expires_ms>${DB_NOW} AND k.revoked=0 AND k.fingerprint IN(${p!.enrolledFingerprints.map(()=>'?').join(',')})
      AND h.consumed_ms=g.issued_ms AND h.issued_ms<=h.consumed_ms AND h.consumed_ms<h.expires_ms
      AND h.issued_ms>=? AND g.issued_ms<=${DB_NOW} AND g.expires_ms>${DB_NOW} AND g.expires_ms<=? AND g.expires_ms<=c.expires_ms AND g.expires_ms<=s.expires_ms AND g.expires_ms-g.issued_ms BETWEEN 1 AND ${purpose==='delete'||purpose==='key-recovery'?120000:MAX_READ_GRANT_MS}

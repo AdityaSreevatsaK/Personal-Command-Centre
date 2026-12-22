@@ -229,3 +229,17 @@ test('profile re-selection revokes previous grants and read-only consent cannot 
  const s=await selectSensitiveProfile(q.DB,q.policy,q.config,q.req(),q.ctx,'wellness','self',q.resolve);a.equal(s.consentRevision,2);a.equal(s.selectionRevision,4);a.equal(await a0.current(),false);
  q.db.exec('UPDATE pcc_sensitive_consent SET write_allowed=0,import_allowed=0');a.equal(await q.begin('key-recovery'),null);a.equal(await q.begin('write'),null);
 });
+
+test('owner-attended self renewal reuses exact enrolled credential, leaves domain held and denies delegation',async t=>{
+ const q=await authority(t),{createSensitiveEnrolment}=require('../.build/apps/api/src/core/sensitive-enrolment');
+ q.db.exec('UPDATE pcc_sensitive_authority SET enabled=0');
+ const ticket=await newSensitiveChallenge(),now=Date.now(),fp=q.db.prepare('SELECT fingerprint FROM pcc_sensitive_credential').get().fingerprint;
+ const p={mode:'sensitive-self-renewal-v1',origin,owner:q.ctx.principal.ownerId,recipient:q.ctx.recipientScope,authorityEpoch:1,recoveryEpoch:2,configRevision:3,generation:4,policyRevision:5,domain:'wellness',profileId:'self',ticketHash:ticket.hash,validUntilMs:now+120000,consentUntilMs:now+86400000,write:true,import:true,fingerprint:fp,expectedConsentRevision:2,expectedMutationEpoch:7};
+ const consent={domain:p.domain,profileId:'self',read:true,write:true,import:true,expiresAtMs:p.consentUntilMs,accept:true},port=createSensitiveEnrolment(q.DB,JSON.stringify(p),q.config);
+ a.equal(await port.begin(q.req(),q.ctx,ticket.challenge,{...consent,profileId:'mother'},q.resolve),null);
+ const ch=await port.begin(q.req(),q.ctx,ticket.challenge,consent,q.resolve);a.equal(ch.credentialId,q.f.id);
+ a.equal(await port.finish(q.req(),q.ctx,ticket.challenge,consent,ch.challengeId,q.f.assertion(ch.challenge,{corrupt:true}),q.resolve),null);
+ const done=await port.finish(q.req(),q.ctx,ticket.challenge,consent,ch.challengeId,q.f.assertion(ch.challenge),q.resolve);
+ a.equal(done.consentRevision,3);a.equal(done.enabled,false);a.equal(q.db.prepare('SELECT COUNT(*) n FROM pcc_sensitive_credential').get().n,1);
+ a.deepEqual({...q.db.prepare('SELECT enabled,mutation_epoch FROM pcc_sensitive_authority').get()},{enabled:0,mutation_epoch:8});a.equal(await port.finish(q.req(),q.ctx,ticket.challenge,consent,ch.challengeId,q.f.assertion(ch.challenge,{counter:2}),q.resolve),null);
+});
