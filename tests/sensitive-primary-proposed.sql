@@ -113,3 +113,19 @@ CREATE TRIGGER pcc_sensitive_key_no_delete BEFORE DELETE ON pcc_sensitive_key_ve
 CREATE TRIGGER pcc_sensitive_key_immutable BEFORE UPDATE ON pcc_sensitive_key_version
  WHEN OLD.owner<>NEW.owner OR OLD.recipient<>NEW.recipient OR OLD.domain<>NEW.domain OR OLD.profile_id<>NEW.profile_id OR OLD.generation<>NEW.generation OR OLD.consent_revision<>NEW.consent_revision OR OLD.key_version<>NEW.key_version OR OLD.key_ref<>NEW.key_ref OR OLD.revoked>NEW.revoked OR OLD.retained<NEW.retained
  BEGIN SELECT RAISE(ABORT,'retained key'); END;
+
+CREATE UNIQUE INDEX pcc_sensitive_key_ref ON pcc_sensitive_key_version(owner,recipient,domain,profile_id,generation,key_ref);
+CREATE TABLE pcc_sensitive_document_keyring(
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,profile_id TEXT NOT NULL CHECK(profile_id='self'),generation INTEGER NOT NULL,consent_revision INTEGER NOT NULL,key_version INTEGER NOT NULL,key_ref TEXT NOT NULL,
+ wrapped_json TEXT NOT NULL CHECK(json_valid(wrapped_json) AND length(CAST(wrapped_json AS BLOB))<=512),
+ PRIMARY KEY(owner,recipient,profile_id,generation,key_ref),UNIQUE(owner,recipient,profile_id,generation,key_version)
+);
+CREATE TRIGGER pcc_sensitive_document_keyring_immutable BEFORE UPDATE ON pcc_sensitive_document_keyring BEGIN SELECT RAISE(ABORT,'retained wrapped key'); END;
+CREATE TRIGGER pcc_sensitive_document_keyring_no_delete BEFORE DELETE ON pcc_sensitive_document_keyring BEGIN SELECT RAISE(ABORT,'retained wrapped key'); END;
+CREATE TABLE pcc_sensitive_note_allocation(
+ allocation_id TEXT PRIMARY KEY,note_id TEXT NOT NULL UNIQUE,owner TEXT NOT NULL,recipient TEXT NOT NULL,profile_id TEXT NOT NULL CHECK(profile_id='self'),
+ generation INTEGER NOT NULL,consent_revision INTEGER NOT NULL,selection_revision INTEGER NOT NULL,grant_id TEXT NOT NULL REFERENCES pcc_sensitive_stepup(id),key_ref TEXT NOT NULL,
+ expires_ms INTEGER NOT NULL CHECK(expires_ms>0),used INTEGER NOT NULL DEFAULT 0 CHECK(used IN(0,1))
+);
+CREATE TRIGGER pcc_sensitive_note_allocation_no_delete BEFORE DELETE ON pcc_sensitive_note_allocation BEGIN SELECT RAISE(ABORT,'retained allocation'); END;
+CREATE TRIGGER pcc_sensitive_note_allocation_used BEFORE UPDATE ON pcc_sensitive_note_allocation WHEN OLD.used=1 OR NEW.used<>1 OR OLD.allocation_id<>NEW.allocation_id OR OLD.note_id<>NEW.note_id OR OLD.owner<>NEW.owner OR OLD.recipient<>NEW.recipient OR OLD.profile_id<>NEW.profile_id OR OLD.generation<>NEW.generation OR OLD.consent_revision<>NEW.consent_revision OR OLD.selection_revision<>NEW.selection_revision OR OLD.grant_id<>NEW.grant_id OR OLD.key_ref<>NEW.key_ref OR OLD.expires_ms<>NEW.expires_ms BEGIN SELECT RAISE(ABORT,'retained allocation'); END;

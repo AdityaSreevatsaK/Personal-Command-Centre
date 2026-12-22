@@ -1,7 +1,8 @@
 // One explicit PRIMARY sensitive mutation executor. Only trusted fixed-domain
 // adapters may supply statements and exact before/after predicates. Never pass
 // client SQL or use the independent proof interface. No replay of open attempts.
-import type {AuthDatabase,Statement} from '../auth/auth-storage';
+import type {AuthDatabase} from '../auth/auth-storage';
+import type {Statement} from './productivity-d1-batch';
 import type {SensitiveMutationAdmission,SensitiveReadAdmission} from './sensitive-primary-read-admission';
 type V=string|number|null;
 export type SensitivePredicate=Readonly<{sql:string;args:readonly V[]}>;
