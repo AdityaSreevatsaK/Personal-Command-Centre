@@ -243,3 +243,18 @@ test('owner-attended self renewal reuses exact enrolled credential, leaves domai
  a.equal(done.consentRevision,3);a.equal(done.enabled,false);a.equal(q.db.prepare('SELECT COUNT(*) n FROM pcc_sensitive_credential').get().n,1);
  a.deepEqual({...q.db.prepare('SELECT enabled,mutation_epoch FROM pcc_sensitive_authority').get()},{enabled:0,mutation_epoch:8});a.equal(await port.finish(q.req(),q.ctx,ticket.challenge,consent,ch.challengeId,q.f.assertion(ch.challenge,{counter:2}),q.resolve),null);
 });
+
+test('signed encrypted SQLite recovery actually restores a new held local copy and refuses stale retention',async t=>{
+ const q=await authority(t),os=require('node:os'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-held-restore-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ for(const n of ['0003_mvp_read_storage.sql','0004_mvp_write_storage.sql'])q.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot',n),'utf8'));
+ for(const n of ['sensitive-note-source-proposed.sql','sensitive-wellness-encrypted-proposed.sql'])q.db.exec(fs.readFileSync(path.join(__dirname,n),'utf8'));
+ const {inspectSnapshot,sealRecoveryBytes,restoreHeldCopy}=require('../scripts/sensitive-recovery-restore.cjs'),owner=q.ctx.principal.ownerId,recipient=q.ctx.recipientScope,meta=inspectSnapshot(q.db,owner,recipient,4);
+ const source=path.join(dir,'source.db');q.db.prepare('VACUUM INTO ?').run(source);
+ const keys=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']),key=randomBytes(32),p={version:1,owner,recipient,generation:4,createdAtMs:Date.now(),...meta};
+ const sealed=sealRecoveryBytes(fs.readFileSync(source),key,p),checkpoint=JSON.stringify({...p,backupDigest:hash(sealed).toString('hex'),backupBytes:sealed.length}),sig=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,Buffer.from(checkpoint))),expected={owner,recipient,generation:4,schemaDigest:p.schemaDigest,minWellnessEpoch:p.wellnessEpoch,minDocumentsEpoch:p.documentsEpoch,latestDigest:hash(checkpoint).toString('hex'),nowMs:Date.now()};
+ const opts={root:fs.realpathSync(dir),output:'held.db',checkpoint,signature:sig,backup:sealed,publicKey:keys.publicKey,key,expected,retentionDigest:p.retentionDigest,receiptsDigest:p.receiptsDigest};
+ await a.rejects(restoreHeldCopy({...opts,retentionDigest:'f'.repeat(64)}));a.equal(fs.existsSync(path.join(dir,'held.db')),false);
+ const result=await restoreHeldCopy(opts);a.equal(result.status,'PCC_SENSITIVE_RESTORED_HELD');a.equal(result.activationAllowed,false);
+ const held=new DatabaseSync(path.join(dir,'held.db'));try{a.deepEqual({...held.prepare('SELECT enabled,reconciled,mutation_epoch FROM pcc_sensitive_authority').get()},{enabled:0,reconciled:0,mutation_epoch:8});a.equal(held.prepare('SELECT revoked FROM pcc_sensitive_consent').get().revoked,1);a.equal(held.prepare('SELECT revoked FROM pcc_sensitive_credential').get().revoked,1);}finally{held.close();}
+ a.equal(q.db.prepare('SELECT enabled FROM pcc_sensitive_authority').get().enabled,1);await a.rejects(restoreHeldCopy(opts));key.fill(0);
+});
