@@ -46,11 +46,12 @@ export function createSensitiveEnrolment(db:AuthDatabase,rawPlan:unknown,config:
   const planDigest=await digest(JSON.stringify(p));
   const stmt=(sql:string,args:readonly V[]=[])=>{if(args.length>100)throw Error('SENSITIVE_UNAVAILABLE');return db.prepare(sql).bind(...args);};
   async function one(sql:string,args:readonly V[]){now();const r=await db.batch([stmt(sql,args)]);now();return r.length===1&&r[0]?.success===true&&r[0].results?.length===1?r[0].results[0]:null;}
+  const pinnedPlan=p;
   async function existing(){
    if(!renewal)return null;
-   const row=await one('SELECT credential_id AS id,public_key_cose AS publicKey,sign_count AS counter FROM pcc_sensitive_credential WHERE owner=? AND recipient=? AND generation=? AND fingerprint=? AND revoked=0 AND '+pre,[p.owner,p.recipient,p.generation,p.fingerprint!,...preArgs]);
+   const row=await one('SELECT credential_id AS id,public_key_cose AS publicKey,sign_count AS counter FROM pcc_sensitive_credential WHERE owner=? AND recipient=? AND generation=? AND fingerprint=? AND revoked=0 AND '+pre,[pinnedPlan.owner,pinnedPlan.recipient,pinnedPlan.generation,pinnedPlan.fingerprint!,...preArgs]);
    if(!exact(row,['id','publicKey','counter'])||typeof row.id!=='string'||typeof row.publicKey!=='string'||typeof row.counter!=='number'||!Number.isSafeInteger(row.counter)||row.counter<0||row.counter>4294967295)return null;
-   return {id:row.id,publicKey:row.publicKey,counter:row.counter,fingerprint:p.fingerprint!};
+   return {id:row.id,publicKey:row.publicKey,counter:row.counter,fingerprint:pinnedPlan.fingerprint!};
   }
   return {p,b,o,deadline,now,fresh,stmt,one,pre,preArgs,auth,authArgs,canonical,planDigest,renewal,rev,existing};
  }
