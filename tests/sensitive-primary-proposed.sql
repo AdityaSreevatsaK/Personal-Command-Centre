@@ -154,3 +154,29 @@ CREATE TABLE pcc_sensitive_task_note_link(
 CREATE UNIQUE INDEX pcc_sensitive_one_task_note ON pcc_sensitive_task_note_link(owner,recipient,generation,task_id) WHERE active=1;
 CREATE TRIGGER pcc_sensitive_task_link_no_delete BEFORE DELETE ON pcc_sensitive_task_note_link BEGIN SELECT RAISE(ABORT,'retained task note'); END;
 CREATE TRIGGER pcc_sensitive_task_link_terminal BEFORE UPDATE ON pcc_sensitive_task_note_link WHEN OLD.active<>1 OR NEW.active<>0 OR OLD.owner<>NEW.owner OR OLD.recipient<>NEW.recipient OR OLD.generation<>NEW.generation OR OLD.task_id<>NEW.task_id OR OLD.note_id<>NEW.note_id BEGIN SELECT RAISE(ABORT,'retained task note'); END;
+
+-- Proposed additive table only. S07 allocates migration after shared health-medical
+-- attempt/receipt/retention constraints and sensitive consent/key custody review.
+CREATE TABLE health_medical_record(
+ owner_id TEXT NOT NULL CHECK(length(owner_id) BETWEEN 1 AND 128 AND owner_id NOT GLOB '*[^A-Za-z0-9_-]*'),
+ recipient TEXT NOT NULL CHECK(length(recipient) BETWEEN 1 AND 128 AND recipient NOT GLOB '*[^A-Za-z0-9_-]*'),
+ profile_id TEXT NOT NULL CHECK(length(profile_id) BETWEEN 1 AND 128 AND profile_id NOT GLOB '*[^A-Za-z0-9_-]*'),
+ kind TEXT NOT NULL CHECK(kind IN('ailments','medicines')),
+ id TEXT NOT NULL CHECK(length(id) BETWEEN 1 AND 128 AND id NOT GLOB '*[^A-Za-z0-9_-]*' AND id NOT IN('write-status','create-target','reconcile')),
+ revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 1 AND 9007199254740990),
+ deleted INTEGER NOT NULL CHECK(deleted IN(0,1)),
+ key_ref TEXT,
+ ciphertext TEXT,
+ PRIMARY KEY(owner_id,recipient,profile_id,kind,id),
+ CHECK((deleted=1 AND key_ref IS NULL AND ciphertext IS NULL) OR (deleted=0 AND typeof(key_ref)='text' AND length(key_ref) BETWEEN 1 AND 128 AND key_ref NOT GLOB '*[^A-Za-z0-9_-]*' AND typeof(ciphertext)='text' AND length(ciphertext) BETWEEN 39 AND 5500 AND ciphertext NOT GLOB '*[^A-Za-z0-9_-]*'))
+);
+
+CREATE TABLE pcc_sensitive_medical_allocation(
+ allocation_id TEXT PRIMARY KEY,id TEXT NOT NULL UNIQUE,owner TEXT NOT NULL,recipient TEXT NOT NULL,profile_id TEXT NOT NULL,generation INTEGER NOT NULL,
+ consent_revision INTEGER NOT NULL,selection_revision INTEGER NOT NULL,grant_id TEXT NOT NULL REFERENCES pcc_sensitive_stepup(id),kind TEXT NOT NULL CHECK(kind IN('ailments','medicines')),
+ expires_ms INTEGER NOT NULL CHECK(expires_ms>0),used INTEGER NOT NULL DEFAULT 0 CHECK(used IN(0,1))
+);
+CREATE TRIGGER pcc_sensitive_medical_allocation_no_delete BEFORE DELETE ON pcc_sensitive_medical_allocation BEGIN SELECT RAISE(ABORT,'retained allocation'); END;
+CREATE TRIGGER pcc_sensitive_medical_allocation_terminal BEFORE UPDATE ON pcc_sensitive_medical_allocation WHEN OLD.used<>0 OR NEW.used<>1 OR OLD.allocation_id<>NEW.allocation_id OR OLD.id<>NEW.id OR OLD.owner<>NEW.owner OR OLD.recipient<>NEW.recipient OR OLD.profile_id<>NEW.profile_id OR OLD.generation<>NEW.generation OR OLD.consent_revision<>NEW.consent_revision OR OLD.selection_revision<>NEW.selection_revision OR OLD.grant_id<>NEW.grant_id OR OLD.kind<>NEW.kind OR OLD.expires_ms<>NEW.expires_ms BEGIN SELECT RAISE(ABORT,'retained allocation'); END;
+CREATE TRIGGER health_medical_no_delete BEFORE DELETE ON health_medical_record BEGIN SELECT RAISE(ABORT,'retained medical record'); END;
+CREATE TRIGGER health_medical_terminal BEFORE UPDATE ON health_medical_record WHEN OLD.deleted<>0 OR NEW.revision<>OLD.revision+1 OR OLD.owner_id<>NEW.owner_id OR OLD.recipient<>NEW.recipient OR OLD.profile_id<>NEW.profile_id OR OLD.kind<>NEW.kind OR OLD.id<>NEW.id BEGIN SELECT RAISE(ABORT,'retained medical record'); END;

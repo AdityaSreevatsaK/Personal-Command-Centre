@@ -1,3 +1,5 @@
+import {createMedicalClient,type MedicalClient} from '../health/medical-client';
+import {WellnessMedicalPanel} from '../health/WellnessMedicalPanel';
 import {TaskNotesHost} from '../productivity/TaskNotesHost';
 import {createNotesTransport} from '../productivity/notes-transport';
 import React,{useEffect,useRef,useState} from 'react';
@@ -89,7 +91,7 @@ function makeHealthClient(gate:SensitiveBrowserSession,scope:SensitiveScope,writ
   }
  });
 }
-type HealthBound={gate:SensitiveBrowserSession;scope:SensitiveScope;write:Grant|null;client:HealthClient};
+type HealthBound={gate:SensitiveBrowserSession;scope:SensitiveScope;write:Grant|null;client:HealthClient;medical:MedicalClient};
 export function SensitiveWellnessHost({session,instanceKey}:Host){
  const [bound,setBound]=useState<HealthBound|null>(null),[profile,setProfile]=useState('self'),[notice,setNotice]=useState('Locked'),[busy,setBusy]=useState(false),[pacer,setPacer]=useState<PacerImportSession|null>(null),[generation,setGeneration]=useState(0);
  const from=useRef<HTMLInputElement>(null),to=useRef<HTMLInputElement>(null),zone=useRef<HTMLInputElement>(null),height=useRef<HTMLInputElement>(null),life=useRetirement(),active=useRef<SensitiveBrowserSession|null>(null);
@@ -99,7 +101,7 @@ export function SensitiveWellnessHost({session,instanceKey}:Host){
   if(active.current||busy)return;setBusy(true);
   const gate=createSensitiveBrowserSession(session,instanceKey,'wellness',profile);active.current=gate;life.current=()=>gate.retire();
   gate.subscribe(()=>{if(active.current===gate){active.current=null;life.current=null;setBound(null);setPacer(null);setBusy(false);setNotice('Access ended.');}});
-  try{const scope=await gate.open();let write:Grant|null=null;try{write=await gate.step('write');}catch{}if(!gate.current())throw unavailable();setBound({gate,scope,write,client:makeHealthClient(gate,scope,write)});setNotice(write?'Unlocked':'Unlocked, read only');}catch{lock();setNotice('Profile consent or passkey could not be verified.');}finally{setBusy(false);}
+  try{const scope=await gate.open();let write:Grant|null=null;try{write=await gate.step('write');}catch{}if(!gate.current())throw unavailable();setBound({gate,scope,write,client:makeHealthClient(gate,scope,write),medical:createMedicalClient(scope.profileId,{verify:gate.verify,csrf:gate.csrf,request:async(path,init)=>gate.raw(path,init,init.method==='DELETE'?await gate.step('delete'):init.method==='GET'||path.includes('/reconcile')?undefined:write??undefined)})});setNotice(write?'Unlocked':'Unlocked, read only');}catch{lock();setNotice('Profile consent or passkey could not be verified.');}finally{setBusy(false);}
  }
  async function initialize(){
   const b=bound;if(!b||!b.write||busy||!b.gate.current())return;
@@ -120,5 +122,5 @@ export function SensitiveWellnessHost({session,instanceKey}:Host){
  }
  if(!bound)return <section className="ha-feature"><h2>Wellness is locked</h2><label>Profile<select value={profile} onChange={e=>setProfile(e.target.value)} disabled={busy}><option value="self">Self</option><option value="mother">Mother (separate verified consent required)</option></select></label><button disabled={busy} type="button" onClick={()=>void unlock()}>Unlock with passkey</button><p role="status">{notice}</p></section>;
  if(pacer)return <PacerImportPanel session={pacer} profileLabel={profile==='self'?'Self':'Mother'} onOverview={()=>{setPacer(null);setGeneration(n=>n+1);}} onReconciled={()=>{setPacer(null);setGeneration(n=>n+1);}}/>;
- return <section className="ha-feature"><button type="button" onClick={lock}>Lock Wellness</button><p role="status">{notice}</p><HealthAnalyticsPanel key={generation} client={bound.client} profileId={bound.scope.profileId} profileLabel={profile==='self'?'Self':'Mother'} sessionKey={instanceKey+':'+generation}/><details><summary>Initialise an empty profile</summary><label>Height (cm, optional)<input ref={height} type="number" min="1" max="300" step="0.1"/></label><button type="button" disabled={busy||!bound.write} onClick={()=>void initialize()}>Create encrypted settings</button></details><article className="ha-card"><h2>Historical Pacer import</h2><label>Export time zone<input ref={zone} defaultValue="Asia/Kolkata"/></label><label>From<input ref={from} type="date" max={today}/></label><label>Through<input ref={to} type="date" max={today} defaultValue={today}/></label><button type="button" disabled={busy} onClick={()=>void approve()}>Authorise local CSV preview</button></article></section>;
+ return <section className="ha-feature"><button type="button" onClick={lock}>Lock Wellness</button><p role="status">{notice}</p><HealthAnalyticsPanel key={generation} client={bound.client} profileId={bound.scope.profileId} profileLabel={profile==='self'?'Self':'Mother'} sessionKey={instanceKey+':'+generation}/><WellnessMedicalPanel client={bound.medical} kind="ailments"/><WellnessMedicalPanel client={bound.medical} kind="medicines"/><details><summary>Initialise an empty profile</summary><label>Height (cm, optional)<input ref={height} type="number" min="1" max="300" step="0.1"/></label><button type="button" disabled={busy||!bound.write} onClick={()=>void initialize()}>Create encrypted settings</button></details><article className="ha-card"><h2>Historical Pacer import</h2><label>Export time zone<input ref={zone} defaultValue="Asia/Kolkata"/></label><label>From<input ref={from} type="date" max={today}/></label><label>Through<input ref={to} type="date" max={today} defaultValue={today}/></label><button type="button" disabled={busy} onClick={()=>void approve()}>Authorise local CSV preview</button></article></section>;
 }

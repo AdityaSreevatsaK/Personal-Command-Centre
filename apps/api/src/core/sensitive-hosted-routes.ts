@@ -1,3 +1,6 @@
+import {parseMedicalOperation} from '../modules/health/api-contract';
+import {medicalId} from '../modules/health/medical';
+import {createPrimaryMedical} from './sensitive-medical';
 // Explicit hosted primary-sensitive mount. No independently witnessed proof
 // substitution. An absent/invalid binding never changes ordinary feature access.
 import type {ApplicationContext,ModuleHandler} from './application';
@@ -96,6 +99,28 @@ export function createSensitiveHostedRoutes(o:SensitiveHostedOptions,resolve:Res
     const port=store.open(a,m,r.headers.get('X-PCC-Key-Ref'),taskId);if(!port)return denied(id);
     const handler=createNotesRoute(async()=>port,freshRequest=>resolve(freshRequest),envelopeBytes,c.origin,clock);
     return method==='GET'?handler.read(r,ctx,id):handler.mutate(r,ctx,id);
+   }
+   const med=parseMedicalOperation(path);
+   if(med){
+    if(med.profileId!==profile||!med.methods.includes(method))return denied(id,403);
+    const readOnly=method==='GET'||med.tail==='reconcile',m=readOnly?null:await mutation(method==='DELETE'?'delete':'write');
+    if(!readOnly&&!m)return denied(id);
+    const port=await createPrimaryMedical(db,a,m,o.wellnessRing,key,Number(o.writeVersion),med.kind,clock);if(!port)return denied(id,503);
+    if(method==='GET'){
+     if(med.tail==='write-status'&&!u.search)return ok(await port.status(signal));
+     if(med.tail!==null||!/^\\?limit=10(?:&cursor=[A-Za-z0-9_-]{1,128})?$/.test(u.search))return denied(id,400);
+     return ok(await port.list(u.searchParams.get('cursor'),signal));
+    }
+    if(u.search)return denied(id,400);
+    if(med.tail==='create-target'){if(!exact(await post(),[]))return denied(id,400);return ok(await port.allocate(signal));}
+    if(med.tail==='reconcile'){const x=await post();if(!exact(x,['key'])||!opaque(x.key))return denied(id,400);return ok(await port.reconcile(x.key,signal));}
+    const idem=r.headers.get('Idempotency-Key'),match=r.headers.get('If-Match');if(!opaque(idem))return denied(id,400);
+    if(method==='POST'){const x=await post();if(!exact(x,['id','allocationId','data'])||!medicalId(x.id)||!opaque(x.allocationId)||r.headers.get('If-None-Match')!=='*'||match!==null)return denied(id,400);return ok(await port.submit('create',x.id,x.allocationId,idem,null,x.data,signal));}
+    if(!medicalId(med.tail)||match===null||!/^"[1-9][0-9]{0,15}"$/.test(match))return denied(id,400);
+    const expected=Number(match.slice(1,-1));if(!revision(expected))return denied(id,400);
+    if(method==='PATCH'){const x=await json(r,4096);if(!exact(x,['data']))return denied(id,400);return ok(await port.submit('replace',med.tail,null,idem,expected,x.data,signal));}
+    if(method==='DELETE'){if(r.body){const rd=r.body.getReader();try{const x=await rd.read();if(!x.done)return denied(id,400);}finally{await rd.cancel().catch(()=>{});rd.releaseLock();}}return ok(await port.submit('delete',med.tail,null,idem,expected,null,signal));}
+    return denied(id,400);
    }
    const today=new Date(clock()+19800000).toISOString().slice(0,10),base='/api/v1/health/'+profile;
    if(path===base+'/summary'&&method==='GET'){
