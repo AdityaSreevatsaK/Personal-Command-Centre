@@ -67,8 +67,8 @@ export const migrationPins=Object.freeze([
     "blob": "e29006d680e006e3a5cc5eb6532afaea4b02b80241df485e0ddb532272a16574"
   },
   {
-    "name": "0010_mvp_public_ai_attempt.sql",
-    "blob": "fdbdc7508d9f204a1c91a2da745f71f50ca657ba56a91a627cc31543e3ea3e14"
+    "name": "0010_mvp_editorial_news_sources.sql",
+    "blob": "b2e108171db0ea765cd47e9844e9a8624a69240b0f90f94822f448084119bf9d"
   }
 ]);
 export const schemaSQL="SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name,1,7)<>'sqlite_' AND name NOT IN('_cf_KV','d1_migrations') ORDER BY name";
@@ -77,7 +77,11 @@ export const readySQL="SELECT (SELECT COUNT(*) FROM tx_authority) AS authorities
 export const gatewaySQL="SELECT (SELECT COUNT(*) FROM tx_source WHERE kind='gateway-directory' AND id='directory') AS gateway,(SELECT COUNT(*) FROM tx_source s JOIN tx_authority a ON a.owner=s.owner JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner AND t.recipient=a.recipient AND t.recovery_epoch=a.recovery_epoch AND t.allowed=1 WHERE s.kind='gateway-directory' AND s.id='directory') AS retained";
 export const basePolicies=['PCC_AUTH_KEY_HEX','PCC_PILOT_CONFIG'];
 export const policyNames=stage=>[...basePolicies,'PCC_OWNER_PRIMARY_TASKS_POLICY','PCC_PUBLIC_NEWS_POLICY',...(stage>=9?['PCC_OWNER_PRIMARY_GATEWAY_POLICY']:[])];
-export const optionalAI=stage=>stage===10?['PCC_PUBLIC_AI_POLICY','PCC_PUBLIC_AI_GROQ_KEY','PCC_PUBLIC_AI_CF_KEY','PCC_PUBLIC_AI_CF_ACCOUNT']:[];
+// Source-only stage10 has no AI bindings. Scheduler secrets require an exact
+// independently reviewed protected source pin, never merely the schema stage.
+export const optionalAI=()=>[];
+export const reviewedNewsSources=Object.freeze([]);
+export const optionalBindings=(stage,source)=>stage===10&&reviewedNewsSources.includes(source)?['PCC_NEWS_SCHEDULE_TOKEN']:[];
 export function pinnedFiles(dir,stage){
  check([7,8,9,10].includes(stage),'PCC_STAGE_DENIED');
  const expected=migrationPins.slice(0,stage),names=fs.readdirSync(dir).filter(n=>n.endsWith('.sql')).sort();
@@ -111,10 +115,10 @@ export function api(account,token,transport=fetch){
 export function readD1(request,db){
  check(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(db));const allowed=new Set([schemaSQL,historySQL,readySQL,gatewaySQL,diagnosticEmptySQL]);return async sql=>{check(allowed.has(sql),'PCC_READ_ONLY_SQL_DENIED');return readReply(await request('/d1/database/'+db+'/query','POST',{sql}));};
 }
-export async function verifyRemote({stage,files,db,pagesRequest,d1Request}){
- target((await pagesRequest('/pages/projects/taiyou-home')).result,db,policyNames(stage),optionalAI(stage));
+export async function verifyRemote({stage,files,db,pagesRequest,d1Request,source}){
+ target((await pagesRequest('/pages/projects/taiyou-home')).result,db,policyNames(stage),optionalBindings(stage,source));
  const meta=(await d1Request('/d1/database/'+db)).result;check(meta?.uuid===db&&meta.name==='pcc-hosted-synthetic-pilot-db');
  const read=readD1(d1Request,db),count=prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage));check(count===stage,'PCC_PENDING_MIGRATIONS_DENIED');const compatibility=await verifyCompatibleSchema(read,referenceSchema(files,count));
  const a=await read(readySQL);check(a.length===1);ready(a[0]);if(stage>=9){const g=await read(gatewaySQL);check(g.length===1);gatewayReady(g[0]);}check(prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage))===stage);await verifyCompatibleSchema(read,referenceSchema(files,count),compatibility.retainedDiagnostic);return true;
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){try{const [dir,n]=process.argv.slice(2),stage=Number(n);check(process.argv.length===4);await verifyRemote({stage,files:pinnedFiles(dir,stage),db:process.env.PCC_EXISTING_D1_ID,pagesRequest:api(process.env.CLOUDFLARE_ACCOUNT_ID,process.env.PCC_PAGES_TOKEN),d1Request:api(process.env.CLOUDFLARE_ACCOUNT_ID,process.env.PCC_D1_READ_TOKEN)});console.log('PCC_PRODUCTION_SCHEMA_COMPATIBLE');}catch{console.error('PCC_PRODUCTION_PREREQUISITES_DENIED');process.exitCode=1;}}
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){try{const [dir,n,source]=process.argv.slice(2),stage=Number(n);check([4,5].includes(process.argv.length));await verifyRemote({stage,source,files:pinnedFiles(dir,stage),db:process.env.PCC_EXISTING_D1_ID,pagesRequest:api(process.env.CLOUDFLARE_ACCOUNT_ID,process.env.PCC_PAGES_TOKEN),d1Request:api(process.env.CLOUDFLARE_ACCOUNT_ID,process.env.PCC_D1_READ_TOKEN)});console.log('PCC_PRODUCTION_SCHEMA_COMPATIBLE');}catch{console.error('PCC_PRODUCTION_PREREQUISITES_DENIED');process.exitCode=1;}}
