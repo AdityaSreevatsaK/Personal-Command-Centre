@@ -1,0 +1,56 @@
+-- Proposed additive component of the one shared sensitive-primary migration.
+-- No production ordinal or execution is authorised. No bootstrap/seed grants.
+-- Used by isolated native tests, awaiting the actual verifier/consent/receipt
+-- integration, final migration allocation and independent review.
+CREATE TABLE pcc_sensitive_authority(
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,domain TEXT NOT NULL CHECK(domain IN('wellness','documents')),
+ generation INTEGER NOT NULL CHECK(typeof(generation)='integer' AND generation>0),
+ authority_epoch INTEGER NOT NULL CHECK(authority_epoch>0),recovery_epoch INTEGER NOT NULL CHECK(recovery_epoch>0),config_revision INTEGER NOT NULL CHECK(config_revision>0),policy_revision INTEGER NOT NULL CHECK(policy_revision>0),
+ mutation_epoch INTEGER NOT NULL CHECK(typeof(mutation_epoch)='integer' AND mutation_epoch BETWEEN 0 AND 9007199254740991),
+ enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN(0,1)),reconciled INTEGER NOT NULL DEFAULT 0 CHECK(reconciled IN(0,1)),
+ PRIMARY KEY(owner,recipient,domain)
+);
+CREATE TABLE pcc_sensitive_consent(
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,domain TEXT NOT NULL,profile_id TEXT NOT NULL,
+ generation INTEGER NOT NULL CHECK(generation>0),revision INTEGER NOT NULL CHECK(revision>0),
+ kind TEXT NOT NULL CHECK(kind IN('self','delegated')),ceremony_ref TEXT NOT NULL CHECK(length(ceremony_ref) BETWEEN 32 AND 128 AND ceremony_ref NOT GLOB '*[^A-Za-z0-9_-]*'),
+ issued_ms INTEGER NOT NULL CHECK(issued_ms>=0),expires_ms INTEGER NOT NULL CHECK(expires_ms>issued_ms),
+ read_allowed INTEGER NOT NULL DEFAULT 0 CHECK(read_allowed IN(0,1)),write_allowed INTEGER NOT NULL DEFAULT 0 CHECK(write_allowed IN(0,1) AND write_allowed<=read_allowed),
+ import_allowed INTEGER NOT NULL DEFAULT 0 CHECK(import_allowed IN(0,1) AND import_allowed<=write_allowed),revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN(0,1)),
+ PRIMARY KEY(owner,recipient,domain,profile_id),
+ FOREIGN KEY(owner,recipient,domain) REFERENCES pcc_sensitive_authority(owner,recipient,domain)
+);
+CREATE TABLE pcc_sensitive_credential(
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,fingerprint TEXT NOT NULL CHECK(length(fingerprint)=64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
+ generation INTEGER NOT NULL CHECK(generation>0),public_key_cose TEXT NOT NULL CHECK(length(public_key_cose) BETWEEN 1 AND 4096),
+ sign_count INTEGER NOT NULL CHECK(typeof(sign_count)='integer' AND sign_count BETWEEN 0 AND 4294967295),
+ revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN(0,1)),PRIMARY KEY(owner,recipient,fingerprint)
+);
+CREATE TABLE pcc_sensitive_selection(
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,domain TEXT NOT NULL,session_id TEXT NOT NULL,profile_id TEXT NOT NULL,
+ generation INTEGER NOT NULL CHECK(generation>0),revision INTEGER NOT NULL CHECK(revision>0),consent_revision INTEGER NOT NULL CHECK(consent_revision>0),
+ expires_ms INTEGER NOT NULL CHECK(expires_ms>0),revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN(0,1)),
+ PRIMARY KEY(owner,recipient,domain,session_id),
+ FOREIGN KEY(owner,recipient,domain,profile_id) REFERENCES pcc_sensitive_consent(owner,recipient,domain,profile_id)
+);
+CREATE TABLE pcc_sensitive_challenge(
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 32 AND 128 AND id NOT GLOB '*[^A-Za-z0-9_-]*'),
+ challenge_hash TEXT NOT NULL UNIQUE CHECK(length(challenge_hash)=64 AND challenge_hash NOT GLOB '*[^0-9a-f]*'),
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,domain TEXT NOT NULL,profile_id TEXT NOT NULL,session_id TEXT NOT NULL,
+ generation INTEGER NOT NULL CHECK(generation>0),policy_revision INTEGER NOT NULL CHECK(policy_revision>0),consent_revision INTEGER NOT NULL CHECK(consent_revision>0),selection_revision INTEGER NOT NULL CHECK(selection_revision>0),
+ purpose TEXT NOT NULL CHECK(purpose IN('read','write','import','delete','consent','key-recovery')),
+ issued_ms INTEGER NOT NULL CHECK(issued_ms>=0),expires_ms INTEGER NOT NULL CHECK(expires_ms-issued_ms BETWEEN 1 AND 120000),
+ consumed_ms INTEGER CHECK(consumed_ms IS NULL OR (consumed_ms>=issued_ms AND consumed_ms<expires_ms)),
+ FOREIGN KEY(owner,recipient,domain,profile_id) REFERENCES pcc_sensitive_consent(owner,recipient,domain,profile_id)
+);
+CREATE TABLE pcc_sensitive_stepup(
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 32 AND 128 AND id NOT GLOB '*[^A-Za-z0-9_-]*'),
+ challenge_id TEXT NOT NULL UNIQUE REFERENCES pcc_sensitive_challenge(id),
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,domain TEXT NOT NULL,profile_id TEXT NOT NULL,session_id TEXT NOT NULL,
+ generation INTEGER NOT NULL CHECK(generation>0),policy_revision INTEGER NOT NULL CHECK(policy_revision>0),consent_revision INTEGER NOT NULL CHECK(consent_revision>0),selection_revision INTEGER NOT NULL CHECK(selection_revision>0),
+ fingerprint TEXT NOT NULL,purpose TEXT NOT NULL CHECK(purpose IN('read','write','import','delete','consent','key-recovery')),uv INTEGER NOT NULL CHECK(uv=1),
+ issued_ms INTEGER NOT NULL CHECK(issued_ms>=0),expires_ms INTEGER NOT NULL CHECK(expires_ms-issued_ms BETWEEN 1 AND 600000 AND (purpose NOT IN('delete','consent','key-recovery') OR expires_ms-issued_ms<=120000)),
+ revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN(0,1)),
+ FOREIGN KEY(owner,recipient,domain,profile_id) REFERENCES pcc_sensitive_consent(owner,recipient,domain,profile_id),
+ FOREIGN KEY(owner,recipient,fingerprint) REFERENCES pcc_sensitive_credential(owner,recipient,fingerprint)
+);
