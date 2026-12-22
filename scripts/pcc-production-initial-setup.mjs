@@ -53,7 +53,7 @@ async function main(){
  const control=fs.realpathSync(fileURLToPath(new URL('../',import.meta.url)));
  const input=fs.realpathSync(process.argv[2]),root=fs.realpathSync(path.dirname(input));
  const q=JSON.parse(file(input,8192).toString('utf8')),keys=['accountId','databaseId','ownerConfigFile','sourceDir','controlSha','releaseSha','stage','wranglerRoot','pagesTokenFile','d1ReadTokenFile','restrictedTokensConfirmed'];
- check(q&&Object.keys(q).length===keys.length&&keys.every(k=>Object.hasOwn(q,k))&&q.restrictedTokensConfirmed===true&&[7,8,9,10].includes(q.stage)&&uuid(q.databaseId)&&/^[a-f0-9]{32}$/i.test(q.accountId)&&/^[a-f0-9]{64}$/.test(q.controlSha)&&/^[a-f0-9]{64}$/.test(q.releaseSha));
+ check(q&&Object.keys(q).length===keys.length&&keys.every(k=>Object.hasOwn(q,k))&&q.restrictedTokensConfirmed===true&&[7,8,9].includes(q.stage)&&uuid(q.databaseId)&&/^[a-f0-9]{32}$/i.test(q.accountId)&&/^[a-f0-9]{64}$/.test(q.controlSha)&&/^[a-f0-9]{64}$/.test(q.releaseSha));
  const source=fs.realpathSync(q.sourceDir),wr=fs.realpathSync(q.wranglerRoot),ownerFile=fs.realpathSync(q.ownerConfigFile);
  check(!within(root,control)&&!within(root,source)&&!within(root,wr)&&!within(control,root)&&!within(source,root)&&!within(wr,root)&&!within(control,ownerFile)&&!within(source,ownerFile)&&!within(wr,ownerFile),'PCC_PRIVATE_PATH_DENIED');
  // The encrypted/private directory and owner-exclusive control are operator
@@ -184,7 +184,7 @@ async function main(){
   beforeWrite();const ack=await request(dbRoute,'POST',{batch:statements.map(sql=>({sql}))});
   check(Array.isArray(ack.result)&&ack.result.length===5&&ack.result.every(x=>x.success===true),'PCC_GATEWAY_BATCH_ACK_UNKNOWN');
   exactOne(await read(g.verifyGateway),'exact_gateway_initial_state',1);mark('GATEWAY_INITIALISED');
-  if(q.stage===10)await stageFiles(10); // optional public accounting schema only; never configure AI keys
+  // Stage10 requires the separately reviewed existing-production source transition.
  }
  mark('MIGRATIONS_VERIFIED');report('MIGRATIONS_VERIFIED');
  step('PRODUCTION_POLICIES');
