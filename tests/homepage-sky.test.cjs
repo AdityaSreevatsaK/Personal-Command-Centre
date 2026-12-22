@@ -1,6 +1,9 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
-const {homeHeadlines,nextFestival}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
+const {homeHeadlines,nextFestival,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
+const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
+const {createPublicNews}=require('../.build/apps/web/src/modules/workspace/public-news.js');
+const {ReadError}=require('../.build/apps/web/src/core/scoped-read.js');
 const {prioritySentence}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
 const ist=(day,time)=>Date.parse(day+'T'+time+':00+05:30'),near=(actual,h,m)=>assert.ok(Math.abs(actual-(h*60+m))<=5,clockLabel(actual));
 test('Bengaluru sun times stay within five minutes across the year',()=>{let t=sunTimes(ist('2026-12-22','12:00'));near(t.sunrise,6,37);near(t.sunset,17,59);t=sunTimes(ist('2027-06-21','12:00'));near(t.sunrise,5,54);near(t.sunset,18,48);});
@@ -15,3 +18,24 @@ const view=(items,status='fresh',calendar=[])=>({version:2,briefing:items?{fresh
 test('headlines prefer recent news over research and vary desks',()=>{const r=homeHeadlines(view([headline('r','ai_ml','2027-01-10','research_preprint'),headline('a','national','2027-01-09'),headline('b','national','2027-01-08'),headline('c','economy','2027-01-07')]),now);assert.equal(r.state,'current');assert.equal(r.lead.id,'a');assert.deepEqual(r.more.map(x=>x.id),['c','r','b']);});
 test('old or missing coverage is labelled, never hidden as current',()=>{assert.equal(homeHeadlines(view(null),now),null);assert.equal(homeHeadlines(view([headline('a','national','2027-01-09')],'stale'),now).state,'older');assert.equal(homeHeadlines(view([headline('a','national','2027-01-09')]),now+2*86400000).state,'older');});
 test('next festival counts IST days and skips past and leave-only rows',()=>{const rows=[festival('republic-day','2027-01-12'),festival('makara-sankranti','2027-01-15'),festival('christmas','2027-12-25')];let r=nextFestival(view(null,'fresh',rows),now);assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.days,5);r=nextFestival(view(null,'fresh',rows),ist('2027-01-15','00:01'));assert.equal(r.days,0);assert.equal(nextFestival(view(null,'fresh',rows),ist('2027-01-16','00:01')).festival.id,'christmas');assert.equal(nextFestival(view(null,'fresh',rows),ist('2027-12-26','08:00')),null);});
+test('the festival card names the full date and adds only a different year',()=>{assert.equal(festivalDay('2027-01-15',now),'Friday, 15 January');assert.equal(festivalDay('2027-01-15',ist('2026-12-23','08:00')),'Friday, 15 January 2027');assert.deepEqual([0,1,23].map(countdown),['Today','Tomorrow','in 23 days']);});
+const settled=async(store,done=x=>!x.pending)=>{while(!done(store.getSnapshot()))await new Promise(next=>{const stop=store.subscribe(()=>{stop();next();});});return store.getSnapshot();};
+test('a failed summary retries within its budget and keeps the last good value labelled',async()=>{
+ let calls=0,current=true,answer=async()=>'first';const read=createResilientRead(()=>{calls++;return answer();},()=>current,[1,1]);
+ read.load();assert.equal((await settled(read)).data,'first');assert.equal(staleNotice(read.getSnapshot(),'9:40'),null);
+ answer=async()=>{throw new ReadError('timeout');};calls=0;read.load();const failed=await settled(read);assert.deepEqual(failed,{data:'first',pending:false,failure:'timeout'});assert.equal(calls,3);
+ assert.equal(staleNotice(failed,'9:40'),'Showing 9:40 data. Couldn’t update: the server took too long to answer.');
+ await new Promise(done=>setTimeout(done,20));assert.equal(calls,3,'no retry after the budget');
+ answer=async()=>{current=false;throw new ReadError('ended');};calls=0;read.load();await settled(read);assert.equal(calls,1,'an ended session is never retried');
+ current=true;answer=async()=>{throw new ReadError('declined');};calls=0;read.load();await settled(read,x=>x.failure!==null);read.cancel();await new Promise(done=>setTimeout(done,20));assert.equal(calls,1,'leaving the page cancels the retry');
+});
+test('an empty news cache is fetched once, never in a loop, and is never called retained',async()=>{
+ const sources=['un-geneva','arxiv-ai','ht-india','ht-world','ht-technology'],none={freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null};
+ const empty=nextAttemptAt=>({version:2,briefing:none,calendar:none,sources:sources.map(source=>({source,status:'unavailable',observedAt:null,nextAttemptAt}))});
+ let posts=0,saved=empty(null);const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'csrf',subscribe:()=>()=>{}};
+ const news=createPublicNews(session,'instance',async(_path,init)=>{if(init.method==='POST'){posts++;assert.equal(init.headers['X-CSRF-Token'],'csrf');return new Response(null,{status:503});}return Response.json({ok:true,data:saved});});
+ news.open();await settled(news.briefing);news.refreshIfEmpty();news.refreshIfEmpty();assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Fetching them now/);
+ await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.open();await settled(news.briefing);news.refreshIfEmpty();assert.equal(posts,1);
+ const {result}=news.refreshing.getSnapshot(),view=news.briefing.getSnapshot().data;assert.deepEqual(result,{ok:false,failure:'declined'});assert.equal(newsNotice(view,{running:false,result},Date.now()),'Couldn’t fetch headlines: the server declined the request. Nothing is saved yet.');
+ assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,result:{ok:true,claimed:5,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
+});
