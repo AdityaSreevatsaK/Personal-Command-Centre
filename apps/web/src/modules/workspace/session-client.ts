@@ -18,10 +18,16 @@ function decode(x:unknown,now:number):Readonly<{csrf:string;expiresAtMs:number}>
 }
 export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,newKey=()=>crypto.randomUUID()){
  let credential:Credential|null=null,closed=false,operation:AbortController|null=null,timer:ReturnType<typeof setTimeout>|null=null,verifying:Promise<void>|null=null;
+ // Only callers queued before the same network dispatch share a fresh scope check.
+ // A later pre/post check must never join an already-dispatched request.
+ type Waiter={signal:AbortSignal;finish:(ok:boolean)=>void};
+ type ScopeBatch={key:string;prior:Credential;abort:AbortController;waiters:Set<Waiter>};
+ let queued:ScopeBatch|null=null;const scopeBatches=new Set<ScopeBatch>();
+ function cancelScopeBatches(){queued=null;for(const b of scopeBatches){b.abort.abort();for(const w of [...b.waiters])w.finish(false);}scopeBatches.clear();}
  let snapshot:SessionState=Object.freeze({status:'checking',instanceKey:null,expiresAtMs:null,capabilities:Object.freeze([]),notice:''});
  const listeners=new Set<()=>void>();
  function emit(status:SessionState['status'],notice=''){snapshot=Object.freeze({...(credential?.displayName===undefined?{}:{displayName:credential.displayName}),status,instanceKey:credential?.instanceKey??null,expiresAtMs:credential?.expiresAtMs??null,capabilities:credential?.capabilities??Object.freeze([]),notice});for(const fn of listeners)fn();}
- function clear(){credential=null;if(timer!==null)clearTimeout(timer);timer=null;}
+ function clear(){credential=null;cancelScopeBatches();if(timer!==null)clearTimeout(timer);timer=null;}
  function retire(status:'anonymous'|'unavailable',notice:string){operation?.abort();operation=null;clear();emit(status,notice);}
  function current(key:string){if(closed||credential?.instanceKey!==key)return false;if(credential.expiresAtMs<=clock()){retire('anonymous','Session expired. Sign in again.');return false;}return true;}
  function schedule(key:string){if(!current(key))return;timer=setTimeout(()=>{if(current(key))schedule(key);},Math.min(2147483647,Math.max(1,credential!.expiresAtMs-clock())));}
@@ -42,14 +48,41 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
   }catch{if(!closed&&operation===abort)retire('unavailable','Session could not be verified.');}
  }
  // Recheck the exact status credential; never rebind an existing protected view.
- async function verifyCurrent(key:string,signal:AbortSignal):Promise<boolean>{
-  if(signal.aborted||!current(key))return false;const prior=credential!;
-  try{const me=await call(controllerPath('getSessionScope'),{method:'GET',signal});if(signal.aborted||!current(key))return false;
-   // /me independently resolves the same owner session + scope and returns exact
-   // csrf, expiry, capabilities and write admission. Recheck against prior, not
-   // a caller claim; no TTL reuse or skipping pre/post verification.
-   if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),prior,clock());if(signal.aborted||!current(key))return false;if(!scope||scope.preferencesWritable!==prior.preferencesWritable||scope.displayName!==prior.displayName||!sameCapabilities(scope.capabilities,prior.capabilities))throw Error('UNAVAILABLE');return true;
-  }catch{if(!signal.aborted&&current(key))retire('unavailable','Session changed or could not be verified.');return false;}
+ function verifyCurrent(key:string,signal:AbortSignal):Promise<boolean>{
+  if(signal.aborted||!current(key))return Promise.resolve(false);
+  const prior=credential!;
+  let batch=queued;
+  if(!batch||batch.prior!==prior||batch.key!==key||batch.abort.signal.aborted){
+   batch={key,prior,abort:new AbortController(),waiters:new Set()};queued=batch;scopeBatches.add(batch);
+   const captured=batch;queueMicrotask(()=>{void dispatchScope(captured);});
+  }
+  const shared=batch;
+  return new Promise<boolean>(resolve=>{
+   const waiter:Waiter={signal,finish(ok){signal.removeEventListener('abort',onAbort);shared.waiters.delete(waiter);resolve(ok);if(shared.waiters.size===0){shared.abort.abort();scopeBatches.delete(shared);if(queued===shared)queued=null;}}};
+   const onAbort=()=>waiter.finish(false);
+   shared.waiters.add(waiter);signal.addEventListener('abort',onAbort,{once:true});
+   if(signal.aborted)onAbort();
+  });
+ }
+ async function dispatchScope(batch:ScopeBatch){
+  if(queued===batch)queued=null;
+  const {key,prior,abort}=batch,signal=AbortSignal.any([abort.signal,AbortSignal.timeout(15000)]);
+  let valid=false;
+  try{
+   if(signal.aborted||batch.waiters.size===0||!current(key)||credential!==prior)return;
+   const me=await call(controllerPath('getSessionScope'),{method:'GET',signal});
+   if(signal.aborted||!current(key)||credential!==prior)return;
+   if(me.status!==200)throw Error('UNAVAILABLE');
+   const scope=decodeScope(await boundedJson(me),prior,clock());
+   if(signal.aborted||!current(key)||credential!==prior)return;
+   if(!scope||scope.preferencesWritable!==prior.preferencesWritable||scope.displayName!==prior.displayName||!sameCapabilities(scope.capabilities,prior.capabilities))throw Error('UNAVAILABLE');
+   valid=true;
+  }catch{if(!abort.signal.aborted&&current(key)&&credential===prior)retire('unavailable','Session changed or could not be verified.');}
+  finally{
+   const approved=valid&&!signal.aborted&&current(key)&&credential===prior;
+   for(const waiter of [...batch.waiters])waiter.finish(approved&&!waiter.signal.aborted);
+   scopeBatches.delete(batch);
+  }
  }
  async function logout(){
   const key=credential?.instanceKey;if(!key||!current(key))return;
