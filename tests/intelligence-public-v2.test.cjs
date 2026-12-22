@@ -34,6 +34,15 @@ test('client rejects wrong category, URL, false coverage, date-kind and calendar
 
 test('session lost during final independent authority I/O and IST rollover deny the returned projection',async t=>{const h=setup(t);h.mutateAuthority((x,c)=>{if(c===3)h.modifyResolve(()=>null);return x;});a.equal((await h.run()).ok,false);a.equal(h.reads(),1);h.modifyResolve(x=>x);h.mutateAuthority(x=>x);const now=Date.parse('2026-12-17T18:29:59.000Z');h.setNow(now);const b={...h.b,principal:{...h.b.principal,expiresAtMs:now+60000},requestNowMs:now,scopeExpiresAtMs:now+60000};const auth={...h.authority(),authorityExpiresAtMs:now+60000,news:h.authority().news.map(x=>({...x,policy:{...x.policy,validUntil:iso(now+60000)}})),calendar:null};h.setAuthority(auth);for(const row of h.rows){const p=auth.news.find(x=>x.source===row.key).policy,raw=JSON.parse(row.snapshotJson);raw.policy=p;const s=JSON.stringify(raw),d=digest(s);h.put({...row,digest:d,snapshotJson:s});h.setAuthority({...h.authority(),news:h.authority().news.map(x=>x.source===row.key?{...x,digest:d}:x)});}const store=createPublicV2ReadStore(h.port,b,h.abort.signal,h.clock);a.ok(await store.readVerified(b.principal.ownerId));h.setNow(now+2000);a.equal(store.validAt(h.clock(),h.clock()),false);});
 
+test('every reviewed server row passes the client decoder, including December 2026',()=>{
+ const {reviewedKarnatakaCalendar,CALENDAR_CHECKED_AT}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar');
+ const now=Date.parse(CALENDAR_CHECKED_AT),rows=reviewedKarnatakaCalendar(now);a.ok(rows);
+ const view=data=>decodePublicIntelligence({version:2,briefing:{freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null},calendar:{freshness:{status:'fresh',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data}},now);
+ a.deepEqual(view(rows)?.calendar.data,rows);
+ a.ok(filterCalendar(rows,'2026-12','all').some(x=>x.id==='hanumad-vrata-2026'&&x.date==='2026-12-22'));
+ a.equal(view(rows.map(x=>x.id==='hanumad-vrata-2026'?{...x,date:'2026-12-21'}:x)),null);
+});
+
 test('manual Ugadi corroboration traverses independently admitted calendar and exact client decoder',async t=>{
  const h=setup(t),drik='https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027',manual='https://www.mypanchang.com/ugadi?locid=8388604&yr=2027';
  const record=JSON.parse(h.calendar.snapshotJson),ugadi=record.rows.find(x=>x.id==='yugadi');a.ok(ugadi);a.equal(ugadi.date,'2027-04-07');ugadi.sources=[drik,manual];
