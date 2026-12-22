@@ -1,3 +1,4 @@
+import {ownerDisplayName} from '../../../packages/shared-core/owner-presentation';
 import {initialisePilot,pilotDenied,integer,object,classifyPilotConfig,CIMD_PATH,PILOT_CALLBACK_PATH,configCurrent,type PilotConfig as Config} from './auth/pilot-readiness';
 import {beginInitialisationProbe,diagnosticMode,INIT_PROOF,type InitStage} from './auth/pilot-init-diagnostic';
 import {beginPilotCallbackDiagnostic,type CallbackStage} from './auth/callback-diagnostic';
@@ -21,7 +22,7 @@ const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.free
  claims_clock:'CLAIMS_CLOCK',claims_issuer:'CLAIMS_ISSUER',claims_subject:'CLAIMS_SUBJECT',claims_audience:'CLAIMS_AUDIENCE',
  claims_nonce:'CLAIMS_NONCE',claims_time:'CLAIMS_TIME',claims_hash:'TOKEN_HASH',final_clock:'TOKEN_TIME'
 });
-export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_OWNER_PRIMARY_GATEWAY_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string}>;
+export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_OWNER_PRIMARY_GATEWAY_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string;PCC_OWNER_PRESENTATION?:string;PCC_NEWS_SCHEDULE_TOKEN?:string}>;
 const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/authorize',tokenEndpoint=issuer+'/oauth/token',jwksUri=issuer+'/oauth/jwks';
 async function readinessStatus(db:DB,c:Config,clock:()=>number):Promise<InitStage>{
  const start=clock();if(!configCurrent(c,start))return 'D1_CLOCK_UNVERIFIED';
@@ -32,6 +33,15 @@ async function readinessStatus(db:DB,c:Config,clock:()=>number):Promise<InitStag
  const r=rows[0],x=r?.results?.[0];if(r?.success!==true||!Array.isArray(r.results))return 'D1_RESULT_UNVERIFIED';
  if(r.results.length===0)return 'D1_AUTHORITY_NOT_READY';
  return r.results.length===1&&object(x)&&x.ready===1?'ROOT_READY':'D1_RESULT_UNVERIFIED';
+}
+// Optional private owner presentation configuration; invalid values leave login intact.
+function configuredDisplayName(raw:unknown,c:Config):string|null{
+ try{
+  if(c.mode!=='owner-read-only'||typeof raw!=='string'||raw.length>1024)return null;
+  const x:unknown=JSON.parse(raw);
+  if(!object(x)||Object.keys(x).length!==6||!['mode','origin','owner','recipient','configRevision','displayName'].every(k=>Object.hasOwn(x,k))||x.mode!=='owner-presentation-v1'||x.origin!==c.origin||x.owner!==c.ownerId||x.recipient!==c.recipient||x.configRevision!==c.configRevision)return null;
+  return ownerDisplayName(x.displayName);
+ }catch{return null;}
 }
 export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=Date.now){
  return Object.freeze({async fetch(request:Request,env:PilotBindings):Promise<Response>{
@@ -47,6 +57,7 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  const init=await initialisePilot(env,hasDb&&hasAssets,clock,request);
  if(!init.ok)return deny(init.stage,init.stage==='REQUEST_FORBIDDEN'?403:503);
  const {config:c,authKey,secret}=init;
+ const displayName=configuredDisplayName(env.PCC_OWNER_PRESENTATION,c);
  // Public registration metadata only for the configured exact origin.
  // No request-derived host, provider credentials, identity, session or asset reads.
  if(u.pathname===CIMD_PATH){
@@ -65,7 +76,7 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  const rows=await env.DB.batch([env.DB.prepare('SELECT recipient,authority_epoch,recovery_epoch,config_revision,enabled,reconciled FROM app_owner_scope WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND enabled=1 AND reconciled=1').bind(c.ownerId,c.recipient,c.authorityEpoch,c.recoveryEpoch,c.configRevision)]);
  const r=rows[0],row=r?.results?.[0],end=clock(),deadline=c.mode==='owner-read-only'?p.expiresAtMs:Math.min(c.expiresAtMs,p.expiresAtMs);
  if(rows.length!==1||r?.success!==true||!Array.isArray(r.results)||r.results.length!==1||!object(row)||row.recipient!==c.recipient||row.authority_epoch!==c.authorityEpoch||row.recovery_epoch!==c.recoveryEpoch||row.config_revision!==c.configRevision||row.enabled!==1||row.reconciled!==1||!integer(end,0)||end<now||end>=deadline)return null;
- return Object.freeze({ownerId:c.ownerId,sessionId:p.sessionId,authorityEpoch:c.authorityEpoch,recipientScope:c.recipient,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,expiresAtMs:deadline});
+ return Object.freeze({ownerId:c.ownerId,sessionId:p.sessionId,authorityEpoch:c.authorityEpoch,recipientScope:c.recipient,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,expiresAtMs:deadline,...(displayName===null?{}:{displayName})});
  }};
  // A current independent recorded inventory must be explicitly provisioned in
  // the existing private lease. The primary DB is never its issuer. No live feed,

@@ -36,5 +36,5 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  },[session,instanceKey,capabilities]);
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} preferences={livePort} dailyOverview={dailyOverview} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={modules}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={dailyOverview} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={modules}/>;
 }

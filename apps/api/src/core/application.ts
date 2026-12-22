@@ -1,10 +1,11 @@
+import {ownerDisplayName} from '../../../../packages/shared-core/owner-presentation';
 import {resolveControllerRoute} from '../../../../packages/shared-core/controller-routes';
 // Real application composition. No default verifier, persistence, module or fixture mount.
 import {authorize,type Principal} from '../auth/context';
 import {workspaceOperations} from '../../../../packages/shared-core/daily-overview';
 import {HTTP_STATUS,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
-export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number}>;
+export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number;displayName?:string}>;
 export type ModuleHandler=(request:Request,context:ApplicationContext,correlationId:string)=>Promise<Response>;
 // Reconcile is exclusively a read-only exact terminal-proof lookup, never a write handler.
 export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
@@ -113,7 +114,7 @@ export function createApplication(ports:ApplicationPorts){
    if(controller?.kind==='route'&&controller.legacyPath!==path){path=controller.legacyPath;url.pathname=path;request=new Request(url.href,request);}
    if(path==='/api/v1/me'||path==='/api/v1/home'||path==='/api/v1/preferences'){
     if(url.search)return fail('INVALID_INPUT',id);
-    if(path==='/api/v1/me'){if(request.method!=='GET')return method('GET');const data:ApplicationSession={capabilities:[...features.keys()],csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs,...(ports.preferences.update?{preferencesWritable:true as const}:{})};return ok(data);}
+    if(path==='/api/v1/me'){if(request.method!=='GET')return method('GET');const displayName=ownerDisplayName(ctx.displayName);const data:ApplicationSession={...(displayName===null?{}:{displayName}),capabilities:[...features.keys()],csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs,...(ports.preferences.update?{preferencesWritable:true as const}:{})};return ok(data);}
     if(path==='/api/v1/home'){if(request.method!=='GET')return method('GET');return await project(request,ctx,id);}
     // Only explicit hosted owner preference admission. Exact current scope and
     // atomic revision CAS; no automatic replay after an ambiguous outcome.
