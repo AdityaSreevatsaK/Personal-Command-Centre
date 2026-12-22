@@ -4,6 +4,7 @@
 import type {ApplicationContext,ModuleHandler} from './application';
 import type {AdmissionDatabase} from './productivity-admission';
 import {readAdmission,resolveAdmission} from './productivity-admission';
+import {emptyBody} from './empty-body';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {executeCapturedD1Productivity} from './productivity-d1';
 import type {DecodedMutation} from './productivity-command';
@@ -120,7 +121,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
  }catch{return fail('UNAVAILABLE',id)}};
  const reconcile:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url),op=r.headers.get('X-PCC-Productivity-Operation'),key=r.headers.get('Idempotency-Key'),m=op===null?null:/^(POST|PATCH|DELETE):(task|goal):([A-Za-z0-9_-]{1,128})$/.exec(op);
-  if(r.method!=='POST'||u.pathname!=='/api/v1/productivity/reconcile'||u.search||r.body!==null||!m||op!==m[0]||!opaque(key)||(m[1]==='POST'&&m[3]!=='collection'))return fail('INVALID_INPUT',id);
+  if(r.method!=='POST'||u.pathname!=='/api/v1/productivity/reconcile'||u.search||!m||op!==m[0]||!opaque(key)||(m[1]==='POST'&&m[3]!=='collection')||!await emptyBody(r))return fail('INVALID_INPUT',id);
   if(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf)return fail('FORBIDDEN',id);
   if(!await current(r,c))return fail('UNAVAILABLE',id);
   const x=await resolveAdmission(db,c,JSON.stringify([p.ownerId,p.recipient,op,key]),clock,c.scopeExpiresAtMs,'canonical-only');

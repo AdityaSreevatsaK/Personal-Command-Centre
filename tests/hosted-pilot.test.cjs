@@ -4,6 +4,8 @@ const {createHostedPilot}=require('../.build/apps/api/src/hosted-pilot');
 const globalOrigin='https://synthetic-pilot.invalid',origin=globalOrigin,issuer='https://huggingface.co';
 const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'='))?.split(';')[0];
 const b64=x=>Buffer.from(x).toString('base64url');
+// Workerd exposes a browser POST with Content-Length: 0 as a non-null empty stream.
+const streamBody=(...chunks)=>new ReadableStream({start(c){for(const x of chunks)c.enqueue(new TextEncoder().encode(x));c.close();}});
 async function fixture(t,publicClient=false,stable=false,pages=false,newsTransport=null){
  const origin=pages?'https://fixture-pcc.pages.dev':globalOrigin;
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-hosted-pilot-')),db=new DatabaseSync(path.join(dir,'pilot.sqlite'));
@@ -26,7 +28,7 @@ async function fixture(t,publicClient=false,stable=false,pages=false,newsTranspo
  const {clientId:ignoredClientId,...publicConfig}=config;
  const {issuedAtMs:ignoredIssue,expiresAtMs:ignoredExpiry,...identity}=publicConfig;
  const env={DB,ASSETS,PCC_PILOT_CONFIG:JSON.stringify(stable?{...identity,mode:'owner-read-only'}:publicClient?publicConfig:config),PCC_AUTH_KEY_HEX:Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),PCC_OIDC_CLIENT_SECRET:'fixture-only-secret'};
- const pilot=pages?require('../.build/apps/api/src/pages-entry').createPagesApplication(transport):createHostedPilot(transport),req=(p,method='GET',headers={},override=env,body)=>pilot.fetch(new Request(p.startsWith('https:')?p:origin+p,{method,headers,...(body===undefined?{}:{body})}),override);
+ const pilot=pages?require('../.build/apps/api/src/pages-entry').createPagesApplication(transport):createHostedPilot(transport),req=(p,method='GET',headers={},override=env,body)=>pilot.fetch(new Request(p.startsWith('https:')?p:origin+p,{method,headers,...(body===undefined?{}:{body,duplex:'half'})}),override);
  async function login(beforeCallback=()=>{}){const r=await req('/api/v1/auth/start','POST',{Origin:origin});a.equal(r.status,303);const loc=new URL(r.headers.get('location'));a.equal(loc.origin,issuer);a.equal(loc.pathname,'/oauth/authorize');a.equal(loc.searchParams.get('scope'),publicClient?'openid profile':'openid');a.equal(loc.searchParams.get('client_id'),config.clientId);a.equal(loc.searchParams.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(loc.searchParams.get('code_challenge_method'),'S256');nonce=loc.searchParams.get('nonce');expectedChallenge=loc.searchParams.get('code_challenge');a.ok(nonce);a.ok(expectedChallenge);const state=loc.searchParams.get('state');const loginCookie=cookie(r,'__Host-pcc-login');a.ok(loginCookie);beforeCallback();return req('/api/v1/auth/callback?state='+encodeURIComponent(state)+'&code=fixture-code','GET',{Cookie:loginCookie,'Sec-Fetch-Site':'cross-site'});}
  return {env,db,req,login,config,subject:x=>{subject=x},assetReads:()=>assetReads,calls:()=>calls,d1Calls:()=>d1Calls};
 }
@@ -213,7 +215,7 @@ test('Pages forwards only explicit ordinary productivity policy; same signed ses
  a.equal((await (await get('/api/v1/tasks')).json()).data.items[0].id,item.id);
  a.equal((await req('/api/v1/tasks/'+item.id,'PATCH','pages-complete',{op:'complete'},1)).status,200);
  const afterReminder=await get('/api/v1/notifications?limit=25',reminderEnv);a.equal(afterReminder.status,200);a.equal((await afterReminder.json()).data.total,0);
- const recovered=await f.req('/api/v1/productivity/reconcile','POST',{...h,Origin:site,'X-CSRF-Token':me.csrf,'Idempotency-Key':'pages-complete','X-PCC-Productivity-Operation':'PATCH:task:'+item.id},active);
+ const recovered=await f.req('/api/v1/productivity/reconcile','POST',{...h,Origin:site,'X-CSRF-Token':me.csrf,'Idempotency-Key':'pages-complete','X-PCC-Productivity-Operation':'PATCH:task:'+item.id,'Content-Length':'0'},active,streamBody());
  a.deepEqual((await recovered.json()).data,{id:item.id,kind:'task',revision:2});
  a.equal((await req('/api/v1/tasks/'+item.id,'DELETE','pages-delete',null,2)).status,200);
  a.equal((await (await get('/api/v1/tasks')).json()).data.items.length,0);
@@ -259,8 +261,9 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
  a.equal((await f.req('/api/v1/intelligence/v2','GET',h,{...env,PCC_PUBLIC_NEWS_POLICY:JSON.stringify({...policy,ownerId:'wrong-owner'})})).status,404);
  a.deepEqual((await (await f.req('/api/v1/me','GET',h,env)).json()).data.capabilities,['intelligence']);
  const csrf=(await (await f.req('/api/v1/me','GET',h,env)).json()).data.csrf;const refreshHeaders={...h,Origin:f.config.origin,'X-CSRF-Token':csrf};
- const read=async(refresh=false)=>{const r=await f.req('/api/v1/intelligence/v2',refresh?'POST':'GET',refresh?refreshHeaders:h,env);a.equal(r.status,200);const view=decodePublicIntelligence((await r.json()).data);a.ok(view);return view;};
+ const read=async(refresh=false)=>{const r=await f.req(refresh?'/api/v1/intelligence/refreshNews':'/api/v1/intelligence/v2',refresh?'POST':'GET',refresh?{...refreshHeaders,'Content-Length':'0'}:h,env,refresh?streamBody():undefined);a.equal(r.status,200);const view=decodePublicIntelligence((await r.json()).data);a.ok(view);return view;};
  const empty=await read();a.equal(empty.briefing.freshness.status,'unavailable');a.equal(calls,0);a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,401);
+ a.equal((await f.req('/api/v1/intelligence/refreshNews','POST',{...refreshHeaders,'Content-Length':'0'},env,streamBody('{}'))).status,404);a.equal(calls,0);
  const coldStart=f.d1Calls();const first=await read(true);a.ok(f.d1Calls()-coldStart<=25);console.log('PCC_NEWS_COLD_D1_CALLS='+String(f.d1Calls()-coldStart));a.equal(first.briefing.data.items.length,7);a.equal(first.sources.length,5);
  a.ok(first.sources.every(s=>s.status==='fresh'&&s.observedAt&&Date.parse(s.nextAttemptAt)>Date.now()));
  for(const category of ['national','international','technology','ai_ml','politics','economy'])a.equal(first.briefing.data.categories[category],'partial');
