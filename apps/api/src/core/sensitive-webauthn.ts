@@ -2,8 +2,17 @@
 // credential, no identity/elevation from browser claims, no network attestation.
 // The shared authority must bind the expected challenge and atomically consume
 // it with the credential CAS; these pure verification functions do not grant access.
-import {verifyAuthenticationResponse,verifyRegistrationResponse,type AuthenticationResponseJSON,type RegistrationResponseJSON} from '@simplewebauthn/server';
-import {decodeAttestationObject,decodeCredentialPublicKey,isoBase64URL} from '@simplewebauthn/server/helpers';
+// The locked asn1js declaration graph has upstream TS2611 errors under TS5.8.
+// Use a deliberately narrow, runtime-validated CommonJS boundary to the
+// actual installed package. Keep all application/other library type checks;
+// do not use skipLibCheck, a substitute verifier, or a dynamic module name.
+type Expected={response:unknown;expectedChallenge:(value:string)=>Promise<boolean>;expectedOrigin:string;expectedRPID:string;expectedType:string;requireUserVerification:true};
+type RegistrationResult={verified:boolean;registrationInfo?:{origin:string;rpID:string;userVerified:boolean;credential:{id:string;publicKey:Uint8Array;counter:number}}};
+type AuthenticationResult={verified:boolean;authenticationInfo:{origin:string;rpID:string;credentialID:string;userVerified:boolean;newCounter:number}};
+declare function require(name:'@simplewebauthn/server'):{verifyAuthenticationResponse:(o:Expected&{credential:{id:string;publicKey:Uint8Array;counter:number}})=>Promise<AuthenticationResult>;verifyRegistrationResponse:(o:Expected&{requireUserPresence:true;supportedAlgorithmIDs:readonly number[]})=>Promise<RegistrationResult>};
+declare function require(name:'@simplewebauthn/server/helpers'):{decodeAttestationObject:(b:Uint8Array)=>Map<string,unknown>;decodeCredentialPublicKey:(b:Uint8Array)=>Map<number,unknown>;isoBase64URL:{toBuffer:(x:string)=>Uint8Array;fromBuffer:(x:Uint8Array)=>string}};
+const {verifyAuthenticationResponse,verifyRegistrationResponse}=require('@simplewebauthn/server');
+const {decodeAttestationObject,decodeCredentialPublicKey,isoBase64URL}=require('@simplewebauthn/server/helpers');
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 const object=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const hex=(x:ArrayBuffer)=>Array.from(new Uint8Array(x),b=>b.toString(16).padStart(2,'0')).join('');
@@ -37,9 +46,9 @@ export async function verifySensitiveRegistration(origin:string,expectedHash:str
  try{
   const rpID=rp(origin),x=structuredClone(input);if(!rpID||!hash(expectedHash)||!responseOK(x)||!clientOK(x.response.clientDataJSON,origin,'webauthn.create'))return null;
   const att=bytes(x.response.attestationObject,1,8192);if(!att)return null;
-  const decoded=decodeAttestationObject(att);if(decoded.get('fmt')!=='none'||decoded.get('attStmt')?.size!==0)return null;
-  const verified=await verifyRegistrationResponse({response:x as unknown as RegistrationResponseJSON,expectedChallenge:async c=>await sensitiveChallengeHash(c)===expectedHash,expectedOrigin:origin,expectedRPID:rpID,expectedType:'webauthn.create',requireUserVerification:true,requireUserPresence:true,supportedAlgorithmIDs:[-7]});
-  const v=verified.registrationInfo;if(!verified.verified||!v||v.origin!==origin||v.rpID!==rpID||v.userVerified!==true||v.credential.id!==x.id||!count(v.credential.counter))return null;
+  const decoded=decodeAttestationObject(att);if(decoded.get('fmt')!=='none'||!(decoded.get('attStmt') instanceof Map)||(decoded.get('attStmt') as Map<unknown,unknown>).size!==0)return null;
+  const verified=await verifyRegistrationResponse({response:x,expectedChallenge:async c=>await sensitiveChallengeHash(c)===expectedHash,expectedOrigin:origin,expectedRPID:rpID,expectedType:'webauthn.create',requireUserVerification:true,requireUserPresence:true,supportedAlgorithmIDs:[-7]});
+  const v=verified.registrationInfo;if(verified.verified!==true||!v||v.origin!==origin||v.rpID!==rpID||v.userVerified!==true||v.credential.id!==x.id||!count(v.credential.counter))return null;
   const publicKey=encode64(v.credential.publicKey);
   return Object.freeze({id:x.id,publicKey,fingerprint:await credentialFingerprint(x.id,publicKey),counter:v.credential.counter});
  }catch{return null;}
@@ -51,8 +60,8 @@ export async function verifySensitiveAssertion(origin:string,expectedHash:string
   const authData=bytes(x.response.authenticatorData,37,1024),sig=bytes(x.response.signature,1,1024),key=bytes(c.publicKey,1,2048);
   if(!authData||!sig||!key||((authData[32]??0)&5)!==5||decodeCredentialPublicKey(key).get(3)!==-7)return null;
   if(x.response.userHandle!==undefined&&x.response.userHandle!==null&&x.response.userHandle!==expectedUserHandle)return null;
-  const v=await verifyAuthenticationResponse({response:x as unknown as AuthenticationResponseJSON,expectedChallenge:async challenge=>await sensitiveChallengeHash(challenge)===expectedHash,expectedOrigin:origin,expectedRPID:rpID,expectedType:'webauthn.get',requireUserVerification:true,credential:{id:c.id,publicKey:key,counter:c.counter}});
+  const v=await verifyAuthenticationResponse({response:x,expectedChallenge:async challenge=>await sensitiveChallengeHash(challenge)===expectedHash,expectedOrigin:origin,expectedRPID:rpID,expectedType:'webauthn.get',requireUserVerification:true,credential:{id:c.id,publicKey:key,counter:c.counter}});
   const i=v.authenticationInfo;
-  return v.verified&&i.userVerified===true&&i.origin===origin&&i.rpID===rpID&&i.credentialID===c.id&&count(i.newCounter)&&((i.newCounter===0&&c.counter===0)||i.newCounter>c.counter)?i.newCounter:null;
+  return v.verified===true&&i.userVerified===true&&i.origin===origin&&i.rpID===rpID&&i.credentialID===c.id&&count(i.newCounter)&&((i.newCounter===0&&c.counter===0)||i.newCounter>c.counter)?i.newCounter:null;
  }catch{return null;}
 }
