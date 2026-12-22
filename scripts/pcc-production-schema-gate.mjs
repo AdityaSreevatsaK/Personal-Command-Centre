@@ -80,8 +80,17 @@ export const policyNames=stage=>[...basePolicies,'PCC_OWNER_PRIMARY_TASKS_POLICY
 // Source-only stage10 has no AI bindings. Scheduler secrets require an exact
 // independently reviewed protected source pin, never merely the schema stage.
 export const optionalAI=()=>[];
-export const reviewedNewsSources=Object.freeze([]);
-export const optionalBindings=(stage,source)=>stage===10&&reviewedNewsSources.includes(source)?['PCC_NEWS_SCHEDULE_TOKEN']:[];
+// Approval lives in the independently reviewed protected promotion policy, not
+// the source-pinned code: embedding the final merge SHA here is circular.
+export function reviewedSchedulerSources(policy){
+ check(policy&&typeof policy==='object'&&!Array.isArray(policy),'PCC_NEWS_POLICY_DENIED');
+ if(!Object.hasOwn(policy,'newsScheduler'))return Object.freeze([]);
+ const p=policy.newsScheduler,hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+ check(p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).sort().join(',')==='clearanceCommit,migrationBlob,reviewedSources,stage,version'&&p.version===1&&p.stage===10&&p.migrationBlob===migrationPins[9].blob&&hex(p.clearanceCommit)&&Array.isArray(p.reviewedSources)&&p.reviewedSources.length>=1&&p.reviewedSources.length<=8&&p.reviewedSources.every(hex)&&new Set(p.reviewedSources).size===p.reviewedSources.length,'PCC_NEWS_POLICY_DENIED');
+ return Object.freeze([...p.reviewedSources]);
+}
+export const reviewedNewsSources=reviewedSchedulerSources(JSON.parse(fs.readFileSync(new URL('../config/pcc-disabled-release-policy.json',import.meta.url),'utf8')));
+export const optionalBindings=(stage,source,reviewed=reviewedNewsSources)=>stage===10&&typeof source==='string'&&/^[a-f0-9]{64}$/.test(source)&&reviewed.includes(source)?['PCC_NEWS_SCHEDULE_TOKEN']:[];
 export function pinnedFiles(dir,stage){
  check([7,8,9,10].includes(stage),'PCC_STAGE_DENIED');
  const expected=migrationPins.slice(0,stage),names=fs.readdirSync(dir).filter(n=>n.endsWith('.sql')).sort();
