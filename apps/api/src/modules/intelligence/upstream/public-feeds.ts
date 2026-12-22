@@ -8,6 +8,7 @@ export const FEEDS = Object.freeze({
  'ht-india':{url:'https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml',publisher:'Hindustan Times',terms:'https://www.hindustantimes.com/rss',kind:'publisher_headline',format:'rss'},
  'ht-world':{url:'https://www.hindustantimes.com/feeds/rss/world-news/rssfeed.xml',publisher:'Hindustan Times',terms:'https://www.hindustantimes.com/rss',kind:'publisher_headline',format:'rss'},
  'ht-technology':{url:'https://www.hindustantimes.com/feeds/rss/technology/rssfeed.xml',publisher:'Hindustan Times',terms:'https://www.hindustantimes.com/rss',kind:'publisher_headline',format:'rss'},
+ 'ht-business':{url:'https://www.hindustantimes.com/feeds/rss/business/rssfeed.xml',publisher:'Hindustan Times',terms:'https://www.hindustantimes.com/rss',kind:'publisher_headline',format:'rss'},
 } as const);
 export type Source=keyof typeof FEEDS;
 export type PublicHeadline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint'|'publisher_headline';observedAt:string}>;
@@ -30,7 +31,7 @@ function policy(v:unknown,s:Source,now:string,fetch=false):v is SourcePolicy{ret
 // Publisher-supplied RSS headline links only, private individual newsreader use.
 export function readerHeadlineLink(s:Source,raw:string):{id:string;url:string}|null{
  try{
-  const u=new URL(raw),section=s==='ht-india'?'india-news':s==='ht-world'?'world-news':s==='ht-technology'?'technology':null;
+  const u=new URL(raw),section=s==='ht-india'?'india-news':s==='ht-world'?'world-news':s==='ht-technology'?'technology':s==='ht-business'?'business':null;
   if(!section||u.origin!=='https://www.hindustantimes.com'||u.username||u.password||u.hash||u.port)return null;
   const parts=u.pathname.split('/'),last=parts.at(-1);
   if(!(parts[1]===section)||parts.length<3||parts.length>4||parts.slice(2,-1).some(x=>!/^[a-z0-9-]{1,60}$/.test(x)))return null;
@@ -50,24 +51,29 @@ function canonical(s:Source,raw:string):{id:string;url:string}|null{
  }catch{return null;}
 }
 // Editorial category is a deterministic heuristic, not political viewpoint classification.
-function classify(s:Source,title:string):Category {if(s==='ht-india')return 'national';if(s==='ht-world')return 'international';if(s==='ht-technology')return 'technology';if(s==='arxiv-ai')return 'ai_ml';if(s==='arxiv-se')return 'technology';if(s==='un-geneva')return 'international';if(s==='nist-it')return /\b(?:artificial intelligence|machine learning|super intelligence|agentic ai|generative ai|ai)\b/i.test(title)?'ai_ml':'technology';const t=title.toLowerCase();if(/\b(?:trade|economy|economic|exports?|inflation|banking|investment|gdp)\b/.test(t))return 'economy';if(/\b(?:delimitation|parliament|election|diplomacy|bilateral|geopolitics|foreign affairs)\b/.test(t))return 'politics';if(/\b(?:artificial intelligence|machine learning)\b/.test(t))return 'ai_ml';if(/\b(?:software|digital|technology|cyber|telecom)\b/.test(t))return 'technology';return 'national';}
+function classify(s:Source,title:string):Category {if(s==='ht-india')return 'national';if(s==='ht-world')return 'international';if(s==='ht-technology')return 'technology';if(s==='ht-business')return 'economy';if(s==='arxiv-ai')return 'ai_ml';if(s==='arxiv-se')return 'technology';if(s==='un-geneva')return 'international';if(s==='nist-it')return /\b(?:artificial intelligence|machine learning|super intelligence|agentic ai|generative ai|ai)\b/i.test(title)?'ai_ml':'technology';const t=title.toLowerCase();if(/\b(?:trade|economy|economic|exports?|inflation|banking|investment|gdp)\b/.test(t))return 'economy';if(/\b(?:delimitation|parliament|election|diplomacy|bilateral|geopolitics|foreign affairs)\b/.test(t))return 'politics';if(/\b(?:artificial intelligence|machine learning)\b/.test(t))return 'ai_ml';if(/\b(?:software|digital|technology|cyber|telecom)\b/.test(t))return 'technology';return 'national';}
 // Neutral subject relevance, never viewpoint, party or candidate preference.
 // Unmodified titles and original links; commerce/lifestyle is de-emphasised,
 // not treated as false or deleted from a source because of its viewpoint.
+// Subject importance only, never political viewpoint or party preference.
 export function readerRank(h:Pick<PublicHeadline,'source'|'title'|'date'>):number{
  const t=h.title.toLowerCase();
- const shopping=/\b(?:best\s+\d+|top\s+\d+|best\s+(?:phones?|laptops?|gadgets?)|buy(?:ing)? guide|deals?|discounts?|sale|shopping|price\s+(?:drop|cut)|under\s+(?:rs\.?\s*|₹|\$)|must.have gadgets|gift guide|offers? on|hands.on review|vs\.?\s+iphone)\b/.test(t);
- const celebrity=/\b(?:celebrity|celebrities|royal family|royal wedding|dating rumours|red carpet|viral video|reality show|box office)\b/.test(t);
- const technology=/\b(?:software|cyber(?:security|attack|crime)?|data breach|semiconductor|chip(?:s|makers?)?|cloud computing|open.source|developer|operating system|quantum|robotics|infrastructure|data centre|data center|space technology|research|artificial intelligence|machine learning|generative ai|ai models?|ai agents?|llms?|openai|anthropic|gemini|deepmind)\b/.test(t);
- const publicAffairs=/\b(?:government|parliament|court|policy|regulation|regulators?|elections?|diplomacy|diplomatic|summit|treaty|ceasefire|sanctions?|trade|tariffs?|economy|inflation|central bank|interest rates?|gdp|budget|markets?|industry|infrastructure|climate|health|security|humanitarian|united nations|conflict|peace talks|disaster|research|science)\b/.test(t);
- if(shopping||celebrity)return -4;
- return technology||publicAffairs?2:0;
+ const retail=/\b(?:shopping|buy(?:ing)? guide|best (?:phones?|laptops?|gadgets?|earbuds?|smartwatches?)|(?:phone|laptop|gadget|amazon|flipkart|festive|black friday)\s+(?:deals?|discounts?|sale)|(?:deals?|discounts?|offers?)\s+on\s+(?:phones?|laptops?|gadgets?|electronics)|price\s+(?:drop|cut)|gift guide|under\s+(?:rs\.?\s*|₹|\$)|hands.on review|unboxing)\b/i.test(t);
+ const affairs=/\b(?:parliament|cabinet|legislatur[ea]|supreme court|high court|election|electoral|diplomac[yt]|diplomatic|foreign policy|geopolitic|bilateral|summit|treaty|ceasefire|sanctions?|conflict|peace talks|tariffs?|trade deal|central bank|interest rates?|inflation|gdp|budget|fiscal|monetary policy|tax policy|regulation|regulators?|public policy|government|humanitarian|public health|disaster|national security|defence|infrastructure|energy policy|exports?)\b/i.test(t);
+ const science=/\b(?:scientists?|science|scientific|peer.reviewed|clinical trial|vaccine|space mission|satellite|astronomy|physics|climate|biodiversity|conservation|wildlife protection|endangered species|ecosystem|disease outbreak|researchers?|research|laborator(?:y|ies)|deepfakes?|cyber(?:security|attack|crime)?|data breach|semiconductors?|chipmakers?|cloud computing|open.source|software|robotics|quantum|data cent(?:re|er)|artificial intelligence|super intelligence|machine learning|generative ai|agentic ai|ai models?|ai agents?|llms?|openai|anthropic|deepmind)\b/i.test(t);
+ const entertainment=/\b(?:celebrity|celebrities|royal wedding|dating rumours|red carpet|reality show|box office|astrology|horoscope|viral video|internet reacts|social media reacts|netizens)\b/i.test(t);
+ const animal=/\b(?:fish|shark|whale|octopus|crocodile|alligator|snake|dog|cat|puppy|kitten|animal|pet|bird|monkey|bear)\b/i.test(t);
+ const novelty=/\b(?:bizarre|strange|weird|giant|huge|stuns?|shocks?|viral|spotted|caught on camera|rescued|adorable|cute|rare|unusual|world.record|mysterious)\b/i.test(t);
+ if(retail)return -12;
+ // Wildlife, conservation, public-health and genuine science remain eligible.
+ if(!affairs&&!science&&(entertainment||animal&&novelty))return -8;
+ return affairs?8:science?6:0;
 }
 export function readerCategory(h:Pick<PublicHeadline,'source'|'title'|'category'>):Category{
  // The raw persisted category is unchanged, so prior cache bytes remain valid.
  if((h.source==='ht-india'||h.source==='ht-world')&&/\b(?:parliament|elections?|electoral|legislature|legislative|cabinet|political|diplomacy|diplomatic|geopolitics|foreign policy|bilateral talks|ceasefire|sanctions?|treaty)\b/i.test(h.title))return 'politics';
  if((h.source==='ht-india'||h.source==='ht-world')&&/\b(?:inflation|central bank|interest rates?|gross domestic product|gdp|economic growth|fiscal policy|budget deficit|trade deficit|stock market|financial markets|banking|monetary policy)\b/i.test(h.title))return 'economy';
- if((h.source==='ht-technology')&&readerRank({...h,date:''})>=0&&/\b(?:artificial intelligence|machine learning|generative ai|ai (?:models?|agents?|assistants?|systems?|research|inference|chips?)|llms?|openai|anthropic|deepmind|gemini)\b/i.test(h.title))return 'ai_ml';
+ if((h.source==='ht-technology'||h.source==='ht-business')&&readerRank({...h,date:''})>=0&&/\b(?:artificial intelligence|machine learning|generative ai|ai (?:models?|agents?|assistants?|systems?|research|inference|chips?)|llms?|openai|anthropic|deepmind|gemini)\b/i.test(h.title))return 'ai_ml';
  return h.category;
 }
 function readerCompare(a:PublicHeadline,b:PublicHeadline):number{
@@ -75,10 +81,10 @@ function readerCompare(a:PublicHeadline,b:PublicHeadline):number{
  return score(b)-score(a)||b.date.localeCompare(a.date)||a.id.localeCompare(b.id);
 }
 function selectReaderBatch(items:PublicHeadline[]):PublicHeadline[]{
- const sorted=items.sort(readerCompare),chosen:PublicHeadline[]=[],desks=new Set<Category>();
+ const sorted=items.filter(h=>readerRank(h)>=0).sort(readerCompare),chosen:PublicHeadline[]=[],desks=new Set<Category>();
  for(const h of sorted){const d=readerCategory(h);if(!desks.has(d)&&chosen.length<4){desks.add(d);chosen.push(h);}}
  for(const h of sorted){if(chosen.length===4)break;if(!chosen.some(x=>x.id===h.id))chosen.push(h);}
- return chosen.sort(readerCompare);
+ return chosen.length?chosen.sort(readerCompare):items.sort(readerCompare).slice(0,1);
 }
 function normalize(s:Source,title:unknown,url:unknown,date:unknown,observedAt:string):PublicHeadline|null{
  if(!plain(title,300)||!plain(url,512)||!civil(date)||date>localDay(observedAt))return null;
@@ -114,7 +120,7 @@ export function importFeed(s:Source,raw:string,p:SourcePolicy,observedAt:string,
  let phase:Outcome='xml_structure';
  const finish=(outcome:Outcome,batch:SourceBatch|null=null)=>{observeFeed(observer,{stage:'parse',outcome,entries,invalidMetadata,provenanceDenied,eligible});return batch;};
  if(!source(s)||!policy(p,s,now)||!instant(observedAt)||observedAt>now)return finish('policy_denied');
- try{const root=xml(raw),atom=FEEDS[s].format==='atom';if(atom?(root.name!=='feed'||root.attrs.xmlns!=='http://www.w3.org/2005/Atom'):(root.name!=='rss'||root.attrs.version!=='2.0'))return finish('root_format');phase='channel_fields';const records=(atom?root:one(root,'channel')).children.filter(x=>local(x)===(atom?'entry':'item'));entries=records.length;if(entries>(s==='nist-it'?MAX_NIST_ITEMS:s==='ht-india'||s==='ht-world'?MAX_HT_NEWS_ITEMS:MAX_ITEMS))return finish('entry_cap');const items:PublicHeadline[]=[];
+ try{const root=xml(raw),atom=FEEDS[s].format==='atom';if(atom?(root.name!=='feed'||root.attrs.xmlns!=='http://www.w3.org/2005/Atom'):(root.name!=='rss'||root.attrs.version!=='2.0'))return finish('root_format');phase='channel_fields';const records=(atom?root:one(root,'channel')).children.filter(x=>local(x)===(atom?'entry':'item'));entries=records.length;if(entries>(s==='nist-it'?MAX_NIST_ITEMS:s==='ht-india'||s==='ht-world'||s==='ht-business'?MAX_HT_NEWS_ITEMS:MAX_ITEMS))return finish('entry_cap');const items:PublicHeadline[]=[];
  for(const e of records){phase='item_fields';const title=leaf(e,'title'),url=leaf(e,atom?'id':'link'),date=dateFrom(leaf(e,atom?'published':'pubDate'),atom);const item=normalize(s,title,url,date,observedAt);if(!item){invalidMetadata++;continue;}phase='provenance_failure';if(!verifiedFirstParty(item.url)){provenanceDenied++;continue;}if(atom){const required=s==='arxiv-ai'?'cs.AI':'cs.SE';if(!e.children.some(x=>local(x)==='category'&&x.attrs.term===required)){invalidMetadata++;continue;}}const prior=items.find(x=>x.id===item.id);if(prior&&JSON.stringify(prior)!==JSON.stringify(item))return finish('duplicate_conflict');if(!prior){items.push(item);eligible=items.length;}}
  if(!items.length)return finish('no_eligible_items');return finish('accepted',{policy:{...p},observedAt,items:s.startsWith('ht-')?selectReaderBatch(items):items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,4)});
  }catch{return finish(phase);}
@@ -142,16 +148,10 @@ function projectBounded(batches:readonly SourceBatch[],current:readonly SourcePo
  // Preserve category coverage by selecting the newest item per category first.
  const reader=maxSources===5;
  // Only the private reader applies subject relevance. Preserve the independent V2 projection.
- const sorted=reader?items.map(h=>({...h,category:readerCategory(h)})).sort(readerCompare):items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
- const selected=CATEGORIES.flatMap(c=>{
-  const candidates=sorted.filter(i=>i.category===c);
-  if(!reader||c!=='ai_ml')return candidates.slice(0,perCategory);
-  // Distinguish research from current AI industry reporting. Preserve up to
-  // two research slots for the separately authorised ranking path and one
-  // publisher headline if available, filling unused slots deterministically.
-  const research=candidates.filter(x=>x.source==='arxiv-ai'),news=candidates.filter(x=>x.source!=='arxiv-ai'),chosen=[...news.slice(0,1),...research.slice(0,2)];
-  return [...chosen,...candidates.filter(h=>!chosen.some(x=>x.id===h.id))].slice(0,perCategory);
- });
+ const sorted=reader?items.filter(h=>h.kind!=='research_preprint'&&readerRank(h)>=0).map(h=>({...h,category:readerCategory(h)})).sort(readerCompare):items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
+ // Global editorial order, bounded per desk. Exact normalized same-day title
+ // groups retain distinct original links at the client; never claim corroboration.
+ const selected=reader?sorted.filter((h,i)=>sorted.slice(0,i).filter(x=>x.category===h.category).length<perCategory):CATEGORIES.flatMap(c=>sorted.filter(i=>i.category===c).slice(0,perCategory));
  if(reader)for(const c of CATEGORIES)categories[c]=selected.some(h=>h.category===c)?'partial':'unknown';
  return {items:selected,categories,freshness:selected.length?(stale||runFailed?'stale' as const:'fresh' as const):'unavailable' as const,observedAt:selected.length?observedAt:null};
 }
