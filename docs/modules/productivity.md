@@ -31,6 +31,7 @@ Internal destinations are root-relative fragment links: /#/overview, /#/news, /#
 ## Homepage banner and briefing
 
 - The banner sky follows Bengaluru sunrise and sunset. `sky-model.ts` calculates it in the browser; it does not read the device location or call a service. The moon shows an approximate phase.
+- The view is one 2400 × 800 WebP per phase, `apps/web/public/assets/pcc-scene-{dawn,day,dusk,night}.webp`, transparent above the hills so the live sky shows through. Only the current phase loads, plus `pcc-moon.webp` at night; drawn hills are the fallback. To replace a file keep its name and size, then update its blob hash in `scripts/pcc-pages-package.mjs` and `scripts/pcc-release-package.mjs`.
 - **Living sky** or **Calm** is chosen in Appearance and stored on the device only.
 - One cached news read supplies both the news and festival cards. Opening the homepage never acquires news. Older coverage is labelled with the time it was last updated.
 - The next festival uses reviewed observances and leaves out leave-only rows.
