@@ -73,15 +73,15 @@ export function createSensitivePrimaryStepup(db:AuthDatabase,rawPolicy:unknown,c
    if(next===null||!await v.fresh())return null;
    const at=v.now(),expiresAtMs=Math.min(v.deadline,s.consentExpiry,s.selectionExpiry,at+(['delete','consent','key-recovery'].includes(purpose)?120000:600000)),grantId=id(),batchId=id(),q=v.condition(s);
    if(at>=r.expiry||expiresAtMs<=at)return null;
-   const exactChallenge=hsql+' AND h.challenge_hash=? AND h.issued_ms=? AND h.expires_ms=?';
-   const cargs:Value[]=[challengeId,purpose,r.hash,r.issued,r.expiry],pre='EXISTS(SELECT 1 '+join+' WHERE '+q.sql+' AND '+exactChallenge+')';
+   const exactChallenge=hsql+' AND h.challenge_hash=? AND h.issued_ms=? AND h.expires_ms=? AND h.issued_ms<=? AND h.expires_ms>? AND '+DB_NOW+'>=?';
+   const cargs:Value[]=[challengeId,purpose,r.hash,r.issued,r.expiry,at,at,at],pre='EXISTS(SELECT 1 '+join+' WHERE '+q.sql+' AND '+exactChallenge+')';
    const updated=v.condition(s,next),post='EXISTS(SELECT 1 '+join+' JOIN pcc_sensitive_stepup u ON u.challenge_id=h.id AND u.owner=h.owner AND u.recipient=h.recipient AND u.domain=h.domain AND u.profile_id=h.profile_id AND u.session_id=h.session_id AND u.generation=h.generation AND u.policy_revision=h.policy_revision AND u.consent_revision=h.consent_revision AND u.selection_revision=h.selection_revision AND u.fingerprint=h.fingerprint AND u.purpose=h.purpose WHERE '+updated.sql+' AND h.id=? AND h.challenge_hash=? AND h.consumed_ms=? AND u.id=? AND u.issued_ms=? AND u.expires_ms=? AND u.uv=1 AND u.revoked=0 AND '+DB_NOW+'<u.expires_ms)';
    const postArgs:Value[]=[...updated.args,challengeId,r.hash,at,grantId,at,expiresAtMs];
    const batch=[
     v.stmt('INSERT INTO pcc_sensitive_batch_guard VALUES(?,CASE WHEN '+pre+' THEN 1 ELSE 0 END)',[batchId,...q.args,...cargs]),
     v.stmt('UPDATE pcc_sensitive_credential SET sign_count=? WHERE owner=? AND recipient=? AND fingerprint=? AND generation=? AND sign_count=? AND credential_id=? AND public_key_cose=? AND revoked=0',[next,p.ownerId,p.recipient,fingerprint,p.recoveryGeneration,s.counter,s.credentialId,s.publicKey]),
     v.stmt('UPDATE pcc_sensitive_challenge SET consumed_ms=? WHERE id=? AND challenge_hash=? AND consumed_ms IS NULL AND expires_ms>?',[at,challengeId,r.hash,at]),
-    v.stmt('INSERT INTO pcc_sensitive_stepup VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)',[grantId,challengeId,p.ownerId,p.recipient,d,profile,v.o.sessionId,p.recoveryGeneration,p.revision,s.consentRevision,s.selectionRevision,fingerprint,purpose,1,at,expiresAtMs]),
+    v.stmt('INSERT INTO pcc_sensitive_stepup VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)',[grantId,challengeId,p.ownerId,p.recipient,d,profile,v.o.sessionId,p.recoveryGeneration,p.revision,s.consentRevision,s.selectionRevision,fingerprint,purpose,1,at,expiresAtMs]),
     v.stmt('UPDATE pcc_sensitive_batch_guard SET passed=CASE WHEN '+post+' THEN 1 ELSE 0 END WHERE id=?',[...postArgs,batchId]),
     v.stmt('DELETE FROM pcc_sensitive_batch_guard WHERE id=?',[batchId])
    ];

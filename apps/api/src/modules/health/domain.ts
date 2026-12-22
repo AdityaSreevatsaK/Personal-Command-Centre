@@ -1,7 +1,7 @@
 export type Metric = 'steps'|'distanceMm'|'weightG'|'waterMl'|'supplement';
 export type Value = number|boolean;
 export type Scope = Readonly<{ownerId:string;profileId:string}>;
-export type Observation = Readonly<Scope & {date:string;metric:Metric;value:Value;revision:number;source:'manual'|'native';observedAt:string;importedAt:string}>;
+export type Observation = Readonly<Scope & {date:string;metric:Metric;value:Value;revision:number;source:'manual'|'native'|'pacer';observedAt:string;importedAt:string}>;
 export type DisplayObservation = Omit<Observation,'ownerId'|'profileId'>;
 export type Goals = Readonly<{steps:number|null;waterMl:number|null;startWeightG:number|null;targetWeightG:number|null}>;
 export type NativeStatus = Readonly<{status:'fresh'|'stale'|'unavailable';refreshCoverage:'complete'|'partial'|'unknown';lastSuccessfulAt:string|null}>;
@@ -32,7 +32,7 @@ export function shift(day:string,offset:number):string {
 }
 export function windowFor(today:string,days:7|30){if(days!==7&&days!==30)throw Error('INVALID_INPUT');return {from:shift(today,1-days),to:shift(today,1),days};}
 function validObservation(o:Observation,s:Scope,from:string,to:string,now:number):boolean {
- return !!o&&o.ownerId===s.ownerId&&o.profileId===s.profileId&&date(o.date)&&o.date>=from&&o.date<to&&metric(o.metric)&&validValue(o.metric,o.value)&&revision(o.revision)&&(o.source==='manual'||(o.source==='native'&&(o.metric==='steps'||o.metric==='distanceMm')))&&utc(o.observedAt)&&utc(o.importedAt)&&o.observedAt<=o.importedAt&&Date.parse(o.importedAt)<=now;
+ return !!o&&o.ownerId===s.ownerId&&o.profileId===s.profileId&&date(o.date)&&o.date>=from&&o.date<to&&metric(o.metric)&&validValue(o.metric,o.value)&&revision(o.revision)&&(o.source==='manual'||(o.source==='native'&&(o.metric==='steps'||o.metric==='distanceMm'))||(o.source==='pacer'&&(o.metric==='steps'||o.metric==='weightG')))&&utc(o.observedAt)&&utc(o.importedAt)&&o.observedAt<=o.importedAt&&Date.parse(o.importedAt)<=now;
 }
 function checkSettings(s:Settings,now:number){
  if(!s||!s.goals||!(s.heightMm===null||(Number.isSafeInteger(s.heightMm)&&s.heightMm>0&&s.heightMm<=3000))||!s.nativeActivity)throw Error('UNAVAILABLE');
@@ -63,7 +63,7 @@ export function planManual(scope:Scope,current:Observation|null,day:string,m:Met
  if(!opaque(scope.ownerId)||!opaque(scope.profileId)||!date(day)||!metric(m)||!validValue(m,value)||!Number.isSafeInteger(now)||now<0)throw Error('INVALID_INPUT');
  if(current&&(!validObservation(current,scope,day,shift(day,1),now)||current.metric!==m))throw Error('UNAVAILABLE');
  if((current?.revision??null)!==expected)throw Error('PRECONDITION_FAILED');
- if(current?.source==='native')throw Error('CONFLICT');
+ if(current&&current.source!=='manual')throw Error('CONFLICT');
  if(current&&current.revision>=Number.MAX_SAFE_INTEGER)throw Error('CONFLICT');
  const instant=new Date(now).toISOString();return {ownerId:scope.ownerId,profileId:scope.profileId,date:day,metric:m,value,revision:(current?.revision??0)+1,source:'manual',observedAt:instant,importedAt:instant};
 }
