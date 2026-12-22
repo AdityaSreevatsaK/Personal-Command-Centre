@@ -27,7 +27,7 @@ import type {Database} from './productivity-d1-batch';
 import {createInboxPageReadStorage} from '../jobs/storage';
 import {createInboxService,type InboxBinding} from '../jobs/inbox';
 import type {PreferencesDatabase} from './preferences-storage';
-import {createPublicNewsCacheRead,createPublicNewsCacheRefresh,type PublicNewsCachePort} from '../modules/intelligence/public-news-cache';
+import {createPublicNewsRead,createPublicNewsCacheRefresh,type PublicNewsCachePort} from '../modules/intelligence/public-news-cache';
 import {createV2PrimaryPort,type V2PrimaryDatabase} from '../modules/intelligence/v2-primary-read';
 import {readAuthenticatedPublicV2} from '../modules/intelligence/public-v2-read';
 import {V2_PRIMARY_SELECT} from '../modules/intelligence/v2-primary-query';
@@ -242,7 +242,7 @@ export function createAssembledApplication(options:AssemblyOptions){
   const directory=g&&gatewayDirectory&&Object.is(g.db,auth.db)&&Object.is(gatewayDirectory.db,auth.db)?createMountedDirectoryRoute(g,gatewayDirectory,resolve,auth.origin,clock):null;
   const publicNews=readPorts.publicNewsCache&&!intelligence&&Object.is(readPorts.publicNewsCache.db,auth.db)?readPorts.publicNewsCache:null;
   const features:FeatureRegistry={
-   ...(publicNews?{intelligence:{enabled:true,read:createPublicNewsCacheRead(publicNews,resolve,clock),mutate:createPublicNewsCacheRefresh(publicNews,resolve,clock)} as const}:{}),
+   ...(publicNews?{intelligence:{enabled:true,read:createPublicNewsRead(publicNews,resolve,clock),mutate:createPublicNewsCacheRefresh(publicNews,resolve,clock)} as const}:{}),
    ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
    ...(primaryGateway?{gateway:{enabled:true,read:primaryGateway.directory,mutate:primaryGateway.directory,reconcile:primaryGateway.directory},'gateway-shortcuts':{enabled:true,read:primaryGateway.shortcuts,mutate:primaryGateway.shortcuts,reconcile:primaryGateway.shortcuts}} as const:{}),
    ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),

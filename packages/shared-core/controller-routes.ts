@@ -17,6 +17,7 @@ export const CONTROLLER_OPERATIONS=Object.freeze({
  getProductivityWriteStatus:{method:'GET',path:'/api/v1/productivity/getProductivityWriteStatus',legacyPath:'/api/v1/productivity/write-status',target:false,query:'none',capability:'productivity',csrf:false,revision:false,idempotency:false},
  reconcileProductivityMutation:{method:'POST',path:'/api/v1/productivity/reconcileProductivityMutation',legacyPath:'/api/v1/productivity/reconcile',target:false,query:'none',capability:'productivity',csrf:true,revision:false,idempotency:true},
  getNews:{method:'GET',path:'/api/v1/intelligence/getNews',legacyPath:'/api/v1/intelligence/v2',target:false,query:'none',capability:'intelligence',csrf:false,revision:false,idempotency:false},
+ getNewsImage:{method:'GET',path:'/api/v1/intelligence/getNewsImage',legacyPath:'/api/v1/intelligence/image',target:true,query:'none',capability:'intelligence',csrf:false,revision:false,idempotency:false},
  getFestivals:{method:'GET',path:'/api/v1/intelligence/getFestivals',legacyPath:'/api/v1/intelligence/calendar',target:false,query:'none',capability:'intelligence',csrf:false,revision:false,idempotency:false},
  refreshNews:{method:'POST',path:'/api/v1/intelligence/refreshNews',legacyPath:'/api/v1/intelligence/v2',target:false,query:'none',capability:'intelligence',csrf:true,revision:false,idempotency:false},
  getNotifications:{method:'GET',path:'/api/v1/automation/getNotifications',legacyPath:'/api/v1/notifications',target:false,query:'page',capability:'automation',csrf:false,revision:false,idempotency:false},

@@ -7,6 +7,8 @@ import {emptyBody} from '../../core/empty-body';
 import {canonicalIssuedAt,canonicalProductivityGuard} from '../../core/productivity-canonical-guard';
 import {fetchFeed,importReaderSnapshot,projectReader,readerBatchStale,readerHeadlineLink,readerSnapshot,READER_SNAPSHOT_BYTES,type ReaderHeadline,type SourcePolicy,type SourceBatch} from './upstream/public-feeds';
 import type {V2Projection,V2View} from './upstream/v2-projection';
+import {fetchNewsImage,NEWS_IMAGE_TIMEOUT} from './news-image';
+import {isNewsImageKey,newsImageKey,NEWS_IMAGE_PATH} from '../../../../../packages/shared-core/news-image';
 import type {NewsDesk} from '../../../../../packages/shared-core/news-importance';
 import {reviewedKarnatakaCalendar,CALENDAR_CHECKED_AT} from './reviewed-karnataka-calendar';
 // News publishers only. Rows saved earlier for arXiv and UN Geneva stay in the
@@ -48,6 +50,7 @@ function cached(s:Source,row:unknown,p:SourcePolicy,now:number):{batch:SourceBat
 export type PublicNewsCachePort=Readonly<{db:AuthDatabase;policy:PublicNewsPolicy;fetcher:typeof fetch}>;
 const unavailable=()=>({freshness:{status:'unavailable' as const,observedAt:null},coverage:'unknown' as const,data:null});
 const identity=(c:ApplicationContext)=>JSON.stringify([c.principal,c.recipientScope,c.authorityEpoch,c.recoveryEpoch,c.configRevision,c.scopeExpiresAtMs]);
+const notFound=(id:string)=>Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:id}},{status:404});
 const failure=(id:string)=>Response.json({ok:false,error:{code:'UNAVAILABLE',correlationId:id}},{status:503});
 type ReadPort=Pick<PublicNewsCachePort,'db'|'policy'>;
 type RefreshGate=Readonly<{sql:string;args:(string|number|null)[]}>;
@@ -119,18 +122,23 @@ export async function refreshPublicNewsCache(port:Readonly<{db:AuthDatabase;poli
  }
  await fresh();return {snapshots,claimed,published,stale};
 }
+// Exact owner, scope and lease checks shared by every news route. Null denies.
+async function admit(db:AuthDatabase,p:PublicNewsPolicy,r:Request,b:ApplicationContext,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number){
+ if(b.principal.ownerId!==p.ownerId||b.principal.revoked!==false||b.recipientScope!==p.recipient||b.authorityEpoch!==p.authorityEpoch||b.recoveryEpoch!==p.recoveryEpoch||b.configRevision!==p.configRevision)return null;
+ const deadline=Math.min(b.scopeExpiresAtMs,b.principal.expiresAtMs,Date.parse(p.validUntil));let last=b.requestNowMs;
+ const now=()=>{const n=clock();if(r.signal.aborted||!ms(n)||n<last||n>=deadline)throw Error('UNAVAILABLE');last=n;return n;};
+ const fresh=async()=>{now();const next=await resolve(r),n=now();if(!next||identity(next)!==identity(b)||next.requestNowMs<b.requestNowMs||next.requestNowMs>n)throw Error('UNAVAILABLE');};
+ await fresh();const issued=await canonicalIssuedAt(db,b,deadline,now);
+ return issued===null?null:{deadline,now,fresh,gate:canonicalProductivityGuard(b,deadline,issued)};
+}
 function createReadHandler(port:ReadPort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number,acquire?: (access:RefreshAccess)=>Promise<Readonly<{snapshots:CacheRows;claimed:number;published:number;stale:boolean}>>):ModuleHandler{
  const p=structuredClone(port.policy);
  return async(r,b,id)=>{
   try{
    const u=new URL(r.url);
-   if(r.method!==(acquire?'POST':'GET')||u.origin!==p.origin||!(u.pathname==='/api/v1/intelligence/v2'||!acquire&&u.pathname==='/api/v1/intelligence/calendar')||u.search||(acquire?r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==b.principal.csrf||!await emptyBody(r):r.body!==null))return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:id}},{status:404});
-   if(b.principal.ownerId!==p.ownerId||b.principal.revoked!==false||b.recipientScope!==p.recipient||b.authorityEpoch!==p.authorityEpoch||b.recoveryEpoch!==p.recoveryEpoch||b.configRevision!==p.configRevision)return failure(id);
-   const deadline=Math.min(b.scopeExpiresAtMs,b.principal.expiresAtMs,Date.parse(p.validUntil));let last=b.requestNowMs;
-   const now=()=>{const n=clock();if(r.signal.aborted||!ms(n)||n<last||n>=deadline)throw Error('UNAVAILABLE');last=n;return n;};
-   const fresh=async()=>{now();const next=await resolve(r),n=now();if(!next||identity(next)!==identity(b)||next.requestNowMs<b.requestNowMs||next.requestNowMs>n)throw Error('UNAVAILABLE');};
-   await fresh();const issued=await canonicalIssuedAt(port.db,b,deadline,now);if(issued===null)return failure(id);
-   const gate=canonicalProductivityGuard(b,deadline,issued);
+   if(r.method!==(acquire?'POST':'GET')||u.origin!==p.origin||!(u.pathname==='/api/v1/intelligence/v2'||!acquire&&u.pathname==='/api/v1/intelligence/calendar')||u.search||(acquire?r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==b.principal.csrf||!await emptyBody(r):r.body!==null))return notFound(id);
+   const access=await admit(port.db,p,r,b,resolve,clock);if(!access)return failure(id);
+   const {deadline,now,fresh,gate}=access;
    if(u.pathname==='/api/v1/intelligence/calendar'){
     await fresh();const at=now(),calendar=reviewedKarnatakaCalendar(at);
     const data:V2View={version:2,briefing:unavailable(),calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
@@ -154,12 +162,34 @@ function createReadHandler(port:ReadPort,resolve:(r:Request)=>Promise<Applicatio
    }
    const at=now(),view=projectReader(batches,new Date(at).toISOString(),stale);
    const calendar=reviewedKarnatakaCalendar(at);
-   const data:ReaderView={version:2,sources,briefing:view.freshness==='unavailable'||view.observedAt===null?unavailable():{freshness:{status:view.freshness,observedAt:view.observedAt},coverage:'partial',data:{categories:view.categories,items:view.items.map(x=>({...x,acquisition:'feed' as const}))}},calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
+   const data:ReaderView={version:2,sources,briefing:view.freshness==='unavailable'||view.observedAt===null?unavailable():{freshness:{status:view.freshness,observedAt:view.observedAt},coverage:'partial',data:{categories:view.categories,items:view.items.map(({image,...x})=>{const key=image===undefined?null:newsImageKey(x.id);return {...x,...(key===null?{}:{image:key}),acquisition:'feed' as const};})}},calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
    return Response.json(result?{ok:true,data,refresh:{claimed:result.claimed,published:result.published}}:{ok:true,data});
   }catch{return failure(id);}
  };
 }
 
-// No transport is required or retained by the read-only route.
-export function createPublicNewsCacheRead(port:ReadPort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{return createReadHandler({db:port.db,policy:port.policy},resolve,clock);}
+// Takes a story key only. The address comes from the saved, revalidated snapshot.
+function createImageHandler(port:PublicNewsCachePort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{
+ const {db,fetcher}=port,p=structuredClone(port.policy);
+ return async(r,b,id)=>{
+  try{
+   const u=new URL(r.url),key=u.pathname.slice(NEWS_IMAGE_PATH.length);
+   if(r.method!=='GET'||u.origin!==p.origin||!u.pathname.startsWith(NEWS_IMAGE_PATH)||u.search||r.body!==null||!isNewsImageKey(key))return notFound(id);
+   const access=await admit(db,p,r,b,resolve,clock);if(!access)return failure(id);
+   const rows=await readAll(db,access.gate,access.now),at=access.now();let url:string|undefined;
+   for(const [i,s] of SOURCES.entries()){
+    const row=rows[i]?.[0];if(!exact(row,['attempted_ms','next_ms','snapshot_json']))continue;
+    url=cached(s,{attempted_ms:row.attempted_ms,snapshot_json:row.snapshot_json},policy(p,s),at)?.batch.items.find(h=>newsImageKey(h.id)===key)?.image;if(url!==undefined)break;
+   }
+   if(url===undefined)return notFound(id);
+   const image=await fetchNewsImage(url,fetcher,AbortSignal.any([r.signal,AbortSignal.timeout(NEWS_IMAGE_TIMEOUT)]));
+   await access.fresh();return image??notFound(id);
+  }catch{return failure(id);}
+ };
+}
+// Saved headlines never reach a publisher; only the image route uses a transport.
+export function createPublicNewsRead(port:PublicNewsCachePort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{
+ const headlines=createReadHandler({db:port.db,policy:port.policy},resolve,clock),image=createImageHandler(port,resolve,clock);
+ return (r,b,id)=>new URL(r.url).pathname.startsWith(NEWS_IMAGE_PATH)?image(r,b,id):headlines(r,b,id);
+}
 export function createPublicNewsCacheRefresh(port:PublicNewsCachePort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{return createReadHandler({db:port.db,policy:port.policy},resolve,clock,access=>refreshPublicNewsCache({db:port.db,policy:{revision:port.policy.revision,validUntil:port.policy.validUntil},fetcher:port.fetcher},access));}

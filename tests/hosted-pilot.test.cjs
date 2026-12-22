@@ -20,7 +20,7 @@ async function fixture(t,publicClient=false,stable=false,pages=false,newsTranspo
  let assetReads=0,calls=0,nonce='',expectedChallenge='',subject=config.subject;const ASSETS={async fetch(){assetReads++;return new Response('synthetic pilot asset',{headers:{'Content-Type':'text/html'}})}};
  const signing=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
  const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid:'fixture-rsa',alg:'RS256',use:'sig'};
- const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&input.startsWith('https://www.hindustantimes.com/feeds/rss/'))return newsTransport(input,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
+ const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&input.startsWith('https://www.hindustantimes.com/'))return newsTransport(input,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
   if(input===issuer+'/oauth/jwks'){a.equal(init.method,'GET');return Response.json({keys:[jwk]});}
   a.equal(input,issuer+'/oauth/token');a.equal(init.method,'POST');a.equal(init.body.get('client_id'),config.clientId);a.equal(init.body.get('client_secret'),publicClient?null:'fixture-only-secret');a.equal(init.body.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(init.body.get('grant_type'),'authorization_code');a.ok(init.body.get('code_verifier').length>=43);a.equal(b64(await crypto.subtle.digest('SHA-256',Buffer.from(init.body.get('code_verifier')))),expectedChallenge);
   const iat=Math.floor(Date.now()/1000),h=b64(JSON.stringify({alg:'RS256',kid:'fixture-rsa',typ:'JWT'})),p=b64(JSON.stringify({iss:issuer,sub:subject,aud:config.clientId,nonce,iat,exp:iat+300})),sig=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,Buffer.from(h+'.'+p)));return Response.json({id_token:h+'.'+p+'.'+sig});
@@ -290,6 +290,34 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
  a.equal((await f.req('/api/v1/intelligence/calendar','POST',refreshHeaders,env)).status,405);
  f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();
  a.equal((await f.req('/api/v1/intelligence/v2','GET',h,env)).status,401);a.equal(calls,4);
+});
+
+test('news images are relayed by saved story key only, to the owner only, and anything unexpected is refused',async t=>{
+ const {importFeed,readerSnapshot}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
+ const jpeg=new Uint8Array(64);jpeg.set([0xff,0xd8,0xff,0xe0]);const picture='https://www.hindustantimes.com/ht-img/img/2026/12/22/550x309/court_1797.jpg';
+ let calls=0,answer=()=>new Response(jpeg,{headers:{'Content-Type':'image/webp'}}),finalUrl=picture;
+ const f=await fixture(t,true,true,true,async(url,init)=>{
+  calls++;a.equal(url,picture);a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.deepEqual([...new Headers(init.headers).keys()],['accept']);
+  const r=answer();Object.defineProperty(r,'url',{value:finalUrl});return r;
+ });
+ for(const n of ['0007_mvp_public_news_cache','0008_mvp_public_news_expansion'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
+ const {origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision}=f.config,validUntil=new Date(Date.now()+86400000).toISOString();
+ const env={...f.env,PCC_PUBLIC_NEWS_POLICY:JSON.stringify({mode:'public-metadata-cache-v1',origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision,revision:1,validUntil})};
+ const at=Date.now()-60000,observed=new Date(at).toISOString(),policy={source:'ht-india',revision:1,validUntil,display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false};
+ const item=(id,title,image)=>'<item><title>'+title+'</title><link>https://www.hindustantimes.com/india-news/story-'+id+'.html</link><pubDate>'+new Date(at).toUTCString()+'</pubDate><media:content medium="image" url="'+image+'"/></item>';
+ const batch=importFeed('ht-india','<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel>'+item('101797829934101','Court orders survey','https://www.hindustantimes.com/ht-img/img/2026/12/22/1600x900/logo/court_1797.jpg')+item('101797829934102','Dam project approved','https://www.hindustantimes.com.evil.example/ht-img/img/2026/12/22/1600x900/logo/x.jpg')+'</channel></rss>',policy,observed,observed,()=>true);
+ f.db.prepare('INSERT INTO pcc_public_news_cache VALUES(?,?,?,?)').run('ht-india',at,at+21600000,readerSnapshot(batch));
+ const cb=await f.login(),h={Cookie:cookie(cb,'__Host-pcc-session'),'Sec-Fetch-Site':'same-origin'},base='/api/v1/intelligence/getNewsImage/',key='ht_101797829934101';
+ const get=(k,headers=h,method='GET')=>f.req(base+k,method,headers,env);
+ const items=(await (await f.req('/api/v1/intelligence/getNews','GET',h,env)).json()).data.briefing.data.items;
+ a.deepEqual(items.map(x=>[x.id,x.image]).sort(),[['ht:101797829934101',key],['ht:101797829934102',undefined]]);
+ a.equal((await get(key,{})).status,401);a.equal((await get(key,{...h,'Sec-Fetch-Site':'cross-site'})).status,403);a.notEqual((await get(key,h,'POST')).status,200);
+ for(const k of ['ht_101797829934102','ht_999999999999999','https:%2F%2Fevil.example%2Fa.jpg',key+'?url=https://evil.example/a.jpg'])a.ok([400,404].includes((await get(k)).status),k);
+ a.equal(calls,0,'no refused key reaches a publisher');
+ const ok=await get(key);a.equal(ok.status,200);a.equal(ok.headers.get('Content-Type'),'image/jpeg','the bytes decide, not the label');a.equal(ok.headers.get('X-Content-Type-Options'),'nosniff');a.equal(ok.headers.get('Cache-Control'),'private, max-age=86400');a.equal((await ok.arrayBuffer()).byteLength,64);
+ const page=new TextEncoder().encode('<html><script>1</script></html>');
+ for(const bad of [()=>new Response(page,{headers:{'Content-Type':'image/jpeg'}}),()=>new Response(jpeg,{headers:{'Content-Type':'text/html'}}),()=>new Response(jpeg,{status:500,headers:{'Content-Type':'image/jpeg'}}),()=>{const big=new Uint8Array(700*1024+1);big.set(jpeg);return new Response(big,{headers:{'Content-Type':'image/jpeg'}});},()=>{throw Error('redirected');}]){answer=bad;a.equal((await get(key)).status,404);}
+ answer=()=>new Response(jpeg,{headers:{'Content-Type':'image/jpeg'}});finalUrl='https://evil.example/a.jpg';a.equal((await get(key)).status,404);
 });
 
 // Existing signed synthetic Pages fixture, file-backed SQLite, no live resource.

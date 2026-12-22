@@ -11,7 +11,7 @@ export const FEEDS = Object.freeze({
  'ht-technology':{url:'https://www.hindustantimes.com/feeds/rss/technology/rssfeed.xml',publisher:'Hindustan Times',terms:'https://www.hindustantimes.com/rss',kind:'publisher_headline',format:'rss'},
 } as const);
 export type Source=keyof typeof FEEDS;
-export type PublicHeadline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint'|'publisher_headline';observedAt:string}>;
+export type PublicHeadline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint'|'publisher_headline';observedAt:string;image?:string}>;
 // The private reader files each story under a desk; the V2 category is unchanged.
 export type ReaderHeadline=Omit<PublicHeadline,'category'>&Readonly<{category:NewsDesk}>;
 export type SourcePolicy=Readonly<{source:Source;revision:number;validUntil:string;display:true;store:true;firstPartyMetadataOnly:true;allowFetch:boolean;allowAI:false}>;
@@ -42,6 +42,19 @@ export function readerHeadlineLink(s:Source,raw:string):{id:string;url:string}|n
   return {id:'ht:'+match[1],url:u.origin+u.pathname};
  }catch{return null;}
 }
+// The feed's own picture, as the smaller copy the publisher serves on its pages:
+// the feed links a 1600x900 original of one to two megabytes. Exact host, no query.
+export function readerImage(s:Source,raw:unknown):string|null{
+ if(typeof raw!=='string'||raw.length>400)return null;
+ try{
+  const u=new URL(raw);if(u.username||u.password||u.port||u.search||u.hash)return null;
+  if(s.startsWith('ht-')&&u.origin==='https://www.hindustantimes.com'){
+   const m=/^\/ht-img\/img\/(\d{4}\/\d{2}\/\d{2})\/\d{2,4}x\d{2,4}\/(?:logo\/)?([A-Za-z0-9_-]{1,240}\.(?:jpe?g|jfif|png|webp))$/i.exec(u.pathname);
+   return m?u.origin+'/ht-img/img/'+m[1]+'/550x309/'+m[2]:null;
+  }
+  return null;
+ }catch{return null;}
+}
 function canonical(s:Source,raw:string):{id:string;url:string}|null{
  if(s.startsWith('ht-'))return readerHeadlineLink(s,raw);
  try{const u=new URL(raw);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.port||u.hash)return null;
@@ -58,8 +71,8 @@ function classify(s:Source,title:string):Category {if(s==='ht-india')return 'nat
 // so a stored row can never carry an unreviewed publisher, link or category.
 export const READER_SNAPSHOT_BYTES=8192;
 const MAX_READER_ITEMS=24,READER_DESK_ITEMS=8,READER_LOW_ITEMS=2,READER_DAYS=3;
-type ReaderRow=readonly [title:string,url:string,date:string];
-const readerRow=(h:PublicHeadline):ReaderRow=>[h.title,h.url,h.date];
+type ReaderRow=readonly [title:string,url:string,date:string,image?:string];
+const readerRow=(h:PublicHeadline):ReaderRow=>h.image===undefined?[h.title,h.url,h.date]:[h.title,h.url,h.date,h.image];
 export function readerSnapshot(b:SourceBatch):string{
  return JSON.stringify({version:2,revision:b.policy.revision,validUntil:b.policy.validUntil,observedAt:b.observedAt,rows:b.items.map(readerRow)});
 }
@@ -78,8 +91,8 @@ export function importReaderSnapshot(s:Source,json:string,p:SourcePolicy,now:str
   if(!source(s)||!policy(p,s,now)||!instant(observedAt)||observedAt>now||rows.length<1||rows.length>MAX_READER_ITEMS)return null;
   const items:PublicHeadline[]=[];
   for(const row of rows){
-   if(!Array.isArray(row)||row.length!==3)return null;
-   const h=normalize(s,row[0],row[1],row[2],observedAt);if(!h||items.some(x=>x.id===h.id))return null;items.push(h);
+   if(!Array.isArray(row)||row.length!==3&&(row.length!==4||typeof row[3]!=='string'||readerImage(s,row[3])!==row[3]))return null;
+   const h=normalize(s,row[0],row[1],row[2],observedAt);if(!h||items.some(x=>x.id===h.id))return null;items.push(row.length===4?{...h,image:row[3]}:h);
   }
   const batch:SourceBatch={policy:{...p},observedAt,items};
   return (earlier?JSON.stringify(batch):readerSnapshot(batch))===json?batch:null;
@@ -126,6 +139,10 @@ function xml(raw:string):X{
 const local=(x:X)=>x.name.split(':').at(-1);
 function one(x:X,k:string):X{const a=x.children.filter(y=>local(y)===k);if(a.length!==1)throw Error('field');return a[0]!;}
 function leaf(x:X,k:string):string {const a=one(x,k);if(a.children.length)throw Error('markup');return a.text.replace(/\s+/g,' ').trim();}
+// First image the publisher attached to the entry itself.
+function feedImage(e:X):string|undefined{
+ return e.children.find(x=>x.name==='media:content'&&(x.attrs.medium==='image'||x.attrs.type?.startsWith('image/'))||x.name==='media:thumbnail'||x.name==='enclosure'&&x.attrs.type?.startsWith('image/'))?.attrs.url;
+}
 function dateFrom(s:string,atom:boolean):string|null{if(atom){if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(s)||!civil(s.slice(0,10))||!Number.isFinite(Date.parse(s)))return null;return s.slice(0,10);}if(!/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} (?:GMT|UTC|[+-]\d{4})$/.test(s)||!Number.isFinite(Date.parse(s)))return null;const parts=s.split(' ');const month=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(parts[2]!)+1;const d=`${parts[3]}-${String(month).padStart(2,'0')}-${parts[1]!.padStart(2,'0')}`;return civil(d)&&new Date(d+'T00:00:00Z').toUTCString().startsWith(parts[0]!)?d:null;}
 // Optional bounded diagnostics report only fixed outcomes and aggregate counts, never XML, URLs or exception text.
 export type FeedDiagnostic=Readonly<{stage:'transport';outcome:'policy_or_abort'|'unexpected_response'|'rate_limited'|'declared_cap'|'stream_cap'|'body_complete'|'transport_failure'|'stream_failure'|'utf8_failure';decodedBytes:number}>|Readonly<{stage:'parse';outcome:'policy_denied'|'xml_structure'|'root_format'|'channel_fields'|'entry_cap'|'item_fields'|'provenance_failure'|'duplicate_conflict'|'no_eligible_items'|'accepted';entries:number;invalidMetadata:number;provenanceDenied:number;eligible:number}>;
@@ -138,7 +155,7 @@ export function importFeed(s:Source,raw:string,p:SourcePolicy,observedAt:string,
  const finish=(outcome:Outcome,batch:SourceBatch|null=null)=>{observeFeed(observer,{stage:'parse',outcome,entries,invalidMetadata,provenanceDenied,eligible});return batch;};
  if(!source(s)||!policy(p,s,now)||!instant(observedAt)||observedAt>now)return finish('policy_denied');
  try{const root=xml(raw),atom=FEEDS[s].format==='atom';if(atom?(root.name!=='feed'||root.attrs.xmlns!=='http://www.w3.org/2005/Atom'):(root.name!=='rss'||root.attrs.version!=='2.0'))return finish('root_format');phase='channel_fields';const records=(atom?root:one(root,'channel')).children.filter(x=>local(x)===(atom?'entry':'item'));entries=records.length;if(entries>(s==='nist-it'?MAX_NIST_ITEMS:s==='ht-india'||s==='ht-world'?MAX_HT_NEWS_ITEMS:MAX_ITEMS))return finish('entry_cap');const items:PublicHeadline[]=[];
- for(const e of records){phase='item_fields';const title=leaf(e,'title'),url=leaf(e,atom?'id':'link'),date=dateFrom(leaf(e,atom?'published':'pubDate'),atom);const item=normalize(s,title,url,date,observedAt);if(!item){invalidMetadata++;continue;}phase='provenance_failure';if(!verifiedFirstParty(item.url)){provenanceDenied++;continue;}if(atom){const required=s==='arxiv-ai'?'cs.AI':'cs.SE';if(!e.children.some(x=>local(x)==='category'&&x.attrs.term===required)){invalidMetadata++;continue;}}const prior=items.find(x=>x.id===item.id);if(prior&&JSON.stringify(prior)!==JSON.stringify(item))return finish('duplicate_conflict');if(!prior){items.push(item);eligible=items.length;}}
+ for(const e of records){phase='item_fields';const title=leaf(e,'title'),url=leaf(e,atom?'id':'link'),date=dateFrom(leaf(e,atom?'published':'pubDate'),atom);const item=normalize(s,title,url,date,observedAt);if(!item){invalidMetadata++;continue;}phase='provenance_failure';if(!verifiedFirstParty(item.url)){provenanceDenied++;continue;}if(atom){const required=s==='arxiv-ai'?'cs.AI':'cs.SE';if(!e.children.some(x=>local(x)==='category'&&x.attrs.term===required)){invalidMetadata++;continue;}}const prior=items.find(x=>x.id===item.id);if(prior&&(prior.title!==item.title||prior.url!==item.url||prior.date!==item.date))return finish('duplicate_conflict');if(!prior){const image=readerImage(s,feedImage(e));items.push(image===null?item:{...item,image});eligible=items.length;}}
  if(!items.length)return finish('no_eligible_items');return finish('accepted',{policy:{...p},observedAt,items:s.startsWith('ht-')?selectReaderBatch(items,p,observedAt):items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,4)});
  }catch{return finish(phase);}
 }

@@ -24,6 +24,7 @@ First compatible operation registry (see `packages/shared-core/controller-routes
 | POST /api/v1/tasks | addTask | POST /api/v1/productivity/addTask |
 | GET /api/v1/goals?limit=25 | getGoals | GET /api/v1/productivity/getGoals?limit=25 |
 | GET /api/v1/intelligence/v2 | getNews | GET /api/v1/intelligence/getNews |
+| GET /api/v1/intelligence/image/:key | getNewsImage | GET /api/v1/intelligence/getNewsImage/:key |
 | POST /api/v1/intelligence/v2 | refreshNews | POST /api/v1/intelligence/refreshNews |
 | GET /api/v1/intelligence/calendar | getFestivals | GET /api/v1/intelligence/getFestivals |
 | GET /api/v1/launcher/directory | getApplicationDirectory | GET /api/v1/launcher/getApplicationDirectory |
