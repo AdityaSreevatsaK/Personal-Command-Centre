@@ -68,3 +68,20 @@ CREATE TABLE pcc_sensitive_key_version(
  PRIMARY KEY(owner,recipient,domain,profile_id,generation,consent_revision,key_version),
  FOREIGN KEY(owner,recipient,domain,profile_id) REFERENCES pcc_sensitive_consent(owner,recipient,domain,profile_id)
 );
+
+-- One-use owner-attended bootstrap. A reserved ticket cannot be reissued
+-- after loss of acknowledgement. Only a separately authorised plan can retry.
+CREATE TABLE pcc_sensitive_enrolment(
+ ticket_hash TEXT PRIMARY KEY CHECK(length(ticket_hash)=64 AND ticket_hash NOT GLOB '*[^0-9a-f]*'),
+ challenge_hash TEXT NOT NULL UNIQUE CHECK(length(challenge_hash)=64 AND challenge_hash NOT GLOB '*[^0-9a-f]*'),
+ challenge_id TEXT NOT NULL UNIQUE,owner TEXT NOT NULL,recipient TEXT NOT NULL,domain TEXT NOT NULL,profile_id TEXT NOT NULL CHECK(profile_id='self'),
+ session_id TEXT NOT NULL,generation INTEGER NOT NULL CHECK(generation>0),policy_revision INTEGER NOT NULL CHECK(policy_revision>0),
+ plan_digest TEXT NOT NULL CHECK(length(plan_digest)=64 AND plan_digest NOT GLOB '*[^0-9a-f]*'),
+ issued_ms INTEGER NOT NULL CHECK(issued_ms>=0),expires_ms INTEGER NOT NULL CHECK(expires_ms-issued_ms BETWEEN 1 AND 120000),
+ consumed_ms INTEGER CHECK(consumed_ms IS NULL OR consumed_ms>=issued_ms AND consumed_ms<expires_ms),
+ fingerprint TEXT CHECK(fingerprint IS NULL OR length(fingerprint)=64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
+ CHECK((consumed_ms IS NULL)=(fingerprint IS NULL)),
+ FOREIGN KEY(owner,recipient,domain) REFERENCES pcc_sensitive_authority(owner,recipient,domain)
+);
+CREATE TRIGGER pcc_sensitive_enrolment_no_delete BEFORE DELETE ON pcc_sensitive_enrolment BEGIN SELECT RAISE(ABORT,'retained enrolment'); END;
+CREATE TRIGGER pcc_sensitive_enrolment_terminal BEFORE UPDATE ON pcc_sensitive_enrolment WHEN OLD.consumed_ms IS NOT NULL BEGIN SELECT RAISE(ABORT,'retained enrolment'); END;
