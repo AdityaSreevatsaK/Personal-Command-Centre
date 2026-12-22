@@ -20,3 +20,19 @@ test('concurrent bootstrap shares one status/me pair; both requests overlap',asy
 test('explicit verified owner preference write uses exact CAS, CSRF and no retry',async()=>{const token='A'.repeat(43),deadline=Date.now()+600000;let revision=1,theme='light',patches=0;const transport=async(path,init)=>{if(path.endsWith('/session'))return Response.json({authenticated:true,csrf:token,expiresAtMs:deadline});if(path.endsWith('/getSessionScope'))return Response.json({ok:true,data:{capabilities:[],csrf:token,expiresAtMs:deadline,preferencesWritable:true}});a.equal(path,init.method==='PATCH'?'/api/v1/preferences/updatePreferences':'/api/v1/preferences/getPreferences');if(init.method==='PATCH'){patches++;a.equal(init.headers['If-Match'],'"1"');a.equal(init.headers['X-CSRF-Token'],token);theme=JSON.parse(init.body).theme;revision++;}return Response.json({ok:true,data:{theme,density:'comfortable',revision}},{headers:{ETag:'"'+revision+'"'}});};const s=createSessionClient(transport);try{await s.verify();const key=s.getSnapshot().instanceKey,p=createPreferencesClient(s,key,()=>true,transport);try{await p.refresh();a.equal(p.getSnapshot().writeBlocked,false);await p.change({theme:'dark',density:'comfortable'},1);a.equal(p.getSnapshot().preferences.theme,'dark');a.equal(p.getSnapshot().preferences.revision,2);a.equal(patches,1);await p.change({theme:'light',density:'comfortable'},1);a.equal(patches,1);}finally{p.dispose();}}finally{s.dispose();}});
 
 test('fresh scope revalidation uses one authoritative me request without TTL reuse',async()=>{const h=harness(),session=h.session;try{await session.verify();const key=session.getSnapshot().instanceKey,start=h.calls.length;a.equal(await session.verifyCurrent(key,new AbortController().signal),true);a.equal(await session.verifyCurrent(key,new AbortController().signal),true);a.deepEqual(h.calls.slice(start).map(call=>call.path),['/api/v1/session/getSessionScope','/api/v1/session/getSessionScope']);h.rotate();a.equal(await session.verifyCurrent(key,new AbortController().signal),false);a.equal(session.getSnapshot().instanceKey,null);}finally{session.dispose();}});
+
+test('concurrent fresh scope checks share only their pre-dispatch cohort, never completed or already sent requests',async()=>{
+ const h=harness(),s=h.session;try{await s.verify();const key=s.getSnapshot().instanceKey,start=h.calls.length,c=new AbortController();
+ const a1=s.verifyCurrent(key,c.signal),a2=s.verifyFeature(key,'gateway',c.signal),a3=s.verifyFeature(key,'health',c.signal);
+ a.deepEqual(await Promise.all([a1,a2,a3]),[true,true,true]);a.equal(h.calls.length-start,1);
+ await s.verifyCurrent(key,c.signal);a.equal(h.calls.length-start,2);
+ const first=s.verifyCurrent(key,c.signal);await Promise.resolve();const later=s.verifyCurrent(key,c.signal);a.deepEqual(await Promise.all([first,later]),[true,true]);a.equal(h.calls.length-start,4);
+ }finally{s.dispose();}
+});
+test('scope cohort cancellation is per subscriber, and revocation denies every outstanding subscriber',async()=>{
+ const h=harness(),s=h.session;try{await s.verify();const key=s.getSnapshot().instanceKey,start=h.calls.length,one=new AbortController(),two=new AbortController();
+ const p=s.verifyCurrent(key,one.signal),q=s.verifyCurrent(key,two.signal);one.abort();a.deepEqual(await Promise.all([p,q]),[false,true]);a.equal(h.calls.length-start,1);
+ const before=h.calls.length,all=new AbortController(),x=s.verifyCurrent(key,all.signal),y=s.verifyCurrent(key,all.signal);all.abort();a.deepEqual(await Promise.all([x,y]),[false,false]);a.equal(h.calls.length,before);
+ h.cap(['health']);const v=await Promise.all([s.verifyCurrent(key,two.signal),s.verifyFeature(key,'gateway',two.signal)]);a.deepEqual(v,[false,false]);a.equal(s.getSnapshot().instanceKey,null);
+ }finally{s.dispose();}
+});
