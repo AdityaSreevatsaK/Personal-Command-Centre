@@ -23,7 +23,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const [query,setQuery]=useState('');const [category,setCategory]=useState(emptyCategory);const [link,setLink]=useState(emptyLink);
  const [editingCategory,setEditingCategory]=useState<Category|null>(null);const [editingLink,setEditingLink]=useState<Link|null>(null);
  const [editor,setEditor]=useState<'category'|'link'|null>(null);
- const [sort,setSort]=useState<'saved'|'name'>('saved');
+ const [sort,setSort]=useState<'saved'|'name'>('name');
  const [pending,setPending]=useState(false);const busy=useRef(false);const [notice,setNotice]=useState('');
  async function run(command:GatewayMutation,after?:()=>void){if(busy.current||writeBlocked)return;busy.current=true;setPending(true);setNotice('');try{const r=await mutate(command);if(r.ok){after?.();setNotice('Saved.');}else setNotice(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setPending(false)}}
  const resetCategory=()=>{setEditingCategory(null);setCategory(emptyCategory);setEditor(null)};
@@ -42,7 +42,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
   const result=filterShortcutCategory(shortcutView(searchDirectory(directory,query),shortcuts,view),categorySelectable?categoryFilter:'');
   if(sort!=='name'||view==='recent')return result;
   const byName=(a:{label:string},b:{label:string})=>a.label.localeCompare(b.label,'en',{sensitivity:'base',numeric:true});
-  return {categories:[...result.categories].sort(byName),links:[...result.links].sort(byName)};
+  return {categories:result.categories,links:[...result.links].sort(byName)};
  },[directory,query,shortcuts,view,categorySelectable,categoryFilter,sort]);
  const visibleLinks=useMemo(()=>{const groups=new Map<string,Link[]>();for(const l of visible.links){const group=groups.get(l.categoryId);if(group)group.push(l);else groups.set(l.categoryId,[l]);}return groups;},[visible]);
  const categoryNames=useMemo(()=>new Map(directory.categories.map(c=>[c.id,c.label])),[directory]);

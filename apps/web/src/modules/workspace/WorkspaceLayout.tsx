@@ -22,9 +22,9 @@ const catalogue:readonly Destination[]=[
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},
  {id:'automation',title:'Notifications',description:'Verified reminders',icon:'bell'}
 ];
-type Props={sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;refresh?:()=>void;signOut?:()=>void};
+type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;refresh?:()=>void;signOut?:()=>void};
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
-function Workspace({modules,preferences,dailyOverview,refresh,signOut}:Omit<Props,'sessionKey'>){
+function Workspace({modules,preferences,dailyOverview,refresh,signOut,displayName}:Omit<Props,'sessionKey'>){
  const state=useSyncExternalStore(preferences.subscribe,preferences.getSnapshot,preferences.getSnapshot);
  const [selected,setSelected]=useState(''),[menuOpen,setMenuOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
  const navigation=useRef<HTMLDialogElement>(null),settings=useRef<HTMLDialogElement>(null),menuButton=useRef<HTMLButtonElement>(null),settingsButton=useRef<HTMLButtonElement>(null);
@@ -61,8 +61,8 @@ function Workspace({modules,preferences,dailyOverview,refresh,signOut}:Omit<Prop
   </dialog>
   <main id="workspace-main" className="ws-main" tabIndex={-1}>
    {!saved&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
-   {!active&&<DailyOverview port={dailyOverview} destinations={destinations} onNavigate={open}/>}
+   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} destinations={destinations} onNavigate={open}/>}
    {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation'].includes(page.id)?page.content:null}</section>)}
-  </main><footer className="ws-footer collection-footer"><span>Taiyou Home</span></footer></div>
+  </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span></footer></div>
  </div>;
 }
