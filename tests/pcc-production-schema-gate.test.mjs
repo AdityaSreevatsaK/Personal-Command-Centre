@@ -5,5 +5,30 @@ test('read-only, current authority, Gateway retention, initial emptiness',()=>{a
 
 test('only exact retained empty historical callback table admitted, full schema preserved',async()=>{const db=new DatabaseSync(':memory:');try{db.exec('CREATE TABLE ordinary(id INTEGER PRIMARY KEY)');const base=db.prepare(schemaSQL).all(),read=async sql=>db.prepare(sql).all();assert.equal((await verifyCompatibleSchema(read,base)).retainedDiagnostic,false);db.exec(retainedDiagnosticDDL);const accepted=await verifyCompatibleSchema(read,base);assert.equal(accepted.retainedDiagnostic,true);assert.equal(accepted.schema.length,base.length+1);assert.equal((await verifyCompatibleSchema(read,base,true)).retainedDiagnostic,true);await assert.rejects(verifyCompatibleSchema(read,base,false),/PCC_DIAGNOSTIC_RETENTION_DRIFT/);db.exec("INSERT INTO pcc_callback_diagnostic VALUES(1,'ARMED')");await assert.rejects(verifyCompatibleSchema(read,base),/PCC_DIAGNOSTIC_NOT_EMPTY/);db.exec('DELETE FROM pcc_callback_diagnostic; CREATE INDEX unexpected_diag_index ON pcc_callback_diagnostic(stage)');await assert.rejects(verifyCompatibleSchema(read,base),/PCC_SCHEMA_DRIFT/);db.exec('DROP INDEX unexpected_diag_index; CREATE TABLE unrelated(id INT)');await assert.rejects(verifyCompatibleSchema(read,base),/PCC_SCHEMA_DRIFT/);db.exec('DROP TABLE unrelated; DROP TABLE pcc_callback_diagnostic; CREATE TABLE pcc_callback_diagnostic(slot INTEGER PRIMARY KEY,stage TEXT)');await assert.rejects(verifyCompatibleSchema(read,base),/PCC_SCHEMA_DRIFT/);db.exec('DROP TABLE pcc_callback_diagnostic');await assert.rejects(verifyCompatibleSchema(read,base,true),/PCC_DIAGNOSTIC_RETENTION_DRIFT/);assert.equal((await verifyCompatibleSchema(read,base)).retainedDiagnostic,false);}finally{db.close();}});
 
-test('retained diagnostic persists across actual stage 2 to 9 locked migrations and exact scratch schema',async()=>{const files=pinnedFiles('migrations/hosted-pilot',9),db=new DatabaseSync(':memory:');try{db.exec('PRAGMA foreign_keys=ON');for(let i=0;i<9;i++){if(i===2)db.exec(retainedDiagnosticDDL);if(i===8)db.exec("INSERT INTO tx_authority VALUES('schema-fixture','schema-recipient',NULL,NULL,1,1,1,0,0,0)");db.exec(files[i].sql);if([1,6,7,8].includes(i)){const reference=referenceSchema(files,i+1);const read=async sql=>db.prepare(sql).all();const result=await verifyCompatibleSchema(read,reference,i!==1);assert.equal(result.retainedDiagnostic,i!==1);if(i===1){db.exec(retainedDiagnosticDDL);assert.equal((await verifyCompatibleSchema(read,reference,true)).schema.length,reference.length+1);db.exec('DROP TABLE pcc_callback_diagnostic');}}}assert.equal(db.prepare(diagnosticEmptySQL).get().n,0);assert.equal(db.prepare('PRAGMA foreign_key_check').all().length,0);}finally{db.close();}});
+test('retained diagnostic persists across every locked migration stage and exact scratch schema',async()=>{
+ const dir='migrations/hosted-pilot',stage=fs.readdirSync(dir).filter(n=>n.endsWith('.sql')).length;
+ // Validate the complete checked-out migration set. Never ask the strict
+ // production pin gate to accept a stage-9 directory containing stage 10.
+ const files=pinnedFiles(dir,stage),db=new DatabaseSync(':memory:');
+ assert.ok(stage>=9);assert.equal(files.length,stage);
+ if(stage===10)assert.throws(()=>pinnedFiles(dir,9),/PCC_FILES_DENIED/);
+ try{
+  db.exec('PRAGMA foreign_keys=ON');
+  for(let i=0;i<files.length;i++){
+   if(i===2)db.exec(retainedDiagnosticDDL);
+   if(i===8)db.exec("INSERT INTO tx_authority VALUES('schema-fixture','schema-recipient',NULL,NULL,1,1,1,0,0,0)");
+   db.exec('BEGIN IMMEDIATE');try{db.exec(files[i].sql);db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}
+   if(i>=1){
+    const reference=referenceSchema(files,i+1),read=async sql=>db.prepare(sql).all();
+    const result=await verifyCompatibleSchema(read,reference,i!==1);
+    assert.equal(result.retainedDiagnostic,i!==1);
+    if(i===1){db.exec(retainedDiagnosticDDL);assert.equal((await verifyCompatibleSchema(read,reference,true)).schema.length,reference.length+1);db.exec('DROP TABLE pcc_callback_diagnostic');}
+    else assert.equal(db.prepare(diagnosticEmptySQL).get().n,0);
+   }
+  }
+  assert.equal(db.prepare(diagnosticEmptySQL).get().n,0);
+  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+  assert.equal(db.prepare('PRAGMA foreign_key_check').all().length,0);
+ }finally{db.close();}
+});
 test('restricted D1 port admits fixed aggregate only, never stage values or writes',async()=>{const calls=[],read=readD1(async(route,method,body)=>{calls.push(body.sql);return {success:true,result:[{success:true,results:[{n:0}],meta:{changed_db:false}}]}},'01234567-0123-0123-0123-0123456789ab');assert.deepEqual(await read(diagnosticEmptySQL),[{n:0}]);await assert.rejects(read('SELECT stage FROM pcc_callback_diagnostic'),/PCC_READ_ONLY_SQL_DENIED/);await assert.rejects(read('DELETE FROM pcc_callback_diagnostic'),/PCC_READ_ONLY_SQL_DENIED/);assert.deepEqual(calls,[diagnosticEmptySQL]);});
