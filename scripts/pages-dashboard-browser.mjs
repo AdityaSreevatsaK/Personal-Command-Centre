@@ -194,8 +194,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await b.run('history.forward();true');await until(()=>b.run('location.hash==="#/notifications"&&document.title==="TH - Notifications"'));await until(()=>visible('fixture-deadline-second'));
    await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('location.hash==="#/overview"&&document.querySelector(".home-overview")?.dataset.overview==="ready"'));
    assert.equal(await b.run('(()=>{const card=document.querySelector(".home-today");return card?.innerText.includes("fixture-deadline-second")&&Number(card.querySelector(".home-priority-counts strong")?.textContent)>0})()'),true);
-   await until(()=>b.run('!!document.querySelector(".home-news .home-lead a[rel~=noopener]")&&document.querySelector(".home-news").innerText.includes("Synthetic UN briefing")'));
-   await b.call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});await until(()=>b.run('innerWidth===390'));assert.equal(await b.run('document.documentElement.scrollWidth<=document.documentElement.clientWidth+1'),true,'homepage overflow at 390px');await b.call('Emulation.clearDeviceMetricsOverride');
+   await until(()=>b.run('!!document.querySelector(".home-news .home-lead a[rel~=noopener]")&&document.querySelectorAll(".home-news li a").length===3&&[...document.querySelectorAll(".home-news a")].every(x=>x.textContent.startsWith("Synthetic "))'));
+   await b.call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});await until(()=>b.run('innerWidth===390'));assert.equal(await b.run('document.documentElement.scrollWidth<=document.documentElement.clientWidth+1'),true,'homepage overflow at 390px');assert.equal(await b.run('document.querySelector(".home-clock").getClientRects().length>0'),true,'homepage clock hidden at 390px');await b.call('Emulation.clearDeviceMetricsOverride');
    assert.equal(sourceCalls(),5);assert.equal(bridgeError,false);
    console.log('PCC_BROWSER_BRIEFING_OK visible-only refresh, persisted deadline removal, daily briefing and bounded source reload');
    return;
