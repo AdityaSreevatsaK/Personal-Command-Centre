@@ -22,19 +22,6 @@ jobs:
         with:
           node-version: '22.24.0'
           package-manager-cache: false
-      # Temporary lock resolution on this draft only. Never installs or executes
-      # dependency scripts, uses no credentials and does not change the checkout.
-      - name: Resolve exact WebAuthn lock delta
-        if: github.event_name == 'pull_request' && github.head_ref == 'integration/sensitive-primary-shared-20261222'
-        run: |
-          set -euo pipefail
-          d="$(mktemp -d)"
-          trap 'rm -rf "$d"' EXIT
-          cp package.json package-lock.json "$d/"
-          cd "$d"
-          npm install --package-lock-only --save-exact --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --fetch-retries=1 --fetch-timeout=30000 @simplewebauthn/server@14.2.1
-          node --input-type=module -e 'import fs from "node:fs";import crypto from "node:crypto";const base=JSON.parse(fs.readFileSync(process.env.GITHUB_WORKSPACE+"/package-lock.json","utf8")),raw=fs.readFileSync("package-lock.json"),next=JSON.parse(raw);const changed=Object.fromEntries(Object.entries(next.packages).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(base.packages[k]))),removed=Object.keys(base.packages).filter(k=>!Object.hasOwn(next.packages,k));console.log("PCC_WEBAUTHN_LOCK_DELTA "+JSON.stringify({changed,removed,order:Object.keys(next.packages),sha256:crypto.createHash("sha256").update(raw).digest("hex")}));console.log("PCC_WEBAUTHN_MANIFEST "+JSON.stringify(JSON.parse(fs.readFileSync("package.json","utf8"))));'
-          npm audit --package-lock-only --omit=dev --audit-level=high --registry=https://registry.npmjs.org/ || { echo PCC_WEBAUTHN_AUDIT_REVIEW_REQUIRED; exit 1; }
       - name: Check event and protected target
         env:
           EVENT: ${{ github.event_name }}
