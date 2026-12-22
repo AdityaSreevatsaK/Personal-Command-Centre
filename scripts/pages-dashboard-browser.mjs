@@ -168,12 +168,12 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    assert.equal(await visible('fixture-deadline-first'),false);
    const second=await task('fixture-deadline-second');assert.ok(second.id);
    await b.run('([...document.querySelectorAll("button")].find(x=>x.textContent==="Refresh reminders"&&!x.disabled))?.click();true');await until(()=>visible('fixture-deadline-second'));await nav('Festivals');await until(()=>b.run('document.querySelectorAll(".festival-month").length===12&&document.title==="TH - Festivals"'));const beforeFestival=apiReads.length;assert.equal(await b.run('document.querySelector("[aria-label=\\"Festival categories\\"] button")?.getAttribute("aria-pressed")==="true"'),true);await b.run('document.querySelector(".festival-row summary").click();true');assert.equal(await b.run('document.querySelector(".festival-row")?.open'),true);await b.run('[...document.querySelectorAll(".festival-filters button")].find(x=>x.textContent==="All dates").click();true');await until(()=>b.run('document.querySelectorAll(".festival-row").length===64'));await b.run('[...document.querySelectorAll(".festival-filters button")].find(x=>x.textContent==="Other religious festivals").click();true');await until(()=>b.run('document.querySelectorAll(".festival-row").length===12'));assert.equal(apiReads.length,beforeFestival,'festival filter and expansion are local');assert.equal(sourceCalls(),0);await nav('News');await until(()=>b.run('document.title==="TH - News"'));
-   const reload='[...document.querySelectorAll("button")].find(x=>x.textContent==="Refresh sources"&&!x.disabled)';
-   await until(()=>b.run('!!('+reload+')'));await until(()=>visible('Synthetic UN briefing'));assert.equal(sourceCalls(),0);await b.run('('+reload+').click();true');
-   await until(()=>visible('Refresh could not be confirmed. Cached results retained.'));assert.equal(sourceCalls(),0);assert.equal(await visible('Synthetic UN briefing'),true);assert.equal(await visible('Synthetic AI metadata'),true);assert.equal(await b.run('document.querySelector(".intel-lead h3")?.getBoundingClientRect().bottom < innerHeight'),true,'actual retained headline is above the fold');
-   await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('document.querySelector("h1")?.textContent==="Overview"'));await nav('News');await until(()=>visible('Synthetic UN briefing'));await nav('Notifications');await until(()=>visible('fixture-deadline-second'));
-   assert.equal(sourceCalls(),0);assert.equal(bridgeError,false);
-   console.log('PCC_BROWSER_BRIEFING_OK stage9 cutover denial, persisted deadline removal, retained cached briefing and zero publisher requests');
+   const reload='[...document.querySelectorAll("button")].find(x=>x.textContent==="Refresh"&&!x.disabled)';
+   await until(()=>b.run('!!('+reload+')'));assert.equal(sourceCalls(),0);await b.run('('+reload+').click();true');
+   await until(()=>visible('Synthetic business 1'));assert.equal(sourceCalls(),5);assert.equal(await visible('Synthetic AI metadata'),true);assert.equal(await b.run('document.querySelector(".intel-featured h3")?.getBoundingClientRect().bottom < innerHeight'),true,'actual headline is above the fold');
+   await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('document.querySelector("h1")?.textContent==="Overview"'));await nav('News');await until(()=>visible('Synthetic business 1'));await nav('Notifications');await until(()=>visible('fixture-deadline-second'));
+   assert.equal(sourceCalls(),5);assert.equal(bridgeError,false);
+   console.log('PCC_BROWSER_BRIEFING_OK visible-only refresh, persisted deadline removal, daily briefing and bounded source reload');
    return;
   }
   if(productivity){
