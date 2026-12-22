@@ -46,7 +46,7 @@ export function createSensitiveMutationExecutor(db:AuthDatabase,key:CryptoKey){
    const x:unknown=JSON.parse(r.receipt_json),receipt=validateReceipt(x,valid);return receipt&&JSON.stringify(receipt)===r.receipt_json?Object.freeze({state:'committed',receipt}):result('held');
   }catch{return result('held');}
  }
- async function execute<T extends Receipt>(a:SensitiveMutationAdmission,idem:string,command:unknown,plan:()=>Promise<Readonly<{effects:readonly SensitiveEffect[];receipt:T}>|null>,valid:(x:unknown)=>x is T,signal:AbortSignal):Promise<Outcome<T>>{
+ async function execute<T extends Receipt>(a:SensitiveMutationAdmission,idem:string,command:unknown,plan:()=>Promise<Readonly<{effects:readonly SensitiveEffect[];before?:readonly SensitivePredicate[];after?:readonly SensitivePredicate[];receipt:T}>|null>,valid:(x:unknown)=>x is T,signal:AbortSignal):Promise<Outcome<T>>{
   let reserved=false;
   try{
    if(!opaque(idem)||signal.aborted||a.mutationEpoch>=Number.MAX_SAFE_INTEGER||!await a.current())return result('denied');
@@ -54,7 +54,7 @@ export function createSensitiveMutationExecutor(db:AuthDatabase,key:CryptoKey){
    // Existing keys never execute again, including a different command under
    // the same key. Reconciliation is a distinct read-only operation.
    const prior=await one("SELECT state FROM pcc_sensitive_attempt WHERE owner=? AND recipient=? AND idem_key=?",[a.ownerId,a.recipient,idem]);if(prior)return result('held');
-   const proposed=await plan();if(!proposed||!proposed.effects.length||proposed.effects.length>8||signal.aborted||!await a.current())return result('denied');
+   const proposed=await plan();if(!proposed||!proposed.effects.length||proposed.effects.length>9||signal.aborted||!await a.current())return result('denied');
    const receipt=validateReceipt(structuredClone(proposed.receipt),valid);if(!receipt)return result('denied');const raw=JSON.stringify(receipt);
    const open=openAt(a,idem,digest);
    reserved=true;
@@ -65,9 +65,16 @@ export function createSensitiveMutationExecutor(db:AuthDatabase,key:CryptoKey){
    // Separate row guards bound each statement independently, avoiding 100
    // bind limit when multiple records are compared. All are in one D1 batch.
    const batch:Statement[]=[guard('pre',p)];
-   for(let i=0;i<proposed.effects.length;i++)batch.push(guard('before'+i,proposed.effects[i]!.before));
+   // Pack only independent row predicates, never combine them with the large
+   // canonical authority predicate. Keep the reviewed 100-bind/30-stmt bound.
+   function guards(label:string,predicates:readonly SensitivePredicate[]){
+    let group:SensitivePredicate[]=[],n=0,part=0;
+    for(const q of predicates){if(q.args.length>98)throw unavailable();if(n+q.args.length>98&&group.length){batch.push(guard(label+part++,and(...group)));group=[];n=0;}group.push(q);n+=q.args.length;}
+    if(group.length)batch.push(guard(label+part,and(...group)));
+   }
+   guards('before',[...proposed.effects.map(e=>e.before),...(proposed.before??[])]);
    for(const e of proposed.effects)batch.push(e.statement);
-   for(let i=0;i<proposed.effects.length;i++)batch.push(guard('after'+i,proposed.effects[i]!.after));
+   guards('after',[...proposed.effects.map(e=>e.after),...(proposed.after??[])]);
    batch.push(stmt('UPDATE pcc_sensitive_authority SET mutation_epoch=mutation_epoch+1 WHERE owner=? AND recipient=? AND domain=? AND generation=? AND mutation_epoch=?',[a.ownerId,a.recipient,a.domain,a.recoveryGeneration,a.mutationEpoch]),stmt("UPDATE pcc_sensitive_attempt SET state='committed',receipt_json=? WHERE "+where+" AND state='open'",[raw,...values(a,idem,digest)]),guard('post',and(a.afterPredicate,receiptAt(a,idem,digest,raw))),stmt("DELETE FROM pcc_sensitive_batch_guard WHERE substr(id,1,32)=?",[id]));
    if(batch.length>30||signal.aborted||!await a.current())return result('held');
    const applied=await db.batch(batch);

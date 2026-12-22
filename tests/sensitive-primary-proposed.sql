@@ -129,3 +129,18 @@ CREATE TABLE pcc_sensitive_note_allocation(
 );
 CREATE TRIGGER pcc_sensitive_note_allocation_no_delete BEFORE DELETE ON pcc_sensitive_note_allocation BEGIN SELECT RAISE(ABORT,'retained allocation'); END;
 CREATE TRIGGER pcc_sensitive_note_allocation_used BEFORE UPDATE ON pcc_sensitive_note_allocation WHEN OLD.used=1 OR NEW.used<>1 OR OLD.allocation_id<>NEW.allocation_id OR OLD.note_id<>NEW.note_id OR OLD.owner<>NEW.owner OR OLD.recipient<>NEW.recipient OR OLD.profile_id<>NEW.profile_id OR OLD.generation<>NEW.generation OR OLD.consent_revision<>NEW.consent_revision OR OLD.selection_revision<>NEW.selection_revision OR OLD.grant_id<>NEW.grant_id OR OLD.key_ref<>NEW.key_ref OR OLD.expires_ms<>NEW.expires_ms BEGIN SELECT RAISE(ABORT,'retained allocation'); END;
+
+-- Data epoch is profile-specific, distinct from authority/receipt mutation epoch.
+CREATE TABLE pcc_sensitive_health_epoch(
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,profile_id TEXT NOT NULL,generation INTEGER NOT NULL CHECK(generation>0),
+ data_epoch INTEGER NOT NULL CHECK(typeof(data_epoch)='integer' AND data_epoch BETWEEN 0 AND 9007199254740991),
+ PRIMARY KEY(owner,recipient,profile_id,generation)
+);
+CREATE TABLE pcc_sensitive_import_scope(
+ id TEXT PRIMARY KEY,grant_id TEXT NOT NULL UNIQUE REFERENCES pcc_sensitive_stepup(id),owner TEXT NOT NULL,recipient TEXT NOT NULL,profile_id TEXT NOT NULL,
+ generation INTEGER NOT NULL,consent_revision INTEGER NOT NULL,selection_revision INTEGER NOT NULL,
+ zone TEXT NOT NULL CHECK(length(zone) BETWEEN 1 AND 80),from_day TEXT NOT NULL,to_day TEXT NOT NULL CHECK(from_day<=to_day),
+ expires_ms INTEGER NOT NULL CHECK(expires_ms>0)
+);
+CREATE TRIGGER pcc_sensitive_import_scope_immutable BEFORE UPDATE ON pcc_sensitive_import_scope BEGIN SELECT RAISE(ABORT,'retained import scope'); END;
+CREATE TRIGGER pcc_sensitive_import_scope_no_delete BEFORE DELETE ON pcc_sensitive_import_scope BEGIN SELECT RAISE(ABORT,'retained import scope'); END;
