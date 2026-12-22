@@ -267,6 +267,9 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   if(b&&running)await b.call('Browser.close').catch(()=>{});b?.close();
   if(child&&running){child.kill('SIGTERM');for(let i=0;i<30&&running;i++)await sleep(100);if(running){child.kill('SIGKILL');for(let i=0;i<30&&running;i++)await sleep(100);}}
   if(server){server.closeAllConnections();await new Promise(ok=>server.close(ok));}
-  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  if(running)throw Error('Scoped Chromium exit not confirmed');
+  // Chromium profile helper processes can finish writes after the main process exits.
+  // Retry only this owned temporary directory; never ignore teardown failure.
+  for(let attempt=0;;attempt++){try{fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});break;}catch(e){if(attempt>=5||!['ENOTEMPTY','EBUSY','EPERM'].includes(e.code))throw e;await sleep(200*(attempt+1));}}
  }
 }

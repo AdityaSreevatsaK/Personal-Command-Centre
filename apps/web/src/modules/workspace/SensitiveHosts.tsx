@@ -59,6 +59,7 @@ export function SensitiveDocumentsHost({session,instanceKey,page='notes',taskId}
     if(!obj(result)||result.keyRef!==wrapped.keyRef||result.keyVersion!==target)throw unavailable();
     const next=await gate.call('/api/v1/sensitive/documents/keyring');if(!Array.isArray(next)||next.length!==ring.length+1||JSON.stringify(next.slice(0,-1))!==prior||JSON.stringify(next.at(-1))!==JSON.stringify(wrapped))throw unavailable();ring=next;
    }
+   if(!Array.isArray(ring)||!ring.length||!ring.every(x=>obj(x)&&opaque(x.keyRef)&&integer(x.keyVersion)))throw unavailable();
    const pinned=JSON.stringify(ring),latest=ring.reduce((a,b)=>Number(a.keyVersion)>Number(b.keyVersion)?a:b),writeRef=String(latest.keyRef);
    // Existing decrypted key handle is useful only with a current retained
    // ring and live scope. Every client open/seal/release repeats verification.
