@@ -1,0 +1,28 @@
+/* Homepage weather card. Theme tokens only, apart from the sun and moon. Sized
+   by its own width, so it fits a full row, a column or a 320 px phone. */
+.weather-card{--weather-sun:#c9780f;--weather-moon:#7783a8;container-type:inline-size;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius,16px);padding:var(--home-padding,20px);box-shadow:var(--shadow)}
+.pcc-workspace:is([data-theme=dark],[data-theme=midnight],[data-theme=plum],[data-theme=night]) .weather-card{--weather-sun:#ffc76b;--weather-moon:#d9def0}
+.weather-card :is(p,dl,dd,ol,ul){margin:0;padding:0;list-style:none}
+.weather-card :is(small,dt,footer){color:var(--subtext);font-size:12px}
+.weather-card header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
+.weather-card h3{font:500 21px/1.2 Georgia,serif;margin:0;overflow-wrap:anywhere}
+.weather-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.weather-icon{flex:none;width:30px;height:31px;overflow:visible;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.weather-sun{stroke:var(--weather-sun)}.weather-sun circle{fill:var(--weather-sun);stroke:none}.weather-moon{fill:var(--weather-moon)}
+.weather-cloud{fill:var(--surface-soft);stroke:var(--subtext)}.weather-fall{stroke:var(--accent);stroke-width:2.6}.weather-fall[data-sky=fog]{stroke:var(--subtext)}.weather-fall[data-sky=thunder]{stroke:var(--weather-sun)}
+.weather-now{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-top:14px}.weather-now>.weather-icon{width:72px;height:75px}
+.weather-card .weather-temperature{font:400 60px/1 Georgia,serif;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.weather-now>div{flex:1 1 170px;min-width:0;font-size:14px;color:var(--subtext)}.weather-now .weather-condition{font-size:18px;font-weight:600;color:var(--text)}
+.weather-card .weather-outlook{margin-top:14px;padding:10px 14px;border-radius:10px;background:var(--pale);font-size:15px;font-weight:550}
+.weather-facts{display:flex;flex-wrap:wrap;gap:8px 26px}.weather-card .weather-facts{margin-top:14px}.weather-facts dd{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.weather-hours{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 4px}.weather-card .weather-hours{margin-top:16px;padding:14px 0;border-block:1px solid var(--border)}
+.weather-hours li{display:grid;justify-items:center;gap:4px;font-size:12px;color:var(--subtext)}.weather-hours strong{font-size:15px;color:var(--text);font-variant-numeric:tabular-nums}
+.weather-days li{display:grid;grid-template-columns:78px 30px minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px}.weather-days li:last-child{border:0}
+.weather-day-text small{display:block}.weather-range{display:grid;grid-template-columns:30px 30px;align-items:center;text-align:right;font-variant-numeric:tabular-nums}.weather-range>span:first-child{color:var(--subtext)}
+.weather-range svg{display:none;width:100%;height:6px}.weather-range rect{fill:var(--surface-soft)}.weather-range rect+rect{fill:var(--accent)}
+.weather-card>button{margin-top:12px}.weather-waiting{height:230px;margin-top:16px;border-radius:12px;background:var(--pale)}
+.weather-card footer{margin-top:10px}.weather-card footer a{color:inherit;text-decoration:underline;text-underline-offset:2px}.weather-card footer a:hover{color:var(--accent)}
+@container (max-width:299px){.weather-days li{grid-template-columns:66px 26px minmax(0,1fr) auto;gap:6px;font-size:12.5px}.weather-days .weather-icon{width:26px;height:27px}.weather-range{grid-template-columns:25px 25px}}
+@container (min-width:420px){.weather-days li{grid-template-columns:78px 30px minmax(0,1fr) minmax(130px,38%)}.weather-range{grid-template-columns:28px 1fr 28px;gap:8px}.weather-range svg{display:block}}
+@container (min-width:480px){.weather-hours{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@container (min-width:820px){.weather-body{display:grid;grid-template:"now days" auto "outlook days" auto "facts days" 1fr "hours hours" auto/minmax(0,1fr) minmax(0,1fr);column-gap:44px}.weather-now{grid-area:now}.weather-outlook{grid-area:outlook}.weather-facts{grid-area:facts}.weather-hours{grid-area:hours}.weather-days{grid-area:days}.weather-card .weather-hours{border-bottom:0;padding-bottom:4px}}
