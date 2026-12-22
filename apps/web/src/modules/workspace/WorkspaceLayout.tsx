@@ -1,6 +1,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import type {Preferences} from '../../../../api/src/core/home';
-import {DailyOverview,HomeIcon,type DailyOverviewPort,type Destination} from './DailyOverview';
+import {skyStyle,type SkyStyle} from './sky-model';
+import {DailyOverview,HomeIcon,type DailyOverviewPort,type HomeBriefingPort,type Destination} from './DailyOverview';
 import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick} from './workspace-navigation';
 import './workspace.css';
 import './workspace-home.css';
@@ -15,6 +16,9 @@ const paletteKey='pcc.appearance.palette.v1';
 const baseTheme=(theme:Palette):'light'|'dark'=>['light','sepia','ocean','sage'].includes(theme)?'light':'dark';
 function storedPalette():Palette|null{try{const value=localStorage.getItem(paletteKey);return themes.find(theme=>theme===value)??null;}catch{return null;}}
 function rememberPalette(value:Palette){try{localStorage.setItem(paletteKey,value);}catch{/* appearance only */}}
+const skyKey='pcc.appearance.sky.v1';
+function storedSky():SkyStyle{try{return skyStyle(localStorage.getItem(skyKey));}catch{return 'living';}}
+function rememberSky(value:SkyStyle){try{localStorage.setItem(skyKey,value);}catch{/* appearance only */}}
 const catalogue:readonly Destination[]=[
  {id:'intelligence',title:'News',description:'Your latest briefings',icon:'news'},
  {id:'calendar',title:'Festivals',description:'Dates to remember',icon:'calendar'},
@@ -26,9 +30,9 @@ const catalogue:readonly Destination[]=[
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},
  {id:'automation',title:'Notifications',description:'Verified reminders',icon:'bell'}
 ];
-type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;refresh?:()=>void;signOut?:()=>void};
+type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;homeBriefing?:HomeBriefingPort|undefined;refresh?:()=>void;signOut?:()=>void};
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
-function Workspace({modules,preferences,dailyOverview,refresh,signOut,displayName}:Omit<Props,'sessionKey'>){
+function Workspace({modules,preferences,dailyOverview,homeBriefing,refresh,signOut,displayName}:Omit<Props,'sessionKey'>){
  const state=useSyncExternalStore(preferences.subscribe,preferences.getSnapshot,preferences.getSnapshot);
  const [hash,setHash]=useState(()=>window.location.hash),[menuOpen,setMenuOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false);
  const navigation=useRef<HTMLDialogElement>(null),settings=useRef<HTMLDialogElement>(null),menuButton=useRef<HTMLButtonElement>(null),settingsButton=useRef<HTMLButtonElement>(null),main=useRef<HTMLElement>(null);
@@ -50,6 +54,7 @@ function Workspace({modules,preferences,dailyOverview,refresh,signOut,displayNam
  const closeCurrent=(id:string,event:React.MouseEvent<HTMLAnchorElement>)=>{if(selected===id&&plainWorkspaceClick(event))navigation.current?.close();};
  const showMenu=()=>{if(navigation.current&&!navigation.current.open){navigation.current.showModal();setMenuOpen(true);}};
  const saved=state.preferences,visual=saved??presentation,blocked=!saved||state.pending||state.writeBlocked;
+ const [sky,setSky]=useState<SkyStyle>(storedSky);
  const [palette,setPalette]=useState<Palette|null>(storedPalette),[preview,setPreview]=useState<{palette:Palette;density:Density}|null>(null),[requested,setRequested]=useState<{palette:Palette;density:Density;revision:number}|null>(null);
  const committedPalette=palette&&baseTheme(palette)===visual.theme?palette:visual.theme;
  const appearance=preview?.palette??requested?.palette??committedPalette,density=preview?.density??requested?.density??visual.density;
@@ -70,12 +75,13 @@ function Workspace({modules,preferences,dailyOverview,refresh,signOut,displayNam
   <dialog ref={settings} className="ws-settings" aria-labelledby="ws-settings-title" onClose={()=>{setSettingsOpen(false);setPreview(null);settingsButton.current?.focus();}}><div className="ws-settings-heading"><h2 id="ws-settings-title">Make it yours</h2><button type="button" aria-label="Close settings" onClick={()=>settings.current?.close()}><HomeIcon name="close"/></button></div><p>Hover or focus to preview. Select a theme or density to save it.</p>
    <fieldset disabled={blocked}><legend>Theme preview</legend><div className="ws-palette-grid">{themes.map(theme=><button key={theme} type="button" className={'ws-palette-option theme-'+theme} aria-label={'Choose '+theme} aria-pressed={appearance===theme} onPointerEnter={()=>setPreview({palette:theme,density:visual.density})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:theme,density:visual.density})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:theme,density:visual.density})}><span className="ws-palette-sample" aria-hidden="true"/>{theme[0]!.toUpperCase()+theme.slice(1)}</button>)}</div></fieldset>
    <fieldset disabled={blocked}><legend>Layout density</legend><div className="ws-density-options">{(['comfortable','compact'] as const).map(option=><button key={option} type="button" aria-pressed={density===option} onPointerEnter={()=>setPreview({palette:committedPalette,density:option})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:committedPalette,density:option})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:committedPalette,density:option})}>{option==='comfortable'?'Comfortable density':'Compact density'}</button>)}</div></fieldset>
-   <p role="status">{state.pending?'Checking saved preferences…':state.notice||'Palette variants are saved on this device. Base theme and density are synced.'}</p>
+   <fieldset><legend>Homepage banner</legend><div className="ws-density-options">{(['living','calm'] as const).map(option=><button key={option} type="button" aria-pressed={sky===option} onClick={()=>{setSky(option);rememberSky(option);}}>{option==='living'?'Living sky':'Calm'}</button>)}</div></fieldset>
+   <p role="status">{state.pending?'Checking saved preferences…':state.notice||'Palette variants and the homepage banner are saved on this device. Base theme and density are synced.'}</p>
    <div className="ws-settings-actions">{refresh&&<button type="button" disabled={state.pending} onClick={()=>{setPreview(null);refresh();}}>Reload saved settings</button>}{signOut&&<button type="button" onClick={signOut}>Sign out</button>}</div>
   </dialog>
   <main ref={main} id="workspace-main" className="ws-main" tabIndex={-1}>
    {!saved&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
-   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} destinations={destinations}/>}
+   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} sky={sky} destinations={destinations}/>}
    {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','notes','prompts'].includes(page.id)?page.content:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span></footer></div>
  </div>;
