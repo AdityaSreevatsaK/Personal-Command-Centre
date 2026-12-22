@@ -43,8 +43,13 @@ export async function createSensitiveWellnessReader(db:AuthDatabase,a:SensitiveR
   const item=out[1]!.results![0];if(!exact(item,['sealed']))return null;const e=envelope(item.sealed);if(!e||!keys.some(k=>k.consentEpoch===e.consentEpoch&&k.keyVersion===e.envelope.keyVersion))return null;
   const grant:Grant=Object.freeze({ownerId:a.ownerId,profileId:a.profileId,sessionId:ctx.principal.sessionId,authorityVersion:a.selectionRevision,expiresAtMs:a.expiresAtMs,today,readAllowed:true,writeAllowed:false});
   const custody:WellnessKeyCustody={async approve(g,mode){if(mode!=='read'||JSON.stringify(g)!==JSON.stringify(grant)||!await a.current())return null;return Object.freeze({recipient:a.recipient,ownerId:a.ownerId,profileId:a.profileId,sessionId:grant.sessionId,selectionRevision:a.selectionRevision,expiresAtMs:a.expiresAtMs,settingsRevision:e.revision,readKeys:Object.freeze(keys),writeKey:null,fingerprintKey:null});}};
+  const retained=async()=>{
+   if(!await a.current())return false;
+   const r=await db.batch([stmt(ksql,[...scope,...a.keyVersions,...a.readPredicate.args]),stmt(ssql,[...keyArgs,a.ownerId,a.profileId,...a.readPredicate.args])]);
+   return r.length===2&&r.every(x=>x.success===true&&Array.isArray(x.results))&&JSON.stringify(r[0]!.results)===JSON.stringify(rows)&&JSON.stringify(r[1]!.results)===JSON.stringify([item])&&await a.current();
+  };
   const protection=createHealthRecordProtection(a.recipient,custody,clock),opened=await protection.open(grant,'read');if(!opened||!await a.current())return null;
-  const settings=await opened.openSettings(item.sealed);aggregate({ownerId:a.ownerId,profileId:a.profileId},today,7,settings,[],clock());if(!await a.current())return null;
+  const settings=await opened.openSettings(item.sealed);aggregate({ownerId:a.ownerId,profileId:a.profileId},today,7,settings,[],clock());if(!await retained())return null;
   async function observations(from:string,to:string){
    if(!date(from)||!date(to)||from>to||to>today||!await a.current())throw unavailable();
    // Exact scope on the data row, not only an uncorrelated admission EXISTS.
@@ -56,9 +61,9 @@ export async function createSensitiveWellnessReader(db:AuthDatabase,a:SensitiveR
     const m:ObservationMetadata={ownerId:a.ownerId,profileId:a.profileId,date:x.local_date,metric:x.metric,revision:x.revision,source:x.source,observedAt:x.observed_at,importedAt:x.imported_at};
     data.push(await opened!.openObservation(m,x.sealed));
    }
-   if(!await a.current())throw unavailable();return Object.freeze(data);
+   if(!await retained())throw unavailable();return Object.freeze(data);
   }
   // Return request-scoped methods; final revalidation required before release.
-  return Object.freeze({settings:async()=>{if(!await a.current())throw unavailable();return structuredClone(settings);},observations,current:a.current});
+  return Object.freeze({settings:async()=>{if(!await retained())throw unavailable();return structuredClone(settings);},observations,current:a.current});
  }catch{return null;}
 }

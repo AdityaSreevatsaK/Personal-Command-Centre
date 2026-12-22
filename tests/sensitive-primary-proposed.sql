@@ -85,3 +85,31 @@ CREATE TABLE pcc_sensitive_enrolment(
 );
 CREATE TRIGGER pcc_sensitive_enrolment_no_delete BEFORE DELETE ON pcc_sensitive_enrolment BEGIN SELECT RAISE(ABORT,'retained enrolment'); END;
 CREATE TRIGGER pcc_sensitive_enrolment_terminal BEFORE UPDATE ON pcc_sensitive_enrolment WHEN OLD.consumed_ms IS NOT NULL BEGIN SELECT RAISE(ABORT,'retained enrolment'); END;
+
+-- One primary-sensitive attempt ledger across Wellness/Pacer and documents.
+-- Only opaque scope, keyed command fingerprint and bounded terminal receipt.
+CREATE TABLE pcc_sensitive_attempt(
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,domain TEXT NOT NULL CHECK(domain IN('wellness','documents')),profile_id TEXT NOT NULL,
+ generation INTEGER NOT NULL CHECK(generation>0),consent_revision INTEGER NOT NULL CHECK(consent_revision>0),selection_revision INTEGER NOT NULL CHECK(selection_revision>0),
+ grant_id TEXT NOT NULL REFERENCES pcc_sensitive_stepup(id),purpose TEXT NOT NULL CHECK(purpose IN('write','import','delete','key-recovery')),
+ idem_key TEXT NOT NULL CHECK(length(idem_key) BETWEEN 1 AND 128 AND idem_key NOT GLOB '*[^A-Za-z0-9_-]*'),
+ command_hmac TEXT NOT NULL CHECK(length(command_hmac)=64 AND command_hmac NOT GLOB '*[^0-9a-f]*'),
+ mutation_epoch INTEGER NOT NULL CHECK(typeof(mutation_epoch)='integer' AND mutation_epoch BETWEEN 0 AND 9007199254740990),
+ state TEXT NOT NULL CHECK(state IN('open','committed')),receipt_json TEXT CHECK(receipt_json IS NULL OR json_valid(receipt_json) AND length(CAST(receipt_json AS BLOB))<=2048),
+ CHECK((state='open')=(receipt_json IS NULL)),PRIMARY KEY(owner,recipient,idem_key),
+ FOREIGN KEY(owner,recipient,domain,profile_id) REFERENCES pcc_sensitive_consent(owner,recipient,domain,profile_id)
+);
+CREATE UNIQUE INDEX pcc_sensitive_one_open ON pcc_sensitive_attempt(owner) WHERE state='open';
+CREATE UNIQUE INDEX pcc_sensitive_one_destructive ON pcc_sensitive_attempt(grant_id) WHERE purpose IN('delete','key-recovery');
+CREATE TRIGGER pcc_sensitive_attempt_no_delete BEFORE DELETE ON pcc_sensitive_attempt BEGIN SELECT RAISE(ABORT,'retained attempt'); END;
+CREATE TRIGGER pcc_sensitive_attempt_terminal BEFORE UPDATE ON pcc_sensitive_attempt
+ WHEN OLD.state<>'open' OR NEW.state<>'committed' OR OLD.owner<>NEW.owner OR OLD.recipient<>NEW.recipient OR OLD.domain<>NEW.domain OR OLD.profile_id<>NEW.profile_id OR OLD.generation<>NEW.generation OR OLD.consent_revision<>NEW.consent_revision OR OLD.selection_revision<>NEW.selection_revision OR OLD.grant_id<>NEW.grant_id OR OLD.purpose<>NEW.purpose OR OLD.idem_key<>NEW.idem_key OR OLD.command_hmac<>NEW.command_hmac OR OLD.mutation_epoch<>NEW.mutation_epoch
+ BEGIN SELECT RAISE(ABORT,'retained attempt'); END;
+-- A key change always invalidates already captured authority, even if the
+-- affected key did not encrypt the current row. Retired refs are never reused.
+CREATE TRIGGER pcc_sensitive_key_retire_epoch AFTER UPDATE ON pcc_sensitive_key_version
+ BEGIN UPDATE pcc_sensitive_authority SET mutation_epoch=mutation_epoch+1 WHERE owner=NEW.owner AND recipient=NEW.recipient AND domain=NEW.domain AND generation=NEW.generation; END;
+CREATE TRIGGER pcc_sensitive_key_no_delete BEFORE DELETE ON pcc_sensitive_key_version BEGIN SELECT RAISE(ABORT,'retained key'); END;
+CREATE TRIGGER pcc_sensitive_key_immutable BEFORE UPDATE ON pcc_sensitive_key_version
+ WHEN OLD.owner<>NEW.owner OR OLD.recipient<>NEW.recipient OR OLD.domain<>NEW.domain OR OLD.profile_id<>NEW.profile_id OR OLD.generation<>NEW.generation OR OLD.consent_revision<>NEW.consent_revision OR OLD.key_version<>NEW.key_version OR OLD.key_ref<>NEW.key_ref OR OLD.revoked>NEW.revoked OR OLD.retained<NEW.retained
+ BEGIN SELECT RAISE(ABORT,'retained key'); END;

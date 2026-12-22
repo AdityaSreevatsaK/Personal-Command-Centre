@@ -17,7 +17,7 @@ const num=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&
 const positive=(x:unknown):x is number=>num(x)&&x>0;
 const obj=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const id=()=>encode64(crypto.getRandomValues(new Uint8Array(32)));
-const purposeOK=(x:unknown):x is Purpose=>['read','write','import','delete','consent','key-recovery'].includes(String(x));
+const purposeOK=(x:unknown):x is Purpose=>typeof x==='string'&&['read','write','import','delete','consent','key-recovery'].includes(x);
 const contextKey=(c:ApplicationContext)=>JSON.stringify([c.principal,c.recipientScope,c.authorityEpoch,c.recoveryEpoch,c.configRevision,c.scopeExpiresAtMs]);
 const scopeFrom=`FROM pcc_sensitive_authority a
  JOIN pcc_sensitive_consent c ON c.owner=a.owner AND c.recipient=a.recipient AND c.domain=a.domain AND c.generation=a.generation

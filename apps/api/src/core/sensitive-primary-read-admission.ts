@@ -10,6 +10,8 @@ import {canonicalIssuedAt,canonicalProductivityGuard} from './productivity-canon
 
 type Value=string|number|null;
 export type SensitiveDomain='wellness'|'documents';
+export type SensitiveMutationPurpose='write'|'import'|'delete'|'key-recovery';
+type Purpose='read'|SensitiveMutationPurpose;
 type Policy=Readonly<{mode:'sensitive-primary-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;recoveryGeneration:number;revision:number;validUntilMs:number;recoveryHold:boolean;domains:Readonly<Record<SensitiveDomain,boolean>>;allowedKeyVersions:Readonly<Record<SensitiveDomain,readonly number[]>>;enrolledFingerprints:readonly string[]}>;
 const exact=(x:unknown,keys:readonly string[]):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const int=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0;
@@ -41,6 +43,7 @@ export type SensitiveReadAdmission=Readonly<{
  readPredicate:Readonly<{sql:string;args:readonly Value[]}>;
  current():Promise<boolean>;
 }>;
+export type SensitiveMutationAdmission=SensitiveReadAdmission&Readonly<{purpose:SensitiveMutationPurpose;grantId:string;afterPredicate:Readonly<{sql:string;args:readonly Value[]}>;currentAfter():Promise<boolean>}>;
 const joins=`FROM pcc_sensitive_stepup g
  JOIN pcc_sensitive_authority a ON a.owner=g.owner AND a.recipient=g.recipient AND a.domain=g.domain AND a.generation=g.generation
  JOIN pcc_sensitive_consent c ON c.owner=g.owner AND c.recipient=g.recipient AND c.domain=g.domain AND c.profile_id=g.profile_id AND c.generation=g.generation AND c.revision=g.consent_revision
@@ -49,7 +52,7 @@ const joins=`FROM pcc_sensitive_stepup g
  JOIN pcc_sensitive_challenge h ON h.id=g.challenge_id AND h.owner=g.owner AND h.recipient=g.recipient AND h.domain=g.domain AND h.profile_id=g.profile_id AND h.session_id=g.session_id AND h.generation=g.generation AND h.policy_revision=g.policy_revision AND h.consent_revision=g.consent_revision AND h.selection_revision=g.selection_revision AND h.purpose=g.purpose AND h.fingerprint=g.fingerprint`;
 export function createSensitivePrimaryReadAdmission(db:AuthDatabase,rawPolicy:unknown,config:PilotConfig,clock:()=>number=Date.now){
  const p=readSensitivePrimaryPolicy(rawPolicy,config,clock());
- async function admitRead(initial:ApplicationContext,d:SensitiveDomain,profileId:string,stepUpId:string,resolve:()=>Promise<ApplicationContext|null>,signal:AbortSignal):Promise<SensitiveReadAdmission|null>{
+ async function admit(initial:ApplicationContext,d:SensitiveDomain,profileId:string,stepUpId:string,purpose:Purpose,resolve:()=>Promise<ApplicationContext|null>,signal:AbortSignal){
   try{
    if(!p||p.recoveryHold||!domain(d)||p.domains[d]!==true||!opaque(profileId)||!opaque(stepUpId)||signal.aborted)return null;
    const b=structuredClone(initial),owner=b.principal;
@@ -61,14 +64,14 @@ export function createSensitivePrimaryReadAdmission(db:AuthDatabase,rawPolicy:un
    const issued=await canonicalIssuedAt(db,b,limit,now);if(issued===null||!await fresh())return null;
    function guard(captured?:Capture){
     const deadline=captured?Math.min(limit,captured.expiresMs):limit,canon=canonicalProductivityGuard(b,deadline,issued!);
-    const where=`g.id=? AND g.owner=? AND g.recipient=? AND g.domain=? AND g.profile_id=? AND g.session_id=? AND g.purpose='read' AND g.generation=? AND g.policy_revision=? AND g.uv=1 AND g.revoked=0
+    const where=`g.id=? AND g.owner=? AND g.recipient=? AND g.domain=? AND g.profile_id=? AND g.session_id=? AND g.purpose=? AND g.generation=? AND g.policy_revision=? AND g.uv=1 AND g.revoked=0
      AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.policy_revision=g.policy_revision AND a.enabled=1 AND a.reconciled=1
-     AND c.read_allowed=1 AND c.revoked=0 AND c.issued_ms<=g.issued_ms AND c.issued_ms<=${DB_NOW} AND c.expires_ms>${DB_NOW}
+     AND c.read_allowed=1 ${purpose==='import'?'AND c.import_allowed=1':purpose==='write'||purpose==='delete'?'AND c.write_allowed=1':''} AND c.revoked=0 AND c.issued_ms<=g.issued_ms AND c.issued_ms<=${DB_NOW} AND c.expires_ms>${DB_NOW}
      AND s.revoked=0 AND s.expires_ms>${DB_NOW} AND k.revoked=0 AND k.fingerprint IN(${p!.enrolledFingerprints.map(()=>'?').join(',')})
      AND h.consumed_ms=g.issued_ms AND h.issued_ms<=h.consumed_ms AND h.consumed_ms<h.expires_ms
-     AND h.issued_ms>=? AND g.issued_ms<=${DB_NOW} AND g.expires_ms>${DB_NOW} AND g.expires_ms<=? AND g.expires_ms<=c.expires_ms AND g.expires_ms<=s.expires_ms AND g.expires_ms-g.issued_ms BETWEEN 1 AND ${MAX_READ_GRANT_MS}
+     AND h.issued_ms>=? AND g.issued_ms<=${DB_NOW} AND g.expires_ms>${DB_NOW} AND g.expires_ms<=? AND g.expires_ms<=c.expires_ms AND g.expires_ms<=s.expires_ms AND g.expires_ms-g.issued_ms BETWEEN 1 AND ${purpose==='delete'||purpose==='key-recovery'?120000:MAX_READ_GRANT_MS}
      AND (${canon.sql})`;
-    const args:Value[]=[stepUpId,p!.ownerId,p!.recipient,d,profileId,owner.sessionId,p!.recoveryGeneration,p!.revision,p!.authorityEpoch,p!.recoveryEpoch,p!.configRevision,...p!.enrolledFingerprints,issued!,deadline,...canon.args];
+    const args:Value[]=[stepUpId,p!.ownerId,p!.recipient,d,profileId,owner.sessionId,purpose,p!.recoveryGeneration,p!.revision,p!.authorityEpoch,p!.recoveryEpoch,p!.configRevision,...p!.enrolledFingerprints,issued!,deadline,...canon.args];
     const fixed=captured?' AND g.issued_ms=? AND g.expires_ms=? AND g.consent_revision=? AND g.selection_revision=? AND a.mutation_epoch=? AND g.fingerprint=?':'';
     if(captured)args.push(captured.issuedMs,captured.expiresMs,captured.consentRevision,captured.selectionRevision,captured.mutationEpoch,captured.fingerprint);
     if(args.length>100)throw Error('SENSITIVE_UNAVAILABLE');
@@ -96,8 +99,23 @@ export function createSensitivePrimaryReadAdmission(db:AuthDatabase,rawPolicy:un
     }catch{retired=true;return false;}
    }
    if(!await current())return null;
-   return Object.freeze({domain:d,ownerId:p.ownerId,recipient:p.recipient,sessionId:owner.sessionId,recoveryGeneration:p.recoveryGeneration,profileId,keyVersions:p.allowedKeyVersions[d],consentRevision:captured.consentRevision,selectionRevision:captured.selectionRevision,mutationEpoch:captured.mutationEpoch,expiresAtMs:captured.expiresMs,readPredicate,current});
+   if(captured.mutationEpoch>=Number.MAX_SAFE_INTEGER)return null;
+   const next=guard({...captured,mutationEpoch:captured.mutationEpoch+1}),afterPredicate=Object.freeze({sql:'EXISTS(SELECT 1 '+joins+' WHERE '+next.where+')',args:next.args});
+   let postRetired=false;
+   async function currentAfter(){try{if(postRetired||now()>=captured.expiresMs||!await fresh())throw Error('SENSITIVE_UNAVAILABLE');const row=await one('SELECT 1 AS admitted WHERE '+afterPredicate.sql,afterPredicate.args);if(!exact(row,['admitted'])||row.admitted!==1||now()>=captured.expiresMs||!await fresh()||postRetired)throw Error('SENSITIVE_UNAVAILABLE');return true;}catch{postRetired=true;return false;}}
+   return Object.freeze({purpose,grantId:stepUpId,afterPredicate,currentAfter,domain:d,ownerId:p.ownerId,recipient:p.recipient,sessionId:owner.sessionId,recoveryGeneration:p.recoveryGeneration,profileId,keyVersions:p.allowedKeyVersions[d],consentRevision:captured.consentRevision,selectionRevision:captured.selectionRevision,mutationEpoch:captured.mutationEpoch,expiresAtMs:captured.expiresMs,readPredicate,current});
   }catch{return null;}
  }
- return Object.freeze({admitRead});
+ async function admitRead(initial:ApplicationContext,d:SensitiveDomain,profileId:string,stepUpId:string,resolve:()=>Promise<ApplicationContext|null>,signal:AbortSignal):Promise<SensitiveReadAdmission|null>{
+  const a=await admit(initial,d,profileId,stepUpId,'read',resolve,signal);
+  if(!a)return null;
+  const {purpose:_,grantId:__,afterPredicate:___,currentAfter:____,...read}=a;
+  return Object.freeze(read);
+ }
+ async function admitMutation(request:Request,initial:ApplicationContext,d:SensitiveDomain,profileId:string,stepUpId:string,purpose:SensitiveMutationPurpose,resolve:()=>Promise<ApplicationContext|null>,signal:AbortSignal):Promise<SensitiveMutationAdmission|null>{
+  if(!['write','import','delete','key-recovery'].includes(purpose)||purpose==='import'&&d!=='wellness'||request.method!=='POST'&&request.method!=='PATCH'&&request.method!=='DELETE'||new URL(request.url).origin!==config.origin||request.headers.get('Origin')!==config.origin||request.headers.get('X-CSRF-Token')!==initial.principal.csrf||initial.principal.csrf.length<32||!['same-origin','none',null].includes(request.headers.get('Sec-Fetch-Site'))||request.signal.aborted||signal.aborted)return null;
+  const a=await admit(initial,d,profileId,stepUpId,purpose,resolve,AbortSignal.any([signal,request.signal]));
+  return a&&a.purpose!=='read'?Object.freeze({...a,purpose:a.purpose}):null;
+ }
+ return Object.freeze({admitRead,admitMutation});
 }
