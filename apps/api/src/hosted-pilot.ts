@@ -1,3 +1,4 @@
+import {createSensitiveHostedRoutes} from './core/sensitive-hosted-routes';
 import {ownerDisplayName} from '../../../packages/shared-core/owner-presentation';
 import {initialisePilot,pilotDenied,integer,object,classifyPilotConfig,CIMD_PATH,PILOT_CALLBACK_PATH,configCurrent,type PilotConfig as Config} from './auth/pilot-readiness';
 import {beginInitialisationProbe,diagnosticMode,INIT_PROOF,type InitStage} from './auth/pilot-init-diagnostic';
@@ -22,7 +23,7 @@ const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.free
  claims_clock:'CLAIMS_CLOCK',claims_issuer:'CLAIMS_ISSUER',claims_subject:'CLAIMS_SUBJECT',claims_audience:'CLAIMS_AUDIENCE',
  claims_nonce:'CLAIMS_NONCE',claims_time:'CLAIMS_TIME',claims_hash:'TOKEN_HASH',final_clock:'TOKEN_TIME'
 });
-export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_OWNER_PRIMARY_GATEWAY_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string;PCC_OWNER_PRESENTATION?:string}>;
+export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_OWNER_PRIMARY_GATEWAY_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string;PCC_OWNER_PRESENTATION?:string;PCC_SENSITIVE_POLICY?:string;PCC_SENSITIVE_ENROLMENT?:string;PCC_WELLNESS_KEYRING?:string;PCC_SENSITIVE_RECEIPT_KEY?:string;PCC_WELLNESS_WRITE_VERSION?:string}>;
 const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/authorize',tokenEndpoint=issuer+'/oauth/token',jwksUri=issuer+'/oauth/jwks';
 async function readinessStatus(db:DB,c:Config,clock:()=>number):Promise<InitStage>{
  const start=clock();if(!configCurrent(c,start))return 'D1_CLOCK_UNVERIFIED';
@@ -93,7 +94,8 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  // Failure of the optional domain key cannot break the verified base login.
  const primary=primaryPolicy?await ownerPrimaryCursorKey(primaryPolicy).then(cursorKey=>({db:env.DB,policy:primaryPolicy,cursorKey}),()=>undefined):undefined;
  const gatewayPolicy=parseOwnerPrimaryGatewayPolicy(env.PCC_OWNER_PRIMARY_GATEWAY_POLICY,c);
- const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(c.mode==='owner-read-only'?{allowPreferenceWrites:true}:{}),...(primary?{ownerPrimaryProductivity:primary}:{}),...(gatewayPolicy?{ownerPrimaryGateway:{db:env.DB,policy:gatewayPolicy}}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
+ const sensitiveFactory:NonNullable<CompositionOptions['sensitiveFactory']>=resolve=>createSensitiveHostedRoutes({db:env.DB,config:c,policy:env.PCC_SENSITIVE_POLICY,enrolment:env.PCC_SENSITIVE_ENROLMENT,wellnessRing:env.PCC_WELLNESS_KEYRING,receiptKey:env.PCC_SENSITIVE_RECEIPT_KEY,writeVersion:env.PCC_WELLNESS_WRITE_VERSION},resolve,clock);
+ const app=createAssembledApplication({sensitiveFactory,origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(c.mode==='owner-read-only'?{allowPreferenceWrites:true}:{}),...(primary?{ownerPrimaryProductivity:primary}:{}),...(gatewayPolicy?{ownerPrimaryGateway:{db:env.DB,policy:gatewayPolicy}}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
  stage='ROOT_RESPONSE_UNVERIFIED';
  // A diagnostic request cannot carry a session or be passed to OAuth; only
  // exercise the anonymous static entry on the exact query-free root.

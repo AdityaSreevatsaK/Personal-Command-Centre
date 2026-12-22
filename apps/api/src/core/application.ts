@@ -1,3 +1,4 @@
+import type {SensitiveHostedMount} from './sensitive-hosted-routes';
 import {ownerDisplayName} from '../../../../packages/shared-core/owner-presentation';
 import {resolveControllerRoute} from '../../../../packages/shared-core/controller-routes';
 // Real application composition. No default verifier, persistence, module or fixture mount.
@@ -14,7 +15,7 @@ export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
-export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
+export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;sensitive?:SensitiveHostedMount;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -55,6 +56,7 @@ export function createApplication(ports:ApplicationPorts){
  const origin=new URL(ports.origin);if(origin.protocol!=='https:'||origin.origin!==ports.origin)throw Error('canonical HTTPS origin required');
  const clock=ports.clock??Date.now,features=new Map<FeatureId,FeaturePort>();
  for(const id of FEATURE_IDS){const p=ports.features[id];if(p?.enabled===true&&typeof p.read==='function')features.set(id,Object.freeze({...p}));}
+ if(ports.sensitive?.health&&!features.has('health'))features.set('health',Object.freeze({enabled:true,read:ports.sensitive.handle}));
  const scopeKey=(c:ApplicationContext)=>JSON.stringify([c.principal.kind,c.principal.ownerId,c.principal.sessionId,c.principal.issuer,c.principal.subject,c.principal.revoked,c.principal.expiresAtMs,c.principal.csrf,c.recipientScope,c.authorityEpoch,c.recoveryEpoch,c.configRevision,c.scopeExpiresAtMs]);
  async function freshRelease(request:Request,ctx:ApplicationContext):Promise<boolean>{
   try{if(request.signal.aborted)return false;const next=await ports.verify(request),now=clock();return !request.signal.aborted&&!!next&&current(ctx,now)&&current(next,now)&&next.requestNowMs>=ctx.requestNowMs&&scopeKey(next)===scopeKey(ctx);}catch{return false;}
@@ -108,6 +110,7 @@ export function createApplication(ports:ApplicationPorts){
    const verified=await ports.verify(request);if(!verified)return fail('UNAUTHENTICATED',id);
    const clone=structuredClone(verified),ctx=Object.freeze({...clone,principal:Object.freeze(clone.principal)});
    if(!current(ctx,clock()))return fail('FORBIDDEN',id);
+   if(ports.sensitive?.matches(path)){const response=await ports.sensitive.handle(request,ctx,id);return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);}
    const controller=resolveControllerRoute(path,request.method);
    if(controller?.kind==='invalid')return fail('INVALID_INPUT',id);
    if(controller?.kind==='method')return method(controller.allow);
