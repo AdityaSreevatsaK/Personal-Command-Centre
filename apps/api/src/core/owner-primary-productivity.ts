@@ -3,12 +3,12 @@
 // policy and empty/current domain onboarding, never enabled by identity alone.
 import type {ApplicationContext,ModuleHandler} from './application';
 import type {AdmissionDatabase} from './productivity-admission';
-import {readAdmission,resolveAdmission} from './productivity-admission';
+import {canonicalAdmissionRead,readAdmission,resolveAdmission} from './productivity-admission';
 import {emptyBody} from './empty-body';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {executeCapturedD1Productivity} from './productivity-d1';
 import type {DecodedMutation} from './productivity-command';
-import {createPersistentProductivityRead} from '../modules/productivity/read-storage';
+import {createPersistentProductivityRead,type RoundGuard} from '../modules/productivity/read-storage';
 import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import type {Item} from '../modules/productivity/domain';
 import {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_PATH} from '../../../../packages/shared-core/daily-overview';
@@ -54,13 +54,13 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   const x=await db.batch([db.prepare(sql).bind(...args)]);return x.length===1&&x[0]?.success===true&&x[0].results?.length===1&&(x[0].results[0] as {ok?:unknown})?.ok===1;
  }
  function guards(c:ApplicationContext){const g=canonicalProductivityGuard(c,c.scopeExpiresAtMs);return {sql:ownerGuard+' AND '+g.sql,args:[...scope,...g.args]}}
+ // Every present ordinary source must have current retention; absence here is
+ // only the primary view, never proof of completeness after storage rollback.
+ function retainedGuards(c:ApplicationContext){const g=guards(c);return {sql:g.sql+` AND NOT EXISTS(SELECT 1 FROM tx_source s WHERE s.owner=? AND s.kind IN('task','goal') AND NOT EXISTS(SELECT 1 FROM tx_retention t WHERE t.source_key=s.source_key AND t.owner=s.owner AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1))`,args:[...g.args,p.ownerId,p.recipient,p.recoveryEpoch]}}
  async function current(r:Request,c:ApplicationContext){
   if(!await fresh(r,c))return false;
-  const g=guards(c);
-  // Every present ordinary source must have current retention; absence here is
-  // only the primary view, never proof of completeness after storage rollback.
-  const sql='SELECT 1 AS ok WHERE '+g.sql+` AND NOT EXISTS(SELECT 1 FROM tx_source s WHERE s.owner=? AND s.kind IN('task','goal') AND NOT EXISTS(SELECT 1 FROM tx_retention t WHERE t.source_key=s.source_key AND t.owner=s.owner AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1))`;
-  return await one(sql,[...g.args,p.ownerId,p.recipient,p.recoveryEpoch])&&await fresh(r,c);
+  const g=retainedGuards(c);
+  return await one('SELECT 1 AS ok WHERE '+g.sql,g.args)&&await fresh(r,c);
  }
  async function allocate(r:Request,c:ApplicationContext,input:Input){
   if(!await current(r,c)||input.ownerScope!==p.ownerId||(input.kind!=='task'&&input.kind!=='goal')||!opaque(input.key))return null;
@@ -129,17 +129,26 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   return ok(x.receipt,200,x.receipt.revision);
  }catch{return fail('UNAVAILABLE',id)}};
  // One shared bounded scan for current reminders and homepage priorities.
- // Retention, scope and mutation epoch checks remain identical.
+ // Every page shares one D1 transaction with the owner, session, retention and
+ // admission guards and the mutation epoch, so a page is never read apart from
+ // its authority. The epoch must match on every page and in the final recheck.
  async function scanCurrentProductivity(r:Request,c:ApplicationContext):Promise<{items:Item[];now:number}|null>{
-  const epoch=async()=>{if(!await current(r,c)||await readAdmission(db,c,clock,c.scopeExpiresAtMs,'canonical-only')!=='clear')return null;
-   const g=guards(c),a=await db.batch([db.prepare('SELECT mutation_epoch FROM tx_authority WHERE owner=? AND recipient=? AND '+g.sql).bind(p.ownerId,p.recipient,...g.args)]),v=(a[0]?.results?.[0] as {mutation_epoch?:unknown}|undefined)?.mutation_epoch;
-   return a.length===1&&a[0]?.success===true&&a[0].results?.length===1&&typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&await fresh(r,c)?v:null;};
-  const before=await epoch();if(before===null)return null;
+  if(!await fresh(r,c))return null;
+  const g=retainedGuards(c),clear=canonicalAdmissionRead(c,c.scopeExpiresAtMs);let epoch:number|null=null;
+  const guard:RoundGuard={
+   statements:[db.prepare('SELECT mutation_epoch FROM tx_authority WHERE owner=? AND recipient=? AND '+g.sql).bind(p.ownerId,p.recipient,...g.args),db.prepare(clear.sql).bind(...clear.args)],
+   accept(results){
+    if(results.length!==2||results.some(x=>x.success!==true||x.results?.length!==1))return false;
+    const v=(results[0]?.results?.[0] as {mutation_epoch?:unknown}|undefined)?.mutation_epoch,admitted=(results[1]?.results?.[0] as {clear?:unknown}|undefined)?.clear;
+    if(admitted!==1||typeof v!=='number'||!Number.isSafeInteger(v)||v<0||(epoch!==null&&epoch!==v))return false;
+    epoch=v;return true;
+   }
+  };
   const storage=createPersistentProductivityRead(db,c,cursorKey,clock),items:Item[]=[];
   const remaining=new Map<'task'|'goal',string|null>([['task',null],['goal',null]]),counts={task:0,goal:0};
   for(let round=0;round<Math.ceil(cap/75)&&remaining.size;round++){
-   const page=await storage.reminderRound([...remaining].map(([kind,next])=>({scope:{ownerScope:p.ownerId,kind},next})));
-   if(!page.ok||page.data.length!==remaining.size||!await fresh(r,c))return null;
+   const page=await storage.reminderRound([...remaining].map(([kind,next])=>({scope:{ownerScope:p.ownerId,kind},next})),guard);
+   if(!page.ok||page.data.length!==remaining.size)return null;
    for(const {kind,page:result} of page.data){
     if(!remaining.has(kind))return null;
     counts[kind]+=result.items.length;if(counts[kind]>cap)return null;
@@ -147,7 +156,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
    }
   }
   if(remaining.size)return null;
-  if(await epoch()!==before||!await fresh(r,c))return null;
+  if(!guard.accept(await db.batch([...guard.statements]))||!await fresh(r,c))return null;
   const now=clock();return !r.signal.aborted&&Number.isSafeInteger(now)&&now>=c.requestNowMs&&now<c.scopeExpiresAtMs?{items,now}:null;
  }
  const reminders:ModuleHandler=async(r,c,id)=>{try{
