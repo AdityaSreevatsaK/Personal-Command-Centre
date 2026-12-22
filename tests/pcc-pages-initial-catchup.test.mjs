@@ -1,4 +1,4 @@
-import test from 'node:test';import {createHash} from 'node:crypto';import assert from 'node:assert/strict';import {initialCatchup,newAttemptAllowed,readHistory,smokeProduction,postflightCodes,pr68Incident,pr68RecoveryAllowed,recoveryHistoryDigest,priorManifestAssets,recoveryWindow,knownGoodBaselineAllowed,pr68OwnerEvidence,exactlyOneNewProduction} from '../scripts/pcc-pages-production-publish.mjs';import {target,policyNames,optionalAI,optionalBindings,reviewedNewsSources,api} from '../scripts/pcc-production-schema-gate.mjs';
+import test from 'node:test';import {createHash} from 'node:crypto';import assert from 'node:assert/strict';import {initialCatchup,newAttemptAllowed,readHistory,smokeProduction,postflightCodes,pr68Incident,pr68RecoveryAllowed,recoveryHistoryDigest,priorManifestAssets,recoveryWindow,knownGoodBaselineAllowed,pr68OwnerEvidence,exactlyOneNewProduction} from '../scripts/pcc-pages-production-publish.mjs';import {target,policyNames,optionalAI,optionalBindings,reviewedNewsSources,reviewedSchedulerSources,migrationPins,api} from '../scripts/pcc-production-schema-gate.mjs';
 const prior='ab2474197fa163ec3348f6fb4ce3ebfd136ad0abd04e2c869079a4e7f756baa8',parent='a'.repeat(64);
 test('initial catch-up exact baseline and owner dispatch only',()=>{assert.equal(initialCatchup(prior,parent,'workflow_dispatch',9),true);assert.equal(initialCatchup(prior,parent,'workflow_dispatch',10),false);assert.equal(initialCatchup(prior,parent,'workflow_run',9),false);assert.equal(initialCatchup('b'.repeat(64),parent,'workflow_dispatch',9),false);assert.equal(initialCatchup(prior,parent,'workflow_dispatch',8),false);assert.equal(initialCatchup(prior,prior,'workflow_dispatch',9),false);});
 test('source10 denies AI and unreviewed scheduler bindings; encrypted required policies unchanged',()=>{const db='01234567-0123-0123-0123-0123456789ab',e=Object.fromEntries(policyNames(10).map(x=>[x,{type:'secret_text'}])),p={name:'taiyou-home',subdomain:'taiyou-home.pages.dev',production_branch:'release-pilot-verified',deployment_configs:{production:{compatibility_date:'2025-12-01',compatibility_flags:['fetch_redirect_error'],fail_open:false,d1_databases:{DB:{id:db}},env_vars:e},preview:{}}};const source='c'.repeat(64);assert.deepEqual(optionalAI(10),[]);assert.deepEqual(optionalBindings(10,source),[]);assert.deepEqual(optionalBindings(9,source),[]);assert.ok(Object.isFrozen(reviewedNewsSources));assert.equal(target(p,db,policyNames(10),optionalBindings(10,source)),true);e.PCC_PUBLIC_AI_POLICY={type:'secret_text'};assert.throws(()=>target(p,db,policyNames(10),optionalBindings(10,source)));delete e.PCC_PUBLIC_AI_POLICY;e.PCC_NEWS_SCHEDULE_TOKEN={type:'secret_text'};assert.throws(()=>target(p,db,policyNames(10),optionalBindings(10,source)));assert.throws(()=>target(p,db,policyNames(9),optionalBindings(9,source)));});
@@ -62,4 +62,17 @@ test('post-success exact one new production record, otherwise stop',async()=>{
  assert.ok(exactlyOneNewProduction(before,after,source,id(2)));
  assert.equal(exactlyOneNewProduction(before,after,source,id(3)),false);
  for(const bad of [[row(2,source,'preview'),...rows],[row(2,source.slice(0,8)),...rows],[row(2,source),row(3,source),...rows],[row(2,source),...[...rows].reverse()]])assert.equal(exactlyOneNewProduction(before,await readHistory(account,token,provider(bad).fetch),source,id(2)),false);
+});
+
+test('scheduler binding approval is exact, bounded and independent of source-pinned code',()=>{
+ const source='a'.repeat(64),prior='b'.repeat(64),other='c'.repeat(64);
+ const policy={version:1,stage:10,migrationBlob:migrationPins[9].blob,clearanceCommit:'d'.repeat(64),reviewedSources:[source,prior]};
+ const reviewed=reviewedSchedulerSources({newsScheduler:policy});
+ assert.ok(Object.isFrozen(reviewed));
+ assert.deepEqual(optionalBindings(10,source,reviewed),['PCC_NEWS_SCHEDULE_TOKEN']);
+ assert.deepEqual(optionalBindings(10,prior,reviewed),['PCC_NEWS_SCHEDULE_TOKEN']);
+ for(const x of [other,source.slice(0,12),undefined])assert.deepEqual(optionalBindings(10,x,reviewed),[]);
+ assert.deepEqual(optionalBindings(9,source,reviewed),[]);
+ assert.deepEqual(optionalBindings(10,source,reviewedSchedulerSources({})),[]);
+ for(const bad of [null,{...policy,stage:9},{...policy,migrationBlob:other},{...policy,clearanceCommit:'short'},{...policy,reviewedSources:[]},{...policy,reviewedSources:[source,source]},{...policy,reviewedSources:[source.slice(0,12)]},{...policy,unexpected:true}])assert.throws(()=>reviewedSchedulerSources({newsScheduler:bad}),/PCC_NEWS_POLICY_DENIED/);
 });
