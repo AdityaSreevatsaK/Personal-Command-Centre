@@ -201,7 +201,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     await until(()=>b.run('!!('+find+')'));
     await b.run('(()=>{const x='+find+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');
    }
-   const visible=(name,status)=>b.run('(()=>{const item=[...('+section+'?.querySelectorAll("li")??[])].find(x=>x.querySelector("h3")?.textContent==='+lit(name)+');return !!item'+(status?'&&item.querySelector("p")?.textContent.startsWith('+lit(status+' ·')+')':'')+'})()');
+   const visible=(name,status)=>b.run('(()=>{const item=[...('+section+'?.querySelectorAll("li")??[])].find(x=>x.querySelector("h3")?.textContent==='+lit(name)+');return !!item'+(status?'&&item.querySelector("p")?.textContent.startsWith('+lit(({open:'Open',complete:'Complete'})[status]+' ·')+')':'')+'})()');
    const task='Synthetic browser task',edited='Synthetic browser task edited',goal='Synthetic browser goal';
    await nav();await title(task);await button('Capture task');await until(()=>visible(task,'open'));
    // Local presentation controls must not issue domain or session requests.
