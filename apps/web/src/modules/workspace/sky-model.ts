@@ -29,5 +29,7 @@ export function skyAt(now:number):Sky{
  return {phase,minute,sunrise,sunset,left,top,next,moon:moonPhase(now)};
 }
 export function clockLabel(minute:number):string{return ((Math.floor(minute/60)+11)%12+1)+':'+String(minute%60).padStart(2,'0')+(minute<720?' am':' pm');}
+// IST clock: the small hours belong to the evening before, not to the morning.
+export function greetingAt(now:number):string{const hour=new Date(now+IST).getUTCHours();return hour>=5&&hour<12?'Good morning':hour>=12&&hour<17?'Good afternoon':'Good evening';}
 export type SkyStyle='living'|'calm';
 export function skyStyle(value:unknown):SkyStyle{return value==='calm'?'calm':'living';}

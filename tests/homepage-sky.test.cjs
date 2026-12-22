@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
-const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
+const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle,greetingAt}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
 const {homeHeadlines,nextFestival,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
 const {createPublicNews}=require('../.build/apps/web/src/modules/workspace/public-news.js');
@@ -13,6 +13,7 @@ test('the next sun event rolls over to tomorrow after sunset',()=>{assert.equal(
 test('moon phase matches known new and full moons',()=>{const p=moonPhase(Date.parse('2024-04-08T18:21:00Z'));assert.ok(Math.min(p,1-p)<0.03);assert.ok(Math.abs(moonPhase(Date.parse('2024-09-18T02:34:00Z'))-0.5)<0.03);for(const x of [0,0.1,0.3,0.6,0.9])assert.match(moonPath(x),/^M0 -30A30 30 0 0 [01] 0 30A[\d.]+ 30 0 0 [01] 0 -30Z$/);});
 test('clock labels and stored banner choice fail safe',()=>{assert.equal(clockLabel(0),'12:00 am');assert.equal(clockLabel(720),'12:00 pm');assert.equal(clockLabel(1061),'5:41 pm');for(const x of [null,'','x'])assert.equal(skyStyle(x),'living');assert.equal(skyStyle('calm'),'calm');});
 test('banner sentence never assumes totals',()=>{const s=(o,t)=>prioritySentence({overdue:{total:o},today:{total:t}});assert.equal(prioritySentence(null),null);assert.equal(s(0,0),'Nothing due today.');assert.equal(s(1,2),'2 due today and 1 overdue.');assert.equal(s(0,2),'2 due today.');assert.equal(s(3,0),'3 overdue, nothing else due today.');});
+test('the greeting changes at 5 am, noon and 5 pm IST',()=>{for(const [time,greeting] of [['00:35','Good evening'],['04:59','Good evening'],['05:00','Good morning'],['11:59','Good morning'],['12:00','Good afternoon'],['16:59','Good afternoon'],['17:00','Good evening']])assert.equal(greetingAt(ist('2026-12-23',time)),greeting,time);});
 const now=ist('2027-01-10','09:00'),headline=(id,category,date,kind='publisher_headline')=>({id,title:'Title '+id,category,date,kind}),festival=(id,date)=>({id,title:id,date,kind:'observance'});
 const view=(items,status='fresh',calendar=[])=>({version:2,briefing:items?{freshness:{status,observedAt:new Date(now-3600000).toISOString()},coverage:'partial',data:{items}}:{freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null},calendar:{data:calendar}});
 test('headlines prefer recent news over research and vary desks',()=>{const r=homeHeadlines(view([headline('r','ai_ml','2027-01-10','research_preprint'),headline('a','national','2027-01-09'),headline('b','national','2027-01-08'),headline('c','economy','2027-01-07')]),now);assert.equal(r.state,'current');assert.equal(r.lead.id,'a');assert.deepEqual(r.more.map(x=>x.id),['c','r','b']);});

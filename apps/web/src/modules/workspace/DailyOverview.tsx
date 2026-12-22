@@ -2,7 +2,7 @@ import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {formatPlannerDeadline,formatPlannerInstant,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
 import {workspaceHref} from './workspace-navigation';
 import {prioritySentence,todayPrioritySummary} from './home-priorities';
-import {clockLabel,moonPath,skyAt,type SkyStyle} from './sky-model';
+import {clockLabel,greetingAt,moonPath,skyAt,type SkyStyle} from './sky-model';
 import {countdown,festivalDay,hasEligibleFeed,homeHeadlines,newsNotice,nextFestival} from './home-briefing';
 import type {PublicNews} from './public-news';
 import {failureReason,staleNotice,type Reading,type ResilientRead} from './resilient-read';
@@ -14,7 +14,6 @@ export type HomeIconName='menu'|'bell'|'settings'|'news'|'calendar'|'planner'|'w
 const paths:Record<HomeIconName,string>={menu:'M4 6h16M4 12h16M4 18h16',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2',news:'M4 3h16v18H4zM8 7h8M8 11h8M8 15h5',calendar:'M3 6h18v15H3zM7 3v6m10-6v6M3 11h18M8 15h3m2 0h3',planner:'M4 4h16v16H4zM8 9l2 2 5-5M8 16h8',wellness:'M3 12h4l2-6 4 12 3-6h5',applications:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',entertainment:'M3 5h18v14H3zM3 9h18M8 5v4m8-4v4M9 12l5 3-5 3z',finance:'M3 7h18v13H3zM3 7l3-4h12l3 4M8 13h8',arrow:'M5 12h14m-6-6 6 6-6 6',close:'M6 6l12 12M18 6 6 18',sun:'M12 3v2m0 14v2M3 12h2m14 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10'};
 export function HomeIcon({name}:{name:HomeIconName}){return <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>;}
 const dateFormatter=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:'long',day:'numeric',month:'long',year:'numeric'});
-export function greetingAt(now:number){const hour=new Date(now+330*60000).getUTCHours();return hour<12?'Good morning':hour<17?'Good afternoon':'Good evening';}
 function PriorityRow({item,observedAt}:{item:DeadlinePriority;observedAt:string}){
  const overdue=item.due!==null&&Date.parse(item.due)<Date.parse(observedAt);
  return <li className="home-priority-row"><span className="home-priority-mark" data-priority={item.priority}/><span><strong>{item.title}</strong><small>{item.kind==='task'?'Task':'Goal'}{item.priority==='high'?' · High priority':''}</small></span><time data-overdue={overdue}>{item.due===null?'No deadline':overdue?'Overdue · '+formatPlannerDeadline(item.due):formatPlannerDeadline(item.due)}</time></li>;
