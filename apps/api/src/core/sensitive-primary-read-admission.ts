@@ -80,11 +80,20 @@ export function createSensitivePrimaryReadAdmission(db:AuthDatabase,rawPolicy:un
     return out[0].results[0];
    }
    const initialGuard=guard(),r=await one('SELECT g.issued_ms AS issuedMs,g.expires_ms AS expiresMs,g.consent_revision AS consentRevision,g.selection_revision AS selectionRevision,a.mutation_epoch AS mutationEpoch,g.fingerprint AS fingerprint '+joins+' WHERE '+initialGuard.where,initialGuard.args);
-   if(!exact(r,['issuedMs','expiresMs','consentRevision','selectionRevision','mutationEpoch','fingerprint'])||!int(r.issuedMs)||!pos(r.expiresMs)||r.expiresMs<=now()||r.expiresMs>limit||r.expiresMs-r.issuedMs>MAX_READ_GRANT_MS||!pos(r.consentRevision)||!pos(r.selectionRevision)||!int(r.mutationEpoch)||!hex(r.fingerprint)||!p.enrolledFingerprints.includes(r.fingerprint))return null;
+   if(!exact(r,['issuedMs','expiresMs','consentRevision','selectionRevision','mutationEpoch','fingerprint'])||!int(r.issuedMs)||r.issuedMs>now()||!pos(r.expiresMs)||r.expiresMs<=now()||r.expiresMs>limit||r.expiresMs-r.issuedMs>MAX_READ_GRANT_MS||!pos(r.consentRevision)||!pos(r.selectionRevision)||!int(r.mutationEpoch)||!hex(r.fingerprint)||!p.enrolledFingerprints.includes(r.fingerprint))return null;
    const captured:Capture=Object.freeze({issuedMs:r.issuedMs,expiresMs:r.expiresMs,consentRevision:r.consentRevision,selectionRevision:r.selectionRevision,mutationEpoch:r.mutationEpoch,fingerprint:r.fingerprint});
    const fixed=guard(captured),readPredicate=Object.freeze({sql:'EXISTS(SELECT 1 '+joins+' WHERE '+fixed.where+')',args:fixed.args});
+   // Once a captured request loses any scope or verification, it is terminally
+   // retired. A new request must independently establish its own admission.
+   let retired=false;
    async function current(){
-    try{if(now()>=captured.expiresMs||!await fresh())return false;const row=await one('SELECT 1 AS admitted WHERE '+readPredicate.sql,readPredicate.args);return exact(row,['admitted'])&&row.admitted===1&&now()<captured.expiresMs&&await fresh();}catch{return false;}
+    if(retired)return false;
+    try{
+     if(now()>=captured.expiresMs||!await fresh())throw Error('SENSITIVE_UNAVAILABLE');
+     const row=await one('SELECT 1 AS admitted WHERE '+readPredicate.sql,readPredicate.args);
+     if(!exact(row,['admitted'])||row.admitted!==1||now()>=captured.expiresMs||!await fresh()||retired)throw Error('SENSITIVE_UNAVAILABLE');
+     return true;
+    }catch{retired=true;return false;}
    }
    if(!await current())return null;
    return Object.freeze({domain:d,profileId,consentRevision:captured.consentRevision,selectionRevision:captured.selectionRevision,mutationEpoch:captured.mutationEpoch,expiresAtMs:captured.expiresMs,readPredicate,current});
