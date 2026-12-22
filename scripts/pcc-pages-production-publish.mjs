@@ -98,7 +98,7 @@ export function priorManifestAssets(raw,expectedDigest=pr68Incident.restoredMani
   const names=m.files.map(f=>f.path),assets=names.filter(x=>x.startsWith('assets/'));
   if(!['_worker.js','_routes.json','index.html'].every(x=>names.includes(x))||names.length!==assets.length+3||
    !assets.some(x=>/^assets\/[A-Za-z0-9_-]+\.js$/.test(x))||
-   !assets.every(x=>/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(x)||['assets/taiyou-sun-dark.webp','assets/taiyou-sun-light.webp','assets/taiyou-favicon-transparent-dark.svg','assets/taiyou-favicon-transparent-light.svg'].includes(x)))return null;
+   !assets.every(x=>/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(x)||['assets/taiyou-sun-dark.webp','assets/taiyou-sun-light.webp','assets/taiyou-favicon-transparent-dark.svg','assets/taiyou-favicon-transparent-light.svg','assets/pcc-scene-dawn.webp','assets/pcc-scene-day.webp','assets/pcc-scene-dusk.webp','assets/pcc-scene-night.webp','assets/pcc-moon.webp'].includes(x)))return null;
   return assets;
  }catch{return null;}
 }

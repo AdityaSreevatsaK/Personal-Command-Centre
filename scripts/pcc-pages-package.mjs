@@ -5,7 +5,7 @@ import fs from 'node:fs';import path from 'node:path';import {createHash} from '
 const sha=b=>createHash('sha256').update(b).digest('hex'),hex=x=>typeof x==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(x);
 const fail=()=>{throw Error('PCC_PAGES_PACKAGE_DENIED');};
 const routes=JSON.stringify({version:1,include:['/*'],exclude:[]});
-const taiyouAssets=Object.freeze({"assets/taiyou-sun-dark.webp":"565156eb5da784cdf1c4117a5d300b05dae71d35","assets/taiyou-sun-light.webp":"d292f5b3f8306925b93f1db4b7bee77324072a01","assets/taiyou-favicon-transparent-dark.svg":"42e095d41b8249e68c65dcf6b6301b254c99aa26","assets/taiyou-favicon-transparent-light.svg":"d707389b385d6322824b3e4e3ac5f4b96dd47df4"});
+const taiyouAssets=Object.freeze({"assets/taiyou-sun-dark.webp":"565156eb5da784cdf1c4117a5d300b05dae71d35","assets/taiyou-sun-light.webp":"d292f5b3f8306925b93f1db4b7bee77324072a01","assets/taiyou-favicon-transparent-dark.svg":"42e095d41b8249e68c65dcf6b6301b254c99aa26","assets/taiyou-favicon-transparent-light.svg":"d707389b385d6322824b3e4e3ac5f4b96dd47df4","assets/pcc-scene-dawn.webp":"14cf4c1069c432085aea4da6a142fd94bb8f06f1","assets/pcc-scene-day.webp":"6e3601887b3706beb62571a07200165d336c1bc5","assets/pcc-scene-dusk.webp":"5b412848484e82c8b44652f01d54668365af7a2b","assets/pcc-scene-night.webp":"64d8db527cc453e16724c873045b953f4c215676","assets/pcc-moon.webp":"7377dadcb2bdc24ffa1f3eb7a240e9656f4423d0"});
 const allowed=p=>['_worker.js','_routes.json','index.html'].includes(p)||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p)||Object.hasOwn(taiyouAssets,p);
 function scan(dir,rel=''){
  const root=fs.lstatSync(dir);if(!root.isDirectory()||root.isSymbolicLink())fail();
