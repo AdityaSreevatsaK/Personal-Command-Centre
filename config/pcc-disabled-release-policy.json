@@ -21,7 +21,27 @@
     "endedAt": 1797706140000
   },
   "target": "pages",
-  "recoveryPreparation": {
-    "mode": "KNOWN_GOOD_BASELINE"
+  "recovery": {
+    "version": 2,
+    "mode": "KNOWN_GOOD_BASELINE",
+    "historicalFailure": "UNKNOWN",
+    "incidentRun": 50868158289,
+    "restored": "86ca3cfcbccd2b8be8a38f5320727a6a60471669de1ee8f1198290d80d94e0dd",
+    "failed": "bead8a9cd04a05562d1744a4c854e279de30e1d9d56dd8ef211a8b5c42350ae9",
+    "restoredIdDigest": "8e4c70ba9d50ab8dfc8d69d2669015eb50a42b35bc14b84dbdfe26657516a885",
+    "failedIdDigest": "5c6ced8434b18fe3455075e6ec8e3ee124549421dc50164c754ea89420eff40e",
+    "latestRole": "failed",
+    "historyDigest": "82c5d49926b92b34586cba3ff6a0bde3ecd5d1ce659e1b1c2f339d555893874c",
+    "evidenceDigest": "ab4ab6de50c85e62fe6c5d7260ff3e59f81fff124c231206e5526ef894fc2757",
+    "candidateSource": "2bf6694efe22ace05663d5fa5ad6cf2201642dc8b7169c75a2c6986394122407",
+    "candidateTree": "5c789927c4335bb5647d605e7b7dfe6c28cb24b1b365c9c9009a0810d392b0b6",
+    "candidateLock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
+    "candidateManifestDigest": "f5eb725aee9146dd77aeda2b163a9dedcbf3a81728a10a2fd5aebd783440a8c1",
+    "configDigest": "904e358cc71eeb249069499914aeed54a2cb3d44a4e1a3bb9c39d86446543725",
+    "priorManifestDigest": "b8e9f462067007d27c8034bc8e6735f7b3467279775faf0b82a93a268829c0d7",
+    "acceptanceCommit": "7b21f8926b87ab79a7fe1842ecdeff5302969729800ba13288dd7fca297d156a",
+    "approvedAtMs": 1797918760000,
+    "expiresAtMs": 1797967800000,
+    "clearanceCommit": "e0c12c89557ec63e7c6fcdb906865cdcc7fccf9881ca88152356d68fed6b7226"
   }
 }
