@@ -18,7 +18,7 @@ async function cdp(port){
  const run=async expression=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error('Browser evaluation failed');return r.result.value;};
  return {call,run,close:()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();}};
 }
-export async function browserDashboard(f,cookie,{productivity=false,briefing=false,gateway=false,sourceCalls=()=>0}={}){
+export async function browserDashboard(f,cookie,{productivity=false,briefing=false,gateway=false,sensitive=null,sourceCalls=()=>0}={}){
  const {controllerLegacyClientPath}=require('../.build/packages/shared-core/controller-routes');
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;assert.ok(chrome&&path.isAbsolute(chrome),'installed Chromium required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-dashboard-browser-')),key=path.join(dir,'key.pem'),cert=path.join(dir,'cert.pem'),profile=path.join(dir,'profile');
@@ -39,7 +39,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     const gatewayMutation=gateway&&/^(POST|PATCH|DELETE|PUT)$/.test(method)&&/^\/api\/v1\/launcher\/(?:(?:categories|links)(?:\/[A-Za-z0-9_-]{1,128})?|shortcuts(?:\/reconcile)?|reconcile|import(?:\/rollback)?)$/.test(canonicalPath)&&!url.search&&req.headers.origin===local;
     const newsRefresh=briefing&&method==='POST'&&canonicalPath==='/api/v1/intelligence/v2'&&!url.search&&req.headers.origin===local;
     const preferenceMutation=method==='PATCH'&&canonicalPath==='/api/v1/preferences'&&!url.search&&req.headers.origin===local;
-    const mutation=taskMutation||gatewayMutation||newsRefresh||preferenceMutation;
+    const sensitiveMutation=!!sensitive&&['POST','PATCH','DELETE'].includes(method)&&/^\/api\/v1\/(?:sensitive\/|health\/self\/medical\/|health\/self\/settings\/)/.test(url.pathname)&&req.headers.origin===local;
+    const mutation=taskMutation||gatewayMutation||newsRefresh||preferenceMutation||sensitiveMutation;
     if(url.origin!==local||(method!=='GET'&&!mutation)){res.writeHead(405).end();return;}
     let body;
     if(mutation){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>(gatewayMutation&&url.pathname==='/api/v1/launcher/import'?131072:4096)){res.writeHead(413).end();return;}chunks.push(chunk);}if(size)body=Buffer.concat(chunks).toString('utf8');}
@@ -65,16 +66,40 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    }catch{bridgeError=true;res.writeHead(503).end();}
   });
   await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
-  local='https://127.0.0.1:'+server.address().port;
-  child=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-sync','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+profile,'--ignore-certificate-errors-spki-list='+spki,'about:blank'],{stdio:'ignore',env:{PATH:process.env.PATH,HOME:dir,TMPDIR:dir}});running=true;child.once('error',()=>{running=false;});child.once('exit',()=>{running=false;});
+  local=sensitive?f.config.origin:'https://127.0.0.1:'+server.address().port;
+  child=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-sync','--no-proxy-server',sensitive?'--host-resolver-rules=MAP '+new URL(local).hostname+' 127.0.0.1:'+server.address().port+', MAP * ~NOTFOUND, EXCLUDE 127.0.0.1':'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+profile,'--ignore-certificate-errors-spki-list='+spki,'about:blank'],{stdio:'ignore',env:{PATH:process.env.PATH,HOME:dir,TMPDIR:dir}});running=true;child.once('error',()=>{running=false;});child.once('exit',()=>{running=false;});
   const port=await until(()=>{assert.ok(running,'Chromium exited');try{const p=Number(fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]);return p>0&&p<=65535?p:false;}catch{return false;}});
   b=await cdp(port);await b.call('Network.enable');await b.call('Page.enable');
   const set=await b.call('Network.setCookie',{name:'__Host-pcc-session',value:session.slice(session.indexOf('=')+1),url:local+'/',path:'/',secure:true,httpOnly:true,sameSite:'Lax'});assert.equal(set.success,true);
+  if(sensitive){await b.call('WebAuthn.enable');await b.call('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});}
   await b.call('Page.navigate',{url:local+'/'});
   const verified=()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"');
   const click=async()=>{await b.run('if(!document.querySelector(".ws-settings").open)document.querySelector(\'[aria-label="Appearance and settings"]\').click();true');await until(()=>b.run('!![...document.querySelectorAll("button")].find(b=>b.textContent==="Reload saved settings"&&!b.disabled)'));await b.run('[...document.querySelectorAll("button")].find(b=>b.textContent==="Reload saved settings"&&!b.disabled).click();document.querySelector(".ws-settings").close();true');};
   const view=()=>b.run('(()=>{const w=document.querySelector(".pcc-workspace");return {theme:w?.dataset.theme,density:w?.dataset.density,display:w?getComputedStyle(w).display:null,cards:document.querySelectorAll(".home-destination").length,heading:document.querySelector("h1")?.textContent,nav:[...document.querySelectorAll("nav button")].map(b=>b.textContent),signout:[...document.querySelectorAll("button")].some(b=>b.textContent==="Sign out"),separateApply:!!document.querySelector(".ws-settings .ws-apply")}})()');
   const branded=theme=>b.run('(()=>{const img=document.querySelector(".ws-brand img"),icon=document.getElementById("taiyou-favicon");return document.title==="TH - Home Page"&&document.querySelector(".ws-brand strong")?.textContent==="Taiyou Home"&&document.querySelector(".ws-footer.collection-footer")?.textContent==="© "+new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())+" Taiyou Home · Created by Taiyou"&&img?.complete&&img.naturalWidth>0&&img.getAttribute("src")==='+JSON.stringify('/assets/taiyou-sun-'+theme+'.webp')+'&&icon?.getAttribute("href")==='+JSON.stringify('/assets/taiyou-favicon-transparent-'+theme+'.svg')+'})()');
+  if(sensitive){
+   const lit=JSON.stringify,button=(name,root='document')=>'[...('+root+').querySelectorAll("button")].find(x=>x.textContent.trim()==='+lit(name)+'&&!x.disabled)';
+   const click=async find=>{await until(()=>b.run('!!('+find+')'));const q=await b.call('Runtime.evaluate',{expression:'('+find+').click();true',userGesture:true,returnByValue:true});assert.equal(q.result.value,true);};
+   const nav=async name=>{await click('document.querySelector(".ws-menu-toggle")');await click(button(name,'document.querySelector("nav")'));};
+   const fill=async(selector,value)=>{await until(()=>b.run('!!document.querySelector('+lit(selector)+')'));assert.equal(await b.run('(()=>{const x=document.querySelector('+lit(selector)+');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()'),true);};
+   await until(verified);await nav('Private consent');const consent='document.querySelector(\'section[aria-label="Private consent ceremony"]\')';
+   await fill('section[aria-label="Private consent ceremony"] input[type=password]',sensitive.ticket);await click('('+consent+').querySelector("input[type=checkbox]")');
+   await click(button('Verify passkey and record consent',consent));
+   await until(()=>b.run('('+consent+')?.innerText.includes("Consent recorded. Domain remains disabled.")'),40000);
+   assert.equal(f.db.prepare('SELECT enabled FROM pcc_sensitive_authority').get().enabled,0);
+   const fp=f.db.prepare('SELECT fingerprint FROM pcc_sensitive_credential').get().fingerprint;assert.match(fp,/^[a-f0-9]{64}$/);
+   // Synthetic fixture-only administration mirrors an independent approved enablement.
+   // No production flag/credentials and no browser-only grant injection.
+   sensitive.activate(fp);await b.call('Page.reload',{ignoreCache:true});await until(verified);await nav('Wellness');
+   await click(button('Unlock with passkey'));
+   const med='document.querySelector(\'section[aria-label="Ailments"]\')';
+   await until(()=>b.run('!!('+med+')'),40000);
+   await click(button('Add ailment',med));await fill('section[aria-label="Ailments"] input[required]','Synthetic browser ailment');
+   await click(button('Save',med));await until(()=>b.run('('+med+')?.innerText.includes("Synthetic browser ailment")'),30000);
+   const row=f.db.prepare('SELECT ciphertext,deleted FROM health_medical_record').get();assert.equal(row.deleted,0);assert.ok(!row.ciphertext.includes('Synthetic browser ailment'));
+   await nav('Overview');await until(()=>b.run('!document.body.innerText.includes("Synthetic browser ailment")&&!document.querySelector(\'section[aria-label="Ailments"]\')'));
+   assert.equal(bridgeError,false);console.log('PCC_BROWSER_SENSITIVE_OK actual signed Pages consent, WebAuthn, encrypted medical readback and navigation retirement');return;
+  }
   if(gateway){
    await until(verified);
    const lit=JSON.stringify,section='document.querySelector(\'section[aria-label="Application directory"]\')';
