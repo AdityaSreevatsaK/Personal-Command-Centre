@@ -22,3 +22,20 @@ test('explicit verified owner preference write uses exact CAS, CSRF and no retry
 test('fresh scope revalidation uses one authoritative me request without TTL reuse',async()=>{const h=harness(),session=h.session;try{await session.verify();const key=session.getSnapshot().instanceKey,start=h.calls.length;a.equal(await session.verifyCurrent(key,new AbortController().signal),true);a.equal(await session.verifyCurrent(key,new AbortController().signal),true);a.deepEqual(h.calls.slice(start).map(call=>call.path),['/api/v1/session/getSessionScope','/api/v1/session/getSessionScope']);h.rotate();a.equal(await session.verifyCurrent(key,new AbortController().signal),false);a.equal(session.getSnapshot().instanceKey,null);}finally{session.dispose();}});
 
 test('presentation is optional, exact and retired with scope; no extra request or persistent browser storage',async()=>{const {decodeScope}=require('../.build/apps/web/src/modules/workspace/application-scope');const base={csrf,expiresAtMs,capabilities:[]},decode=x=>decodeScope({ok:true,data:x},{csrf,expiresAtMs},now);a.equal(decode(base).displayName,undefined);a.equal(decode({...base,displayName:'Sample Owner'}).displayName,'Sample Owner');for(const displayName of ['','<script>',' Sample Owner','a\u0000b',null,42])a.equal(decode({...base,displayName}),null);a.equal(decode({...base,displayName:'Sample Owner',unknown:true}),null);let displayName='Sample Owner',reads=0;const client=createSessionClient(async path=>{reads++;return path.endsWith('/session')?Response.json({authenticated:true,csrf,expiresAtMs}):Response.json({ok:true,data:{...base,displayName}})},()=>now,()=> 'fixture-view');try{await client.verify();a.equal(reads,2);a.equal(client.getSnapshot().displayName,displayName);displayName='New Name';a.equal(await client.verifyCurrent('fixture-view',new AbortController().signal),false);a.equal(client.getSnapshot().displayName,undefined);}finally{client.dispose();}});
+
+
+test('concurrent fresh scope checks share only their pre-dispatch cohort, never completed or already sent requests',async()=>{
+ const h=harness(),s=h.session;try{await s.verify();const key=s.getSnapshot().instanceKey,start=h.calls.length,c=new AbortController();
+ const a1=s.verifyCurrent(key,c.signal),a2=s.verifyFeature(key,'gateway',c.signal),a3=s.verifyFeature(key,'health',c.signal);
+ a.deepEqual(await Promise.all([a1,a2,a3]),[true,true,true]);a.equal(h.calls.length-start,1);
+ await s.verifyCurrent(key,c.signal);a.equal(h.calls.length-start,2);
+ const first=s.verifyCurrent(key,c.signal);await Promise.resolve();const later=s.verifyCurrent(key,c.signal);a.deepEqual(await Promise.all([first,later]),[true,true]);a.equal(h.calls.length-start,4);
+ }finally{s.dispose();}
+});
+test('scope cohort cancellation is per subscriber, and revocation denies every outstanding subscriber',async()=>{
+ const h=harness(),s=h.session;try{await s.verify();const key=s.getSnapshot().instanceKey,start=h.calls.length,one=new AbortController(),two=new AbortController();
+ const p=s.verifyCurrent(key,one.signal),q=s.verifyCurrent(key,two.signal);one.abort();a.deepEqual(await Promise.all([p,q]),[false,true]);a.equal(h.calls.length-start,1);
+ const before=h.calls.length,all=new AbortController(),x=s.verifyCurrent(key,all.signal),y=s.verifyCurrent(key,all.signal);all.abort();a.deepEqual(await Promise.all([x,y]),[false,false]);a.equal(h.calls.length,before);
+ h.cap(['health']);const v=await Promise.all([s.verifyCurrent(key,two.signal),s.verifyFeature(key,'gateway',two.signal)]);a.deepEqual(v,[false,false]);a.equal(s.getSnapshot().instanceKey,null);
+ }finally{s.dispose();}
+});
