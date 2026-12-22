@@ -1,4 +1,4 @@
-import {DatabaseSync} from 'node:sqlite';import fs from 'node:fs';import test from 'node:test';import assert from 'node:assert/strict';import {prefix,schemaEqual,ready,gatewayReady,readReply,initialOnly,migrationPins,pinnedFiles,referenceSchema,verifyCompatibleSchema,retainedDiagnosticDDL,schemaSQL,diagnosticEmptySQL,readD1} from '../scripts/pcc-production-schema-gate.mjs';
+import {DatabaseSync} from 'node:sqlite';import fs from 'node:fs';import test from 'node:test';import assert from 'node:assert/strict';import {prefix,schemaEqual,ready,gatewayReady,readReply,initialOnly,migrationPins,pinnedFiles,referenceSchema,verifyCompatibleSchema,retainedDiagnosticDDL,schemaSQL,diagnosticEmptySQL,readD1,policyNames,verifyRemote} from '../scripts/pcc-production-schema-gate.mjs';
 test('exact P0/P1/P2 history and deny gap/extra/duplicate',()=>{const n=migrationPins.map(x=>x.name);for(const k of [7,8,9,10])assert.equal(prefix(n.slice(0,k),migrationPins),k);for(const x of [n.filter((_,i)=>i!==4),[n[0],n[0]],[...n,'0010.sql']])assert.throws(()=>prefix(x,migrationPins));});
 test('full locked migration schema construction with FK on',()=>{const f=pinnedFiles('migrations/hosted-pilot',fs.readdirSync('migrations/hosted-pilot').filter(n=>n.endsWith('.sql')).length);for(const n of [2,7,8,9,10].filter(n=>n<=f.length)){const s=referenceSchema(f,n);assert.equal(schemaEqual(s,s),true);assert.throws(()=>schemaEqual(s.slice(1),s));} });
 test('read-only, current authority, Gateway retention, initial emptiness',()=>{assert.equal(ready({authorities:1,current:1,open_attempts:0,guards:0}),true);assert.throws(()=>ready({authorities:1,current:1,open_attempts:1,guards:0}));assert.throws(()=>readReply({success:true,result:[{success:true,results:[],meta:{changed_db:true}}]}));assert.throws(()=>gatewayReady({gateway:1,retained:0}));assert.throws(()=>initialOnly({n:1}));});
@@ -7,3 +7,19 @@ test('only exact retained empty historical callback table admitted, full schema 
 
 test('retained diagnostic persists across actual stage 2 to 9 locked migrations and exact scratch schema',async()=>{const files=pinnedFiles('migrations/hosted-pilot',9),db=new DatabaseSync(':memory:');try{db.exec('PRAGMA foreign_keys=ON');for(let i=0;i<9;i++){if(i===2)db.exec(retainedDiagnosticDDL);if(i===8)db.exec("INSERT INTO tx_authority VALUES('schema-fixture','schema-recipient',NULL,NULL,1,1,1,0,0,0)");db.exec(files[i].sql);if([1,6,7,8].includes(i)){const reference=referenceSchema(files,i+1);const read=async sql=>db.prepare(sql).all();const result=await verifyCompatibleSchema(read,reference,i!==1);assert.equal(result.retainedDiagnostic,i!==1);if(i===1){db.exec(retainedDiagnosticDDL);assert.equal((await verifyCompatibleSchema(read,reference,true)).schema.length,reference.length+1);db.exec('DROP TABLE pcc_callback_diagnostic');}}}assert.equal(db.prepare(diagnosticEmptySQL).get().n,0);assert.equal(db.prepare('PRAGMA foreign_key_check').all().length,0);}finally{db.close();}});
 test('restricted D1 port admits fixed aggregate only, never stage values or writes',async()=>{const calls=[],read=readD1(async(route,method,body)=>{calls.push(body.sql);return {success:true,result:[{success:true,results:[{n:0}],meta:{changed_db:false}}]}},'01234567-0123-0123-0123-0123456789ab');assert.deepEqual(await read(diagnosticEmptySQL),[{n:0}]);await assert.rejects(read('SELECT stage FROM pcc_callback_diagnostic'),/PCC_READ_ONLY_SQL_DENIED/);await assert.rejects(read('DELETE FROM pcc_callback_diagnostic'),/PCC_READ_ONLY_SQL_DENIED/);assert.deepEqual(calls,[diagnosticEmptySQL]);});
+test('owner presentation is an optional encrypted production secret, never required, plaintext or preview',async()=>{
+ const db='01234567-0123-0123-0123-0123456789ab',name='PCC_OWNER_PRESENTATION',secret={type:'secret_text'};
+ // Drives the real gate; reaching the D1 port proves the Pages target was admitted.
+ const gate=(stage,extra={},preview={})=>verifyRemote({stage,files:[],db,
+  pagesRequest:async()=>({result:{name:'taiyou-home',subdomain:'taiyou-home.pages.dev',production_branch:'release-pilot-verified',deployment_configs:{production:{compatibility_date:'2025-12-01',compatibility_flags:['fetch_redirect_error'],fail_open:false,d1_databases:{DB:{id:db}},env_vars:{...Object.fromEntries(policyNames(stage).map(k=>[k,secret])),...extra}},preview:{env_vars:preview}}}}),
+  d1Request:async()=>{throw Error('TARGET_ADMITTED');}});
+ for(const stage of [9,10]){
+  await assert.rejects(gate(stage),/TARGET_ADMITTED/);
+  await assert.rejects(gate(stage,{[name]:secret}),/TARGET_ADMITTED/);
+  await assert.rejects(gate(stage,{[name]:{type:'plain_text'}}),/PCC_POLICY_DENIED/);
+  await assert.rejects(gate(stage,{},{[name]:secret}),/PCC_TARGET_DENIED/);
+  await assert.rejects(gate(stage,{[name]:secret,PCC_UNKNOWN:secret}),/PCC_POLICY_DENIED/);
+ }
+ await assert.rejects(gate(8,{[name]:secret}),/PCC_POLICY_DENIED/);
+ await assert.rejects(gate(9,{PCC_PUBLIC_AI_POLICY:secret}),/PCC_POLICY_DENIED/);
+});
