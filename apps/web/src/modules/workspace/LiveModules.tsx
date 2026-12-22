@@ -6,7 +6,8 @@ import type {SessionClient} from './session-client';
 import type {FeatureId} from './application-scope';
 import type {ModuleFactories} from './module-factories';
 import type {WorkspaceModule} from './WorkspaceLayout';
-import {createScopedReadTransport} from '../../core/scoped-read';
+import {featureTransport,readData} from './feature-read';
+import {createPublicNews} from './public-news';
 import {createScopedProductivityWrite} from '../../core/scoped-write';
 import {createGatewayTransport} from '../gateway/transport';
 import {bindShortcutScope} from '../gateway/shortcut-scope';
@@ -19,19 +20,13 @@ import {createAutomationClient,type AdmittedReadPort} from '../automation/client
 import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
 import AutomationPanel from '../automation/AutomationPanel';
 type Host={session:SessionClient;instanceKey:string};
-const object=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const equal=(a:ViewScope,b:ViewScope)=>a.ownerId===b.ownerId&&a.viewKey===b.viewKey&&a.authorityEpoch===b.authorityEpoch&&a.visibility===b.visibility;
-const transport=(h:Host,id:FeatureId,allowed:(path:string)=>boolean)=>createScopedReadTransport({verify:s=>h.session.verifyFeature(h.instanceKey,id,s),invalidate:()=>h.session.invalidate(h.instanceKey)},allowed);
-async function data(read:typeof fetch,path:string,signal:AbortSignal):Promise<unknown>{
- const r=await read(path,{method:'GET',signal}),x:unknown=await r.json();
- if(!object(x)||x.ok!==true||Object.keys(x).length!==2||!Object.hasOwn(x,'data'))throw Error('UNAVAILABLE');
- return x.data;
-}
+const transport=(h:Host,id:FeatureId,allowed:(path:string)=>boolean)=>featureTransport(h.session,h.instanceKey,id,allowed);
 function GatewayHost({session,instanceKey}:Host){
  const [scope,setScope]=useState<ViewScope|null>(null),[failed,setFailed]=useState(false);
  const scoped=useMemo(()=>transport({session,instanceKey},'gateway',p=>p==='/api/v1/launcher/scope'),[session,instanceKey]);
  async function current(signal:AbortSignal):Promise<ViewScope>{
-  const x=await data(scoped,'/api/v1/launcher/scope',signal);
+  const x=await readData(scoped,'/api/v1/launcher/scope',signal);
   if(!projectDirectory(x,{scope:x,complete:true,categories:[],links:[]})||signal.aborted)throw Error('UNAVAILABLE');
   return Object.freeze({...x as ViewScope});
  }
@@ -56,7 +51,7 @@ function ProductivityHost({session,instanceKey}:Host){
  const [admitted,setAdmitted]=useState<typeof gate|null>(null),[migrationReady,setMigrationReady]=useState<typeof gate|null>(null),[admissionRefresh,setAdmissionRefresh]=useState(0);
  const [admissionState,setAdmissionState]=useState<'checking'|'writable'|'read-only'|'unavailable'>('checking');
  const writable=admitted===gate&&gate.enabled;
- const check=async(signal:AbortSignal)=>{try{const x=await data(read,controllerPath('getProductivityWriteStatus'),signal);return signal.aborted?null:decodeProductivityWriteStatus(x);}catch{return null;}};
+ const check=async(signal:AbortSignal)=>{try{const x=await readData(read,controllerPath('getProductivityWriteStatus'),signal);return signal.aborted?null:decodeProductivityWriteStatus(x);}catch{return null;}};
  const loseMigration=()=>{gate.migration=false;setMigrationReady(a=>a===gate?null:a);};
  const deny=()=>{gate.enabled=false;loseMigration();setAdmitted(a=>a===gate?null:a);setAdmissionState('unavailable');};
  useEffect(()=>{const c=new AbortController();deny();setAdmissionState('checking');void check(c.signal).then(status=>{
@@ -84,19 +79,6 @@ function AutomationHost({session,instanceKey}:Host){
  const client=useMemo(()=>createAutomationClient(noAdmission,transport({session,instanceKey},'automation',p=>/^\/api\/v1\/notifications\?limit=25(?:&cursor=[A-Za-z0-9_-]+)?$/.test(p))),[session,instanceKey]);
  return <AutomationPanel client={client}/>;
 }
-function IntelligenceHost({session,instanceKey,page='briefing'}:Host&{page?:'briefing'|'calendar'}){
- const path=controllerPath(page==='calendar'?'getFestivals':'getNews');
- const read=useMemo(()=>transport({session,instanceKey},'intelligence',p=>p===path),[session,instanceKey,path]);
- const port=useMemo(()=>({read:(signal:AbortSignal)=>data(read,path,signal),refresh:async(signal:AbortSignal)=>{
-  if(!await session.verifyFeature(instanceKey,'intelligence',signal)||signal.aborted)throw Error('UNAVAILABLE');
-  const csrf=session.csrfFor(instanceKey);if(!csrf)throw Error('UNAVAILABLE');
-  const r=await fetch(controllerPath('refreshNews'),{method:'POST',headers:{'X-CSRF-Token':csrf},credentials:'same-origin',cache:'no-store',redirect:'error',signal});
-  if(!r.ok||!await session.verifyFeature(instanceKey,'intelligence',signal)||signal.aborted)throw Error('UNAVAILABLE');
-  const x:unknown=await r.json();if(!object(x)||x.ok!==true||Object.keys(x).length!==3||!Object.hasOwn(x,'data')||!object(x.refresh)||Object.keys(x.refresh).length!==2||typeof x.refresh.claimed!=='number'||!Number.isSafeInteger(x.refresh.claimed)||x.refresh.claimed<0||x.refresh.claimed>5||typeof x.refresh.published!=='number'||!Number.isSafeInteger(x.refresh.published)||x.refresh.published<0||x.refresh.published>x.refresh.claimed||!session.canAccess(instanceKey,'intelligence'))throw Error('UNAVAILABLE');
-  return {data:x.data,claimed:x.refresh.claimed,published:x.refresh.published};
- },current:()=>session.canAccess(instanceKey,'intelligence'),subscribe:session.subscribe}),[read,session,instanceKey,path]);
- return <ConnectedPublicIntelligence port={port} sessionKey={instanceKey} page={page}/>;
-}
 function FinanceHost({session,instanceKey}:Host){
  const gate=useMemo<FinancePanelGate>(()=>({
   verify:signal=>session.verifyFeature(instanceKey,'finance',signal),
@@ -111,7 +93,7 @@ function FinanceHost({session,instanceKey}:Host){
 // Pure factories: SessionGate selects the approved capability before invocation.
 export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
-  intelligence:(key:string)=>({id:'intelligence',title:'News',content:<IntelligenceHost session={session} instanceKey={key}/>,secondary:{id:'calendar',title:'Festivals',content:<IntelligenceHost session={session} instanceKey={key} page="calendar"/>}}),
+  intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<ConnectedPublicIntelligence news={news} page="calendar"/>}};},
   productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<><ProductivityHost session={session} instanceKey={key}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:<section aria-label="Notes and journal"><h2>Notes and journal</h2><p role="status">Encrypted notes are unavailable until an independently authorised device and retention service are configured. No notes are loaded or changed.</p></section>}</>}),
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
   health:(key:string)=>({id:'health',title:'Wellness',content:<HealthProfileHost session={session} instanceKey={key}/>}),

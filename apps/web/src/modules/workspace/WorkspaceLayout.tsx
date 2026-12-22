@@ -1,12 +1,13 @@
 import React,{useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import type {Preferences} from '../../../../api/src/core/home';
 import {skyStyle,type SkyStyle} from './sky-model';
-import {DailyOverview,HomeIcon,type DailyOverviewPort,type HomeBriefingPort,type Destination} from './DailyOverview';
+import {DailyOverview,HomeIcon,type DailyOverviewPort,type Destination} from './DailyOverview';
+import type {PublicNews} from './public-news';
 import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick} from './workspace-navigation';
 import './workspace.css';
 import './workspace-home.css';
 export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode}>;
-export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[]}>;
+export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 export interface PreferencesPort {subscribe(listener:()=>void):()=>void;getSnapshot():PreferenceState;change(next:Readonly<Omit<Preferences,'revision'>>,expectedRevision:number):void;}
 const presentation=Object.freeze({theme:'dark' as const,density:'comfortable' as const});
@@ -30,7 +31,7 @@ const catalogue:readonly Destination[]=[
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},
  {id:'automation',title:'Notifications',description:'Verified reminders',icon:'bell'}
 ];
-type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;homeBriefing?:HomeBriefingPort|undefined;refresh?:()=>void;signOut?:()=>void};
+type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;homeBriefing?:PublicNews|undefined;refresh?:()=>void;signOut?:()=>void};
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
 function Workspace({modules,preferences,dailyOverview,homeBriefing,refresh,signOut,displayName}:Omit<Props,'sessionKey'>){
  const state=useSyncExternalStore(preferences.subscribe,preferences.getSnapshot,preferences.getSnapshot);

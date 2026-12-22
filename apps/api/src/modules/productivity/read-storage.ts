@@ -4,6 +4,7 @@ import {isUtcInstant,type Page} from '../../../../../packages/shared-core/contra
 import type {Item,Kind,Result} from './domain';
 import type {Scope} from './handler';
 export type ProductivityReadBinding=Readonly<Omit<CurrentBinding,'principal'>&{principal:Readonly<Pick<CurrentBinding['principal'],'kind'|'ownerId'|'sessionId'|'issuer'|'subject'|'expiresAtMs'|'revoked'>>;scopeExpiresAtMs:number}>;
+export type RoundGuard=Readonly<{statements:Parameters<ReadDatabase['batch']>[0];accept:(results:Awaited<ReturnType<ReadDatabase['batch']>>)=>boolean}>;
 const bad=(code:'INVALID_INPUT'|'UNAVAILABLE'|'FORBIDDEN'):Result<never>=>({ok:false,code});
 const ok=<T>(data:T):Result<T>=>({ok:true,data});
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
@@ -54,15 +55,21 @@ export function createPersistentProductivityRead(db:ReadDatabase,binding:Product
  }
  // Keep each original guarded SELECT and strict row decoder, but execute up to
  // two kind-specific pages in one primary D1 transaction. No new SQL shape.
+ // The D1 clock is bounded below by the verified request time, not a Worker
+ // clock read just before the query, which a millisecond of skew would fail.
+ // Optional leading guard statements share the transaction and must be accepted
+ // before any row is decoded.
  type PageQuery=Readonly<{kind:Kind;id:string;limit:number;single:boolean}>;
- async function queryMany(queries:readonly PageQuery[]):Promise<readonly {items:Item[];observedAtMs:number}[]>{
+ async function queryMany(queries:readonly PageQuery[],guard?:RoundGuard):Promise<readonly {items:Item[];observedAtMs:number}[]>{
   const now=clock();if(!validTime(now)||queries.length<1||queries.length>2)throw Error('authority');
-  const batch=await db.batch(queries.map(({kind,id,limit,single})=>db.prepare(select(single)).bind(kind,id,owner,p.sessionId,p.issuer,p.subject,b.authorityEpoch,p.expiresAtMs,b.recipientScope,b.recoveryEpoch,b.configRevision,now,b.scopeExpiresAtMs,limit)));
-  const after=clock();if(batch.length!==queries.length||!validTime(after)||after<now)throw Error('read');
+  const leading=guard?.statements??[];
+  const batch=await db.batch([...leading,...queries.map(({kind,id,limit,single})=>db.prepare(select(single)).bind(kind,id,owner,p.sessionId,p.issuer,p.subject,b.authorityEpoch,p.expiresAtMs,b.recipientScope,b.recoveryEpoch,b.configRevision,b.requestNowMs,b.scopeExpiresAtMs,limit))]);
+  const after=clock();if(batch.length!==leading.length+queries.length||!validTime(after)||after<now)throw Error('read');
+  if(guard&&!guard.accept(batch.slice(0,leading.length)))throw Error('guard');
   return queries.map(({kind,id,limit,single},index)=>{
-   const out=batch[index];if(out?.success!==true||!Array.isArray(out.results)||out.results.length<1||out.results.length>limit)throw Error('read');
+   const out=batch[leading.length+index];if(out?.success!==true||!Array.isArray(out.results)||out.results.length<1||out.results.length>limit)throw Error('read');
   const items:Item[]=[];let previous=single?'':id;
-  for(const r of out.results){if(!record(r)||r.auth_owner!==owner||r.session_id!==p.sessionId||r.issuer!==p.issuer||r.subject!==p.subject||r.authority_epoch!==b.authorityEpoch||r.expires_at!==p.expiresAtMs||r.revoked!==0||r.auth_active!==1||r.auth_reconciled!==1||r.recipient!==b.recipientScope||r.recovery_epoch!==b.recoveryEpoch||r.config_revision!==b.configRevision||r.enabled!==1||r.scope_reconciled!==1||!integer(r.now_ms,0)||r.now_ms<now||r.now_ms>=b.scopeExpiresAtMs||!integer(r.issued_at,0)||r.issued_at>r.now_ms)throw Error('authority');
+  for(const r of out.results){if(!record(r)||r.auth_owner!==owner||r.session_id!==p.sessionId||r.issuer!==p.issuer||r.subject!==p.subject||r.authority_epoch!==b.authorityEpoch||r.expires_at!==p.expiresAtMs||r.revoked!==0||r.auth_active!==1||r.auth_reconciled!==1||r.recipient!==b.recipientScope||r.recovery_epoch!==b.recoveryEpoch||r.config_revision!==b.configRevision||r.enabled!==1||r.scope_reconciled!==1||!integer(r.now_ms,0)||r.now_ms<b.requestNowMs||r.now_ms>=b.scopeExpiresAtMs||!integer(r.issued_at,0)||r.issued_at>r.now_ms)throw Error('authority');
    if(r.source_key===null){if(out.results.length!==1||r.id!==null||r.payload!==null)throw Error('empty');continue;}
    const item=decodeSource(r,owner,kind);if((single&&item.id!==id)||item.id<=previous)throw Error('order');previous=item.id;items.push(item);
   }
@@ -78,11 +85,11 @@ export function createPersistentProductivityRead(db:ReadDatabase,binding:Product
  return Object.freeze({
   listWindow,
   // Only the internal ordinary-attention scan may use a two-kind round.
-  async reminderRound(requests:readonly {scope:Scope;next:string|null}[]):Promise<Result<readonly {kind:Kind;page:Page<Item>}[]>>{try{
+  async reminderRound(requests:readonly {scope:Scope;next:string|null}[],guard?:RoundGuard):Promise<Result<readonly {kind:Kind;page:Page<Item>}[]>>{try{
    const input=structuredClone(requests);if(input.length<1||input.length>2||new Set(input.map(x=>x.scope.kind)).size!==input.length||input.some(x=>!validScope(x.scope)))return bad('FORBIDDEN');
    const queries:PageQuery[]=[];
    for(const {scope,next} of input){const id=await fromCursor(scope.kind,next);if(id===null)return bad('INVALID_INPUT');queries.push({kind:scope.kind,id,limit:76,single:false});}
-   const results=await queryMany(queries),pages:{kind:Kind;page:Page<Item>}[]=[];
+   const results=await queryMany(queries,guard),pages:{kind:Kind;page:Page<Item>}[]=[];
    for(const [i,{scope}] of input.entries()){const result=results[i];if(!result)return bad('UNAVAILABLE');const last=result.items[74],nextCursor=result.items.length>75&&last?await cursor(scope.kind,last.id):null;if(!finalTime(result.observedAtMs))return bad('UNAVAILABLE');pages.push({kind:scope.kind,page:{items:result.items.slice(0,75),nextCursor}});}
    return ok(pages);
   }catch{return bad('UNAVAILABLE');}},

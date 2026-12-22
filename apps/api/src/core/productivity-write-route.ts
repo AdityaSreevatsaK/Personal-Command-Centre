@@ -4,6 +4,7 @@ import {executeD1Productivity,executeCapturedD1Productivity} from './productivit
 import type {DecodedMutation} from './productivity-command';
 import {readAdmission,resolveAdmission,type AdmissionDatabase} from './productivity-admission';
 import type {Policy} from '../jobs/transitions';
+import {emptyBody} from './empty-body';
 import {HTTP_STATUS,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 type Target=Readonly<{kind:'task'|'goal';id:string|null;method:'POST'|'PATCH'|'DELETE'}>;
 type Grant=Readonly<{owner:string;recipient:string;sessionId:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;kind:Target['kind'];method:Target['method'];id:string;proofId:string;deadlineMs:number}>;
@@ -76,7 +77,7 @@ export function createProductivityWriteRoute(port:ProductivityWritePort,resolve:
  const reconcile:ModuleHandler=async(r,c,id)=>{try{
   const url=new URL(r.url),operation=r.headers.get('X-PCC-Productivity-Operation'),key=r.headers.get('Idempotency-Key');
   const match=operation===null?null:/^(POST|PATCH|DELETE):(task|goal):([A-Za-z0-9_-]{1,128})$/.exec(operation);
-  if(r.method!=='POST'||url.pathname!=='/api/v1/productivity/reconcile'||url.search||r.body!==null||!match||operation!==match[0]||!opaque(key)||(match[1]==='POST'&&match[3]!=='collection'))return fail('INVALID_INPUT',id);
+  if(r.method!=='POST'||url.pathname!=='/api/v1/productivity/reconcile'||url.search||!match||operation!==match[0]||!opaque(key)||(match[1]==='POST'&&match[3]!=='collection')||!await emptyBody(r))return fail('INVALID_INPUT',id);
   if(r.headers.get('Origin')!==url.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf)return fail('FORBIDDEN',id);
   if(port.canonicalOnly!==true||!port.receiptAuthority||!await fresh(r,c))return fail('UNAVAILABLE',id);
   const identity:ReceiptIdentity=Object.freeze({operation:match[0],key,kind:match[2] as Target['kind'],id:match[1]==='POST'?null:match[3]!});

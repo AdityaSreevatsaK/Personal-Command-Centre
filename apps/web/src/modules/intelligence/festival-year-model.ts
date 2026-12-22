@@ -257,26 +257,128 @@ const DETAILS:Readonly<Record<string,Detail>>={
   "christmas-eve": [
     "other",
     "Christian preparation for Christmas; state restricted holiday."
+  ],
+  "champa-shashti-2026": [
+    "hindu",
+    "Honours Subrahmanya, with Naga worship at shrines such as Kukke Subramanya."
+  ],
+  "dhanu-sankramana-2026": [
+    "hindu",
+    "Solar transition into Dhanu; begins Dhanurmasa, a month of early-morning Vishnu worship."
+  ],
+  "vaikuntha-ekadashi-2026": [
+    "hindu",
+    "Vishnu worship, fasting and temple visits through the Vaikuntha Dwara. There is none in 2027; the next is 8 January 2028."
+  ],
+  "hanumad-vrata-2026": [
+    "hindu",
+    "Margashirsha Hanuman observance in Karnataka, distinct from Chaitra Hanuman Jayanti."
+  ],
+  "datta-jayanti-2026": [
+    "hindu",
+    "Honours Dattatreya, a revered guru figure."
+  ],
+  "christmas-eve-2026": [
+    "other",
+    "Christian preparation for Christmas; state restricted holiday."
+  ],
+  "christmas-2026": [
+    "other",
+    "Christian celebration of Jesus' birth."
+  ],
+  "new-years-day": [
+    "holiday",
+    "First day of the Gregorian calendar year."
+  ],
+  "ellu-amavasya": [
+    "hindu",
+    "North Karnataka farm festival; families offer food to the fields and share a meal there."
+  ],
+  "jumat-ul-vida": [
+    "other",
+    "Last Friday of Ramadan, marked with congregational prayer; local moon sighting applies."
+  ],
+  "easter-sunday": [
+    "other",
+    "Christian celebration of Jesus' resurrection."
+  ],
+  "ramanujacharya-jayanti": [
+    "hindu",
+    "Honours Ramanujacharya, teacher of Vishishtadvaita, who has a long association with Melukote."
+  ],
+  "shankaracharya-jayanti": [
+    "hindu",
+    "Honours Adi Shankaracharya, teacher of Advaita. The state list gives 11 May; some panchangs give 10 May."
+  ],
+  "bhimana-amavasya": [
+    "hindu",
+    "Kannada observance with Shiva and Parvati worship for the wellbeing of husbands and brothers."
+  ],
+  "rig-upakarma": [
+    "hindu",
+    "Rigvedic renewal of the sacred thread and of Vedic study."
+  ],
+  "yajur-upakarma": [
+    "hindu",
+    "Yajurvedic renewal of the sacred thread and of Vedic study."
+  ],
+  "kailpodh": [
+    "hindu",
+    "Kodava festival honouring weapons and farm tools after the paddy transplanting season."
+  ],
+  "narayana-guru-jayanti": [
+    "hindu",
+    "Honours Narayana Guru, spiritual teacher and social reformer."
+  ],
+  "dhanteras": [
+    "hindu",
+    "Opens the Deepavali season with Lakshmi and Dhanvantari worship."
+  ],
+  "champa-shashti": [
+    "hindu",
+    "Honours Subrahmanya, with Naga worship at shrines such as Kukke Subramanya. Some calendars give 3 December."
   ]
 };
-const RESTRICTED=new Set(['madhva-navami','rama-navami','buddha-purnima','varalakshmi-vrat','gowri-habba','ananta-vrata','vishwakarma','kaveri-sankramana','huttari','monthi-fest','christmas-eve']);
-const WEEKLY=new Set(['mahavira-jayanti','basaveshwara-jayanti','eid-milad','mahanavami','vijaya-dashami','christmas','independence-day','guru-nanak-jayanti','shab-e-barat','onam','kamana-habba']);
+const RESTRICTED=new Set(['madhva-navami','rama-navami','buddha-purnima','varalakshmi-vrat','gowri-habba','ananta-vrata','vishwakarma','kaveri-sankramana','huttari','monthi-fest','christmas-eve','christmas-eve-2026','new-years-day','jumat-ul-vida','ramanujacharya-jayanti','shankaracharya-jayanti','rig-upakarma','yajur-upakarma','narayana-guru-jayanti']);
+const WEEKLY=new Set(['mahavira-jayanti','basaveshwara-jayanti','eid-milad','mahanavami','vijaya-dashami','independence-day','guru-nanak-jayanti','shab-e-barat','onam','kamana-habba']);
 export function festivalDetail(e:Festival):Detail{return DETAILS[e.id]??['other','Consult the reviewed source for observance details.'];}
 export function festivalLeave(e:Festival):string|null{
  if(e.kind==='public_holiday')return 'Notified public holiday';
  if(e.id==='krishna-janmashtami')return 'Restricted holiday on 24 August; this calendar gives 25 August';
  if(e.id==='yugadi')return 'Notified public holiday on this date';
+ if(e.id==='christmas')return 'Falls on a fourth Saturday, already a weekly holiday; no additional general holiday';
+ if(e.id==='kailpodh')return 'Local holiday in Kodagu only';
  if(e.id==='kaveri-sankramana'||e.id==='huttari')return 'Restricted holiday; general holiday in Kodagu only';
  if(RESTRICTED.has(e.id))return 'Restricted holiday for state government employees';
  if(WEEKLY.has(e.id))return 'Government note; no additional general holiday';
  return null;
 }
 export function festivalMatches(e:Festival,filter:FestivalFilter):boolean{const [kind]=festivalDetail(e);return filter==='all'||(filter==='holiday'?(kind==='holiday'||festivalLeave(e)!==null):kind===filter);}
+const MONTHS=['2026-12',...Array.from({length:12},(_,i)=>'2027-'+String(i+1).padStart(2,'0'))];
+const istDay=(now:number)=>new Date(now+330*60000).toISOString().slice(0,10);
 export function groupFestivalYear(rows:readonly Festival[],filter:FestivalFilter){
  const sorted=rows.filter(e=>festivalMatches(e,filter)).slice().sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
- return Array.from({length:12},(_,i)=>{const month='2027-'+String(i+1).padStart(2,'0');return {month,label:new Intl.DateTimeFormat('en-GB',{month:'long',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z')),rows:sorted.filter(e=>e.date.startsWith(month+'-'))};});
+ return MONTHS.map(month=>({month,label:new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z')),rows:sorted.filter(e=>e.date.startsWith(month+'-'))}));
 }
 export function festivalDate(date:string):string{return new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'));}
-export function nextFestivalMonth(rows:readonly Festival[],now:number):string|null{if(!Number.isSafeInteger(now)||now<0)return null;const day=new Date(now+330*60000).toISOString().slice(0,10);const next=rows.filter(e=>e.date>=day).slice().sort((a,b)=>a.date.localeCompare(b.date))[0];return next?.date.slice(0,7)??null;}
-export function festivalSourceLabel(url:string):string{return url.includes('drikpanchang.com')?'Drik Panchang':url.includes('mypanchang.com')?'MyPanchang':url.includes('cosmapath.com')?'Cosmapath Kannada calendar':url.includes('stutimandir.com')?'Stuti Mandir':url.endsWith('.pdf')?'Karnataka notification':'Reviewed source';}
+export const festivalPast=(date:string,now:number):boolean=>date<istDay(now);
+export function nextFestivalMonth(rows:readonly Festival[],now:number):string|null{if(!Number.isSafeInteger(now)||now<0)return null;const day=istDay(now);const next=rows.filter(e=>e.date>=day).slice().sort((a,b)=>a.date.localeCompare(b.date))[0];return next?.date.slice(0,7)??null;}
+const DRIK_KANNADA="https://www.drikpanchang.com/kannada/calendar/kannada-calendar.html?geoname-id=1277333&year=";
+const SOURCE_LABELS:ReadonlyMap<string,string>=new Map([
+ ['drikpanchang.com','Drik Panchang'],
+ ['mypanchang.com','MyPanchang'],
+ ['cosmapath.com','Cosmapath Kannada calendar'],
+ ['stutimandir.com','Stuti Mandir'],
+ ['sakshipost.com','Sakshi Post: Karnataka holidays 2026'],
+ ['karnatakacalendar.in','Karnataka Calendar: government holidays 2027'],
+ ['calendarkannada.com','Calendar Kannada'],
+ ['dharmayana.in','Dharmayana'],
+ ['prokerala.com','Prokerala']
+]);
+function sourceHost(url:string):string{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return '';}}
+export function festivalSourceLabel(url:string):string{
+ if(url===DRIK_KANNADA+'2026')return 'Drik Panchang Kannada calendar 2026';
+ if(url===DRIK_KANNADA+'2027')return 'Drik Panchang Kannada calendar 2027';
+ return SOURCE_LABELS.get(sourceHost(url))??(url.endsWith('.pdf')?'Karnataka notification':'Reviewed source');
+}
 export function festivalContextLinks(e:Festival):readonly {url:string;label:string}[]{return e.id==='bengaluru-karaga'?[{url:'https://bengaluruurban.nic.in/en/festival/karaga/',label:'Bengaluru Urban district: Karaga'}]:e.id==='dasara-observance'?[{url:'https://www.incredibleindia.gov.in/en/festivals-and-events/mysuru-dasara',label:'Incredible India: Mysuru Dasara'}]:[];}

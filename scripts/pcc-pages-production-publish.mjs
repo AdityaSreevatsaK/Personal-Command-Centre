@@ -1,7 +1,7 @@
 // Trusted protected master only. Never run uploaded application code with credentials.
 import fs from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';import {spawnSync,execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {verify,verifyBaseline} from './pcc-pages-package.mjs';
 import {exactPromotion,eligibleRun} from './pcc-pages-production.mjs';
-import {api as apiForGate,pinnedFiles,verifyRemote,policyNames,optionalAI,target,cloudflareReply,providerFailureCodes} from './pcc-production-schema-gate.mjs';
+import {api as apiForGate,pinnedFiles,verifyRemote,policyNames,optionalPolicies,target,cloudflareReply,providerFailureCodes} from './pcc-production-schema-gate.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),project='taiyou-home',branch='release-pilot-verified',origin='https://taiyou-home.pages.dev';
 const ok=(x)=>{if(!x)throw Error('PCC_PAGES_PRODUCTION_DENIED');};
 const hex=x=>typeof x==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(x);
@@ -181,7 +181,7 @@ async function main(){
  function config(p){const prod=p.deployment_configs?.production,preview=p.deployment_configs?.preview;
   ok((p.source==null||(typeof p.source==='object'&&Object.keys(p.source).length===0))&&p.name===project&&p.subdomain===project+'.pages.dev'&&p.production_branch===branch&&/^2025-12-01(?:T00:00:00(?:\.000)?Z)?$/.test(prod?.compatibility_date)&&JSON.stringify(prod.compatibility_flags)==='["fetch_redirect_error"]'&&prod.fail_open===false&&preview&&Object.keys(preview.env_vars??{}).length===0&&Object.keys(preview.d1_databases??{}).length===0);
   ok(Object.keys(prod.d1_databases??{}).length===1&&prod.d1_databases.DB?.id===db);
-  target(p,db,policyNames(stage),optionalAI(stage));const names=Object.keys(prod.env_vars??{}).sort();
+  target(p,db,policyNames(stage),optionalPolicies(stage));const names=Object.keys(prod.env_vars??{}).sort();
   return JSON.stringify([p.id,p.name,p.subdomain,p.production_branch,prod.compatibility_date,prod.compatibility_flags,prod.fail_open,db,names]);}
  function deployment(p){const d=p.canonical_deployment,t=d?.deployment_trigger?.metadata;ok(uuid(d?.id)&&d.environment==='production'&&d.latest_stage?.status==='success'&&t?.branch===branch&&hex(t.commit_hash));return {id:d.id,sha:t.commit_hash};}
  const smoke=assetPaths=>smokeProduction(origin,assetPaths);
