@@ -1,9 +1,10 @@
 // Factual dates manually checked against Government of Karnataka DPAR 12 HHL
 // 2026, 21 Nov 2026, Notification-II, p.4 (one-based). Not live panchang data.
+// December 2026 and later additions are listed in public-feeds.ts with their sources.
 // Keep source dates separate from family observance confirmation or reminders.
-import {importFestivalCalendar,type FestivalRow} from './upstream/public-feeds';
+import {importFestivalCalendar,REVIEWED_ADDITIONS,type FestivalRow} from './upstream/public-feeds';
 const DOCUMENT='https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf';
-export const CALENDAR_CHECKED_AT='2026-12-21T06:14:22.000Z';
+export const CALENDAR_CHECKED_AT='2026-12-22T18:35:00.000Z'; // 00:05 IST on 23 December 2026
 // Seven independently selected factual Bengaluru dates, not a scraped calendar.
 const KANNADA_SOURCE="https://www.drikpanchang.com/kannada/calendar/kannada-calendar.html?geoname-id=1277333&year=2027";
 const regionalObservances=[["rama-navami","Shri Rama Navami","2027-04-15"],["hanuman-jayanti","Hanuman Jayanti (Chaitra)","2027-04-20"],["guru-purnima","Guru Purnima","2027-07-18"],["nagara-panchami","Nagara Panchami","2027-08-06"],["varalakshmi-vrat","Varalakshmi Vrat","2027-08-13"],["raksha-bandhan","Raksha Bandhan","2027-08-17"],["krishna-janmashtami","Krishna Janmashtami","2027-08-25"]] as const;
@@ -42,6 +43,7 @@ const REVIEWED_ANNUAL_FACTS=[["vasant-panchami","Vasant Panchami","2027-02-11","
 export function reviewedKarnatakaCalendar(now:number):readonly FestivalRow[]|null{
  if(!Number.isSafeInteger(now)||now<Date.parse(CALENDAR_CHECKED_AT)||now>=Date.parse('2028-01-01T00:00:00+05:30'))return null;
  return importFestivalCalendar([
+  ...REVIEWED_ADDITIONS.map(([id,title,date,kind,sources])=>({id,title,date,kind,sources})),
   ...REVIEWED_ANNUAL_FACTS.map(([id,title,date,source])=>({id,title,date,kind:'observance',sources:[source]})),
   ...publicHolidays.map(([id,title,date])=>({id,title,date,kind:'public_holiday',sources:[DOCUMENT]})),
   ...notedObservances.map(([id,title,date])=>({id,title,date,kind:'observance',sources:[DOCUMENT]})),

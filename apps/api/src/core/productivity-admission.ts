@@ -103,6 +103,13 @@ export async function readAdmission(db:AdmissionDatabase,binding:CurrentBinding,
  const r=await one(db,`SELECT 1 AS clear WHERE ${live.sql} AND ${noBlockingAttempts()}`,[...live.args,b.principal.ownerId]);
  const after=clock();return r?.clear===1&&integer(after,0)&&after>=Number(guard[7])&&after<Number(guard[8])?'clear':'blocked';}catch{return 'blocked';}
 }
+/** The same canonical-only decision as readAdmission, as one statement for a
+ * read-only caller's own transaction. The D1 clock is bounded by the verified
+ * request time. Never an execution permit; write admission is unchanged. */
+export function canonicalAdmissionRead(b:CurrentBinding,deadline:number):Readonly<{sql:string;args:Value[]}>{
+ const owner=b.principal.ownerId,live=canonicalProductivityGuard(b,deadline);
+ return {sql:`SELECT 1 AS clear WHERE ${current} AND ${live.sql} AND ${noBlockingAttempts()}`,args:[owner,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,null,null,b.requestNowMs,deadline,...live.args,owner]};
+}
 function fromRow(r:Row):CapturedAttempt|null{
  const x={ownerScope:r.owner,kind:r.kind,id:r.target_id,operation:r.operation,key:r.idem_key,digest:r.digest,expectedRevision:r.expected_revision} as Input;
  if(!validInput(x)||!opaque(r.recipient)||!integer(r.authority_epoch)||!integer(r.recovery_epoch)||r.execution_used!==1||!validDigest(r.capture_binding_digest)||r.finality_id!==null||r.finality_digest!==null||!['open','committed'].includes(String(r.state)))return null;
