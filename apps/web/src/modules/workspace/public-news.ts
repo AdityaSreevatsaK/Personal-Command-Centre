@@ -1,6 +1,6 @@
 import {controllerPath,type ControllerOperationId} from '../../../../../packages/shared-core/controller-routes';
 import {readError,ReadError,readFailure,type ReadFailure} from '../../core/scoped-read';
-import {decodePublicIntelligence,type View} from '../intelligence/public-intelligence-model';
+import {decodePublicIntelligence,READER_SOURCE_LABELS,type View} from '../intelligence/public-intelligence-model';
 import {featureTransport,object,readData,type FeatureSession} from './feature-read';
 import {hasEligibleFeed} from './home-briefing';
 import {createResilientRead,createStore,type ResilientRead,type Store} from './resilient-read';
@@ -26,7 +26,7 @@ export function createPublicNews(session:FeatureSession,instanceKey:string,trans
    await verify();
    const x:unknown=await r.json();if(!object(x)||x.ok!==true||Object.keys(x).length!==3||!Object.hasOwn(x,'data')||!object(x.refresh)||Object.keys(x.refresh).length!==2)throw new ReadError('failed');
    const {claimed,published}=x.refresh,view=decodePublicIntelligence(x.data);
-   if(typeof claimed!=='number'||!Number.isSafeInteger(claimed)||claimed<0||claimed>5||typeof published!=='number'||!Number.isSafeInteger(published)||published<0||published>claimed||!view||!current())throw new ReadError('failed');
+   if(typeof claimed!=='number'||!Number.isSafeInteger(claimed)||claimed<0||claimed>Object.keys(READER_SOURCE_LABELS).length||typeof published!=='number'||!Number.isSafeInteger(published)||published<0||published>claimed||!view||!current())throw new ReadError('failed');
    return {view,claimed,published};
   }catch(error){throw readError(error,signal);}
  }

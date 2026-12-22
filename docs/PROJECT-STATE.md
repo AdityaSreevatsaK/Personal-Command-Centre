@@ -14,6 +14,10 @@ Successor integration after the annual calendar: private scoped display name, dy
 - News: refresh accepts the browser's empty POST body, and headlines are fetched automatically once per session when nothing is saved.
 - Homepage: the festival card leads with the date, and Entertainment opens in the same tab.
 
+### 23 December 2026: news desks (source, not yet deployed)
+
+- News is filed under seven desks and ranked by importance. Empty desks are hidden, and buying guides never lead or reach the homepage list. arXiv and UN Geneva are retired from the reader. No schema change.
+
 The material below is retained historical evidence, not the current activation or deployment procedure. Use [Pages production CI/CD](operations/PAGES-PRODUCTION-CICD.md) for current releases.
 
 ## Historical roadmap and checkpoints
