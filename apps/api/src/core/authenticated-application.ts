@@ -1,3 +1,4 @@
+import {ownerDisplayName} from '../../../../packages/shared-core/owner-presentation';
 import type {CallbackMark} from '../auth/callback-diagnostic';
 // Explicit real application composition, intentionally not the default Worker.
 import {createAuthStorage,type AuthDatabase} from '../auth/auth-storage';
@@ -8,7 +9,7 @@ import {createApplicationEntry} from './application-entry';
 import {createApplication,type ApplicationContext,type FeatureRegistry} from './application';
 import {createPreferencesStorage,type PreferencesDatabase} from './preferences-storage';
 export type OwnerPrincipal=Extract<Principal,{kind:'owner'}>;
-export type ScopeGrant=Readonly<{ownerId:string;sessionId:string;authorityEpoch:number;recipientScope:string;recoveryEpoch:number;configRevision:number;expiresAtMs:number}>;
+export type ScopeGrant=Readonly<{ownerId:string;sessionId:string;authorityEpoch:number;recipientScope:string;recoveryEpoch:number;configRevision:number;expiresAtMs:number;displayName?:string}>;
 // This must be backed by independent current authority/restore reconciliation,
 // not by untrusted request claims or solely the same restored SQL database.
 export interface ScopeAuthority {resolve(principal:OwnerPrincipal,authorityEpoch:number,now:number):Promise<ScopeGrant|null>}
@@ -27,7 +28,8 @@ export function createAuthenticatedApplication(options:CompositionOptions){
     const p=session.principal;if(p.kind!=='owner'||!integer(session.authorityEpoch)||p.revoked!==false||!integer(p.expiresAtMs)||p.expiresAtMs<=now)return null;
     const grant=await options.scopeAuthority.resolve(p,session.authorityEpoch,now),end=clock();
     if(!grant||!integer(end,0)||end<now||end>=p.expiresAtMs||!integer(grant.expiresAtMs)||grant.expiresAtMs<=end||grant.expiresAtMs>p.expiresAtMs||grant.ownerId!==p.ownerId||grant.sessionId!==p.sessionId||grant.authorityEpoch!==session.authorityEpoch||!opaque(grant.recipientScope)||!integer(grant.recoveryEpoch)||!integer(grant.configRevision))return null;
-    return Object.freeze({principal:p,recipientScope:grant.recipientScope,authorityEpoch:session.authorityEpoch,recoveryEpoch:grant.recoveryEpoch,configRevision:grant.configRevision,requestNowMs:end,scopeExpiresAtMs:grant.expiresAtMs});
+    const displayName=ownerDisplayName(grant.displayName);
+    return Object.freeze({...(displayName===null?{}:{displayName}),principal:p,recipientScope:grant.recipientScope,authorityEpoch:session.authorityEpoch,recoveryEpoch:grant.recoveryEpoch,configRevision:grant.configRevision,requestNowMs:end,scopeExpiresAtMs:grant.expiresAtMs});
    }catch{return null;}
  }
  const preferences=createPreferencesStorage(options.db,clock);

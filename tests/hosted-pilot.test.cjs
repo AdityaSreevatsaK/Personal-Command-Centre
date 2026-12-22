@@ -176,6 +176,7 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
 if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages dashboard survives preference outage and reads persistent preferences in Chromium',{timeout:120000},async t=>{
  const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
  const f=await fixture(t,true,true,true);
+ f.env.PCC_OWNER_PRESENTATION=JSON.stringify({mode:'owner-presentation-v1',origin:f.config.origin,owner:f.config.ownerId,recipient:f.config.recipient,configRevision:f.config.configRevision,displayName:'Sample Owner'});
  await browserDashboard(f,cookie);
 });
 
@@ -566,3 +567,5 @@ test('descriptive controller aliases share actual signed Pages scope, ordinary s
  const item=await f.req('/api/v1/productivity/getTask/'+receipt.id,'GET',headers);a.equal(item.status,200);
  a.notEqual((await f.req('/api/v1/productivity/getTask','GET',headers)).status,200);a.notEqual((await f.req('/api/v1/productivity/getTasks?unexpected=1','GET',headers)).status,200);a.notEqual((await f.req('/api/v1/productivity/getTasks')).status,200);
 });
+
+test('private owner presentation only on signed matching scope, neutral fallback on invalid or absent configuration',async t=>{const f=await fixture(t,true,true,true),site=f.config.origin;const name='Sample Owner',profile={mode:'owner-presentation-v1',origin:site,owner:f.config.ownerId,recipient:f.config.recipient,configRevision:f.config.configRevision,displayName:name};f.env.PCC_OWNER_PRESENTATION=JSON.stringify(profile);const unauth=await f.req('/');a.ok(!(await unauth.text()).includes(name));a.equal((await f.req('/api/v1/me')).status,401);const cb=await f.login(),session=cookie(cb,'__Host-pcc-session'),h={Cookie:session};const read=async env=>{const r=await f.req('/api/v1/me','GET',h,env);a.equal(r.status,200);a.match(r.headers.get('Cache-Control'),/no-store/);return (await r.json()).data;};const full=await read(f.env);a.equal(full.displayName,name);for(const cfg of [undefined,JSON.stringify({...profile,owner:'foreign'}),JSON.stringify({...profile,recipient:'foreign'}),JSON.stringify({...profile,configRevision:2}),JSON.stringify({...profile,displayName:'<script>'}),JSON.stringify({...profile,extra:true})]){const data=await read({...f.env,PCC_OWNER_PRESENTATION:cfg});a.equal(Object.hasOwn(data,'displayName'),false);a.equal(data.csrf,full.csrf);a.deepEqual(data.capabilities,full.capabilities);}f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();a.equal((await f.req('/api/v1/me','GET',h)).status,401);});
