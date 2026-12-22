@@ -3,6 +3,7 @@
 import type {PilotConfig} from '../../auth/pilot-readiness';
 import type {ApplicationContext,ModuleHandler} from '../../core/application';
 import type {AuthDatabase} from '../../auth/auth-storage';
+import {emptyBody} from '../../core/empty-body';
 import {canonicalIssuedAt,canonicalProductivityGuard} from '../../core/productivity-canonical-guard';
 import {fetchFeed,importRecordedPublic,projectPublic,projectPublicReader,readerHeadlineLink,type SourcePolicy,type SourceBatch} from './upstream/public-feeds';
 import type {V2View} from './upstream/v2-projection';
@@ -10,7 +11,7 @@ import {reviewedKarnatakaCalendar,CALENDAR_CHECKED_AT} from './reviewed-karnatak
 export const PUBLIC_READER_SOURCES=['un-geneva','arxiv-ai','ht-india','ht-world','ht-technology'] as const;
 const SOURCES=PUBLIC_READER_SOURCES;
 type Source=typeof SOURCES[number];
-const INTERVAL=21600000,MAX_AGE=86400000,DB_NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+const INTERVAL=21600000,MAX_CLOCK_LEAD=2000,MAX_AGE=86400000,DB_NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const enc=new TextEncoder();
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const exact=(v:unknown,ks:readonly string[]):v is Record<string,unknown>=>object(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
@@ -88,9 +89,16 @@ export async function refreshPublicNewsCache(port:Readonly<{db:AuthDatabase;poli
   await fresh();
   const claimSQL="INSERT INTO pcc_public_news_cache(source,attempted_ms,next_ms,snapshot_json) SELECT ?,"+DB_NOW+","+DB_NOW+"+"+INTERVAL+",NULL WHERE "+gate.sql+" ON CONFLICT(source) DO UPDATE SET attempted_ms=excluded.attempted_ms,next_ms=excluded.next_ms WHERE pcc_public_news_cache.next_ms<="+DB_NOW+" RETURNING attempted_ms";
   const claims=await batchRows(port.db,due.map(s=>({sql:claimSQL,args:[s,...gate.args]})),now);
-  const accepted=due.flatMap((s,i)=>{const c=claims[i]?.[0];if(c===undefined)return [];if(!exact(c,['attempted_ms'])||!ms(c.attempted_ms)||c.attempted_ms>now())throw Error('UNAVAILABLE');return [{s,attempted:c.attempted_ms}];});
+  const accepted=due.flatMap((s,i)=>{const c=claims[i]?.[0];if(c===undefined)return [];if(!exact(c,['attempted_ms'])||!ms(c.attempted_ms))throw Error('UNAVAILABLE');return [{s,attempted:c.attempted_ms}];});
   claimed=accepted.length;
   if(accepted.length){
+   // The claim already spends each feed's six-hour slot. If the D1 clock leads
+   // this Worker slightly, wait it out instead of discarding the claim. Later
+   // validation stays strict: an attempt is never accepted from the future.
+   const latest=Math.max(...accepted.map(x=>x.attempted)),lead=latest-now();
+   if(lead>MAX_CLOCK_LEAD)throw Error('UNAVAILABLE');
+   if(lead>0)await new Promise<void>(done=>{setTimeout(done,lead+2);});
+   if(latest>now())throw Error('UNAVAILABLE');
    await fresh();
    const outcomes=await Promise.allSettled(accepted.map(async({s,attempted})=>{
     const started=now(),signal=AbortSignal.any([requestSignal,AbortSignal.timeout(Math.min(5000,deadline-started))]);
@@ -118,7 +126,7 @@ function createReadHandler(port:ReadPort,resolve:(r:Request)=>Promise<Applicatio
  return async(r,b,id)=>{
   try{
    const u=new URL(r.url);
-   if(r.method!==(acquire?'POST':'GET')||u.origin!==p.origin||!(u.pathname==='/api/v1/intelligence/v2'||!acquire&&u.pathname==='/api/v1/intelligence/calendar')||u.search||r.body!==null||(acquire&&(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==b.principal.csrf)))return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:id}},{status:404});
+   if(r.method!==(acquire?'POST':'GET')||u.origin!==p.origin||!(u.pathname==='/api/v1/intelligence/v2'||!acquire&&u.pathname==='/api/v1/intelligence/calendar')||u.search||(acquire?r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==b.principal.csrf||!await emptyBody(r):r.body!==null))return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:id}},{status:404});
    if(b.principal.ownerId!==p.ownerId||b.principal.revoked!==false||b.recipientScope!==p.recipient||b.authorityEpoch!==p.authorityEpoch||b.recoveryEpoch!==p.recoveryEpoch||b.configRevision!==p.configRevision)return failure(id);
    const deadline=Math.min(b.scopeExpiresAtMs,b.principal.expiresAtMs,Date.parse(p.validUntil));let last=b.requestNowMs;
    const now=()=>{const n=clock();if(r.signal.aborted||!ms(n)||n<last||n>=deadline)throw Error('UNAVAILABLE');last=n;return n;};
@@ -132,7 +140,10 @@ function createReadHandler(port:ReadPort,resolve:(r:Request)=>Promise<Applicatio
    }
    const result=acquire?await acquire({guard:gate,fresh,clock:now,deadline,signal:r.signal}):null;
    const snapshots=result?result.snapshots:await readAll(port.db,gate,now);
-   let stale=result?.stale??false;
+   // Final scoped release: nothing below awaits, so the validated cache, its
+   // projection and this authority check cannot drift apart on slow round trips.
+   // No private history or authoritative receipt claim.
+   await fresh();let stale=result?.stale??false;
    const batches:SourceBatch[]=[];
    const sources:{source:Source;status:'fresh'|'stale'|'unavailable';observedAt:string|null;nextAttemptAt:string|null}[]=[];
    for(let i=0;i<SOURCES.length;i++){
@@ -143,11 +154,9 @@ function createReadHandler(port:ReadPort,resolve:(r:Request)=>Promise<Applicatio
     sources.push({source:s,status:projected?.freshness??'unavailable',observedAt:projected?.observedAt??null,nextAttemptAt:valid?new Date(row.next_ms as number).toISOString():null});
     if(accepted){batches.push(accepted.batch);stale||=projected?.freshness!=='fresh';}else stale=true;
    }
-   await fresh();const at=now(),view=projectPublicReader(batches,SOURCES.map(s=>policy(p,s)),new Date(at).toISOString(),stale);
+   const at=now(),view=projectPublicReader(batches,SOURCES.map(s=>policy(p,s)),new Date(at).toISOString(),stale);
    const calendar=reviewedKarnatakaCalendar(at);
    const data:V2View&{sources:typeof sources}={version:2,sources,briefing:view.freshness==='unavailable'||view.observedAt===null?unavailable():{freshness:{status:view.freshness,observedAt:view.observedAt},coverage:'partial',data:{categories:view.categories,items:view.items.map(x=>({...x,acquisition:'feed' as const}))}},calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
-   // Final scoped release, no private history or authoritative receipt claim.
-   await fresh();if(now()-at>1000)return failure(id);
    return Response.json(result?{ok:true,data,refresh:{claimed:result.claimed,published:result.published}}:{ok:true,data});
   }catch{return failure(id);}
  };
