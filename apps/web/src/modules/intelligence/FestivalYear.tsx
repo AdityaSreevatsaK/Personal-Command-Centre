@@ -1,16 +1,33 @@
+import './festival-year.css';
 import React,{useId,useState} from 'react';
 import type {Festival} from './public-intelligence-model';
-import {festivalDetail,festivalLeave,festivalDate,festivalMatches,festivalPast,groupFestivalYear,nextFestivalMonth,festivalSourceLabel,festivalContextLinks,type FestivalFilter} from './festival-year-model';
-const FILTERS=[['hindu','Hindu festivals'],['other','Other religious festivals'],['holiday','Government holidays'],['all','All dates']] as const;
+import {FESTIVAL_CREDITS,festivalImage} from './festival-images';
+import {FESTIVAL_RANGE_END,festivalContextLinks,festivalDateParts,festivalDaysAway,festivalDetail,festivalLeave,festivalPast,festivalSourceLabel,festivalTitle,groupFestivalYear,type FestivalFilter,type FestivalMonth} from './festival-year-model';
+const FILTERS=[['main','Main festivals'],['other','Other religious festivals'],['holiday','Government holidays'],['all','All dates']] as const;
+type Size='lead'|'card'|'line';
+// Stands in, at the same size, for a date without a verified picture.
+const FestivalMotif=()=><svg className="festival-motif" viewBox="0 0 120 120" aria-hidden="true">{[0,45,90,135,180,225,270,315].map(turn=><path key={turn} d="M60 56C48 44 50 26 60 14C70 26 72 44 60 56Z" transform={'rotate('+turn+' 60 60)'}/>)}<circle cx="60" cy="60" r="5"/><circle cx="60" cy="60" r="52"/></svg>;
 export function FestivalYear({rows}:{rows:readonly Festival[]}){
- const [filter,setFilter]=useState<FestivalFilter>('hindu'),now=Date.now(),prefix=useId(),months=groupFestivalYear(rows,filter),next=nextFestivalMonth(rows.filter(e=>festivalMatches(e,filter)),now);
+ const [filter,setFilter]=useState<FestivalFilter>('main'),[showEarlier,setShowEarlier]=useState(false),earlierId=useId(),now=Date.now(),{earlier,upcoming,nextId}=groupFestivalYear(rows,filter,now);
+ // Past the reviewed range there is nothing ahead, so the earlier dates are the page.
+ const ended=upcoming.length===0,open=showEarlier||ended;
  const sources=[...new Map(rows.flatMap(e=>[...e.sources.map(url=>({url,label:festivalSourceLabel(url)})),...festivalContextLinks(e)]).map(s=>[s.url,s] as const)).values()];
- const sourceNumber=(url:string)=>sources.findIndex(s=>s.url===url)+1;
- // The address fragment selects the workspace page, so this moves focus and scroll without changing it.
- const showUpcoming=()=>{const month=document.getElementById(prefix+'-'+next);month?.focus({preventScroll:true});month?.scrollIntoView({block:'start'});};
- return <section className="festival-year" aria-label="Annual festival calendar"><header className="festival-year-head"><div><h3>{months[0]?.label} to {months.at(-1)?.label}</h3><p>Bengaluru and Karnataka</p></div>{next?<button type="button" className="festival-jump" onClick={showUpcoming}>Upcoming dates</button>:null}</header>
- <div className="festival-filters" role="group" aria-label="Festival categories">{FILTERS.map(([key,label])=><button type="button" key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}</button>)}</div>
- <p className="intel-caption">Regional observances and government leave can differ. Lunar dates and local processions may need confirmation.</p>
- <div className="festival-year-months">{months.map(m=><section className="festival-month" tabIndex={-1} id={prefix+'-'+m.month} key={m.month}><h3>{m.label}</h3>{m.rows.length?<div className="festival-month-list">{m.rows.map(e=>{const [,meaning]=festivalDetail(e),leave=festivalLeave(e);return <details key={e.id} className="festival-row"><summary><time dateTime={e.date}>{festivalDate(e.date)}</time><span className="festival-name">{e.title}{festivalPast(e.date,now)?' (past)':''}</span><span className="festival-expand" aria-hidden="true">›</span></summary><div className="festival-detail"><p>{meaning}</p>{leave?<p className="intel-caption">{leave}</p>:null}<p className="intel-caption">References: {[...new Set([...e.sources,...festivalContextLinks(e).map(x=>x.url)])].map(sourceNumber).join(", ")}</p></div></details>;})}</div>:<p className="intel-caption festival-empty">No reviewed dates in this category.</p>}</section>)}</div>
- <details className="intel-sources"><summary>Sources and date conventions ({sources.length})</summary><ol aria-label="Unique calendar sources">{sources.map(s=><li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.label}</a></li>)}</ol><p>Manually selected regional panchang dates from December 2026 to December 2027. Leave for 2027 follows Karnataka DPAR 12 HHL 2026 (21 November 2026); leave for December 2026 follows a published report of the state's 2026 list. Not a live panchang or exhaustive leave calendar. Weekly holidays are not individually listed. Family observance and local event schedules require confirmation.</p></details></section>;
+ const references=(e:Festival)=>[...new Set([...e.sources,...festivalContextLinks(e).map(x=>x.url)])].map(url=>sources.findIndex(s=>s.url===url)+1).join(', ');
+ const item=(e:Festival)=>{
+  const size:Size=festivalPast(e.date,now)||filter!=='main'?'line':e.id===nextId?'lead':'card',image=festivalImage(e.id),when=festivalDateParts(e.date),leave=festivalLeave(e);
+  return <li key={e.id} className="festival-item" data-size={size} data-past={festivalPast(e.date,now)}>
+   <div className="festival-art">{image?<img src={image.src} alt={image.alt} width="512" height="640" loading="lazy" decoding="async"/>:<FestivalMotif/>}</div>
+   <time dateTime={e.date} className="festival-when"><strong>{when.day}</strong><span>{when.month}</span></time>
+   <div className="festival-copy"><p className="festival-away">{when.weekday} · {festivalDaysAway(e.date,now)}</p><h4>{filter==='all'?e.title:festivalTitle(e)}</h4><p>{festivalDetail(e)[1]}</p>{leave?<p className="festival-leave">{leave}</p>:null}<p className="festival-refs">Source {references(e)}</p></div>
+  </li>;};
+ const month=(m:FestivalMonth)=><section className="festival-month" key={m.month} aria-label={m.label}><h3>{m.label}</h3><ul className="festival-grid">{m.rows.map(item)}</ul></section>;
+ return <section className="festival-year" aria-label="Festival calendar">
+  <header className="festival-year-head"><div><h3>{ended?'Earlier dates':'Coming up'}</h3><p>Bengaluru and Karnataka</p></div>{earlier.length>0&&!ended?<button type="button" className="festival-earlier" aria-expanded={open} aria-controls={earlierId} onClick={()=>setShowEarlier(x=>!x)}>{open?'Hide earlier dates':'Earlier dates'}</button>:null}</header>
+  <div className="festival-filters" role="group" aria-label="Festival categories">{FILTERS.map(([key,label])=><button type="button" key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}</button>)}</div>
+  {earlier.length>0?<div className="festival-year-months" id={earlierId} hidden={!open}>{open?earlier.map(month):null}</div>:null}
+  <div className="festival-year-months">{upcoming.map(month)}</div>
+  <p className="intel-caption">{nextId===null?'Nothing further in this list. ':''}Reviewed dates run to {FESTIVAL_RANGE_END}. Regional observances and government leave can differ, and lunar dates and local processions may need confirmation.</p>
+  <details className="intel-sources"><summary>Sources and date conventions ({sources.length})</summary><ol aria-label="Unique calendar sources">{sources.map(s=><li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.label}</a></li>)}</ol><p>Manually selected regional panchang dates from December 2026 to December 2027. Leave for 2027 follows Karnataka DPAR 12 HHL 2026 (21 November 2026); leave for December 2026 follows a published report of the state's 2026 list. Not a live panchang or exhaustive leave calendar. Weekly holidays are not individually listed. Family observance and local event schedules require confirmation.</p></details>
+  <details className="intel-sources festival-credits"><summary>Picture credits ({FESTIVAL_CREDITS.length})</summary><ul>{FESTIVAL_CREDITS.map(c=><li key={c.src}><a href={c.sourceUrl} target="_blank" rel="noopener noreferrer">{c.title}</a><span>{c.creator} · {c.licence}</span></li>)}</ul></details>
+ </section>;
 }
