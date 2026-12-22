@@ -108,14 +108,14 @@ export function createSensitiveHostedRoutes(o:SensitiveHostedOptions,resolve:Res
     const port=await createPrimaryMedical(db,a,m,o.wellnessRing,key,Number(o.writeVersion),med.kind,clock);if(!port)return denied(id,503);
     if(method==='GET'){
      if(med.tail==='write-status'&&!u.search)return ok(await port.status(signal));
-     if(med.tail!==null||!/^\\?limit=10(?:&cursor=[A-Za-z0-9_-]{1,128})?$/.test(u.search))return denied(id,400);
+     if(med.tail!==null||!/^\?limit=10(?:&cursor=[A-Za-z0-9_-]{1,128})?$/.test(u.search))return denied(id,400);
      return ok(await port.list(u.searchParams.get('cursor'),signal));
     }
     if(u.search)return denied(id,400);
     if(med.tail==='create-target'){if(!exact(await post(),[]))return denied(id,400);return ok(await port.allocate(signal));}
     if(med.tail==='reconcile'){const x=await post();if(!exact(x,['key'])||!opaque(x.key))return denied(id,400);return ok(await port.reconcile(x.key,signal));}
     const idem=r.headers.get('Idempotency-Key'),match=r.headers.get('If-Match');if(!opaque(idem))return denied(id,400);
-    if(method==='POST'){const x=await post();if(!exact(x,['id','allocationId','data'])||!medicalId(x.id)||!opaque(x.allocationId)||r.headers.get('If-None-Match')!=='*'||match!==null)return denied(id,400);return ok(await port.submit('create',x.id,x.allocationId,idem,null,x.data,signal));}
+    if(method==='POST'){const x=await json(r,4096);if(!exact(x,['id','allocationId','data'])||!medicalId(x.id)||!opaque(x.allocationId)||r.headers.get('If-None-Match')!=='*'||match!==null)return denied(id,400);return ok(await port.submit('create',x.id,x.allocationId,idem,null,x.data,signal));}
     if(!medicalId(med.tail)||match===null||!/^"[1-9][0-9]{0,15}"$/.test(match))return denied(id,400);
     const expected=Number(match.slice(1,-1));if(!revision(expected))return denied(id,400);
     if(method==='PATCH'){const x=await json(r,4096);if(!exact(x,['data']))return denied(id,400);return ok(await port.submit('replace',med.tail,null,idem,expected,x.data,signal));}
