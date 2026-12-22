@@ -6,7 +6,16 @@ const cookie=(r,name)=>r.headers.getSetCookie().find(x=>x.startsWith(name+'='))?
 const b64=x=>Buffer.from(x).toString('base64url');
 // Workerd exposes a browser POST with Content-Length: 0 as a non-null empty stream.
 const streamBody=(...chunks)=>new ReadableStream({start(c){for(const x of chunks)c.enqueue(new TextEncoder().encode(x));c.close();}});
-async function fixture(t,publicClient=false,stable=false,pages=false,newsTransport=null){
+// City-centre sample in the Open-Meteo wire shape; no request leaves the test.
+function forecastBody(change=()=>{}){
+ const hour=Math.floor((Date.now()-1800000)/3600000)*3600+1800,midnight=Math.floor((Date.now()+19800000)/86400000)*86400-19800,list=(n,f)=>Array.from({length:n},(_,i)=>f(i));
+ const body={utc_offset_seconds:19800,current_units:{temperature_2m:'°C',wind_speed_10m:'km/h'},current:{time:hour,temperature_2m:24.4,apparent_temperature:25,relative_humidity_2m:60,wind_speed_10m:9,weather_code:2,is_day:1},
+  hourly:{time:list(24,i=>hour+i*3600),temperature_2m:list(24,()=>23),precipitation_probability:list(24,i=>i===4?80:0),weather_code:list(24,()=>1),is_day:list(24,()=>1)},
+  daily:{time:list(3,i=>midnight+i*86400),temperature_2m_max:[28,29,27],temperature_2m_min:[17,18,16],precipitation_probability_max:[80,10,null],weather_code:[61,2,3]}};
+ change(body);return body;
+}
+const forecastReply=(input,body=forecastBody(),init)=>Object.defineProperty(Response.json(body,init),'url',{value:input});
+async function fixture(t,publicClient=false,stable=false,pages=false,newsTransport=null,weatherTransport=forecastReply){
  const origin=pages?'https://fixture-pcc.pages.dev':globalOrigin;
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-hosted-pilot-')),db=new DatabaseSync(path.join(dir,'pilot.sqlite'));
  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
@@ -20,7 +29,7 @@ async function fixture(t,publicClient=false,stable=false,pages=false,newsTranspo
  let assetReads=0,calls=0,nonce='',expectedChallenge='',subject=config.subject;const ASSETS={async fetch(){assetReads++;return new Response('synthetic pilot asset',{headers:{'Content-Type':'text/html'}})}};
  const signing=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
  const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid:'fixture-rsa',alg:'RS256',use:'sig'};
- const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&(input.startsWith('https://www.ungeneva.org/')||input.startsWith('https://export.arxiv.org/')||input.startsWith('https://www.hindustantimes.com/feeds/rss/')))return newsTransport(input,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
+ const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&(input.startsWith('https://www.ungeneva.org/')||input.startsWith('https://export.arxiv.org/')||input.startsWith('https://www.hindustantimes.com/feeds/rss/')))return newsTransport(input,init);if(typeof input==='string'&&input.startsWith('https://api.open-meteo.com/'))return weatherTransport(input,undefined,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
   if(input===issuer+'/oauth/jwks'){a.equal(init.method,'GET');return Response.json({keys:[jwk]});}
   a.equal(input,issuer+'/oauth/token');a.equal(init.method,'POST');a.equal(init.body.get('client_id'),config.clientId);a.equal(init.body.get('client_secret'),publicClient?null:'fixture-only-secret');a.equal(init.body.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(init.body.get('grant_type'),'authorization_code');a.ok(init.body.get('code_verifier').length>=43);a.equal(b64(await crypto.subtle.digest('SHA-256',Buffer.from(init.body.get('code_verifier')))),expectedChallenge);
   const iat=Math.floor(Date.now()/1000),h=b64(JSON.stringify({alg:'RS256',kid:'fixture-rsa',typ:'JWT'})),p=b64(JSON.stringify({iss:issuer,sub:subject,aud:config.clientId,nonce,iat,exp:iat+300})),sig=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,Buffer.from(h+'.'+p)));return Response.json({id_token:h+'.'+p+'.'+sig});
@@ -570,3 +579,21 @@ test('descriptive controller aliases share actual signed Pages scope, ordinary s
 });
 
 test('private owner presentation only on signed matching scope, neutral fallback on invalid or absent configuration',async t=>{const f=await fixture(t,true,true,true),site=f.config.origin;const name='Sample Owner',profile={mode:'owner-presentation-v1',origin:site,owner:f.config.ownerId,recipient:f.config.recipient,configRevision:f.config.configRevision,displayName:name};f.env.PCC_OWNER_PRESENTATION=JSON.stringify(profile);const unauth=await f.req('/');a.ok(!(await unauth.text()).includes(name));a.equal((await f.req('/api/v1/me')).status,401);const cb=await f.login(),session=cookie(cb,'__Host-pcc-session'),h={Cookie:session};const read=async env=>{const r=await f.req('/api/v1/me','GET',h,env);a.equal(r.status,200);a.match(r.headers.get('Cache-Control'),/no-store/);return (await r.json()).data;};const full=await read(f.env);a.equal(full.displayName,name);for(const cfg of [undefined,JSON.stringify({...profile,owner:'foreign'}),JSON.stringify({...profile,recipient:'foreign'}),JSON.stringify({...profile,configRevision:2}),JSON.stringify({...profile,displayName:'<script>'}),JSON.stringify({...profile,extra:true})]){const data=await read({...f.env,PCC_OWNER_PRESENTATION:cfg});a.equal(Object.hasOwn(data,'displayName'),false);a.equal(data.csrf,full.csrf);a.deepEqual(data.capabilities,full.capabilities);}f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();a.equal((await f.req('/api/v1/me','GET',h)).status,401);});
+test('weather is owner-only, sends only a coarse area to one fixed address and survives bad settings and replies',async t=>{
+ const {decodeWeather,weatherOutlook}=require('../.build/packages/shared-core/weather'),seen=[];let reply=forecastReply;
+ const f=await fixture(t,true,true,true,null,(input,_body,init)=>{seen.push({url:new URL(input),init});return reply(input);}),path='/api/v1/weather',setting={mode:'weather-location-v1',label:'Sample Area',latitude:10.123,longitude:-20.5};
+ a.equal((await f.req(path)).status,401);const h={Cookie:cookie(await f.login(),'__Host-pcc-session'),'CF-Connecting-IP':'192.0.2.1',Referer:f.config.origin+'/'};
+ a.equal((await f.req(path,'GET',{...h,Origin:'https://foreign.invalid'})).status,403);a.equal((await f.req(path,'GET',{...h,'Sec-Fetch-Site':'cross-site'})).status,403);a.equal((await f.req(path+'?latitude=1','GET',h)).status,400);a.equal(seen.length,0);
+ const read=raw=>f.req(path,'GET',h,{...f.env,PCC_WEATHER_LOCATION:raw}),data=async raw=>{const r=await read(raw);a.equal(r.status,200);a.match(r.headers.get('Cache-Control'),/private, no-store/);const text=await r.text();a.doesNotMatch(text,/latitude|longitude|10\.12|12\.97/);return JSON.parse(text).data;};
+ const own=await data(JSON.stringify(setting)),{url,init}=seen[0];a.equal(own.label,'Sample Area');a.deepEqual(decodeWeather(own),own);
+ a.equal(own.hours[3].rain,80);a.match(weatherOutlook(own,Date.now()),/^Rain likely after /);
+ a.equal(url.origin+url.pathname,'https://api.open-meteo.com/v1/forecast');a.equal(url.searchParams.get('latitude'),'10.12');a.equal(url.searchParams.get('longitude'),'-20.5');a.deepEqual(init.headers,{Accept:'application/json'});a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.ok(init.signal);
+ await data(JSON.stringify(setting));a.equal(seen.length,1,'cached');
+ // Every malformed setting shares the default, so only the first one is fetched.
+ for(const raw of [undefined,'','{',JSON.stringify([setting]),JSON.stringify({...setting,extra:1}),JSON.stringify({...setting,mode:'other'}),JSON.stringify({...setting,label:'<b>'}),JSON.stringify({...setting,latitude:'10'}),JSON.stringify({...setting,latitude:10.1234}),JSON.stringify({...setting,longitude:181})])a.equal((await data(raw)).label,'Bengaluru');
+ a.equal(seen.length,2);a.equal(seen[1].url.searchParams.get('latitude'),'12.97');
+ const own2=JSON.stringify({...setting,latitude:11});
+ for(const bad of [b=>{b.hourly.time[5]+=60;},b=>{b.hourly.temperature_2m.pop();},b=>{b.current.temperature_2m='24';},b=>{b.daily.precipitation_probability_max[0]=101;},b=>{b.current.time-=86400;},b=>{b.current_units.temperature_2m='°F';}]){reply=input=>forecastReply(input,forecastBody(bad));a.equal((await read(own2)).status,503);}
+ for(const next of [input=>forecastReply(input,{pad:'x'.repeat(20000)}),input=>forecastReply(input,forecastBody(),{status:429}),()=>forecastReply('https://api.open-meteo.com.invalid/v1/forecast'),()=>{throw Error('offline');}]){reply=next;a.equal((await read(own2)).status,503);}
+ a.equal((await f.req('/api/v1/me','GET',h)).status,200);
+});
