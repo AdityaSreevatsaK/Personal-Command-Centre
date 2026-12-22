@@ -16,14 +16,16 @@ export function homeHeadlines(view:View,now:number):HomeHeadlines|null{
  const rest=rows.slice(1).filter(h=>h.title!==lead.title),desks=new Set([lead.category]),first:Headline[]=[],repeat:Headline[]=[];
  for(const h of rest){if(desks.has(h.category))repeat.push(h);else{desks.add(h.category);first.push(h);}}
  const observedAt=briefing.freshness.observedAt,current=briefing.freshness.status==='fresh'&&now-Date.parse(observedAt)<DAY;
- return {state:current?'current':'older',observedAt,lead,more:[...first,...repeat].slice(0,3)};
+ return {state:current?'current':'older',observedAt,lead,more:[...first,...repeat].slice(0,4)};
 }
-export type NextFestival=Readonly<{festival:Festival;days:number;sameDay:readonly string[]}>;
-// Observances only: government leave rows can repeat the same festival.
-export function nextFestival(view:View,now:number):NextFestival|null{
- const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&(festivalMatches(e,'hindu')||festivalMatches(e,'other')));
- const festival=[...rows].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)[0];if(!festival)return null;
- return {festival,days:Math.round((Date.parse(festival.date)-Date.parse(today))/DAY),sameDay:rows.filter(e=>e.date===festival.date&&e.id!==festival.id).map(e=>e.title)};
+export type UpcomingFestival=Readonly<{festival:Festival;days:number;sameDay:readonly string[]}>;
+// Observances only: government leave rows can repeat the same festival. One entry per date.
+export function upcomingFestivals(view:View,now:number,limit=3,include:(festival:Festival)=>boolean=()=>true):readonly UpcomingFestival[]{
+ const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&(festivalMatches(e,'hindu')||festivalMatches(e,'other'))&&include(e));
+ return [...new Set(rows.map(e=>e.date))].sort().slice(0,limit).flatMap(date=>{
+  const [festival,...others]=rows.filter(e=>e.date===date);
+  return festival?[{festival,days:Math.round((Date.parse(date)-Date.parse(today))/DAY),sameDay:others.map(e=>e.title)}]:[];
+ });
 }
 // "Friday, 15 January", with the year only when it is not the current one.
 export function festivalDay(date:string,now:number):string{

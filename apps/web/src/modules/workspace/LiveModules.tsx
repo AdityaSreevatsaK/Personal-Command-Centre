@@ -1,7 +1,7 @@
 import {controllerPath,controllerLegacyClientPath} from '../../../../../packages/shared-core/controller-routes';
 import {NotesHost,type NotesDeviceHost} from '../productivity/NotesHost';
 import FinancePanel,{type FinancePanelGate} from '../finance/FinancePanel';
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import type {SessionClient} from './session-client';
 import type {FeatureId} from './application-scope';
 import type {ModuleFactories} from './module-factories';
@@ -15,6 +15,8 @@ import {ConnectedGateway} from '../gateway/ConnectedGateway';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import {createProductivityClient,createProductivityDispatch,decodeProductivityWriteStatus} from '../productivity/client';
 import {ProductivityPanel} from '../productivity/ProductivityPanel';
+import {createHomeQuickAdd,type QuickAdd} from '../productivity/quick-add';
+import {createHomeShortcuts} from './home-shortcuts';
 import {HealthProfileHost} from '../health/HealthProfileHost';
 import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
 import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
@@ -45,7 +47,9 @@ function GatewayHost({session,instanceKey}:Host){
  },scope):undefined,[scope,directoryBinding,session,instanceKey]);
  return port?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={shortcutScope}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
 }
-function ProductivityHost({session,instanceKey}:Host){
+function ProductivityHost({session,instanceKey,quickAdd}:Host&{quickAdd:QuickAdd}){
+ // The planner stays mounted once visited, so it rereads after a homepage addition.
+ const {saved}=useSyncExternalStore(quickAdd.subscribe,quickAdd.getSnapshot);
  const read=useMemo(()=>transport({session,instanceKey},'productivity',p=>{const canonical=controllerLegacyClientPath(p,'GET');return canonical==='/api/v1/productivity/write-status'||/^\/api\/v1\/(tasks|goals)\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?$/.test(canonical);}),[session,instanceKey]);
  const gate=useMemo(()=>({enabled:false,migration:false}),[read]);
  const [admitted,setAdmitted]=useState<typeof gate|null>(null),[migrationReady,setMigrationReady]=useState<typeof gate|null>(null),[admissionRefresh,setAdmissionRefresh]=useState(0);
@@ -71,7 +75,7 @@ function ProductivityHost({session,instanceKey}:Host){
   const migrationClient={...batch,create:async(kind:Parameters<typeof batch.create>[0],form:Parameters<typeof batch.create>[1],attempt?:Parameters<typeof batch.create>[2])=>{if(!attempt)throw Error('UNAVAILABLE');return batch.create(kind,form,attempt);},remove:async(item:Parameters<typeof batch.remove>[0],attempt?:Parameters<typeof batch.remove>[1])=>{if(!attempt)throw Error('UNAVAILABLE');return batch.remove(item,attempt);},change:async()=>{throw Error('UNAVAILABLE');}};
   return {ordinary,migrationClient};
  },[read,write,gate,session,instanceKey]);
- return <ProductivityPanel client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
+ return <ProductivityPanel externalChanges={saved} client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
 }
 
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
@@ -94,8 +98,8 @@ function FinanceHost({session,instanceKey}:Host){
 export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
   intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<ConnectedPublicIntelligence news={news} page="calendar"/>}};},
-  productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<><ProductivityHost session={session} instanceKey={key}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:<section aria-label="Notes and journal"><h2>Notes and journal</h2><p role="status">Encrypted notes are unavailable until an independently authorised device and retention service are configured. No notes are loaded or changed.</p></section>}</>}),
-  gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
+  productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key);return {id:'productivity',title:'Tasks and goals',quickAdd,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:<section aria-label="Notes and journal"><h2>Notes and journal</h2><p role="status">Encrypted notes are unavailable until an independently authorised device and retention service are configured. No notes are loaded or changed.</p></section>}</>};},
+  gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>,shortcuts:createHomeShortcuts(session,key)}),
   health:(key:string)=>({id:'health',title:'Wellness',content:<HealthProfileHost session={session} instanceKey={key}/>}),
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
   automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})

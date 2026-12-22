@@ -13,7 +13,7 @@ const empty=():FormData=>({title:'',due:null,priority:'normal',category:null});
 
 type AdmissionState='checking'|'writable'|'read-only'|'unavailable';
 // CRUD admission alone does not establish verified migration recovery.
-export function ProductivityPanel({client,migrationClient=client,readOnly=false,migrationRecoveryReady=false,scheduledReminders=true,refreshAdmission,admissionState}:{client:ProductivityClient;migrationClient?:ProductivityClient;readOnly?:boolean;migrationRecoveryReady?:boolean;scheduledReminders?:boolean;refreshAdmission?:()=>void;admissionState?:AdmissionState}){
+export function ProductivityPanel({client,migrationClient=client,readOnly=false,migrationRecoveryReady=false,scheduledReminders=true,refreshAdmission,admissionState,externalChanges=0}:{client:ProductivityClient;migrationClient?:ProductivityClient;readOnly?:boolean;migrationRecoveryReady?:boolean;scheduledReminders?:boolean;refreshAdmission?:()=>void;admissionState?:AdmissionState;externalChanges?:number}){
  const [kind,setKind]=useState<Kind>('task'),[items,setItems]=useState<readonly Detail[]>([]),[cursor,setCursor]=useState<string|null>(null),[next,setNext]=useState<string|null>(null),[refresh,setRefresh]=useState(0),[form,setForm]=useState<FormData>(empty),[editing,setEditing]=useState<Detail|null>(null),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[confirm,setConfirm]=useState(false),[milestoneGoal,setMilestoneGoal]=useState<string|null>(null),[milestoneTitle,setMilestoneTitle]=useState('');
  const [milestoneEdit,setMilestoneEdit]=useState<{goal:Detail;milestone:Detail['milestones'][number]}|null>(null);
  const [showDetails,setShowDetails]=useState(false),quickMode=kind==='task'&&!editing&&!showDetails;
@@ -26,7 +26,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  const open=items.filter(item=>item.status==='open').length,complete=items.length-open;
  const titleRef=useRef<HTMLInputElement>(null);
  useEffect(()=>{setOriginal(null);setRecoveryMessage('');setBusy(false);mutationLock.current=false;return()=>{active.current?.abort();active.current=null;}},[client]);
- useEffect(()=>{const controller=new AbortController();setLoading(true);setListError(false);setItems([]);setNext(null);void client.list(kind,cursor,controller.signal).then(page=>{if(!controller.signal.aborted){setItems(page.items);setNext(page.nextCursor);setLoading(false)}}).catch(()=>{if(!controller.signal.aborted){setListError(true);setLoading(false)}});return()=>controller.abort()},[client,kind,cursor,refresh]);
+ useEffect(()=>{const controller=new AbortController();setLoading(true);setListError(false);setItems([]);setNext(null);void client.list(kind,cursor,controller.signal).then(page=>{if(!controller.signal.aborted){setItems(page.items);setNext(page.nextCursor);setLoading(false)}}).catch(()=>{if(!controller.signal.aborted){setListError(true);setLoading(false)}});return()=>controller.abort()},[client,kind,cursor,refresh,externalChanges]);
  function reset(){setShowDetails(false);setForm(empty());setEditing(null);setConfirm(false);setMilestoneGoal(null);setMilestoneTitle('');setMilestoneEdit(null)}
  function reload(){setCursor(null);setRefresh(x=>x+1)}
  async function run(ref:Omit<ReceiptLookup,'key'>,action:(attempt:MutationAttempt)=>Promise<Receipt>){
