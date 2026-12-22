@@ -45,21 +45,28 @@ export function createSensitiveDocumentStorage(db:AuthDatabase,receiptKey:Crypto
   for(const x of first){if(!exact(x,['wrapped'])||typeof x.wrapped!=='string')throw fail();const v:unknown=JSON.parse(x.wrapped);if(!wrapped(v)||JSON.stringify(v)!==x.wrapped)throw fail();out.push(Object.freeze(v));}
   if(signal.aborted||JSON.stringify(first)!==JSON.stringify(await query())||!await a.current())throw fail();return Object.freeze(out);
  }
- function open(a:SensitiveReadAdmission,m:SensitiveMutationAdmission|null,writeRef:string|null):NotesRoutePort|null{
-  if(!scope(a)||m&&(!scope(m)||m.ownerId!==a.ownerId||m.recipient!==a.recipient||m.sessionId!==a.sessionId||m.recoveryGeneration!==a.recoveryGeneration||m.consentRevision!==a.consentRevision||m.selectionRevision!==a.selectionRevision||m.mutationEpoch!==a.mutationEpoch))return null;
-  const live=async(s:AbortSignal)=>!s.aborted&&await a.current();
+ function open(a:SensitiveReadAdmission,m:SensitiveMutationAdmission|null,writeRef:string|null,taskId:string|null=null):NotesRoutePort|null{
+  if(!scope(a)||taskId!==null&&!noteId(taskId)||m&&(!scope(m)||m.ownerId!==a.ownerId||m.recipient!==a.recipient||m.sessionId!==a.sessionId||m.recoveryGeneration!==a.recoveryGeneration||m.consentRevision!==a.consentRevision||m.selectionRevision!==a.selectionRevision||m.mutationEpoch!==a.mutationEpoch))return null;
+  const taskArgs:V[]=[a.ownerId,a.recipient,a.recoveryGeneration,taskId];
+  const taskWhere='owner=? AND recipient=? AND generation=? AND task_id=?';
+  const taskRetained=taskId===null?pred('1'):pred("EXISTS(SELECT 1 FROM tx_source s JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner WHERE s.owner=? AND s.kind='task' AND s.id=? AND s.source_key=json_array(s.owner,'task',s.id) AND json_type(s.payload,'$.deleted')='false' AND json_extract(s.payload,'$.ownerScope')=s.owner AND json_extract(s.payload,'$.id')=s.id AND json_extract(s.payload,'$.kind')='task' AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1)",[a.ownerId,taskId,a.recipient,recoveryEpoch]);
+  const noLink=pred('NOT EXISTS(SELECT 1 FROM pcc_sensitive_task_note_link WHERE '+taskWhere+' AND active=1)',taskArgs);
+  const linkAt=(note:string,active:number)=>pred('EXISTS(SELECT 1 FROM pcc_sensitive_task_note_link WHERE '+taskWhere+' AND note_id=? AND active=?)',[...taskArgs,note,active]);
+  const noteScope=(note:string)=>taskId===null?pred('NOT EXISTS(SELECT 1 FROM pcc_sensitive_task_note_link WHERE owner=? AND note_id=?)',[a.ownerId,note]):and(taskRetained,linkAt(note,1));
+  const live=async(s:AbortSignal)=>!s.aborted&&await a.current()&&(taskId===null||(await rows('SELECT 1 AS ok WHERE '+taskRetained.sql+' AND '+a.readPredicate.sql,[...taskRetained.args,...a.readPredicate.args],1)).length===1)&&await a.current();
   const source=(note:string)=>JSON.stringify([a.ownerId,'note',note]);
   const ret=(note:string,allowed:number)=>pred('EXISTS(SELECT 1 FROM tx_retention WHERE source_key=? AND owner=? AND recipient=? AND recovery_epoch=? AND allowed=?)',[source(note),a.ownerId,a.recipient,recoveryEpoch,allowed]);
   const metadata=(note:string,rev:number)=>JSON.stringify({kind:'note',targetId:note,revision:rev});
   const meta=(note:string,rev:number)=>pred("EXISTS(SELECT 1 FROM tx_source WHERE source_key=? AND owner=? AND kind='note' AND id=? AND revision=? AND generation IS NULL AND payload=?)",[source(note),a.ownerId,note,rev,metadata(note,rev)]);
   async function list(after:string|null,signal:AbortSignal):Promise<Page>{
-   if(after!==null&&!noteId(after)||!await live(signal))throw fail();
+   if(after!==null&&(!noteId(after)||taskId!==null)||!await live(signal))throw fail();
+   const link=taskId===null?pred('NOT EXISTS(SELECT 1 FROM pcc_sensitive_task_note_link l WHERE l.owner=n.owner AND l.note_id=n.id)'):and(taskRetained,pred('EXISTS(SELECT 1 FROM pcc_sensitive_task_note_link l WHERE l.owner=n.owner AND l.note_id=n.id AND l.recipient=? AND l.generation=? AND l.task_id=? AND l.active=1)',[a.recipient,a.recoveryGeneration,taskId]));
    const sql=`SELECT n.id,n.revision,n.created_at AS createdAt,n.updated_at AS updatedAt,
    CASE WHEN EXISTS(SELECT 1 FROM tx_retention t WHERE t.source_key=n.source_key AND t.owner=n.owner AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1)
    AND EXISTS(SELECT 1 FROM tx_source t WHERE t.source_key=n.source_key AND t.owner=n.owner AND t.kind='note' AND t.id=n.id AND t.revision=n.revision AND t.payload=json_object('kind','note','targetId',n.id,'revision',n.revision))
    AND EXISTS(SELECT 1 ${keysFrom} WHERE ${keyWhere(a,'read')} AND v.key_ref=json_extract(n.sealed,'$.keyRef')) THEN n.sealed ELSE NULL END AS sealed
-   FROM note_source n WHERE n.owner=? AND n.source_key=json_array(n.owner,'note',n.id) AND n.deleted=0 AND n.id>? AND ${a.readPredicate.sql} ORDER BY n.id LIMIT 11`;
-   const query=()=>rows(sql,[a.recipient,recoveryEpoch,...keyArgs(a,'read'),a.ownerId,after??'',...a.readPredicate.args],11),first=await query(),items=[];let last=after??'';
+   FROM note_source n WHERE n.owner=? AND n.source_key=json_array(n.owner,'note',n.id) AND n.deleted=0 AND n.id>? AND ${link.sql} AND ${a.readPredicate.sql} ORDER BY n.id LIMIT 11`;
+   const query=()=>rows(sql,[a.recipient,recoveryEpoch,...keyArgs(a,'read'),a.ownerId,after??'',...link.args,...a.readPredicate.args],taskId===null?11:1),first=await query(),items=[];let last=after??'';
    for(const x of first){if(!exact(x,['id','revision','createdAt','updatedAt','sealed'])||!noteId(x.id)||x.id<=last||!positive(x.revision)||!stamp(x.createdAt)||!stamp(x.updatedAt)||x.updatedAt<x.createdAt||typeof x.sealed!=='string'||x.sealed.length>16384)throw fail();const sealed:unknown=JSON.parse(x.sealed);if(!envelopeBytes(sealed)||JSON.stringify(sealed)!==x.sealed)throw fail();items.push({id:x.id,revision:x.revision,createdAt:x.createdAt,updatedAt:x.updatedAt,sealed:sealed as SealedNote});last=x.id;}
    if(JSON.stringify(first)!==JSON.stringify(await query())||!await live(signal))throw fail();return {items:items.slice(0,10),nextCursor:items.length===11?items[9]!.id:null};
   }
@@ -70,7 +77,8 @@ export function createSensitiveDocumentStorage(db:AuthDatabase,receiptKey:Crypto
   async function allocate(signal:AbortSignal){
    if(!m||m.purpose!=='write'||!writeRef||!opaque(writeRef)||!await live(signal)||!await m.current())throw fail();
    const noteId=id(),allocationId=id(),expiry=Math.min(m.expiresAtMs,clock()+120000),k=keyAllowed(m,writeRef,'write');
-   const r=await db.batch([stmt("INSERT INTO pcc_sensitive_note_allocation SELECT ?,?,?,?,?,?,?,?,?,?,?,0 WHERE "+m.readPredicate.sql+" AND "+k.sql+" AND "+NOW+"<? AND (SELECT COUNT(*) FROM pcc_sensitive_note_allocation WHERE owner=? AND used=0 AND expires_ms>"+NOW+")<4",[allocationId,noteId,a.ownerId,a.recipient,'self',a.recoveryGeneration,a.consentRevision,a.selectionRevision,m.grantId,writeRef,expiry,...m.readPredicate.args,...k.args,expiry,a.ownerId])]);
+   const target=taskId===null?pred('1'):and(taskRetained,noLink);
+   const r=await db.batch([stmt("INSERT INTO pcc_sensitive_note_allocation SELECT ?,?,?,?,?,?,?,?,?,?,?,0,? WHERE "+m.readPredicate.sql+" AND "+k.sql+" AND "+target.sql+" AND "+NOW+"<? AND (SELECT COUNT(*) FROM pcc_sensitive_note_allocation WHERE owner=? AND used=0 AND expires_ms>"+NOW+")<4",[allocationId,noteId,a.ownerId,a.recipient,'self',a.recoveryGeneration,a.consentRevision,a.selectionRevision,m.grantId,writeRef,expiry,taskId,...m.readPredicate.args,...k.args,...target.args,expiry,a.ownerId])]);
    if(r.length!==1||r[0]?.success!==true||r[0].meta?.changes!==1||!await live(signal)||!await m.current())throw fail();return {noteId,allocationId,expiresAtMs:expiry};
   }
   async function submit(input:Command,idem:string,expected:number|null,signal:AbortSignal):Promise<Receipt>{
@@ -79,31 +87,33 @@ export function createSensitiveDocumentStorage(db:AuthDatabase,receiptKey:Crypto
    const raw=c.op==='delete'?null:JSON.stringify(c.sealed);
    if(c.op!=='delete'&&(!envelopeBytes(c.sealed)||c.sealed.keyRef!==writeRef))throw fail();
    const rev=(expected??0)+1,at=new Date(clock()).toISOString(),s=source(c.id),pkey=[s,a.ownerId,c.id];
-   const done=await executor.execute(m,idem,{...c,expected},async()=>{
+   const done=await executor.execute(m,idem,{...c,expected,taskId},async()=>{
     const old=(await rows('SELECT revision,created_at,updated_at,sealed,deleted FROM note_source WHERE source_key=? AND owner=? AND id=? AND '+m.readPredicate.sql,[...pkey,...m.readPredicate.args],1))[0];
     const effects:SensitiveEffect[]=[];
     const rowAt=(r:number,created:string,updated:string,sealed:string|null,deleted:number)=>pred('EXISTS(SELECT 1 FROM note_source WHERE source_key=? AND owner=? AND id=? AND revision=? AND created_at=? AND updated_at=? AND sealed IS ? AND deleted=?)',[...pkey,r,created,updated,sealed,deleted]);
     if(c.op==='create'){
      if(old||!writeRef)return null;
-     const ar=[idem,c.id,a.ownerId,a.recipient,'self',a.recoveryGeneration,a.consentRevision,a.selectionRevision,m.grantId,writeRef],aw='allocation_id=? AND note_id=? AND owner=? AND recipient=? AND profile_id=? AND generation=? AND consent_revision=? AND selection_revision=? AND grant_id=? AND key_ref=?';
+     const ar=[idem,c.id,a.ownerId,a.recipient,'self',a.recoveryGeneration,a.consentRevision,a.selectionRevision,m.grantId,writeRef,taskId],aw='allocation_id=? AND note_id=? AND owner=? AND recipient=? AND profile_id=? AND generation=? AND consent_revision=? AND selection_revision=? AND grant_id=? AND key_ref=? AND task_id IS ?';
      const unused=pred('EXISTS(SELECT 1 FROM pcc_sensitive_note_allocation WHERE '+aw+' AND used=0 AND expires_ms>'+NOW+')',ar);
      effects.push(effect('UPDATE pcc_sensitive_note_allocation SET used=1 WHERE '+aw+' AND used=0',ar,unused,pred('EXISTS(SELECT 1 FROM pcc_sensitive_note_allocation WHERE '+aw+' AND used=1)',ar)),
       effect('INSERT INTO note_source VALUES(?,?,?,?,?,?,?,0)',[...pkey,rev,at,at,raw],and(pred('NOT EXISTS(SELECT 1 FROM note_source WHERE source_key=? OR (owner=? AND id=?))',pkey),keyAllowed(m,writeRef,'write')),rowAt(rev,at,at,raw,0)),
       effect("INSERT INTO tx_source VALUES(?,?,'note',?,?,NULL,?)",[s,a.ownerId,c.id,rev,metadata(c.id,rev)],pred('NOT EXISTS(SELECT 1 FROM tx_source WHERE source_key=?)',[s]),meta(c.id,rev)),
       effect('INSERT INTO tx_retention VALUES(?,?,?,?,1)',[s,a.ownerId,a.recipient,recoveryEpoch],pred('NOT EXISTS(SELECT 1 FROM tx_retention WHERE source_key=? AND owner=? AND recipient=?)',[s,a.ownerId,a.recipient]),ret(c.id,1)));
+     if(taskId!==null)effects.push(effect('INSERT INTO pcc_sensitive_task_note_link VALUES(?,?,?,?,?,1)',[...taskArgs,c.id],and(taskRetained,noLink),and(taskRetained,linkAt(c.id,1))));
     }else{
      if(!exact(old,['revision','created_at','updated_at','sealed','deleted'])||old.revision!==expected||!stamp(old.created_at)||!stamp(old.updated_at)||typeof old.sealed!=='string'||old.deleted!==0||!envelopeBytes(JSON.parse(old.sealed)))return null;
      const next=old.updated_at>at?old.updated_at:at,retained=ret(c.id,1);
      const key=c.op==='replace'?keyAllowed(m,c.sealed.keyRef,'write'):pred('1');
-     effects.push(effect('UPDATE note_source SET revision=?,updated_at=?,sealed=?,deleted=? WHERE source_key=? AND owner=? AND id=? AND revision=?',[rev,next,raw,c.op==='delete'?1:0,...pkey,expected],and(rowAt(expected!,old.created_at,old.updated_at,old.sealed,0),retained,key),rowAt(rev,old.created_at,next,raw,c.op==='delete'?1:0)),
+     effects.push(effect('UPDATE note_source SET revision=?,updated_at=?,sealed=?,deleted=? WHERE source_key=? AND owner=? AND id=? AND revision=?',[rev,next,raw,c.op==='delete'?1:0,...pkey,expected],and(rowAt(expected!,old.created_at,old.updated_at,old.sealed,0),retained,key,noteScope(c.id)),rowAt(rev,old.created_at,next,raw,c.op==='delete'?1:0)),
       effect("UPDATE tx_source SET revision=?,payload=? WHERE source_key=? AND owner=? AND kind='note' AND id=? AND revision=?",[rev,metadata(c.id,rev),s,a.ownerId,c.id,expected],meta(c.id,expected!),meta(c.id,rev)));
      if(c.op==='delete')effects.push(effect('UPDATE tx_retention SET allowed=0 WHERE source_key=? AND owner=? AND recipient=? AND recovery_epoch=? AND allowed=1',[s,a.ownerId,a.recipient,recoveryEpoch],retained,ret(c.id,0)));
+     if(taskId!==null&&c.op==='delete')effects.push(effect('UPDATE pcc_sensitive_task_note_link SET active=0 WHERE '+taskWhere+' AND note_id=? AND active=1',[...taskArgs,c.id],and(taskRetained,linkAt(c.id,1)),linkAt(c.id,0)));
     }
-    return {effects,receipt:{id:c.id,revision:rev}};
+    return {effects,before:taskId===null?[]:[taskRetained],after:taskId===null?[]:[taskRetained],receipt:{id:c.id,revision:rev}};
    },receipt,signal);
    if(done.state!=='committed')throw fail();return done.receipt;
   }
-  async function reconcile(key:string,signal:AbortSignal):Promise<Receipt|null>{const r=await executor.reconcile(a,key,receipt,signal);return r.state==='committed'?r.receipt:null;}
+  async function reconcile(key:string,signal:AbortSignal):Promise<Receipt|null>{const r=await executor.reconcile(a,key,receipt,signal);if(r.state!=='committed'||!await live(signal))return null;const match=taskId===null?noteScope(r.receipt.id):pred('EXISTS(SELECT 1 FROM pcc_sensitive_task_note_link WHERE '+taskWhere+' AND note_id=?)',[...taskArgs,r.receipt.id]);return (await rows('SELECT 1 AS ok WHERE '+match.sql+' AND '+a.readPredicate.sql,[...match.args,...a.readPredicate.args],1)).length===1&&await live(signal)?r.receipt:null;}
   return Object.freeze({allocate,list,statusSnapshot,submit,reconcile});
  }
  return Object.freeze({open,addWrappedKey,keyring});

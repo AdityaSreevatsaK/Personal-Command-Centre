@@ -77,7 +77,7 @@ function ProductivityHost({session,instanceKey}:Host){
   const migrationClient={...batch,create:async(kind:Parameters<typeof batch.create>[0],form:Parameters<typeof batch.create>[1],attempt?:Parameters<typeof batch.create>[2])=>{if(!attempt)throw Error('UNAVAILABLE');return batch.create(kind,form,attempt);},remove:async(item:Parameters<typeof batch.remove>[0],attempt?:Parameters<typeof batch.remove>[1])=>{if(!attempt)throw Error('UNAVAILABLE');return batch.remove(item,attempt);},change:async()=>{throw Error('UNAVAILABLE');}};
   return {ordinary,migrationClient};
  },[read,write,gate,session,instanceKey]);
- return <ProductivityPanel client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
+ return <ProductivityPanel {...(session.canAccess(instanceKey,'documents')?{renderTaskNotes:(task:Parameters<NonNullable<React.ComponentProps<typeof ProductivityPanel>['renderTaskNotes']>>[0])=><SensitiveDocumentsHost key={task.id} session={session} instanceKey={instanceKey} taskId={task.id}/>}:{})} client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
 }
 
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};

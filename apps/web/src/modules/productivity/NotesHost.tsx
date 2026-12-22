@@ -1,6 +1,7 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {createNotesClient,type ClientScope,type NotesClient,type NoteKeys,type NoteText,type OpenNote} from './notes-client';
 import {createNotesTransport} from './notes-transport';
+import type {TaskNoteBinding} from './task-note-client';
 import {copyPrompt,inLibrary,libraryMatches,validNoteText,type LibraryPage} from './note-content';
 import './private-library.css';
 import type {SessionClient} from '../workspace/session-client';
@@ -9,6 +10,8 @@ import {opaque,MAX_NOTE_BYTES} from '../../../../api/src/modules/productivity/no
 // An explicit independent custody provider must be installed by the trusted host.
 // No random/localStorage key, no server-delivered decryption key or owner ID guess.
 export interface NotesDeviceHost {
+ // Implement only with the reviewed shared document provider; never reuse a general library list.
+ openTaskNote?(instanceKey:string,taskId:string,signal:AbortSignal):Promise<TaskNoteBinding|null>;
  open(instanceKey:string,signal:AbortSignal):Promise<Readonly<{scope:ClientScope;keys:NoteKeys}>|null>;
  current(scope:ClientScope):boolean;
  verify(scope:ClientScope,signal:AbortSignal):Promise<boolean>;
@@ -17,11 +20,11 @@ export interface NotesDeviceHost {
  retire?():void;
 }
 type Bound=Readonly<{scope:ClientScope;client:NotesClient;current:()=>boolean}>;
-const blank=(page:LibraryPage):NoteText=>({kind:page==='prompts'?'prompt':'note',title:'',body:'',folder:null});
+const blank=(page:LibraryPage):Extract<NoteText,{kind:'note'|'journal'|'prompt'}>=>({kind:page==='prompts'?'prompt':'note',title:'',body:'',folder:null});
 const MAX_VISIBLE=100;
 function NotesPanel({bound,page}:{bound:Bound;page:LibraryPage}){
  const {client}=bound,live=useRef(false),busy=useRef(false),copyGeneration=useRef(0);
- const [items,setItems]=useState<readonly OpenNote[]>([]),[next,setNext]=useState<string|null>(null),[edit,setEdit]=useState<OpenNote|null>(null),[draft,setDraft]=useState<NoteText>(()=>blank(page)),[writable,setWritable]=useState(false),[working,setWorking]=useState(false),[notice,setNotice]=useState('Verifying encrypted records…');
+ const [items,setItems]=useState<readonly OpenNote[]>([]),[next,setNext]=useState<string|null>(null),[edit,setEdit]=useState<OpenNote|null>(null),[draft,setDraft]=useState<Extract<NoteText,{kind:'note'|'journal'|'prompt'}>>(()=>blank(page)),[writable,setWritable]=useState(false),[working,setWorking]=useState(false),[notice,setNotice]=useState('Verifying encrypted records…');
  const [search,setSearch]=useState(''),[folder,setFolder]=useState<string|null>(null),[copyStatus,setCopyStatus]=useState(''),[loaded,setLoaded]=useState(false);
  const prompt=page==='prompts',name=prompt?'prompt':'note';
  const current=()=>live.current&&bound.current();
@@ -30,7 +33,7 @@ function NotesPanel({bound,page}:{bound:Bound;page:LibraryPage}){
  async function refresh(){
   const canWrite=await client.syncAdmission();if(!current())return;
   setWritable(false);const result=await client.list();if(!current())return;
-  setItems(result.items);setNext(result.nextCursor);reset();setWritable(canWrite);setLoaded(true);
+  if(result.items.some(item=>item.text.kind==='task-note'))throw Error('NOTE_UNAVAILABLE');setItems(result.items);setNext(result.nextCursor);reset();setWritable(canWrite);setLoaded(true);
   setNotice(canWrite?'Encrypted records read back.':'Writes blocked. Check any previous operation.');
  }
  async function run(action:()=>Promise<void>){
@@ -51,17 +54,17 @@ function NotesPanel({bound,page}:{bound:Bound;page:LibraryPage}){
  }
  function loadMore(){if(next===null||items.length>=MAX_VISIBLE||!confirmDiscard())return;const cursor=next;
   void run(async()=>{const result=await client.list(cursor);if(!current())return;
-   const seen=new Set(items.map(x=>x.id));if(result.items.some(x=>seen.has(x.id))||result.nextCursor===cursor||items.length+result.items.length>MAX_VISIBLE)throw Error('NOTE_UNAVAILABLE');
+   const seen=new Set(items.map(x=>x.id));if(result.items.some(x=>seen.has(x.id)||x.text.kind==='task-note')||result.nextCursor===cursor||items.length+result.items.length>MAX_VISIBLE)throw Error('NOTE_UNAVAILABLE');
    setItems([...items,...result.items]);setNext(result.nextCursor);reset();setNotice('Additional encrypted records read back.');});
  }
  async function copy(item:OpenNote){if(!current()||!prompt||working)return;const generation=++copyGeneration.current;setCopyStatus('');
   const ok=await copyPrompt(item.text,value=>navigator.clipboard.writeText(value));if(current()&&generation===copyGeneration.current)setCopyStatus(ok?'Prompt copied verbatim.':'Clipboard unavailable. No copy confirmed.');
  }
- const library=items.filter(item=>inLibrary(item.text,page)),folders=[...new Set(library.map(x=>x.text.folder??''))].sort((a,b)=>a.localeCompare(b));
+ const library=items.filter((item):item is OpenNote&{text:Extract<NoteText,{kind:'note'|'journal'|'prompt'}>}=>item.text.kind!=='task-note'&&inLibrary(item.text,page)),folders=[...new Set(library.map(x=>x.text.folder??''))].sort((a,b)=>a.localeCompare(b));
  const visible=library.filter(item=>libraryMatches(item.text,page,search,folder));
  const groups=[...new Set(visible.map(x=>x.text.folder??''))].sort((a,b)=>a.localeCompare(b));
  return <section className="pcc-private-library" aria-label={prompt?'Encrypted prompt library':'Encrypted notes and journal'}>
-  <header className="pl-heading"><div><small>PRIVATE LIBRARY</small><h2>{prompt?'Prompt Library':'Notes'}</h2><p>{prompt?'Save reusable prompts. Copy the exact stored text, never execute it here.':'Keep your thoughts organised in encrypted folders.'}</p></div><span className="pl-chip">{canWrite?'Write access verified':working?'Checking…':'Read-only'}</span></header>
+  <header className="pl-heading"><div><small>PRIVATE LIBRARY</small><h2>{prompt?'Prompt Library':'Notes'}</h2><p>{prompt?'Save reusable prompts. Copy the exact stored text, never execute it here.':'Keep your thoughts organised in encrypted folders.'}</p></div>{!canWrite&&<span className="pl-chip">{working?'Checking…':'Read-only'}</span>}</header>
   <p role="status" aria-live="polite">{notice}</p>
   <div className="pl-actions" role="group" aria-label="Library controls">
    <button type="button" disabled={working||!bound.current()} onClick={()=>{if(confirmDiscard())void run(refresh);}}>Refresh {prompt?'prompts':'notes'}</button>
@@ -97,7 +100,7 @@ export function NotesHost({session,instanceKey,authority,page='notes'}:{session:
  useLayoutEffect(()=>{
   setBound(null);setFailed(false);
   const abort=new AbortController(),signal=abort.signal;let admitted:Bound|null=null,stopped=false;
-  const stop=(show:boolean)=>{if(stopped)return;stopped=true;abort.abort();admitted?.client.retire();authority.retire?.();admitted=null;if(show){setBound(null);setFailed(true);}};
+  const stop=(show:boolean)=>{if(stopped)return;stopped=true;abort.abort();admitted?.client.retire();admitted=null;if(show){authority.retire?.();setBound(null);setFailed(true);}};
   const check=()=>{if(!session.canAccess(instanceKey,'productivity')||(admitted&&!admitted.current()))stop(true);};
   const unsubSession=session.subscribe(check),unsubDevice=authority.subscribe(check);
   void (async()=>{

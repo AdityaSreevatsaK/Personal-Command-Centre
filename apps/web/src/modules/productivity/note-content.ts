@@ -1,11 +1,13 @@
 import {exact,MAX_NOTE_BYTES} from '../../../../api/src/modules/productivity/note-envelope';
+import {encodeTaskNoteText,type TaskNoteText} from './task-note-content';
 // Only decrypted client memory sees these fields; envelope, AAD and shared
 // server row/receipt format are unchanged. Legacy records keep exact v1 bytes.
-export type NoteText=Readonly<{kind:'note'|'journal'|'prompt';title:string;body:string;folder?:string|null}>;
+export type NoteText=Readonly<{kind:'note'|'journal'|'prompt';title:string;body:string;folder?:string|null}>|(TaskNoteText&Readonly<{folder?:never}>);
 export type LibraryPage='notes'|'prompts';
 const fail=():never=>{throw Error('NOTE_UNAVAILABLE');};
 const label=(v:unknown,max:number):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v);
 export function encodeNoteText(value:unknown):Uint8Array{
+ if(value&&typeof value==='object'&&'kind' in value&&value.kind==='task-note'){const raw=encodeTaskNoteText(value);return raw??fail();}
  const extended=exact(value,['kind','title','body','folder']),legacy=exact(value,['kind','title','body']);
  if(!extended&&!legacy)return fail();
  const v=value as Record<string,unknown>;

@@ -64,7 +64,7 @@ function Workspace({modules,preferences,dailyOverview,refresh,signOut,displayNam
   <main id="workspace-main" className="ws-main" tabIndex={-1}>
    {!saved&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {!active&&<DailyOverview displayName={displayName} port={dailyOverview} destinations={destinations} onNavigate={open}/>}
-   {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','documents','prompts','health','task-notes'].includes(page.id)?page.content:null}</section>)}
+   {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','documents','prompts','health','task-notes','productivity'].includes(page.id)?page.content:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span></footer></div>
  </div>;
 }

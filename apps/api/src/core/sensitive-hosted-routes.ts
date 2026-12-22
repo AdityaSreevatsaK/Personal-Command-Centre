@@ -92,7 +92,8 @@ export function createSensitiveHostedRoutes(o:SensitiveHostedOptions,resolve:Res
     if(!/^\/api\/v1\/notes(?:\/|$)/.test(path))return denied(id,404);
     const m=write&&path!=='/api/v1/notes/reconcile'?await mutation(method==='DELETE'?'delete':'write'):null;
     if(write&&path!=='/api/v1/notes/reconcile'&&!m)return denied(id);
-    const port=store.open(a,m,r.headers.get('X-PCC-Key-Ref'));if(!port)return denied(id);
+    const taskId=r.headers.get('X-PCC-Task-Note');if(taskId!==null&&!opaque(taskId))return denied(id,400);
+    const port=store.open(a,m,r.headers.get('X-PCC-Key-Ref'),taskId);if(!port)return denied(id);
     const handler=createNotesRoute(async()=>port,freshRequest=>resolve(freshRequest),envelopeBytes,c.origin,clock);
     return method==='GET'?handler.read(r,ctx,id):handler.mutate(r,ctx,id);
    }

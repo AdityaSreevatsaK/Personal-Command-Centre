@@ -125,10 +125,10 @@ CREATE TRIGGER pcc_sensitive_document_keyring_no_delete BEFORE DELETE ON pcc_sen
 CREATE TABLE pcc_sensitive_note_allocation(
  allocation_id TEXT PRIMARY KEY,note_id TEXT NOT NULL UNIQUE,owner TEXT NOT NULL,recipient TEXT NOT NULL,profile_id TEXT NOT NULL CHECK(profile_id='self'),
  generation INTEGER NOT NULL,consent_revision INTEGER NOT NULL,selection_revision INTEGER NOT NULL,grant_id TEXT NOT NULL REFERENCES pcc_sensitive_stepup(id),key_ref TEXT NOT NULL,
- expires_ms INTEGER NOT NULL CHECK(expires_ms>0),used INTEGER NOT NULL DEFAULT 0 CHECK(used IN(0,1))
+ expires_ms INTEGER NOT NULL CHECK(expires_ms>0),used INTEGER NOT NULL DEFAULT 0 CHECK(used IN(0,1)),task_id TEXT CHECK(task_id IS NULL OR length(task_id) BETWEEN 1 AND 128 AND task_id NOT GLOB '*[^A-Za-z0-9_-]*')
 );
 CREATE TRIGGER pcc_sensitive_note_allocation_no_delete BEFORE DELETE ON pcc_sensitive_note_allocation BEGIN SELECT RAISE(ABORT,'retained allocation'); END;
-CREATE TRIGGER pcc_sensitive_note_allocation_used BEFORE UPDATE ON pcc_sensitive_note_allocation WHEN OLD.used=1 OR NEW.used<>1 OR OLD.allocation_id<>NEW.allocation_id OR OLD.note_id<>NEW.note_id OR OLD.owner<>NEW.owner OR OLD.recipient<>NEW.recipient OR OLD.profile_id<>NEW.profile_id OR OLD.generation<>NEW.generation OR OLD.consent_revision<>NEW.consent_revision OR OLD.selection_revision<>NEW.selection_revision OR OLD.grant_id<>NEW.grant_id OR OLD.key_ref<>NEW.key_ref OR OLD.expires_ms<>NEW.expires_ms BEGIN SELECT RAISE(ABORT,'retained allocation'); END;
+CREATE TRIGGER pcc_sensitive_note_allocation_used BEFORE UPDATE ON pcc_sensitive_note_allocation WHEN OLD.used=1 OR NEW.used<>1 OR OLD.allocation_id<>NEW.allocation_id OR OLD.note_id<>NEW.note_id OR OLD.owner<>NEW.owner OR OLD.recipient<>NEW.recipient OR OLD.profile_id<>NEW.profile_id OR OLD.generation<>NEW.generation OR OLD.consent_revision<>NEW.consent_revision OR OLD.selection_revision<>NEW.selection_revision OR OLD.grant_id<>NEW.grant_id OR OLD.key_ref<>NEW.key_ref OR OLD.expires_ms<>NEW.expires_ms OR OLD.task_id IS NOT NEW.task_id BEGIN SELECT RAISE(ABORT,'retained allocation'); END;
 
 -- Data epoch is profile-specific, distinct from authority/receipt mutation epoch.
 CREATE TABLE pcc_sensitive_health_epoch(
@@ -144,3 +144,13 @@ CREATE TABLE pcc_sensitive_import_scope(
 );
 CREATE TRIGGER pcc_sensitive_import_scope_immutable BEFORE UPDATE ON pcc_sensitive_import_scope BEGIN SELECT RAISE(ABORT,'retained import scope'); END;
 CREATE TRIGGER pcc_sensitive_import_scope_no_delete BEFORE DELETE ON pcc_sensitive_import_scope BEGIN SELECT RAISE(ABORT,'retained import scope'); END;
+
+-- Link metadata only. Ciphertext remains in the existing note_source.
+CREATE TABLE pcc_sensitive_task_note_link(
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,generation INTEGER NOT NULL CHECK(generation>0),task_id TEXT NOT NULL CHECK(length(task_id) BETWEEN 1 AND 128 AND task_id NOT GLOB '*[^A-Za-z0-9_-]*'),
+ note_id TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN(0,1)),
+ PRIMARY KEY(owner,note_id)
+);
+CREATE UNIQUE INDEX pcc_sensitive_one_task_note ON pcc_sensitive_task_note_link(owner,recipient,generation,task_id) WHERE active=1;
+CREATE TRIGGER pcc_sensitive_task_link_no_delete BEFORE DELETE ON pcc_sensitive_task_note_link BEGIN SELECT RAISE(ABORT,'retained task note'); END;
+CREATE TRIGGER pcc_sensitive_task_link_terminal BEFORE UPDATE ON pcc_sensitive_task_note_link WHEN OLD.active<>1 OR NEW.active<>0 OR OLD.owner<>NEW.owner OR OLD.recipient<>NEW.recipient OR OLD.generation<>NEW.generation OR OLD.task_id<>NEW.task_id OR OLD.note_id<>NEW.note_id BEGIN SELECT RAISE(ABORT,'retained task note'); END;

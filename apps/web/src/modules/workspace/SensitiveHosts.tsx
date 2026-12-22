@@ -1,3 +1,5 @@
+import {TaskNotesHost} from '../productivity/TaskNotesHost';
+import {createNotesTransport} from '../productivity/notes-transport';
 import React,{useEffect,useRef,useState} from 'react';
 import type {SessionClient} from './session-client';
 import {createSensitiveBrowserSession,type SensitiveBrowserSession,type SensitiveScope} from './sensitive-browser';
@@ -21,7 +23,7 @@ function useRetirement(){
  useEffect(()=>{const hidden=()=>{if(document.hidden)retire.current?.();};document.addEventListener('visibilitychange',hidden);return()=>{document.removeEventListener('visibilitychange',hidden);retire.current?.();};},[]);
  return retire;
 }
-export function SensitiveDocumentsHost({session,instanceKey,page='notes'}:Host&{page?:LibraryPage}){
+export function SensitiveDocumentsHost({session,instanceKey,page='notes',taskId}:Host&{page?:LibraryPage;taskId?:string}){
  const [authority,setAuthority]=useState<NotesDeviceHost|null>(null),[notice,setNotice]=useState('Locked'),[busy,setBusy]=useState(false);
  const secretField=useRef<HTMLInputElement>(null),firstKey=useRef<HTMLInputElement>(null),life=useRetirement(),active=useRef<SensitiveBrowserSession|null>(null);
  function lock(){active.current?.retire();active.current=null;life.current=null;setAuthority(null);setNotice('Locked');setBusy(false);if(secretField.current)secretField.current.value='';}
@@ -49,22 +51,27 @@ export function SensitiveDocumentsHost({session,instanceKey,page='notes'}:Host&{
    async function verify(s:AbortSignal){if(!await gate.verify(s))return false;try{const fresh=await gate.call('/api/v1/sensitive/documents/keyring',undefined,undefined,true,undefined,s);if(JSON.stringify(fresh)!==pinned)throw unavailable();return gate.current();}catch{stop();return false;}}
    let write:Grant|null=null;try{write=await gate.step('write');}catch{/* read-only */}
    keys=await unlockDocumentKeys(documentScope,secret,ring,scope.keyVersions,write?writeRef:null,()=>verify(s));if(!keys||!gate.current())throw unavailable();
+   async function send(url:string,init:RequestInit,task?:string){
+    if(!gate.current())throw unavailable();const method=init.method??'GET';const g=method==='DELETE'?await gate.step('delete'):method==='GET'||url==='/api/v1/notes/reconcile'?undefined:write??undefined;
+    if(method!=='GET'&&url!=='/api/v1/notes/reconcile'&&!g)throw unavailable();
+    return gate.raw(url,init,g,true,{'X-PCC-Key-Ref':writeRef,...(task?{'X-PCC-Task-Note':task}:{})});
+   }
    const device:NotesDeviceHost={
+    async openTaskNote(key,task,signal){
+     if(key!==instanceKey||!taskId||task!==taskId||!keys||!await verify(signal))return null;
+     const port=createNotesTransport(clientScope,{verify:async(c,s)=>c.instanceKey===instanceKey&&c.ownerScope===clientScope.ownerScope&&await verify(s),csrf:()=>gate.csrf()},(url,init)=>send(url,init,task));
+     return {scope:clientScope,keys,port:Object.freeze({...port,taskId:task}),current:gate.current};
+    },
     open:async(key,signal)=>key===instanceKey&&await verify(signal)&&keys?{scope:clientScope,keys}:null,
     current:c=>c.instanceKey===instanceKey&&c.ownerScope===clientScope.ownerScope&&gate.current(),
     verify:async(c,signal)=>c.instanceKey===instanceKey&&c.ownerScope===clientScope.ownerScope&&await verify(signal),
     subscribe:gate.subscribe,retire:stop,
-    async send(url,init){
-     if(!gate.current())throw unavailable();const method=init.method??'GET';
-     const g=method==='DELETE'?await gate.step('delete'):method==='GET'||url==='/api/v1/notes/reconcile'?undefined:write??undefined;
-     if(method!=='GET'&&url!=='/api/v1/notes/reconcile'&&!g)throw unavailable();
-     return gate.raw(url,init,g,true,{'X-PCC-Key-Ref':writeRef});
-    }
+    send:(url,init)=>send(url,init)
    };
    if(active.current!==gate||!gate.current())throw unavailable();setAuthority(device);setNotice(write?'Unlocked':'Unlocked, read only');setBusy(false);
   }catch{stop();setNotice('Access or encryption key could not be verified. No automatic retry.');}finally{secret.fill(0);}
  }
- return <section aria-label={page==='prompts'?'Protected Prompt Library':'Protected Notes'}><div className="pl-card"><p role="status">{notice}</p>{authority?<button type="button" onClick={lock}>Lock private documents</button>:<form onSubmit={e=>{e.preventDefault();void unlock();}}><label>Owner-held unlock secret<input ref={secretField} type="password" autoComplete="off" spellCheck={false} maxLength={64} disabled={busy}/></label><label><input ref={firstKey} type="checkbox" disabled={busy}/>Explicitly initialise a new wrapped key only if the verified keyring is empty</label><button type="submit" disabled={busy}>Unlock with passkey</button></form>}</div>{authority&&<NotesHost session={session} instanceKey={instanceKey} authority={authority} page={page}/>}</section>;
+ return <section aria-label={page==='prompts'?'Protected Prompt Library':'Protected Notes'}><div className="pl-card"><p role="status">{notice}</p>{authority?<button type="button" onClick={lock}>Lock private documents</button>:<form onSubmit={e=>{e.preventDefault();void unlock();}}><label>Owner-held unlock secret<input ref={secretField} type="password" autoComplete="off" spellCheck={false} maxLength={64} disabled={busy}/></label><label><input ref={firstKey} type="checkbox" disabled={busy}/>Explicitly initialise a new wrapped key only if the verified keyring is empty</label><button type="submit" disabled={busy}>Unlock with passkey</button></form>}</div>{authority&&(taskId?<TaskNotesHost session={session} instanceKey={instanceKey} taskId={taskId} authority={authority}/>:<NotesHost session={session} instanceKey={instanceKey} authority={authority} page={page}/>)}</section>;
 }
 function makeHealthClient(gate:SensitiveBrowserSession,scope:SensitiveScope,write:Grant|null):HealthClient{
  const base='/api/v1/health/'+scope.profileId;let held=false,active=false;
