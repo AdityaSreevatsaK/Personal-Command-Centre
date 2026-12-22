@@ -6,7 +6,7 @@ import type {ApplicationContext} from './application';
 import type {SensitiveReadAdmission} from './sensitive-primary-read-admission';
 import {createHealthRecordProtection,type ApprovedKey,type ObservationMetadata,type WellnessKeyCustody} from '../modules/health/record-protection';
 import type {Grant} from '../modules/health/service';
-import {date,metric,revision,utc} from '../modules/health/domain';
+import {aggregate,date,metric,revision,utc} from '../modules/health/domain';
 type V=string|number|null;
 const exact=(x:unknown,keys:readonly string[]):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const int=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0;
@@ -44,7 +44,7 @@ export async function createSensitiveWellnessReader(db:AuthDatabase,a:SensitiveR
   const grant:Grant=Object.freeze({ownerId:a.ownerId,profileId:a.profileId,sessionId:ctx.principal.sessionId,authorityVersion:a.selectionRevision,expiresAtMs:a.expiresAtMs,today,readAllowed:true,writeAllowed:false});
   const custody:WellnessKeyCustody={async approve(g,mode){if(mode!=='read'||JSON.stringify(g)!==JSON.stringify(grant)||!await a.current())return null;return Object.freeze({recipient:a.recipient,ownerId:a.ownerId,profileId:a.profileId,sessionId:grant.sessionId,selectionRevision:a.selectionRevision,expiresAtMs:a.expiresAtMs,settingsRevision:e.revision,readKeys:Object.freeze(keys),writeKey:null,fingerprintKey:null});}};
   const protection=createHealthRecordProtection(a.recipient,custody,clock),opened=await protection.open(grant,'read');if(!opened||!await a.current())return null;
-  const settings=await opened.openSettings(item.sealed);if(!await a.current())return null;
+  const settings=await opened.openSettings(item.sealed);aggregate({ownerId:a.ownerId,profileId:a.profileId},today,7,settings,[],clock());if(!await a.current())return null;
   async function observations(from:string,to:string){
    if(!date(from)||!date(to)||from>to||to>today||!await a.current())throw unavailable();
    // Exact scope on the data row, not only an uncorrelated admission EXISTS.

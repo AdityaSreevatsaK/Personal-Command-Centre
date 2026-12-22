@@ -71,7 +71,7 @@ async function authority(t){
  const port=createSensitivePrimaryStepup(DB,policy,config);
  const begin=(purpose='read',r=req())=>port.begin(r,ctx,'wellness','self',c.fingerprint,purpose,resolve);
  const finish=(challenge,opts={},purpose='read',r=req())=>port.finish(r,ctx,'wellness','self',c.fingerprint,purpose,challenge.challengeId,f.assertion(challenge.challenge,opts),resolve);
- return {f,db,DB,ctx,policy,config,resolve,begin,finish,req,sabotage:x=>{sabotage=x},drop:()=>{dropAck=true},admit:id=>createSensitivePrimaryReadAdmission(DB,policy,config).admitRead(ctx,'wellness','self',id,resolve,new AbortController().signal)};
+ return {f,db,DB,ctx,policy,config,resolve,begin,finish,req,revoke:id=>port.revokeConsent(req(),ctx,'wellness','self',c.fingerprint,id,resolve),sabotage:x=>{sabotage=x},drop:()=>{dropAck=true},admit:id=>createSensitivePrimaryReadAdmission(DB,policy,config).admitRead(ctx,'wellness','self',id,resolve,new AbortController().signal)};
 }
 test('actual assertion consumes exact challenge and issues a single D1 step-up, replay and CSRF denied',async t=>{
  const q=await authority(t);a.equal(await q.begin('read',q.req('bad')),null);
@@ -86,4 +86,45 @@ test('atomic step-up aborts after changed consent and never replays unknown ackn
  a.equal(await q.finish(h),null);a.equal(q.db.prepare('SELECT COUNT(*) n FROM pcc_sensitive_stepup').get().n,0);a.equal(q.db.prepare('SELECT sign_count FROM pcc_sensitive_credential').get().sign_count,0);
  a.equal(q.db.prepare('SELECT consumed_ms FROM pcc_sensitive_challenge').get().consumed_ms,null);
  const r=await authority(t),j=await r.begin();r.drop();a.equal(await r.finish(j),null);a.equal(r.db.prepare('SELECT COUNT(*) n FROM pcc_sensitive_stepup').get().n,1);a.equal(await r.finish(j,{counter:2}),null);
+});
+
+test('fresh consent-purpose assertion revokes existing consent and invalidates prior reads',async t=>{
+ const q=await authority(t),h=await q.begin(),g=await q.finish(h);a.ok(g);const old=await q.admit(g.grantId);a.ok(old);
+ a.equal(await q.revoke(g.grantId),false);
+ const ch=await q.begin('consent'),grant=await q.finish(ch,{counter:2},'consent');a.ok(grant);a.equal(await q.revoke(grant.grantId),true);a.equal(await old.current(),false);a.equal(await q.begin(),null);a.equal(await q.revoke(grant.grantId),false);
+ a.deepEqual({...q.db.prepare("SELECT revoked,revision FROM pcc_sensitive_consent").get()},{revoked:1,revision:3});
+});
+test('scoped actual S04 ciphertext reader enforces retained key version and profile',async t=>{
+ const q=await authority(t),ch=await q.begin(),g=await q.finish(ch);a.ok(g);const admission=await q.admit(g.grantId);a.ok(admission);
+ const {sealWellness}=require('../.build/apps/api/src/modules/health/wellness-crypto'),{createSensitiveWellnessReader}=require('../.build/apps/api/src/core/sensitive-wellness-custody');
+ const root=randomBytes(32),master=await crypto.subtle.importKey('raw',root,'HKDF',false,['deriveKey']),raw=JSON.stringify({mode:'wellness-keyring-v1',ownerId:admission.ownerId,recipient:admission.recipient,generation:4,roots:[{version:1,rootHex:root.toString('hex')}]});
+ root.fill(0);q.db.exec(fs.readFileSync(path.join(__dirname,'sensitive-wellness-encrypted-proposed.sql'),'utf8'));
+ q.db.prepare('INSERT INTO pcc_sensitive_key_version VALUES(?,?,?,?,?,?,?,?,1,0)').run(admission.ownerId,admission.recipient,'wellness','self',4,2,1,'wellness-1');
+ const at=new Date().toISOString(),today=new Date(Date.now()+19800000).toISOString().slice(0,10);
+ const native={status:'unavailable',refreshCoverage:'unknown',lastSuccessfulAt:null};
+ const settings={heightMm:null,goals:{steps:null,waterMl:null,startWeightG:null,targetWeightG:null},nativeActivity:{steps:native,distanceMm:native}};
+ async function seal(domain,id,value){const recordId=hash(JSON.stringify(['pcc-wellness-record-v1',admission.recipient,domain,id])).toString('hex'),e=await sealWellness(master,{ownerId:admission.ownerId,profileId:'self',domain,recordId,revision:1,consentEpoch:2,keyVersion:1},Buffer.from(JSON.stringify(value)));a.ok(e);return JSON.stringify({revision:1,consentEpoch:2,envelope:e});}
+ const setting=await seal('settings','settings',settings);q.db.prepare('INSERT INTO health_settings VALUES(?,?,?)').run(admission.ownerId,'self',setting);
+ const value=await seal('observation',today+'_steps',{date:today,metric:'steps',source:'pacer',observedAt:at,importedAt:at,value:1000});
+ q.db.prepare('INSERT INTO health_observation VALUES(?,?,?,?,?,?,?,?,?)').run(admission.ownerId,'self',today,'steps',value,1,'pacer',at,at);
+ a.equal(await createSensitiveWellnessReader(q.DB,admission,q.ctx,raw,5,today),null);
+ const reader=await createSensitiveWellnessReader(q.DB,admission,q.ctx,raw,4,today);a.ok(reader);a.deepEqual(await reader.settings(),settings);a.equal((await reader.observations(today,today))[0].value,1000);
+ q.db.exec('UPDATE pcc_sensitive_key_version SET revoked=1');await a.rejects(reader.observations(today,today));a.equal(await createSensitiveWellnessReader(q.DB,admission,q.ctx,raw,4,today),null);
+});
+test('existing NotesClient key interface uses wrapped local DEK, rejects wrong scope/secret and retires',async()=>{
+ const {newWrappedDocumentKey,unlockDocumentKeys}=require('../.build/apps/web/src/modules/productivity/document-keyring'),{sealNote,openNote}=require('../.build/apps/web/src/modules/productivity/notes-client');
+ const secret=randomBytes(32),s={ownerScope:'owner',recipient:'recipient',profileId:'self',generation:1,instanceKey:'instance'},client={ownerScope:s.ownerScope,instanceKey:s.instanceKey};let live=true;const current=async()=>live;
+ const row=await newWrappedDocumentKey(s,secret,1,current);a.ok(row);
+ a.equal(await unlockDocumentKeys({...s,profileId:'other'},secret,[row],[1],row.keyRef,current),null);
+ a.equal(await unlockDocumentKeys(s,randomBytes(32),[row],[1],row.keyRef,current),null);
+ const keys=await unlockDocumentKeys(s,secret,[row],[1],row.keyRef,current);a.ok(keys);const k=await keys.write(client);a.ok(k&&!k.key.extractable);
+ const scope={ownerScope:s.ownerScope,id:'note',revision:1},text={kind:'note',title:'Synthetic',body:'  exact\nbytes  '};const sealed=await sealNote(scope,text,k);a.deepEqual(await openNote(scope,sealed,await keys.read(client,row.keyRef)),text);
+ live=false;a.equal(await keys.read(client,row.keyRef),null);live=true;a.equal(await keys.write(client),null);secret.fill(0);
+});
+test('external signed recovery checkpoint rejects changed backup, signature, generation and stale epoch',async()=>{
+ const {verifySensitiveCheckpoint}=require('../.build/apps/api/src/core/sensitive-recovery-checkpoint');const keys=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']),backup=randomBytes(48),now=Date.now();
+ const p={version:1,owner:'owner',recipient:'recipient',generation:4,createdAtMs:now,schemaDigest:'a'.repeat(64),backupDigest:hash(backup).toString('hex'),backupBytes:backup.length,wellnessEpoch:8,documentsEpoch:9,retentionDigest:'b'.repeat(64),receiptsDigest:'c'.repeat(64)},raw=JSON.stringify(p),sig=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,Buffer.from(raw))),expected={owner:p.owner,recipient:p.recipient,generation:4,schemaDigest:p.schemaDigest,minWellnessEpoch:8,minDocumentsEpoch:9,latestDigest:hash(raw).toString('hex'),nowMs:now};
+ a.deepEqual(await verifySensitiveCheckpoint(raw,sig,backup,keys.publicKey,expected),p);
+ for(const bad of [{generation:5},{minWellnessEpoch:9},{latestDigest:'d'.repeat(64)}])a.equal(await verifySensitiveCheckpoint(raw,sig,backup,keys.publicKey,{...expected,...bad}),null);
+ a.equal(await verifySensitiveCheckpoint(raw,sig,randomBytes(48),keys.publicKey,expected),null);a.equal(await verifySensitiveCheckpoint(raw,new Uint8Array(64),backup,keys.publicKey,expected),null);
 });
