@@ -49,9 +49,9 @@ test('invalid and disabled runtime policies cannot grant a sensitive domain',asy
 });
 test('canonical session revocation, scope change and request cancellation retire captured reads',async t=>{
  const f=fixture(t),a=new AbortController(),grant=await f.admit('wellness','self',f.wellness,f.policy,a.signal);assert.ok(grant);
- f.setCurrent({...f.ctx,configRevision:4});assert.equal(await grant.current(),false);f.setCurrent(f.ctx);assert.equal(await grant.current(),true);
- f.db.exec('UPDATE auth_session SET revoked=1');assert.equal(await grant.current(),false);assert.equal(await f.admit(),null);
- f.db.exec('UPDATE auth_session SET revoked=0');a.abort();assert.equal(await grant.current(),false);
+ f.setCurrent({...f.ctx,configRevision:4});assert.equal(await grant.current(),false);f.setCurrent(f.ctx);assert.equal(await grant.current(),false);const fresh=await f.admit('wellness','self',f.wellness,f.policy,a.signal);assert.ok(fresh);assert.equal(await fresh.current(),true);
+ f.db.exec('UPDATE auth_session SET revoked=1');assert.equal(await fresh.current(),false);assert.equal(await f.admit(),null);
+ f.db.exec('UPDATE auth_session SET revoked=0');assert.equal(await fresh.current(),false);const next=await f.admit('wellness','self',f.wellness,f.policy,a.signal);assert.ok(next);a.abort();assert.equal(await next.current(),false);
 });
 test('consent, profile selection, recovery generation and mutation epoch fence exact captured SQL',async t=>{
  const f=fixture(t),grant=await f.admit();assert.ok(grant);
