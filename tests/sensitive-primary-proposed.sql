@@ -24,7 +24,7 @@ CREATE TABLE pcc_sensitive_credential(
  owner TEXT NOT NULL,recipient TEXT NOT NULL,fingerprint TEXT NOT NULL CHECK(length(fingerprint)=64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
  generation INTEGER NOT NULL CHECK(generation>0),public_key_cose TEXT NOT NULL CHECK(length(public_key_cose) BETWEEN 1 AND 4096),
  sign_count INTEGER NOT NULL CHECK(typeof(sign_count)='integer' AND sign_count BETWEEN 0 AND 4294967295),
- revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN(0,1)),PRIMARY KEY(owner,recipient,fingerprint)
+ revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN(0,1)),credential_id TEXT NOT NULL CHECK(length(credential_id) BETWEEN 22 AND 1366 AND credential_id NOT GLOB '*[^A-Za-z0-9_-]*'),PRIMARY KEY(owner,recipient,fingerprint),UNIQUE(owner,recipient,credential_id)
 );
 CREATE TABLE pcc_sensitive_selection(
  owner TEXT NOT NULL,recipient TEXT NOT NULL,domain TEXT NOT NULL,session_id TEXT NOT NULL,profile_id TEXT NOT NULL,
@@ -40,7 +40,8 @@ CREATE TABLE pcc_sensitive_challenge(
  generation INTEGER NOT NULL CHECK(generation>0),policy_revision INTEGER NOT NULL CHECK(policy_revision>0),consent_revision INTEGER NOT NULL CHECK(consent_revision>0),selection_revision INTEGER NOT NULL CHECK(selection_revision>0),
  purpose TEXT NOT NULL CHECK(purpose IN('read','write','import','delete','consent','key-recovery')),
  issued_ms INTEGER NOT NULL CHECK(issued_ms>=0),expires_ms INTEGER NOT NULL CHECK(expires_ms-issued_ms BETWEEN 1 AND 120000),
- consumed_ms INTEGER CHECK(consumed_ms IS NULL OR (consumed_ms>=issued_ms AND consumed_ms<expires_ms)),
+ consumed_ms INTEGER CHECK(consumed_ms IS NULL OR (consumed_ms>=issued_ms AND consumed_ms<expires_ms)),fingerprint TEXT NOT NULL,
+ FOREIGN KEY(owner,recipient,fingerprint) REFERENCES pcc_sensitive_credential(owner,recipient,fingerprint),
  FOREIGN KEY(owner,recipient,domain,profile_id) REFERENCES pcc_sensitive_consent(owner,recipient,domain,profile_id)
 );
 CREATE TABLE pcc_sensitive_stepup(
@@ -54,3 +55,6 @@ CREATE TABLE pcc_sensitive_stepup(
  FOREIGN KEY(owner,recipient,domain,profile_id) REFERENCES pcc_sensitive_consent(owner,recipient,domain,profile_id),
  FOREIGN KEY(owner,recipient,fingerprint) REFERENCES pcc_sensitive_credential(owner,recipient,fingerprint)
 );
+
+-- Transaction-local sentinel; a false pre/post condition aborts the entire D1 batch.
+CREATE TABLE pcc_sensitive_batch_guard(id TEXT PRIMARY KEY,passed INTEGER NOT NULL CHECK(passed=1));

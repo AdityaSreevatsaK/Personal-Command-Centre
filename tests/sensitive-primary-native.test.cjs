@@ -13,13 +13,13 @@ function fixture(t){
  const policy={mode:'sensitive-primary-v1',origin:config.origin,ownerId:owner,recipient,authorityEpoch:1,recoveryEpoch:2,configRevision:3,recoveryGeneration:4,revision:5,validUntilMs:at+86400000,recoveryHold:false,domains:{wellness:true,documents:true},allowedKeyVersions:{wellness:[1],documents:[1]},enrolledFingerprints:[fingerprint]};
  const insert=(table,args)=>db.prepare('INSERT INTO '+table+' VALUES('+args.map(()=>'?').join(',')+')').run(...args);
  insert('auth_owner_authority',[owner,issuer,subject,1,1,1]);insert('app_owner_scope',[owner,recipient,1,2,3,1,1]);insert('auth_session',['t'.repeat(43),session,owner,issuer,subject,1,issued,expiry,'synthetic-not-a-token',0]);
- insert('pcc_sensitive_credential',[owner,recipient,fingerprint,4,'synthetic-public-key-fixture',0,0]);
+ insert('pcc_sensitive_credential',[owner,recipient,fingerprint,4,'synthetic-public-key-fixture',0,0,'k'.repeat(43)]);
  function seed(domain,profile,ch){
   const id=ch.repeat(32),challenge=('h'+ch).repeat(16),hash=(ch==='b'?'b':'c').repeat(64);
   insert('pcc_sensitive_authority',[owner,recipient,domain,4,1,2,3,5,7,1,1]);
   insert('pcc_sensitive_consent',[owner,recipient,domain,profile,4,2,'self','e'.repeat(32),at-2000,at+600000,1,0,0,0]);
   insert('pcc_sensitive_selection',[owner,recipient,domain,session,profile,4,3,2,at+600000,0]);
-  insert('pcc_sensitive_challenge',[challenge,hash,owner,recipient,domain,profile,session,4,5,2,3,'read',at-1000,at+59000,at-500]);
+  insert('pcc_sensitive_challenge',[challenge,hash,owner,recipient,domain,profile,session,4,5,2,3,'read',at-1000,at+59000,at-500,fingerprint]);
   insert('pcc_sensitive_stepup',[id,challenge,owner,recipient,domain,profile,session,4,5,2,3,fingerprint,'read',1,at-500,at+599500,0]);
   return id;
  }

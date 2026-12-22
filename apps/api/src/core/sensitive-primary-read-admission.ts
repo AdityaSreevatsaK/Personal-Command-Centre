@@ -35,7 +35,7 @@ const DB_NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('
 const contextKey=(b:ApplicationContext)=>JSON.stringify([b.principal,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,b.scopeExpiresAtMs]);
 type Capture=Readonly<{issuedMs:number;expiresMs:number;consentRevision:number;selectionRevision:number;mutationEpoch:number;fingerprint:string}>;
 export type SensitiveReadAdmission=Readonly<{
- domain:SensitiveDomain;profileId:string;consentRevision:number;selectionRevision:number;mutationEpoch:number;expiresAtMs:number;
+ domain:SensitiveDomain;ownerId:string;recipient:string;profileId:string;keyVersions:readonly number[];consentRevision:number;selectionRevision:number;mutationEpoch:number;expiresAtMs:number;
  // For the SAME read transaction only. It is not an independent witness,
  // a mutation reservation, or a substitute for the final current() check.
  readPredicate:Readonly<{sql:string;args:readonly Value[]}>;
@@ -46,7 +46,7 @@ const joins=`FROM pcc_sensitive_stepup g
  JOIN pcc_sensitive_consent c ON c.owner=g.owner AND c.recipient=g.recipient AND c.domain=g.domain AND c.profile_id=g.profile_id AND c.generation=g.generation AND c.revision=g.consent_revision
  JOIN pcc_sensitive_selection s ON s.owner=g.owner AND s.recipient=g.recipient AND s.domain=g.domain AND s.session_id=g.session_id AND s.profile_id=g.profile_id AND s.generation=g.generation AND s.revision=g.selection_revision AND s.consent_revision=c.revision
  JOIN pcc_sensitive_credential k ON k.owner=g.owner AND k.recipient=g.recipient AND k.fingerprint=g.fingerprint AND k.generation=g.generation
- JOIN pcc_sensitive_challenge h ON h.id=g.challenge_id AND h.owner=g.owner AND h.recipient=g.recipient AND h.domain=g.domain AND h.profile_id=g.profile_id AND h.session_id=g.session_id AND h.generation=g.generation AND h.policy_revision=g.policy_revision AND h.consent_revision=g.consent_revision AND h.selection_revision=g.selection_revision AND h.purpose=g.purpose`;
+ JOIN pcc_sensitive_challenge h ON h.id=g.challenge_id AND h.owner=g.owner AND h.recipient=g.recipient AND h.domain=g.domain AND h.profile_id=g.profile_id AND h.session_id=g.session_id AND h.generation=g.generation AND h.policy_revision=g.policy_revision AND h.consent_revision=g.consent_revision AND h.selection_revision=g.selection_revision AND h.purpose=g.purpose AND h.fingerprint=g.fingerprint`;
 export function createSensitivePrimaryReadAdmission(db:AuthDatabase,rawPolicy:unknown,config:PilotConfig,clock:()=>number=Date.now){
  const p=readSensitivePrimaryPolicy(rawPolicy,config,clock());
  async function admitRead(initial:ApplicationContext,d:SensitiveDomain,profileId:string,stepUpId:string,resolve:()=>Promise<ApplicationContext|null>,signal:AbortSignal):Promise<SensitiveReadAdmission|null>{
@@ -96,7 +96,7 @@ export function createSensitivePrimaryReadAdmission(db:AuthDatabase,rawPolicy:un
     }catch{retired=true;return false;}
    }
    if(!await current())return null;
-   return Object.freeze({domain:d,profileId,consentRevision:captured.consentRevision,selectionRevision:captured.selectionRevision,mutationEpoch:captured.mutationEpoch,expiresAtMs:captured.expiresMs,readPredicate,current});
+   return Object.freeze({domain:d,ownerId:p.ownerId,recipient:p.recipient,profileId,keyVersions:p.allowedKeyVersions[d],consentRevision:captured.consentRevision,selectionRevision:captured.selectionRevision,mutationEpoch:captured.mutationEpoch,expiresAtMs:captured.expiresMs,readPredicate,current});
   }catch{return null;}
  }
  return Object.freeze({admitRead});
