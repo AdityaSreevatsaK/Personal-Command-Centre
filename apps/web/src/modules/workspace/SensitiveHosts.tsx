@@ -27,11 +27,11 @@ function useRetirement(){
 }
 export function SensitiveDocumentsHost({session,instanceKey,page='notes',taskId}:Host&{page?:LibraryPage;taskId?:string}){
  const [authority,setAuthority]=useState<NotesDeviceHost|null>(null),[notice,setNotice]=useState('Locked'),[busy,setBusy]=useState(false);
- const secretField=useRef<HTMLInputElement>(null),firstKey=useRef<HTMLInputElement>(null),life=useRetirement(),active=useRef<SensitiveBrowserSession|null>(null);
+ const secretField=useRef<HTMLInputElement>(null),firstKey=useRef<HTMLInputElement>(null),rotateKey=useRef<HTMLInputElement>(null),life=useRetirement(),active=useRef<SensitiveBrowserSession|null>(null);
  function lock(){active.current?.retire();active.current=null;life.current=null;setAuthority(null);setNotice('Locked');setBusy(false);if(secretField.current)secretField.current.value='';}
  async function unlock(){
   if(busy||active.current)return;
-  const raw=secretField.current?.value??'',create=firstKey.current?.checked===true;if(secretField.current)secretField.current.value='';
+  const raw=secretField.current?.value??'',create=firstKey.current?.checked===true,rotate=rotateKey.current?.checked===true;if(secretField.current)secretField.current.value='';
   if(!/^[a-f0-9]{64}$/.test(raw)||/^0+$/.test(raw)){setNotice('Enter the existing 256-bit recovery secret as 64 lowercase hexadecimal characters.');return;}
   const secret=Uint8Array.from(raw.match(/../g)!,x=>parseInt(x,16)),gate=createSensitiveBrowserSession(session,instanceKey,'documents','self');active.current=gate;setBusy(true);setNotice('Verify your passkey…');
   let keys:Awaited<ReturnType<typeof unlockDocumentKeys>>=null;
@@ -47,6 +47,18 @@ export function SensitiveDocumentsHost({session,instanceKey,page='notes',taskId}
     ring=await gate.call('/api/v1/sensitive/documents/keyring');if(!Array.isArray(ring)||ring.length!==1||JSON.stringify(ring[0])!==JSON.stringify(wrapped))throw unavailable();
    }
    if(!Array.isArray(ring)||!ring.every(x=>obj(x)&&opaque(x.keyRef)&&integer(x.keyVersion)))throw unavailable();
+   // Append a policy-approved new version only after proving access to every retained DEK.
+   // Existing encrypted records stay readable; no old key is retired automatically.
+   if(rotate){
+    if(taskId||create||ring.length>=8||!ring.length)throw unavailable();
+    const currentVersions=ring.map(x=>Number(x.keyVersion)),target=Math.max(...scope.keyVersions);
+    if(target<=Math.max(...currentVersions)||currentVersions.includes(target))throw unavailable();
+    const old=await unlockDocumentKeys(documentScope,secret,ring,scope.keyVersions,null,()=>gate.verify(s));if(!old)throw unavailable();old.retire();
+    const grant=await gate.step('key-recovery'),wrapped=await newWrappedDocumentKey(documentScope,secret,target,()=>gate.verify(s));if(!wrapped)throw unavailable();
+    const prior=JSON.stringify(ring),result=await gate.call('/api/v1/sensitive/documents/keyring',{key:crypto.randomUUID(),wrapped},grant);
+    if(!obj(result)||result.keyRef!==wrapped.keyRef||result.keyVersion!==target)throw unavailable();
+    const next=await gate.call('/api/v1/sensitive/documents/keyring');if(!Array.isArray(next)||next.length!==ring.length+1||JSON.stringify(next.slice(0,-1))!==prior||JSON.stringify(next.at(-1))!==JSON.stringify(wrapped))throw unavailable();ring=next;
+   }
    const pinned=JSON.stringify(ring),latest=ring.reduce((a,b)=>Number(a.keyVersion)>Number(b.keyVersion)?a:b),writeRef=String(latest.keyRef);
    // Existing decrypted key handle is useful only with a current retained
    // ring and live scope. Every client open/seal/release repeats verification.
@@ -73,7 +85,7 @@ export function SensitiveDocumentsHost({session,instanceKey,page='notes',taskId}
    if(active.current!==gate||!gate.current())throw unavailable();setAuthority(device);setNotice(write?'Unlocked':'Unlocked, read only');setBusy(false);
   }catch{stop();setNotice('Access or encryption key could not be verified. No automatic retry.');}finally{secret.fill(0);}
  }
- return <section aria-label={page==='prompts'?'Protected Prompt Library':'Protected Notes'}><div className="pl-card"><p role="status">{notice}</p>{authority?<button type="button" onClick={lock}>Lock private documents</button>:<form onSubmit={e=>{e.preventDefault();void unlock();}}><label>Owner-held unlock secret<input ref={secretField} type="password" autoComplete="off" spellCheck={false} maxLength={64} disabled={busy}/></label><label><input ref={firstKey} type="checkbox" disabled={busy}/>Explicitly initialise a new wrapped key only if the verified keyring is empty</label><button type="submit" disabled={busy}>Unlock with passkey</button></form>}</div>{authority&&(taskId?<TaskNotesHost session={session} instanceKey={instanceKey} taskId={taskId} authority={authority}/>:<NotesHost session={session} instanceKey={instanceKey} authority={authority} page={page}/>)}</section>;
+ return <section aria-label={page==='prompts'?'Protected Prompt Library':'Protected Notes'}><div className="pl-card"><p role="status">{notice}</p>{authority?<button type="button" onClick={lock}>Lock private documents</button>:<form onSubmit={e=>{e.preventDefault();void unlock();}}><label>Owner-held unlock secret<input ref={secretField} type="password" autoComplete="off" spellCheck={false} maxLength={64} disabled={busy}/></label><label><input ref={firstKey} type="checkbox" disabled={busy}/>Explicitly initialise a new wrapped key only if the verified keyring is empty</label>{!taskId&&<label><input ref={rotateKey} type="checkbox" disabled={busy}/>Append the next approved document key version (retain all older keys)</label>}<button type="submit" disabled={busy}>Unlock with passkey</button></form>}</div>{authority&&(taskId?<TaskNotesHost session={session} instanceKey={instanceKey} taskId={taskId} authority={authority}/>:<NotesHost session={session} instanceKey={instanceKey} authority={authority} page={page}/>)}</section>;
 }
 function makeHealthClient(gate:SensitiveBrowserSession,scope:SensitiveScope,write:Grant|null):HealthClient{
  const base='/api/v1/health/'+scope.profileId;let held=false,active=false;
@@ -101,7 +113,7 @@ export function SensitiveWellnessHost({session,instanceKey}:Host){
   if(active.current||busy)return;setBusy(true);
   const gate=createSensitiveBrowserSession(session,instanceKey,'wellness',profile);active.current=gate;life.current=()=>gate.retire();
   gate.subscribe(()=>{if(active.current===gate){active.current=null;life.current=null;setBound(null);setPacer(null);setBusy(false);setNotice('Access ended.');}});
-  try{const scope=await gate.open();let write:Grant|null=null;try{write=await gate.step('write');}catch{}if(!gate.current())throw unavailable();setBound({gate,scope,write,client:makeHealthClient(gate,scope,write),medical:createMedicalClient(scope.profileId,{verify:gate.verify,csrf:gate.csrf,request:async(path,init)=>gate.raw(path,init,init.method==='DELETE'?await gate.step('delete'):init.method==='GET'||path.includes('/reconcile')?undefined:write??undefined)})});setNotice(write?'Unlocked':'Unlocked, read only');}catch{lock();setNotice('Profile consent or passkey could not be verified.');}finally{setBusy(false);}
+  try{const scope=await gate.open();let write:Grant|null=null;try{write=await gate.step('write');}catch{}if(!gate.current())throw unavailable();setBound({gate,scope,write,client:makeHealthClient(gate,scope,write),medical:createMedicalClient(scope.profileId,{verify:gate.verify,csrf:gate.csrf,request:async(path,init)=>{if(init.method!=='GET'&&!path.includes('/reconcile')&&!write)throw unavailable();if(path.includes('WriteStatus')&&(!write||write.expiresAtMs<=Date.now()))return Response.json({ok:true,data:{state:'unavailable',pending:null}});return gate.raw(path,init,init.method==='DELETE'?await gate.step('delete'):init.method==='GET'||path.includes('/reconcile')?undefined:write??undefined);}})});setNotice(write?'Unlocked':'Unlocked, read only');}catch{lock();setNotice('Profile consent or passkey could not be verified.');}finally{setBusy(false);}
  }
  async function initialize(){
   const b=bound;if(!b||!b.write||busy||!b.gate.current())return;

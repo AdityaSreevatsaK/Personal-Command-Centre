@@ -258,3 +258,30 @@ test('signed encrypted SQLite recovery actually restores a new held local copy a
  const held=new DatabaseSync(path.join(dir,'held.db'));try{a.deepEqual({...held.prepare('SELECT enabled,reconciled,mutation_epoch FROM pcc_sensitive_authority').get()},{enabled:0,reconciled:0,mutation_epoch:8});a.equal(held.prepare('SELECT revoked FROM pcc_sensitive_consent').get().revoked,1);a.equal(held.prepare('SELECT revoked FROM pcc_sensitive_credential').get().revoked,1);}finally{held.close();}
  a.equal(q.db.prepare('SELECT enabled FROM pcc_sensitive_authority').get().enabled,1);await a.rejects(restoreHeldCopy(opts));key.fill(0);
 });
+
+test('actual hosted primary medical CRUD uses encrypted retained rows, exact receipts and separate kind',async t=>{
+ const q=await authority(t),owner=q.ctx.principal.ownerId,recipient=q.ctx.recipientScope;
+ const {createSensitiveHostedRoutes}=require('../.build/apps/api/src/core/sensitive-hosted-routes');
+ q.db.prepare('INSERT INTO pcc_sensitive_key_version VALUES(?,?,?,?,?,?,?,?,1,0)').run(owner,recipient,'wellness','self',4,2,1,'wellness-1');
+ const ring=JSON.stringify({mode:'wellness-keyring-v1',ownerId:owner,recipient,generation:4,roots:[{version:1,rootHex:randomBytes(32).toString('hex')}]});
+ const mount=createSensitiveHostedRoutes({db:q.DB,config:q.config,policy:q.policy,receiptKey:randomBytes(32).toString('hex'),wellnessRing:ring,writeVersion:'1'},q.resolve);
+ const read=await grantFor(q,'read'),write=await grantFor(q,'write'),base='/api/v1/health/self/medical/';
+ async function request(p,method='GET',body,headers={},status=200){
+  const r=new Request(origin+base+p,{method,headers:{Origin:origin,'X-CSRF-Token':q.ctx.principal.csrf,'X-PCC-Sensitive-Read':read,'X-PCC-Sensitive-Write':write,...(body===undefined?{}:{'Content-Type':'application/json'}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const res=await mount.handle(r,await q.resolve(),'medical-test');a.equal(res.status,status,p);return (await res.json()).data;
+ }
+ const data={name:'Synthetic ailment',onset:null,status:'active',notes:'Synthetic notes'},allocation=await request('allocateAilment','POST',{});
+ a.deepEqual(await request('addAilment','POST',{id:allocation.id,allocationId:allocation.allocationId,data},{'Idempotency-Key':'medical-create','If-None-Match':'*'}),{id:allocation.id,revision:1});
+ a.ok(!JSON.stringify(q.db.prepare('SELECT * FROM health_medical_record').get()).includes(data.name));
+ a.deepEqual((await request('getAilments?limit=10')).items,[{id:allocation.id,revision:1,data}]);
+ a.deepEqual((await request('getMedicines?limit=10')).items,[]);
+ const edited={...data,status:'resolved'};
+ a.deepEqual(await request('updateAilment/'+allocation.id,'PATCH',{data:edited},{'Idempotency-Key':'medical-edit','If-Match':'"1"'}),{id:allocation.id,revision:2});
+ a.deepEqual(await request('reconcileAilmentWrite','POST',{key:'medical-edit'}),{key:'medical-edit',receipt:{id:allocation.id,revision:2}});
+ await request('reconcileMedicineWrite','POST',{key:'medical-edit'},{},503);
+ const del=await grantFor(q,'delete');
+ await request('deleteAilment/'+allocation.id,'DELETE',undefined,{'Idempotency-Key':'medical-delete-wrong','If-Match':'"2"'},403);
+ a.deepEqual(await request('deleteAilment/'+allocation.id,'DELETE',undefined,{'Idempotency-Key':'medical-delete','If-Match':'"2"','X-PCC-Sensitive-Write':del}),{id:allocation.id,revision:3});
+ a.deepEqual((await request('getAilments?limit=10')).items,[]);
+ a.deepEqual({...q.db.prepare('SELECT deleted,ciphertext FROM health_medical_record').get()},{deleted:1,ciphertext:null});
+});
