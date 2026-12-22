@@ -214,8 +214,8 @@ test('mounted primary-sensitive HTTP task note CRUD isolates task, library and r
  await call('POST','/api/v1/sensitive/documents/keyring',{key:'hosted-key',wrapped},{'X-PCC-Sensitive-Write':keyGrant,'X-CSRF-Token':'bad'},403);
  await call('POST','/api/v1/sensitive/documents/keyring',{key:'hosted-key',wrapped},{'X-PCC-Sensitive-Write':keyGrant});
  const ring=await call('GET','/api/v1/sensitive/documents/keyring'),keys=await unlockDocumentKeys(scope,secret,ring,[1],wrapped.keyRef,async()=>true),dek=await keys.write({ownerScope:owner,instanceKey:'test'});
- const th={'X-PCC-Task-Note':task},allocation=await call('POST','/api/v1/notes/create-target',{},th),content={kind:'task-note',title:'Task note',body:'synthetic private task details',taskId:task},sealed=await sealNote({ownerScope:owner,id:allocation.noteId,revision:1},content,dek);
- await call('POST','/api/v1/notes',{op:'create',id:allocation.noteId,sealed},{...th,'Idempotency-Key':allocation.allocationId});
+ const th={'X-PCC-Task-Note':task},allocation=await call('POST','/api/v1/notes/create-target',{},th),content={kind:'task-note',title:'Task notes',body:'synthetic private task details',taskId:task},sealed=await sealNote({ownerScope:owner,id:allocation.noteId,revision:1},content,dek);
+ await call('POST','/api/v1/notes',{op:'create',id:allocation.noteId,sealed},{...th,'Idempotency-Key':allocation.allocationId},201);
  const page=await call('GET','/api/v1/notes?limit=10',undefined,th);a.equal(page.items.length,1);a.equal(page.nextCursor,null);a.deepEqual(await openNote({ownerScope:owner,id:allocation.noteId,revision:1},page.items[0].sealed,dek),content);
  a.equal((await call('GET','/api/v1/notes?limit=10')).items.length,0);
  a.equal(q.db.prepare('SELECT payload FROM tx_source WHERE source_key=?').get(source).payload,payload);
