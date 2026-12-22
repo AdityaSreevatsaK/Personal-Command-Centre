@@ -265,7 +265,7 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
  for(const category of ['national','international','technology','ai_ml','politics','economy'])a.equal(first.briefing.data.categories[category],'partial');
  const ht=first.briefing.data.items.filter(x=>x.source.startsWith('ht-'));a.equal(ht.length,5);a.ok(ht.every(x=>x.kind==='publisher_headline'&&x.publisher==='Hindustan Times'&&!x.url.includes('?')&&x.acquisition==='feed'));
  const calendar=reviewedKarnatakaCalendar(Date.now());a.deepEqual(first.calendar.data,calendar);
- if(calendar){a.equal(calendar.length,32);a.equal(calendar.filter(x=>x.kind==='public_holiday').length,18);a.ok(calendar.some(x=>x.id==='yugadi'&&x.date==='2027-04-07'&&!x.confirmed));}
+ if(calendar){a.equal(calendar.length,64);a.equal(calendar.filter(x=>x.kind==='public_holiday').length,18);a.ok(calendar.some(x=>x.id==='yugadi'&&x.date==='2027-04-07'&&!x.confirmed));}
  a.equal(calls,5);a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache WHERE snapshot_json IS NOT NULL').get().n,5);
  const warmStart=f.d1Calls();await read();const warmCalls=f.d1Calls()-warmStart;a.ok(warmCalls<=10);console.log('PCC_NEWS_WARM_D1_CALLS='+warmCalls);
  for(const repeated of await Promise.all([read(),read()]))a.deepEqual(repeated.briefing.data,first.briefing.data);
