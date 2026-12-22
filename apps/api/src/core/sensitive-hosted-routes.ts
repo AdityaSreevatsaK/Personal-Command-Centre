@@ -18,7 +18,7 @@ import {MAX_BATCH,validImportRow} from '../modules/health/pacer-import';
 import type {ImportCommand,ImportReceipt} from '../modules/health/pacer-persistence';
 type Resolve=(r:Request)=>Promise<ApplicationContext|null>;
 export type SensitiveHostedOptions=Readonly<{db:AuthDatabase;config:PilotConfig;policy:unknown;enrolment:unknown;wellnessRing:unknown;receiptKey:unknown;writeVersion:unknown}>;
-export type SensitiveHostedMount=Readonly<{health:boolean;matches(path:string):boolean;handle:ModuleHandler}>;
+export type SensitiveHostedMount=Readonly<{health:boolean;documents:boolean;matches(path:string):boolean;handle:ModuleHandler}>;
 const obj=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>obj(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const opaque=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -126,5 +126,5 @@ export function createSensitiveHostedRoutes(o:SensitiveHostedOptions,resolve:Res
    return denied(id,404);
   }catch{return denied(id,503);}
  };
- return Object.freeze({health,matches,handle});
+ return Object.freeze({health,documents,matches,handle});
 }

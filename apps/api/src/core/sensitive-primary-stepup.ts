@@ -39,7 +39,7 @@ export function createSensitivePrimaryStepup(db:AuthDatabase,rawPolicy:unknown,c
   if(!await fresh())return null;const issued=await canonicalIssuedAt(db,b,deadline,now);if(issued===null||!await fresh())return null;
   const canonical=()=>canonicalProductivityGuard(b,deadline,issued);
   const condition=(s?:Snapshot,counter=s?.counter):Pred=>{
-   const c=canonical(),cap=purpose==='import'?' AND c.import_allowed=1':purpose==='write'||purpose==='delete'?' AND c.write_allowed=1':'';
+   const c=canonical(),cap=purpose==='import'?' AND c.import_allowed=1':purpose==='write'||purpose==='delete'||purpose==='key-recovery'?' AND c.write_allowed=1':'';
    let sql=`a.owner=? AND a.recipient=? AND a.domain=? AND a.generation=? AND a.policy_revision=? AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.enabled=1 AND a.reconciled=1 AND c.profile_id=? AND c.read_allowed=1 AND c.revoked=0 AND c.issued_ms<=${DB_NOW} AND c.expires_ms>${DB_NOW} AND s.session_id=? AND s.revoked=0 AND s.expires_ms>${DB_NOW} AND k.fingerprint=? AND k.revoked=0${cap} AND (${c.sql})`;
    const args:Value[]=[p.ownerId,p.recipient,d,p.recoveryGeneration,p.revision,p.authorityEpoch,p.recoveryEpoch,p.configRevision,profile,o.sessionId,fingerprint,...c.args];
    if(s){sql+=' AND a.mutation_epoch=? AND c.revision=? AND s.revision=? AND c.expires_ms=? AND s.expires_ms=? AND k.credential_id=? AND k.public_key_cose=? AND k.sign_count=?';args.push(s.mutationEpoch,s.consentRevision,s.selectionRevision,s.consentExpiry,s.selectionExpiry,s.credentialId,s.publicKey,counter!);}

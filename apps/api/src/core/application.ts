@@ -56,6 +56,7 @@ export function createApplication(ports:ApplicationPorts){
  const origin=new URL(ports.origin);if(origin.protocol!=='https:'||origin.origin!==ports.origin)throw Error('canonical HTTPS origin required');
  const clock=ports.clock??Date.now,features=new Map<FeatureId,FeaturePort>();
  for(const id of FEATURE_IDS){const p=ports.features[id];if(p?.enabled===true&&typeof p.read==='function')features.set(id,Object.freeze({...p}));}
+ if(ports.sensitive?.documents&&features.has('productivity'))features.set('documents',Object.freeze({enabled:true,read:ports.sensitive.handle}));
  if(ports.sensitive?.health&&!features.has('health'))features.set('health',Object.freeze({enabled:true,read:ports.sensitive.handle}));
  const scopeKey=(c:ApplicationContext)=>JSON.stringify([c.principal.kind,c.principal.ownerId,c.principal.sessionId,c.principal.issuer,c.principal.subject,c.principal.revoked,c.principal.expiresAtMs,c.principal.csrf,c.recipientScope,c.authorityEpoch,c.recoveryEpoch,c.configRevision,c.scopeExpiresAtMs]);
  async function freshRelease(request:Request,ctx:ApplicationContext):Promise<boolean>{

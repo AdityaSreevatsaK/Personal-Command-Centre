@@ -3,7 +3,7 @@ import type {Preferences} from '../../../../api/src/core/home';
 import {DailyOverview,HomeIcon,type DailyOverviewPort,type Destination} from './DailyOverview';
 import './workspace.css';
 import './workspace-home.css';
-export type WorkspaceModule=Readonly<{id:string;title:string;content:ReactNode;secondary?:Readonly<{id:string;title:string;content:ReactNode}>}>;
+export type WorkspaceModule=Readonly<{id:string;title:string;content:ReactNode;secondary?:Readonly<{id:string;title:string;content:ReactNode}>;additional?:readonly Readonly<{id:string;title:string;content:ReactNode}>[]}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 export interface PreferencesPort {subscribe(listener:()=>void):()=>void;getSnapshot():PreferenceState;change(next:Readonly<Omit<Preferences,'revision'>>,expectedRevision:number):void;}
 const presentation=Object.freeze({theme:'dark' as const,density:'comfortable' as const});
@@ -17,6 +17,8 @@ const catalogue:readonly Destination[]=[
  {id:'intelligence',title:'News',description:'Your latest briefings',icon:'news'},
  {id:'calendar',title:'Festivals',description:'Dates to remember',icon:'calendar'},
  {id:'productivity',title:'Planner',description:'Tasks and goals',icon:'planner'},
+ {id:'documents',title:'Notes',description:'Encrypted personal notes',icon:'planner'},
+ {id:'prompts',title:'Prompt Library',description:'Encrypted reusable prompts',icon:'planner'},
  {id:'health',title:'Wellness',description:'Personal health workspace',icon:'wellness'},
  {id:'gateway',title:'Applications',description:'Your personal gateway',icon:'applications'},
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},
@@ -28,7 +30,7 @@ function Workspace({modules,preferences,dailyOverview,refresh,signOut,displayNam
  const state=useSyncExternalStore(preferences.subscribe,preferences.getSnapshot,preferences.getSnapshot);
  const [selected,setSelected]=useState(''),[menuOpen,setMenuOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
  const navigation=useRef<HTMLDialogElement>(null),settings=useRef<HTMLDialogElement>(null),menuButton=useRef<HTMLButtonElement>(null),settingsButton=useRef<HTMLButtonElement>(null);
- const pages=modules.flatMap(module=>module.secondary?[module,module.secondary]:[module]);
+ const pages=modules.flatMap(module=>[module,...(module.secondary?[module.secondary]:[]),...(module.additional??[])]);
  const destinations=catalogue.filter(item=>pages.some(page=>page.id===item.id));
  const active=pages.find(page=>page.id===selected);
  const pageTitle=active?.id==='productivity'?'Tasks and Goals':active?.title??'Home Page';
@@ -62,7 +64,7 @@ function Workspace({modules,preferences,dailyOverview,refresh,signOut,displayNam
   <main id="workspace-main" className="ws-main" tabIndex={-1}>
    {!saved&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {!active&&<DailyOverview displayName={displayName} port={dailyOverview} destinations={destinations} onNavigate={open}/>}
-   {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation'].includes(page.id)?page.content:null}</section>)}
+   {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','documents','prompts','health','task-notes'].includes(page.id)?page.content:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span></footer></div>
  </div>;
 }

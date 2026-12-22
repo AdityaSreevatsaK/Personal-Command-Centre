@@ -1,3 +1,4 @@
+import {SensitiveDocumentsHost,SensitiveWellnessHost} from './SensitiveHosts';
 import {controllerPath,controllerLegacyClientPath} from '../../../../../packages/shared-core/controller-routes';
 import {NotesHost,type NotesDeviceHost} from '../productivity/NotesHost';
 import FinancePanel,{type FinancePanelGate} from '../finance/FinancePanel';
@@ -109,12 +110,13 @@ function FinanceHost({session,instanceKey}:Host){
  return <FinancePanel today={today} gate={gate}/>;
 }
 // Pure factories: SessionGate selects the approved capability before invocation.
-export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
+export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost,sensitiveHosted=false):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
   intelligence:(key:string)=>({id:'intelligence',title:'News',content:<IntelligenceHost session={session} instanceKey={key}/>,secondary:{id:'calendar',title:'Festivals',content:<IntelligenceHost session={session} instanceKey={key} page="calendar"/>}}),
-  productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<><ProductivityHost session={session} instanceKey={key}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:<section aria-label="Notes and journal"><h2>Notes and journal</h2><p role="status">Encrypted notes are unavailable until an independently authorised device and retention service are configured. No notes are loaded or changed.</p></section>}</>}),
+  productivity:(key:string)=>({id:'productivity',title:'Tasks and goals',content:<><ProductivityHost session={session} instanceKey={key}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>}),
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>}),
-  health:(key:string)=>({id:'health',title:'Wellness',content:<HealthProfileHost session={session} instanceKey={key}/>}),
+  health:(key:string)=>({id:'health',title:'Wellness',content:sensitiveHosted?<SensitiveWellnessHost session={session} instanceKey={key}/>:<HealthProfileHost session={session} instanceKey={key}/>}),
+  documents:(key:string)=>({id:'documents',title:'Notes',content:<SensitiveDocumentsHost session={session} instanceKey={key}/>,secondary:{id:'prompts',title:'Prompt Library',content:<SensitiveDocumentsHost session={session} instanceKey={key} page="prompts"/>}}),
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
   automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})
  });
