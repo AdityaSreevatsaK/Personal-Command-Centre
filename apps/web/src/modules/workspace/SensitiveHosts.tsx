@@ -66,6 +66,8 @@ export function SensitiveDocumentsHost({session,instanceKey,page='notes',taskId}
    async function verify(s:AbortSignal){if(!await gate.verify(s))return false;try{const fresh=await gate.call('/api/v1/sensitive/documents/keyring',undefined,undefined,true,undefined,s);if(JSON.stringify(fresh)!==pinned)throw unavailable();return gate.current();}catch{stop();return false;}}
    let write:Grant|null=null;try{write=await gate.step('write');}catch{/* read-only */}
    keys=await unlockDocumentKeys(documentScope,secret,ring,scope.keyVersions,write?writeRef:null,()=>verify(s));if(!keys||!gate.current())throw unavailable();
+   // Retire already-rendered private records if any retained wrapped key changes.
+   const keyWatch=setInterval(()=>{if(gate.current())void verify(s);},30000);gate.subscribe(()=>clearInterval(keyWatch));
    async function send(url:string,init:RequestInit,task?:string){
     if(!gate.current())throw unavailable();const method=init.method??'GET';const g=method==='DELETE'?await gate.step('delete'):method==='GET'||url==='/api/v1/notes/reconcile'?undefined:write??undefined;
     if(method!=='GET'&&url!=='/api/v1/notes/reconcile'&&!g)throw unavailable();

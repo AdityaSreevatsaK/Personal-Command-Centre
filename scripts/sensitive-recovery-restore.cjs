@@ -45,15 +45,19 @@ function rootPath(root){const r=fs.realpathSync(root);check(path.resolve(root)==
 const child=(root,name)=>{check(typeof name==='string'&&/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,100}$/.test(name)&&!name.includes('..'));return path.join(root,name);};
 function readFile(root,name,limit){const p=child(root,name),s=fs.lstatSync(p);check(s.isFile()&&!s.isSymbolicLink()&&s.nlink===1&&s.size>0&&s.size<=limit&&fs.realpathSync(p)===p);const b=fs.readFileSync(p);check(b.length===s.size);return b;}
 async function restoreHeldCopy({root,output,checkpoint,signature,backup,publicKey,key,expected,retentionDigest,receiptsDigest}){
- const dir=rootPath(root),dest=child(dir,output);check(!fs.existsSync(dest)&&hex(retentionDigest)&&hex(receiptsDigest));
- const encrypted=Buffer.from(backup),sig=Buffer.from(signature),secret=Buffer.from(key),pinned=Object.freeze({...expected});let created=false,db=null,plain=null;
+ const dir=rootPath(root),dest=child(dir,output);check(['','-journal','-wal','-shm'].every(s=>!fs.existsSync(dest+s))&&hex(retentionDigest)&&hex(receiptsDigest));
+ const encrypted=Buffer.from(backup),sig=Buffer.from(signature),secret=Buffer.from(key),pinned=Object.freeze({...expected});let quarantine=null,db=null,plain=null;
  try{
   check(encrypted.length>=134&&encrypted.length<=cap&&encrypted.subarray(0,6).equals(magic)&&secret.length===32&&secret.some(x=>x!==0));
   const {verifySensitiveCheckpoint}=require('../.build/apps/api/src/core/sensitive-recovery-checkpoint.js');
   const p=await verifySensitiveCheckpoint(checkpoint,sig,encrypted,publicKey,pinned);check(p&&p.retentionDigest===retentionDigest&&p.receiptsDigest===receiptsDigest);
   const d=crypto.createDecipheriv('aes-256-gcm',secret,encrypted.subarray(6,18));d.setAAD(aad(p));d.setAuthTag(encrypted.subarray(-16));plain=Buffer.concat([d.update(encrypted.subarray(18,-16)),d.final()]);check(plain.subarray(0,16).equals(Buffer.from('SQLite format 3\0')));
-  const fd=fs.openSync(dest,'wx',0o600);created=true;try{fs.writeFileSync(fd,plain);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
-  db=new DatabaseSync(dest,{enableForeignKeyConstraints:true,allowExtension:false});db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;');
+  // A crash before the hold transaction leaves only an unmistakably quarantined
+  // file, never a final restored database. Publish the held copy by exclusive link.
+  quarantine=fs.mkdtempSync(path.join(dir,'.pcc-sensitive-UNVERIFIED-QUARANTINE-'));const pending=path.join(quarantine,'DO-NOT-RESTORE.sqlite');
+  fs.writeFileSync(path.join(quarantine,'UNVERIFIED.txt'),'Quarantine only. Never deploy or open as production.\n',{flag:'wx',mode:0o600});
+  const fd=fs.openSync(pending,'wx',0o600);try{fs.writeFileSync(fd,plain);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+  db=new DatabaseSync(pending,{enableForeignKeyConstraints:true,allowExtension:false});db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;');
   const inspected=inspectSnapshot(db,p.owner,p.recipient,p.generation);for(const k of Object.keys(inspected))check(inspected[k]===p[k]);
   db.exec('BEGIN IMMEDIATE');
   try{
@@ -61,8 +65,14 @@ async function restoreHeldCopy({root,output,checkpoint,signature,backup,publicKe
    for(const [t,w] of [['pcc_sensitive_authority','enabled<>0 OR reconciled<>0'],['pcc_sensitive_consent','revoked<>1'],['pcc_sensitive_credential','revoked<>1'],['pcc_sensitive_selection','revoked<>1'],['pcc_sensitive_stepup','revoked<>1']])check(db.prepare('SELECT COUNT(*) n FROM '+t+' WHERE '+w).get().n===0);
    check(db.prepare('PRAGMA integrity_check').get().integrity_check==='ok'&&db.prepare('PRAGMA foreign_key_check').all().length===0);db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e;}
-  db.close();db=null;created=false;return Object.freeze({status:'PCC_SENSITIVE_RESTORED_HELD',generation:p.generation,checkpointDigest:pinned.latestDigest,outputDigest:digest(fs.readFileSync(dest)),activationAllowed:false});
- }finally{db?.close();plain?.fill(0);secret.fill(0);if(created){for(const s of ['','-journal','-wal','-shm'])fs.rmSync(dest+s,{force:true});}}
+  db.close();db=null;
+  check(['-journal','-wal','-shm'].every(s=>!fs.existsSync(pending+s))&&['','-journal','-wal','-shm'].every(s=>!fs.existsSync(dest+s)));
+  const heldFd=fs.openSync(pending,'r+');try{fs.fsyncSync(heldFd);}finally{fs.closeSync(heldFd);}
+  const outputDigest=digest(fs.readFileSync(pending));
+  // linkSync is atomic and refuses an existing destination (unlike replace/rename).
+  fs.linkSync(pending,dest);check(digest(fs.readFileSync(dest))===outputDigest);
+  return Object.freeze({status:'PCC_SENSITIVE_RESTORED_HELD',generation:p.generation,checkpointDigest:pinned.latestDigest,outputDigest,activationAllowed:false});
+ }finally{db?.close();plain?.fill(0);secret.fill(0);if(quarantine)fs.rmSync(quarantine,{recursive:true,force:true});}
 }
 async function main(){
  check(process.argv.length===4);const root=rootPath(process.argv[2]),m=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(readFile(root,process.argv[3],8192)));

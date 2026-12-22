@@ -19,11 +19,11 @@ const readScope=(v:unknown,profile:string):SensitiveScope|null=>{
  return Object.freeze({...v,keyVersions:Object.freeze([...v.keyVersions])}) as SensitiveScope;
 };
 export function createSensitiveBrowserSession(session:SessionClient,instanceKey:string,domain:Domain,profileId:string){
- const feature=domain==='wellness'?'health':'productivity',controller=new AbortController(),signal=controller.signal,listeners=new Set<()=>void>();
- let fingerprint:string|null=null,read:Grant|null=null,scope:SensitiveScope|null=null,closed=false,timer:ReturnType<typeof setTimeout>|null=null,unsub=()=>{};
+ const feature=domain==='wellness'?'health':'documents',controller=new AbortController(),signal=controller.signal,listeners=new Set<()=>void>();
+ let fingerprint:string|null=null,read:Grant|null=null,scope:SensitiveScope|null=null,closed=false,timer:ReturnType<typeof setTimeout>|null=null,watch:ReturnType<typeof setInterval>|null=null,checking=false,unsub=()=>{};
  const baseCurrent=()=>!closed&&!signal.aborted&&session.canAccess(instanceKey,feature)&&!!session.csrfFor(instanceKey);
  const current=()=>baseCurrent()&&!!scope&&!!read&&Date.now()<Math.min(scope.expiresAtMs,read.expiresAtMs);
- function retire(){if(closed)return;closed=true;controller.abort();read=null;scope=null;fingerprint=null;if(timer!==null)clearTimeout(timer);unsub();for(const f of listeners)f();listeners.clear();}
+ function retire(){if(closed)return;closed=true;controller.abort();read=null;scope=null;fingerprint=null;if(timer!==null)clearTimeout(timer);if(watch!==null)clearInterval(watch);unsub();for(const f of listeners)f();listeners.clear();}
  unsub=session.subscribe(()=>{if(!baseCurrent())retire();});
  async function raw(path:string,init:RequestInit,grant?:Grant,protectedRead=true,extra?:Record<string,string>){
   if(!baseCurrent()||protectedRead&&!current()||grant&&grant.expiresAtMs<=Date.now())throw unavailable();
@@ -37,7 +37,7 @@ export function createSensitiveBrowserSession(session:SessionClient,instanceKey:
  }
  async function call(path:string,body?:unknown,grant?:Grant,protectedRead=true,extra?:Record<string,string>,requestSignal?:AbortSignal){
   const r=await raw(path,{method:body===undefined?'GET':'POST',...(requestSignal?{signal:requestSignal}:{}),...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})},grant,protectedRead,extra);
-  if(!r.ok)throw unavailable();const x=await boundedJson(r,200000);if(!exact(x,['ok','data'])||x.ok!==true||!baseCurrent()||protectedRead&&!current())throw unavailable();return x.data;
+  if(!r.ok){if(protectedRead&&body===undefined)retire();throw unavailable();}const x=await boundedJson(r,200000);if(!exact(x,['ok','data'])||x.ok!==true||!baseCurrent()||protectedRead&&!current())throw unavailable();return x.data;
  }
  async function step(purpose:Purpose):Promise<Grant>{
   if(!fingerprint||!baseCurrent()||!await session.verifyFeature(instanceKey,feature,signal))throw unavailable();
@@ -56,7 +56,9 @@ export function createSensitiveBrowserSession(session:SessionClient,instanceKey:
    if(!exact(p,['domains','fingerprints'])||!object(p.domains)||p.domains[domain]!==true||!Array.isArray(p.fingerprints)||p.fingerprints.length!==1||typeof p.fingerprints[0]!=='string'||! /^[a-f0-9]{64}$/.test(p.fingerprints[0]))throw unavailable();
    fingerprint=p.fingerprints[0];await call(base+'select',{domain,profileId},undefined,false);
    read=await step('read');const response=await call(base+'scope',undefined,undefined,false),s=readScope(response,profileId);if(!s||s.expiresAtMs>read.expiresAtMs||!baseCurrent())throw unavailable();
-   scope=s;timer=setTimeout(retire,Math.max(0,s.expiresAtMs-Date.now()));return s;
+   scope=s;timer=setTimeout(retire,Math.max(0,s.expiresAtMs-Date.now()));
+   // Only while unlocked; no polling inactive modules or background tabs.
+   watch=setInterval(()=>{if(checking||closed)return;if(document.hidden){retire();return;}checking=true;void verify(signal).finally(()=>{checking=false;});},30000);return s;
   }catch(e){retire();throw e;}
  }
  async function verify(requestSignal:AbortSignal){try{if(requestSignal.aborted||!current()||!await session.verifyFeature(instanceKey,feature,requestSignal))throw unavailable();const n=readScope(await call(base+'scope',undefined,undefined,true,undefined,requestSignal),profileId);if(!n||JSON.stringify(n)!==JSON.stringify(scope)||!current())throw unavailable();return true;}catch{if(!requestSignal.aborted)retire();return false;}}
