@@ -128,3 +128,24 @@ test('external signed recovery checkpoint rejects changed backup, signature, gen
  for(const bad of [{generation:5},{minWellnessEpoch:9},{latestDigest:'d'.repeat(64)}])a.equal(await verifySensitiveCheckpoint(raw,sig,backup,keys.publicKey,{...expected,...bad}),null);
  a.equal(await verifySensitiveCheckpoint(raw,sig,randomBytes(48),keys.publicKey,expected),null);a.equal(await verifySensitiveCheckpoint(raw,new Uint8Array(64),backup,keys.publicKey,expected),null);
 });
+
+test('one-use local enrolment authorisation atomically issues self-consent but no runtime enablement',async t=>{
+ const q=await authority(t),{createSensitiveEnrolment}=require('../.build/apps/api/src/core/sensitive-enrolment');
+ // Use the existing canonical session with a second, disabled empty domain.
+ q.db.prepare('INSERT INTO pcc_sensitive_authority VALUES(?,?,?,?,?,?,?,?,0,0,1)').run(q.ctx.principal.ownerId,q.ctx.recipientScope,'documents',4,1,2,3,5);
+ const ticket=await newSensitiveChallenge(),at=Date.now(),p={mode:'sensitive-enrolment-v1',origin,owner:q.ctx.principal.ownerId,recipient:q.ctx.recipientScope,authorityEpoch:1,recoveryEpoch:2,configRevision:3,generation:4,policyRevision:5,domain:'documents',profileId:'self',ticketHash:ticket.hash,validUntilMs:at+120000,consentUntilMs:at+86400000,write:true,import:false};
+ const consent={domain:p.domain,profileId:'self',read:true,write:true,import:false,expiresAtMs:p.consentUntilMs,accept:true};
+ const port=createSensitiveEnrolment(q.DB,JSON.stringify(p),q.config),begin=(c=consent,r=q.req(),key=ticket.challenge)=>port.begin(r,q.ctx,key,c,q.resolve);
+ a.equal(await begin({...consent,profileId:'mother'}),null);
+ a.equal(await begin({...consent,accept:false}),null);
+ a.equal(await begin(consent,q.req('wrong')),null);
+ a.equal(await begin(consent,q.req(),(await newSensitiveChallenge()).challenge),null);
+ const h=await begin();a.ok(h);a.equal(await begin(),null);
+ const f=fixture(),finish=(response,c=consent)=>port.finish(q.req(),q.ctx,ticket.challenge,c,h.challengeId,response,q.resolve);
+ a.equal(await finish(f.registration(h.challenge,{flags:0x41})),null);
+ a.equal(await finish(f.registration(h.challenge),{...consent,write:false}),null);
+ const result=await finish(f.registration(h.challenge));a.ok(result);a.equal(result.enabled,false);a.equal(await finish(f.registration(h.challenge)),null);
+ a.deepEqual({...q.db.prepare("SELECT kind,revision,read_allowed,write_allowed,import_allowed FROM pcc_sensitive_consent WHERE domain='documents'").get()},{kind:'self',revision:1,read_allowed:1,write_allowed:1,import_allowed:0});
+ a.equal(q.db.prepare("SELECT enabled FROM pcc_sensitive_authority WHERE domain='documents'").get().enabled,0);
+ a.equal(q.db.prepare("SELECT COUNT(*) n FROM pcc_sensitive_selection WHERE domain='documents'").get().n,0);
+});
