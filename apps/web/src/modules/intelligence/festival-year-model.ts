@@ -364,5 +364,21 @@ export function festivalDate(date:string):string{return new Intl.DateTimeFormat(
 export const festivalPast=(date:string,now:number):boolean=>date<istDay(now);
 export function nextFestivalMonth(rows:readonly Festival[],now:number):string|null{if(!Number.isSafeInteger(now)||now<0)return null;const day=istDay(now);const next=rows.filter(e=>e.date>=day).slice().sort((a,b)=>a.date.localeCompare(b.date))[0];return next?.date.slice(0,7)??null;}
 const DRIK_KANNADA="https://www.drikpanchang.com/kannada/calendar/kannada-calendar.html?geoname-id=1277333&year=";
-export function festivalSourceLabel(url:string):string{return url===DRIK_KANNADA+'2026'?'Drik Panchang Kannada calendar 2026':url===DRIK_KANNADA+'2027'?'Drik Panchang Kannada calendar 2027':url.includes('drikpanchang.com')?'Drik Panchang':url.includes('mypanchang.com')?'MyPanchang':url.includes('cosmapath.com')?'Cosmapath Kannada calendar':url.includes('stutimandir.com')?'Stuti Mandir':url.includes('sakshipost.com')?'Sakshi Post: Karnataka holidays 2026':url.includes('karnatakacalendar.in')?'Karnataka Calendar: government holidays 2027':url.includes('calendarkannada.com')?'Calendar Kannada':url.includes('dharmayana.in')?'Dharmayana':url.includes('prokerala.com')?'Prokerala':url.endsWith('.pdf')?'Karnataka notification':'Reviewed source';}
+const SOURCE_LABELS:ReadonlyMap<string,string>=new Map([
+ ['drikpanchang.com','Drik Panchang'],
+ ['mypanchang.com','MyPanchang'],
+ ['cosmapath.com','Cosmapath Kannada calendar'],
+ ['stutimandir.com','Stuti Mandir'],
+ ['sakshipost.com','Sakshi Post: Karnataka holidays 2026'],
+ ['karnatakacalendar.in','Karnataka Calendar: government holidays 2027'],
+ ['calendarkannada.com','Calendar Kannada'],
+ ['dharmayana.in','Dharmayana'],
+ ['prokerala.com','Prokerala']
+]);
+function sourceHost(url:string):string{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return '';}}
+export function festivalSourceLabel(url:string):string{
+ if(url===DRIK_KANNADA+'2026')return 'Drik Panchang Kannada calendar 2026';
+ if(url===DRIK_KANNADA+'2027')return 'Drik Panchang Kannada calendar 2027';
+ return SOURCE_LABELS.get(sourceHost(url))??(url.endsWith('.pdf')?'Karnataka notification':'Reviewed source');
+}
 export function festivalContextLinks(e:Festival):readonly {url:string;label:string}[]{return e.id==='bengaluru-karaga'?[{url:'https://bengaluruurban.nic.in/en/festival/karaga/',label:'Bengaluru Urban district: Karaga'}]:e.id==='dasara-observance'?[{url:'https://www.incredibleindia.gov.in/en/festivals-and-events/mysuru-dasara',label:'Incredible India: Mysuru Dasara'}]:[];}
