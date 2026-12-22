@@ -155,4 +155,6 @@ function createReadHandler(port:ReadPort,resolve:(r:Request)=>Promise<Applicatio
 
 // No transport is required or retained by the read-only route.
 export function createPublicNewsCacheRead(port:ReadPort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{return createReadHandler({db:port.db,policy:port.policy},resolve,clock);}
-export function createPublicNewsCacheRefresh(port:PublicNewsCachePort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{return createReadHandler({db:port.db,policy:port.policy},resolve,clock,access=>refreshPublicNewsCache({db:port.db,policy:{revision:port.policy.revision,validUntil:port.policy.validUntil},fetcher:port.fetcher},access));}
+// Temporary stage-9 source-cutover bridge. Preserve all signed admission and
+// request-shape checks, but never reserve, fetch or publish. GET stays unchanged.
+export function createPublicNewsCacheRefresh(port:PublicNewsCachePort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{return createReadHandler({db:port.db,policy:port.policy},resolve,clock,async()=>{throw Error('UNAVAILABLE');});}
