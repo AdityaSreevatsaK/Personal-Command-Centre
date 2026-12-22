@@ -58,3 +58,13 @@ CREATE TABLE pcc_sensitive_stepup(
 
 -- Transaction-local sentinel; a false pre/post condition aborts the entire D1 batch.
 CREATE TABLE pcc_sensitive_batch_guard(id TEXT PRIMARY KEY,passed INTEGER NOT NULL CHECK(passed=1));
+
+-- Retained per-profile key versions only; wellness root keys never enter D1.
+CREATE TABLE pcc_sensitive_key_version(
+ owner TEXT NOT NULL,recipient TEXT NOT NULL,domain TEXT NOT NULL,profile_id TEXT NOT NULL,
+ generation INTEGER NOT NULL CHECK(generation>0),consent_revision INTEGER NOT NULL CHECK(consent_revision>0),key_version INTEGER NOT NULL CHECK(key_version>0),
+ key_ref TEXT NOT NULL CHECK(length(key_ref) BETWEEN 1 AND 128 AND key_ref NOT GLOB '*[^A-Za-z0-9_-]*'),
+ retained INTEGER NOT NULL CHECK(retained IN(0,1)),revoked INTEGER NOT NULL CHECK(revoked IN(0,1)),
+ PRIMARY KEY(owner,recipient,domain,profile_id,generation,consent_revision,key_version),
+ FOREIGN KEY(owner,recipient,domain,profile_id) REFERENCES pcc_sensitive_consent(owner,recipient,domain,profile_id)
+);
