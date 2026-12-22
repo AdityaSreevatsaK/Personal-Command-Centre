@@ -111,6 +111,13 @@ export function homeTopStories(view:View,now:number=Date.now()):readonly Headlin
  return topNews(view.briefing.data?.items??[],new Date(now+330*60000).toISOString().slice(0,10));
 }
 
+const DAY_NAME=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'numeric',month:'long'});
+// Civil dates as people say them. Both are YYYY-MM-DD in India's time zone.
+export function newsDay(date:string,today:string):string{
+ const at=Date.parse(date+'T00:00:00Z'),age=(Date.parse(today+'T00:00:00Z')-at)/86400000;
+ return age===0?'Today':age===1?'Yesterday':DAY_NAME.format(at)+(date.slice(0,4)===today.slice(0,4)?'':' '+date.slice(0,4));
+}
+
 // Local extractive overview of the already validated reader response. No
 // additional fetch, user data, provider request, inferred facts or fuzzy merge.
 // Exact normalized headline groups retain each publisher's original link.

@@ -17,6 +17,7 @@ Successor integration after the annual calendar: private scoped display name, dy
 ### 23 December 2026: news desks (source, not yet deployed)
 
 - News is filed under seven desks and ranked by importance. Empty desks are hidden, and buying guides never lead or reach the homepage list. arXiv and UN Geneva are retired from the reader. No schema change.
+- Stories carry the publisher's own picture, relayed to the signed-in owner by story key. The News page leads with one large story, then picture cards by desk with everyday dates; feed details sit at the bottom.
 
 The material below is retained historical evidence, not the current activation or deployment procedure. Use [Pages production CI/CD](operations/PAGES-PRODUCTION-CICD.md) for current releases.
 
