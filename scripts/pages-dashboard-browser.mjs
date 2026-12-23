@@ -257,7 +257,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    return;
   }
   if(productivity){
-   await until(verified);await until(()=>b.run('location.hash==="#/planner"&&document.title==="TH - Tasks and Goals"&&!!document.querySelector(".pcc-productivity")'));assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,0,'direct planner must not mount Overview');
+   await until(verified);await until(()=>b.run('location.pathname==="/planner"&&document.title==="TH - Tasks and Goals"&&!!document.querySelector(".pcc-productivity")'));assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,0,'direct planner must not mount Overview');
    const section="document.querySelector('section[aria-label=\"Productivity\"]')";
    const lit=JSON.stringify;
    async function button(label,title=null){
