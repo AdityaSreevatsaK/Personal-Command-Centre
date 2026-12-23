@@ -36,6 +36,10 @@ Successor integration after the annual calendar: private scoped display name, dy
 
 - A token-only route and a GitHub Actions workflow can refresh public headlines every four hours with the app closed. It stays off until the [activation steps](operations/PAGES-PRODUCTION-CICD.md#four-hour-news-schedule-not-activated) are approved and completed: optional migration 0013 (`migrations/optional/`), scheduler token and an explicit flag.
 
+### 23 December 2026: task email digest (source, not activated)
+
+- A token-only route and a GitHub Actions workflow can email open high priority tasks that are overdue or due today or tomorrow, at 07:00 and 18:00 IST. It stays off until the [activation steps](operations/PAGES-PRODUCTION-CICD.md#task-email-not-activated) are approved and completed: optional migration 0014, four Pages secrets, one Actions secret and a flag. No real email has been sent.
+
 The material below is retained historical evidence, not the current activation or deployment procedure. Use [Pages production CI/CD](operations/PAGES-PRODUCTION-CICD.md) for current releases.
 
 ### 23 December 2026: success toasts (source, not yet deployed)

@@ -135,3 +135,42 @@ Activate in this order. Each production step needs the owner's approval.
 To stop, set the variable to anything else. Removing the Pages secret and redeploying returns reads to the six-hour table; leave the new table in place. To change the token, replace both secrets and redeploy.
 
 Cost: six runs a day, about 186 a month, each billed as one minute if billing applied. Standard runners are free for this public repository, and skipped runs use nothing. GitHub can disable schedules in a public repository after 60 days without repository activity. A run fails when every due feed fails, so that GitHub notifies the owner.
+
+## Task email (not activated)
+
+[pcc-task-email-schedule.yml](../../.github/workflows/pcc-task-email-schedule.yml) calls `POST /api/v1/scheduler/task-digest` just after 07:00 and 18:00 IST. The email lists open High priority tasks (not goals) that are overdue or due today or tomorrow: title and due date only, at most 50, soonest first. The subject is fixed. Nothing is sent when the list is empty. It goes from a Gmail account made for this app to the one address held in `PCC_TASK_EMAIL_RECIPIENT`; the request cannot change either.
+
+The Worker speaks SMTP to `smtp.gmail.com:465` over TLS with a Google app password, using Workers TCP sockets and no new dependency. Considered instead: the Gmail API (an OAuth client and a long-lived refresh token, and tokens of an app left in testing expire after seven days), a third-party mail API (another account that reads the task titles, usually needing a verified domain) and Cloudflare Email Routing (needs a domain on Cloudflare).
+
+The route answers 404 until all four Pages secrets below and `PCC_OWNER_PRIMARY_TASKS_POLICY` are valid. Each 07:00 or 18:00 slot is claimed in `pcc_task_email_slot` before sending, so a repeated call sends nothing. A send that certainly failed releases the claim; one whose outcome is unknown keeps it, so a digest can be missed but is not sent twice.
+
+Activate in this order. Each production step needs the owner's approval.
+
+1. Release the code. It changes `migrations/`, so publish it by manual workflow dispatch. Nothing changes in the app.
+2. Confirm that release is on protected master and verified in production. Its gate pins [0014_task_email_slot.sql](../../migrations/optional/0014_task_email_slot.sql) as optional and accepts the new secrets. An older gate stops every release once the table or a secret exists.
+3. Back up D1, then apply only that file, using the steps for [private records](#switching-on-private-records-notes-prompts-wellness) with a new folder: check the pins, copy only `0014_task_email_slot.sql` into its `migrations`, export and check the backup, expect only 0014 as pending, apply, then expect 0014 in `d1_migrations` and the `pcc_task_email_slot` table. Run the release gate as in step 5 there.
+4. Create a new Gmail account used only for this app, turn on 2-Step Verification, then create an app password for it (Google Account, Security, App passwords). Keep both passwords in the password manager.
+5. Generate a token of 64 lowercase hexadecimal characters on the owner's machine: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+6. With `node $wrangler pages secret put <name> --project-name taiyou-home`, entering each value at the prompt (production only, never preview), save in this order: `PCC_TASK_EMAIL_SENDER` (the new Gmail address), `PCC_TASK_EMAIL_APP_PASSWORD`, `PCC_TASK_EMAIL_RECIPIENT` (your address) and `PCC_TASK_EMAIL_SCHEDULER_TOKEN`.
+7. A Pages secret takes effect only with a new deployment. Let the next protected release publish it.
+8. Save the same token as the repository Actions secret `PCC_TASK_EMAIL_SCHEDULER_TOKEN`.
+9. Set the repository variable `PCC_TASK_EMAIL_ENABLED` to `true`. With a High priority task due today, run the workflow once by hand, expect `PCC_TASK_EMAIL_OK` and check the inbox and its spam folder. `PCC_TASK_EMAIL_OK` alone does not show that anything was sent: nothing due and an already sent slot report the same. A run by hand uses the current slot, so the scheduled run of that slot then sends nothing.
+
+To stop, set the variable to anything else; to remove access as well, delete the app password in the Google account. To change the token, replace both secrets and redeploy.
+
+A failed run prints `PCC_TASK_EMAIL_HTTP_<status> code=<code>` and GitHub notifies the owner. Run it again by hand, except after `EMAIL_UNCONFIRMED`, when the message may already have arrived.
+
+| Code | Meaning |
+| --- | --- |
+| `EMAIL_CONNECT` | No connection or greeting from Gmail |
+| `EMAIL_AUTH` | Address or app password refused |
+| `EMAIL_REJECTED` | Gmail refused the sender, recipient or message |
+| `EMAIL_UNCONFIRMED` | Sent without a clear answer; not retried |
+| `DATA_UNAVAILABLE` | D1 could not be read or written, for example migration 0014 is missing |
+
+Limits:
+
+- GitHub starts scheduled runs late by varying amounts and may drop one, so the email can arrive well after 07:00 or 18:00. A dropped run is not made up automatically. GitHub can also disable schedules after 60 days without repository activity.
+- Not verified until the first real run: outbound port 465 from this Pages project, and Gmail accepting the app password from Cloudflare addresses (Google may block the sign-in or raise a security alert). Gmail also limits daily sending, far above two messages a day.
+- The titles pass through Google and are stored in both mailboxes.
+- Two runs a day, about 62 a month; standard runners are free for this public repository.
