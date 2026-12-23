@@ -3,6 +3,8 @@ import type {CurrentBinding,ReadDatabase} from '../../core/productivity-reconcil
 import {isUtcInstant,type Page} from '../../../../../packages/shared-core/contracts';
 import type {Item,Kind,Result} from './domain';
 import type {Scope} from './handler';
+import type {PrivateRecordBox} from '../../core/private-records';
+import {openTaskPayload} from '../../core/task-content';
 export type ProductivityReadBinding=Readonly<Omit<CurrentBinding,'principal'>&{principal:Readonly<Pick<CurrentBinding['principal'],'kind'|'ownerId'|'sessionId'|'issuer'|'subject'|'expiresAtMs'|'revoked'>>;scopeExpiresAtMs:number}>;
 export type RoundGuard=Readonly<{statements:Parameters<ReadDatabase['batch']>[0];accept:(results:Awaited<ReturnType<ReadDatabase['batch']>>)=>boolean}>;
 const bad=(code:'INVALID_INPUT'|'UNAVAILABLE'|'FORBIDDEN'):Result<never>=>({ok:false,code});
@@ -30,15 +32,15 @@ const select=(single:boolean)=>`SELECT h.owner AS auth_owner,h.session_id,h.issu
  WHERE h.owner=? AND h.session_id=? AND h.issuer=? AND h.subject=? AND h.epoch=? AND h.expires_at=? AND h.revoked=0 AND h.issued_at>=0 AND h.issued_at<=${dbNow}
  AND a.active=1 AND a.reconciled=1 AND b.recipient=? AND b.recovery_epoch=? AND b.config_revision=? AND b.enabled=1 AND b.reconciled=1
  AND ${dbNow}>=? AND ${dbNow}<h.expires_at AND ${dbNow}<? ORDER BY s.id COLLATE BINARY LIMIT ?`;
-function decodeSource(r:Record<string,unknown>,owner:string,kind:Kind):Item{
- const x=json(r.payload,65536);
+async function decodeSource(r:Record<string,unknown>,owner:string,kind:Kind,box:PrivateRecordBox|null):Promise<Item>{
+ const x=await openTaskPayload(json(r.payload,65536),box);
  if(!record(x)||!exact(x,['ownerScope','id','kind','title','due','priority','category','status','deleted','revision','createdAt','updatedAt','generation','milestones'])||r.source_owner!==owner||r.kind!==kind||x.ownerScope!==owner||x.kind!==kind||!opaque(x.id)||r.id!==x.id||r.source_key!==JSON.stringify([owner,kind,x.id])||!line(x.title,200)||!(x.due===null||isUtcInstant(x.due))||!(x.priority==='low'||x.priority==='normal'||x.priority==='high')||!(x.category===null||line(x.category,64))||!(x.status==='open'||x.status==='complete')||x.deleted!==false||!integer(x.revision)||r.revision!==x.revision||!isUtcInstant(x.createdAt)||!isUtcInstant(x.updatedAt)||x.updatedAt<x.createdAt||!(x.generation===null||integer(x.generation,0))||r.generation!==x.generation||!Array.isArray(x.milestones)||x.milestones.length>50||(kind==='task'&&x.milestones.length!==0))throw Error('stored item');
  const ids=new Set<string>();const milestones=x.milestones.map((m:unknown)=>{if(!record(m)||!exact(m,['id','title','done'])||!opaque(m.id)||ids.has(m.id)||!line(m.title,200)||typeof m.done!=='boolean')throw Error('stored milestone');ids.add(m.id);return {id:m.id,title:m.title,done:m.done};});
  return {ownerScope:owner,id:x.id,kind,title:x.title,due:x.due,priority:x.priority,category:x.category,status:x.status,deleted:false,revision:x.revision,createdAt:x.createdAt,updatedAt:x.updatedAt,generation:x.generation,milestones};
 }
 /** Trusted core must inject a current verified binding, primary DB and independent
  * cursor signing key. No default secret, client-supplied scope or mutation method. */
-export function createPersistentProductivityRead(db:ReadDatabase,binding:ProductivityReadBinding,cursorKey:CryptoKey,clock:()=>number){
+export function createPersistentProductivityRead(db:ReadDatabase,binding:ProductivityReadBinding,cursorKey:CryptoKey,clock:()=>number,box:PrivateRecordBox|null=null){
  // Copy only the canonical metadata; do not retain the caller's raw CSRF.
  const {kind,ownerId:owner,sessionId,issuer,subject,expiresAtMs,revoked}=binding.principal;
  const p={kind,ownerId:owner,sessionId,issuer,subject,expiresAtMs,revoked};
@@ -66,15 +68,15 @@ export function createPersistentProductivityRead(db:ReadDatabase,binding:Product
   const batch=await db.batch([...leading,...queries.map(({kind,id,limit,single})=>db.prepare(select(single)).bind(kind,id,owner,p.sessionId,p.issuer,p.subject,b.authorityEpoch,p.expiresAtMs,b.recipientScope,b.recoveryEpoch,b.configRevision,b.requestNowMs,b.scopeExpiresAtMs,limit))]);
   const after=clock();if(batch.length!==leading.length+queries.length||!validTime(after)||after<now)throw Error('read');
   if(guard&&!guard.accept(batch.slice(0,leading.length)))throw Error('guard');
-  return queries.map(({kind,id,limit,single},index)=>{
+  return Promise.all(queries.map(async({kind,id,limit,single},index)=>{
    const out=batch[leading.length+index];if(out?.success!==true||!Array.isArray(out.results)||out.results.length<1||out.results.length>limit)throw Error('read');
   const items:Item[]=[];let previous=single?'':id;
   for(const r of out.results){if(!record(r)||r.auth_owner!==owner||r.session_id!==p.sessionId||r.issuer!==p.issuer||r.subject!==p.subject||r.authority_epoch!==b.authorityEpoch||r.expires_at!==p.expiresAtMs||r.revoked!==0||r.auth_active!==1||r.auth_reconciled!==1||r.recipient!==b.recipientScope||r.recovery_epoch!==b.recoveryEpoch||r.config_revision!==b.configRevision||r.enabled!==1||r.scope_reconciled!==1||!integer(r.now_ms,0)||r.now_ms<b.requestNowMs||r.now_ms>=b.scopeExpiresAtMs||!integer(r.issued_at,0)||r.issued_at>r.now_ms)throw Error('authority');
    if(r.source_key===null){if(out.results.length!==1||r.id!==null||r.payload!==null)throw Error('empty');continue;}
-   const item=decodeSource(r,owner,kind);if((single&&item.id!==id)||item.id<=previous)throw Error('order');previous=item.id;items.push(item);
+   const item=await decodeSource(r,owner,kind,box);if((single&&item.id!==id)||item.id<=previous)throw Error('order');previous=item.id;items.push(item);
   }
    return {items,observedAtMs:after};
-  });
+  }));
  }
  async function query(kind:Kind,id:string,limit:number,single:boolean):Promise<{items:Item[];observedAtMs:number}>{
   const result=(await queryMany([{kind,id,limit,single}]))[0];if(!result)throw Error('read');return result;
