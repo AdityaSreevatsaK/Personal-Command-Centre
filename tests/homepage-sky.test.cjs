@@ -74,7 +74,7 @@ test('a full feed is trimmed to the saved size limit, keeps every desk and drops
  const kept=batch.items.map(x=>x.title);assert.equal(kept.filter(t=>t.startsWith('Karnataka')).length,1);assert.ok(kept.includes('RBI imposes penalty on lender'));assert.ok(kept.some(t=>t.startsWith('India clinch')));assert.equal(kept.filter(t=>t.startsWith('Court')).length,8);
  assert.equal(importReaderSnapshot('ht-india',saved.replace('hindustantimes.com','example.com'),policy,observedAt),null);
 });
-test('a reader group merges its feeds, survives a failed one and accepts only its own sections',async()=>{
+test('a reader group merges its feeds, needs its primary one and accepts only its own sections',async()=>{
  const observedAt=new Date(now).toISOString(),policy={source:'ht-technology',revision:1,validUntil:new Date(now+86400000).toISOString(),display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false};
  const [ht,business,sport]=readerFeedUrls('ht-technology'),picture='https://th-i.thgim.com/public/incoming/a1/article71800001.ece/alternates/LANDSCAPE_1200/A%20photo.jpg';
  const item=(title,link)=>'<item><title>'+title+'</title><link>'+link+'</link><pubDate>Sun, 10 Jan 2027 08:00:00 +0530</pubDate><media:content medium="image" url="'+picture+'"/></item>';
@@ -85,6 +85,8 @@ test('a reader group merges its feeds, survives a failed one and accepts only it
  assert.deepEqual(batch.items.map(x=>[x.id,x.publisher]).sort(),[['ht:101797829934001','Hindustan Times'],['th:71800001','The Hindu']]);
  assert.equal(batch.items.find(x=>x.id==='th:71800001').image,picture.replace('1200','615'));
  assert.deepEqual(importReaderSnapshot('ht-technology',readerSnapshot(batch),policy,observedAt),batch);
+ // Further feeds alone would overwrite the saved primary stories.
+ const {[ht]:_primary,...furtherOnly}=feeds;assert.equal(await read(furtherOnly),null);
  assert.equal(await read({}),null);assert.equal(readerImage('ht-technology',picture.replace('th-i.thgim.com','th-i.thgim.com.evil.example')),null);
 });
 const {quickAddCommand,createQuickAdd}=require('../.build/apps/web/src/modules/productivity/quick-add.js');

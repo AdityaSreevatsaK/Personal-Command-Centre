@@ -201,11 +201,13 @@ export async function fetchFeed(s:Source,p:SourcePolicy,now:string,signal:AbortS
  const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>MAX_FEED_BYTES)){report('declared_cap');return null;}
  phase='stream_failure';const reader=response.body.getReader();try{const decoder=new TextDecoder('utf-8',{fatal:true});let raw='';for(;;){if(signal.aborted){report('policy_or_abort');return null;}phase='stream_failure';const chunk=await reader.read();if(chunk.done)break;n+=chunk.value.length;if(n>MAX_FEED_BYTES){report('stream_cap');return null;}phase='utf8_failure';raw+=decoder.decode(chunk.value,{stream:true});}phase='utf8_failure';raw+=decoder.decode();if(signal.aborted){report('policy_or_abort');return null;}report('body_complete');return importFeed(s,raw,p,now,now,firstParty,observer,feed?EXTRA_FEED_ENTRIES:undefined);}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}}catch{report(signal.aborted?'policy_or_abort':phase);return null;}
 }
-// Every feed of one reader group, merged. A failed feed is left out; the group
-// fails only when none of its feeds is usable.
+// Every feed of one reader group, merged. A failed further feed is left out. A
+// failed primary feed fails the group, so that the saved row, and with it the
+// primary publisher's stories, is kept and shown as stale.
 export async function fetchReaderGroup(s:Source,p:SourcePolicy,now:string,signal:AbortSignal,fetcher:typeof fetch,firstParty:(url:string)=>boolean):Promise<SourceBatch|null>{
- const batches=(await Promise.all(readerFeedUrls(s).map((_url,feed)=>fetchFeed(s,p,now,signal,fetcher,firstParty,undefined,feed)))).filter(b=>b!==null);
- const first=batches[0];if(!first||batches.length===1)return first??null;
+ const [first,...further]=await Promise.all(readerFeedUrls(s).map((_url,feed)=>fetchFeed(s,p,now,signal,fetcher,firstParty,undefined,feed)));
+ if(!first)return null;
+ const batches=[first,...further.filter(b=>b!==null)];if(batches.length===1)return first;
  // A story listed in two feeds is kept once: a saved row may not repeat an id.
  const items=new Map(batches.flatMap(b=>b.items).map(h=>[h.id,h]));
  return {...first,items:selectReaderBatch([...items.values()],p,now,true)};

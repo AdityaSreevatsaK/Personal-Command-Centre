@@ -119,7 +119,7 @@ export async function refreshPublicNewsCache(port:Readonly<{db:AuthDatabase;poli
    await fresh();
    const outcomes=await Promise.allSettled(accepted.map(async({s,attempted})=>{
     const started=now(),signal=AbortSignal.any([requestSignal,AbortSignal.timeout(Math.min(5000,deadline-started))]);
-    // The timeout may drop a slow feed while the group's other feeds still count.
+    // The timeout may drop a slow further feed while the group's other feeds still count.
     const batch=await fetchReaderGroup(s,policy(p,s),new Date(started).toISOString(),signal,port.fetcher,url=>publicReaderLink(s,url));
     if(requestSignal.aborted||!batch)return null;
     const bytes=readerSnapshot(batch);
