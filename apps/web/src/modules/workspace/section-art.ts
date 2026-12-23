@@ -15,7 +15,7 @@ const dot=(cx:number,cy:number,r:number,fill=white,more:Shape[1]={}):Shape=>['ci
 // A tile-coloured edge separates two white shapes that overlap.
 const edged={stroke:cutout,strokeWidth:2.4};
 
-// White on every tile colour is at least 3:1.
+// White on every tile colour is at least 4:1.
 export const sectionArt:Readonly<Record<SectionIconName,SectionArt>>={
  overview:{tile:'#7b6d64',shapes:[
   path('M22.4 9.3a2.5 2.5 0 0 1 3.2 0l13.5 11.4a2.5 2.5 0 0 1 .9 1.9V37a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3V22.6a2.5 2.5 0 0 1 .9-1.9Z'),
