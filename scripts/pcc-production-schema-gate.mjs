@@ -78,9 +78,9 @@ export const gatewaySQL="SELECT (SELECT COUNT(*) FROM tx_source WHERE kind='gate
 export const basePolicies=['PCC_AUTH_KEY_HEX','PCC_PILOT_CONFIG'];
 export const policyNames=stage=>[...basePolicies,'PCC_OWNER_PRIMARY_TASKS_POLICY','PCC_PUBLIC_NEWS_POLICY',...(stage>=9?['PCC_OWNER_PRIMARY_GATEWAY_POLICY']:[])];
 export const optionalAI=stage=>stage===10?['PCC_PUBLIC_AI_POLICY','PCC_PUBLIC_AI_GROQ_KEY','PCC_PUBLIC_AI_CF_KEY','PCC_PUBLIC_AI_CF_ACCOUNT']:[];
-// Greeting name and weather area are presentation only: a release must work with or without them.
+// Greeting name, weather area and news scheduler token: a release must work with or without them.
 // Listed here so target() still requires secret_text and denies it in preview.
-export const optionalPolicies=stage=>[...(stage>=9?['PCC_OWNER_PRESENTATION','PCC_WEATHER_LOCATION']:[]),...optionalAI(stage)];
+export const optionalPolicies=stage=>[...(stage>=9?['PCC_OWNER_PRESENTATION','PCC_WEATHER_LOCATION','PCC_NEWS_SCHEDULER_TOKEN']:[]),...optionalAI(stage)];
 export function pinnedFiles(dir,stage){
  check([7,8,9,10].includes(stage),'PCC_STAGE_DENIED');
  const expected=migrationPins.slice(0,stage),names=fs.readdirSync(dir).filter(n=>n.endsWith('.sql')).sort();

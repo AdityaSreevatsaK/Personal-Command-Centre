@@ -30,6 +30,10 @@ Successor integration after the annual calendar: private scoped display name, dy
 
 - Opening the homepage or News page, or returning to its tab, refreshes news in the background when a feed is due. One automatic attempt per waiting period, silent on failure, no migration or setting.
 
+### 23 December 2026: four-hour news schedule (source, not activated)
+
+- A token-only route and a GitHub Actions workflow can refresh public headlines every four hours with the app closed. It stays off until the [activation steps](operations/PAGES-PRODUCTION-CICD.md#four-hour-news-schedule-not-activated) are approved and completed: proposed migration, scheduler token and an explicit flag.
+
 The material below is retained historical evidence, not the current activation or deployment procedure. Use [Pages production CI/CD](operations/PAGES-PRODUCTION-CICD.md) for current releases.
 
 ## Historical roadmap and checkpoints
