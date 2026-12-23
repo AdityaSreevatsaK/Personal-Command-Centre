@@ -3,6 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {parseCsv,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
+const {planDaySave}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -51,6 +52,17 @@ test('a stale write is refused and a checked key can never apply later',async t=
  a.equal((await f.get('/'+id+'/days')).data.days[0].steps,100);
  f.db.exec('UPDATE auth_session SET revoked=1');
  a.equal((await f.put(day(400,1))).status,503);
+});
+test('a form sends nothing over a change it has not shown',()=>{
+ const day=(date,steps)=>({date,weightG:null,steps}),data=(revision,...days)=>({profileId:'p',revisions:{'2026-01':revision},days});
+ const seen=day('2026-01-30',100),typed={date:'2026-01-30',weightG:70000,steps:null};
+ // Another device changed the day, and the page has read it again.
+ const newer=data(2,day('2026-01-30',200));
+ a.equal(planDaySave(newer,seen,typed,false),null);
+ a.equal(planDaySave(newer,null,typed,true),null);
+ a.deepEqual(planDaySave(newer,day('2026-01-30',200),typed,true),{day:{date:'2026-01-30',weightG:70000,steps:200},expected:2});
+ // A change to another day of the month is nothing this form could overwrite.
+ a.equal(planDaySave(data(3,day('2026-01-29',5),seen),seen,typed,false).expected,3);
 });
 test('Pacer CSV: quoting, units, disagreeing rows and damaged files',()=>{
  const bytes=text=>new TextEncoder().encode(text);

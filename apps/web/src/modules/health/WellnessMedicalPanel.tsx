@@ -2,7 +2,7 @@ import React,{useState,type FormEvent} from 'react';
 import {decodeMedical,MAX_MEDICAL_RECORDS,type Ailment,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessMedical} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {formatDay} from './wellness-series';
-import {blocked,ConfirmDelete,useOpeningFocus} from './WellnessForms';
+import {blocked,ChangedNotice,ConfirmDelete,useCheckedSave,useOpeningFocus} from './WellnessForms';
 type Props={client:WellnessClient;write:WellnessWrite;profileId:string;fresh:boolean};
 type Draft=Readonly<{name:string;notes:string;status:string;onset:string;dosage:string;schedule:string;start:string;end:string}>;
 const blank:Draft={name:'',notes:'',status:'active',onset:'',dosage:'',schedule:'',start:'',end:''};
@@ -10,19 +10,22 @@ const WORDS={'health-condition':{title:'Ailments',one:'ailment',ended:'resolved'
 const isMedicine=(data:MedicalData):data is Medicine=>'dosage' in data;
 const draftOf=(data:MedicalData):Draft=>isMedicine(data)?{...blank,...data,start:data.start??'',end:data.end??''}:{...blank,...data,onset:data.onset??''};
 function MedicalForm({client,write,profileId,kind,record,onDone}:Omit<Props,'fresh'>&{kind:MedicalKind;record:MedicalRecord|null;onDone:()=>void}){
- const [draft,setDraft]=useState<Draft>(()=>record?draftOf(record.data):blank),[error,setError]=useState(''),first=useOpeningFocus<HTMLInputElement>(),words=WORDS[kind];
+ const [draft,setDraft]=useState<Draft>(()=>record?draftOf(record.data):blank),[error,setError]=useState(''),first=useOpeningFocus<HTMLInputElement>(),words=WORDS[kind],save=useCheckedSave(client,write,onDone);
+ // The revision the typed values are based on, not the latest one read.
+ const [base,setBase]=useState(record?.revision??0),newer=record&&record.revision!==base?record:null;
  const field=(name:keyof Draft)=>({value:draft[name],onChange:(event:{target:{value:string}})=>{const {value}=event.target;setDraft(d=>({...d,[name]:value}));}});
  async function submit(event:FormEvent){
-  event.preventDefault();const {name,notes,status,onset,dosage,schedule,start,end}=draft,shared={name:name.trim(),status,notes:notes.trim()};
+  event.preventDefault();if(newer)return;const {name,notes,status,onset,dosage,schedule,start,end}=draft,shared={name:name.trim(),status,notes:notes.trim()};
   const data=decodeMedical(kind,kind==='health-condition'?{...shared,onset:onset||null}:{...shared,dosage:dosage.trim(),schedule:schedule.trim(),start:start||null,end:end||null});
   if(!data){setError(!shared.name?'Enter a name.':start&&end&&start>end?'The end date is before the start date.':'Check the dates and the length of each field.');return;}
-  setError('');if(await client.write({command:'save-medical',profileId,kind,id:record?.id??null,data,expected:record?.revision??0}))onDone();
+  setError('');await save({command:'save-medical',profileId,kind,id:record?.id??null,data,expected:base});
  }
  return <form className="wellness-form" noValidate onSubmit={event=>void submit(event)}><h4>{record?'Edit '+words.one:'Add '+(kind==='health-condition'?'an ':'a ')+words.one}</h4><div className="wellness-fields"><label>Name<input ref={first} maxLength={120} required autoComplete="off" {...field('name')}/></label><label>Status<select {...field('status')}><option value="active">Active</option><option value={words.ended}>{words.ended[0]!.toUpperCase()+words.ended.slice(1)}</option></select></label>
   {kind==='health-condition'?<label>Started on<input type="date" {...field('onset')}/></label>:<><label>Dose as prescribed<input maxLength={120} autoComplete="off" {...field('dosage')}/></label><label>When it is taken<input maxLength={120} autoComplete="off" {...field('schedule')}/></label><label>Started on<input type="date" {...field('start')}/></label><label>Ended on<input type="date" {...field('end')}/></label></>}</div>
-  <label>Notes<textarea rows={3} maxLength={1200} {...field('notes')}/></label><p className="wellness-error" role="alert">{error}</p><div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={blocked(write)}>Save</button><button type="button" onClick={onDone}>Cancel</button></div></form>;
+  <label>Notes<textarea rows={3} maxLength={1200} {...field('notes')}/></label>{newer&&<ChangedNotice saved={summary(newer.data)} onLoad={()=>{setDraft(draftOf(newer.data));setBase(newer.revision);setError('');}} onKeep={()=>setBase(newer.revision)}/>}<p className="wellness-error" role="alert">{error}</p><div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={blocked(write)||!!newer}>Save</button><button type="button" onClick={onDone}>Cancel</button></div></form>;
 }
 const details=(data:Ailment|Medicine):readonly (readonly [string,string])[]=>(isMedicine(data)?[['Dose',data.dosage],['Taken',data.schedule],['Started',data.start?formatDay(data.start):''],['Ended',data.end?formatDay(data.end):'']] as const:[['Started',data.onset?formatDay(data.onset):'']] as const).filter(([,value])=>value!=='');
+const summary=(data:Ailment|Medicine)=>[data.name,data.status,...details(data).map(([label,value])=>label+': '+value),...(data.notes?['Notes: '+data.notes]:[])].join(' · ');
 function MedicalSection({kind,records,...props}:Props&{kind:MedicalKind;records:readonly MedicalRecord[]}){
  const [open,setOpen]=useState<Readonly<{kind:'add'}>|Readonly<{kind:'edit'|'delete';id:string}>|null>(null),{client,write,profileId,fresh}=props,words=WORDS[kind],busy=blocked(write)||!fresh,close=()=>setOpen(null);
  const ordered=[...records].sort((a,b)=>Number(a.data.status!=='active')-Number(b.data.status!=='active')||a.data.name.localeCompare(b.data.name));

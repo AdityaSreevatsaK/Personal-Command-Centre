@@ -1,11 +1,21 @@
 // Turns recorded days into chart points. A point without a record is null, never
 // zero, and a line is never drawn across it.
 import {date,validValue} from '../../../../api/src/modules/health/domain';
-import type {WellnessDay,WellnessMetric} from '../../../../api/src/modules/health/wellness';
+import {monthOf,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type WellnessRange=7|30|90|'all';
 export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
 export type Series=Readonly<{unit:'day'|'week'|'month';points:readonly SeriesPoint[];recorded:number;total:number}>;
 export type Summary=Readonly<{latest:Readonly<{date:string;value:number}>|null;change:number|null;average:number|null;recorded:number}>;
+export const sameDay=(a:WellnessDay|null,b:WellnessDay|null)=>(a?.weightG??null)===(b?.weightG??null)&&(a?.steps??null)===(b?.steps??null);
+// The save a day form may send. `seen` is the saved day the person had in front
+// of them; if it has changed since, nothing is sent until they have seen it.
+export function planDaySave(data:WellnessDays,seen:WellnessDay|null,typed:WellnessDay,adding:boolean):Readonly<{day:WellnessDay;expected:number}>|null{
+ const current=data.days.find(x=>x.date===typed.date)??null;
+ if(!sameDay(seen,current))return null;
+ // Adding to a recorded day fills or replaces only the values that were typed.
+ const kept=adding?current:null;
+ return {day:{date:typed.date,weightG:typed.weightG??kept?.weightG??null,steps:typed.steps??kept?.steps??null},expected:data.revisions[monthOf(typed.date)]??0};
+}
 export function addDays(day:string,offset:number):string{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);}
 const between=(a:string,b:string)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);
 const mean=(values:readonly number[])=>Math.round(values.reduce((a,b)=>a+b,0)/values.length);

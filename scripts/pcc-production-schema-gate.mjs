@@ -77,7 +77,7 @@ export const readySQL="SELECT (SELECT COUNT(*) FROM tx_authority) AS authorities
 export const gatewaySQL="SELECT (SELECT COUNT(*) FROM tx_source WHERE kind='gateway-directory' AND id='directory') AS gateway,(SELECT COUNT(*) FROM tx_source s JOIN tx_authority a ON a.owner=s.owner JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner AND t.recipient=a.recipient AND t.recovery_epoch=a.recovery_epoch AND t.allowed=1 WHERE s.kind='gateway-directory' AND s.id='directory') AS retained";
 export const basePolicies=['PCC_AUTH_KEY_HEX','PCC_PILOT_CONFIG'];
 export const policyNames=stage=>[...basePolicies,'PCC_OWNER_PRIMARY_TASKS_POLICY','PCC_PUBLIC_NEWS_POLICY',...(stage>=9?['PCC_OWNER_PRIMARY_GATEWAY_POLICY']:[])];
-export const optionalAI=stage=>stage===10?['PCC_PUBLIC_AI_POLICY','PCC_PUBLIC_AI_GROQ_KEY','PCC_PUBLIC_AI_CF_KEY','PCC_PUBLIC_AI_CF_ACCOUNT']:[];
+export const optionalAI=stage=>stage>=10?['PCC_PUBLIC_AI_POLICY','PCC_PUBLIC_AI_GROQ_KEY','PCC_PUBLIC_AI_CF_KEY','PCC_PUBLIC_AI_CF_ACCOUNT']:[];
 // Greeting name, weather area and private record key: a release must work with or without them.
 // Listed here so target() still requires secret_text and denies it in preview.
 export const optionalPolicies=stage=>[...(stage>=9?['PCC_OWNER_PRESENTATION','PCC_WEATHER_LOCATION','PCC_PRIVATE_DATA_KEY']:[]),...optionalAI(stage)];
