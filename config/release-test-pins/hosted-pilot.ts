@@ -11,6 +11,7 @@ import type {CompositionOptions} from './core/authenticated-application';
 import {createAssembledApplication,type ReadPorts} from './core/assembled-application';
 import {createWeatherRead} from './modules/weather/weather-route';
 import {createCalendarRead} from './modules/calendar/calendar-route';
+import {createGitHubRead} from './modules/github/github-route';
 import {createPrivateRecordBox} from './core/private-records';
 import {readPublicNewsPolicy} from './modules/intelligence/public-news-cache';
 import {handleNewsSchedule,newsSchedulerToken,NEWS_SCHEDULE_PATH} from './modules/intelligence/news-scheduler';
@@ -48,7 +49,7 @@ function configuredDisplayName(raw:unknown,c:Config):string|null{
  }catch{return null;}
 }
 export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=Date.now){
- const weather=createWeatherRead(transport,clock),calendar=createCalendarRead(transport,clock);
+ const weather=createWeatherRead(transport,clock),calendar=createCalendarRead(transport,clock),github=createGitHubRead(transport,clock);
  return Object.freeze({async fetch(request:Request,env:PilotBindings):Promise<Response>{
  const mode=diagnosticMode(env.PCC_CALLBACK_DIAGNOSTIC);
  const probe=mode?await beginInitialisationProbe(request,env.PCC_CALLBACK_DIAGNOSTIC,clock):null;
@@ -103,7 +104,7 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  const gatewayPolicy=parseOwnerPrimaryGatewayPolicy(env.PCC_OWNER_PRIMARY_GATEWAY_POLICY,c);
  // Optional: without a valid key only private records are unavailable.
  const privateBox=c.mode==='owner-read-only'?await createPrivateRecordBox(env.PCC_PRIVATE_DATA_KEY):null;
- const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(c.mode==='owner-read-only'?{allowPreferenceWrites:true,ownerNotes:true,weather:weather(env.PCC_WEATHER_LOCATION),calendar:calendar(env.PCC_GOOGLE_CALENDAR_ICS_URL)}:{}),...(primary?{ownerPrimaryProductivity:primary}:{}),...(gatewayPolicy?{ownerPrimaryGateway:{db:env.DB,policy:gatewayPolicy}}:{}),...(privateBox?{privateRecords:{db:env.DB,box:privateBox}}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
+ const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(c.mode==='owner-read-only'?{allowPreferenceWrites:true,ownerNotes:true,weather:weather(env.PCC_WEATHER_LOCATION),calendar:calendar(env.PCC_GOOGLE_CALENDAR_ICS_URL),github}:{}),...(primary?{ownerPrimaryProductivity:primary}:{}),...(gatewayPolicy?{ownerPrimaryGateway:{db:env.DB,policy:gatewayPolicy}}:{}),...(privateBox?{privateRecords:{db:env.DB,box:privateBox}}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
  stage='ROOT_RESPONSE_UNVERIFIED';
  // A diagnostic request cannot carry a session or be passed to OAuth; only
  // exercise the anonymous static entry on the exact query-free root.
