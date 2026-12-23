@@ -3,16 +3,16 @@ import {GatewayLauncher} from './GatewayLauncher';
 import {PersistentGatewayLauncher} from './PersistentGatewayLauncher';
 import type {Scope} from './persistent-shortcuts';
 import type {DirectoryController,GatewayPort} from './directory-controller';
-import {openGatewayViews} from './gateway-host';
+import {openGatewayViews,type Opening} from './gateway-host';
 import type {PersistentShortcuts} from './persistent-shortcuts';
 
 // Host supplies a verified session instance key and trusted adapter. No demo fallback.
-export function ConnectedGateway({port,sessionKey,shortcutScope}:{port:GatewayPort;sessionKey:string;shortcutScope?:Scope|undefined}){
- return <BoundGateway key={sessionKey} port={port} shortcutScope={shortcutScope}/>;
+export function ConnectedGateway({port,sessionKey,shortcutScope,first}:{port:GatewayPort;sessionKey:string;shortcutScope?:Scope|undefined;first:Opening['first']}){
+ return <BoundGateway key={sessionKey} port={port} shortcutScope={shortcutScope} first={first}/>;
 }
-function BoundGateway({port,shortcutScope}:{port:GatewayPort;shortcutScope?:Scope|undefined}){
+function BoundGateway({port,shortcutScope,first}:{port:GatewayPort;shortcutScope?:Scope|undefined;first:Opening['first']}){
  const [bound,setBound]=useState<{port:GatewayPort;scope:Scope|undefined;controller:DirectoryController;shortcuts:PersistentShortcuts|null}|null>(null);
- useEffect(()=>{const views=openGatewayViews(port,shortcutScope);setBound({port,scope:shortcutScope,...views});return views.dispose;},[port,shortcutScope]);
+ useEffect(()=>{const views=openGatewayViews(port,shortcutScope,first);setBound({port,scope:shortcutScope,...views});return views.dispose;},[port,shortcutScope,first]);
  if(!bound||bound.port!==port||bound.scope!==shortcutScope)return <section className="gateway" aria-label="Gateway workspace" aria-busy="true"><p className="gw-empty" role="status">Loading application directory…</p></section>;
  return <GatewayView controller={bound.controller} shortcuts={bound.shortcuts}/>;
 }

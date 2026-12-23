@@ -6,31 +6,57 @@ const {createGatewayTransport}=require('../.build/apps/web/src/modules/gateway/t
 const {shareQueued}=require('../.build/apps/web/src/core/share-queued');
 const {createCalendarClient}=require('../.build/apps/web/src/modules/calendar/calendar-client');
 const scope={ownerId:'synthetic-owner',viewKey:'synthetic-view',authorityEpoch:1,visibility:'approved'};
-const SESSION='/api/v1/session/getSessionScope',SCOPE='/api/v1/launcher/getApplicationScope',DIRECTORY='/api/v1/launcher/getApplicationDirectory',SHORTCUTS='/api/v1/launcher/shortcuts';
+const SESSION='/api/v1/session/getSessionScope',ALL='/api/v1/launcher/getApplications',SCOPE='/api/v1/launcher/getApplicationScope',DIRECTORY='/api/v1/launcher/getApplicationDirectory',SHORTCUTS='/api/v1/launcher/shortcuts';
 const settle=async done=>{for(let i=0;i<200&&!done();i++)await new Promise(r=>setImmediate(r));a.ok(done(),'timed out');};
 async function open(t,override={}){
  const csrf='A'.repeat(43),expiresAtMs=Date.now()+600000,log=[];
- const bodies={[SCOPE]:()=>scope,[DIRECTORY]:()=>({scope,projection:{scope,complete:true,categories:[],links:[]},writeAdmission:'clear'}),
+ const base={[SCOPE]:()=>scope,[DIRECTORY]:()=>({scope,projection:{scope,complete:true,categories:[],links:[]},writeAdmission:'clear'}),
   [SHORTCUTS]:()=>({preferences:{revision:1,favourites:[],recent:[]},admission:'clear'}),
-  [SESSION]:()=>({csrf,expiresAtMs,capabilities:['gateway','gateway-shortcuts']}),...override};
+  [SESSION]:()=>({csrf,expiresAtMs,capabilities:['gateway','gateway-shortcuts']})},bodies={...base,...override};
  const transport=async path=>{
   const entry={path,sent:log.length,answered:null};log.push(entry);
   await new Promise(r=>setImmediate(r));entry.answered=log.length;
+  if(!bodies[path]&&path===ALL)return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:'fixture'}},{status:404});
   if(path==='/api/v1/auth/session')return Response.json({authenticated:true,csrf,expiresAtMs});
-  return Response.json({ok:true,data:bodies[path]()});
+  const data=bodies[path](base[path]);return data instanceof Response?data:Response.json({ok:true,data});
  };
  const session=createSessionClient(transport);t.after(()=>session.dispose());await session.verify();
  const key=session.getSnapshot().instanceKey;log.length=0;
- const host=createGatewayHost(session,key,transport),bound=host.bind(await host.current(new AbortController().signal));
- const views=openGatewayViews(createGatewayTransport(bound.directory,transport),bound.shortcuts,transport);t.after(views.dispose);
- return {session,views,log,count:path=>log.filter(x=>x.path===path).length};
+ const host=createGatewayHost(session,key,transport),count=path=>log.filter(x=>x.path===path).length;
+ let opening;try{opening=await host.open(new AbortController().signal);}catch{return {session,views:null,log,count};}
+ const bound=host.bind(opening.scope);
+ const views=openGatewayViews(createGatewayTransport(bound.directory,transport),bound.shortcuts,opening.first,transport);t.after(views.dispose);
+ return {session,views,log,count};
 }
-test('opening Applications shares the pre-read checks, reads both lists together and rechecks each answer',async t=>{
+const answer=()=>({directory:{scope,projection:{scope,complete:true,categories:[],links:[]},writeAdmission:'clear'},shortcuts:{preferences:{revision:1,favourites:[],recent:[]},admission:'clear'}});
+test('opening Applications shows both lists from one read, checked before and after',async t=>{
+ const f=await open(t,{[ALL]:()=>answer()}),{controller,shortcuts}=f.views;
+ a.equal(controller.getSnapshot().status,'ready');a.equal(controller.getSnapshot().writeBlocked,false);a.equal(shortcuts.getSnapshot().preferences.revision,1);
+ a.deepEqual(f.log.map(x=>x.path),[SESSION,ALL,SESSION]);
+ // Only the first showing uses that answer: the next refresh makes its own checks and read.
+ await controller.refresh();a.equal(f.count(DIRECTORY),1);a.ok(f.count(SCOPE)>=2);
+});
+test('a session that ends, or a refusal, during the combined read shows nothing and asks no other route',async t=>{
+ let ended=false;
+ const revoked=await open(t,{[ALL]:()=>{ended=true;return answer();},[SESSION]:usual=>ended?Response.json({ok:false},{status:401}):usual()});
+ a.equal(revoked.views,null);a.notEqual(revoked.session.getSnapshot().status,'ready');
+ for(const status of [403,503]){
+  const f=await open(t,{[ALL]:()=>Response.json({ok:false},{status})});
+  a.equal(f.views,null);a.equal(f.count(SCOPE)+f.count(DIRECTORY)+f.count(SHORTCUTS),0);a.equal(f.session.getSnapshot().status==='ready',status===503);
+ }
+});
+test('a directory for another scope is refused, and unusable shortcuts do not hide the directory',async t=>{
+ const mixed=answer();mixed.directory.projection.scope={...scope,ownerId:'another-owner'};
+ a.equal((await open(t,{[ALL]:()=>mixed})).views,null);
+ const f=await open(t,{[ALL]:()=>({...answer(),shortcuts:{preferences:null,admission:'clear'}})});
+ a.equal(f.views.controller.getSnapshot().status,'ready');a.equal(f.views.shortcuts.getSnapshot().preferences,null);a.equal(f.views.shortcuts.getSnapshot().blocked,true);
+});
+test('without the combined route, opening shares the pre-read checks, reads both lists together and rechecks each answer',async t=>{
  const f=await open(t),{controller,shortcuts}=f.views;
  await settle(()=>controller.getSnapshot().status==='ready'&&shortcuts.getSnapshot().preferences);
  a.equal(f.count(DIRECTORY),1);a.equal(f.count(SHORTCUTS),1);
  // Initial lookup, one shared pre-read lookup, then one per answered list (previously five).
- a.ok(f.count(SCOPE)<=4,'scope reads: '+f.count(SCOPE));a.ok(f.log.length<=14,'requests: '+f.log.length);
+ a.ok(f.count(SCOPE)<=4,'scope reads: '+f.count(SCOPE));a.ok(f.log.length<=16,'requests: '+f.log.length); // Two of these are the absent combined read and its check.
  const [directory,saved]=[DIRECTORY,SHORTCUTS].map(path=>f.log.find(x=>x.path===path));
  a.ok(saved.sent<directory.answered&&directory.sent<saved.answered,'the two lists overlap');
  // Sharing never removes a check: each list is bracketed by a session and scope check.

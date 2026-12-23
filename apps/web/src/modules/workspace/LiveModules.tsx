@@ -10,9 +10,8 @@ import {featureTransport,readData} from './feature-read';
 import {createPublicNews} from './public-news';
 import {createScopedProductivityWrite} from '../../core/scoped-write';
 import {createGatewayTransport} from '../gateway/transport';
-import {createGatewayHost} from '../gateway/gateway-host';
+import {createGatewayHost,type Opening} from '../gateway/gateway-host';
 import {ConnectedGateway} from '../gateway/ConnectedGateway';
-import type {ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import {createProductivityClient,createProductivityDispatch,decodeProductivityWriteStatus} from '../productivity/client';
 import {ProductivityPanel} from '../productivity/ProductivityPanel';
 import {createHomeQuickAdd,type QuickAdd} from '../productivity/quick-add';
@@ -28,12 +27,14 @@ import {CalendarPanel} from '../calendar/CalendarViews';
 type Host={session:SessionClient;instanceKey:string};
 const transport=(h:Host,id:FeatureId,allowed:(path:string)=>boolean)=>featureTransport(h.session,h.instanceKey,id,allowed);
 function GatewayHost({session,instanceKey}:Host){
- const [scope,setScope]=useState<ViewScope|null>(null),[failed,setFailed]=useState(false);
  const host=useMemo(()=>createGatewayHost(session,instanceKey),[session,instanceKey]);
- useEffect(()=>{const c=new AbortController();void host.current(c.signal).then(s=>{if(!c.signal.aborted)setScope(s)}).catch(()=>{if(!c.signal.aborted)setFailed(true)});return()=>c.abort();},[host]);
- const bound=useMemo(()=>scope?host.bind(scope):null,[scope,host]);
+ // Kept with the host that read it, so one session's answer can never appear under another.
+ const [opened,setOpened]=useState<{host:typeof host;opening:Opening}|null>(null),[failed,setFailed]=useState(false);
+ useEffect(()=>{const c=new AbortController();void host.open(c.signal).then(opening=>{if(!c.signal.aborted)setOpened({host,opening})}).catch(()=>{if(!c.signal.aborted)setFailed(true)});return()=>c.abort();},[host]);
+ const opening=opened?.host===host?opened.opening:null;
+ const bound=useMemo(()=>opening?host.bind(opening.scope):null,[opening,host]);
  const port=useMemo(()=>bound?createGatewayTransport(bound.directory):null,[bound]);
- return port?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={bound?.shortcuts}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
+ return port&&opening?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={bound?.shortcuts} first={opening.first}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
 }
 function ProductivityHost({session,instanceKey,quickAdd}:Host&{quickAdd:QuickAdd}){
  // The planner stays mounted once visited, so it rereads after a homepage addition.

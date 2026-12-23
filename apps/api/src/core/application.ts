@@ -1,6 +1,6 @@
 import {ownerDisplayName} from '../../../../packages/shared-core/owner-presentation';
 import {isFestivalAsset} from '../../../../packages/shared-core/festival-assets';
-import {resolveControllerRoute} from '../../../../packages/shared-core/controller-routes';
+import {CONTROLLER_OPERATIONS,resolveControllerRoute} from '../../../../packages/shared-core/controller-routes';
 import {NEWS_IMAGE_PATH} from '../../../../packages/shared-core/news-image';
 import {secureNewsImage} from '../modules/intelligence/news-image';
 // Real application composition. No default verifier, persistence, module or fixture mount.
@@ -18,7 +18,8 @@ export type ModuleHandler=(request:Request,context:ApplicationContext,correlatio
 export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 // Only the intelligence slot accepts a late finalizer. Adding other finalizers
 // requires an aggregate independent-proof protocol, not sequential stale release.
-export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
+// `combined` is one read of this feature and gateway-shortcuts from a single snapshot.
+export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;combined?:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext,report?:(reason:string)=>void):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
 export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
@@ -50,7 +51,7 @@ function launcher(path:string):LauncherRoute|null{
 export function featureFor(path:string):FeatureId|null{
  if(path===workspaceOperations.getDailyPriorities.path)return 'productivity';
  if(['/api/v1/launcher/shortcuts','/api/v1/launcher/shortcuts/write-status','/api/v1/launcher/shortcuts/reconcile'].includes(path))return 'gateway-shortcuts';
- if(launcher(path))return 'gateway';
+ if(path===CONTROLLER_OPERATIONS.getApplications.path||launcher(path))return 'gateway';
  if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';
  if(path==='/api/v1/intelligence/v2'||path==='/api/v1/intelligence/calendar'||path.startsWith(NEWS_IMAGE_PATH))return 'intelligence';
  if(path==='/api/v1/productivity/write-status'||path==='/api/v1/productivity/reconcile')return 'productivity';
@@ -185,6 +186,13 @@ export function createApplication(ports:ApplicationPorts){
      if(!handler)return fail('UNAVAILABLE',id);
      if(!read&&!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
      const response=await handler(request,ctx,id);
+     return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
+    }
+    if(path===CONTROLLER_OPERATIONS.getApplications.path){
+     if(url.search)return fail('INVALID_INPUT',id);
+     // Absent unless one mount can answer for both capabilities; the browser then reads each part separately.
+     if(!p.combined||!features.has('gateway-shortcuts'))return fail('NOT_FOUND',id);
+     const response=await p.combined(request,ctx,id);
      return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
     }
     const route=launcher(path);

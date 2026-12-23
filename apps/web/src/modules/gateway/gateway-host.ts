@@ -3,11 +3,14 @@ import {controllerPath} from '../../../../../packages/shared-core/controller-rou
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import {shareQueued} from '../../core/share-queued';
 import type {Directory} from '../../../../api/src/modules/gateway/domain';
-import {featureTransport,readData,type FeatureSession} from '../workspace/feature-read';
-import {createDirectoryController,type GatewayPort} from './directory-controller';
+import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
+import {createDirectoryController,type DirectoryRead,type GatewayPort} from './directory-controller';
+import {readReply} from './transport';
 import {createPersistentShortcuts,type Scope} from './persistent-shortcuts';
 import {bindShortcutScope} from './shortcut-scope';
 
+// The first answer for the page. `first` is null when each part must be read separately.
+export type Opening=Readonly<{scope:ViewScope;first:Readonly<{directory:DirectoryRead;shortcuts:unknown}>|null}>;
 const equal=(a:ViewScope,b:ViewScope)=>a.ownerId===b.ownerId&&a.viewKey===b.viewKey&&a.authorityEpoch===b.authorityEpoch&&a.visibility===b.visibility;
 
 // The directory and the saved shortcuts load together, so their scope checks can share requests.
@@ -18,6 +21,25 @@ export function createGatewayHost(session:FeatureSession,instanceKey:string,tran
   if(!projectDirectory(x,{scope:x,complete:true,categories:[],links:[]})||signal.aborted)throw Error('UNAVAILABLE');
   return Object.freeze({...x as ViewScope});
  });
+ // One session check, one read of everything the page shows, one session check.
+ // The scope is part of the answer, so the lists always belong to the scope they are bound to.
+ async function open(signal:AbortSignal):Promise<Opening>{
+  if(session.canAccess(instanceKey,'gateway-shortcuts')){
+   const all=controllerPath('getApplications');let absent=false;
+   const combined=featureTransport(session,instanceKey,'gateway',p=>p===all,async(input,init)=>{const r=await transport(input,init);absent=r.status===404;return r;});
+   try{
+    const x=await readData(combined,all,signal);
+    if(!object(x)||Object.keys(x).length!==2||!object(x.directory)||!Object.hasOwn(x,'shortcuts'))throw Error('UNAVAILABLE');
+    const directory=readReply(x.directory.scope as ViewScope,x.directory);
+    if(!directory||signal.aborted||!session.canAccess(instanceKey,'gateway-shortcuts'))throw Error('UNAVAILABLE');
+    return Object.freeze({scope:directory.scope,first:Object.freeze({directory,shortcuts:x.shortcuts})});
+   }catch(error){
+    // Only a server without this route is asked another way. A refusal or failure is final.
+    if(!absent||signal.aborted)throw error;
+   }
+  }
+  return Object.freeze({scope:await current(signal),first:null});
+ }
  function bind(scope:ViewScope){
   const directory={
    currentScope:()=>session.canAccess(instanceKey,'gateway')?scope:null,subscribeScope:session.subscribe,
@@ -34,12 +56,13 @@ export function createGatewayHost(session:FeatureSession,instanceKey:string,tran
   },scope):undefined;
   return {directory,shortcuts};
  }
- return Object.freeze({current,bind});
+ return Object.freeze({open,bind});
 }
 
-export function openGatewayViews(port:GatewayPort,shortcutScope:Scope|undefined,transport:typeof fetch=fetch){
+// `first` is shown once, on opening. Every later read or write makes its own checks and requests.
+export function openGatewayViews(port:GatewayPort,shortcutScope:Scope|undefined,first:Opening['first']=null,transport:typeof fetch=fetch){
  const controller=createDirectoryController(port),shortcuts=shortcutScope?createPersistentShortcuts(shortcutScope,transport):null;
- void controller.refresh();void shortcuts?.refresh();
+ void controller.refresh(first?.directory);void shortcuts?.refresh(first?.shortcuts);
  return {controller,shortcuts,dispose:()=>{controller.dispose();shortcuts?.dispose();}};
 }
 

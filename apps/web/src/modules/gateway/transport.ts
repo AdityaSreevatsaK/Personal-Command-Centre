@@ -20,7 +20,7 @@ const same=(a:ViewScope,b:ViewScope|null)=>!!b&&a.ownerId===b.ownerId&&a.viewKey
 const failures:readonly Failure[]=['INVALID_INPUT','FORBIDDEN','NOT_FOUND','CONFLICT','PRECONDITION_REQUIRED','PRECONDITION_FAILED','RATE_LIMITED'];
 function object(x:unknown):x is Record<string,unknown>{return !!x&&typeof x==='object'&&!Array.isArray(x);}
 function exact(x:Record<string,unknown>,keys:readonly string[]){return Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));}
-function readReply(scope:ViewScope,value:unknown):GatewayRead|null{
+export function readReply(scope:ViewScope,value:unknown):GatewayRead|null{
  if(!object(value)||(!exact(value,['scope','projection','writeAdmission'])&&!(exact(value,['scope','projection','writeAdmission','importReady','rollbackKey'])&&value.importReady===true&&(value.rollbackKey===null||opaque(value.rollbackKey))))||!object(value.scope)||!same(scope,value.scope as ViewScope)||(value.writeAdmission!=='clear'&&value.writeAdmission!=='blocked')||!projectDirectory(scope,value.projection))return null;
  if(!exact(value.scope,['ownerId','viewKey','authorityEpoch','visibility']))return null;
  return {scope:Object.freeze({...scope}),projection:value.projection,writeAdmission:value.writeAdmission,...(value.importReady===true?{importReady:true as const,rollbackKey:value.rollbackKey as string|null}:{})};

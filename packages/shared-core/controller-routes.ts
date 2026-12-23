@@ -21,6 +21,8 @@ export const CONTROLLER_OPERATIONS=Object.freeze({
  getFestivals:{method:'GET',path:'/api/v1/intelligence/getFestivals',legacyPath:'/api/v1/intelligence/calendar',target:false,query:'none',capability:'intelligence',csrf:false,revision:false,idempotency:false},
  refreshNews:{method:'POST',path:'/api/v1/intelligence/refreshNews',legacyPath:'/api/v1/intelligence/v2',target:false,query:'none',capability:'intelligence',csrf:true,revision:false,idempotency:false},
  getNotifications:{method:'GET',path:'/api/v1/automation/getNotifications',legacyPath:'/api/v1/notifications',target:false,query:'page',capability:'automation',csrf:false,revision:false,idempotency:false},
+ // One response for the Applications page: the directory with its scope and write admission, and saved shortcuts.
+ getApplications:{method:'GET',path:'/api/v1/launcher/getApplications',legacyPath:'/api/v1/launcher/getApplications',target:false,query:'none',capability:'gateway',csrf:false,revision:false,idempotency:false},
  getApplicationDirectory:{method:'GET',path:'/api/v1/launcher/getApplicationDirectory',legacyPath:'/api/v1/launcher/directory',target:false,query:'none',capability:'gateway',csrf:false,revision:false,idempotency:false},
  getApplicationScope:{method:'GET',path:'/api/v1/launcher/getApplicationScope',legacyPath:'/api/v1/launcher/scope',target:false,query:'none',capability:'gateway',csrf:false,revision:false,idempotency:false},
  getShortcuts:{method:'GET',path:'/api/v1/launcher/getShortcuts',legacyPath:'/api/v1/launcher/shortcuts',target:false,query:'none',capability:'gateway-shortcuts',csrf:false,revision:false,idempotency:false},

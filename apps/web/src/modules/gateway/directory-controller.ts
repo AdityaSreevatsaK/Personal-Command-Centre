@@ -46,13 +46,14 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
   if(reply.outcome==='committed'){resetVersion++;notice='';showToast('Saved. Previous attempt confirmed.');}else notice='Previous attempt confirmed not applied. Review your draft before saving.';
   return true;
  }
- async function refresh(){
+ // `verified` is a read the host has already bracketed with session checks. It is still decoded here.
+ async function refresh(verified?:DirectoryRead){
   if(!authorised()||busy)return;
   // Fresh directory is not evidence that an uncertain write did not occur.
   binding=view.bind(scope,'blocked');if(!binding){retire();return;}
   const ticket=view.begin(binding,'load');if(!ticket)return;
   loading=true;const abort=start();
-  try{if(!current(abort))return;const r=await port.read(abort.signal);if(!current(abort))return;
+  try{if(!current(abort))return;const r=verified??await port.read(abort.signal);if(!current(abort))return;
    if(!validRead(r)){view.fail(ticket,scope,'UNAVAILABLE');notice='Directory unavailable.';return;}
    if(!view.complete(ticket,scope,r.projection)){notice='Directory unavailable.';return;}
    binding=view.bind(scope,r.writeAdmission);acceptImport(r);
