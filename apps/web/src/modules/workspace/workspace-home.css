@@ -103,7 +103,7 @@
 /* Weekends are tinted. Today keeps that tint and adds its own frame and label, so both show. */
 .home-week ol>li[data-weekend=true]{background:var(--weekend);border-color:var(--weekend-line)}.home-week li[data-weekend=true] .home-week-name{font-weight:700;color:var(--warm)}
 .home-week ol>li[data-today=true]{border:3px solid var(--accent);padding:6px calc(clamp(8px,.8vw,14px) - 2px)}.home-week ol>li[data-today=true]:not([data-weekend=true]){background:var(--pale)}.home-week li[data-today=true] .home-week-name{padding:1px 7px;border-radius:99px;font-weight:700;background:var(--accent);color:var(--accent-ink)}
-.home-week ul{display:grid;gap:7px;margin:0}.home-week ul li{padding-left:10px;border-left:3px solid var(--accent);font-size:13.5px;font-weight:550;line-height:1.38;overflow-wrap:anywhere}.home-week ul li[data-priority=high]{border-color:var(--warm)}.home-week ul time{display:block;color:var(--subtext);font-size:12px;font-weight:400}
+.home-week ul{display:grid;gap:7px;margin:0}.home-week ul li{padding-left:10px;border-left:3px solid var(--accent);font-size:13.5px;font-weight:550;line-height:1.38;overflow-wrap:anywhere}.home-week ul li[data-priority=high]{border-color:var(--warm)}.home-week ul li[data-upcoming]{border-left-style:dashed;color:var(--subtext);font-weight:400}.home-week ul time{display:block;color:var(--subtext);font-size:12px;font-weight:400}
 .home-week ul .home-week-festival{padding:4px 8px;border:1px solid var(--weekend-line);border-radius:8px;background:var(--surface);color:var(--warm);font-size:13px}
 
 /* News: a lead with room to breathe, then up to four more. The frame shape comes from news-image.css. */

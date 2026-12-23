@@ -2,7 +2,7 @@ import {controllerPath,controllerLegacyClientPath} from '../../../../../packages
 import type {ApiResult,Page} from '../../../../../packages/shared-core/contracts';
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
 import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
-export type FormData = {title:string;due:string|null;priority:Priority;category:string|null};
+export type FormData = {title:string;due:string|null;priority:Priority;category:string|null;repeat?:string|null};
 export type Action = ({op:'edit'}&FormData)|{op:'complete'|'reopen'|'restore'}|{op:'arm';confirmDuplicateRisk:boolean}|{op:'milestone';id:string;title:string;done:boolean}|{op:'milestone-remove';id:string};
 // Migration captures the attempt key before dispatch. This is not permission to replay.
 export type MutationAttempt=Readonly<{key:string;signal:AbortSignal}>;

@@ -62,6 +62,7 @@
 /* Compact picker controls inherit the existing planner typography and palette. */
 .pcc-productivity .pd-field{display:grid;gap:5px;align-content:start;min-width:0}
 .pcc-productivity .pd-field-label{font-size:.82rem;color:var(--pd-muted);font-weight:550}
+.pcc-productivity .pd-weekdays{display:flex;flex-wrap:wrap;gap:8px}
 .pcc-productivity .pd-picker{position:relative;min-width:0}
 .pcc-productivity .pd-picker>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;min-height:40px;padding:8px 10px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:9px;font:inherit;font-size:.85rem;overflow-wrap:anywhere}
 .pcc-productivity .pd-picker>summary::after{content:'▾';color:var(--pd-muted)}
