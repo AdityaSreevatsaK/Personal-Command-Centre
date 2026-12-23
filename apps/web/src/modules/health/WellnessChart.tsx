@@ -2,22 +2,22 @@ import React,{useId,useState,type KeyboardEvent,type PointerEvent} from 'react';
 import {axisTicks,dateMarks,formatDay,formatPoint,formatValue,kilograms,STRETCH_RULE,TREND_DAYS,type Series,type SeriesPoint,type Stretch,type Summary} from './wellness-series';
 import type {WellnessMetric} from '../../../../api/src/modules/health/wellness';
 const TOP=14,HEIGHT=200,UNITS={day:'day',week:'week',month:'month'} as const;
-type Props={series:Series;metric:WellnessMetric;title:string;empty:string;latest:Summary['latest'];trend?:readonly (number|null)[];enters?:number|null;
+type Props={series:Series;metric:WellnessMetric;title:string;empty:string;latest:Summary['latest'];trend?:readonly (number|null)[];enters?:number|null;goal?:number|null;
  threshold?:number|null;stretches?:readonly Stretch[];onThreshold?:(value:number)=>void};
 const span=(from:string,to:string)=>Math.round((Date.parse(to)-Date.parse(from))/86400000)+1;
 // Positions are percentages, so the chart fits any width while text keeps its size.
-export function WellnessChart({series,metric,title,empty,latest,trend,enters=null,threshold=null,stretches=[],onThreshold}:Props){
+export function WellnessChart({series,metric,title,empty,latest,trend,enters=null,goal=null,threshold=null,stretches=[],onThreshold}:Props){
  const {points,unit}=series,id=useId(),[picked,setPicked]=useState<number|null>(null),[shown,setShown]=useState(false);
  // Weight is recorded now and then, so its readout steps between readings.
  const stops=points.flatMap((p,i)=>metric==='steps'||p.value!==null?[i]:[]),recordedAt=points.flatMap((p,i)=>p.value===null?[]:[i]),newest=recordedAt.at(-1);
  if(newest===undefined||!latest)return <div className="wellness-chart"><h3>{title}</h3><p className="wellness-chart-empty">{empty}</p></div>;
  const at=picked!==null&&stops.includes(picked)?picked:newest,point=points[at]!,position=stops.indexOf(at);
- const ticks=axisTicks(points,metric,[threshold,enters].filter(value=>value!==null)),low=ticks[0]!,high=ticks.at(-1)!,slot=points.length===1?94:94/(points.length-1);
+ const ticks=axisTicks(points,metric,[threshold,enters,goal].filter(value=>value!==null)),low=ticks[0]!,high=ticks.at(-1)!,slot=points.length===1?94:94/(points.length-1);
  const bar=Math.min(94/points.length*.68,5),x=(i:number)=>points.length===1?50:3+slot*i,y=(value:number)=>TOP+HEIGHT*(1-(value-low)/(high-low)),pc=(n:number)=>n.toFixed(3)+'%';
  const averaged=unit==='day'?'':UNITS[unit]+'ly averages of recorded days';
  const describe=(p:SeriesPoint)=>p.value===null?'Not recorded':formatValue(p.value,metric)+(unit==='day'?'':' average of '+p.recorded+(p.recorded===1?' day':' days'));
  const recorded=series.recorded+' of '+series.total+(series.total===1?' day':' days')+' recorded',range=recordedAt.map(i=>points[i]!.value!);
- const summary=title+': '+recorded+(averaged&&', '+averaged)+', from '+formatValue(Math.min(...range),metric)+' to '+formatValue(Math.max(...range),metric)+'. '+(metric==='steps'?'Days without a record are left blank.':'The line joins readings across days without one.');
+ const summary=title+': '+recorded+(averaged&&', '+averaged)+', from '+formatValue(Math.min(...range),metric)+' to '+formatValue(Math.max(...range),metric)+'. '+(metric==='steps'?'Days without a record are left blank.':'The line joins readings across days without one.')+(goal===null?'':' Target: '+formatValue(goal,metric)+'.');
  const average=trend?.[at]??null,trendName=TREND_DAYS[unit]+'-day average';
  const show=(index:number)=>{setPicked(index);setShown(true);};
  const follow=(event:PointerEvent<HTMLDivElement>)=>{const box=event.currentTarget.getBoundingClientRect();if(box.width<=0)return;const across=(event.clientX-box.left)/box.width*100;show(stops.reduce((best,i)=>Math.abs(x(i)-across)<Math.abs(x(best)-across)?i:best,stops[0]!));};
@@ -42,6 +42,7 @@ export function WellnessChart({series,metric,title,empty,latest,trend,enters=nul
      {metric==='steps'?recordedAt.map(i=>{const p=points[i]!;return <rect key={p.from} className="wellness-bar" data-picked={shown&&i===at} x={pc(x(i)-bar/2)} width={pc(bar)} y={Math.min(y(p.value!),TOP+HEIGHT-2)} height={Math.max(TOP+HEIGHT-y(p.value!),2)} rx={points.length>60?0:2}/>;})
      :<>{enters!==null&&<line className="wellness-line" x1="0" y1={y(enters)} x2={pc(x(recordedAt[0]!))} y2={y(points[recordedAt[0]!]!.value!)}/>}{recordedAt.slice(1).map((i,n)=>line(recordedAt[n]!,i,points[recordedAt[n]!]!.value!,points[i]!.value!,points[i]!.from,'wellness-line'))}{recordedAt.map(i=><circle key={points[i]!.from} className="wellness-dot" data-picked={shown&&i===at} cx={pc(x(i))} cy={y(points[i]!.value!)} r={shown&&i===at?6:recordedAt.length>60?2.5:4}/>)}</>}
      {trendLines('wellness-casing')}{trendLines('wellness-trend')}
+     {goal!==null&&goal!==threshold&&<><line className="wellness-casing" x1="0" x2="100%" y1={y(goal)} y2={y(goal)}/><line className="wellness-goal-line" x1="0" x2="100%" y1={y(goal)} y2={y(goal)}/></>}
      {threshold!==null&&<><line className="wellness-casing" x1="0" x2="100%" y1={y(threshold)} y2={y(threshold)}/><line className="wellness-threshold-line" x1="0" x2="100%" y1={y(threshold)} y2={y(threshold)}/></>}
     </svg>
     {shown&&<div className="wellness-tooltip" style={{left:pc(x(at)),transform:'translateX(-'+pc(x(at))+')'}}><span>{formatPoint(point,unit)}</span><strong>{describe(point)}</strong>{average!==null&&<span>{trendName}: {formatValue(average,metric)}</span>}</div>}
@@ -49,12 +50,12 @@ export function WellnessChart({series,metric,title,empty,latest,trend,enters=nul
   <div className="wellness-dates" aria-hidden="true">{dateMarks(points.length).map(i=><span key={i}>{unit==='month'?points[i]!.from.slice(0,7):formatDay(points[i]!.from,series.total>300)}</span>)}</div>
   <p className="wellness-hidden" id={id}>{summary}</p>
   {trend&&<p className="wellness-legend"><span className="wellness-key" aria-hidden="true"/>Line: {trendName} of recorded days</p>}
-  <details className="wellness-table"><summary>Show as a table</summary><div tabIndex={0} role="region" aria-label={title+' table'}><table><thead><tr><th scope="col">{unit==='day'?'Day':unit==='week'?'Week':'Month'}</th><th scope="col">{unit==='day'?title:'Average'}</th>{unit!=='day'&&<th scope="col">Days recorded</th>}</tr></thead><tbody>{[...points].reverse().map(p=><tr key={p.from}><th scope="row">{formatPoint(p,unit)}</th><td>{p.value===null?'Not recorded':formatValue(p.value,metric)}</td>{unit!=='day'&&<td>{p.recorded}</td>}</tr>)}</tbody></table></div></details>
+  {goal!==null&&<p className="wellness-legend"><span className="wellness-key" data-key={goal===threshold?'threshold':'goal'} aria-hidden="true"/>Target: {formatValue(goal,metric)}</p>}
  </figure>;
 }
 // Chooses the value to highlight and lists the stretches that reach it.
-export function StretchPanel({target,threshold,stretches,onTarget}:{target:string;threshold:number|null;stretches:readonly Stretch[];onTarget:(value:string)=>void}){
- return <div className="wellness-stretches"><div className="wellness-actions"><label>Highlight stretches at or above<input inputMode="numeric" autoComplete="off" maxLength={7} value={target} placeholder="10000" onChange={event=>onTarget(event.target.value)}/></label><button type="button" aria-pressed={threshold===10000} onClick={()=>onTarget('10000')}>10,000</button>{target!==''&&<button type="button" onClick={()=>onTarget('')}>Clear</button>}</div>
+export function StretchPanel({target,threshold,goal,stretches,onTarget}:{goal:number|null;target:string;threshold:number|null;stretches:readonly Stretch[];onTarget:(value:string)=>void}){
+ return <div className="wellness-stretches"><div className="wellness-actions"><label>Highlight stretches at or above<input inputMode="numeric" autoComplete="off" maxLength={7} value={target} placeholder="10000" onChange={event=>onTarget(event.target.value)}/></label><button type="button" aria-pressed={threshold===10000} onClick={()=>onTarget('10000')}>10,000</button>{goal!==null&&goal!==10000&&<button type="button" aria-pressed={threshold===goal} onClick={()=>onTarget(String(goal))}>My target</button>}{target!==''&&<button type="button" onClick={()=>onTarget('')}>Clear</button>}</div>
   <p role="status">{threshold===null?(target===''?'Pick a number on the graph’s scale, or type one.':'Enter a whole number of steps above zero.'):(stretches.length===0?'No stretch':stretches.length===1?'1 stretch':stretches.length+' stretches')+' at or above '+formatValue(threshold,'steps')+' in this period.'}</p>
   {stretches.length>0&&<ul tabIndex={0} aria-label="Stretches, newest first">{[...stretches].reverse().map(run=><li key={run.from}><strong>{formatDay(run.from)} to {formatDay(run.to)}</strong><span>{run.days} days{run.days>run.over?', '+(run.days-run.over)+' below or not recorded':''}</span></li>)}</ul>}
   {threshold!==null&&<small>A stretch starts and ends on a day at or above the value, with at least {STRETCH_RULE.minimum} such days. Any {STRETCH_RULE.window} days in it may hold up to {STRETCH_RULE.breaks} days below the value or not recorded.</small>}

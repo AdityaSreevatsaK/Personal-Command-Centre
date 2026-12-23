@@ -41,13 +41,14 @@ function checkSettings(s:Settings,now:number){
 }
 const pickNative=(n:NativeStatus):NativeStatus=>({status:n.status,refreshCoverage:n.refreshCoverage,lastSuccessfulAt:n.lastSuccessfulAt});
 const round=(v:number,d=1)=>Math.round(v*10**d)/10**d;
+export const bmiOf=(weightG:number,heightMm:number)=>round((weightG/1000)/(heightMm/1000)**2);
 export function aggregate(scope:Scope,today:string,range:7|30,settings:Settings,rows:readonly Observation[],now:number){
  const w=windowFor(today,range);checkSettings(settings,now);
  if(!Array.isArray(rows)||rows.length>range*metrics.length)throw Error('UNAVAILABLE');
  const days:Day[]=Array.from({length:range},(_,i)=>({date:shift(w.from,i),metrics:{steps:null,distanceMm:null,weightG:null,waterMl:null,supplement:null},bmi:null}));
  const byDate=new Map(days.map(d=>[d.date,d]));
  for(const o of rows as readonly Observation[]){if(!validObservation(o,scope,w.from,w.to,now)||(o.source==='native'&&(o.metric==='steps'||o.metric==='distanceMm')&&settings.nativeActivity[o.metric].status==='unavailable'))throw Error('UNAVAILABLE');const day=byDate.get(o.date);if(!day||day.metrics[o.metric])throw Error('UNAVAILABLE');day.metrics[o.metric]={date:o.date,metric:o.metric,value:o.value,revision:o.revision,source:o.source,observedAt:o.observedAt,importedAt:o.importedAt};}
- for(const d of days){const v=d.metrics.weightG?.value;d.bmi=typeof v==='number'&&settings.heightMm!==null?round((v/1000)/(settings.heightMm/1000)**2):null;}
+ for(const d of days){const v=d.metrics.weightG?.value;d.bmi=typeof v==='number'&&settings.heightMm!==null?bmiOf(v,settings.heightMm):null;}
  const nums=(m:Metric)=>days.flatMap(d=>{const v=d.metrics[m]?.value;return typeof v==='number'?[v]:[]});
  const sum=(a:number[])=>a.length?a.reduce((x,y)=>x+y,0):null;
  const avg=(a:number[])=>a.length?round(a.reduce((x,y)=>x+y,0)/a.length):null;

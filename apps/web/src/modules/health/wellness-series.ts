@@ -1,6 +1,6 @@
 // Turns recorded days into chart points. A point without a record is null, never zero.
-import {date,validValue} from '../../../../api/src/modules/health/domain';
-import {monthOf,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
+import {bmiOf,date,validValue} from '../../../../api/src/modules/health/domain';
+import {HEIGHT_MM,monthOf,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type WellnessRange=7|30|90|'all';
 export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
 export type Series=Readonly<{unit:'day'|'week'|'month';points:readonly SeriesPoint[];recorded:number;total:number}>;
@@ -62,6 +62,27 @@ export function stepStretches(days:readonly WellnessDay[],threshold:number,from:
  }
  close();return Object.freeze(found);
 }
+// Colour coding: a general guide, not medical advice. The cut-offs and the steps
+// rule are kept only here. BMI uses the Indian and Asian cut-offs.
+export const BMI_LIMITS={healthy:18.5,overweight:23,obese:25} as const;
+export const STEPS_CLOSE=0.75;
+export type Rating=Readonly<{level:'good'|'caution'|'poor';label:string}>;
+export function rateBmi(bmi:number):Rating{
+ if(bmi<BMI_LIMITS.healthy)return {level:'caution',label:'Underweight'};
+ if(bmi<BMI_LIMITS.overweight)return {level:'good',label:'Healthy'};
+ return bmi<BMI_LIMITS.obese?{level:'caution',label:'Overweight'}:{level:'poor',label:'Obese'};
+}
+export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,heightMm));
+export function rateTargetWeight(weightG:number,heightMm:number):Rating{
+ const {level}=rateWeight(weightG,heightMm);
+ return level==='good'?{level,label:'Within healthy range'}:{level,label:(bmiOf(weightG,heightMm)<BMI_LIMITS.healthy?'Below':'Above')+' healthy range'};
+}
+export function rateSteps(steps:number,target:number):Rating{
+ if(steps>=target)return {level:'good',label:'On target'};
+ return steps>=target*STEPS_CLOSE?{level:'caution',label:'Close to target'}:{level:'poor',label:'Below target'};
+}
+// Centimetres with at most one decimal, stored as millimetres.
+export function parseHeight(text:string):number|null{const s=text.trim();if(!/^\d{2,3}(?:\.\d)?$/.test(s))return null;const mm=Math.round(Number(s)*10);return mm>=HEIGHT_MM.min&&mm<=HEIGHT_MM.max?mm:null;}
 // Plain arithmetic over recorded days only.
 export function summarise(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Summary{
  const values=inRange(days,metric,rangeStart(days,range,today),today),latest=values.at(-1)??null;

@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave,stepStretches}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSteps}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -114,4 +114,17 @@ test('step stretches ride over short breaks and end on frequent or long ones',()
  a.deepEqual(runs('hhhh...hhhh'),[[1,4,4],[8,11,4]],'three days in a row end it');
  a.deepEqual(runs('hhhlhlhlhhh'),[[1,7,5],[9,11,3]],'a third break within seven days ends it');
  a.deepEqual(runs('hhllllhh'),[],'fewer than three days at or over are not a stretch');
+});
+test('BMI bands and the steps rule change exactly at their limits',()=>{
+ a.deepEqual([18.4,18.5,22.9,23,24.9,25].map(x=>rateBmi(x).label),['Underweight','Healthy','Healthy','Overweight','Overweight','Obese']);
+ a.deepEqual([8000,7999,6000,5999].map(x=>rateSteps(x,8000).level),['good','caution','caution','poor']);
+});
+test('height and targets are stored sealed and a rename keeps them',async t=>{
+ const f=await fixture(t);await f.put(profile(1,'Synthetic One'));
+ const load=async()=>(await f.get('')).data.profiles[0],{id}=await load(),targets={heightMm:1723,targetWeightG:68250,targetSteps:8765};
+ a.equal((await f.put({command:'save-targets',profileId:id,targets,expected:1})).data.saved,true);
+ a.equal((await f.put({command:'save-targets',profileId:id,targets:{...targets,targetSteps:1},expected:1})).status,412);
+ await f.put({command:'save-profile',profileId:id,slot:1,name:'Synthetic Renamed',expected:2});
+ a.deepEqual(await load(),{id,slot:1,revision:3,name:'Synthetic Renamed',...targets});
+ a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_profile').all()),/Synthetic|1723|68250|8765/);
 });
