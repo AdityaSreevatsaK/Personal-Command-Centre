@@ -7,6 +7,7 @@ import {NewsImage} from '../intelligence/NewsImage';
 import {LABELS,type Category,type Festival,type Headline,type View} from '../intelligence/public-intelligence-model';
 import {countdown,festivalDay,hasEligibleFeed,homeHeadlines,newsNotice,type UpcomingFestival} from './home-briefing';
 import {firstShortcuts,type HomeShortcuts} from './home-shortcuts';
+import {TileIcon,useSharedIcons} from '../gateway/LinkIcons';
 import type {Week} from './home-week';
 import {eventTime} from '../calendar/CalendarViews';
 import {HomeIcon,type HomeIconName} from './HomeIcon';
@@ -82,12 +83,14 @@ export function NewsBriefing({port,reading,refreshing,now}:{port:PublicNews;read
    {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id} className="home-hit"><span><small className="home-desk">{desk(h.category)}</small>{link(h)}<small>{h.publisher}</small></span>{h.image?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}</section>;
 }
 
-export function Shortcuts({port}:{port:HomeShortcuts}){
- const {data:directory,pending,failure}=useSyncExternalStore(port.subscribe,port.getSnapshot);
+// Icons wait for the names here and for the page's own summaries (`quiet`), so they delay neither.
+export function Shortcuts({port,quiet}:{port:HomeShortcuts;quiet:boolean}){
+ const {data,pending,failure}=useSyncExternalStore(port.subscribe,port.getSnapshot),directory=data?.directory;
+ const icons=useSharedIcons(port.icons,data?.scope??null,!pending&&quiet)?.icons;
  useEffect(()=>{port.load();return()=>port.cancel()},[port]);
  const links=directory?firstShortcuts(directory):[],more=directory?directory.links.length-links.length:0,all=workspaceHref('gateway')!;
  return <section className="home-panel home-apps home-hit-panel" aria-label="Application shortcuts"><div className="home-card-heading"><h3><a className="home-stretch" href={all}>Your apps</a></h3>{links.length>0&&<a href={all}>{more>0?more+' more':'Manage'}</a>}</div>
   {!directory?<><Note icon="applications" busy={pending}>{pending?'Loading your applications…':'Applications couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</Note>{!pending&&<button type="button" onClick={port.load}>Try again</button>}</>
   :links.length===0?<div className="home-invite"><span className="home-note-icon"><HomeIcon name="applications"/></span><p>Keep the sites you open every day one tap away.</p><a href={all}>Add an application</a></div>
-  :<ul>{links.map(link=><li key={link.id}><a className="home-app" href={link.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><span className="home-app-mark" aria-hidden="true">{[...link.label][0]?.toLocaleUpperCase('en-IN')}</span><span className="home-app-name">{link.label}</span></a></li>)}</ul>}</section>;
+  :<ul>{links.map(link=><li key={link.id}><a className="home-app" href={link.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><TileIcon className="home-app-mark" name={link.label} letters={[...link.label][0]?.toLocaleUpperCase('en-IN')} src={icons?.get(link.id)}/><span className="home-app-name">{link.label}</span></a></li>)}</ul>}</section>;
 }

@@ -1,11 +1,14 @@
 // Browser side of the optional link icons: the bulk file, the downscaling and the
 // state the tiles draw from. Nothing here is fetched from anywhere but this app.
 import {httpsUrl,type Directory,type Link} from '../../../../api/src/modules/gateway/domain';
-import {decodeDataUrl,parseIcon,sniffIcon,ICON_LIMITS,type IconChange} from '../../../../../packages/shared-core/link-icons';
+import {same as sameScope,validScope,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
+import {decodeDataUrl,parseIcon,sniffIcon,ICON_LIMITS,ICON_PATH,type IconChange} from '../../../../../packages/shared-core/link-icons';
+import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
+import {createStore} from '../workspace/resilient-read';
 export const ICON_FILE_LIMIT=4*1024*1024;
 export type IconFileEntry=Readonly<{url:string;icon:string}>;
 export type IconReply=Readonly<{available:boolean;icons:readonly Readonly<{linkId:string;icon:string}>[]}>;
-export type IconPort=Readonly<{read(signal:AbortSignal):Promise<IconReply>;save(changes:readonly IconChange[],signal:AbortSignal):Promise<IconReply>}>;
+export type IconWrite=(changes:readonly IconChange[],signal:AbortSignal)=>Promise<IconReply>;
 // A JSON list of {url, icon}. Anything else is refused as a whole.
 export function parseIconFile(raw:unknown):readonly IconFileEntry[]|null{
  if(!Array.isArray(raw)||!raw.length||raw.length>300)return null;
@@ -52,24 +55,52 @@ export async function shrinkIcon(bytes:Uint8Array<ArrayBuffer>):Promise<string|n
 }
 export const shrinkIconUrl=async(value:string):Promise<string|null>=>{const source=decodeDataUrl(value,ICON_LIMITS.source);return source?shrinkIcon(source.bytes):null;};
 export type LinkIconState=Readonly<{available:boolean;icons:ReadonlyMap<string,string>;busy:boolean;failed:boolean}>;
-export function createLinkIconStore(port:IconPort){
- let state:LinkIconState={available:false,icons:new Map(),busy:false,failed:false};
- const listeners=new Set<()=>void>(),abort=new AbortController();
- const publish=(next:Partial<LinkIconState>)=>{if(abort.signal.aborted)return;state={...state,...next};for(const listener of listeners)listener();};
- const accept=(reply:IconReply)=>publish({available:reply.available,failed:false,icons:new Map(reply.icons.flatMap(x=>parseIcon(x.icon)?[[x.linkId,x.icon] as const]:[]))});
- async function load():Promise<void>{
-  try{accept(await port.read(abort.signal));}catch{publish({failed:true});}
+// The icons of one scope. Never shown for another.
+export type ScopedIcons=LinkIconState&Readonly<{scope:ViewScope}>;
+export const ICONS_FRESH_MS=5*60*1000;
+export function decodeIcons(x:unknown):IconReply|null{
+ return object(x)&&Object.keys(x).length===2&&typeof x.available==='boolean'&&Array.isArray(x.icons)&&x.icons.every(y=>object(y)&&Object.keys(y).length===2&&typeof y.linkId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(y.linkId)&&typeof y.icon==='string')?x as IconReply:null;
+}
+export const iconsIn=(held:ScopedIcons|null,scope:ViewScope|null):LinkIconState|undefined=>held&&scope&&sameScope(held.scope,scope)?held:undefined;
+// One store for each session instance, shared by the homepage and Applications. It is
+// held in memory only, ends with the session, and never holds back or fails a list.
+export function createLinkIconStore(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch,clock:()=>number=Date.now){
+ const read=featureTransport(session,instanceKey,'gateway',path=>path===ICON_PATH,transport),current=()=>session.canAccess(instanceKey,'gateway');
+ const store=createStore<ScopedIcons|null>(null),ended=new AbortController();
+ let readAt:number|null=null,loading:Readonly<{scope:ViewScope;abort:AbortController}>|null=null;
+ const cancel=()=>{loading?.abort.abort();loading=null;};
+ const stop=session.subscribe(()=>{if(current())return;stop();ended.abort();cancel();store.set(null);});
+ const usable=(reply:IconReply)=>({available:reply.available,failed:false,icons:new Map(reply.icons.flatMap(x=>parseIcon(x.icon)?[[x.linkId,x.icon] as const]:[]))});
+ async function load(scope:ViewScope):Promise<void>{
+  if(ended.signal.aborted||!current())return;
+  const held=store.getSnapshot(),same=!!held&&sameScope(held.scope,scope),age=readAt===null?-1:clock()-readAt;
+  if(held&&!same){readAt=null;store.set(null);}
+  else if(held?.busy||same&&age>=0&&age<ICONS_FRESH_MS)return;
+  if(loading&&sameScope(loading.scope,scope))return;
+  cancel();const mine={scope,abort:new AbortController()};loading=mine;
+  let reply:IconReply|null=null,moved=false;
+  try{
+   const x=await readData(read,ICON_PATH,mine.abort.signal);
+   if(object(x)){const {scope:answered,...rest}=x;if(validScope(answered)){moved=!sameScope(answered,scope);if(!moved)reply=decodeIcons(rest);}}
+  }catch{/* Initials remain. */}
+  if(loading!==mine||!current())return;
+  loading=null;readAt=reply?clock():null;
+  const kept=moved?null:store.getSnapshot();
+  store.set({available:false,icons:new Map(),busy:false,...kept,scope,...(reply?usable(reply):{failed:true})});
  }
  // Saving is idempotent, so after a failure the same choice can simply be made again.
- async function save(changes:readonly IconChange[]):Promise<boolean>{
-  if(state.busy||!state.available||!changes.length)return false;
-  publish({busy:true});
+ async function save(scope:ViewScope,changes:readonly IconChange[],write:IconWrite):Promise<boolean>{
+  const held=store.getSnapshot();
+  if(!held||!sameScope(held.scope,scope)||held.busy||!held.available||!changes.length)return false;
+  // An answer read before this save must not replace what it stores.
+  cancel();
+  const settle=(change:Partial<LinkIconState>)=>{const now=store.getSnapshot();if(now&&sameScope(now.scope,scope))store.set({...now,...change});};
+  settle({busy:true});
   try{
-   for(let at=0;at<changes.length;at+=ICON_LIMITS.batch)accept(await port.save(changes.slice(at,at+ICON_LIMITS.batch),abort.signal));
-   return true;
-  }catch{await load();return false;}
-  finally{publish({busy:false});}
+   for(let at=0;at<changes.length;at+=ICON_LIMITS.batch){const reply=await write(changes.slice(at,at+ICON_LIMITS.batch),ended.signal);settle(usable(reply));}
+   settle({busy:false});readAt=clock();return true;
+  }catch{readAt=null;settle({busy:false});await load(scope);return false;}
  }
- return Object.freeze({getSnapshot:()=>state,subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};},load,save,dispose:()=>abort.abort()});
+ return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,load,save});
 }
 export type LinkIconStore=ReturnType<typeof createLinkIconStore>;

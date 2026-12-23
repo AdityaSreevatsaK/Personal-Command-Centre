@@ -127,7 +127,8 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
    if(saved!=='saved')return fail(id,saved==='full'?409:503,saved==='full'?'CONFLICT':'UNAVAILABLE');
   }else if(r.method!=='GET'||r.body)return fail(id,400,'INVALID_INPUT');
   const stored=await linkIcons.list(c,deadline);
-  return await fresh(r,c,deadline)?ok(stored):fail(id);
+  // The read names its scope, so a page can drop icons that do not belong to its list.
+  return await fresh(r,c,deadline)?ok(r.method==='GET'?{scope,...stored}:stored):fail(id);
  }
  // All mutations, including import and shortcuts, advance the same explicit aggregate.
  function next(s:Snapshot,d:Directory,action:Action,created:readonly Ref[]=[],fav=s.meta.favourites,recent=s.meta.recent):Change|null{

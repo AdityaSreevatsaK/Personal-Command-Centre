@@ -97,18 +97,19 @@ test('link icons: optional table, owner-only writes, image bytes only, exact-add
  const first=(await call('categories','POST',{label:'Reference',order:0},'cat1').then(()=>call('directory'))).projection.categories[0];
  const link=(await call('links','POST',{label:'Example',url:'https://example.invalid/',order:0,categoryId:first.id},'link1')).snapshot.projection.links[0];
  // Before the owner applies the table nothing else changes.
- a.deepEqual(await call('icons'),{available:false,icons:[]});
+ const {scope}=await call('directory');
+ a.deepEqual(await call('icons'),{scope,available:false,icons:[]});
  a.equal((await f.call('icons','PUT',{icons:[{linkId:link.id,icon:good}]})).status,503);
  f.db().exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0015_gateway_link_icons.sql'),'utf8'));
  const saved={available:true,icons:[{linkId:link.id,icon:good}]};
  a.deepEqual(await call('icons','PUT',{icons:[{linkId:link.id,icon:good},{linkId:'no-such-link',icon:good}]}),saved);
- a.deepEqual(await call('icons'),saved);
+ a.deepEqual(await call('icons'),{scope,...saved});
  a.equal((await f.call('icons','PUT',{icons:[{linkId:link.id,icon:uri('image/png','<svg/>')}]})).status,400);
  a.equal((await call('directory')).writeAdmission,'clear');
  a.deepEqual(await call('icons','PUT',{icons:[{linkId:link.id,icon:null}]}),{available:true,icons:[]});
  await call('icons','PUT',{icons:[{linkId:link.id,icon:good}]});
  await call('links/'+link.id,'DELETE',undefined,'delete-link',1);
- a.deepEqual(await call('icons'),{available:true,icons:[]});
+ a.deepEqual(await call('icons'),{scope,available:true,icons:[]});
  f.revoke();a.equal((await f.call('icons')).status,503);a.equal((await f.call('icons','PUT',{icons:[{linkId:link.id,icon:null}]})).status,503);
  // The bulk file attaches to existing links by exact address only.
  const d={categories:[],links:[{id:'l',url:'https://example.invalid/'},{id:'m',url:'https://example.invalid/b'}]};
