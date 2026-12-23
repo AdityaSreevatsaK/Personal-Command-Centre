@@ -1,8 +1,8 @@
 {
   "version": 2,
   "base": "9f75d6db53cf01730193ea72e7b0323cca8798f5a809b15f1875a5cd45f6a226",
-  "source": "f400e0fe8ea2e0043e94d2e095e17c1c6f26ae7c8804b4a06d416004fa9b9011",
-  "tree": "03459d5d3c66c37b6227096979940d55c9eacb144bee7caecf0d0f19607f920d",
+  "source": "493e6d92b3a54360c8f636d6221cf6c58714ee802c79527cd52d4f0a2f2f438f",
+  "tree": "c45ff8221c51128a657d61b28539d22bf49b0c6453a3469aae955544e76989d5",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
     "apps/web/public/assets/festival-ambedkar-jayanti.webp",
