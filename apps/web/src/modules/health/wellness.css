@@ -65,3 +65,6 @@
 .wellness-steps{gap:18px}.wellness-steps>li{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
 .wellness-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px;margin:0}.wellness-counts>div{padding:10px 14px;border-radius:12px;background:var(--pale)}.wellness-counts>div[data-attention=true]{outline:1px solid var(--accent)}.wellness-counts dt{font-size:12px;color:var(--subtext)}.wellness-counts dd{margin:2px 0 0;font:500 1.4rem Georgia,serif}
 @media(max-width:600px){.wellness-entries td:last-child:not([colspan]) .wellness-actions{flex-direction:column;align-items:stretch}.wellness-plot{grid-template-columns:40px minmax(0,1fr)}.wellness-dates{padding-left:48px}.wellness-dates span:nth-child(even){display:none}}
+/* Blood sugar and pressure. The second line differs by its dashes, not only by colour. */
+.wellness-line-second{stroke-dasharray:6 5}.wellness-key[data-key=first]{border-top-color:var(--accent)}.wellness-key[data-key=second]{border-top:2px dashed var(--accent)}
+.wellness-vital{display:block}.wellness-vital+.wellness-vital{margin-top:8px}.wellness-vital .wellness-level{margin-top:2px}
