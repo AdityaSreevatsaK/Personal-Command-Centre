@@ -628,6 +628,8 @@ test('news scheduler refuses all but its exact token call, then refreshes each f
  const {FEEDS}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
  const {decodePublicIntelligence}=require('../.build/apps/web/src/modules/intelligence/public-intelligence-model');
  let calls=0;const f=await fixture(t,true,true,true,async url=>{
+  // Count only these feeds, so further publishers in a group do not change the totals.
+  if(!url.startsWith('https://www.hindustantimes.com/'))return new Response(null,{status:503});
   calls++;if(url===FEEDS['ht-world'].url)return new Response(null,{status:503});
   const section=url===FEEDS['ht-india'].url?'india-news':'technology';
   const response=new Response('<rss version="2.0"><channel><item><title>Synthetic '+section+' story</title><link>https://www.hindustantimes.com/'+section+'/headline-101797829934001.html</link><pubDate>'+new Date().toUTCString()+'</pubDate></item></channel></rss>',{headers:{'Content-Type':'application/rss+xml'}});
