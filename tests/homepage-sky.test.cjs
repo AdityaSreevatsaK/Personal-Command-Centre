@@ -145,6 +145,25 @@ test('week strip colours stay readable in every theme',()=>{
   for(const [name,mark] of [['day box',mix(t.subtext,t.surface,share('line'))],['weekend box',mix(warm,t.surface,share('weekend-line'))],['today box',t.accent]])assert.ok(ratio(mark,t.surface)>=3,theme+' '+name);
  }
 });
+test('graph colours stand out from the panel and from each other, also with colour blindness',()=>{
+ const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8'),roles=['data','second','average','target','highlight'];
+ const linear=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).map(x=>{const v=parseInt(x,16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
+ const times=(m,v)=>m.map(row=>row.reduce((sum,x,i)=>sum+x*v[i],0)),lum=c=>times([[.2126,.7152,.0722]],c)[0];
+ const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+ // OKLab, scaled to 0-100.
+ const lab=c=>times([[21.04542553,79.3617785,-.40720468],[197.79984951,-242.8592205,45.05937099],[2.59040371,78.27717662,-80.8675766]],times([[.4122214708,.5363325363,.0514459929],[.2119034982,.6806995451,.1073969566],[.0883024619,.2817188376,.6299787005]],c).map(Math.cbrt));
+ // Machado, Oliveira and Fernandes (2009), full severity, applied to linear RGB.
+ const sight={normal:[[1,0,0],[0,1,0],[0,0,1]],protanopia:[[.152286,1.052583,-.204868],[.114503,.786281,.099216],[-.003882,-.048116,1.051998]],deuteranopia:[[.367322,.860646,-.227968],[.280085,.672501,.047413],[-.01182,.04294,.968881]],tritanopia:[[1.255528,-.076749,-.178779],[-.078411,.930809,.147602],[.004733,.691367,.3039]]};
+ const palettes=[...css.matchAll(/\.pcc-workspace\[data-theme=(\w+)\]\{([^}]*)\}/g)];assert.ok(palettes.length>=6);
+ for(const [,theme,body] of palettes){
+  const token=name=>linear(body.match(new RegExp('--'+name+':(#[0-9a-f]+)'))[1]),marks=roles.map(role=>token('chart-'+role));
+  marks.forEach((mark,i)=>assert.ok(ratio(mark,token('surface'))>=3,theme+' '+roles[i]+' on the panel'));
+  for(const [name,matrix] of Object.entries(sight)){
+   const seen=marks.map(mark=>lab(times(matrix,mark).map(v=>Math.min(1,Math.max(0,v)))));
+   seen.forEach((a,i)=>seen.slice(0,i).forEach((b,j)=>assert.ok(Math.hypot(...a.map((v,k)=>v-b[k]))>=8,[theme,name,roles[i],roles[j]].join(' '))));
+  }
+ }
+});
 test('theme colour pairs stay readable and hover never removes a button fill',()=>{
  const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8');
  const lum=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).reduce((sum,x,i)=>{const v=parseInt(x,16)/255;return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);},0);

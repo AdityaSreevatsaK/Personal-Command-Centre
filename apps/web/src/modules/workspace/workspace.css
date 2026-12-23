@@ -1,32 +1,39 @@
 /* Canonical Taiyou's Novel Library @ 606a238f6712f69b5f811e0d4b73fe72bb0dd0e4: src/theme-palettes.css exact palette tokens, adapted workspace surfaces; the sepia and ocean accents are darkened to read at 4.5:1 on every surface. No library data or external assets. */
+/* The --chart-* colours are chosen per theme and mean the same in every graph: data, second series, moving average, target and highlight. */
 .theme-light,.pcc-workspace[data-theme=light]{--bg:#f6f8fc; --surface:#ffffff; --border:#dce3ee;
   --text:#26334a; --subtext:#58677d; --pale:#ecf2fa;
   --surface-soft:#e8eef7; --reader-paper:#fffefa;
   --accent:#4a6c9b; --accent-ink:#ffffff;
+  --chart-data:#6460d6; --chart-average:#d9702b; --chart-target:#156725; --chart-highlight:#b3237f; --chart-second:#0299a8;
   --shadow:0 16px 50px #142c4c0d;;color-scheme:light}
 .theme-sepia,.pcc-workspace[data-theme=sepia]{--bg:#f1e9db; --surface:#faf2e5; --border:#e5d7c1;
   --text:#403529; --subtext:#6e5e4e; --pale:#f2e6d2;
   --surface-soft:#ebdec9; --reader-paper:#f4ead7;
   --accent:#645c7a; --accent-ink:#ffffff;
+  --chart-data:#625cca; --chart-average:#cf6d18; --chart-target:#0b6721; --chart-highlight:#a11f74; --chart-second:#17929d;
   --shadow:0 16px 50px #412c1513;;color-scheme:light}
 .theme-midnight,.pcc-workspace[data-theme=midnight]{--bg:#0c1527; --surface:#14243b; --border:#30425e;
   --text:#e9f0fc; --subtext:#b3c3da; --pale:#1d3451;
   --surface-soft:#263d5b; --reader-paper:#12213b;
   --accent:#b5c9eb; --accent-ink:#14213a;
+  --chart-data:#6a92f2; --chart-average:#f5a545; --chart-target:#97e6a0; --chart-highlight:#ec6093; --chart-second:#5cc4d8;
   --shadow:0 16px 50px #0008136b;;color-scheme:dark}
 .theme-ocean,.pcc-workspace[data-theme=ocean]{--bg:#e9f2fa; --surface:#f9fcff; --border:#cbdde9;
   --text:#244464; --subtext:#48647e; --pale:#dcebf6;
   --surface-soft:#d1e5f3; --reader-paper:#e8f3fb;
   --accent:#32668f; --accent-ink:#ffffff;
+  --chart-data:#5a62d2; --chart-average:#d2703a; --chart-target:#156725; --chart-highlight:#ad2280; --chart-second:#0a9a97;
   --shadow:0 16px 50px #173d6615;;color-scheme:light}
 .theme-plum,.pcc-workspace[data-theme=plum]{--bg:#211b2a; --surface:#30273a; --border:#55465e;
   --text:#f4eaf4; --subtext:#c9b6cc; --pale:#403349;
   --surface-soft:#493b53; --reader-paper:#302536;
   --accent:#e2b3df; --accent-ink:#291c2c;
+  --chart-data:#6c92f5; --chart-average:#f0a349; --chart-target:#9be6a3; --chart-highlight:#ee6a9b; --chart-second:#62c6da;
   --shadow:0 16px 50px #0d081050;;color-scheme:dark}
 .theme-night,.pcc-workspace[data-theme=night]{--bg:#000;--surface:#111;--border:#393939;--text:#f0f0f0;--subtext:#aaa;
  --pale:#1b1b1b;--surface-soft:#242424;--reader-paper:#000;
- --accent:#bbb;--accent-ink:#111;--shadow:0 16px 50px #0008;color-scheme:dark;;color-scheme:dark}
+ --accent:#bbb;--accent-ink:#111;--chart-data:#6189ec; --chart-average:#eda24a; --chart-target:#97e6a0; --chart-highlight:#e65a8c; --chart-second:#5cc2d6;
+  --shadow:0 16px 50px #0008;color-scheme:dark;;color-scheme:dark}
 html,body,#root{margin:0;min-height:100%;font-family:Inter,"Segoe UI",-apple-system,BlinkMacSystemFont,Arial,sans-serif}*{box-sizing:border-box}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}
 .pcc-workspace,.ws-bootstrap{--muted:var(--subtext);--surface-2:var(--surface-soft);--accent-soft:var(--pale);--on-accent:var(--accent-ink);--radius:16px;--space:24px;background:var(--bg);color:var(--text);line-height:1.5;min-height:100dvh}
 .pcc-workspace{display:grid;grid-template-columns:244px minmax(0,1fr);transition:background .2s ease,color .2s ease}

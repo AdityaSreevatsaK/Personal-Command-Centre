@@ -33,6 +33,6 @@ export function VitalCharts({days,range,today,period}:{days:readonly WellnessDay
  if(!sugar&&!pressure)return null;
  return <div className="wellness-charts">
   {sugar&&<section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...of('fbs')} metric="fbs" title="Blood sugar" name="Fasting (FBS)" second={{name:'Post meal (PP)',...of('pp')}} empty={empty}/></section>}
-  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...of('systolic')} metric="systolic" title="Blood pressure" name="Systolic (upper number)" second={{name:'Diastolic (lower number)',...of('diastolic')}} empty={empty}/></section>}
+  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...of('systolic')} metric="systolic" title="Blood pressure" name="Systolic (upper)" second={{name:'Diastolic (lower)',...of('diastolic')}} empty={empty}/></section>}
  </div>;
 }
