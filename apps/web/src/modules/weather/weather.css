@@ -25,3 +25,8 @@
 /* A narrow card keeps them beside the temperature and drops the description below. */
 @container (max-width:520px){.weather-card .weather-today{order:0}.weather-now>div{flex-basis:100%}}
 @container (min-width:341px){.weather-hours{grid-template-columns:repeat(8,minmax(0,1fr))}}
+.weather-card.home-hit-panel:has(.home-stretch:hover){border-color:var(--accent)}
+/* The weather page: the whole forecast, wrapping instead of one short strip. */
+.weather-page .weather-hours{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}
+.weather-card .weather-days{margin-top:14px}.weather-days li{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));align-items:center;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px}.weather-days li>span:nth-child(2){display:flex;align-items:center;gap:8px}
+.weather-air{display:grid;gap:4px;margin-top:14px;font-size:14px}.weather-air a{color:inherit;text-decoration:underline;text-underline-offset:2px}

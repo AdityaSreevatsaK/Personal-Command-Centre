@@ -1,4 +1,5 @@
 import {ownerDisplayName} from '../../../packages/shared-core/owner-presentation';
+import {isAppPath} from '../../../packages/shared-core/app-paths';
 import {initialisePilot,pilotDenied,integer,object,classifyPilotConfig,CIMD_PATH,PILOT_CALLBACK_PATH,configCurrent,type PilotConfig as Config} from './auth/pilot-readiness';
 import {beginInitialisationProbe,diagnosticMode,INIT_PROOF,type InitStage} from './auth/pilot-init-diagnostic';
 import {beginPilotCallbackDiagnostic,type CallbackStage} from './auth/callback-diagnostic';
@@ -57,7 +58,7 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  const deny=async(stage:InitStage,status=503)=>probe?probe.finish(stage):pilotDenied(request,status);
  let stage:InitStage='INITIALISATION_UNAVAILABLE';
  try{
- const u=new URL(request.url),root=request.method==='GET'&&u.pathname==='/'&&!u.search&&!u.username&&!u.password&&!u.hash;
+ const u=new URL(request.url),root=request.method==='GET'&&isAppPath(u.pathname)&&!u.search&&!u.username&&!u.password&&!u.hash;
  const hasDb=!!env.DB&&typeof env.DB.prepare==='function'&&typeof env.DB.batch==='function',hasAssets=!!env.ASSETS&&typeof env.ASSETS.fetch==='function';
  if(probe){const configStage=classifyPilotConfig(env.PCC_PILOT_CONFIG,clock());if(configStage!=='CONFIG_READY')return deny(configStage);if(!hasDb)return deny('DB_BINDING_UNAVAILABLE');if(!hasAssets)return deny('ASSETS_BINDING_UNAVAILABLE');}
  const init=await initialisePilot(env,hasDb&&hasAssets,clock,request);

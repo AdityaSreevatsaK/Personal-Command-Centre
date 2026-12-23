@@ -1,6 +1,7 @@
 // Inactive, read-only reconciliation of an already submitted productivity mutation.
 // Inputs are trusted server-captured metadata and independently verified current authority,
 // never a browser assertion or a request to execute/replay the original mutation.
+import {earliestDbTime} from './clock-tolerance';
 import {authorize,type Principal} from '../auth/context';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {deriveOwnerPrincipal} from '../security/session-guard';
@@ -53,10 +54,10 @@ export async function reconcileProductivityReceipt(db:ReadDatabase,current:Curre
   if(!integer(deadline)||deadline>p.expiresAtMs||deadline<=now)return unresolved;
   const liveGuard=canonical?canonicalProductivityGuard(b,deadline,canonical.issuedAtMs):null;
   const sql=liveGuard?lookup.replace(' LIMIT 1',' AND a.session IS NULL AND a.authority IS NULL AND '+liveGuard.sql+' LIMIT 1'):lookup;
-  const results=await db.batch([db.prepare(sql).bind(key,x.ownerScope,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,now,deadline,...(liveGuard?.args??[]))]);
+  const results=await db.batch([db.prepare(sql).bind(key,x.ownerScope,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,earliestDbTime(now),deadline,...(liveGuard?.args??[]))]);
   const result=results[0];if(results.length!==1||result?.success!==true||!Array.isArray(result.results)||result.results.length!==1)return unresolved;
   const r=result.results[0],after=clock();
-  if(!record(r)||!integer(r.now_ms,0)||r.now_ms<now||r.now_ms>=deadline||!integer(after,0)||after<now||after>=deadline
+  if(!record(r)||!integer(r.now_ms,0)||r.now_ms<earliestDbTime(now)||r.now_ms>=deadline||!integer(after,0)||after<now||after>=deadline
     ||r.owner!==x.ownerScope||r.recipient!==b.recipientScope||r.record_key!==key||r.digest!==x.digest||r.authority_epoch!==b.authorityEpoch||r.recovery_epoch!==b.recoveryEpoch||r.config_revision!==b.configRevision||!integer(r.mutation_epoch,0))return unresolved;
   if(canonical){if(r.session!==null||r.authority!==null)return unresolved;}
   else{const authority=json(r.authority,4096),session=json(r.session,4096);
