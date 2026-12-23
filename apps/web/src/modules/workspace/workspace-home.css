@@ -143,7 +143,7 @@
  .sky-track{top:auto;bottom:178px;left:14%;right:14%;width:auto;height:112px}.sky-body{width:78px;height:78px;margin:-39px}}
 @media(max-width:600px){.home-greeting[data-sky=living]+.home-destinations{margin-inline:10px}.home-destinations{grid-template-columns:repeat(3,minmax(0,1fr))}.home-panel{border-radius:18px}.home-panel.home-apps ul{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pcc-workspace a.home-app{gap:9px;padding:7px;font-size:13.5px}.home-app-mark{width:36px;height:36px;font-size:18px}.home-stories li .news-image{width:96px}}
 /* Lowers the rising sun clear of the greeting; the sky colour fills in above. */
-@media(max-width:600px){[data-phase=dawn] .sky-land picture{mask-image:linear-gradient(transparent,#000 24%)}}
+@media(max-width:600px){[data-phase=dawn] .sky-land img{mask-image:linear-gradient(transparent,#000 24%)}}
 @media(max-width:360px){.pcc-workspace a.home-destination,.pcc-workspace[data-density=compact] a.home-destination{padding-inline:0;font-size:11.5px;letter-spacing:-.02em}}
 @media(max-width:430px){.home-priority-row time{grid-column:2;text-align:left;max-width:none}}
 @media(prefers-contrast:more){.sky-arc,.sky-stars{display:none}.home-greeting[data-sky=living]::after{opacity:.9}.home-greeting[data-sky=living] :is(.home-next,.home-clock){background:#0b1226}}
@@ -154,8 +154,10 @@
 @media(min-width:901px){.home-greeting[data-sky=living] .home-hello{max-width:58%}}
 /* The sun: pale when high, orange near the horizon, behind the same ridge the photo shows. */
 .home-greeting:not([data-phase=night]) .sky-track{right:8%;width:32%}
-/* The day peaks stand high, so that photo sits lower to leave the sun its sky. */
-:is([data-phase=day],[data-phase=dusk]) .sky-day{top:18%;bottom:-18%}:is([data-phase=day],[data-phase=dusk]) .sky-land picture{mask-image:linear-gradient(transparent,#000 30%)}
+/* The day peaks stand high, so that photo sits lower to leave the sun its sky: its main ridge
+   (42% up the image) is kept at --horizon down the banner, whatever the banner's height. */
+:is([data-phase=day],[data-phase=dusk]) .sky-day img{--horizon:.62;bottom:min(0px,calc((1 - var(--horizon)) * 100cqh - .42 * max(45.385cqw,100cqh)))}
+:is([data-phase=day],[data-phase=dusk]) .sky-land img{mask-image:linear-gradient(transparent,#000 30%)}
 :is([data-phase=day],[data-phase=dusk]) .sky-track{bottom:32%}
 .home-greeting:not([data-phase=night]) .sky-body{--warm:color-mix(in srgb,#fff4cf var(--noon),#ff8f3c);--halo-near:color-mix(in srgb,var(--warm) 85%,transparent);--halo:color-mix(in srgb,var(--warm) 42%,transparent);--halo-mid:color-mix(in srgb,var(--warm) 17%,transparent);--halo-far:color-mix(in srgb,var(--warm) 6%,transparent)}
 .sky-sun{position:absolute;inset:16%;border-radius:50%;background:radial-gradient(circle closest-side,#fffef7 45%,color-mix(in srgb,#fffbe6 var(--noon),#ffd070) 76%,color-mix(in srgb,#ffefb4 var(--noon),#ff8a30) 94%,transparent)}
@@ -163,7 +165,7 @@
 [data-phase=dawn] .sky-front img{clip-path:polygon(0% 82%,2% 81.2%,6.5% 80.6%,9% 81.7%,10.8% 83.7%,13.1% 86.6%,13.9% 88.2%,17% 87.1%,19.2% 84.7%,21% 85%,24% 86.7%,26.8% 87.6%,28% 86.1%,33% 83.4%,36.2% 85.1%,37.2% 85.4%,39.5% 83.7%,41.2% 81.9%,43.5% 78.4%,45% 76%,48% 74.7%,52% 75.8%,54% 74.2%,56.5% 75.4%,62.5% 75%,66.5% 77.9%,69.5% 78.5%,74% 77.8%,78% 77.2%,82% 76%,83.2% 73.6%,86.4% 71.1%,89.5% 72.7%,92.5% 74.4%,96.5% 78.2%,100% 79.3%,100% 100%,0 100%)}
 :is([data-phase=day],[data-phase=dusk]) .sky-front img{clip-path:polygon(0% 67.2%,1.1% 67%,3.4% 63.1%,5.8% 63.9%,6.1% 65.9%,7% 64.1%,8.2% 63.7%,9% 66.1%,12.2% 68.1%,14% 67.4%,16.5% 63.3%,18% 59.5%,21.5% 57.8%,22.5% 60.4%,25.2% 62.3%,30.2% 62.6%,31.5% 62.8%,32.5% 65%,33.4% 62.8%,36.8% 62.4%,37.1% 63.9%,39.2% 62.2%,39.5% 60%,42% 58.9%,43.8% 56.2%,46.5% 57.5%,48.8% 60%,49.5% 57.5%,51.2% 52.6%,52% 55.6%,54.2% 52.9%,55.5% 49.6%,56.4% 50.1%,56.8% 52.6%,57.5% 52.1%,59.5% 53.1%,60.6% 55.6%,61.2% 51.8%,63% 47.9%,64.4% 46%,65.5% 49%,67% 44.1%,67.9% 44.1%,68.9% 45.5%,69.8% 49%,72.2% 46.3%,73.9% 50.1%,75% 55.6%,76% 63.7%,77.2% 64.4%,79.5% 70.5%,82% 68.8%,84.8% 61.9%,87.1% 56.7%,88.8% 60%,90% 65%,91.5% 66.1%,91.9% 68.1%,92.4% 65.9%,95.2% 63.9%,97.1% 67.2%,97.6% 64.4%,98.5% 66.6%,100% 60.6%,100% 100%,0 100%)}
 @media(max-width:900px){.sky-day{--x:74%}[data-phase=dawn] .sky-day{--x:86%}
- :is([data-phase=day],[data-phase=dusk]) .sky-day{top:24%;bottom:-24%}
+ :is([data-phase=day],[data-phase=dusk]) .sky-day img{--horizon:.82}
  .home-greeting:not([data-phase=night]) .sky-track{top:44%;bottom:27%;left:14%;right:14%;width:auto;height:auto}
  .home-greeting[data-sky=living]:not([data-phase=night])::after{background:linear-gradient(180deg,var(--veil) 22%,transparent 46%)}}
 @media(max-width:600px){[data-phase=dawn] .sky-day{top:13%;bottom:-13%}}
