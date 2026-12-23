@@ -23,8 +23,8 @@ export function ConfirmDelete({question,label,busy,onDelete,onCancel}:{question:
  const keep=useOpeningFocus<HTMLButtonElement>();
  return <div className="wellness-confirm" role="group" aria-label={label}><p>{question}</p><div className="wellness-actions"><button type="button" className="wellness-danger" disabled={busy} onClick={onDelete}>{label}</button><button ref={keep} type="button" onClick={onCancel}>Keep it</button></div></div>;
 }
-export function ProfileForm({slot,name='',busy,onSave,onCancel}:{slot:1|2;name?:string;busy:boolean;onSave:(name:string)=>void;onCancel?:(()=>void)|undefined}){
+export function ProfileForm({slot,name='',busy,onSave,onCancel,changed}:{slot:1|2;name?:string;busy:boolean;onSave:(name:string)=>void;onCancel?:(()=>void)|undefined;changed?:ReactNode}){
  const [value,setValue]=useState(name),field=useOpeningFocus<HTMLInputElement>();
- const submit=(event:FormEvent)=>{event.preventDefault();if(value.trim())onSave(value.trim());};
- return <form className="wellness-form wellness-profile-form" onSubmit={submit}><label>Name for profile {slot}<input ref={field} value={value} maxLength={60} required placeholder={'Profile '+slot} autoComplete="off" onChange={event=>setValue(event.target.value)}/></label><div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={busy||!value.trim()}>Save name</button>{onCancel&&<button type="button" onClick={onCancel}>Cancel</button>}</div></form>;
+ const submit=(event:FormEvent)=>{event.preventDefault();if(!changed&&value.trim())onSave(value.trim());};
+ return <form className="wellness-form wellness-profile-form" onSubmit={submit}><label>Name for profile {slot}<input ref={field} value={value} maxLength={60} required placeholder={'Profile '+slot} autoComplete="off" onChange={event=>setValue(event.target.value)}/></label>{changed}<div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={busy||!!changed||!value.trim()}>Save name</button>{onCancel&&<button type="button" onClick={onCancel}>Cancel</button>}</div></form>;
 }
