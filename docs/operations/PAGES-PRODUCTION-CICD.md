@@ -16,6 +16,67 @@ Package bounds: `scripts/pcc-pages-package.mjs` accepts at most 48 site files an
 
 `PCC_WEATHER_LOCATION` is optional in the same way. Its exact JSON keys are `mode` (`weather-location-v1`), `label` (1 to 40 characters), `latitude` and `longitude` (numbers, at most three decimals; rounded to two before use). A missing or malformed value shows the public Bengaluru city-centre forecast. The Worker sends only those rounded coordinates to Open-Meteo, whose terms allow non-commercial use with a visible credit and whose server logs may contain coordinates. Never put the real value in source, tests, documentation or previews.
 
+`PCC_PRIVATE_DATA_KEY` is optional in the same way: exactly 64 lowercase hexadecimal characters (32 random bytes). It encrypts private records before they reach D1. Missing or malformed, only those records are unavailable; sign-in and everything else keep working. Generate it on the owner's own machine and keep a copy in the owner's password manager: if it is lost or replaced, existing private records cannot be read again. Never put it in source, tests, logs, documentation or chat. Its limits are in [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server).
+
+## Switching on private records (Notes, Prompts, Wellness)
+
+[0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.
+
+The owner runs these steps, or approves each one. Stop on any unexpected output; never retry a command whose result is unknown.
+
+Before starting:
+
+- The release containing these files is on protected master and verified in production. An older gate stops every release on the new tables or the new secret. A release that changes `migrations/` is published only by manual workflow dispatch and is not rolled back automatically.
+- No release is running or about to start.
+- A clean trusted control checkout of current master with LF files (see below), the locked Wrangler 4.173.1, and an owner-only encrypted folder outside repositories and sync.
+
+In that folder, create `wrangler.json` with the real account and database ids, which are never committed:
+
+```json
+{"name":"pcc-hosted-synthetic-pilot","compatibility_date":"2025-12-01","account_id":"<account id>","d1_databases":[{"binding":"DB","database_name":"pcc-hosted-synthetic-pilot-db","database_id":"<database id>","migrations_dir":"migrations","migrations_table":"d1_migrations"}]}
+```
+
+Then, in PowerShell from the control checkout:
+
+```powershell
+$private = '<owner-only folder>'
+$wrangler = '<wrangler root>\node_modules\wrangler\bin\wrangler.js'
+$config = "$private\wrangler.json"
+
+# 1. Check the pins of this checkout's optional files (expect PINS_OK), then stage
+# only the two private record files. Never copy the whole folder: apply runs every file in it.
+node --input-type=module -e "const g=await import('./scripts/pcc-production-schema-gate.mjs');g.pinnedOptionalFiles();console.log('PINS_OK')"
+New-Item -ItemType Directory "$private\migrations"
+Copy-Item migrations\optional\0011_private_records.sql,migrations\optional\0012_wellness_records.sql "$private\migrations\"
+
+# 2. Back up (the database may not answer while it exports), then load the copy offline.
+# Expect: ok 0, then the applied names: 0001 to 0009, and 0013 if the news schedule is already on.
+node $wrangler d1 export DB --remote --config $config --output "$private\before-private-records.sql"
+node --input-type=module -e "import {DatabaseSync} from 'node:sqlite';import fs from 'node:fs';const d=new DatabaseSync(':memory:',{enableForeignKeyConstraints:false});d.exec(fs.readFileSync(process.argv[1],'utf8'));console.log(d.prepare('PRAGMA integrity_check').get().integrity_check,d.prepare('PRAGMA foreign_key_check').all().length,d.prepare('SELECT name FROM d1_migrations ORDER BY id').all().map(x=>x.name).join())" "$private\before-private-records.sql"
+
+# 3. Expect exactly 0011 and 0012 as pending, then apply.
+node $wrangler d1 migrations list DB --remote --config $config
+node $wrangler d1 migrations apply DB --remote --config $config
+
+# 4. Expect 0001 to 0009, 0011, 0012 (and 0013 if already applied), then four table names.
+node $wrangler d1 execute DB --remote --config $config --command "SELECT name FROM d1_migrations ORDER BY id"
+node $wrangler d1 execute DB --remote --config $config --command "SELECT name FROM sqlite_schema WHERE type='table' AND name IN('private_record','wellness_profile','wellness_record','wellness_receipt') ORDER BY name"
+```
+
+5. Run the release gate against production, using the restricted Pages and D1 Read tokens. Set `CLOUDFLARE_ACCOUNT_ID`, `PCC_EXISTING_D1_ID`, `PCC_PAGES_TOKEN` and `PCC_D1_READ_TOKEN` in that shell only, run `node scripts/pcc-production-schema-gate.mjs migrations\hosted-pilot 9`, expect `PCC_PRODUCTION_SCHEMA_COMPATIBLE`, then close the shell. If it is denied, the next release will be denied too: resolve that first.
+6. Generate the key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`, save it in the password manager, then set `CLOUDFLARE_ACCOUNT_ID` and enter it at the prompt of `node $wrangler pages secret put PCC_PRIVATE_DATA_KEY --project-name taiyou-home` (production only, never preview).
+7. A Pages secret takes effect only with a new deployment. Let the next protected release publish it. Then, signed in, add a sample note and a sample Wellness entry, reload, and delete both.
+
+Keep the backup in the encrypted folder until both pages are confirmed, then delete it according to the owner's retention choice.
+
+### Rolling back
+
+- To switch the features off, run `node $wrangler pages secret delete PCC_PRIVATE_DATA_KEY --project-name taiyou-home`; it applies from the next deployment. Keep the tables and the key: the stored records stay sealed and can be read again with the same key.
+- If `apply` fails, run the two step 4 queries. The gate accepts a file that is recorded and whose tables exist, and denies a table without its history row or the reverse. Do not rerun until the cause is known.
+- Removing the tables destroys data and needs separate approval. Only while all four are empty: drop `wellness_record`, `wellness_receipt`, `wellness_profile` and `private_record` in that order, then delete the 0011 and 0012 rows from `d1_migrations`.
+- Restoring the backup, or D1 Time Travel, also discards every later write to tasks, goals and links. Treat it as a last resort with separate approval.
+- Do not revert the gate change while the tables exist, or every release will be denied.
+
 ### Retained callback diagnostic and Windows checkout
 The exact historical blank `pcc_callback_diagnostic` table (arm source a02e88bc / 5d32cc7a; cleanup b50a9b5b) may remain. The read-only gate compares its entire historical CREATE TABLE including singleton and enum constraints, and requires count zero. No other unexpected object is admitted. Preserve presence through offline backup and every migration; do not drop, recreate, clean or read stage rows. No diagnostic opt-in binding in Pages. If malformed or nonempty, stop for controlled reconciliation, not deletion.
 On Windows, both dedicated trusted control and release checkouts must have byte-exact LF files. Configure per checkout `git config --local core.autocrlf false` and `git config --local core.eol lf` BEFORE checkout/update. Verify tracked files clean first; if existing CRLF, rematerialise tracked files from exact protected HEAD only in the clean dedicated checkout, never private owner files. `git ls-files --eol` should show `w/lf` for pinned text; no rewriting or normalising bytes to bypass hashes. Retain existing locked Wrangler checkout and private descriptor/token/config files. Recheck source and migration pins. Setup reports fixed phase, code, remote write possibility and marker status only; never raw provider errors, paths or records. A read-only preflight stop before STARTED can continue after reviewed correction and actual state verification, not after unknown mutation. Do not delete STARTED or overwrite any prior backup.
@@ -39,8 +100,8 @@ The failed deployment's first exception was discarded. Never infer the root caus
 Activate in this order. Each production step needs the owner's approval.
 
 1. Release the code. Nothing changes.
-2. Before touching the database, make a reviewed control change that numbers [news_schedule_cache.sql](../../migrations/proposed/news_schedule_cache.sql) and teaches the schema gate its pin and stage. The gate compares the whole live schema, so applying the table first makes every later release fail.
-3. Back up D1, then apply that migration.
+2. Confirm that release is on protected master and verified in production. Its gate pins [0013_news_schedule_cache.sql](../../migrations/optional/0013_news_schedule_cache.sql) as optional, at the same release stage (9). An older gate stops every release once the table exists.
+3. Back up D1, then apply only that file, using the steps for [private records](#switching-on-private-records-notes-prompts-wellness) with a new folder: check the pins, copy only `0013_news_schedule_cache.sql` into its `migrations`, export and check the backup, expect only 0013 as pending, apply, then expect 0013 in `d1_migrations` and the `pcc_public_news_cache_4h` table. Run the release gate as in step 5 there.
 4. Generate a token of 64 lowercase hexadecimal characters (32 random bytes) on the owner's machine. Save it as the Pages production secret `PCC_NEWS_SCHEDULER_TOKEN` and deploy, so that it takes effect. `PCC_PUBLIC_NEWS_POLICY` must be valid; it expires after at most 90 days, and the schedule stops with it.
 5. Save the same token as the repository Actions secret `PCC_NEWS_SCHEDULER_TOKEN`.
 6. Set the repository variable `PCC_NEWS_SCHEDULE_ENABLED` to `true`, run the workflow once by hand and expect `PCC_NEWS_SCHEDULE claimed=... published=...`, then check the News page.

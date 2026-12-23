@@ -1,4 +1,4 @@
--- PROPOSED, NOT APPLIED. Assign a number at merge; needs owner approval and a backup.
+-- Optional, applied only by the owner: needs approval and a backup.
 -- Additive: the public headline cache with a four-hour waiting period. The six-hour
 -- table stays untouched, so removing the scheduler token returns to it.
 CREATE TABLE pcc_public_news_cache_4h(

@@ -71,25 +71,58 @@ export const migrationPins=Object.freeze([
     "blob": "fdbdc7508d9f204a1c91a2da745f71f50ca657ba56a91a627cc31543e3ea3e14"
   }
 ]);
+// Additive tables the owner applies when ready. Production may hold none, some or all
+// of them, so the same release passes before and after. 0010 stays with the public AI.
+export const optionalMigrationPins=Object.freeze([
+ {name:'0011_private_records.sql',blob:'d26fc0d817b71d878048c7009eaadf57a860bbb1469f1240fae345734d40dcc6'},
+ {name:'0012_wellness_records.sql',blob:'b9f58620048e979d512650e8352eb287f817ce061d5648acdf4cf1072aedf73e'},
+ {name:'0013_news_schedule_cache.sql',blob:'7180d5ee2691232f0072d4fd996a53cadfaa4af90b8e1a38f2f6982f95d95ac6'}
+]);
 export const schemaSQL="SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name,1,7)<>'sqlite_' AND name NOT IN('_cf_KV','d1_migrations') ORDER BY name";
 export const historySQL="SELECT name FROM d1_migrations ORDER BY id";
 export const readySQL="SELECT (SELECT COUNT(*) FROM tx_authority) AS authorities,(SELECT COUNT(*) FROM tx_authority t JOIN app_owner_scope s ON s.owner=t.owner AND s.recipient=t.recipient AND s.authority_epoch=t.authority_epoch AND s.recovery_epoch=t.recovery_epoch AND s.config_revision=t.config_revision JOIN auth_owner_authority a ON a.owner=s.owner AND a.epoch=s.authority_epoch WHERE t.enabled=1 AND t.reconciled=1 AND t.session IS NULL AND t.authority IS NULL AND s.enabled=1 AND s.reconciled=1 AND a.active=1 AND a.reconciled=1) AS current,(SELECT COUNT(*) FROM tx_attempt WHERE state='open') AS open_attempts,(SELECT COUNT(*) FROM tx_batch_guard) AS guards";
 export const gatewaySQL="SELECT (SELECT COUNT(*) FROM tx_source WHERE kind='gateway-directory' AND id='directory') AS gateway,(SELECT COUNT(*) FROM tx_source s JOIN tx_authority a ON a.owner=s.owner JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner AND t.recipient=a.recipient AND t.recovery_epoch=a.recovery_epoch AND t.allowed=1 WHERE s.kind='gateway-directory' AND s.id='directory') AS retained";
 export const basePolicies=['PCC_AUTH_KEY_HEX','PCC_PILOT_CONFIG'];
 export const policyNames=stage=>[...basePolicies,'PCC_OWNER_PRIMARY_TASKS_POLICY','PCC_PUBLIC_NEWS_POLICY',...(stage>=9?['PCC_OWNER_PRIMARY_GATEWAY_POLICY']:[])];
-export const optionalAI=stage=>stage===10?['PCC_PUBLIC_AI_POLICY','PCC_PUBLIC_AI_GROQ_KEY','PCC_PUBLIC_AI_CF_KEY','PCC_PUBLIC_AI_CF_ACCOUNT']:[];
-// Greeting name, weather area and news scheduler token: a release must work with or without them.
+export const optionalAI=stage=>stage>=10?['PCC_PUBLIC_AI_POLICY','PCC_PUBLIC_AI_GROQ_KEY','PCC_PUBLIC_AI_CF_KEY','PCC_PUBLIC_AI_CF_ACCOUNT']:[];
+// Greeting name, weather area, private record key and news scheduler token: a release must work with or without them.
 // Listed here so target() still requires secret_text and denies it in preview.
-export const optionalPolicies=stage=>[...(stage>=9?['PCC_OWNER_PRESENTATION','PCC_WEATHER_LOCATION','PCC_NEWS_SCHEDULER_TOKEN']:[]),...optionalAI(stage)];
+export const optionalPolicies=stage=>[...(stage>=9?['PCC_OWNER_PRESENTATION','PCC_WEATHER_LOCATION','PCC_PRIVATE_DATA_KEY','PCC_NEWS_SCHEDULER_TOKEN']:[]),...optionalAI(stage)];
 export function pinnedFiles(dir,stage){
  check([7,8,9,10].includes(stage),'PCC_STAGE_DENIED');
  const expected=migrationPins.slice(0,stage),names=fs.readdirSync(dir).filter(n=>n.endsWith('.sql')).sort();
  check(JSON.stringify(names)===JSON.stringify(expected.map(x=>x.name)),'PCC_FILES_DENIED');
- return expected.map(p=>{const f=path.join(dir,p.name),st=fs.lstatSync(f);check(st.isFile()&&!st.isSymbolicLink()&&st.size<=200000);const b=fs.readFileSync(f);check(!b.includes(Buffer.from('\r\n')),'PCC_LF_CHECKOUT_REQUIRED');check(createHash('sha256').update('blob '+b.length+'\0').update(b).digest('hex')===p.blob,'PCC_PIN_DENIED');return {name:p.name,sql:b.toString('utf8')};});
+ return expected.map(p=>readPinned(dir,p));
 }
-export function referenceSchema(files,count){
+// Opens once and checks and reads that descriptor, so a swapped file cannot slip in between.
+// Windows has no O_NOFOLLOW, so the name must also still be that same file and not a link.
+// O_NONBLOCK keeps a FIFO from stalling the open before it is refused.
+function readRegular(f){
+ const {O_RDONLY,O_NOFOLLOW=0,O_NONBLOCK=0}=fs.constants,fd=fs.openSync(f,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+ try{
+  const opened=fs.fstatSync(fd,{bigint:true}),named=fs.lstatSync(f,{bigint:true});
+  check(opened.isFile()&&!named.isSymbolicLink()&&named.ino===opened.ino&&opened.size<=200000n);
+  return fs.readFileSync(fd);
+ }finally{fs.closeSync(fd);}
+}
+function readPinned(dir,p){
+ const b=readRegular(path.join(dir,p.name));check(!b.includes(Buffer.from('\r\n')),'PCC_LF_CHECKOUT_REQUIRED');check(createHash('sha256').update('blob '+b.length+'\0').update(b).digest('hex')===p.blob,'PCC_PIN_DENIED');return {name:p.name,sql:b.toString('utf8')};
+}
+// Read from the trusted control checkout that runs this gate.
+export function pinnedOptionalFiles(dir=fileURLToPath(new URL('../migrations/optional',import.meta.url))){
+ check(JSON.stringify(fs.readdirSync(dir).filter(n=>n.endsWith('.sql')).sort())===JSON.stringify(optionalMigrationPins.map(x=>x.name)),'PCC_FILES_DENIED');
+ return optionalMigrationPins.map(p=>readPinned(dir,p));
+}
+// The numbered history must stay exact; optional names may appear once each.
+export function splitHistory(names,stage){
+ check(Array.isArray(names),'PCC_HISTORY_DENIED');
+ const known=new Set(optionalMigrationPins.map(x=>x.name)),optional=names.filter(n=>known.has(n));
+ check(new Set(optional).size===optional.length,'PCC_HISTORY_DENIED');
+ return {count:prefix(names.filter(n=>!known.has(n)),migrationPins.slice(0,stage)),optional};
+}
+export function referenceSchema(files,count,extra=[]){
  check(Number.isInteger(count)&&count>=2&&count<=files.length);
- const db=new DatabaseSync(':memory:');try{db.exec('PRAGMA foreign_keys=ON');for(let i=0;i<count;i++){if(i===8)db.exec("INSERT INTO tx_authority VALUES('schema-fixture','schema-recipient',NULL,NULL,1,1,1,0,0,0)");db.exec('BEGIN IMMEDIATE');try{db.exec(files[i].sql);db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}check(db.prepare('PRAGMA integrity_check').get().integrity_check==='ok'&&db.prepare('PRAGMA foreign_key_check').all().length===0);return db.prepare(schemaSQL).all();}finally{db.close();}
+ const db=new DatabaseSync(':memory:');try{db.exec('PRAGMA foreign_keys=ON');for(let i=0;i<count;i++){if(i===8)db.exec("INSERT INTO tx_authority VALUES('schema-fixture','schema-recipient',NULL,NULL,1,1,1,0,0,0)");db.exec('BEGIN IMMEDIATE');try{db.exec(files[i].sql);db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}for(const f of extra)db.exec(f.sql);check(db.prepare('PRAGMA integrity_check').get().integrity_check==='ok'&&db.prepare('PRAGMA foreign_key_check').all().length===0);return db.prepare(schemaSQL).all();}finally{db.close();}
 }
 // Only fixed, sanitised provider classifications; no body/message/URL/SQL output.
 export const providerFailureCodes=Object.freeze(["PCC_CF_PAGINATION_PARAMETER_DENIED","PCC_CF_AUTH_DENIED","PCC_CF_NOT_FOUND","PCC_CF_RATE_LIMITED","PCC_CF_BAD_REQUEST","PCC_CF_CONFLICT","PCC_CF_SERVICE_UNAVAILABLE","PCC_CF_HTTP_DENIED","PCC_CF_RESPONSE_INVALID","PCC_CF_API_DENIED","PCC_CF_TIMEOUT","PCC_CF_TRANSPORT_FAILED"]);
@@ -117,7 +150,8 @@ export function readD1(request,db){
 export async function verifyRemote({stage,files,db,pagesRequest,d1Request}){
  target((await pagesRequest('/pages/projects/taiyou-home')).result,db,policyNames(stage),optionalPolicies(stage));
  const meta=(await d1Request('/d1/database/'+db)).result;check(meta?.uuid===db&&meta.name==='pcc-hosted-synthetic-pilot-db');
- const read=readD1(d1Request,db),count=prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage));check(count===stage,'PCC_PENDING_MIGRATIONS_DENIED');const compatibility=await verifyCompatibleSchema(read,referenceSchema(files,count));
- const a=await read(readySQL);check(a.length===1);ready(a[0]);if(stage>=9){const g=await read(gatewaySQL);check(g.length===1);gatewayReady(g[0]);}check(prefix((await read(historySQL)).map(x=>x.name),migrationPins.slice(0,stage))===stage);await verifyCompatibleSchema(read,referenceSchema(files,count),compatibility.retainedDiagnostic);return true;
+ const read=readD1(d1Request,db),history=async()=>(await read(historySQL)).map(x=>x.name),applied=await history(),{count,optional}=splitHistory(applied,stage);check(count===stage,'PCC_PENDING_MIGRATIONS_DENIED');
+ const available=pinnedOptionalFiles(),reference=referenceSchema(files,count,optional.map(n=>available.find(f=>f.name===n))),compatibility=await verifyCompatibleSchema(read,reference);
+ const a=await read(readySQL);check(a.length===1);ready(a[0]);if(stage>=9){const g=await read(gatewaySQL);check(g.length===1);gatewayReady(g[0]);}check(JSON.stringify(await history())===JSON.stringify(applied),'PCC_HISTORY_DENIED');await verifyCompatibleSchema(read,reference,compatibility.retainedDiagnostic);return true;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){try{const [dir,n]=process.argv.slice(2),stage=Number(n);check(process.argv.length===4);await verifyRemote({stage,files:pinnedFiles(dir,stage),db:process.env.PCC_EXISTING_D1_ID,pagesRequest:api(process.env.CLOUDFLARE_ACCOUNT_ID,process.env.PCC_PAGES_TOKEN),d1Request:api(process.env.CLOUDFLARE_ACCOUNT_ID,process.env.PCC_D1_READ_TOKEN)});console.log('PCC_PRODUCTION_SCHEMA_COMPATIBLE');}catch{console.error('PCC_PRODUCTION_PREREQUISITES_DENIED');process.exitCode=1;}}

@@ -17,6 +17,7 @@ PCC is a modular monolith, not a microservice deployment. React/TypeScript/Vite 
 | packages/shared-core | Reviewed source snapshot of shared contracts and tokens; verify checksum and upstream revision before adoption. |
 | packages/testing, scripts, tests | Synthetic fixtures, native D1/loopback/Chromium journeys, strict tests, release controls. Never deploy fixture configs. |
 | migrations/hosted-pilot | Numbered additive hosted schema, distinct from packages/testing/fixtures. |
+| migrations/optional | Numbered additive tables the owner applies when ready; the release gate accepts production with or without them. |
 | src/access-policy.ts, apps/api/src/worker.ts | Historical policy bootstrap and fail-closed foundation entry retained for tests; not the hosted runtime. |
 
 ## Identity, data and control flow
