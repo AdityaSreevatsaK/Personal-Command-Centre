@@ -45,7 +45,7 @@ const catalogue:readonly Destination[]=[
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},
  {id:'automation',title:'Notifications',description:'Verified reminders',icon:'notifications'}
 ];
-const menuIcon=(id:string)=>catalogue.find(item=>item.id===(id==='health-medical'?'health':id))?.icon??'applications';
+const menuIcon=(id:string)=>id==='github'?'openitems':catalogue.find(item=>item.id===(id==='health-medical'?'health':id))?.icon??'applications';
 const festivalPicture=(festival:Festival):string|null=>festivalImage(festival.id)?.src??null;
 type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;homeBriefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;refresh?:()=>void;signOut?:()=>void};
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
