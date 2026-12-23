@@ -3,13 +3,16 @@ import type {WeatherLocation} from './weather-location';
 // Open-Meteo free API: non-commercial use, no key, CC BY 4.0 with a visible link.
 // The air quality feed is modelled by CAMS and needs its own visible credit.
 const ENDPOINT='https://api.open-meteo.com/v1/forecast',AIR_ENDPOINT='https://air-quality-api.open-meteo.com/v1/air-quality',TIMEOUT=4000,MAX_BYTES=16384;
+// Air is an extra, so it gets less time than the forecast it travels with.
+const AIR_TIMEOUT=1500,REJECTED=Symbol('rejected');
 const HOUR=3600,DAY=86400,IST=19800,HOURS=24,DAYS=3;
-const CURRENT=['temperature_2m','apparent_temperature','relative_humidity_2m','wind_speed_10m','weather_code','is_day','uv_index'] as const;
+const CURRENT=['temperature_2m','apparent_temperature','relative_humidity_2m','wind_speed_10m','weather_code','is_day'] as const;
 const HOURLY=['temperature_2m','precipitation_probability','weather_code','is_day'] as const;
 const DAILY=['temperature_2m_max','temperature_2m_min','precipitation_probability_max','weather_code'] as const;
 const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-export function forecastUrl({latitude,longitude}:WeatherLocation):string{
- return ENDPOINT+'?'+new URLSearchParams({latitude:String(latitude),longitude:String(longitude),current:CURRENT.join(','),hourly:HOURLY.join(','),daily:[...DAILY,'uv_index_max'].join(','),timezone:'Asia/Kolkata',timeformat:'unixtime',temperature_unit:'celsius',wind_speed_unit:'kmh',forecast_days:String(DAYS),forecast_hours:String(HOURS)});
+// `uv: false` is the request as it was before UV, kept in case the provider rejects the newer one.
+export function forecastUrl({latitude,longitude}:WeatherLocation,uv=true):string{
+ return ENDPOINT+'?'+new URLSearchParams({latitude:String(latitude),longitude:String(longitude),current:[...CURRENT,...(uv?['uv_index']:[])].join(','),hourly:HOURLY.join(','),daily:[...DAILY,...(uv?['uv_index_max']:[])].join(','),timezone:'Asia/Kolkata',timeformat:'unixtime',temperature_unit:'celsius',wind_speed_unit:'kmh',forecast_days:String(DAYS),forecast_hours:String(HOURS)});
 }
 export function airQualityUrl({latitude,longitude}:WeatherLocation):string{
  return AIR_ENDPOINT+'?'+new URLSearchParams({latitude:String(latitude),longitude:String(longitude),current:'us_aqi,pm2_5,pm10',timezone:'Asia/Kolkata',timeformat:'unixtime'});
@@ -50,7 +53,7 @@ export function readForecast(x:unknown,label:string,now:number):Weather|null{
 async function fetchJson(url:string,transport:typeof fetch,signal:AbortSignal):Promise<unknown>{
  try{
   const response=await transport(url,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',headers:{Accept:'application/json'},signal});
-  if(response.status!==200||response.redirected||response.url!==url||!response.body||response.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'){void response.body?.cancel().catch(()=>{});return null;}
+  if(response.status!==200||response.redirected||response.url!==url||!response.body||response.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'){void response.body?.cancel().catch(()=>{});return response.status===400?REJECTED:null;}
   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let text='',size=0;
   try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BYTES||signal.aborted)return null;text+=decoder.decode(value,{stream:true});}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   return JSON.parse(text+decoder.decode());
@@ -58,7 +61,9 @@ async function fetchJson(url:string,transport:typeof fetch,signal:AbortSignal):P
 }
 export async function fetchForecast(location:WeatherLocation,transport:typeof fetch,clock:()=>number,requested:AbortSignal):Promise<Weather|null>{
  const signal=AbortSignal.any([requested,AbortSignal.timeout(TIMEOUT)]);
- const [forecast,air]=await Promise.all([fetchJson(forecastUrl(location),transport,signal),fetchJson(airQualityUrl(location),transport,signal)]);
- const weather=readForecast(forecast,location.label,clock());
- return weather&&{...weather,air:readAirQuality(air,clock())};
+ const air=fetchJson(airQualityUrl(location),transport,AbortSignal.any([requested,AbortSignal.timeout(AIR_TIMEOUT)]));
+ let forecast=await fetchJson(forecastUrl(location),transport,signal);
+ if(forecast===REJECTED)forecast=await fetchJson(forecastUrl(location,false),transport,signal);
+ const weather=readForecast(forecast,location.label,clock()),quality=readAirQuality(await air,clock());
+ return weather&&{...weather,air:quality};
 }

@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
-const {fetchForecast,airQualityUrl}=require('../.build/apps/api/src/modules/weather/open-meteo.js');
+const {fetchForecast,forecastUrl,airQualityUrl}=require('../.build/apps/api/src/modules/weather/open-meteo.js');
 const {decodeWeather,umbrellaAdvice,airQualityBand,uvBand}=require('../.build/packages/shared-core/weather.js');
 const {longWeekends}=require('../.build/packages/shared-core/long-weekends.js');
 const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
@@ -21,6 +21,17 @@ test('air quality and UV are extras that never cost the forecast',async()=>{
  assert.equal(full.current.uv,6.4);assert.deepEqual(full.days.map(d=>d.uv),[8,7,null]);assert.deepEqual(decodeWeather(full),full);assert.equal(umbrellaAdvice(full,now),'take');
  for(const bad of [null,{},{...air,current:{...air.current,us_aqi:'72'}},{...air,current:{...air.current,time:at-86400}}]){const w=await read(bad);assert.equal(w.air,null);assert.equal(w.current.temperature,24);}
  const bare=forecast();delete bare.current.uv_index;delete bare.daily.uv_index_max;const w=await read(air,bare);assert.equal(w.current.uv,null);assert.deepEqual(w.days.map(d=>d.uv),[null,null,null]);
+  // A provider that rejects the UV names still gets the earlier request answered.
+ const asked=[],plain=await fetchForecast(place,async url=>{
+  asked.push(url);const reply=url===airQualityUrl(place)?Response.json(air):url.includes('uv_index')?Response.json({error:true},{status:400}):Response.json(bare);
+  return Object.defineProperty(reply,'url',{value:url});
+ },()=>now,new AbortController().signal);
+ assert.equal(plain.current.temperature,24);assert.equal(plain.air.usAqi,72);assert.deepEqual(asked.filter(u=>u!==airQualityUrl(place)),[forecastUrl(place),forecastUrl(place,false)]);assert.ok(!forecastUrl(place,false).includes('uv_index'));
+ // Air that never answers is dropped before the forecast's own deadline.
+ const started=Date.now(),waited=await fetchForecast(place,(url,init)=>url===airQualityUrl(place)
+  ?new Promise((_,reject)=>init.signal.addEventListener('abort',()=>reject(init.signal.reason)))
+  :Promise.resolve(Object.defineProperty(Response.json(forecast()),'url',{value:url})),()=>now,new AbortController().signal);
+ assert.equal(waited.air,null);assert.equal(waited.current.temperature,24);assert.ok(Date.now()-started<3500);
  assert.ok(airQualityUrl(place).startsWith('https://air-quality-api.open-meteo.com/v1/air-quality?latitude=12.97&longitude=77.59&'));
  assert.deepEqual([50,51,151].map(airQualityBand),['Good','Moderate','Unhealthy']);assert.deepEqual([2.4,2.5,11].map(uvBand),['Low','Moderate','Extreme']);
 });
@@ -41,7 +52,7 @@ test('long weekends use only listed public holidays and at most one leave day',(
 });
 
 test('moon dates, golden hour and calendar progress follow IST',()=>{
- // Published instants: new moon 8 April 2024 18:21 UTC (9 April in India), full moon 18 September 2024 02:34 UTC.
+ // Published instants: new moon 8 April 2024 18:21 UTC (still 8 April in India), full moon 18 September 2024 02:34 UTC.
  assert.equal(nextMoons(ist('2024-04-01','12:00')).new,'2024-04-08');assert.equal(nextMoons(ist('2024-09-10','12:00')).full,'2024-09-18');
  assert.equal(nextMoons(ist('2024-09-18','23:00')).full,'2024-09-18');assert.equal(nextMoons(ist('2024-09-19','00:10')).full,'2024-10-17');
  const d=sunDay(ist('2026-12-23','12:00'));assert.equal(d.length,d.sunset-d.sunrise);
