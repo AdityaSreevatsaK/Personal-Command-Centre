@@ -81,3 +81,17 @@
 @media(max-width:640px){.pcc-productivity .pd-picker-body{position:static;width:100%;max-width:100%;margin-top:5px}}
 
 .pcc-productivity .pd-category-field .pd-picker-body{inset-inline-start:auto;inset-inline-end:0}
+
+/* Homepage surfaces. The workspace prefix outranks the generic workspace button rule. */
+.pcc-productivity .pd-card,.pcc-productivity .pd-secondary>details{border-radius:var(--panel-radius,var(--pd-radius));padding:clamp(12px,1.6vw,var(--space,24px))}
+.pcc-workspace .ws-main .pcc-productivity .pd-calendar button{border-radius:8px}
+.pcc-productivity .pd-list-heading h3{font:500 1.5rem/1.2 Georgia,serif;letter-spacing:-.02em}
+.pcc-productivity .pd-items{grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));align-items:start}
+.pcc-productivity .pd-chip,.pcc-productivity .pd-category{border-radius:99px;padding:4px 11px}
+.pcc-productivity .pd-chip[data-priority=high]{border-color:transparent;background:var(--warm-soft);color:var(--warm)}
+.pcc-productivity .pd-notice{border-radius:16px}
+.pcc-productivity .pd-error{border-left:3px solid var(--warm)}
+.pcc-productivity .pd-empty{justify-items:center;text-align:center;border-style:dashed;box-shadow:none}
+.pcc-workspace .pcc-productivity .pd-primary{background:var(--accent);color:var(--pd-ink);border-color:var(--accent)}
+.pcc-workspace .pcc-productivity .pd-quiet{background:transparent}
+@media(max-width:640px){.pcc-productivity .pd-card,.pcc-productivity .pd-secondary>details{padding:14px}}
