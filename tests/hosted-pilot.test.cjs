@@ -32,7 +32,7 @@ async function fixture(t,publicClient=false,stable=false,pages=false,newsTranspo
  let assetReads=0,calls=0,nonce='',expectedChallenge='',subject=config.subject;const ASSETS={async fetch(){assetReads++;return new Response('synthetic pilot asset',{headers:{'Content-Type':'text/html'}})}};
  const signing=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
  const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid:'fixture-rsa',alg:'RS256',use:'sig'};
- const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&/^https:\/\/www\.(?:hindustantimes|thehindu)\.com\//.test(input))return newsTransport(input,init);if(typeof input==='string'&&input.startsWith('https://api.open-meteo.com/'))return weatherTransport(input,undefined,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
+ const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&/^https:\/\/www\.(?:hindustantimes|thehindu)\.com\//.test(input))return newsTransport(input,init);if(typeof input==='string'&&(input.startsWith('https://api.open-meteo.com/')||input.startsWith('https://calendar.google.com/')))return weatherTransport(input,undefined,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
   if(input===issuer+'/oauth/jwks'){a.equal(init.method,'GET');return Response.json({keys:[jwk]});}
   a.equal(input,issuer+'/oauth/token');a.equal(init.method,'POST');a.equal(init.body.get('client_id'),config.clientId);a.equal(init.body.get('client_secret'),publicClient?null:'fixture-only-secret');a.equal(init.body.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(init.body.get('grant_type'),'authorization_code');a.ok(init.body.get('code_verifier').length>=43);a.equal(b64(await crypto.subtle.digest('SHA-256',Buffer.from(init.body.get('code_verifier')))),expectedChallenge);
   const iat=Math.floor(Date.now()/1000),h=b64(JSON.stringify({alg:'RS256',kid:'fixture-rsa',typ:'JWT'})),p=b64(JSON.stringify({iss:issuer,sub:subject,aud:config.clientId,nonce,iat,exp:iat+300})),sig=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,Buffer.from(h+'.'+p)));return Response.json({id_token:h+'.'+p+'.'+sig});
@@ -636,6 +636,23 @@ test('weather is owner-only, sends only a coarse area to one fixed address and s
  for(const bad of [b=>{b.hourly.time[5]+=60;},b=>{b.hourly.temperature_2m.pop();},b=>{b.current.temperature_2m='24';},b=>{b.daily.precipitation_probability_max[0]=101;},b=>{b.current.time-=86400;},b=>{b.current_units.temperature_2m='°F';}]){reply=input=>forecastReply(input,forecastBody(bad));a.equal((await read(own2)).status,503);}
  for(const next of [input=>forecastReply(input,{pad:'x'.repeat(20000)}),input=>forecastReply(input,forecastBody(),{status:429}),()=>forecastReply('https://api.open-meteo.com.invalid/v1/forecast'),()=>{throw Error('offline');}]){reply=next;a.equal((await read(own2)).status,503);}
  a.equal((await f.req('/api/v1/me','GET',h)).status,200);
+});
+test('Google Calendar is owner-only, quiet when unset, never echoes its secret address and never reports a failure as no events',async t=>{
+ const {decodeCalendar}=require('../.build/packages/shared-core/calendar'),seen=[],secret='private-'+'0f'.repeat(16),address='https://calendar.google.com/calendar/ical/sample%40example.invalid/'+secret+'/basic.ics';
+ const day=new Date(Date.now()+86400000).toISOString().slice(0,10).replaceAll('-','');
+ let reply=()=>new Response(['BEGIN:VCALENDAR','BEGIN:VEVENT','UID:a','DTSTART;VALUE=DATE:'+day,'SUMMARY:Sample event','END:VEVENT','END:VCALENDAR'].join('\r\n'),{headers:{'Content-Type':'text/calendar; charset=UTF-8'}});
+ const f=await fixture(t,true,true,true,null,(input,_body,init)=>{seen.push({input,init});return Object.defineProperty(reply(),'url',{value:input});}),path='/api/v1/google-calendar';
+ a.equal((await f.req(path,'GET',{},{...f.env,PCC_GOOGLE_CALENDAR_ICS_URL:address})).status,401);const h={Cookie:cookie(await f.login(),'__Host-pcc-session')};
+ const read=async raw=>{const r=await f.req(path,'GET',h,{...f.env,PCC_GOOGLE_CALENDAR_ICS_URL:raw}),text=await r.text();a.match(r.headers.get('Cache-Control'),/private, no-store/);a.ok(!text.includes(secret)&&!text.includes('/calendar/ical/'));return {status:r.status,reason:r.headers.get('X-PCC-Reason'),data:JSON.parse(text).data};};
+ a.deepEqual((await read(undefined)).data,{connected:false});
+ a.deepEqual(await read('https://example.invalid/'+secret),{status:503,reason:'CALENDAR_SETTING',data:undefined});a.equal(seen.length,0);
+ const {data}=await read(address);a.equal(data.events[0].title,'Sample event');a.deepEqual(decodeCalendar(data),data);
+ const [{input,init}]=seen;a.equal(input,address);a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.deepEqual(init.headers,{Accept:'text/calendar'});
+ await read(address);a.equal(seen.length,1,'cached briefly');
+ const other=address.replace('sample','other');
+ for(const [next,reason] of [[()=>{throw Error(address);},'CALENDAR_FETCH'],[()=>new Response('moved',{status:302,headers:{Location:'https://example.invalid/'}}),'CALENDAR_FETCH'],[()=>new Response('<html>',{headers:{'Content-Type':'text/calendar'}}),'CALENDAR_CONTENT'],[()=>new Response('x'.repeat(3*1024*1024),{headers:{'Content-Type':'text/calendar'}}),'CALENDAR_CONTENT']]){
+  reply=next;a.deepEqual(await read(other),{status:503,reason,data:undefined});
+ }
 });
 test('private notes: unavailable without key or table, sealed in D1, no silent overwrite, and an unresolved note write never pauses the planner',async t=>{
  const f=await fixture(t,true,true,true),site=f.config.origin,notes='/api/v1/library/notes',id='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002';

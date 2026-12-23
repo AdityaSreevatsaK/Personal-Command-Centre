@@ -1,0 +1,7 @@
+/* Calendar events, using workspace theme tokens only. */
+.calendar-agenda{display:grid;gap:12px;margin-bottom:20px;padding:clamp(14px,2.4vw,24px);min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);color:var(--text)}
+.calendar-agenda header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}.calendar-agenda h3,.calendar-agenda h4,.calendar-today h4{margin:0}.calendar-agenda h4,.calendar-today h4{font-size:13px;color:var(--subtext)}
+.calendar-agenda p,.calendar-today p,.calendar-hint{margin:0;font-size:13.5px;color:var(--subtext)}.calendar-hint{margin-bottom:14px}
+.calendar-day{display:grid;gap:6px}
+.calendar-events{display:grid;gap:8px;margin:0;padding:0;list-style:none}.calendar-events li{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr);gap:10px;font-size:14px;overflow-wrap:anywhere}.calendar-events small{display:block;color:var(--subtext)}.calendar-time{color:var(--subtext);font-size:12.5px}
+.calendar-today{display:grid;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
