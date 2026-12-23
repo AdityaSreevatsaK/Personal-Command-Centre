@@ -59,7 +59,8 @@ export function createPersistentShortcuts(scope:Scope,transport:typeof fetch=fet
  function begin(){if(!live()||active)return null;active=new AbortController();publish({busy:true,blocked:true});return active;}
  function end(a:AbortController){if(active===a){active=null;publish({busy:false});}}
  function setRead(x:unknown){const r=read(x);publish({preferences:r.preferences,blocked:held!==null||r.admission!=='clear',canReconcile:held!==null||r.admission==='blocked',notice:held?'Previous save is unconfirmed. Check its receipt.':r.admission==='blocked'?'Writes remain blocked. You can check for a pending shortcut save.':''});}
- async function refresh(){const a=begin();if(!a)return;try{const x=await call(path,'GET',a);if(active===a&&live())setRead(x.data);}catch{if(active===a&&live())publish({preferences:null,blocked:true,canReconcile:held!==null,notice:'Saved shortcuts unavailable.'});}finally{end(a);}}
+ // `verified` is an answer the host has already bracketed with session checks. It is still decoded here.
+ async function refresh(verified?:unknown){const a=begin();if(!a)return;try{const data=verified===undefined?(await call(path,'GET',a)).data:verified;if(active===a&&live())setRead(data);}catch{if(active===a&&live())publish({preferences:null,blocked:true,canReconcile:held!==null,notice:'Saved shortcuts unavailable.'});}finally{end(a);}}
  function terminal(x:unknown,key:string,announce:boolean){
   if(!obj(x)||x.attemptKey!==key||(x.outcome!=='committed'&&x.outcome!=='not-applied')||Object.keys(x).length!==3)throw Error('UNAVAILABLE');
   const r=read(x.snapshot); // Only the trusted server route may issue a durable terminal outcome.

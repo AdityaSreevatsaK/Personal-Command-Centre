@@ -58,7 +58,7 @@ const snapshot={scope:S,projection:emptyProjection(),writeAdmission:'clear'};
 const envelope=data=>Response.json({ok:true,data});
 test('gateway transport uses exact same-origin methods, CSRF, attempt and revision headers; no owner fields',async()=>{
  let current=S,invalidated=false;const calls=[];const binding={currentScope:()=>current,subscribeScope:()=>()=>{},verifyCurrent:async()=>true,csrfFor:()=> 'csrf-token',invalidate:()=>{invalidated=true;current=null;}};
- const transport=async(path,init)=>{calls.push({path,init});a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');a.equal(init.redirect,'error');if(path.endsWith('/directory'))return envelope(snapshot);
+ const transport=async(path,init)=>{calls.push({path,init});a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');a.equal(init.redirect,'error');if(path==='/api/v1/launcher/getApplicationDirectory')return envelope(snapshot);
   const key=init.headers.get('Idempotency-Key')??JSON.parse(init.body).attemptKey;return envelope({attemptKey:key,outcome:'committed',snapshot});};
  const client=createGatewayTransport(binding,transport),signal=new AbortController().signal;
  a.deepEqual(await client.read(signal),snapshot);a.equal((await client.submit('one',cat,signal)).outcome,'committed');a.equal(calls[1].path,'/api/v1/launcher/categories');a.equal(calls[1].init.method,'POST');a.equal(calls[1].init.headers.get('X-CSRF-Token'),'csrf-token');a.equal(calls[1].init.headers.get('Idempotency-Key'),'one');a.deepEqual(JSON.parse(calls[1].init.body),{label:'Reference',order:1});
