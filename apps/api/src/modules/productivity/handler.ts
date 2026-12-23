@@ -1,7 +1,7 @@
 import { HTTP_STATUS, parseIfMatch, parsePageSize, revisionHeader, type ErrorCode, type Page } from '../../../../../packages/shared-core/contracts';
 import { authorize, type Principal } from '../../auth/context';
 import { create, mutate, type Context, type Item, type Kind, type Occurrence, type Plan, type Result } from './domain';
-export type Detail = Pick<Item,'id'|'kind'|'title'|'due'|'priority'|'category'|'status'|'revision'|'milestones'>;
+export type Detail = Pick<Item,'id'|'kind'|'title'|'due'|'priority'|'category'|'status'|'revision'|'milestones'|'repeat'>;
 export type Receipt = Pick<Item,'id'|'kind'|'revision'>;
 export type Scope = Readonly<{ownerScope:string;kind:Kind}>;
 export type CommitInput = Readonly<Scope&{id:string|null;operation:string;key:string;digest:string;expectedRevision:number|null}>;
@@ -15,7 +15,7 @@ export interface ProductivityPort {
 }
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
 const cursorOk=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=2048&&!/[^A-Za-z0-9_.-]/.test(v);
-function detail(r:Item):Detail{return {id:r.id,kind:r.kind,title:r.title,due:r.due,priority:r.priority,category:r.category,status:r.status,revision:r.revision,milestones:r.milestones.map(m=>({id:m.id,title:m.title,done:m.done}))}}
+function detail(r:Item):Detail{return {id:r.id,kind:r.kind,title:r.title,due:r.due,priority:r.priority,category:r.category,status:r.status,revision:r.revision,milestones:r.milestones.map(m=>({id:m.id,title:m.title,done:m.done})),...(r.repeat?{repeat:r.repeat}:{})}}
 function owned(r:Item,scope:Scope){return r.ownerScope===scope.ownerScope&&r.kind===scope.kind&&!r.deleted}
 function response(body:unknown,status:number,revision?:number){const headers=new Headers({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});if(revision!==undefined)headers.set('ETag',revisionHeader(revision));return Response.json(body,{status,headers})}
 const fail=(code:ErrorCode,correlationId:string)=>response({ok:false,error:{code,correlationId}},HTTP_STATUS[code]);

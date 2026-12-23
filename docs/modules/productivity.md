@@ -8,7 +8,15 @@ Task and goal domain, bounded agenda/workload, milestone editing, explicit assem
 - GET uses bounded pagination, current independent completeness/retention and scoped cursor. POST/PATCH/DELETE require exact same-origin CSRF, scoped original idempotency key and strong If-Match for existing item mutation. The immutable decoded command and digest bind independent admission; preserve original receipt before revision checks, no new allocation or replay for an unknown result.
 - Reserve/commit atomically with current authority/retention, source revision, occurrence, receipt/event/outbox and epoch guards. Canonical-only DDL requires NULL credential mirrors. Do not use fixture authority or a second ledger. Recovery lookup uses the original operation/key and current scoped CSRF, independently retained proof and terminal receipt; ordinary writable status does not confer recovery or import authority. Atomically fence revocation at terminal transition.
 - Ordinary source correction cancels obsolete pending work or invalidates/revalidates a claim; explicit reissue creates a new immutable generation only after settlement/reconciliation. A claimed occurrence conflicts; accepted/uncertain history remains. Due date clearance does not mutate stored scheduled instant. Structural eligibility differs from dispatch-time eligibility. No automatic resend, email or live scheduler enabled.
-- Goals use bounded milestones (50) and equal-count methodology; no milestones means percentage unavailable. Workload due windows describe current state, not historical performance. Broader reporting, recurrence and recovery UI are separate increments.
+- Goals use bounded milestones (50) and equal-count methodology; no milestones means percentage unavailable. Workload due windows describe current state, not historical performance. Broader reporting and recovery UI are separate increments.
+
+## Repeating tasks
+
+- A task with a due date can repeat daily, on chosen weekdays, monthly or yearly, every 1 to 99 periods, with an optional end date. Goals do not repeat. `packages/shared-core/recurrence.ts` does the calendar arithmetic on IST dates and keeps the time of day.
+- A series is one record with one open occurrence. Completing it moves the same record to the first scheduled date after both today and its current date, so missed dates do not pile up and one revision check prevents a second move. It completes for good when the schedule has ended. No completed copy is kept for each occurrence, so a series uses one of the 200 records allowed per kind.
+- Month ends clamp (31 January, 28 February, 31 March). Changing the due date or the pattern restarts the schedule from the new date. Choosing Never stops it; deleting the task removes the series, and restoring it brings the series back.
+- The planner export leaves repeating tasks out. Week ahead marks later repeats of the tasks it already lists due today or in the next seven days.
+- Storage is an optional `repeat` value in the existing task payload, with no migration. A release older than this one cannot list a planner that holds a repeating task. Before rolling back, set every repeating task to Never.
 
 ## Migration and acceptance
 

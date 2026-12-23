@@ -1,7 +1,7 @@
 // Inactive persistent read adapter; S01 owns route, schema and primary DB binding.
 import type {CurrentBinding,ReadDatabase} from '../../core/productivity-reconciliation';
 import {isUtcInstant,type Page} from '../../../../../packages/shared-core/contracts';
-import type {Item,Kind,Result} from './domain';
+import {validRepeat,type Item,type Kind,type Result} from './domain';
 import type {Scope} from './handler';
 export type ProductivityReadBinding=Readonly<Omit<CurrentBinding,'principal'>&{principal:Readonly<Pick<CurrentBinding['principal'],'kind'|'ownerId'|'sessionId'|'issuer'|'subject'|'expiresAtMs'|'revoked'>>;scopeExpiresAtMs:number}>;
 export type RoundGuard=Readonly<{statements:Parameters<ReadDatabase['batch']>[0];accept:(results:Awaited<ReturnType<ReadDatabase['batch']>>)=>boolean}>;
@@ -32,9 +32,9 @@ const select=(single:boolean)=>`SELECT h.owner AS auth_owner,h.session_id,h.issu
  AND ${dbNow}>=? AND ${dbNow}<h.expires_at AND ${dbNow}<? ORDER BY s.id COLLATE BINARY LIMIT ?`;
 function decodeSource(r:Record<string,unknown>,owner:string,kind:Kind):Item{
  const x=json(r.payload,65536);
- if(!record(x)||!exact(x,['ownerScope','id','kind','title','due','priority','category','status','deleted','revision','createdAt','updatedAt','generation','milestones'])||r.source_owner!==owner||r.kind!==kind||x.ownerScope!==owner||x.kind!==kind||!opaque(x.id)||r.id!==x.id||r.source_key!==JSON.stringify([owner,kind,x.id])||!line(x.title,200)||!(x.due===null||isUtcInstant(x.due))||!(x.priority==='low'||x.priority==='normal'||x.priority==='high')||!(x.category===null||line(x.category,64))||!(x.status==='open'||x.status==='complete')||x.deleted!==false||!integer(x.revision)||r.revision!==x.revision||!isUtcInstant(x.createdAt)||!isUtcInstant(x.updatedAt)||x.updatedAt<x.createdAt||!(x.generation===null||integer(x.generation,0))||r.generation!==x.generation||!Array.isArray(x.milestones)||x.milestones.length>50||(kind==='task'&&x.milestones.length!==0))throw Error('stored item');
+ if(!record(x)||!validRepeat(x)||!exact(Object.fromEntries(Object.entries(x).filter(([k])=>k!=='repeat')),['ownerScope','id','kind','title','due','priority','category','status','deleted','revision','createdAt','updatedAt','generation','milestones'])||r.source_owner!==owner||r.kind!==kind||x.ownerScope!==owner||x.kind!==kind||!opaque(x.id)||r.id!==x.id||r.source_key!==JSON.stringify([owner,kind,x.id])||!line(x.title,200)||!(x.due===null||isUtcInstant(x.due))||!(x.priority==='low'||x.priority==='normal'||x.priority==='high')||!(x.category===null||line(x.category,64))||!(x.status==='open'||x.status==='complete')||x.deleted!==false||!integer(x.revision)||r.revision!==x.revision||!isUtcInstant(x.createdAt)||!isUtcInstant(x.updatedAt)||x.updatedAt<x.createdAt||!(x.generation===null||integer(x.generation,0))||r.generation!==x.generation||!Array.isArray(x.milestones)||x.milestones.length>50||(kind==='task'&&x.milestones.length!==0))throw Error('stored item');
  const ids=new Set<string>();const milestones=x.milestones.map((m:unknown)=>{if(!record(m)||!exact(m,['id','title','done'])||!opaque(m.id)||ids.has(m.id)||!line(m.title,200)||typeof m.done!=='boolean')throw Error('stored milestone');ids.add(m.id);return {id:m.id,title:m.title,done:m.done};});
- return {ownerScope:owner,id:x.id,kind,title:x.title,due:x.due,priority:x.priority,category:x.category,status:x.status,deleted:false,revision:x.revision,createdAt:x.createdAt,updatedAt:x.updatedAt,generation:x.generation,milestones};
+ return {ownerScope:owner,id:x.id,kind,title:x.title,due:x.due,priority:x.priority,category:x.category,status:x.status,deleted:false,revision:x.revision,createdAt:x.createdAt,updatedAt:x.updatedAt,generation:x.generation,milestones,...(typeof x.repeat==='string'?{repeat:x.repeat}:{})};
 }
 /** Trusted core must inject a current verified binding, primary DB and independent
  * cursor signing key. No default secret, client-supplied scope or mutation method. */

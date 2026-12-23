@@ -79,3 +79,4 @@
 }
 .festival-item{border-radius:var(--panel-radius,18px)}
 .pcc-workspace .intel-editorial .festival-filters button{border-radius:999px;padding:6px 14px;font-size:13px}
+.festival-item[data-focus]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent)}
