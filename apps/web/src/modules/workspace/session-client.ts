@@ -16,7 +16,7 @@ function decode(x:unknown,now:number):Readonly<{csrf:string;expiresAtMs:number}>
  if(Object.keys(r).length!==3||r.authenticated!==true||typeof r.csrf!=='string'||r.csrf.length<32||r.csrf.length>128||/[^A-Za-z0-9_-]/.test(r.csrf)||typeof r.expiresAtMs!=='number'||!Number.isSafeInteger(r.expiresAtMs)||r.expiresAtMs<=now)return null;
  return {csrf:r.csrf,expiresAtMs:r.expiresAtMs};
 }
-export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,newKey=()=>crypto.randomUUID()){
+export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,newKey=()=>crypto.randomUUID(),verifyTimeoutMs=15000){
  let credential:Credential|null=null,closed=false,operation:AbortController|null=null,timer:ReturnType<typeof setTimeout>|null=null,verifying:Promise<void>|null=null;
  // Only callers queued before the same network dispatch share a fresh scope check.
  // A later pre/post check must never join an already-dispatched request.
@@ -40,7 +40,9 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  async function verifyOnce(){
   if(closed||snapshot.status==='signing-out')return;
   operation?.abort();clear();const abort=new AbortController();operation=abort;emit('checking');
-  try{const [r,me]=await Promise.all([call('/api/v1/auth/session',{method:'GET',signal:abort.signal}),call(controllerPath('getSessionScope'),{method:'GET',signal:abort.signal})]);if(closed||operation!==abort)return;
+  // A stalled check ends as unavailable (retryable); it can never admit a session.
+  const signal=AbortSignal.any([abort.signal,AbortSignal.timeout(verifyTimeoutMs)]);
+  try{const [r,me]=await Promise.all([call('/api/v1/auth/session',{method:'GET',signal}),call(controllerPath('getSessionScope'),{method:'GET',signal})]);if(closed||operation!==abort)return;
    if(r.status===401){retire('anonymous','Sign in to continue.');return;}
    if(r.status!==200)throw Error('UNAVAILABLE');const data=decode(await boundedJson(r),clock());if(closed||operation!==abort)return;
    if(!data)throw Error('UNAVAILABLE');if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),data,clock());if(closed||operation!==abort)return;if(!scope)throw Error('UNAVAILABLE');const instanceKey=newKey();if(!/^[A-Za-z0-9_-]{1,128}$/.test(instanceKey))throw Error('UNAVAILABLE');

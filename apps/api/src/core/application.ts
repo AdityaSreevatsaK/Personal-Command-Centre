@@ -21,7 +21,7 @@ export interface PreferencesPort {read(context:ApplicationContext):Promise<unkno
 export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',library:'notes',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],library:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
-const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 function secure(r:Response,api=true):Response{
  const h=new Headers();for(const k of ['Content-Type','ETag','Allow']){const v=r.headers.get(k);if(v!==null)h.set(k,v);}
  h.set('Cache-Control','private, no-store');h.set('Content-Security-Policy',CSP);h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','no-referrer');h.set('Cross-Origin-Resource-Policy','same-origin');
@@ -212,7 +212,7 @@ export function createApplication(ports:ApplicationPorts){
     if(!p.mutate||!allowed.includes(request.method))return method(['GET',...allowed].join(', '));
     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
    }
-   if(request.method!=='GET'||url.search||!(path==='/'||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp"].includes(path)||isFestivalAsset(path)))return fail('NOT_FOUND',id);
+   if(request.method!=='GET'||url.search||!(path==='/'||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp","/assets/taiyou.webmanifest"].includes(path)||isFestivalAsset(path)))return fail('NOT_FOUND',id);
    const response=await ports.assets(request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}return secure(response,false);
   }catch{return fail('INTERNAL',id);}
  }};
