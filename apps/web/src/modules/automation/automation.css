@@ -2,3 +2,13 @@
 
 /* Inherit shared theme/density; no second theme state or remote assets. */
 .pcc-automation-live .pa-head{padding:var(--space,1rem);border:1px solid var(--border,currentColor);border-radius:var(--radius,12px);background:var(--surface,transparent)}.pcc-automation-live .pa-head h2{font-size:clamp(1.4rem,2.5vw,1.9rem);letter-spacing:-.025em}.pcc-automation-live .pa-head button{background:var(--accent,currentColor);color:var(--on-accent,Canvas);border-color:transparent}.pcc-automation-live .pa-stat strong{font-variant-numeric:tabular-nums;letter-spacing:-.04em}.pcc-automation-live .pa-list li{border-inline-start:3px solid var(--accent,currentColor)}
+
+/* Homepage surfaces. The workspace prefix outranks the generic workspace button rule. */
+.pcc-automation-live .pa-head,.pcc-automation-live .pa-stat,.pcc-automation-live .pa-status{border-radius:var(--panel-radius,18px);box-shadow:var(--shadow,none)}
+.pcc-automation-live .pa-head,.pcc-automation-live .pa-stat{padding:var(--home-padding,1rem)}
+.pcc-automation-live li{border-radius:16px;overflow-wrap:anywhere}
+.pcc-automation-live li>div{min-width:0}
+.pcc-automation-live li[data-state=overdue]{border-inline-start-color:var(--warm)}
+.pcc-automation-live .pa-empty{margin:0;padding:28px 20px;border:1px dashed var(--border);border-radius:var(--panel-radius,18px);background:var(--surface);text-align:center;color:var(--subtext)}
+.pcc-automation-live [role=alert]:not(.pa-status){margin:0;padding:12px 16px;border:1px solid var(--border);border-left:3px solid var(--warm);border-radius:16px;background:var(--pale)}
+.pcc-workspace .pcc-automation-live .pa-head button{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:650}

@@ -12,6 +12,7 @@ import {WeatherCard} from '../weather/WeatherCard';
 import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick} from './workspace-navigation';
 import './workspace.css';
 import './workspace-home.css';
+import './workspace-screens.css';
 export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode}>;
 export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;shortcuts?:HomeShortcuts}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
