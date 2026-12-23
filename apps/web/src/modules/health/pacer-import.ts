@@ -69,11 +69,13 @@ function readRecords(s:string,delimiter:string):CsvRecord[]{
 // a date that sits above the first full-width row with one.
 function headingOf(records:readonly CsvRecord[]):number{
  const width=(r:CsvRecord)=>r.cells.reduce((n,cell,i)=>filled(cell)?i+1:n,0),wide=(r:CsvRecord)=>r.cells.filter(filled).length>1;
- const dated=records.map(r=>r.cells.some(cell=>(['ISO','DMY','MDY'] as const).some(f=>readDate(cell.trim(),f)!==null)));
- const tally=new Map<number,number>();records.forEach((r,i)=>{if(dated[i])tally.set(width(r),(tally.get(width(r))??0)+1);});
+ // Title lines are few, so only the start of the file is searched for dated rows.
+ const head=records.slice(0,HEADING_SCAN);
+ const dated=head.map(r=>r.cells.some(cell=>(['ISO','DMY','MDY'] as const).some(f=>readDate(cell.trim(),f)!==null)));
+ const tally=new Map<number,number>();head.forEach((r,i)=>{if(dated[i])tally.set(width(r),(tally.get(width(r))??0)+1);});
  const usual=[...tally].sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]?.[0]??0;
  let candidate=-1;
- for(const [i,r] of records.entries()){
+ for(const [i,r] of head.entries()){
   if(!dated[i]){if(wide(r))candidate=i;}
   else if(candidate>=0&&width(r)>=usual)return candidate;
  }
@@ -97,6 +99,7 @@ export function csvTable(file:CsvFile,heading=file.heading):CsvTable{
  const header=kept.map(i=>{const name=names[i]!;return !name?'Column '+(i+1)+' (no heading)':repeated(name)?name+' (column '+(i+1)+')':name;});
  return Object.freeze({header:Object.freeze(header),rows:Object.freeze(data.map(r=>Object.freeze({line:r.line,cells:Object.freeze(kept.map(i=>r.cells[i]!)),uneven:r.uneven})))});
 }
+const MAX_DATE=64,HEADING_SCAN=1000;
 const MONTH_NAMES=['january','february','march','april','may','june','july','august','september','october','november','december'];
 const monthNumber=(name:string)=>{const lower=name.toLowerCase(),i=MONTH_NAMES.findIndex(m=>m.startsWith(lower==='sept'?'sep':lower));return i<0?'':String(i+1);};
 const WEEKDAY=/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,? +/i;
@@ -104,6 +107,8 @@ const TIME=/(?:,? +|T)\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?: ?[AaPp]\.?[Mm]\.
 // The day is taken as written, with no time zone conversion. A month written as a
 // word cannot be mistaken, so it is accepted whichever order was chosen.
 function readDate(raw:string,format:DateFormat):string|null{
+ // No date is this long, and the time pattern slows badly on long runs of spaces.
+ if(raw.length>MAX_DATE)return null;
  const text=raw.replace(WEEKDAY,'').replace(TIME,'');let y='',m='',d='',x:RegExpExecArray|null;
  if(x=/^(\d{1,2})[ -]([A-Za-z]{3,9})\.?,?[ -](\d{4}|\d{2})$/.exec(text))[,d='',m='',y='']=x,m=monthNumber(m);
  else if(x=/^([A-Za-z]{3,9})\.?[ -](\d{1,2}),?[ -](\d{4})$/.exec(text))[,m='',d='',y='']=x,m=monthNumber(m);

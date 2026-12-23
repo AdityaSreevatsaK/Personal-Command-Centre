@@ -95,6 +95,12 @@ test('Pacer CSV: several step rows in a day are combined only as chosen and neve
  // With no choice, differing values are never added or picked between.
  a.deepEqual(steps(null).rows,[{date:'2026-01-03',metric:'steps',value:10}]);
 });
+test('Pacer CSV: a very long cell cannot stall the import',()=>{
+ // Without a length limit on dates these 400 rows take several seconds.
+ const started=Date.now(),table=read('Date,Steps\n'+('a'+' '.repeat(4000)+'b,1\n').repeat(400));
+ a.equal(normalisePacer(table,{...mapped,weightColumn:null}).issues.length,400);
+ a.ok(Date.now()-started<2500);
+});
 test('Pacer CSV: a damaged file says what is wrong and where, without repeating it',()=>{
  for(const [text,message] of [['',/empty/],['just one column\n1\n',/No heading row/],['Date,Steps\r\n',/^Line 1: there are no rows/],['Date,Steps\n\n2026-01-01,"SECRET',/^Line 3: a quote is opened/],['Date,Steps\n2026-01-01,"1"SECRET\n',/^Line 2: there is text straight after/],['Date,Steps\nSECRET\0,2',/^Line 2: the file is not plain text/]])
   a.throws(()=>read(text),error=>message.test(error.message)&&!error.message.includes('SECRET'),JSON.stringify(text));

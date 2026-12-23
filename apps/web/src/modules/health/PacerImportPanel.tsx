@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {planImport,type WellnessDays} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {csvTable,importBatches,normalisePacer,readCsv,repeatedStepDays,CsvError,MAX_CSV_BYTES,type CsvFile,type CsvTable,type DateFormat,type PacerIssue,type StepsRule,type WeightUnit} from './pacer-import';
@@ -32,7 +32,8 @@ export function PacerImportPanel({client,write,data,today,onClose}:{client:Welln
   finally{input.value='';}
  }
  const column=(value:string)=>value===''?null:Number(value),dateColumn=column(mapping.date),stepsColumn=column(mapping.steps),weightColumn=column(mapping.weight),chosen=[dateColumn,stepsColumn,weightColumn].filter(x=>x!==null);
- const repeats=table&&dateColumn!==null&&stepsColumn!==null&&mapping.format!==''?repeatedStepDays(table,{dateColumn,stepsColumn,dateFormat:mapping.format}):0;
+ // Reads every row, so it is not repeated while groups are being sent.
+ const repeats=useMemo(()=>table&&dateColumn!==null&&stepsColumn!==null&&mapping.format!==''?repeatedStepDays(table,{dateColumn,stepsColumn,dateFormat:mapping.format}):0,[table,dateColumn,stepsColumn,mapping.format]);
  const ready=dateColumn!==null&&chosen.length>1&&new Set(chosen).size===chosen.length&&mapping.format!==''&&(weightColumn===null||mapping.unit!=='')&&(repeats===0||mapping.rule!=='');
  function prepare(){
   if(!table||!ready||dateColumn===null)return;
