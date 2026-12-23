@@ -6,6 +6,8 @@ import {HomeIcon} from './HomeIcon';
 import type {HomeShortcuts} from './home-shortcuts';
 import type {QuickAdd} from '../productivity/quick-add';
 import type {PublicNews} from './public-news';
+import {festivalImage} from '../intelligence/festival-images';
+import type {Festival} from '../intelligence/public-intelligence-model';
 import {WeatherCard} from '../weather/WeatherCard';
 import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick} from './workspace-navigation';
 import './workspace.css';
@@ -35,6 +37,7 @@ const catalogue:readonly Destination[]=[
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},
  {id:'automation',title:'Notifications',description:'Verified reminders',icon:'bell'}
 ];
+const festivalPicture=(festival:Festival):string|null=>festivalImage(festival.id)?.src??null;
 type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;homeBriefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;refresh?:()=>void;signOut?:()=>void};
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
 function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shortcuts,refresh,signOut,displayName}:Omit<Props,'sessionKey'>){
@@ -80,13 +83,13 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
   <dialog ref={settings} className="ws-settings" aria-labelledby="ws-settings-title" onClose={()=>{setSettingsOpen(false);setPreview(null);settingsButton.current?.focus();}}><div className="ws-settings-heading"><h2 id="ws-settings-title">Make it yours</h2><button type="button" aria-label="Close settings" onClick={()=>settings.current?.close()}><HomeIcon name="close"/></button></div><p>Hover or focus to preview. Select a theme or density to save it.</p>
    <fieldset disabled={blocked}><legend>Theme preview</legend><div className="ws-palette-grid">{themes.map(theme=><button key={theme} type="button" className={'ws-palette-option theme-'+theme} aria-label={'Choose '+theme} aria-pressed={appearance===theme} onPointerEnter={()=>setPreview({palette:theme,density:visual.density})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:theme,density:visual.density})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:theme,density:visual.density})}><span className="ws-palette-sample" aria-hidden="true"/>{theme[0]!.toUpperCase()+theme.slice(1)}</button>)}</div></fieldset>
    <fieldset disabled={blocked}><legend>Layout density</legend><div className="ws-density-options">{(['comfortable','compact'] as const).map(option=><button key={option} type="button" aria-pressed={density===option} onPointerEnter={()=>setPreview({palette:committedPalette,density:option})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:committedPalette,density:option})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:committedPalette,density:option})}>{option==='comfortable'?'Comfortable density':'Compact density'}</button>)}</div></fieldset>
-   <fieldset><legend>Homepage banner</legend><div className="ws-density-options">{(['living','calm'] as const).map(option=><button key={option} type="button" aria-pressed={sky===option} onClick={()=>{setSky(option);rememberSky(option);}}>{option==='living'?'Living sky':'Calm'}</button>)}</div><p className="ws-credits">Day and dusk photo: OLDSKOOL, edited. Night photo: Nathan Anderson, CC0, edited. Moon: NASA’s Scientific Visualization Studio.</p></fieldset>
+   <fieldset><legend>Homepage banner</legend><div className="ws-density-options">{(['living','calm'] as const).map(option=><button key={option} type="button" aria-pressed={sky===option} onClick={()=>{setSky(option);rememberSky(option);}}>{option==='living'?'Living sky':'Calm'}</button>)}</div><p className="ws-credits">Dawn photo: Alice Donovan Rouse. Day and dusk photo: OLDSKOOL. Night photo: Nathan Anderson. All CC0 1.0, edited. Moon: NASA’s Scientific Visualization Studio.</p></fieldset>
    <p role="status">{state.pending?'Checking saved preferences…':state.notice||'Palette variants and the homepage banner are saved on this device. Base theme and density are synced.'}</p>
    <div className="ws-settings-actions">{refresh&&<button type="button" disabled={state.pending} onClick={()=>{setPreview(null);refresh();}}>Reload saved settings</button>}{signOut&&<button type="button" onClick={signOut}>Sign out</button>}</div>
   </dialog>
   <main ref={main} id="workspace-main" className="ws-main" tabIndex={-1}>
    {!saved&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
-   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard/>:undefined} sky={sky} destinations={destinations}/>}
+   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard/>:undefined} festivalImage={festivalPicture} sky={sky} destinations={destinations}/>}
    {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','notes','prompts'].includes(page.id)?page.content:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span></footer></div>
  </div>;

@@ -1,6 +1,6 @@
 import type {Festival,Headline,View} from '../intelligence/public-intelligence-model';
 import {homeTopStories} from '../intelligence/public-intelligence-model';
-import {festivalMatches} from '../intelligence/festival-year-model';
+import {festivalTitle,isMajorFestival} from '../intelligence/festival-year-model';
 import {formatPlannerInstant} from '../productivity/planner-presentation';
 import type {NewsRefresh} from './public-news';
 import {failureReason} from './resilient-read';
@@ -16,15 +16,13 @@ export function homeHeadlines(view:View,now:number):HomeHeadlines|null{
  const observedAt=briefing.freshness.observedAt,current=briefing.freshness.status==='fresh'&&now-Date.parse(observedAt)<DAY;
  return {state:current?'current':'older',observedAt,lead,more};
 }
-export type UpcomingFestival=Readonly<{festival:Festival;days:number;sameDay:readonly string[]}>;
-// Observances only: government leave rows can repeat the same festival.
-const homepageFestival=(e:Festival):boolean=>festivalMatches(e,'hindu')||festivalMatches(e,'other');
-// One entry per date.
+export type UpcomingFestival=Readonly<{festival:Festival;title:string;days:number;sameDay:readonly string[]}>;
+// Major festivals, named as on the Festivals page. One entry per date.
 export function upcomingFestivals(view:View,now:number,limit=3):readonly UpcomingFestival[]{
- const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&homepageFestival(e));
+ const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&isMajorFestival(e));
  return [...new Set(rows.map(e=>e.date))].sort().slice(0,limit).flatMap(date=>{
   const [festival,...others]=rows.filter(e=>e.date===date);
-  return festival?[{festival,days:Math.round((Date.parse(date)-Date.parse(today))/DAY),sameDay:others.map(e=>e.title)}]:[];
+  return festival?[{festival,title:festivalTitle(festival),days:Math.round((Date.parse(date)-Date.parse(today))/DAY),sameDay:others.map(festivalTitle)}]:[];
  });
 }
 // "Friday, 15 January", with the year only when it is not the current one.

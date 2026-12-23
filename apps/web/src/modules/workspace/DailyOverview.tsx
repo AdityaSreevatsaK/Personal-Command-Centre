@@ -43,7 +43,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const today=indiaDateKey(now);
  // Seven dates cover the week strip; the card shows the first three.
  const festivals=useMemo(()=>news.data?upcomingFestivals(news.data,Date.parse(today+'T12:00:00+05:30'),7):[],[news.data,today]);
- const week=weekAhead(data,festivals.flatMap(({festival,sameDay})=>[festival,...sameDay.map(title=>({id:festival.id+':'+title,title,date:festival.date}))]),now);
+ const week=weekAhead(data,festivals.flatMap(({festival:{id,date},title,sameDay})=>[{id,title,date},...sameDay.map(other=>({id:id+':'+other,title:other,date}))]),now);
  const showWeek=data!==null||festivals.length>0||port!==undefined&&pending;
  return <section className="home-overview" aria-label="Dashboard overview" data-overview={!port?'not-connected':pending?'loading':!data?'unavailable':failure?'stale':'ready'}>
   <div className="home-greeting" data-sky={style} data-phase={sky.phase}>{style==='living'&&<SkyScene sky={sky}/>}

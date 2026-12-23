@@ -19,20 +19,17 @@ function WeatherIcon({code,day}:{code:number;day:boolean}){
   {sky!=='clear'&&sky!=='partly'&&sky!=='cloud'&&<path className="weather-fall" data-sky={sky} d={DROPS[sky]}/>}
  </svg>;
 }
-function DayRow({day,index,low,high}:{day:WeatherDay;index:number;low:number;high:number}){
- const span=Math.max(1,high-low),name=index===0?'Today':index===1?'Tomorrow':weekday.format(new Date(day.date+'T00:00:00Z'));
- return <li><strong>{name}</strong><WeatherIcon code={day.code} day/><span className="weather-day-text">{weatherCondition(day.code).text}<small>Rain {percent(day.rain)}</small></span>
-  <span className="weather-range"><span><span className="weather-hidden">Low </span>{degrees(day.low)}</span><svg aria-hidden="true" viewBox="0 0 100 6" preserveAspectRatio="none"><rect width="100" height="6" rx="3"/><rect x={(day.low-low)/span*100} width={Math.max(4,(day.high-day.low)/span*100)} height="6" rx="3"/></svg><span><span className="weather-hidden">High </span>{degrees(day.high)}</span></span></li>;
+function Day({day,index}:{day:WeatherDay;index:number}){
+ return <li><WeatherIcon code={day.code} day/><div><strong>{index===0?'Today':index===1?'Tomorrow':weekday.format(new Date(day.date+'T00:00:00Z'))}</strong><span className="weather-hidden">{weatherCondition(day.code).text}, </span>
+  <p><span className="weather-hidden">high </span>{degrees(day.high)} <span className="weather-low"><span className="weather-hidden">low </span>{degrees(day.low)}</span></p><small>Rain {percent(day.rain)}</small></div></li>;
 }
 function Forecast({weather,now}:{weather:Weather;now:number}){
- const {current}=weather,hours=hoursAhead(weather,now,8),days=daysAhead(weather,now),today=days[0];
+ const {current}=weather,hours=hoursAhead(weather,now,8),days=daysAhead(weather,now);
  return <div className="weather-body">
   <div className="weather-now"><WeatherIcon code={current.code} day={current.day}/><p className="weather-temperature">{degrees(current.temperature)}<span className="weather-hidden"> Celsius</span></p>
-   <div><p className="weather-condition">{weatherCondition(current.code).text}</p><p>Feels like {degrees(current.feelsLike)}{today&&<> · High {degrees(today.high)}, low {degrees(today.low)}</>}</p></div></div>
-  <p className="weather-outlook">{weatherOutlook(weather,now)}</p>
-  <dl className="weather-facts"><div><dt>Rain this hour</dt><dd>{percent(hours[0]?.rain??null)}</dd></div><div><dt>Humidity</dt><dd>{percent(current.humidity)}</dd></div><div><dt>Wind</dt><dd>{Math.round(current.wind)} km/h</dd></div></dl>
+   <div><p className="weather-condition">{weatherCondition(current.code).text}</p><p>Feels like {degrees(current.feelsLike)} · Humidity {percent(current.humidity)} · Wind {Math.round(current.wind)} km/h</p><p className="weather-outlook">{weatherOutlook(weather,now)}</p></div></div>
   {hours.length>0&&<ol className="weather-hours" aria-label="Next hours">{hours.map((h,i)=><li key={h.at}><span>{i===0?'Now':hourLabel(h.at)}</span><WeatherIcon code={h.code} day={h.day}/><span className="weather-hidden">{weatherCondition(h.code).text}, </span><strong>{degrees(h.temperature)}</strong><small><span className="weather-hidden">rain </span>{percent(h.rain)}</small></li>)}</ol>}
-  {days.length>0&&<ul className="weather-days" aria-label="Three-day outlook">{days.map((d,i)=><DayRow key={d.date} day={d} index={i} low={Math.min(...days.map(x=>x.low))} high={Math.max(...days.map(x=>x.high))}/>)}</ul>}
+  {days.length>0&&<ul className="weather-days" aria-label="Three-day outlook">{days.map((d,i)=><Day key={d.date} day={d} index={i}/>)}</ul>}
  </div>;
 }
 // Stateless view, so previews can show every state without a request.
