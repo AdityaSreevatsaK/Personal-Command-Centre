@@ -62,10 +62,9 @@ export function stepStretches(days:readonly WellnessDay[],threshold:number,from:
  }
  close();return Object.freeze(found);
 }
-// Colour coding: a general guide, not medical advice. The cut-offs and the steps
-// rule are kept only here. BMI uses the Indian and Asian cut-offs.
+// Colour coding: a general guide, not medical advice. The cut-offs are kept only
+// here. BMI uses the Indian and Asian cut-offs.
 export const BMI_LIMITS={healthy:18.5,overweight:23,obese:25} as const;
-export const STEPS_CLOSE=0.75;
 export type Rating=Readonly<{level:'good'|'caution'|'poor';label:string}>;
 export function rateBmi(bmi:number):Rating{
  if(bmi<BMI_LIMITS.healthy)return {level:'caution',label:'Underweight'};
@@ -73,10 +72,6 @@ export function rateBmi(bmi:number):Rating{
  return bmi<BMI_LIMITS.obese?{level:'caution',label:'Overweight'}:{level:'poor',label:'Obese'};
 }
 export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,heightMm));
-export function rateSteps(steps:number,target:number):Rating{
- if(steps>=target)return {level:'good',label:'On target'};
- return steps>=target*STEPS_CLOSE?{level:'caution',label:'Close to target'}:{level:'poor',label:'Below target'};
-}
 // Blood sugar in mg/dL: the value each band starts at. PP is two hours after a meal.
 export const SUGAR_LIMITS={fbs:{low:70,above:100,high:126},pp:{low:70,above:140,high:200}} as const;
 // Blood pressure in mmHg. Low is under either number; the other bands start at either.

@@ -7,7 +7,7 @@ const SUGAR=[{metric:'fbs',name:'FBS',title:'Fasting blood sugar (FBS)'},{metric
 export const hasSugar=(day:WellnessDay)=>day.fbs!==undefined||day.pp!==undefined;
 export const hasPressure=(day:WellnessDay)=>day.systolic!==undefined;
 export function Level({rating}:{rating:Rating}){return <span className="wellness-level" data-level={rating.level}>{rating.label}</span>;}
-export function Figure({label,value,detail,rating=null}:{label:string;value:string;detail:string;rating?:Rating|null}){return <div className="wellness-figure"><dt>{label}</dt><dd>{value}{rating&&<Level rating={rating}/>}<small>{detail}</small></dd></div>;}
+export function Figure({label,value,detail,rating=null}:{label:string;value:string;detail?:string|undefined;rating?:Rating|null}){return <div className="wellness-figure"><dt>{label}</dt><dd>{value}{rating&&<Level rating={rating}/>}{detail&&<small>{detail}</small>}</dd></div>;}
 // The readings of a day in words, for questions that must name what they change.
 export const vitalsText=(day:WellnessDay)=>SUGAR.map(({metric,name})=>day[metric]===undefined?'':' '+name+': '+formatValue(day[metric]!,metric)+'.').join('')+(hasPressure(day)?' Blood pressure: '+formatPressure(day.systolic!,day.diastolic!)+'.':'');
 export function SugarCell({day}:{day:WellnessDay}){
