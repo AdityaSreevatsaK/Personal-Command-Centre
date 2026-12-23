@@ -139,3 +139,16 @@ test('week strip colours stay readable in every theme',()=>{
   for(const [name,mark] of [['day box',mix(t.subtext,t.surface,share('line'))],['weekend box',mix(warm,t.surface,share('weekend-line'))],['today box',t.accent]])assert.ok(ratio(mark,t.surface)>=3,theme+' '+name);
  }
 });
+test('theme colour pairs stay readable and hover never removes a button fill',()=>{
+ const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8');
+ const lum=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).reduce((sum,x,i)=>{const v=parseInt(x,16)/255;return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);},0);
+ const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+ for(const [,theme,body] of css.matchAll(/\.pcc-workspace\[data-theme=(\w+)\]\{([^}]*)\}/g)){
+  const t=Object.fromEntries([...body.matchAll(/--([\w-]+):(#[0-9a-f]+)/g)].map(x=>[x[1],x[2]]));
+  for(const back of ['bg','surface','pale','surface-soft'])for(const fore of ['text','subtext','accent'])assert.ok(ratio(t[fore],t[back])>=4.5,theme+' '+fore+' on '+back);
+  assert.ok(ratio(t['accent-ink'],t.accent)>=4.5,theme+' ink on accent');
+ }
+ // The shared hover rule outranks selected and primary rules, so it may only lay a wash over them.
+ const [,hover]=css.match(/button:not\(\.ws-sidebar button\):hover:not\(:disabled\)\{([^}]*)\}/);
+ assert.match(hover,/^background-image:/);
+});
