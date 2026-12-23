@@ -17,11 +17,17 @@ export function homeHeadlines(view:View,now:number):HomeHeadlines|null{
  return {state:current?'current':'older',observedAt,lead,more};
 }
 export type UpcomingFestival=Readonly<{festival:Festival;title:string;days:number;sameDay:readonly string[]}>;
-// Major festivals, named as on the Festivals page. One entry per date.
+// One entry per date, named as on the Festivals page. The first is today's or the
+// next reviewed festival of any kind; only major ones follow it. A major one
+// leads its date.
 export function upcomingFestivals(view:View,now:number,limit=3):readonly UpcomingFestival[]{
- const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&isMajorFestival(e));
- return [...new Set(rows.map(e=>e.date))].sort().slice(0,limit).flatMap(date=>{
-  const [festival,...others]=rows.filter(e=>e.date===date);
+ // The Ugadi leave row repeats the Yugadi observance on the same day.
+ const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&e.id!=='ugadi-holiday');
+ const first=rows.map(e=>e.date).sort()[0];
+ if(first===undefined)return [];
+ const later=rows.filter(e=>e.date>first&&isMajorFestival(e)).map(e=>e.date);
+ return [first,...[...new Set(later)].sort()].slice(0,limit).flatMap(date=>{
+  const [festival,...others]=rows.filter(e=>e.date===date).sort((a,b)=>Number(isMajorFestival(b))-Number(isMajorFestival(a)));
   return festival?[{festival,title:festivalTitle(festival),days:Math.round((Date.parse(date)-Date.parse(today))/DAY),sameDay:others.map(festivalTitle)}]:[];
  });
 }
