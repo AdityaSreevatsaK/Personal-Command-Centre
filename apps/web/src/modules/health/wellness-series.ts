@@ -102,8 +102,23 @@ export function axisTicks(points:readonly SeriesPoint[],metric:WellnessMetric,in
  const ticks:number[]=[];for(let at=Math.floor(low/step)*step;;at+=step){ticks.push(at);if(at>=high)break;}
  return ticks.length>1?ticks:[...ticks,ticks[0]!+step];
 }
-// The dates written under a chart: first, last and a few evenly between them.
-export function dateMarks(count:number):readonly number[]{const marks=Math.min(count,5);return marks<2?[0]:[...new Set(Array.from({length:marks},(_,i)=>Math.round(i*(count-1)/(marks-1))))];}
+// Centre of point i of `count`, as a percentage of the plot width. Bars, points,
+// guides and dates all use it, so a date always sits under what it names.
+export const chartX=(i:number,count:number)=>100*(i+.5)/count;
+// Every date up to a week; longer views name the first, the last and a few between.
+export function dateMarks(count:number):readonly number[]{if(count<=7)return Array.from({length:count},(_,i)=>i);return Array.from({length:5},(_,i)=>Math.round(i*(count-1)/4));}
+// Two short lines, so that a week of dates fits on a phone.
+export function axisDate(day:string,unit:Series['unit'],withYear:boolean):readonly [string,string]{
+ const part=(options:Intl.DateTimeFormatOptions)=>new Intl.DateTimeFormat('en-GB',{...options,timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'));
+ if(unit==='month')return [part({month:'short'}),part({year:'numeric'})];
+ return withYear?[part({day:'numeric',month:'short'}),part({year:'numeric'})]:[part({day:'numeric'}),part({month:'short'})];
+}
+// The value above a chart: the average of the period's recorded days, matching the
+// tiles. A lone reading is not an average, so it is given with its date.
+export function headline({average,latest,recorded}:Summary):Readonly<{value:number;note:string}>|null{
+ if(average===null||!latest)return null;
+ return recorded>1?{value:average,note:'Average of '+recorded+' recorded days'}:{value:latest.value,note:formatDay(latest.date)};
+}
 export function parseWeight(text:string):number|null{const s=text.trim();if(!/^\d{1,3}(?:\.\d{1,3})?$/.test(s))return null;const grams=Math.round(Number(s)*1000);return validValue('weightG',grams)?grams:null;}
 export function parseSteps(text:string):number|null{const s=text.trim();if(!/^\d{1,7}$/.test(s))return null;const steps=Number(s);return validValue('steps',steps)?steps:null;}
 export const kilograms=(grams:number)=>(grams/1000).toLocaleString('en-GB',{maximumFractionDigits:2});

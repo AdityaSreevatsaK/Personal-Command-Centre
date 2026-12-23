@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -165,4 +165,20 @@ test('CSV: sugar and blood pressure columns are optional and pressure stays pair
  const result=normalisePacer(table,{...mapped,stepsColumn:null,weightColumn:null,fbsColumn:1,ppColumn:2,systolicColumn:3,diastolicColumn:4});
  a.deepEqual(result.rows.map(x=>[x.date,x.metric,x.value]),[['2026-01-02','diastolic',80],['2026-01-02','fbs',95],['2026-01-02','pp',140],['2026-01-02','systolic',120]]);
  a.deepEqual(result.issues.map(x=>[x.line,x.code]),[[3,'INVALID_FBS'],[3,'INVALID_PRESSURE'],[4,'CONFLICT'],[5,'CONFLICT']]);
+});
+test('the figure above a graph averages the recorded days of the period, and a lone reading is not an average',()=>{
+ const day=(date,fbs)=>({date,weightG:null,steps:null,...(fbs===undefined?{}:{fbs})}),days=[day('2026-01-01',200),day('2026-01-09',90),day('2026-01-11'),day('2026-01-12',101)];
+ a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12')),{value:96,note:'Average of 2 recorded days'});
+ a.deepEqual(headline(summarise(days.slice(0,3),'fbs',7,'2026-01-12')),{value:90,note:'9 Jan 2026'});
+ a.equal(headline(summarise(days,'pp',7,'2026-01-12')),null);
+});
+test('a week names every day, longer views name both ends, and every bar stays inside the graph',()=>{
+ a.deepEqual(dateMarks(7),[0,1,2,3,4,5,6]);
+ a.deepEqual(dateMarks(30),[0,7,15,22,29]);
+ for(const count of [1,2,7,30,90]){
+  // The widest bar is 68% of a slot and never more than 5% of the graph.
+  const half=Math.min(100/count*.68,5)/2;
+  a.ok(chartX(0,count)-half>0&&chartX(count-1,count)+half<100,String(count));
+  a.ok(Math.abs(chartX(0,count)+chartX(count-1,count)-100)<1e-9,String(count));
+ }
 });
