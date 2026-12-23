@@ -2,7 +2,7 @@ import type {Category} from '../intelligence/public-intelligence-model';
 // Public page names, record ids and dates only, never private text. The URL is a
 // view selector, never an admission token.
 // Root fragments preserve the existing authenticated Pages document allowlist.
-const routes={intelligence:'news',calendar:'festivals',productivity:'planner',health:'wellness','health-medical':'wellness-medical',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts'} as const;
+const routes={intelligence:'news',calendar:'festivals',productivity:'planner',health:'wellness','health-medical':'wellness-medical',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts',github:'github'} as const;
 const homeHref='/#/overview';
 // One item or day within a page.
 export type RouteFocus=Readonly<{view:'today'}|{view:'day';date:string}|{view:'task'|'goal';id:string}|{view:'desk';desk:Category}>;
