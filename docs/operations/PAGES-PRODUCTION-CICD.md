@@ -45,6 +45,12 @@ Limits:
 - A feed over 2 MiB or 5,000 events is refused as unavailable. Parsing a feed of about 1,000 events took about 9 ms on a desktop; a much larger calendar may exceed the Worker CPU limit and show as unavailable.
 - A 503 carries `X-PCC-Reason`: `CALENDAR_SETTING` (the value is not an accepted address), `CALENDAR_FETCH` (Google did not return the file) or `CALENDAR_CONTENT` (too large or not a complete calendar).
 
+## Switching on application icons
+
+[0015_gateway_link_icons.sql](../../migrations/optional/0015_gateway_link_icons.sql) only adds one table, needs no secret and does not change the release stage. The owner runs or approves this. The release that adds this file changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once. First confirm the release containing the file is verified in production, because an older gate stops every release on the new table. Then back up D1, stage and apply only that file with the steps for [private records](#switching-on-private-records-notes-prompts-wellness) in a new folder, and run the release gate. No new deployment is needed: reload the Applications page.
+
+Rolling back the application code is safe: older code ignores the table and shows initials. Keep the gate on a control revision that lists 0015 while the table exists.
+
 ## Switching on private records (Notes, Prompts, Wellness)
 
 [0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.

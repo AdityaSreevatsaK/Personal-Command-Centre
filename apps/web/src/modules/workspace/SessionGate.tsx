@@ -3,7 +3,7 @@ import type {SessionClient} from './session-client';
 import type {FeatureId} from './application-scope';
 import {instantiateModules,type ModuleFactories} from './module-factories';
 import {createPreferencesClient,type PreferencesClient} from './preferences-client';
-import {WorkspaceLayout,type WorkspaceModule} from './WorkspaceLayout';
+import {WorkspaceLayout,startingPalette,type WorkspaceModule} from './WorkspaceLayout';
 import {ReadError} from '../../core/scoped-read';
 import {featureTransport,readData} from './feature-read';
 import {createResilientRead} from './resilient-read';
@@ -16,7 +16,7 @@ export function SessionGate({session,allowSignIn=false,embeddedControls=false,ch
  const state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
  useEffect(()=>{void session.verify();},[session]);
  if(state.status==='ready'&&state.instanceKey)return <React.Fragment key={state.instanceKey}>{!embeddedControls&&<div className="ws-session-controls"><button type="button" onClick={()=>void session.logout()}>Sign out</button></div>}{children(state.instanceKey,state.capabilities)}</React.Fragment>;
- return <main className="ws-bootstrap theme-midnight" aria-label="Workspace access"><div className="ws-bootstrap-mark" aria-hidden="true">✦</div><strong>Taiyou Home</strong><p role="status">{state.notice||(state.status==='signing-out'?'Confirming sign-out…':'Verifying your private workspace…')}</p>{state.status==='anonymous'&&allowSignIn&&<a href={window.location.pathname}>Return to sign in</a>}{(state.status==='anonymous'||state.status==='unavailable')&&<button type="button" onClick={()=>void session.verify()}>Verify session</button>}</main>;
+ return <main className={'ws-bootstrap theme-'+(startingPalette()??'midnight')} aria-label="Workspace access"><div className="ws-bootstrap-mark" aria-hidden="true">✦</div><strong>Taiyou Home</strong><p role="status">{state.notice||(state.status==='signing-out'?'Confirming sign-out…':'Verifying your private workspace…')}</p>{state.status==='anonymous'&&allowSignIn&&<a href={window.location.pathname}>Return to sign in</a>}{(state.status==='anonymous'||state.status==='unavailable')&&<button type="button" onClick={()=>void session.verify()}>Verify session</button>}</main>;
 }
 
 // Reuse the real workspace layout, not the standalone preview registry. Core owns

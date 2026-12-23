@@ -18,8 +18,8 @@ import {showToast} from '../../core/toast-store';
 export function Note({icon,busy=false,live=false,children}:{icon:HomeIconName;busy?:boolean;live?:boolean;children:React.ReactNode}){return <div className="home-note" data-busy={busy}><span className="home-note-icon"><HomeIcon name={icon}/></span><p role={live?'status':undefined}>{children}</p></div>;}
 // Same-origin pictures only. A missing or broken one leaves the text layout.
 function Picture({src,className}:{src:string|null|undefined;className:string}){
- const [broken,setBroken]=useState<string|null>(null);
- return src&&broken!==src?<img className={className} src={src} alt="" loading="lazy" decoding="async" onError={()=>setBroken(src)}/>:null;
+ const [broken,setBroken]=useState<string|null>(null),[decoded,setDecoded]=useState<string|null>(null);
+ return src&&broken!==src?<img className={className} src={src} alt="" loading="lazy" decoding="async" data-loaded={decoded===src} onLoad={event=>{const done=()=>setDecoded(src);event.currentTarget.decode().then(done,done);}} onError={()=>setBroken(src)}/>:null;
 }
 const petals=[0,45,90,135,180,225,270,315];
 function Rangoli(){return <svg className="home-rangoli" aria-hidden="true" viewBox="-100 -100 200 200">{petals.map(turn=><g key={turn} transform={'rotate('+turn+')'}><path d="M0 -24C16 -44 16 -62 0 -84C-16 -62 -16 -44 0 -24Z"/><path d="M0 -36C7 -48 7 -58 0 -70C-7 -58 -7 -48 0 -36Z"/><path d="M0 -44C11 -56 11 -68 0 -80C-11 -68 -11 -56 0 -44Z" transform="rotate(22.5)"/><circle cy="-92" r="2.4"/><circle cy="-88" r="1.6" transform="rotate(22.5)"/></g>)}<circle r="22"/><circle r="13"/></svg>;}
@@ -82,11 +82,9 @@ export function NewsBriefing({port,reading,refreshing,now}:{port:PublicNews;read
    {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id} className="home-hit"><span><small className="home-desk">{desk(h.category)}</small>{link(h)}<small>{h.publisher}</small></span>{h.image?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}</section>;
 }
 
-// Waits for the planner summary, so the two never compete.
-export function Shortcuts({port,settled}:{port:HomeShortcuts;settled:boolean}){
- const {data:directory,pending,failure}=useSyncExternalStore(port.subscribe,port.getSnapshot),[ready,setReady]=useState(settled);
- useEffect(()=>{if(settled)setReady(true)},[settled]);
- useEffect(()=>{if(!ready)return;port.load();return()=>port.cancel()},[port,ready]);
+export function Shortcuts({port}:{port:HomeShortcuts}){
+ const {data:directory,pending,failure}=useSyncExternalStore(port.subscribe,port.getSnapshot);
+ useEffect(()=>{port.load();return()=>port.cancel()},[port]);
  const links=directory?firstShortcuts(directory):[],more=directory?directory.links.length-links.length:0,all=workspaceHref('gateway')!;
  return <section className="home-panel home-apps home-hit-panel" aria-label="Application shortcuts"><div className="home-card-heading"><h3><a className="home-stretch" href={all}>Your apps</a></h3>{links.length>0&&<a href={all}>{more>0?more+' more':'Manage'}</a>}</div>
   {!directory?<><Note icon="applications" busy={pending}>{pending?'Loading your applications…':'Applications couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</Note>{!pending&&<button type="button" onClick={port.load}>Try again</button>}</>

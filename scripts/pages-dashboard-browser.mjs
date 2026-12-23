@@ -127,6 +127,10 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    const choose=async(selector,value)=>{const find='('+section+')?.querySelector('+lit(selector)+')';await until(()=>b.run('!!('+find+')'));assert.equal(await b.run('(()=>{const x='+find+';Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("change",{bubbles:true}));return x.value==='+lit(value)+'})()'),true);};
    await open();
     await until(()=>b.run('!!('+section+')?.querySelector(".gw-header")'));
+    // Opening the page takes one read for the whole page, not one for each part.
+    // The icons are read afterwards, so only the first request is fixed.
+    const opening=gatewayRequests.filter(x=>x.path!=='/api/v1/launcher/getApplicationDirectory');
+    assert.deepEqual(opening[0],{path:'/api/v1/launcher/getApplications',method:'GET',status:200});assert.equal(opening.some(x=>/\/(shortcuts|getShortcuts)$/.test(x.path)),false);
     await manage();
     assert.equal(await b.run('('+section+')?.querySelectorAll(".gateway-forms form").length'),0);
     await button('Add category');await input('Add category','input:not([type=number])','Fixture Reference');dropGatewayAck=true;
