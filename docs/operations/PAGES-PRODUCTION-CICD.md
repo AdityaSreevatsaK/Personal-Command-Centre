@@ -31,3 +31,20 @@ S07 provider contract audit additionally requires a harmless existing-owner-bear
 
 ## PR68 incident-specific forward recovery (not authorised yet)
 The failed deployment's first exception was discarded. Never infer the root cause from rollback alone. Existing same-status/body probes now classify the first failing stage without logging raw provider responses or credentials. The recovery field is deliberately absent from the active policy. A future protected control change requires independent S02 clearance, actual S07 read-only provider reconciliation, proof of the failed assertion and a corrected new release tree; pin exact restored and failed commit hashes, hashed deployment identities, latest role, complete stable history digest, evidence and clearance commit. No repeated upload of the failed SHA, generic predecessor exception, schema change, or unknown-cause authorisation. The new protected release must descend from the failed Git parent while retaining the restored schema; normal immutable artifact, complete history, provider checks and code-only rollback remain mandatory. No active configuration or production operation in this review.
+
+## Four-hour news schedule (not activated)
+
+[pcc-public-news-schedule.yml](../../.github/workflows/pcc-public-news-schedule.yml) calls `POST /api/v1/scheduler/news` at minute 17 of every fourth hour (UTC). Without the flag the job is skipped, and without the token or the table the route answers 404. Signed-in refreshes keep the six-hour table until both exist; from then on they share the four-hour table with the schedule, so a feed is never fetched twice for one period. A claimed feed that fails waits for its next period. Because GitHub starts scheduled runs late by varying amounts, the scheduled run may claim a feed up to 30 minutes early.
+
+Activate in this order. Each production step needs the owner's approval.
+
+1. Release the code. Nothing changes.
+2. Before touching the database, make a reviewed control change that numbers [news_schedule_cache.sql](../../migrations/proposed/news_schedule_cache.sql) and teaches the schema gate its pin and stage. The gate compares the whole live schema, so applying the table first makes every later release fail.
+3. Back up D1, then apply that migration.
+4. Generate a token of 64 lowercase hexadecimal characters (32 random bytes) on the owner's machine. Save it as the Pages production secret `PCC_NEWS_SCHEDULER_TOKEN` and deploy, so that it takes effect. `PCC_PUBLIC_NEWS_POLICY` must be valid; it expires after at most 90 days, and the schedule stops with it.
+5. Save the same token as the repository Actions secret `PCC_NEWS_SCHEDULER_TOKEN`.
+6. Set the repository variable `PCC_NEWS_SCHEDULE_ENABLED` to `true`, run the workflow once by hand and expect `PCC_NEWS_SCHEDULE claimed=... published=...`, then check the News page.
+
+To stop, set the variable to anything else. Removing the Pages secret and redeploying returns reads to the six-hour table; leave the new table in place. To change the token, replace both secrets and redeploy.
+
+Cost: six runs a day, about 186 a month, each billed as one minute if billing applied. Standard runners are free for this public repository, and skipped runs use nothing. GitHub can disable schedules in a public repository after 60 days without repository activity. A run fails when every due feed fails, so that GitHub notifies the owner.

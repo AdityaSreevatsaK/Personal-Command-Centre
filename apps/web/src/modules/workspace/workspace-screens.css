@@ -1,0 +1,18 @@
+/* Signed-in pages share the homepage's surfaces, heading style and states. */
+.pcc-workspace{--panel-radius:22px}
+.pcc-workspace[data-density=compact]{--panel-radius:16px}
+/* These pages lay out their own cards, so the generic section card would double up. */
+.pcc-workspace main.ws-main>section>:is(.pcc-productivity,.gateway,.pcc-automation-live,.intel-editorial){width:100%;max-width:1600px;margin:0 auto;padding:0;border:0;background:none}
+.pcc-workspace main.ws-main>section>.pcc-automation-live,.pcc-workspace main.ws-main>section:has(>.pcc-productivity)>section{width:100%;max-width:1200px;margin-inline:auto}
+.pcc-workspace .ws-main :is(.pcc-productivity .pd-heading h2,.gateway .gw-header h2,.pcc-automation-live .pa-head h2,.intel-toolbar h2,.festival-year-head h3){margin-block:0;font:500 clamp(1.75rem,3vw,2.4rem)/1.12 Georgia,serif;letter-spacing:-.03em}
+.pcc-workspace .ws-main :is(.pd-overline,.gw-overline,.pa-kicker){display:block;margin:0 0 4px;color:var(--accent);font-size:12.5px;font-weight:600;letter-spacing:0;text-transform:none}
+.pcc-workspace .ws-main :is(.pcc-productivity,.gateway,.pcc-automation-live,.intel-editorial,.finance-feature) button{border-radius:11px}
+/* Bare loading and failure messages get the same quiet panel as the rest of the page. */
+.pcc-workspace main.ws-main>section>p:is([role=status],[role=alert]),.pcc-workspace .gateway>p:not(.gw-empty,:empty){margin:0;padding:14px 18px;border:1px solid var(--border);border-radius:16px;background:var(--pale);color:var(--text);font-size:14px}
+.pcc-workspace .ws-navigation nav a{display:flex;align-items:center;min-height:44px;border-radius:11px}
+.pcc-workspace .ws-navigation nav a[aria-current=page]{box-shadow:inset 3px 0 var(--accent)}
+.pcc-workspace .ws-nav-title strong{font-weight:500}
+@media(max-width:600px){
+ .pcc-workspace{--panel-radius:18px}
+ .pcc-workspace .ws-main :is(.pcc-productivity,.gateway,.pcc-automation-live,.intel-editorial,.finance-feature) :is(button,select){min-height:40px}
+}
