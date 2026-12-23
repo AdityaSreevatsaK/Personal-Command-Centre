@@ -24,11 +24,18 @@ async function cdp(port,targetId){
  const u=new URL(page.webSocketDebuggerUrl);
  assert.equal(u.hostname,'127.0.0.1');assert.equal(u.port,String(port));assert.equal(u.protocol,'ws:');
  const ws=new WebSocket(u.href);await new Promise((ok,no)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',no,{once:true});});
- let id=0;const pending=new Map();
- ws.addEventListener('message',e=>{const m=JSON.parse(e.data),p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);if(m.error)p.no(Error('CDP command failed'));else p.ok(m.result);});
+ let id=0,onDialog=null;const pending=new Map();
+ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.method==='Page.javascriptDialogOpening'){onDialog?.(m.params);return;}const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);if(m.error)p.no(Error('CDP command failed'));else p.ok(m.result);});
  const call=(method,params={})=>new Promise((ok,no)=>{const k=++id,timer=setTimeout(()=>{pending.delete(k);no(Error('CDP timeout'));},10000);pending.set(k,{ok,no,timer});ws.send(JSON.stringify({id:k,method,params}));});
  const run=async expression=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error('Browser evaluation failed');return r.result.value;};
- return {call,run,close:()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();}};
+ // A native dialog blocks the evaluation that opened it, so it is answered while that call is
+ // still pending. Resolves to the dialog's details, or null when the action opened none.
+ const answerDialog=async(accept,act)=>{
+  const seen=new Promise(ok=>{onDialog=ok;}),acted=act(),dialog=await Promise.race([seen,acted.then(()=>null)]);onDialog=null;
+  if(dialog){await call('Page.handleJavaScriptDialog',{accept});await acted;}
+  return dialog;
+ };
+ return {call,run,answerDialog,close:()=>{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('CDP closed'));}pending.clear();ws.close();}};
 }
 export async function browserDashboard(f,cookie,{productivity=false,briefing=false,gateway=false,sourceCalls=()=>0}={}){
  const {controllerLegacyClientPath}=require('../.build/packages/shared-core/controller-routes');
@@ -39,8 +46,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   const gen=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore',timeout:30000});assert.equal(gen.status,0);
   const certificate=fs.readFileSync(cert),spki=createHash('sha256').update(new X509Certificate(certificate).publicKey.export({type:'spki',format:'der'})).digest('base64');
   const web=path.join(root,'dist/web');f.env.ASSETS={async fetch(r){
-   const p=new URL(r.url).pathname,relative=p==='/'?'index.html':p.slice(1);assert.ok(relative==='index.html'||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(relative)||["assets/taiyou-sun-dark.webp","assets/taiyou-sun-light.webp","assets/taiyou-favicon-transparent-dark.svg","assets/taiyou-favicon-transparent-light.svg","assets/pcc-scene-dawn.webp","assets/pcc-scene-day.webp","assets/pcc-scene-dusk.webp","assets/pcc-scene-night.webp","assets/pcc-scene-night-phone.webp","assets/pcc-moon.webp",...festivalPaths("assets/")].includes(relative));
-   return new Response(fs.readFileSync(path.join(web,relative)),{headers:{'Content-Type':relative.endsWith('.js')?'application/javascript':relative.endsWith('.css')?'text/css':relative.endsWith('.webp')?'image/webp':relative.endsWith('.svg')?'image/svg+xml':'text/html; charset=utf-8'}});
+   const p=new URL(r.url).pathname,relative=p==='/'?'index.html':p.slice(1);assert.ok(relative==='index.html'||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(relative)||["assets/taiyou-sun-dark.webp","assets/taiyou-sun-light.webp","assets/taiyou-favicon-transparent-dark.svg","assets/taiyou-favicon-transparent-light.svg","assets/pcc-scene-dawn.webp","assets/pcc-scene-day.webp","assets/pcc-scene-dusk.webp","assets/pcc-scene-night.webp","assets/pcc-scene-night-phone.webp","assets/pcc-moon.webp","assets/taiyou.webmanifest",...festivalPaths("assets/")].includes(relative));
+   return new Response(fs.readFileSync(path.join(web,relative)),{headers:{'Content-Type':relative.endsWith('.js')?'application/javascript':relative.endsWith('.css')?'text/css':relative.endsWith('.webp')?'image/webp':relative.endsWith('.svg')?'image/svg+xml':relative.endsWith('.webmanifest')?'application/manifest+json':'text/html; charset=utf-8'}});
   }};
   // Signed synthetic cookie via the existing in-process OIDC fixture; no live OAuth.
   const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');assert.ok(session);
@@ -149,7 +156,13 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await button('Add favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
    await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');await button('Save application');await until(()=>link('Fixture Edited Link'));
    await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Edited Link"]\')'));
-   await button('Delete Fixture Edited Link',true);await until(async()=>!(await link('Fixture Edited Link')));
+   const deleteLink=async accept=>{
+    const dialog=await b.answerDialog(accept,()=>button('Delete Fixture Edited Link',true));
+    assert.deepEqual([dialog?.type,dialog?.message],['confirm','Delete Fixture Edited Link from your applications?']);
+   };
+   const beforeDelete=gatewayRequests.length;await deleteLink(false);await sleep(200);
+   assert.equal(gatewayRequests.length,beforeDelete,'cancelled delete sent a request');assert.equal(await link('Fixture Edited Link'),true,'cancelled delete removed the link');
+   await deleteLink(true);await until(async()=>!(await link('Fixture Edited Link')));
    await button('Delete empty category');await until(async()=>!(await heading('Fixture Renamed Category')));
     await button('Import / export links');
     const skip='document.querySelector(\'section[aria-label="Gateway migration"] input[aria-label="Skip existing destinations"]\')';
@@ -241,7 +254,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    }
    const visible=(name,status)=>b.run('(()=>{const item=[...('+section+'?.querySelectorAll("li")??[])].find(x=>x.querySelector("h3")?.textContent==='+lit(name)+');return !!item'+(status?'&&item.querySelector("p")?.textContent.startsWith('+lit(({open:'Open',complete:'Complete'})[status]+' ·')+')':'')+'})()');
    const task='Synthetic browser task',edited='Synthetic browser task edited',goal='Synthetic browser goal';
-   await nav();await title(task);await button('Capture task');await until(()=>visible(task,'open'));
+   await nav();await button('Add task');await title(task);await button('Capture task');await until(()=>visible(task,'open'));
    // Local presentation controls must not issue domain or session requests.
    const beforeFilter=apiReads.length,search=section+'?.querySelector("input[type=search]")';
    async function filter(value){await b.run('(()=>{const x='+search+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');}
@@ -254,7 +267,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    console.log('PCC_PRODUCTIVITY_LOCAL_FILTER_GETS=0 mobile_width=390');
    await button('Edit',task);await title(edited);await button('Save changes');await until(()=>visible(edited,'open'));
    await button('Complete',edited);await until(()=>visible(edited,'complete'));
-   await button('Goals');
+   await button('Goals');await button('Add goal');
    await until(()=>b.run('('+section+')?.querySelector("fieldset:not(:disabled) legend")?.textContent==="New goal"'));
    await title(goal);await button('Create item');await until(()=>visible(goal,'open'));
    await button('Add milestone',goal);
@@ -276,7 +289,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await b.run('window.confirm=()=>true;true');await button('Delete',goal);
    await until(async()=>!(await visible(goal))&&f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='goal' AND json_extract(payload,'$.deleted')=1").get().n===1);
    await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await button('Goals');await until(()=>b.run('('+section+')?.textContent.includes("No items on this page.")'));
-   const migration=await b.run('(()=>{const x='+section+';const d=[...x.querySelectorAll("details")].find(y=>y.querySelector("summary")?.textContent.includes("Import and export"));d.open=true;return d.textContent.includes("Import and rollback require verified write admission and durable recovery")&&!Array.from(d.querySelectorAll("button")).some(y=>/^Import [0-9]/.test(y.textContent)&&!y.disabled)})()');
+   const migration=await b.run('(()=>{const x='+section+';const d=[...x.querySelectorAll("details")].find(y=>y.querySelector("summary")?.textContent.includes("Import and export"));d.open=true;return d.textContent.includes("Import and rollback are not yet enabled for this workspace.")&&!Array.from(d.querySelectorAll("button")).some(y=>/^Import [0-9]/.test(y.textContent)&&!y.disabled)})()');
    assert.equal(migration,true);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,9);
    assert.equal(f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='task' AND json_extract(payload,'$.title')=? AND json_extract(payload,'$.status')='complete' AND revision=3").get(edited).n,1);
    // A separately bootstrapped signed tab must retain the route without Overview fetch.
@@ -311,6 +324,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   if(b&&running)await b.call('Browser.close').catch(()=>{});b?.close();
   if(child&&running){child.kill('SIGTERM');for(let i=0;i<30&&running;i++)await sleep(100);if(running){child.kill('SIGKILL');for(let i=0;i<30&&running;i++)await sleep(100);}}
   if(server){server.closeAllConnections();await new Promise(ok=>server.close(ok));}
-  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  // Chromium helper processes can outlive the main process and write late into the profile. Unlike rmSync, the async rm retries the whole tree on ENOTEMPTY.
+  await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});
  }
 }

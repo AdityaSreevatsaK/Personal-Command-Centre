@@ -1,5 +1,5 @@
 import React,{useEffect,useState,useSyncExternalStore} from 'react';
-import {daysAhead,hourLabel,hoursAhead,weatherCondition,weatherOutlook,type Weather,type WeatherDay} from '../../../../../packages/shared-core/weather';
+import {airQualityBand,daysAhead,hourLabel,hoursAhead,umbrellaAdvice,uvBand,weatherCondition,weatherOutlook,type Umbrella,type Weather,type WeatherDay} from '../../../../../packages/shared-core/weather';
 import {formatPlannerTime} from '../productivity/planner-presentation';
 import {failureReason,staleNotice,type Reading} from '../workspace/resilient-read';
 import {createWeatherClient} from './weather-client';
@@ -30,6 +30,19 @@ function Forecast({weather,now}:{weather:Weather;now:number}){
    <div><p className="weather-condition">{weatherCondition(current.code).text}</p><p>Feels like {degrees(current.feelsLike)} · Humidity {percent(current.humidity)} · Wind {Math.round(current.wind)} km/h</p><p className="weather-outlook">{weatherOutlook(weather,now)}</p></div></div>
   {hours.length>0&&<ol className="weather-hours" aria-label="Next hours">{hours.map((h,i)=><li key={h.at}><span>{i===0?'Now':hourLabel(h.at)}</span><WeatherIcon code={h.code} day={h.day}/><span className="weather-hidden">{weatherCondition(h.code).text}, </span><strong>{degrees(h.temperature)}</strong><small><span className="weather-hidden">rain </span>{percent(h.rain)}</small></li>)}</ol>}
   {days.length>0&&<ul className="weather-days" aria-label="Three-day outlook">{days.map((d,i)=><Day key={d.date} day={d} index={i}/>)}</ul>}
+ </div>;
+}
+const UMBRELLA:Readonly<Record<Umbrella,string>>={take:'Carry an umbrella',maybe:'An umbrella may help',no:'No umbrella needed',unknown:'Rain chances not available'};
+const OLD_AIR=3*3600000;
+// Not yet on the homepage. The credit travels with the readings it covers.
+export function AirSummary({weather,now}:{weather:Weather;now:number}){
+ const air=weather.air&&now-Date.parse(weather.air.observedAt)<OLD_AIR?weather.air:null,{uv}=weather.current;
+ const today=daysAhead(weather,now)[0],peak=today?.date===new Date(now+330*60000).toISOString().slice(0,10)?today.uv:null;
+ return <div className="weather-air">
+  <p>{air?'Air quality (US AQI) '+Math.round(air.usAqi)+', '+airQualityBand(air.usAqi).toLowerCase():'Air quality not available'}</p>
+  <p>{uv===null?'UV not available':'UV '+Math.round(uv)+', '+uvBand(uv).toLowerCase()}{peak===null?'':' · today’s peak '+Math.round(peak)}</p>
+  <p>{UMBRELLA[umbrellaAdvice(weather,now)]}</p>
+  <small><a href="https://open-meteo.com/en/docs/air-quality-api" target="_blank" rel="noopener noreferrer">Air quality and UV by Open-Meteo.com, using Copernicus (CAMS) air data</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></small>
  </div>;
 }
 // Stateless view, so previews can show every state without a request.
