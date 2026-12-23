@@ -1,6 +1,6 @@
 import type {Festival} from './public-intelligence-model';
-export type FestivalFilter='main'|'hindu'|'other'|'holiday'|'all';
-type Detail=readonly [Exclude<FestivalFilter,'main'|'all'>,string];
+export type FestivalFilter='major'|'hindu'|'other'|'holiday'|'all';
+type Detail=readonly [Exclude<FestivalFilter,'major'|'all'>,string];
 const DETAILS:Readonly<Record<string,Detail>>={
   "makara-sankranti": [
     "hindu",
@@ -342,7 +342,9 @@ const DETAILS:Readonly<Record<string,Detail>>={
 // The default list: widely celebrated festivals only, one row for each, under
 // its everyday name. Leave rows that repeat a festival stay out, and so does the
 // Chaitra Hanuman Jayanti, because Karnataka keeps the Margashirsha one.
-const MAIN:ReadonlyMap<string,string>=new Map([
+// Festivals of other religions are here when they are Karnataka public holidays,
+// including those that fall on a weekly holiday in 2027.
+const MAJOR:ReadonlyMap<string,string>=new Map([
  ['vaikuntha-ekadashi-2026','Vaikuntha Ekadashi'],
  ['hanumad-vrata-2026','Hanuma Jayanti'],
  ['makara-sankranti','Makara Sankranti'],
@@ -364,11 +366,7 @@ const MAIN:ReadonlyMap<string,string>=new Map([
  ['naraka-chaturdashi','Naraka Chaturdashi'],
  ['deepavali-observance','Deepavali'],
  ['bali-padyami','Bali Padyami'],
- ['hanumad-vrata','Hanuma Jayanti']
-]);
-// Major festivals of other religions that are Karnataka public holidays,
-// including those that fall on a weekly holiday in 2027.
-const MAJOR_OTHER:ReadonlyMap<string,string>=new Map([
+ ['hanumad-vrata','Hanuma Jayanti'],
  ['christmas-2026','Christmas'],
  ['ramzan-holiday','Eid al-Fitr'],
  ['good-friday','Good Friday'],
@@ -378,10 +376,9 @@ const MAJOR_OTHER:ReadonlyMap<string,string>=new Map([
  ['eid-milad','Eid-Milad'],
  ['christmas','Christmas']
 ]);
-export const isMainFestival=(e:Pick<Festival,'id'>):boolean=>MAIN.has(e.id);
-export const isMajorFestival=(e:Pick<Festival,'id'>):boolean=>MAIN.has(e.id)||MAJOR_OTHER.has(e.id);
+export const isMajorFestival=(e:Pick<Festival,'id'>):boolean=>MAJOR.has(e.id);
 // The everyday name of a major festival; any other row keeps its reviewed title.
-export const festivalTitle=(e:Pick<Festival,'id'|'title'>):string=>MAIN.get(e.id)??MAJOR_OTHER.get(e.id)??e.title;
+export const festivalTitle=(e:Pick<Festival,'id'|'title'>):string=>MAJOR.get(e.id)??e.title;
 const RESTRICTED=new Set(['madhva-navami','rama-navami','buddha-purnima','varalakshmi-vrat','gowri-habba','ananta-vrata','vishwakarma','kaveri-sankramana','huttari','monthi-fest','christmas-eve','christmas-eve-2026','new-years-day','jumat-ul-vida','ramanujacharya-jayanti','shankaracharya-jayanti','rig-upakarma','yajur-upakarma','narayana-guru-jayanti']);
 const WEEKLY=new Set(['mahavira-jayanti','basaveshwara-jayanti','eid-milad','mahanavami','vijaya-dashami','independence-day','guru-nanak-jayanti','shab-e-barat','onam','kamana-habba']);
 export function festivalDetail(e:Festival):Detail{return DETAILS[e.id]??['other','Consult the reviewed source for observance details.'];}
@@ -396,18 +393,19 @@ export function festivalLeave(e:Festival):string|null{
  if(WEEKLY.has(e.id))return 'Government note; no additional general holiday';
  return null;
 }
-export function festivalMatches(e:Festival,filter:FestivalFilter):boolean{if(filter==='main')return isMainFestival(e);const [kind]=festivalDetail(e);return filter==='all'||(filter==='holiday'?(kind==='holiday'||festivalLeave(e)!==null):kind===filter);}
+export function festivalMatches(e:Festival,filter:FestivalFilter):boolean{if(filter==='major')return isMajorFestival(e);const [kind]=festivalDetail(e);return filter==='all'||(filter==='holiday'?(kind==='holiday'||festivalLeave(e)!==null):kind===filter);}
 const MONTHS=['2026-12',...Array.from({length:12},(_,i)=>'2027-'+String(i+1).padStart(2,'0'))];
 const istDay=(now:number)=>new Date(now+330*60000).toISOString().slice(0,10);
 export type FestivalMonth=Readonly<{month:string;label:string;rows:readonly Festival[]}>;
 export type FestivalYearView=Readonly<{earlier:readonly FestivalMonth[];upcoming:readonly FestivalMonth[];nextId:string|null}>;
 export const festivalMonthLabel=(month:string):string=>new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'));
-// Starts at the current IST month and goes forward; past months are kept apart.
-// Months with nothing in the chosen list are left out.
+// Starts at the current IST month and goes forward. Dates before today, including
+// those earlier this month, are kept apart. Months with nothing in the chosen list are left out.
 export function groupFestivalYear(rows:readonly Festival[],filter:FestivalFilter,now:number):FestivalYearView{
  const today=istDay(now),sorted=rows.filter(e=>festivalMatches(e,filter)).sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
- const months=MONTHS.map(month=>({month,label:festivalMonthLabel(month),rows:sorted.filter(e=>e.date.startsWith(month+'-'))})).filter(m=>m.rows.length>0);
- return {earlier:months.filter(m=>m.month<today.slice(0,7)),upcoming:months.filter(m=>m.month>=today.slice(0,7)),nextId:sorted.find(e=>e.date>=today)?.id??null};
+ const months=(dates:readonly Festival[]):readonly FestivalMonth[]=>MONTHS.map(month=>({month,label:festivalMonthLabel(month),rows:dates.filter(e=>e.date.startsWith(month+'-'))})).filter(m=>m.rows.length>0);
+ const ahead=sorted.filter(e=>e.date>=today);
+ return {earlier:months(sorted.filter(e=>e.date<today)),upcoming:months(ahead),nextId:ahead[0]?.id??null};
 }
 export const FESTIVAL_RANGE_END=festivalMonthLabel(MONTHS.at(-1)??'2027-12');
 export function festivalDaysAway(date:string,now:number):string{

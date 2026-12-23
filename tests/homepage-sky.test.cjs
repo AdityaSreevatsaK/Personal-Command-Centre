@@ -1,4 +1,8 @@
-const {test}=require('node:test');const assert=require('node:assert/strict');
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
+const {groupFestivalYear,isMajorFestival}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
+const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
+const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
+const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
 const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
 const {homeHeadlines,nextFestival,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
@@ -39,3 +43,12 @@ test('an empty news cache is fetched once, never in a loop, and is never called 
  const {result}=news.refreshing.getSnapshot(),view=news.briefing.getSnapshot().data;assert.deepEqual(result,{ok:false,failure:'declined'});assert.equal(newsNotice(view,{running:false,result},Date.now()),'Couldn’t fetch headlines: the server declined the request. Nothing is saved yet.');
  assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,result:{ok:true,claimed:5,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
 });
+test('major festivals start at the current IST month and keep earlier dates apart',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),ids=months=>months.flatMap(m=>m.rows.map(e=>e.id));
+ let y=groupFestivalYear(rows,'major',ist('2027-01-01','00:30'));assert.deepEqual(ids(y.earlier),['vaikuntha-ekadashi-2026','hanumad-vrata-2026','christmas-2026']);assert.equal(y.upcoming[0].month,'2027-01');assert.equal(y.nextId,'makara-sankranti');
+ for(const id of ['ramzan-holiday','good-friday','eid-milad','christmas'])assert.ok(ids(y.upcoming).includes(id),id);for(const id of ['republic-day','ugadi-holiday','ratha-saptami'])assert.ok(!ids(y.upcoming).includes(id),id);
+ y=groupFestivalYear(rows,'major',ist('2027-03-22','08:00'));assert.deepEqual(y.upcoming[0].rows.map(e=>e.id),['holi-colours','good-friday']);assert.equal(ids(y.earlier).at(-1),'ramzan-holiday');
+ y=groupFestivalYear(rows,'major',ist('2028-01-02','09:00'));assert.equal(y.upcoming.length,0);assert.equal(y.nextId,null);});
+test('every major festival has a shipped picture that matches its pinned digest',async()=>{const {festivalAssets}=await import('../scripts/pcc-festival-assets.mjs'),dir=path.join(__dirname,'../apps/web/public'),names=FESTIVAL_PICTURE_NAMES.map(festivalAssetPath);
+ assert.deepEqual(Object.keys(festivalAssets).map(n=>'/assets/'+n).sort(),[...names].sort());assert.deepEqual(fs.readdirSync(path.join(dir,'assets')).filter(n=>n.startsWith('festival-')).sort(),Object.keys(festivalAssets).sort());
+ for(const [name,digest] of Object.entries(festivalAssets))assert.equal(createHash('sha256').update(fs.readFileSync(path.join(dir,'assets',name))).digest('hex'),digest,name);
+ for(const e of reviewedKarnatakaCalendar(ist('2027-01-01','00:30')).filter(isMajorFestival))assert.ok(names.includes(festivalImage(e.id)?.src),e.id);assert.equal(festivalImage('republic-day'),null);});
