@@ -17,7 +17,10 @@ import {createProductivityClient,createProductivityDispatch,decodeProductivityWr
 import {ProductivityPanel} from '../productivity/ProductivityPanel';
 import {createHomeQuickAdd,type QuickAdd} from '../productivity/quick-add';
 import {createHomeShortcuts} from './home-shortcuts';
-import {HealthProfileHost} from '../health/HealthProfileHost';
+import {createLibrary} from '../library/library-client';
+import {LibraryPage} from '../library/LibraryPage';
+import {createWellnessClient} from '../health/wellness-client';
+import {WellnessPage} from '../health/WellnessPage';
 import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
 import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
 import AutomationPanel from '../automation/AutomationPanel';
@@ -98,9 +101,10 @@ function FinanceHost({session,instanceKey}:Host){
 export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
   intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<ConnectedPublicIntelligence news={news} page="calendar"/>}};},
-  productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key);return {id:'productivity',title:'Tasks and goals',quickAdd,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:<section aria-label="Notes and journal"><h2>Notes and journal</h2><p role="status">Encrypted notes are unavailable until an independently authorised device and retention service are configured. No notes are loaded or changed.</p></section>}</>};},
+  productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key);return {id:'productivity',title:'Tasks and goals',quickAdd,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>};},
+  notes:(key:string)=>{const note=createLibrary(session,key,'note'),prompt=createLibrary(session,key,'prompt');return {id:'notes',title:'Notes',content:<LibraryPage library={note}/>,secondary:{id:'prompts',title:'Prompt Library',content:<LibraryPage library={prompt}/>}};},
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>,shortcuts:createHomeShortcuts(session,key)}),
-  health:(key:string)=>({id:'health',title:'Wellness',content:<HealthProfileHost session={session} instanceKey={key}/>}),
+  health:(key:string)=>{const client=createWellnessClient(session,key);return {id:'health',title:'Wellness',content:<WellnessPage client={client} page="records"/>,secondary:{id:'health-medical',title:'Ailments and medicines',content:<WellnessPage client={client} page="medical"/>}};},
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
   automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})
  });

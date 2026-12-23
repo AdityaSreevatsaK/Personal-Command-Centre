@@ -1,0 +1,97 @@
+// Wellness records shared by the browser and the server: shapes, limits and the
+// rules for combining days. Pure functions: no storage, network or logging.
+// The limits are technical bounds, not clinical ranges or advice.
+import {date,opaque,validValue} from './domain';
+export type WellnessMetric='weightG'|'steps';
+// Null means not recorded. A recorded zero stays zero.
+export type WellnessDay=Readonly<{date:string;weightG:number|null;steps:number|null}>;
+export type WellnessProfile=Readonly<{id:string;slot:1|2;name:string;revision:number}>;
+export type WellnessOverview=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profiles:readonly WellnessProfile[]}>;
+// Days are stored one calendar month to a record, so each month has one revision.
+export type WellnessDays=Readonly<{profileId:string;revisions:Readonly<Record<string,number>>;days:readonly WellnessDay[]}>;
+export type MedicalKind='health-condition'|'health-medicine';
+export type Ailment=Readonly<{name:string;onset:string|null;status:'active'|'resolved';notes:string}>;
+export type Medicine=Readonly<{name:string;dosage:string;schedule:string;start:string|null;end:string|null;status:'active'|'stopped';notes:string}>;
+export type MedicalData=Ailment|Medicine;
+export type MedicalRecord<T extends MedicalData=MedicalData>=Readonly<{id:string;revision:number;data:T}>;
+export type WellnessMedical=Readonly<{profileId:string;ailments:readonly MedicalRecord<Ailment>[];medicines:readonly MedicalRecord<Medicine>[]}>;
+export type ImportRow=Readonly<{date:string;metric:WellnessMetric;value:number}>;
+export type ImportConflict=Readonly<{date:string;metric:WellnessMetric;saved:number;value:number}>;
+// Expected is the revision the browser last read, or zero for a new record.
+export type WellnessCommand=
+ |Readonly<{command:'save-profile';profileId:string|null;slot:1|2;name:string;expected:number}>
+ |Readonly<{command:'save-day';profileId:string;day:WellnessDay;expected:number}>
+ |Readonly<{command:'delete-day';profileId:string;date:string;expected:number}>
+ |Readonly<{command:'import-days';profileId:string;rows:readonly ImportRow[]}>
+ |Readonly<{command:'save-medical';profileId:string;kind:MedicalKind;id:string|null;data:MedicalData;expected:number}>
+ |Readonly<{command:'delete-medical';profileId:string;kind:MedicalKind;id:string;expected:number}>;
+export type ImportCounts=Readonly<{added:number;duplicates:number;conflicts:number}>;
+export type WellnessReceipt=Readonly<{saved:true;imported?:ImportCounts}>;
+export const WELLNESS_PATH='/api/v1/health/wellness';
+export const MAX_COMMAND_BYTES=65536,MAX_IMPORT_MONTHS=12,MAX_IMPORT_ROWS=MAX_IMPORT_MONTHS*31*2,MAX_MEDICAL_RECORDS=100,MAX_MONTHS=1200;
+export const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+const text=(v:unknown,min:number,max:number,lines=false):v is string=>typeof v==='string'&&v.trim()===v&&v.length>=min&&v.length<=max&&!(lines?/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u:/[\u0000-\u001f\u007f-\u009f]/u).test(v);
+const expectedRevision=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<Number.MAX_SAFE_INTEGER;
+const optionalDate=(v:unknown):v is string|null=>v===null||date(v);
+export const monthOf=(day:string)=>day.slice(0,7);
+// The day currently in progress in India, which is where the owner's days are counted.
+export const wellnessToday=(now:number)=>new Date(now+19800000).toISOString().slice(0,10);
+export const validName=(v:unknown):v is string=>text(v,1,60);
+export function decodeDay(v:unknown):WellnessDay|null{
+ if(!exact(v,['date','weightG','steps'])||!date(v.date)||v.weightG===null&&v.steps===null)return null;
+ if(v.weightG!==null&&!validValue('weightG',v.weightG)||v.steps!==null&&!validValue('steps',v.steps))return null;
+ return Object.freeze({date:v.date,weightG:v.weightG as number|null,steps:v.steps as number|null});
+}
+// The decrypted content of one stored month. An emptied month stays an empty list.
+export function decodeMonth(month:string,v:unknown):readonly WellnessDay[]|null{
+ if(!exact(v,['days'])||!Array.isArray(v.days)||v.days.length>31)return null;
+ const days:WellnessDay[]=[];
+ for(const raw of v.days){const day=decodeDay(raw),last=days.at(-1);if(!day||monthOf(day.date)!==month||last&&last.date>=day.date)return null;days.push(day);}
+ return Object.freeze(days);
+}
+const byDate=(a:WellnessDay,b:WellnessDay)=>a.date<b.date?-1:a.date>b.date?1:0;
+export const withoutDay=(days:readonly WellnessDay[],day:string)=>days.filter(x=>x.date!==day);
+export const withDay=(days:readonly WellnessDay[],day:WellnessDay)=>[...withoutDay(days,day.date),day].sort(byDate);
+export function decodeImportRow(v:unknown):ImportRow|null{
+ if(!exact(v,['date','metric','value'])||!date(v.date)||v.metric!=='weightG'&&v.metric!=='steps'||!validValue(v.metric,v.value))return null;
+ return Object.freeze({date:v.date,metric:v.metric,value:v.value as number});
+}
+// Fills only what is not recorded. A saved value is never replaced or added to.
+export function planImport(days:readonly WellnessDay[],rows:readonly ImportRow[]){
+ const found=new Map(days.map(day=>[day.date,day])),add:ImportRow[]=[],conflicts:ImportConflict[]=[];let duplicates=0;
+ for(const row of rows){
+  const day=found.get(row.date)??{date:row.date,weightG:null,steps:null},saved=day[row.metric];
+  if(saved===row.value)duplicates++;
+  else if(saved!==null)conflicts.push(Object.freeze({...row,saved}));
+  else{found.set(row.date,Object.freeze({...day,[row.metric]:row.value}));add.push(row);}
+ }
+ return Object.freeze({days:Object.freeze([...found.values()].sort(byDate)),add:Object.freeze(add),duplicates,conflicts:Object.freeze(conflicts)});
+}
+export function decodeMedical(kind:MedicalKind,v:unknown):MedicalData|null{
+ if(kind==='health-condition')return exact(v,['name','onset','status','notes'])&&text(v.name,1,120)&&optionalDate(v.onset)&&(v.status==='active'||v.status==='resolved')&&text(v.notes,0,1200,true)?Object.freeze({name:v.name,onset:v.onset,status:v.status,notes:v.notes}):null;
+ if(kind!=='health-medicine'||!exact(v,['name','dosage','schedule','start','end','status','notes'])||!text(v.name,1,120)||!text(v.dosage,0,120)||!text(v.schedule,0,120)||!optionalDate(v.start)||!optionalDate(v.end)||v.start!==null&&v.end!==null&&v.start>v.end||v.status!=='active'&&v.status!=='stopped'||!text(v.notes,0,1200,true))return null;
+ return Object.freeze({name:v.name,dosage:v.dosage,schedule:v.schedule,start:v.start,end:v.end,status:v.status,notes:v.notes});
+}
+const medicalKind=(v:unknown):v is MedicalKind=>v==='health-condition'||v==='health-medicine';
+export function decodeCommand(v:unknown,today:string):WellnessCommand|null{
+ if(!v||typeof v!=='object'||Array.isArray(v))return null;
+ const command=(v as Record<string,unknown>).command;
+ if(command==='save-profile')return exact(v,['command','profileId','slot','name','expected'])&&(v.slot===1||v.slot===2)&&validName(v.name)&&expectedRevision(v.expected)&&(v.profileId===null?v.expected===0:opaque(v.profileId)&&v.expected>0)?{command,profileId:v.profileId as string|null,slot:v.slot,name:v.name,expected:v.expected}:null;
+ if(command==='save-day'){
+  if(!exact(v,['command','profileId','day','expected'])||!opaque(v.profileId)||!expectedRevision(v.expected))return null;
+  const day=decodeDay(v.day);return day&&day.date<=today?{command,profileId:v.profileId,day,expected:v.expected}:null;
+ }
+ if(command==='delete-day')return exact(v,['command','profileId','date','expected'])&&opaque(v.profileId)&&date(v.date)&&expectedRevision(v.expected)&&v.expected>0?{command,profileId:v.profileId,date:v.date,expected:v.expected}:null;
+ if(command==='import-days'){
+  if(!exact(v,['command','profileId','rows'])||!opaque(v.profileId)||!Array.isArray(v.rows)||v.rows.length<1||v.rows.length>MAX_IMPORT_ROWS)return null;
+  const rows:ImportRow[]=[],seen=new Set<string>(),months=new Set<string>();
+  for(const raw of v.rows){const row=decodeImportRow(raw);if(!row||row.date>today||seen.has(row.date+row.metric))return null;seen.add(row.date+row.metric);months.add(monthOf(row.date));rows.push(row);}
+  return months.size<=MAX_IMPORT_MONTHS?{command,profileId:v.profileId,rows}:null;
+ }
+ if(command==='save-medical'){
+  if(!exact(v,['command','profileId','kind','id','data','expected'])||!opaque(v.profileId)||!medicalKind(v.kind)||!expectedRevision(v.expected)||(v.id===null?v.expected!==0:!opaque(v.id)||v.expected===0))return null;
+  const data=decodeMedical(v.kind,v.data);return data?{command,profileId:v.profileId,kind:v.kind,id:v.id as string|null,data,expected:v.expected}:null;
+ }
+ if(command==='delete-medical')return exact(v,['command','profileId','kind','id','expected'])&&opaque(v.profileId)&&medicalKind(v.kind)&&opaque(v.id)&&expectedRevision(v.expected)&&v.expected>0?{command,profileId:v.profileId,kind:v.kind,id:v.id,expected:v.expected}:null;
+ return null;
+}
