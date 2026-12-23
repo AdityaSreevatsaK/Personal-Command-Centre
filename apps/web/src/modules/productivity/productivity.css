@@ -16,7 +16,6 @@
 .pcc-productivity button:disabled,.pcc-productivity fieldset:disabled button{opacity:.55;cursor:not-allowed}
 .pcc-productivity .pd-primary,.pcc-productivity .pd-segment button[aria-pressed=true]{background:var(--accent);color:var(--pd-ink);border-color:var(--accent);font-weight:650}
 .pcc-productivity .pd-primary:hover:not(:disabled),.pcc-productivity .pd-segment button[aria-pressed=true]:hover:not(:disabled){filter:brightness(.93);background:var(--accent)}
-.pcc-productivity .pd-quiet{background:transparent;justify-self:start}
 .pcc-productivity label{display:grid;gap:5px;align-content:start;min-width:0;font-size:.82rem;color:var(--pd-muted);font-weight:550}
 .pcc-productivity input:not([type=checkbox]),.pcc-productivity select{width:100%;min-width:0;min-height:40px;padding:8px 10px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:9px}
 .pcc-productivity input[type=checkbox],.pcc-productivity progress{accent-color:var(--accent)}
@@ -24,8 +23,7 @@
 .pcc-productivity input[type=checkbox]{margin:3px 0 0;flex:none}
 .pcc-productivity fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:12px}
 .pcc-productivity legend{padding:0;margin-bottom:8px;font-size:1.12rem;font-weight:650}
-.pcc-productivity .pd-capture-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}
-.pcc-productivity .pd-capture-row>button{min-height:40px}
+.pcc-productivity .pd-capture>.pd-actions{margin-top:12px}
 .pcc-productivity .pd-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px}
 .pcc-productivity .pd-segment,.pcc-productivity .pd-actions,.pcc-productivity .pd-filters{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
 .pcc-productivity .pd-segment{padding:3px;border-radius:12px;background:var(--pd-soft);justify-self:start}
@@ -57,7 +55,7 @@
 .pcc-productivity .pd-secondary details section{min-width:0;overflow-wrap:anywhere}
 .pcc-productivity .pd-secondary table{width:100%;border-collapse:collapse;font-size:.82rem;table-layout:fixed}
 .pcc-productivity .pd-secondary th,.pcc-productivity .pd-secondary td{padding:7px 5px;border-bottom:1px solid var(--border);overflow-wrap:anywhere;text-align:left}
-@media(max-width:640px){.pcc-productivity .pd-capture-row{grid-template-columns:minmax(0,1fr)}.pcc-productivity .pd-filters{width:100%;align-items:flex-end}.pcc-productivity .pd-filters label{flex:1 1 130px}.pcc-productivity .pd-heading{align-items:flex-start}.pcc-productivity .pd-actions button{min-height:40px}.pcc-productivity .pd-secondary>details{padding:12px}}
+@media(max-width:640px){.pcc-productivity .pd-filters{width:100%;align-items:flex-end}.pcc-productivity .pd-filters label{flex:1 1 130px}.pcc-productivity .pd-heading{align-items:flex-start}.pcc-productivity .pd-actions button{min-height:40px}.pcc-productivity .pd-secondary>details{padding:12px}}
 
 /* Compact picker controls inherit the existing planner typography and palette. */
 .pcc-productivity .pd-field{display:grid;gap:5px;align-content:start;min-width:0}
@@ -95,7 +93,6 @@
 .pcc-productivity .pd-error{border-left:3px solid var(--warm)}
 .pcc-productivity .pd-empty{justify-items:center;text-align:center;border-style:dashed;box-shadow:none}
 .pcc-workspace .pcc-productivity .pd-primary{background:var(--accent);color:var(--pd-ink);border-color:var(--accent)}
-.pcc-workspace .pcc-productivity .pd-quiet{background:transparent}
 @media(max-width:640px){.pcc-productivity .pd-card,.pcc-productivity .pd-secondary>details{padding:14px}}
 .pcc-productivity [hidden]{display:none}
 .pcc-productivity .pd-item[data-focus]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
