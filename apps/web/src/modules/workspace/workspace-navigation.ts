@@ -1,55 +1,118 @@
 import type {Category} from '../intelligence/public-intelligence-model';
-// Public page names, record ids and dates only, never private text. The URL is a
-// view selector, never an admission token.
-// Root fragments preserve the existing authenticated Pages document allowlist.
-const routes={intelligence:'news',calendar:'festivals',productivity:'planner',health:'wellness','health-medical':'wellness-medical',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts'} as const;
-const homeHref='/#/overview';
-// One item or day within a page.
-export type RouteFocus=Readonly<{view:'today'}|{view:'day';date:string}|{view:'task'|'goal';id:string}|{view:'desk';desk:Category}>;
-const desks:Record<Category,true>={karnataka:true,national:true,international:true,politics:true,economy:true,technology:true,ai_ml:true,sport:true};
+import type {FestivalFilter} from '../intelligence/festival-year-model';
+import type {ShortcutView} from '../gateway/shortcuts';
+import type {WellnessRange} from '../health/wellness-series';
+// The address is a view selector, never an admission token. It carries page
+// names, record ids, dates, filter names and, for Wellness only, a slug of the
+// chosen profile's name. Search text, tags and record content never go in it.
+const routes={intelligence:'news',calendar:'festivals',productivity:'planner',health:'wellness','health-medical':'wellness-medical',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts',weather:'weather',credits:'credits'} as const;
+export type PlannerStatus='all'|'open'|'complete';
+// One view, selection, item or day within a page.
+export type RouteFocus=
+ Readonly<{view:'today'}|{view:'day';date:string}|{view:'task'|'goal';id:string}|{view:'desk';desk:Category}>
+ |Readonly<{view:'list';kind:'task'|'goal';status:PlannerStatus}>
+ |Readonly<{view:'filter';filter:FestivalFilter}>
+ |Readonly<{view:'apps';tab:ShortcutView;category:string|null}>
+ |Readonly<{view:'profile';slug:string;range:WellnessRange}>;
+const desks:Readonly<Record<Category,string>>={karnataka:'karnataka',national:'national',international:'international',politics:'politics',economy:'economy',technology:'technology',ai_ml:'ai-ml',sport:'sport'};
+const filters:Readonly<Record<FestivalFilter,string>>={major:'major',hindu:'hindu',other:'other',holiday:'holidays',all:'all'};
+const tabs:readonly ShortcutView[]=['all','favourites','recent','entertainment','engineering'];
+const ranges:Readonly<Record<string,WellnessRange>>={'7-days':7,'30-days':30,'90-days':90};
+const named=<K extends string>(map:Readonly<Record<K,string>>,segment:string):K|null=>(Object.keys(map) as K[]).find(key=>map[key]===segment)??null;
 const calendarDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+const recordId=(value:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(value);
+const slugShape=(value:string)=>/^[\p{L}\p{M}\p{N}-]{1,80}$/u.test(value);
+function decoded(segment:string):string|null{try{return decodeURIComponent(segment);}catch{return null;}}
+
 // The only addresses accepted below a page. Anything else is refused whole.
-function parseFocus(id:string,path:string):RouteFocus|null{
- const [view,value,...rest]=path.split('/');
+function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
+ const [first='',second,third,...rest]=segments;
  if(rest.length>0)return null;
- if(id==='productivity'){
-  if(view==='today')return value===undefined?{view}:null;
-  if((view==='task'||view==='goal')&&value!==undefined&&/^[A-Za-z0-9_-]{1,128}$/.test(value))return {view,id:value};
+ if(id==='health'||id==='health-medical'){
+  const slug=decoded(first),range=id==='health'&&second!==undefined?ranges[second]:'all';
+  const shaped=id==='health'?third===undefined&&range!==undefined:second==='medical'&&third===undefined;
+  return slug!==null&&slugShape(slug)&&shaped?{view:'profile',slug,range:range??'all'}:null;
  }
- if((id==='productivity'||id==='calendar')&&view==='day'&&value!==undefined&&calendarDate(value))return {view,date:value};
- if(id==='intelligence'&&view==='desk'&&value!==undefined&&Object.hasOwn(desks,value))return {view,desk:value as Category};
+ if(id==='gateway'){
+  const tab=tabs.find(t=>t===first);
+  if(first==='category')return second!==undefined&&recordId(second)&&third===undefined?{view:'apps',tab:'all',category:second}:null;
+  if(!tab||second!==undefined&&!(second==='category'&&third!==undefined&&recordId(third)))return null;
+  return {view:'apps',tab,category:third??null};
+ }
+ if(third!==undefined)return null;
+ if(id==='productivity'){
+  if(first==='today')return second===undefined?{view:'today'}:null;
+  if(first==='tasks'||first==='goals'){
+   const kind=first==='tasks'?'task':'goal';
+   return second===undefined?{view:'list',kind,status:'all'}:second==='open'||second==='complete'?{view:'list',kind,status:second}:null;
+  }
+  if((first==='task'||first==='goal')&&second!==undefined&&recordId(second))return {view:first,id:second};
+ }
+ if((id==='productivity'||id==='calendar')&&first==='day')return second!==undefined&&calendarDate(second)?{view:'day',date:second}:null;
+ if(second!==undefined)return null;
+ if(id==='calendar'){const filter=named(filters,first);return filter?{view:'filter',filter}:null;}
+ if(id==='intelligence'){const desk=named(desks,first);return desk?{view:'desk',desk}:null;}
  return null;
 }
-const focusPath=(focus:RouteFocus)=>focus.view==='today'?focus.view:focus.view+'/'+(focus.view==='day'?focus.date:focus.view==='desk'?focus.desk:focus.id);
+function focusSegments(id:string,focus:RouteFocus):string[]{
+ switch(focus.view){
+  case 'today':return ['today'];
+  case 'day':return ['day',focus.date];
+  case 'task':case 'goal':return [focus.view,focus.id];
+  case 'desk':return [desks[focus.desk]??''];
+  case 'list':return focus.status==='all'?[focus.kind+'s']:[focus.kind+'s',focus.status];
+  case 'filter':return [filters[focus.filter]??''];
+  case 'apps':return [...(focus.tab==='all'&&focus.category!==null?[]:[focus.tab]),...(focus.category===null?[]:['category',focus.category])];
+  case 'profile':return [encodeURIComponent(focus.slug),...(id==='health-medical'?['medical']:focus.range==='all'?[]:[focus.range+'-days'])];
+ }
+}
 export function workspaceHref(id:string,focus?:RouteFocus):string|null{
- if(id==='')return focus?null:homeHref;
+ if(id==='')return focus?null:'/';
  if(!Object.hasOwn(routes,id))return null;
- const page='/#/'+routes[id as keyof typeof routes];
+ const page='/'+routes[id as keyof typeof routes];
  if(!focus)return page;
- const path=focusPath(focus);
- return parseFocus(id,path)?page+'/'+path:null;
+ const segments=focusSegments(id,focus);
+ if(!parseFocus(id,segments))return null;
+ // Both Wellness pages of one profile live under the same address.
+ return (id==='health-medical'?'/wellness':page)+'/'+segments.join('/');
 }
 export type WorkspaceRoute=Readonly<{id:string;href:string;replace:boolean;focus?:RouteFocus}>;
-export function resolveWorkspaceRoute(hash:string,admitted:readonly string[]):WorkspaceRoute{
- if(hash===''||hash==='#/overview')return {id:'',href:homeHref,replace:false};
+const overview=(replace:boolean):WorkspaceRoute=>({id:'',href:'/',replace});
+// `#/…` addresses from before real paths are still followed, then rewritten.
+export function resolveWorkspaceRoute(location:Readonly<{pathname:string;hash:string}>,admitted:readonly string[]):WorkspaceRoute{
+ const legacy=location.hash.startsWith('#/'),path=legacy?location.hash.slice(1):location.pathname;
+ if(path==='/')return overview(legacy);
+ if(path==='/overview')return overview(true);
+ let [,page,...segments]=path.split('/');
+ const medical=page==='wellness'&&segments.length===2&&segments[1]==='medical';
+ // The older desk address carried the internal desk name.
+ if(legacy&&page==='news'&&segments.length===2&&segments[0]==='desk')segments=[Object.hasOwn(desks,segments[1]!)?desks[segments[1] as Category]:''];
  for(const id of admitted){
-  if(id==='')continue;const href=workspaceHref(id);if(href===null)continue;
-  const page=href.slice(1);
-  if(hash===page)return {id,href,replace:false};
-  const focus=hash.startsWith(page+'/')?parseFocus(id,hash.slice(page.length+1)):null;
-  if(focus)return {id,href:'/'+hash,replace:false,focus};
+  if(id==='')continue;
+  if(medical?id!=='health-medical':!Object.hasOwn(routes,id)||routes[id as keyof typeof routes]!==page)continue;
+  const focus=segments.length===0?undefined:parseFocus(id,segments);
+  if(focus===null)break;
+  const href=workspaceHref(id,focus);
+  if(href===null)break;
+  return {id,href,replace:legacy||href!==location.pathname,...(focus?{focus}:{})};
  }
- // Do not decode, follow or persist arbitrary fragments or denied destinations.
- return {id:'',href:homeHref,replace:true};
+ // Never follow or persist an unknown or unavailable destination.
+ return overview(true);
+}
+// Readable address part for each profile. A shared or empty slug takes the slot number.
+export function profileSlugs(profiles:readonly Readonly<{id:string;name:string;slot:number}>[]):ReadonlyMap<string,string>{
+ const base=(name:string)=>[...name.normalize('NFC').toLocaleLowerCase('en').replace(/[^\p{L}\p{M}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'')].slice(0,70).join('')||'profile';
+ const bases=profiles.map(p=>base(p.name));
+ return new Map(profiles.map((p,i)=>[p.id,bases.indexOf(bases[i]!)===bases.lastIndexOf(bases[i]!)?bases[i]!:bases[i]+'-'+p.slot]));
 }
 export function plainWorkspaceClick(event:Readonly<{button:number;ctrlKey:boolean;metaKey:boolean;shiftKey:boolean;altKey:boolean;defaultPrevented:boolean}>):boolean{
  return event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&!event.defaultPrevented;
 }
-export type HistoryMark=Readonly<{depth:number;hash:string}>;
+export type HistoryMark=Readonly<{depth:number;address:string}>;
 // An entry keeps its number. A new entry counts one on, unless it replaced the same address.
-export function historyDepth(state:unknown,previous:HistoryMark|null,hash:string):number{
+export function historyDepth(state:unknown,previous:HistoryMark|null,address:string):number{
  const saved=(state as {pccDepth?:unknown}|null)?.pccDepth;
  if(typeof saved==='number'&&Number.isSafeInteger(saved)&&saved>=0)return saved;
  if(!previous)return 0;
- return previous.hash===hash?previous.depth:previous.depth+1;
+ return previous.address===address?previous.depth:previous.depth+1;
 }

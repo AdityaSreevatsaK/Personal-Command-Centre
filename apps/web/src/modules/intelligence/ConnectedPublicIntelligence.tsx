@@ -1,7 +1,7 @@
 import {FestivalYear} from './FestivalYear';
 import './intelligence-editorial.css';
 import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
-import {clearRouteFocus,useRouteFocus} from '../workspace/route-focus';
+import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {workspaceHref} from '../workspace/workspace-navigation';
 import {NewsImage} from './NewsImage';
 import {LABELS,READER_SOURCE_LABELS,buildDailyPublicBrief,filterNews,homeTopStories,newsDay,type Category,type Headline} from './public-intelligence-model';
@@ -12,21 +12,22 @@ import {failureReason} from '../workspace/resilient-read';
 // Reads come from the verified workspace via the scoped same-origin transport.
 // Never calls publisher URLs, storage, or a mock fallback.
 const ist=(t:string)=>new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
-// Headline filters outlive the News page, which is unmounted on navigation. Held in memory
-// per session's news instance only.
-type Filters=Readonly<{category:Category|'all';query:string}>;
-const savedFilters=new WeakMap<PublicNews,Filters>();
+// The headline search outlives the News page, which is unmounted on navigation. Held in
+// memory per session's news instance only; unlike the desk, it never goes in the address.
+const savedSearch=new WeakMap<PublicNews,string>();
 export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicNews;page?:'briefing'|'calendar'}){
  const active=useSyncExternalStore(news.subscribe,news.current,()=>false);
  const source=page==='calendar'?news.calendar:news.briefing,{data:view,pending,failure}=useSyncExternalStore(source.subscribe,source.getSnapshot),refreshing=useSyncExternalStore(news.refreshing.subscribe,news.refreshing.getSnapshot);
- const [{category,query},setFilters]=useState<Filters>(()=>savedFilters.get(news)??{category:'all',query:''});
- // A linked desk or date comes from the address; choosing another filter returns to the plain page.
+ // The desk, festival list and linked date come from the address.
  const {focus}=useRouteFocus(),desk=page==='briefing'&&focus?.view==='desk'?focus.desk:null,date=page==='calendar'&&focus?.view==='day'?focus.date:null;
- const shownCategory=desk??category,pageTop=useRef<HTMLElement>(null);
- const setCategory=(category:Filters['category'])=>{setFilters(f=>({...f,category}));if(desk)clearRouteFocus(workspaceHref('intelligence')!);},setQuery=(query:string)=>setFilters(f=>({...f,query}));
+ const festivals=page==='calendar'&&focus?.view==='filter'?focus.filter:date?'all':'major';
+ // Arriving on a linked desk starts with an empty search, so nothing hides its stories.
+ const arrivedOnDesk=useRef(desk!==null),[query,setQuery]=useState(()=>desk?'':savedSearch.get(news)??'');
+ const shownCategory:Category|'all'=desk??'all',pageTop=useRef<HTMLElement>(null);
+ const setCategory=(category:Category|'all')=>navigate(workspaceHref('intelligence',category==='all'?undefined:{view:'desk',desk:category})!);
  const clearFilters=()=>{setQuery('');setCategory('all')};
- useEffect(()=>{if(desk){setFilters({category:'all',query:''});pageTop.current?.scrollIntoView({block:'start'});}},[desk,!view]);
- useEffect(()=>{savedFilters.set(news,{category,query});},[news,category,query]);
+ useEffect(()=>{if(arrivedOnDesk.current)pageTop.current?.scrollIntoView({block:'start'});},[!view]);
+ useEffect(()=>{savedSearch.set(news,query);},[news,query]);
  useEffect(()=>{if(!active)return;if(page==='calendar')news.calendar.load();else news.open();return()=>source.cancel();},[news,page,source,active]);
  useNewsRefresh(news,active&&page==='briefing',pending);
  if(!active)return <section aria-label="Intelligence"><p role="status">{page==='calendar'?'Festivals':'News'} unavailable.</p></section>;
@@ -53,6 +54,6 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
     <div className="intel-desks">{shown.map(g=>{const rest=g.entries.filter(e=>e!==lead);return rest.length?<section className="intel-desk" data-count={Math.min(rest.length,5)} key={g.category} aria-label={LABELS[g.category]}><div className="intel-desk-heading"><h3>{LABELS[g.category]}</h3><span>{g.entries.length===1?'1 story':g.entries.length+' stories'}{g.today?' · '+g.today+' today':''}</span></div><div className="intel-card-list">{rest.map(({primary:h,alternatives})=><article className="intel-story" key={h.id}>{h.image?<NewsImage key={h.image} name={h.image}/>:null}<div className="intel-story-text"><h4><a href={h.url} target="_blank" rel="noopener noreferrer">{h.title}</a></h4>{about(h)}{others(alternatives)}</div></article>)}</div></section>:null;})}</div>
    </>}
    {view.sources?<details className="intel-sources"><summary>Where this comes from · {available} available, {view.sources.filter(x=>x.status==='stale').length} older or stale, {view.sources.filter(x=>x.status==='unavailable').length} unavailable</summary><p className="intel-caption">At most one retrieval per feed every six hours. A cached read does not force a new retrieval.</p><div className="intel-source-grid">{view.sources.map(x=><article key={x.source} className="intel-source"><strong>{READER_SOURCE_LABELS[x.source]}</strong><span className="intel-chip" data-state={x.status}>{x.status==='stale'?'Older / stale':x.status}</span><small>Observed {x.observedAt===null?'not yet':ist(x.observedAt)+' IST'}</small><small>Next eligible {x.nextAttemptAt===null?'now':ist(x.nextAttemptAt)+' IST'}</small></article>)}</div></details>:null}
-  </>:!calendar?.data?<p role="status" className="intel-notice">Calendar unavailable.</p>:<FestivalYear key={date??''} rows={calendar.data} focusDate={date}/>} 
+  </>:!calendar?.data?<p role="status" className="intel-notice">Calendar unavailable.</p>:<FestivalYear key={date??''} rows={calendar.data} focusDate={date} filter={festivals} onFilter={filter=>navigate(workspaceHref('calendar',{view:'filter',filter})!)}/>} 
  </section>;
 }

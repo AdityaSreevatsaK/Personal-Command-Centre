@@ -1,7 +1,16 @@
 // Auth transport composition: public fixed sign-in shell only, not public app assets.
 import type {ApplicationContext} from './application';
+import {isAppPath} from '../../../../packages/shared-core/app-paths';
 const callback='/api/v1/auth/callback',status='/api/v1/auth/session';
 const authPaths=new Set(['/api/v1/auth/start','/api/v1/auth/logout',callback]);
+// The provider always returns to the root. This remembers the page asked for while
+// signed out; only an app page is ever read back from it.
+const RETURN='__Host-pcc-return',cookieTail='; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=';
+function returnPath(request:Request):string|null{
+ const found=(request.headers.get('Cookie')??'').split(';').map(v=>v.trim()).filter(v=>v.startsWith(RETURN+'='));
+ const path=found.length===1?found[0]!.slice(RETURN.length+1):'';
+ return path!=='/'&&isAppPath(path)?path:null;
+}
 const headers=()=>new Headers({'Cache-Control':'private, no-store','Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin'});
 function rejected(code:'FORBIDDEN'|'UNAUTHENTICATED'|'UNAVAILABLE',status:number){return Response.json({ok:false,error:{code,correlationId:crypto.randomUUID()}},{status,headers:headers()});}
 // Static public design, derived from the canonical Novel Library midnight palette.
@@ -72,15 +81,29 @@ export function createApplicationEntry(ports:EntryPorts){
     // Preserve exact S06 status DTO; expiry reflects independent scope, not raw cookie TTL.
     return Response.json({authenticated:true,csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs},{headers:headers()});
    }
+   // An unknown address opened in the browser goes to the homepage. API, asset,
+   // protocol and file paths keep their own responses.
+   const page=isAppPath(path),visit=request.method==='GET'&&request.headers.get('Sec-Fetch-Dest')==='document';
+   if(!page&&visit&&!/^\/(?:api|assets|\.well-known)(?:\/|$)/.test(path)&&!path.includes('.')){const h=headers();h.set('Location','/');return new Response(null,{status:303,headers:h});}
    // OAuth redirects retain cross-site Fetch Metadata across the navigation chain.
-   // Normalise ONLY an exact top-level GET document navigation of the root.
+   // Normalise ONLY an exact top-level GET document navigation of an app page.
    // The application still resolves the actual HttpOnly session cookie and
    // independent owner scope; no cross-site API, asset, iframe or write grant.
-   const rootNavigation=path==='/'&&request.method==='GET'&&!url.search&&request.headers.get('Origin')===null&&['cross-site','same-site'].includes(request.headers.get('Sec-Fetch-Site')??'')&&request.headers.get('Sec-Fetch-Mode')==='navigate'&&request.headers.get('Sec-Fetch-Dest')==='document';
+   const rootNavigation=page&&request.method==='GET'&&!url.search&&request.headers.get('Origin')===null&&['cross-site','same-site'].includes(request.headers.get('Sec-Fetch-Site')??'')&&request.headers.get('Sec-Fetch-Mode')==='navigate'&&request.headers.get('Sec-Fetch-Dest')==='document';
    const cookie=rootNavigation?request.headers.get('Cookie'):null;
-   const scopedRequest=rootNavigation&&cookie?new Request(ports.origin+'/',{method:'GET',headers:{Cookie:cookie,'Sec-Fetch-Site':'same-origin'},signal:request.signal}):request;
+   const scopedRequest=rootNavigation&&cookie?new Request(ports.origin+path,{method:'GET',headers:{Cookie:cookie,'Sec-Fetch-Site':'same-origin'},signal:request.signal}):request;
    const response=await ports.app(scopedRequest);
-   if(path==='/'&&request.method==='GET'&&!url.search&&(response.status===401||response.status===403))return signInShell(ports.allowSignIn,authorizationOrigin);
+   if(page&&request.method==='GET'&&!url.search&&(response.status===401||response.status===403)){
+    const shell=await signInShell(ports.allowSignIn,authorizationOrigin);
+    if(path!=='/'&&ports.allowSignIn)shell.headers.append('Set-Cookie',RETURN+'='+path+cookieTail+'600');
+    return shell;
+   }
+   const back=path==='/'&&visit&&!url.search&&response.status===200?returnPath(request):null;
+   if(back){
+    if(response.body)void response.body.cancel().catch(()=>{});
+    const h=headers();h.set('Location',back);h.set('Set-Cookie',RETURN+'='+cookieTail+'0');
+    return new Response(null,{status:303,headers:h});
+   }
    return response;
   }catch{return rejected('UNAVAILABLE',503);}
  }});

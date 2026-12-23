@@ -60,8 +60,8 @@ function BodyFigures({profile,days,busy,onEdit}:{profile:WellnessProfile;days:re
    <Figure label="Target steps" value={targetSteps===null?'Not set':targetSteps.toLocaleString('en-GB')} detail={targetSteps===null?'Set a step target':'Each day'}/>
   </dl></section>;
 }
-export function WellnessRecords({client,write,profile,data,today,fresh}:Props){
- const [range,setRange]=useState<WellnessRange>('all'),[open,setOpen]=useState<Open>(null),[limit,setLimit]=useState(BATCH),[typed,setTarget]=useState<string|null>(null);
+export function WellnessRecords({client,write,profile,data,today,fresh,range,onRange}:Props&{range:WellnessRange;onRange:(range:WellnessRange)=>void}){
+ const [open,setOpen]=useState<Open>(null),[limit,setLimit]=useState(BATCH),[typed,setTarget]=useState<string|null>(null);
  // Until a value is picked, the steps highlight follows the profile's step target.
  const target=typed??String(profile.targetSteps??'');
  const {days}=data,sugar=days.some(hasSugar),pressure=days.some(hasPressure),columns=4+Number(sugar)+Number(pressure),busy=blocked(write)||!fresh,close=()=>setOpen(null),weight=summarise(days,'weightG',range,today),steps=summarise(days,'steps',range,today);
@@ -74,7 +74,7 @@ export function WellnessRecords({client,write,profile,data,today,fresh}:Props){
  const latestRating=weight.latest&&profile.heightMm!==null?rateWeight(weight.latest.value,profile.heightMm):null;
  const averageRating=steps.average!==null&&profile.targetSteps!==null?rateSteps(steps.average,profile.targetSteps):null;
  return <>
-  <div className="wellness-toolbar"><div className="wellness-segment" role="group" aria-label="Period">{RANGES.map(({value,label})=><button key={label} type="button" aria-pressed={range===value} onClick={()=>setRange(value)}>{label}</button>)}</div><div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen({kind:'add'})}>Add entry</button><button type="button" disabled={busy} onClick={()=>setOpen({kind:'import'})}>Import a CSV file</button></div></div>
+  <div className="wellness-toolbar"><div className="wellness-segment" role="group" aria-label="Period">{RANGES.map(({value,label})=><button key={label} type="button" aria-pressed={range===value} onClick={()=>onRange(value)}>{label}</button>)}</div><div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen({kind:'add'})}>Add entry</button><button type="button" disabled={busy} onClick={()=>setOpen({kind:'import'})}>Import a CSV file</button></div></div>
   {open?.kind==='add'&&<EntryForm client={client} write={write} data={data} today={today} day={null} onDone={close}/>}
   {open?.kind==='targets'&&<TargetsForm client={client} write={write} profile={profile} onDone={close}/>}
   {days.length===0?open===null&&<><div className="wellness-panel wellness-empty"><h3>No entries yet</h3><p>Add today’s weight, steps, blood sugar or blood pressure, or import your history from a CSV file.</p></div>{body}</>:<>

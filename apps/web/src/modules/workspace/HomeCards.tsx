@@ -45,12 +45,11 @@ export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSave
  </form>;
 }
 
-// A day opens its deadlines, or its festivals when it has only those. Each entry opens itself.
+// A day opens in the planner, which also shows its calendar events and upcoming repeats;
+// a day with only festivals opens the festivals. Each entry opens itself.
 export function WeekAhead({week,known,pending,now,planner,calendar,notice}:{week:Week;known:boolean;pending:boolean;now:number;planner:boolean;calendar:boolean;notice?:string|null}){
  const today=plannerToday(now);
- // A later repeat is not due on its day, so it alone does not open that day in the planner.
- // Google Calendar events are listed on the Festivals page, which has no view for one day of them.
- const dayHref=(day:Week['days'][number])=>planner&&(day.items.some(item=>!item.upcoming)||day.items.length+day.festivals.length+day.events.length===0)?workspaceHref('productivity',day.date===today?{view:'today'}:{view:'day',date:day.date}):!calendar?null:day.festivals.length>0?workspaceHref('calendar',{view:'day',date:day.date}):day.events.length>0?workspaceHref('calendar'):null;
+ const dayHref=(day:Week['days'][number])=>planner&&(day.items.length+day.events.length>0||day.festivals.length===0)?workspaceHref('productivity',day.date===today?{view:'today'}:{view:'day',date:day.date}):!calendar?null:day.festivals.length>0?workspaceHref('calendar',{view:'day',date:day.date}):day.events.length>0?workspaceHref('calendar'):null;
  return <section className={'home-panel home-week'+(planner?' home-hit-panel':'')} aria-label="Week ahead"><div className="home-card-heading"><h3>{planner?<a className="home-stretch" href={workspaceHref('productivity')!}>Week ahead</a>:'Week ahead'}</h3><small>{known?(week.beyond>0?week.beyond+' more in your planner':'Times in IST'):pending?'Checking deadlines…':'Deadlines can’t be checked right now'}</small></div>
   {known&&week.empty?<Note icon="sun">Nothing is due in the next seven days.</Note>:<ol>{week.days.map(day=>{const href=dayHref(day),label=<><span className="home-week-name" aria-hidden="true">{day.date===today?'Today':weekday(day.date)}</span><span className="home-week-number" aria-hidden="true">{dayNumber(day.date)}</span><time className="home-hidden" dateTime={day.date}>{spoken(day.date)}</time></>;return <li key={day.date} className={href?'home-hit':undefined} data-today={day.date===today} data-weekend={['Sat','Sun'].includes(weekday(day.date))} data-empty={day.items.length+day.festivals.length+day.events.length===0}>
    <p className="home-week-day">{href?<a className="home-stretch" href={href}>{label}</a>:label}</p>
