@@ -1,23 +1,29 @@
 // Weather wire contract shared by the Worker and the homepage card. Public
 // forecast data plus one display label; coordinates never reach the browser.
 export const WEATHER_PATH='/api/v1/weather';
+// A page sends this to ask for high and low times. Earlier pages reject unknown
+// keys, so the Worker leaves the times out unless asked.
+export const WEATHER_TIMES_HEADER='X-PCC-Weather-Times';
 export type WeatherNow=Readonly<{temperature:number;feelsLike:number;humidity:number;wind:number;code:number;day:boolean;uv:number|null}>;
 // `rain` is the chance during the hour that starts at `at`, or null if unknown.
 export type WeatherHour=Readonly<{at:string;temperature:number;rain:number|null;code:number;day:boolean}>;
-export type WeatherDay=Readonly<{date:string;high:number;low:number;rain:number|null;code:number;uv:number|null}>;
+// `highAt` and `lowAt` are the hours of that IST day when `high` and `low` are
+// expected. Both are absent when the hourly forecast cannot say.
+export type WeatherDay=Readonly<{date:string;high:number;low:number;rain:number|null;code:number;uv:number|null;highAt?:string;lowAt?:string}>;
 // US AQI and particulates (µg/m³) from the CAMS model; India's own CPCB index is scaled differently.
 export type AirQuality=Readonly<{observedAt:string;usAqi:number;pm25:number|null;pm10:number|null}>;
 export type Weather=Readonly<{label:string;observedAt:string;current:WeatherNow;hours:readonly WeatherHour[];days:readonly WeatherDay[];air:AirQuality|null}>;
 const HOUR=3600000,DAY=24*HOUR,IST=330*60000;
 const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const within=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
-const degrees=(v:unknown):v is number=>within(v,-90,65);
+export const degrees=(v:unknown):v is number=>within(v,-90,65);
 const chance=(v:unknown):v is number|null=>v===null||within(v,0,100);
 const uvIndex=(v:unknown):v is number|null=>v===null||within(v,0,25);
 const particles=(v:unknown):v is number|null=>v===null||within(v,0,5000);
 const code=(v:unknown):v is number=>within(v,0,99)&&Number.isInteger(v);
 const instant=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const civil=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&instant(v+'T00:00:00.000Z');
+export const istDate=(ms:number)=>new Date(ms+IST).toISOString().slice(0,10);
 export const weatherLabel=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=40&&v===v.trim()&&/^\p{L}[\p{L}\p{M}\p{N} .,'\u2019()-]*$/u.test(v);
 export function decodeAirQuality(x:unknown):AirQuality|null{
  if(!exact(x,['observedAt','usAqi','pm25','pm10'])||!instant(x.observedAt)||!within(x.usAqi,0,1000)||!particles(x.pm25)||!particles(x.pm10))return null;
@@ -37,8 +43,13 @@ export function decodeWeather(x:unknown):Weather|null{
  }
  for(const d of x.days as unknown[]){
   const prior=days.at(-1);
-  if(!exact(d,['date','high','low','rain','code','uv'])||!civil(d.date)||prior&&Date.parse(d.date)-Date.parse(prior.date)!==DAY||!degrees(d.high)||!degrees(d.low)||d.low>d.high||!chance(d.rain)||!code(d.code)||!uvIndex(d.uv))return null;
-  days.push({date:d.date,high:d.high,low:d.low,rain:d.rain,code:d.code,uv:d.uv});
+  const timed=d!==null&&typeof d==='object'&&Object.hasOwn(d,'highAt');
+  if(!exact(d,['date','high','low','rain','code','uv',...(timed?['highAt','lowAt']:[])])||!civil(d.date)||prior&&Date.parse(d.date)-Date.parse(prior.date)!==DAY||!degrees(d.high)||!degrees(d.low)||d.low>d.high||!chance(d.rain)||!code(d.code)||!uvIndex(d.uv))return null;
+  const day={date:d.date,high:d.high,low:d.low,rain:d.rain,code:d.code,uv:d.uv};
+  if(!timed){days.push(day);continue;}
+  const {highAt,lowAt}=d;
+  if(!instant(highAt)||!instant(lowAt)||istDate(Date.parse(highAt))!==d.date||istDate(Date.parse(lowAt))!==d.date)return null;
+  days.push({...day,highAt,lowAt});
  }
  return {label:x.label,observedAt:x.observedAt,current:{temperature:c.temperature,feelsLike:c.feelsLike,humidity:c.humidity,wind:c.wind,code:c.code,day:c.day,uv:c.uv},hours,days,air};
 }
@@ -48,7 +59,7 @@ const CONDITIONS:Readonly<Record<number,readonly [Sky,string]>>={0:['clear','Cle
 const UNLISTED:readonly [Sky,string]=['cloud','Mixed conditions'];
 export function weatherCondition(value:number):Readonly<{sky:Sky;text:string}>{const [sky,text]=CONDITIONS[value]??UNLISTED;return {sky,text};}
 export const hoursAhead=(weather:Weather,now:number,count:number)=>weather.hours.filter(h=>Date.parse(h.at)+HOUR>now).slice(0,count);
-export const daysAhead=(weather:Weather,now:number)=>{const today=new Date(now+IST).toISOString().slice(0,10);return weather.days.filter(d=>d.date>=today);};
+export const daysAhead=(weather:Weather,now:number)=>{const today=istDate(now);return weather.days.filter(d=>d.date>=today);};
 export function hourLabel(at:string):string{const hour=new Date(Date.parse(at)+IST).getUTCHours();return (hour%12||12)+(hour<12?' am':' pm');}
 const LIKELY=60,POSSIBLE=35;
 const wet=(value:number)=>['drizzle','rain','snow','thunder'].includes(weatherCondition(value).sky);
