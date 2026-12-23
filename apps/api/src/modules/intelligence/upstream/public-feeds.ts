@@ -11,6 +11,19 @@ export const FEEDS = Object.freeze({
  'ht-technology':{url:'https://www.hindustantimes.com/feeds/rss/technology/rssfeed.xml',publisher:'Hindustan Times',terms:'https://www.hindustantimes.com/rss',kind:'publisher_headline',format:'rss'},
 } as const);
 export type Source=keyof typeof FEEDS;
+// The cache table allows only the existing source keys, so each ht-* key is a
+// reader group that may merge further publishers' feeds into its one saved row.
+const HINDU='https://www.thehindu.com/',HINDU_FEED='/feeder/default.rss';
+const EXTRA_FEEDS:Partial<Record<Source,readonly string[]>>=Object.freeze({
+ 'ht-india':[HINDU+'news/national/karnataka'+HINDU_FEED],
+ 'ht-technology':[HINDU+'business'+HINDU_FEED,HINDU+'sport'+HINDU_FEED],
+});
+export const readerFeedUrls=(s:Source):readonly string[]=>[FEEDS[s].url,...EXTRA_FEEDS[s]??[]];
+// Article sections of thehindu.com that each group accepts.
+const HINDU_SECTIONS:Partial<Record<Source,RegExp>>={'ht-india':/^\/news\/(?:national\/karnataka|cities\/(?:bangalore|Mangalore|mangalore|mysuru))\//,'ht-technology':/^\/(?:business|sport)\//};
+// Checking and ranking entries is most of the CPU time, which the free Workers
+// tier limits tightly, so only the newest entries of a further feed are read.
+const EXTRA_FEED_ENTRIES=20;
 export type PublicHeadline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint'|'publisher_headline';observedAt:string;image?:string}>;
 // The private reader files each story under a desk; the V2 category is unchanged.
 export type ReaderHeadline=Omit<PublicHeadline,'category'>&Readonly<{category:NewsDesk}>;
@@ -19,7 +32,7 @@ export type SourceBatch=Readonly<{policy:SourcePolicy;observedAt:string;items:re
 export const MAX_FEED_BYTES=128*1024, MAX_ITEMS=32;
 // NIST live RSS returned 40 entries; retain original caps for every other source.
 const MAX_NIST_ITEMS=48;
-// Measured HT India/world feeds contain 100 entries; byte/node/output caps remain unchanged.
+// Measured HT India/world feeds contain 100 entries and The Hindu's 60; byte/node/output caps remain unchanged.
 const MAX_HT_NEWS_ITEMS=100;
 const enc=new TextEncoder();
 const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -30,9 +43,16 @@ export const civil=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\
 const localDay=(t:string)=>new Date(Date.parse(t)+330*60000).toISOString().slice(0,10);
 const source=(v:unknown):v is Source=>typeof v==='string'&&Object.hasOwn(FEEDS,v);
 function policy(v:unknown,s:Source,now:string,fetch=false):v is SourcePolicy{return exact(v,['source','revision','validUntil','display','store','firstPartyMetadataOnly','allowFetch','allowAI'])&&v.source===s&&Number.isSafeInteger(v.revision)&&Number(v.revision)>0&&instant(v.validUntil)&&instant(now)&&v.validUntil>now&&v.display===true&&v.store===true&&v.firstPartyMetadataOnly===true&&typeof v.allowFetch==='boolean'&&(!fetch||v.allowFetch===true)&&v.allowAI===false;}
+function hinduLink(s:Source,raw:string):{id:string;url:string}|null{
+ const u=new URL(raw);
+ if(u.origin!=='https://www.thehindu.com'||u.username||u.password||u.search||u.hash||u.port||!HINDU_SECTIONS[s]?.test(u.pathname))return null;
+ const m=/^\/(?:[A-Za-z0-9-]{1,60}\/){1,5}[A-Za-z0-9-]{1,240}\/article(\d{5,12})\.ece$/.exec(u.pathname);
+ return m?{id:'th:'+m[1],url:u.origin+u.pathname}:null;
+}
 // Publisher-supplied RSS headline links only, private individual newsreader use.
 export function readerHeadlineLink(s:Source,raw:string):{id:string;url:string}|null{
  try{
+  if(raw.startsWith(HINDU))return hinduLink(s,raw);
   const u=new URL(raw),section=s==='ht-india'?'india-news':s==='ht-world'?'world-news':s==='ht-technology'?'technology':null;
   if(!section||u.origin!=='https://www.hindustantimes.com'||u.username||u.password||u.hash||u.port)return null;
   const parts=u.pathname.split('/'),last=parts.at(-1);
@@ -43,7 +63,7 @@ export function readerHeadlineLink(s:Source,raw:string):{id:string;url:string}|n
  }catch{return null;}
 }
 // The feed's own picture, as the smaller copy the publisher serves on its pages:
-// the feed links a 1600x900 original of one to two megabytes. Exact host, no query.
+// the feed links a larger original (up to two megabytes). Exact hosts, no query.
 export function readerImage(s:Source,raw:unknown):string|null{
  if(typeof raw!=='string'||raw.length>400)return null;
  try{
@@ -51,6 +71,10 @@ export function readerImage(s:Source,raw:unknown):string|null{
   if(s.startsWith('ht-')&&u.origin==='https://www.hindustantimes.com'){
    const m=/^\/ht-img\/img\/(\d{4}\/\d{2}\/\d{2})\/\d{2,4}x\d{2,4}\/(?:logo\/)?([A-Za-z0-9_-]{1,240}\.(?:jpe?g|jfif|png|webp))$/i.exec(u.pathname);
    return m?u.origin+'/ht-img/img/'+m[1]+'/550x309/'+m[2]:null;
+  }
+  if(s.startsWith('ht-')&&u.origin==='https://th-i.thgim.com'){
+   const m=/^(\/public\/(?:[A-Za-z0-9_-]{1,80}\/){1,6}article\d{5,12}\.ece\/alternates\/)LANDSCAPE_\d{3,4}(\/(?:[A-Za-z0-9_.()'-]|%[0-9A-Fa-f]{2}){1,240}\.(?:jpe?g|png|webp))$/i.exec(u.pathname);
+   return m?u.origin+m[1]+'LANDSCAPE_615'+m[2]:null;
   }
   return null;
  }catch{return null;}
@@ -100,13 +124,20 @@ export function importReaderSnapshot(s:Source,json:string,p:SourcePolicy,now:str
 }
 // Most important distinct stories first, spread across desks, within the byte
 // limit. Buying advice fills in only when a feed offers little else.
-function selectReaderBatch(items:readonly PublicHeadline[],p:SourcePolicy,observedAt:string):PublicHeadline[]{
+// A group sharing one row between desks takes each desk's best in turn, so one
+// desk cannot use up the byte limit.
+function takeTurns(ranked:readonly PublicHeadline[]):PublicHeadline[]{
+ const count=new Map<NewsDesk|null,number>();
+ return ranked.map(h=>{const desk=newsDesk(h.source,h.title,h.url),turn=count.get(desk)??0;count.set(desk,turn+1);return {h,turn};}).sort((a,b)=>a.turn-b.turn).map(x=>x.h);
+}
+function selectReaderBatch(items:readonly PublicHeadline[],p:SourcePolicy,observedAt:string,spread=false):PublicHeadline[]{
  const today=localDay(observedAt),oldest=localDay(new Date(Date.parse(observedAt)-READER_DAYS*86400000).toISOString());
  const recent=items.filter(h=>h.date>=oldest),chosen:PublicHeadline[]=[],desks=new Map<NewsDesk|null,number>(),first=firstTelling();
  let bytes=enc.encode(readerSnapshot({policy:p,observedAt,items:[]})).length,low=0;
- for(const h of rankNews(recent.length?recent:items,today)){
+ const ranked=rankNews(recent.length?recent:items,today);
+ for(const h of spread?takeTurns(ranked):ranked){
   if(chosen.length===MAX_READER_ITEMS)break;
-  const desk=newsDesk(h.source,h.title),used=desks.get(desk)??0,poor=lowImportance(h.title);
+  const desk=newsDesk(h.source,h.title,h.url),used=desks.get(desk)??0,poor=lowImportance(h.title);
   if(used>=READER_DESK_ITEMS||poor&&low>=READER_LOW_ITEMS)continue;
   const size=enc.encode(JSON.stringify(readerRow(h))).length+1;
   if(bytes+size>READER_SNAPSHOT_BYTES||!first(h.title))continue;
@@ -116,7 +147,7 @@ function selectReaderBatch(items:readonly PublicHeadline[],p:SourcePolicy,observ
 }
 function normalize(s:Source,title:unknown,url:unknown,date:unknown,observedAt:string):PublicHeadline|null{
  if(!plain(title,300)||!plain(url,512)||!civil(date)||date>localDay(observedAt))return null;
- const c=canonical(s,url);if(!c||(s==='nist-it'&&new URL(c.url).pathname.slice(18,25).replace('/','-')!==date.slice(0,7)))return null;return {...c,source:s,title,category:classify(s,title),date,dateKind:s.startsWith('arxiv')?'first_submitted':'published',publisher:FEEDS[s].publisher,kind:FEEDS[s].kind,observedAt};
+ const c=canonical(s,url);if(!c||(s==='nist-it'&&new URL(c.url).pathname.slice(18,25).replace('/','-')!==date.slice(0,7)))return null;return {...c,source:s,title,category:classify(s,title),date,dateKind:s.startsWith('arxiv')?'first_submitted':'published',publisher:c.id.startsWith('th:')?'The Hindu':FEEDS[s].publisher,kind:FEEDS[s].kind,observedAt};
 }
 // Bounded XML subset: reject DTD/entities/PIs except initial XML declaration, require
 // balanced tags, unique attributes, no unknown entities, bounded depth/nodes. No DOM or external parser.
@@ -148,26 +179,38 @@ function dateFrom(s:string,atom:boolean):string|null{if(atom){if(!/^\d{4}-\d{2}-
 export type FeedDiagnostic=Readonly<{stage:'transport';outcome:'policy_or_abort'|'unexpected_response'|'rate_limited'|'declared_cap'|'stream_cap'|'body_complete'|'transport_failure'|'stream_failure'|'utf8_failure';decodedBytes:number}>|Readonly<{stage:'parse';outcome:'policy_denied'|'xml_structure'|'root_format'|'channel_fields'|'entry_cap'|'item_fields'|'provenance_failure'|'duplicate_conflict'|'no_eligible_items'|'accepted';entries:number;invalidMetadata:number;provenanceDenied:number;eligible:number}>;
 type FeedObserver=(event:FeedDiagnostic)=>void;
 function observeFeed(observer:FeedObserver|undefined,event:FeedDiagnostic){try{observer?.(Object.freeze(event));}catch{/* diagnostics cannot change acceptance */}}
-export function importFeed(s:Source,raw:string,p:SourcePolicy,observedAt:string,now:string,verifiedFirstParty:(url:string)=>boolean,observer?:FeedObserver):SourceBatch|null{
+export function importFeed(s:Source,raw:string,p:SourcePolicy,observedAt:string,now:string,verifiedFirstParty:(url:string)=>boolean,observer?:FeedObserver,read=MAX_HT_NEWS_ITEMS):SourceBatch|null{
  let entries=0,invalidMetadata=0,provenanceDenied=0,eligible=0;
  type Outcome=Extract<FeedDiagnostic,{stage:'parse'}>['outcome'];
  let phase:Outcome='xml_structure';
  const finish=(outcome:Outcome,batch:SourceBatch|null=null)=>{observeFeed(observer,{stage:'parse',outcome,entries,invalidMetadata,provenanceDenied,eligible});return batch;};
  if(!source(s)||!policy(p,s,now)||!instant(observedAt)||observedAt>now)return finish('policy_denied');
- try{const root=xml(raw),atom=FEEDS[s].format==='atom';if(atom?(root.name!=='feed'||root.attrs.xmlns!=='http://www.w3.org/2005/Atom'):(root.name!=='rss'||root.attrs.version!=='2.0'))return finish('root_format');phase='channel_fields';const records=(atom?root:one(root,'channel')).children.filter(x=>local(x)===(atom?'entry':'item'));entries=records.length;if(entries>(s==='nist-it'?MAX_NIST_ITEMS:s==='ht-india'||s==='ht-world'?MAX_HT_NEWS_ITEMS:MAX_ITEMS))return finish('entry_cap');const items:PublicHeadline[]=[];
- for(const e of records){phase='item_fields';const title=leaf(e,'title'),url=leaf(e,atom?'id':'link'),date=dateFrom(leaf(e,atom?'published':'pubDate'),atom);const item=normalize(s,title,url,date,observedAt);if(!item){invalidMetadata++;continue;}phase='provenance_failure';if(!verifiedFirstParty(item.url)){provenanceDenied++;continue;}if(atom){const required=s==='arxiv-ai'?'cs.AI':'cs.SE';if(!e.children.some(x=>local(x)==='category'&&x.attrs.term===required)){invalidMetadata++;continue;}}const prior=items.find(x=>x.id===item.id);if(prior&&(prior.title!==item.title||prior.url!==item.url||prior.date!==item.date))return finish('duplicate_conflict');if(!prior){const image=readerImage(s,feedImage(e));items.push(image===null?item:{...item,image});eligible=items.length;}}
+ try{const root=xml(raw),atom=FEEDS[s].format==='atom';if(atom?(root.name!=='feed'||root.attrs.xmlns!=='http://www.w3.org/2005/Atom'):(root.name!=='rss'||root.attrs.version!=='2.0'))return finish('root_format');phase='channel_fields';const records=(atom?root:one(root,'channel')).children.filter(x=>local(x)===(atom?'entry':'item'));entries=records.length;if(entries>(s==='nist-it'?MAX_NIST_ITEMS:s.startsWith('ht-')?MAX_HT_NEWS_ITEMS:MAX_ITEMS))return finish('entry_cap');const items:PublicHeadline[]=[];
+ for(const e of records.slice(0,read)){phase='item_fields';const title=leaf(e,'title'),url=leaf(e,atom?'id':'link'),date=dateFrom(leaf(e,atom?'published':'pubDate'),atom);const item=normalize(s,title,url,date,observedAt);if(!item){invalidMetadata++;continue;}phase='provenance_failure';if(!verifiedFirstParty(item.url)){provenanceDenied++;continue;}if(atom){const required=s==='arxiv-ai'?'cs.AI':'cs.SE';if(!e.children.some(x=>local(x)==='category'&&x.attrs.term===required)){invalidMetadata++;continue;}}const prior=items.find(x=>x.id===item.id);if(prior&&(prior.title!==item.title||prior.url!==item.url||prior.date!==item.date))return finish('duplicate_conflict');if(!prior){const image=readerImage(s,feedImage(e));items.push(image===null?item:{...item,image});eligible=items.length;}}
  if(!items.length)return finish('no_eligible_items');return finish('accepted',{policy:{...p},observedAt,items:s.startsWith('ht-')?selectReaderBatch(items,p,observedAt):items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,4)});
  }catch{return finish(phase);}
 }
 // One bounded request; caller is the authorised scheduler, not user supplied URL.
-export async function fetchFeed(s:Source,p:SourcePolicy,now:string,signal:AbortSignal,fetcher:typeof fetch,firstParty:(url:string)=>boolean,observer?:FeedObserver):Promise<SourceBatch|null>{
+export async function fetchFeed(s:Source,p:SourcePolicy,now:string,signal:AbortSignal,fetcher:typeof fetch,firstParty:(url:string)=>boolean,observer?:FeedObserver,feed=0):Promise<SourceBatch|null>{
  let n=0,phase:'transport_failure'|'stream_failure'|'utf8_failure'='transport_failure';
  const report=(outcome:Extract<FeedDiagnostic,{stage:'transport'}>['outcome'])=>observeFeed(observer,{stage:'transport',outcome,decodedBytes:Math.min(n,MAX_FEED_BYTES)});
- if(!source(s)||!policy(p,s,now,true)||signal.aborted){report('policy_or_abort');return null;}const url=FEEDS[s].url;
+ if(!source(s)||!policy(p,s,now,true)||signal.aborted){report('policy_or_abort');return null;}const url=readerFeedUrls(s)[feed];
+ if(url===undefined){report('policy_or_abort');return null;}
  try{const response=await fetcher(url,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',headers:{Accept:'application/atom+xml, application/rss+xml, application/xml, text/xml'},signal});
  if(!response.ok||response.redirected||response.url!==url||!response.body||!/^\s*(?:application\/(?:atom\+xml|rss\+xml|xml)|text\/xml)(?:\s*;|\s*$)/i.test(response.headers.get('Content-Type')??'')){report(response.status===429?'rate_limited':'unexpected_response');return null;}
  const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>MAX_FEED_BYTES)){report('declared_cap');return null;}
- phase='stream_failure';const reader=response.body.getReader();try{const decoder=new TextDecoder('utf-8',{fatal:true});let raw='';for(;;){if(signal.aborted){report('policy_or_abort');return null;}phase='stream_failure';const chunk=await reader.read();if(chunk.done)break;n+=chunk.value.length;if(n>MAX_FEED_BYTES){report('stream_cap');return null;}phase='utf8_failure';raw+=decoder.decode(chunk.value,{stream:true});}phase='utf8_failure';raw+=decoder.decode();if(signal.aborted){report('policy_or_abort');return null;}report('body_complete');return importFeed(s,raw,p,now,now,firstParty,observer);}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}}catch{report(signal.aborted?'policy_or_abort':phase);return null;}
+ phase='stream_failure';const reader=response.body.getReader();try{const decoder=new TextDecoder('utf-8',{fatal:true});let raw='';for(;;){if(signal.aborted){report('policy_or_abort');return null;}phase='stream_failure';const chunk=await reader.read();if(chunk.done)break;n+=chunk.value.length;if(n>MAX_FEED_BYTES){report('stream_cap');return null;}phase='utf8_failure';raw+=decoder.decode(chunk.value,{stream:true});}phase='utf8_failure';raw+=decoder.decode();if(signal.aborted){report('policy_or_abort');return null;}report('body_complete');return importFeed(s,raw,p,now,now,firstParty,observer,feed?EXTRA_FEED_ENTRIES:undefined);}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}}catch{report(signal.aborted?'policy_or_abort':phase);return null;}
+}
+// Every feed of one reader group, merged. A failed further feed is left out. A
+// failed primary feed fails the group, so that the saved row, and with it the
+// primary publisher's stories, is kept and shown as stale.
+export async function fetchReaderGroup(s:Source,p:SourcePolicy,now:string,signal:AbortSignal,fetcher:typeof fetch,firstParty:(url:string)=>boolean):Promise<SourceBatch|null>{
+ const [first,...further]=await Promise.all(readerFeedUrls(s).map((_url,feed)=>fetchFeed(s,p,now,signal,fetcher,firstParty,undefined,feed)));
+ if(!first)return null;
+ const batches=[first,...further.filter(b=>b!==null)];if(batches.length===1)return first;
+ // A story listed in two feeds is kept once: a saved row may not repeat an id.
+ const items=new Map(batches.flatMap(b=>b.items).map(h=>[h.id,h]));
+ return {...first,items:selectReaderBatch([...items.values()],p,now,true)};
 }
 // Manual verification of actual public pages; no representation that they were fetched by the feed parser.
 export function importRecordedPublic(s:Source,rows:unknown,p:SourcePolicy,observedAt:string,now:string):SourceBatch|null{
@@ -187,7 +230,7 @@ export function projectPublic(batches:readonly SourceBatch[],current:readonly So
 export const readerBatchStale=(b:SourceBatch,now:string)=>localDay(b.observedAt)!==localDay(now);
 export function projectReader(batches:readonly SourceBatch[],now:string,runFailed=false){
  const seen=new Set<string>(),filed:ReaderHeadline[]=[];
- for(const h of batches.flatMap(b=>b.items)){const category=newsDesk(h.source,h.title);if(category&&!seen.has(h.id)){seen.add(h.id);filed.push({...h,category});}}
+ for(const h of batches.flatMap(b=>b.items)){const category=newsDesk(h.source,h.title,h.url);if(category&&!seen.has(h.id)){seen.add(h.id);filed.push({...h,category});}}
  const ranked=distinctNews(rankNews(filed,localDay(now)));
  const items=NEWS_DESKS.flatMap(desk=>{let low=0;return ranked.filter(h=>h.category===desk&&(!lowImportance(h.title)||++low<=READER_LOW_ITEMS)).slice(0,READER_DESK_ITEMS);});
  const categories=Object.fromEntries(NEWS_DESKS.map(desk=>[desk,items.some(h=>h.category===desk)?'partial':'unknown'])) as Record<NewsDesk,'partial'|'unknown'>;

@@ -5,6 +5,7 @@ import {NewsImage} from './NewsImage';
 import {LABELS,READER_SOURCE_LABELS,buildDailyPublicBrief,filterNews,homeTopStories,newsDay,type Category,type Headline} from './public-intelligence-model';
 import {newsNotice} from '../workspace/home-briefing';
 import type {PublicNews} from '../workspace/public-news';
+import {useNewsRefresh} from '../workspace/use-news-refresh';
 import {failureReason} from '../workspace/resilient-read';
 // Reads come from the verified workspace via the scoped same-origin transport.
 // Never calls publisher URLs, storage, or a mock fallback.
@@ -14,7 +15,7 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
  const source=page==='calendar'?news.calendar:news.briefing,{data:view,pending,failure}=useSyncExternalStore(source.subscribe,source.getSnapshot),refreshing=useSyncExternalStore(news.refreshing.subscribe,news.refreshing.getSnapshot);
  const [category,setCategory]=useState<Category|'all'>('all'),[query,setQuery]=useState('');
  useEffect(()=>{if(!active)return;if(page==='calendar')news.calendar.load();else news.open();return()=>source.cancel();},[news,page,source,active]);
- useEffect(()=>{if(active&&page==='briefing'&&!pending)news.refreshIfEmpty();},[news,page,active,pending]);
+ useNewsRefresh(news,active&&page==='briefing',pending);
  if(!active)return <section aria-label="Intelligence"><p role="status">{page==='calendar'?'Festivals':'News'} unavailable.</p></section>;
  const subject=page==='calendar'?'Festival dates':'News',brief=view?.briefing,calendar=view?.calendar,daily=view?buildDailyPublicBrief(view):null;
  const lagging=!failure?null:pending?(view?'Still trying to update…':'Still trying to load '+(page==='calendar'?'festival dates':'news')+'…'):view?'Couldn’t update: '+failureReason(failure)+'. Showing what was loaded earlier.':subject+' couldn’t be loaded: '+failureReason(failure)+'.';
@@ -29,7 +30,7 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
  const about=(h:Headline)=><p>{h.kind==='publisher_headline'?null:h.kind==='official_release'?'Official release · ':'Research preprint · '}{h.publisher} · <time dateTime={h.date}>{newsDay(h.date,daily?.day??h.date)}</time></p>;
  const others=(rows:readonly Headline[])=>rows.length?<details><summary>{rows.length===1?'1 other source':rows.length+' other sources'}</summary>{rows.map(h=><p key={h.id}><a href={h.url} target="_blank" rel="noopener noreferrer">{h.publisher} · {h.title}</a></p>)}</details>:null;
  return <section aria-label="Intelligence" className="intel-editorial">
-  <div className="intel-toolbar">{page==='briefing'?<><span className="intel-caption">{!brief?(pending?'Loading':'Not loaded'):brief.freshness.status==='fresh'?'Current':brief.freshness.status==='stale'?'Older saved headlines':'No saved headlines'} · {available}/{view?.sources?.length??0} feeds</span><button type="button" disabled={refreshing.running||pending&&!view} onClick={news.refresh}>{refreshing.running?'Refreshing…':'Refresh sources'}</button></>:null}</div>
+  <div className="intel-toolbar">{page==='briefing'?<><h2>News</h2><span className="intel-caption">{!brief?(pending?'Loading':'Not loaded'):brief.freshness.status==='fresh'?'Current':brief.freshness.status==='stale'?'Older saved headlines':'No saved headlines'} · {available}/{view?.sources?.length??0} feeds</span><button type="button" disabled={refreshing.running||pending&&!view} onClick={news.refresh}>{refreshing.running?'Refreshing…':'Refresh sources'}</button></>:null}</div>
   {lagging&&<p role={pending?'status':'alert'} className="intel-notice">{lagging}{!pending&&<> <button type="button" onClick={source.load}>Try again</button></>}</p>}
   {notice&&brief?.data&&<p role="status" className="intel-caption">{notice}</p>}
   {!view?(!failure&&<p role="status" className="intel-notice">{page==='calendar'?'Loading festival dates…':'Loading saved headlines…'}</p>):page==='briefing'?<>

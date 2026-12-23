@@ -12,6 +12,7 @@ import {HomeIcon,type HomeIconName} from './HomeIcon';
 import {SkyScene} from './HomeSky';
 import {Festivals,NewsBriefing,Note,QuickAddTask,Shortcuts,WeekAhead} from './HomeCards';
 import type {NewsRefresh,PublicNews} from './public-news';
+import {useNewsRefresh} from './use-news-refresh';
 import {failureReason,staleNotice,type Reading,type ResilientRead} from './resilient-read';
 import {indiaDateKey,type DailyPriorities as DailyOverviewData,type DeadlinePriority} from '../../../../../packages/shared-core/daily-overview';
 export type DailyOverviewPort=ResilientRead<DailyOverviewData>;
@@ -23,7 +24,7 @@ function PriorityRow({item,observedAt}:{item:DeadlinePriority;observedAt:string}
  const overdue=item.due!==null&&Date.parse(item.due)<Date.parse(observedAt);
  return <li className="home-priority-row"><span className="home-priority-mark" data-priority={item.priority}/><span><strong>{item.title}</strong><small>{item.kind==='task'?'Task':'Goal'}{item.priority==='high'?' · High priority':''}</small></span><time data-overdue={overdue}>{item.due===null?'No deadline':overdue?'Overdue · '+formatPlannerDeadline(item.due):formatPlannerDeadline(item.due)}</time></li>;
 }
-const notConnected:Reading<DailyOverviewData>=Object.freeze({data:null,pending:false,failure:null}),noBriefing:Reading<View>=Object.freeze({data:null,pending:false,failure:null}),notRefreshing:NewsRefresh=Object.freeze({running:false,result:null});
+const notConnected:Reading<DailyOverviewData>=Object.freeze({data:null,pending:false,failure:null}),noBriefing:Reading<View>=Object.freeze({data:null,pending:false,failure:null}),notRefreshing:NewsRefresh=Object.freeze({running:false,automatic:false,result:null});
 const idle=()=>()=>{};
 export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festivalImage,sky:style='living',destinations,displayName}:{displayName?:string|undefined;port?:DailyOverviewPort|undefined;briefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;weather?:ReactNode;festivalImage?:FestivalPicture|undefined;sky?:SkyStyle;destinations:readonly Destination[]}){
  const [now,setNow]=useState(Date.now),reading=useSyncExternalStore(port?.subscribe??idle,port?.getSnapshot??(()=>notConnected));
@@ -33,7 +34,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  useEffect(()=>{if(!briefing)return;briefing.open();return()=>briefing.briefing.cancel()},[briefing]);
  const {data:summary,pending,failure}=reading,settled=!port||!pending;
  // The refresh waits for the planner summary, so the two never compete.
- useEffect(()=>{if(briefing&&settled&&!news.pending)briefing.refreshIfEmpty()},[briefing,settled,news.pending]);
+ useNewsRefresh(briefing,settled,news.pending);
  const reload=useCallback(()=>port?.load(),[port]);
  const expired=summary!==null&&indiaDateKey(Date.parse(summary.observedAt))!==indiaDateKey(now);
  const data=expired?null:summary;
