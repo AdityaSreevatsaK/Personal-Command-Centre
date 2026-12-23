@@ -17,7 +17,7 @@ test('artifact inventory must prove completeness before exact unique selection',
 test('deployment download bounds cover the largest package the packager accepts',()=>{
  const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
  const packager=read('../scripts/pcc-pages-package.mjs'),workflow=read('../.github/workflows/pcc-pages-production.yml');
- const [,files]=packager.match(/files\.length>(\d+)\|\|/),[,siteMiB]=packager.match(/>(\d+)\*1024\*1024\|\|!\['_worker\.js'/),[,manifestBytes]=packager.match(/s\.size>(\d+)\)fail\(\);\s*const raw/);
+ const [,files]=packager.match(/files\.length>(\d+)\|\|/),[,siteMiB]=packager.match(/>(\d+)\*1024\*1024\|\|!\['_worker\.js'/),[,manifestBytes]=packager.match(/s\.size>(\d+)\)fail\(\)/);
  const [,entries,zipMiB]=workflow.match(/len\(entries\) <= (\d+) and sum\(x\.file_size for x in entries\) <= (\d+)\*1024\*1024/);
  a.ok(Number(entries)>=Number(files)+1);
  a.ok(Number(zipMiB)*1024*1024>=Number(siteMiB)*1024*1024+Number(manifestBytes));
