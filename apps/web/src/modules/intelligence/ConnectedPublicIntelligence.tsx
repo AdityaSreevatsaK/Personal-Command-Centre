@@ -10,10 +10,16 @@ import {failureReason} from '../workspace/resilient-read';
 // Reads come from the verified workspace via the scoped same-origin transport.
 // Never calls publisher URLs, storage, or a mock fallback.
 const ist=(t:string)=>new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
+// Headline filters outlive the News page, which is unmounted on navigation. Held in memory
+// per session's news instance only.
+type Filters=Readonly<{category:Category|'all';query:string}>;
+const savedFilters=new WeakMap<PublicNews,Filters>();
 export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicNews;page?:'briefing'|'calendar'}){
  const active=useSyncExternalStore(news.subscribe,news.current,()=>false);
  const source=page==='calendar'?news.calendar:news.briefing,{data:view,pending,failure}=useSyncExternalStore(source.subscribe,source.getSnapshot),refreshing=useSyncExternalStore(news.refreshing.subscribe,news.refreshing.getSnapshot);
- const [category,setCategory]=useState<Category|'all'>('all'),[query,setQuery]=useState('');
+ const [{category,query},setFilters]=useState<Filters>(()=>savedFilters.get(news)??{category:'all',query:''});
+ const setCategory=(category:Filters['category'])=>setFilters(f=>({...f,category})),setQuery=(query:string)=>setFilters(f=>({...f,query}));
+ useEffect(()=>{savedFilters.set(news,{category,query});},[news,category,query]);
  useEffect(()=>{if(!active)return;if(page==='calendar')news.calendar.load();else news.open();return()=>source.cancel();},[news,page,source,active]);
  useNewsRefresh(news,active&&page==='briefing',pending);
  if(!active)return <section aria-label="Intelligence"><p role="status">{page==='calendar'?'Festivals':'News'} unavailable.</p></section>;

@@ -4,13 +4,21 @@ const DAY=86400000,IST=330*60000,RAD=Math.PI/180,LATITUDE=12.97,LONGITUDE=77.59,
 export type SkyPhase='dawn'|'day'|'dusk'|'night';
 export type Sky=Readonly<{phase:SkyPhase;minute:number;sunrise:number;sunset:number;left:number;top:number;next:Readonly<{kind:'Sunrise'|'Sunset';minute:number}>;moon:number}>;
 // Minutes after IST midnight, accurate to a few minutes for this latitude.
-export function sunTimes(now:number):Readonly<{sunrise:number;sunset:number}>{
+// `altitude` is the sun's height in degrees; -0.833 is the visible horizon.
+function sunAt(now:number,altitude:number):Readonly<{rising:number;setting:number}>{
  const local=new Date(now+IST),day=Math.floor((local.getTime()-Date.UTC(local.getUTCFullYear(),0,0))/DAY);
  const b=2*Math.PI*(day-81)/364,equation=9.87*Math.sin(2*b)-7.53*Math.cos(b)-1.5*Math.sin(b);
  const declination=23.45*Math.sin(b)*RAD,latitude=LATITUDE*RAD;
- const half=Math.acos((Math.sin(-0.833*RAD)-Math.sin(latitude)*Math.sin(declination))/(Math.cos(latitude)*Math.cos(declination)))/RAD*4;
+ const half=Math.acos((Math.sin(altitude*RAD)-Math.sin(latitude)*Math.sin(declination))/(Math.cos(latitude)*Math.cos(declination)))/RAD*4;
  const noon=720-4*(LONGITUDE-ZONE_MERIDIAN)-equation;
- return {sunrise:Math.round(noon-half),sunset:Math.round(noon+half)};
+ return {rising:Math.round(noon-half),setting:Math.round(noon+half)};
+}
+export function sunTimes(now:number):Readonly<{sunrise:number;sunset:number}>{const {rising,setting}=sunAt(now,-0.833);return {sunrise:rising,sunset:setting};}
+// Day length in minutes, its change since yesterday, and the golden hours:
+// the sun between the horizon and 6 degrees above it.
+export function sunDay(now:number){
+ const {sunrise,sunset}=sunTimes(now),golden=sunAt(now,6),before=sunTimes(now-DAY);
+ return {sunrise,sunset,length:sunset-sunrise,change:sunset-sunrise-(before.sunset-before.sunrise),morningGolden:{from:sunrise,to:golden.rising},eveningGolden:{from:golden.setting,to:sunset}};
 }
 // Fraction of the lunar month: 0 new, 0.5 full. Mean synodic month, for display only.
 export function moonPhase(now:number):number{const cycle=(now-Date.UTC(2000,0,6,18,14))/DAY/29.530588853;return cycle-Math.floor(cycle);}
@@ -41,3 +49,29 @@ export function clockLabel(minute:number):string{return ((Math.floor(minute/60)+
 export function greetingAt(now:number):string{const hour=new Date(now+IST).getUTCHours();return hour>=5&&hour<12?'Good morning':hour>=12&&hour<17?'Good afternoon':'Good evening';}
 export type SkyStyle='living'|'calm';
 export function skyStyle(value:unknown):SkyStyle{return value==='calm'?'calm':'living';}
+// Instant of lunation k (whole: new moon, half: full moon) from the main terms of
+// Meeus, Astronomical Algorithms ch. 49. The mean month used to draw the moon can
+// be half a day out, enough to name the wrong date.
+function moonEvent(k:number):number{
+ const t=k/1236.85,full=k%1!==0,e=1-0.002516*t;
+ const sun=(2.5534+29.1053567*k)*RAD,moon=(201.5643+385.81693528*k)*RAD,node=(160.7108+390.67050284*k)*RAD;
+ const days=2451550.09766+29.530588861*k+0.00015437*t*t
+  +(full?-0.40614:-0.4072)*Math.sin(moon)+(full?0.17302:0.17241)*e*Math.sin(sun)+(full?0.01614:0.01608)*Math.sin(2*moon)+(full?0.01043:0.01039)*Math.sin(2*node)
+  +(full?0.00734:0.00739)*e*Math.sin(moon-sun)-(full?0.00515:0.00514)*e*Math.sin(moon+sun)+(full?0.00209:0.00208)*e*e*Math.sin(2*sun);
+ return Math.round((days-2440587.5)*DAY);
+}
+// The next full and new moon as IST calendar dates; today counts until midnight.
+export function nextMoons(now:number):Readonly<{full:string;new:string}>{
+ const date=(ms:number)=>new Date(ms+IST).toISOString().slice(0,10),today=date(now);
+ // Lunation 0 is the new moon of 6 January 2000.
+ const start=Math.floor((now-Date.UTC(2000,0,6,18,14))/DAY/29.530588853)-1;
+ const next=(half:number)=>{let k=start+half;while(date(moonEvent(k))<today)k++;return date(moonEvent(k));};
+ return {full:next(0.5),new:next(0)};
+}
+export type Progress=Readonly<{day:number;days:number;percent:number}>;
+// How much of the IST year and month has passed, in whole percent.
+export function calendarProgress(now:number):Readonly<{year:Progress;month:Progress}>{
+ const local=now+IST,date=new Date(local),y=date.getUTCFullYear(),m=date.getUTCMonth();
+ const span=(from:number,to:number):Progress=>({day:Math.floor((local-from)/DAY)+1,days:(to-from)/DAY,percent:Math.floor((local-from)/(to-from)*100)});
+ return {year:span(Date.UTC(y,0,1),Date.UTC(y+1,0,1)),month:span(Date.UTC(y,m,1),Date.UTC(y,m+1,1))};
+}

@@ -2,6 +2,7 @@
    tokens, following Taiyou Novel Library's card, typography and control system.
    No external fonts/assets, global theme override or private data. */
 .pcc-productivity{--pd-muted:var(--muted,var(--subtext,#58677d));--pd-soft:var(--surface-2,var(--pale,#ecf2fa));--pd-ink:var(--on-accent,var(--accent-ink,#fff));--pd-radius:var(--radius,16px);display:grid;gap:clamp(12px,2vw,20px);min-width:0;color:var(--text)}
+.pcc-productivity .pd-add{justify-self:start;min-height:44px}
 .pcc-productivity h2,.pcc-productivity h3,.pcc-productivity h4,.pcc-productivity p{margin:0;overflow-wrap:anywhere}
 .pcc-productivity .pd-heading,.pcc-productivity .pd-list-heading,.pcc-productivity .pd-item-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0}
 .pcc-productivity .pd-heading h2{font:500 clamp(1.8rem,3.2vw,2.7rem)/1.12 Georgia,serif;letter-spacing:-.035em;margin:7px 0}
