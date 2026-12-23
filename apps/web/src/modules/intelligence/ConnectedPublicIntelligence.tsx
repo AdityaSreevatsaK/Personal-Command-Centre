@@ -22,10 +22,10 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
  const [{category,query},setFilters]=useState<Filters>(()=>savedFilters.get(news)??{category:'all',query:''});
  // A linked desk or date comes from the address; choosing another filter returns to the plain page.
  const {focus}=useRouteFocus(),desk=page==='briefing'&&focus?.view==='desk'?focus.desk:null,date=page==='calendar'&&focus?.view==='day'?focus.date:null;
- const shownCategory=desk??category,top=useRef<HTMLElement>(null);
+ const shownCategory=desk??category,pageTop=useRef<HTMLElement>(null);
  const setCategory=(category:Filters['category'])=>{setFilters(f=>({...f,category}));if(desk)clearRouteFocus(workspaceHref('intelligence')!);},setQuery=(query:string)=>setFilters(f=>({...f,query}));
  const clearFilters=()=>{setQuery('');setCategory('all')};
- useEffect(()=>{if(desk){setFilters({category:'all',query:''});top.current?.scrollIntoView({block:'start'});}},[desk,!view]);
+ useEffect(()=>{if(desk){setFilters({category:'all',query:''});pageTop.current?.scrollIntoView({block:'start'});}},[desk,!view]);
  useEffect(()=>{savedFilters.set(news,{category,query});},[news,category,query]);
  useEffect(()=>{if(!active)return;if(page==='calendar')news.calendar.load();else news.open();return()=>source.cancel();},[news,page,source,active]);
  useNewsRefresh(news,active&&page==='briefing',pending);
@@ -42,7 +42,7 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
 
  const about=(h:Headline)=><p>{h.kind==='publisher_headline'?null:h.kind==='official_release'?'Official release · ':'Research preprint · '}{h.publisher} · <time dateTime={h.date}>{newsDay(h.date,daily?.day??h.date)}</time></p>;
  const others=(rows:readonly Headline[])=>rows.length?<details><summary>{rows.length===1?'1 other source':rows.length+' other sources'}</summary>{rows.map(h=><p key={h.id}><a href={h.url} target="_blank" rel="noopener noreferrer">{h.publisher} · {h.title}</a></p>)}</details>:null;
- return <section ref={top} aria-label="Intelligence" className="intel-editorial">
+ return <section ref={pageTop} aria-label="Intelligence" className="intel-editorial">
   <div className="intel-toolbar">{page==='briefing'?<><h2>News</h2><span className="intel-caption">{!brief?(pending?'Loading':'Not loaded'):brief.freshness.status==='fresh'?'Current':brief.freshness.status==='stale'?'Older saved headlines':'No saved headlines'} · {available}/{view?.sources?.length??0} feeds</span><button type="button" disabled={refreshing.running||pending&&!view} onClick={news.refresh}>{refreshing.running?'Refreshing…':'Refresh sources'}</button></>:null}</div>
   {lagging&&<p role={pending?'status':'alert'} className="intel-notice">{lagging}{!pending&&<> <button type="button" onClick={source.load}>Try again</button></>}</p>}
   {notice&&brief?.data&&<p role="status" className="intel-caption">{notice}</p>}
