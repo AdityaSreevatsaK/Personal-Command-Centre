@@ -1,0 +1,9 @@
+/* Section icons carry their own coloured tile, so the flat tile behind them is cleared. */
+.section-icon{display:block;flex:none;width:28px;height:28px}
+.pcc-workspace .home-destination span:has(>.section-icon){width:42px;height:42px;background:transparent}
+.home-destination .section-icon{width:42px;height:42px;filter:drop-shadow(0 3px 5px #0003);transition:transform .18s}
+.home-destination:is(:hover,:focus-visible) .section-icon{transform:translateY(-2px)}
+span.home-note-icon:has(>.section-icon),.wellness-mark:has(>.section-icon){background:transparent}
+.home-note-icon .section-icon{width:38px;height:38px}
+.wellness-mark .section-icon{width:52px;height:52px}
+.pcc-workspace .ws-navigation nav a{gap:12px}
