@@ -73,10 +73,6 @@ export function rateBmi(bmi:number):Rating{
  return bmi<BMI_LIMITS.obese?{level:'caution',label:'Overweight'}:{level:'poor',label:'Obese'};
 }
 export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,heightMm));
-export function rateTargetWeight(weightG:number,heightMm:number):Rating{
- const {level}=rateWeight(weightG,heightMm);
- return level==='good'?{level,label:'Within healthy range'}:{level,label:(bmiOf(weightG,heightMm)<BMI_LIMITS.healthy?'Below':'Above')+' healthy range'};
-}
 export function rateSteps(steps:number,target:number):Rating{
  if(steps>=target)return {level:'good',label:'On target'};
  return steps>=target*STEPS_CLOSE?{level:'caution',label:'Close to target'}:{level:'poor',label:'Below target'};

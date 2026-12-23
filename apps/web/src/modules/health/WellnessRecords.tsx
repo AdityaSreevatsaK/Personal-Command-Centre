@@ -1,7 +1,7 @@
 import React,{useState,type FormEvent,type UIEvent} from 'react';
 import {monthOf,VITAL_KEYS,type Vital,type WellnessDay,type WellnessDays,type WellnessProfile} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
-import {buildSeries,carriedIn,formatDay,formatValue,kilograms,parseReading,parseSteps,parseWeight,planDaySave,rangeStart,rateSteps,rateTargetWeight,rateWeight,sameDay,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
+import {buildSeries,carriedIn,formatDay,formatValue,kilograms,parseReading,parseSteps,parseWeight,planDaySave,rangeStart,rateSteps,rateWeight,sameDay,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
 import {StretchPanel,WellnessChart} from './WellnessChart';
 import {PacerImportPanel} from './PacerImportPanel';
 import {Figure,hasPressure,hasSugar,PressureCell,SugarCell,VitalCharts,VitalFigures,vitalsText} from './WellnessVitals';
@@ -56,10 +56,9 @@ function BodyFigures({profile,days,busy,onEdit}:{profile:WellnessProfile;days:re
   <dl className="wellness-figures">
    <Figure label="BMI" value={bmi===null?'Not available':bmi.toFixed(1)} rating={bmi===null?null:rateWeight(weighed!.weightG!,heightMm!)} detail={bmi!==null?'From the weight on '+formatDay(weighed!.date):heightMm===null?'Set your height to see BMI':'Add a weight to see BMI'}/>
    <Figure label="Height" value={heightMm===null?'Not set':heightMm/10+' cm'} detail={heightMm===null?'Set your height':'Used for BMI'}/>
-   <Figure label="Target weight" value={targetWeightG===null?'Not set':kilograms(targetWeightG)+' kg'} rating={targetWeightG===null||heightMm===null?null:rateTargetWeight(targetWeightG,heightMm)} detail={targetWeightG===null?'Set a target weight':heightMm===null?'Set your height to check this target':'For your height'}/>
+   <Figure label="Target weight" value={targetWeightG===null?'Not set':kilograms(targetWeightG)+' kg'} detail={targetWeightG===null?'Set a target weight':'Your goal'}/>
    <Figure label="Target steps" value={targetSteps===null?'Not set':targetSteps.toLocaleString('en-GB')} detail={targetSteps===null?'Set a step target':'Each day'}/>
-  </dl>
-  <small>General guide only, not medical advice. BMI bands use the Indian and Asian cut-offs.</small></section>;
+  </dl></section>;
 }
 export function WellnessRecords({client,write,profile,data,today,fresh}:Props){
  const [range,setRange]=useState<WellnessRange>(30),[open,setOpen]=useState<Open>(null),[limit,setLimit]=useState(BATCH),[typed,setTarget]=useState<string|null>(null);

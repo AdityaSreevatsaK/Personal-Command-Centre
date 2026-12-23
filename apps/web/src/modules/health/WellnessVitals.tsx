@@ -25,8 +25,7 @@ export function VitalFigures({days,today}:{days:readonly WellnessDay[];today:str
  return <section className="wellness-panel" aria-label="Blood sugar and pressure"><h3>Blood sugar and pressure</h3>
   <dl className="wellness-figures">{SUGAR.map(({metric,name})=>{const last=latest(metric);return <Figure key={metric} label={'Latest '+name} value={last?formatValue(last.value,metric):'Not recorded'} rating={last?rateSugar(last.value,metric):null} detail={last?formatDay(last.date):'Add an entry to see it'}/>;})}
    <Figure label="Latest blood pressure" value={pressure?formatPressure(pressure.systolic!,pressure.diastolic!):'Not recorded'} rating={pressure?ratePressure(pressure.systolic!,pressure.diastolic!):null} detail={pressure?formatDay(pressure.date):'Add an entry to see it'}/>
-  </dl>
-  <small>General guide only, not medical advice. Ranges are for adults; PP means two hours after a meal. A doctor may set other targets.</small></section>;
+  </dl></section>;
 }
 export function VitalCharts({days,range,today,period}:{days:readonly WellnessDay[];range:WellnessRange;today:string;period:string}){
  const start=rangeStart(days,range,today),of=(metric:Vital)=>({series:buildSeries(days,metric,range,today),latest:summarise(days,metric,range,today).latest,enters:carriedIn(days,metric,start,today)});
