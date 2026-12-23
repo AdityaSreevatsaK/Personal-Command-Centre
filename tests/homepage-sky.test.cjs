@@ -111,6 +111,8 @@ test('an uncertain quick add is only ever checked with its original key, never s
 test('the week strip counts every deadline it cannot place',()=>{
  const item=(id,due)=>({kind:'task',id,title:id,due,priority:'normal'}),data={today:{total:1,items:[item('a','2027-01-10T18:29:59.999Z')]},upcoming:{total:9,items:[item('b','2027-01-10T18:30:00.000Z'),item('c','2027-02-01T10:00:00.000Z')]}};
  const week=weekAhead(data,[{id:'f',title:'F',date:'2027-01-15'}],now);assert.equal(week.days.length,7);assert.equal(week.days[0].items[0].id,'a');assert.equal(week.days[1].items[0].id,'b');assert.equal(week.days[5].festivals.length,1);assert.equal(week.beyond,8);assert.equal(week.empty,false);
+ // Minor reviewed dates belong in the strip as much as major festivals.
+ const today=weekAhead(null,reviewedKarnatakaCalendar(ist('2026-12-23','09:00')),ist('2026-12-23','09:00')).days[0];assert.deepEqual(today.festivals.map(x=>x.title),['Dattatreya Jayanti']);
 });
 test('major festivals start at the current IST month and keep earlier dates apart',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),ids=months=>months.flatMap(m=>m.rows.map(e=>e.id));
  let y=groupFestivalYear(rows,'major',ist('2027-01-01','00:30'));assert.deepEqual(ids(y.earlier),['vaikuntha-ekadashi-2026','hanumad-vrata-2026','christmas-2026']);assert.equal(y.upcoming[0].month,'2027-01');assert.equal(y.nextId,'makara-sankranti');
