@@ -1,0 +1,41 @@
+name: PCC task email
+# Does nothing unless the repository variable PCC_TASK_EMAIL_ENABLED is exactly
+# 'true'. Activation steps: docs/operations/PAGES-PRODUCTION-CICD.md.
+# The log is public: print only fixed codes, never a task or an address.
+on:
+  schedule:
+    # Just after 07:00 and 18:00 IST.
+    - cron: '32 1 * * *'
+    - cron: '32 12 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: pcc-task-email-schedule
+  cancel-in-progress: false
+jobs:
+  send:
+    if: >-
+      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      github.ref == 'refs/heads/master' &&
+      vars.PCC_TASK_EMAIL_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Send the due high priority tasks
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.PCC_TASK_EMAIL_SCHEDULER_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$TOKEN" =~ ^[a-f0-9]{64}$ ]] || { echo 'PCC_TASK_EMAIL_TOKEN_INVALID'; exit 1; }
+          reply="$(mktemp)"
+          trap 'rm -f -- "$reply"' EXIT
+          # The token goes to curl on standard input, never in its arguments or output.
+          status="$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl -q --config - --proto '=https' --data '' --connect-timeout 10 --max-time 45 --retry 0 --silent --max-filesize 1024 --output "$reply" --write-out '%{http_code}' https://taiyou-home.pages.dev/api/v1/scheduler/task-digest)" || status=000
+          if [[ "$status" != 204 ]]; then
+            # A failed send names its stage; anything else is not printed.
+            code="$(jq -er '.code | select(test("^[A-Z_]{1,32}$"))' "$reply" 2>/dev/null)" || code=NONE
+            echo "PCC_TASK_EMAIL_HTTP_$status code=$code"
+            exit 1
+          fi
+          echo 'PCC_TASK_EMAIL_OK'
