@@ -11,8 +11,9 @@ function forecastBody(change=()=>{}){
  const hour=Math.floor((Date.now()-1800000)/3600000)*3600+1800,midnight=Math.floor((Date.now()+19800000)/86400000)*86400-19800,list=(n,f)=>Array.from({length:n},(_,i)=>f(i));
  // The provider reports current conditions in 15-minute steps. An older sample reads as stale in the card after 45 minutes.
  const observed=Math.floor(Date.now()/900000)*900;
+ const now=(hour-midnight)/3600;
  const body={utc_offset_seconds:19800,current_units:{temperature_2m:'°C',wind_speed_10m:'km/h'},current:{time:observed,temperature_2m:24.4,apparent_temperature:25,relative_humidity_2m:60,wind_speed_10m:9,weather_code:2,is_day:1},
-  hourly:{time:list(24,i=>hour+i*3600),temperature_2m:list(24,()=>23),precipitation_probability:list(24,i=>i===4?80:0),weather_code:list(24,()=>1),is_day:list(24,()=>1)},
+  hourly:{time:list(72,i=>midnight+i*3600),temperature_2m:list(72,()=>23),precipitation_probability:list(72,i=>i===now+4?80:0),weather_code:list(72,()=>1),is_day:list(72,()=>1)},
   daily:{time:list(3,i=>midnight+i*86400),temperature_2m_max:[28,29,27],temperature_2m_min:[17,18,16],precipitation_probability_max:[80,10,null],weather_code:[61,2,3]}};
  change(body);return body;
 }
@@ -623,6 +624,9 @@ test('weather is owner-only, sends only a coarse area to one fixed address and s
  const read=raw=>f.req(path,'GET',h,{...f.env,PCC_WEATHER_LOCATION:raw}),data=async raw=>{const r=await read(raw);a.equal(r.status,200);a.match(r.headers.get('Cache-Control'),/private, no-store/);const text=await r.text();a.doesNotMatch(text,/latitude|longitude|10\.12|12\.97/);return JSON.parse(text).data;};
  const own=await data(JSON.stringify(setting)),{url,init}=seen[0];a.equal(own.label,'Sample Area');a.deepEqual(decodeWeather(own),own);
  a.equal(own.hours[3].rain,80);a.match(weatherOutlook(own,Date.now()),/^Rain likely after /);
+ // Only a page that asks gets high and low times; an earlier page rejects unknown keys.
+ a.ok(!('highAt' in own.days[0]));const timed=decodeWeather((await (await f.req(path,'GET',{...h,'X-PCC-Weather-Times':'1'},{...f.env,PCC_WEATHER_LOCATION:JSON.stringify(setting)})).json()).data);
+ a.equal(timed.days[0].high,23);a.ok(timed.days.every(d=>d.highAt&&d.lowAt));
  a.equal(url.origin+url.pathname,'https://api.open-meteo.com/v1/forecast');a.equal(url.searchParams.get('latitude'),'10.12');a.equal(url.searchParams.get('longitude'),'-20.5');a.deepEqual(init.headers,{Accept:'application/json'});a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.ok(init.signal);
  await data(JSON.stringify(setting));a.equal(seen.length,1,'cached');
  // Every malformed setting shares the default, so only the first one is fetched.
