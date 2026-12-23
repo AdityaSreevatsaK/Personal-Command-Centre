@@ -18,8 +18,8 @@ import {showToast} from '../../core/toast-store';
 export function Note({icon,busy=false,live=false,children}:{icon:HomeIconName;busy?:boolean;live?:boolean;children:React.ReactNode}){return <div className="home-note" data-busy={busy}><span className="home-note-icon"><HomeIcon name={icon}/></span><p role={live?'status':undefined}>{children}</p></div>;}
 // Same-origin pictures only. A missing or broken one leaves the text layout.
 function Picture({src,className}:{src:string|null|undefined;className:string}){
- const [broken,setBroken]=useState<string|null>(null);
- return src&&broken!==src?<img className={className} src={src} alt="" loading="lazy" decoding="async" onError={()=>setBroken(src)}/>:null;
+ const [broken,setBroken]=useState<string|null>(null),[decoded,setDecoded]=useState<string|null>(null);
+ return src&&broken!==src?<img className={className} src={src} alt="" loading="lazy" decoding="async" data-loaded={decoded===src} onLoad={event=>{const done=()=>setDecoded(src);event.currentTarget.decode().then(done,done);}} onError={()=>setBroken(src)}/>:null;
 }
 const petals=[0,45,90,135,180,225,270,315];
 function Rangoli(){return <svg className="home-rangoli" aria-hidden="true" viewBox="-100 -100 200 200">{petals.map(turn=><g key={turn} transform={'rotate('+turn+')'}><path d="M0 -24C16 -44 16 -62 0 -84C-16 -62 -16 -44 0 -24Z"/><path d="M0 -36C7 -48 7 -58 0 -70C-7 -58 -7 -48 0 -36Z"/><path d="M0 -44C11 -56 11 -68 0 -80C-11 -68 -11 -56 0 -44Z" transform="rotate(22.5)"/><circle cy="-92" r="2.4"/><circle cy="-88" r="1.6" transform="rotate(22.5)"/></g>)}<circle r="22"/><circle r="13"/></svg>;}
