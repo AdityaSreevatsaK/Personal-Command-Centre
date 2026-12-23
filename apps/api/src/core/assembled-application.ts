@@ -224,7 +224,7 @@ export function createAssembledApplication(options:AssemblyOptions){
    return {read:healthRead(port,resolve,clock),write:healthWriteEnabled&&healthWrites?createHealthWriteRoute(healthWrites,{profile:b=>port.profile(binding(b)),grant:(p,id,n)=>port.authority.grant(p,id,n)},resolve,auth.origin,clock):null};
   };
   const healthSelect=health?.selection?healthSelection(health,resolve,auth.origin,clock):null;
-  const primary=ownerPrimaryProductivity&&!readPorts.productivity&&!productivityWrites&&!notes&&Object.is(ownerPrimaryProductivity.db,auth.db)?createOwnerPrimaryProductivity(ownerPrimaryProductivity.db,ownerPrimaryProductivity.policy,ownerPrimaryProductivity.cursorKey,resolve,clock):null;
+  const primary=ownerPrimaryProductivity&&!readPorts.productivity&&!productivityWrites&&!notes&&Object.is(ownerPrimaryProductivity.db,auth.db)?createOwnerPrimaryProductivity(ownerPrimaryProductivity.db,ownerPrimaryProductivity.policy,ownerPrimaryProductivity.cursorKey,resolve,clock,privateRecords&&Object.is(privateRecords.db,auth.db)?privateRecords.box:null):null;
   const productivity=readPorts.productivity?productivityRead(readPorts.productivity,resolve,clock):null;
   // The notes mount is admitted only on the same authenticated primary DB and
   // with explicit independent proof; existing productivity routes remain intact.

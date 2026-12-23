@@ -95,6 +95,19 @@ S07 provider contract audit additionally requires a harmless existing-owner-bear
 ## PR68 incident-specific forward recovery (not authorised yet)
 The failed deployment's first exception was discarded. Never infer the root cause from rollback alone. Existing same-status/body probes now classify the first failing stage without logging raw provider responses or credentials. The recovery field is deliberately absent from the active policy. A future protected control change requires independent S02 clearance, actual S07 read-only provider reconciliation, proof of the failed assertion and a corrected new release tree; pin exact restored and failed commit hashes, hashed deployment identities, latest role, complete stable history digest, evidence and clearance commit. No repeated upload of the failed SHA, generic predecessor exception, schema change, or unknown-cause authorisation. The new protected release must descend from the failed Git parent while retaining the restored schema; normal immutable artifact, complete history, provider checks and code-only rollback remain mandatory. No active configuration or production operation in this review.
 
+## Encrypting task and goal text (not activated)
+
+[0014_task_sealing.sql](../../migrations/optional/0014_task_sealing.sql) is a switch: once its empty table exists, every task or goal that is created or changed stores its title, category and milestones only as ciphertext. Each production step needs the owner's approval.
+
+1. Release the code. Nothing changes. It reads both forms.
+2. Confirm that release is on protected master and verified in production, and that `PCC_PRIVATE_DATA_KEY` is proven by saving and reloading a sample note. The key then holds the planner too: keep its copy in the password manager.
+3. Back up D1, then apply only this file, using the steps for [private records](#switching-on-private-records-notes-prompts-wellness) with a new folder: check the pins, copy only `0014_task_sealing.sql` into its `migrations`, export and check the backup, expect only 0014 as pending, apply, then expect 0014 in `d1_migrations` and the `task_sealing` table. Run the release gate as in step 5 there.
+4. Signed in, add a sample task, reload, edit and delete it. No deployment is needed.
+
+Existing rows are not converted. A task stays readable to whoever holds a database copy until the owner next changes it, and earlier backups and D1 Time Travel keep the old text. Converting the rest, or erasing old copies, is a separate step that needs its own tool and approval.
+
+To stop sealing new tasks, delete the `0014_task_sealing.sql` row from `d1_migrations` and drop `task_sealing`, with approval. Rows already sealed stay sealed, so keep the key, and never roll back to a release older than step 1: it cannot list a planner that holds sealed rows. Removing or losing the key while sealed rows exist makes the planner unavailable, and while the switch is on without a key no task or goal can be saved.
+
 ## Four-hour news schedule (not activated)
 
 [pcc-public-news-schedule.yml](../../.github/workflows/pcc-public-news-schedule.yml) calls `POST /api/v1/scheduler/news` at minute 17 of every fourth hour (UTC). Without the flag the job is skipped, and without the token or the table the route answers 404. Signed-in refreshes keep the six-hour table until both exist; from then on they share the four-hour table with the schedule, so a feed is never fetched twice for one period. A claimed feed that fails waits for its next period. Because GitHub starts scheduled runs late by varying amounts, the scheduled run may claim a feed up to 30 minutes early.

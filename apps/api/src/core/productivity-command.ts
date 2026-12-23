@@ -23,11 +23,13 @@ async function scalarBody(request:Request):Promise<Record<string,unknown>> {
   if(Object.keys(cmd).length>8||Object.values(cmd).some(v=>v!==null&&!['string','boolean'].includes(typeof v)))throw Error('shape');
   return cmd;
 }
-async function commandDigest(command:Readonly<Record<string,unknown>>,expected:number|null):Promise<string>{
-  const canonical=JSON.stringify([expected,Object.keys(command).sort().map(k=>[k,command[k]])]);
+// With a salt the stored digest cannot be used to test guesses at a task's text.
+// Nothing recomputes it: a lost write is checked by its key.
+async function commandDigest(command:Readonly<Record<string,unknown>>,expected:number|null,salt?:string):Promise<string>{
+  const canonical=JSON.stringify([expected,Object.keys(command).sort().map(k=>[k,command[k]]),...(salt===undefined?[]:[salt])]);
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical))),b=>b.toString(16).padStart(2,'0')).join('');
 }
-export async function decodeProductivityMutation(binding:RequestBinding, request:Request):Promise<Result<DecodedMutation>> {
+export async function decodeProductivityMutation(binding:RequestBinding, request:Request, salt?:string):Promise<Result<DecodedMutation>> {
   try{
     const p=binding.principal,now=binding.requestNowMs;
     const auth=authorize(p,{kind:'owner'},{ownerId:p.ownerId},now);if(auth!=='allow')return fail(auth);
@@ -44,7 +46,7 @@ export async function decodeProductivityMutation(binding:RequestBinding, request
     else{try{body=await scalarBody(request)}catch{return fail('INVALID_INPUT');}}
     if(id===null){if(Object.hasOwn(body,'kind'))return fail('INVALID_INPUT');body={...body,kind};}
     const command=Object.freeze({...body}),operation=request.method+':'+kind+':'+(id??'collection');
-    const input:CommitInput=Object.freeze({ownerScope:p.ownerId,kind,id,operation,key,digest:await commandDigest(command,expected),expectedRevision:expected});
+    const input:CommitInput=Object.freeze({ownerScope:p.ownerId,kind,id,operation,key,digest:await commandDigest(command,expected,salt),expectedRevision:expected});
     const isArm=request.method==='PATCH'&&id!==null&&expected!==null&&command.op==='arm';
     if(isArm&&(Object.keys(command).length!==2||typeof command.confirmDuplicateRisk!=='boolean'))return fail('INVALID_INPUT');
     const arm:ArmEvidence|null=isArm&&expected!==null&&typeof command.confirmDuplicateRisk==='boolean'?Object.freeze({ownerScope:p.ownerId,recipientScope:binding.recipientScope,sessionId:p.sessionId,operation,key,digest:input.digest,expectedRevision:expected,confirmDuplicateRisk:command.confirmDuplicateRisk}):null;

@@ -13,6 +13,7 @@ import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../
 import type {Item} from '../modules/productivity/domain';
 import {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_PATH} from '../../../../packages/shared-core/daily-overview';
 import type {PilotConfig} from '../auth/pilot-readiness';
+import type {PrivateRecordBox} from './private-records';
 type Policy=Readonly<{mode:'owner-primary-tasks-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;cursorKeyHex:string;dueReminders?:true;migrationRecovery?:true}>;
 type Input=DecodedMutation['input'];
 type Value=string|number|null;
@@ -40,7 +41,7 @@ export function projectDueReminders(items:readonly Item[],now:number){
   .sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.category<b.category?-1:a.category>b.category?1:a.id<b.id?-1:a.id>b.id?1:0);
  return {mode:'derived-due-v1' as const,observedAt:new Date(now).toISOString(),total:due.length,items:due.slice(0,25)};
 }
-export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Policy,cursorKey:CryptoKey,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler;reminders?:ModuleHandler}>{
+export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Policy,cursorKey:CryptoKey,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now,box:PrivateRecordBox|null=null):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler;reminders?:ModuleHandler}>{
  const p=Object.freeze({...policy});
  const scope=[p.ownerId,p.recipient,p.authorityEpoch,p.recoveryEpoch,p.configRevision];
  const matches=(c:ApplicationContext)=>c.principal.kind==='owner'&&c.principal.revoked===false&&c.principal.ownerId===p.ownerId&&c.recipientScope===p.recipient&&c.authorityEpoch===p.authorityEpoch&&c.recoveryEpoch===p.recoveryEpoch&&c.configRevision===p.configRevision;
@@ -105,7 +106,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(invalid||u.searchParams.getAll('limit').length>1||u.searchParams.getAll('cursor').length>1||limit===null||limit>25||(target!==null&&u.search))return fail('INVALID_INPUT',id);
   if(!await current(r,c))return fail('UNAVAILABLE',id);
   const kind=m[1]==='tasks'?'task' as const:'goal' as const,scope={ownerScope:p.ownerId,kind};
-  const storage=createPersistentProductivityRead(db,c,cursorKey,clock);
+  const storage=createPersistentProductivityRead(db,c,cursorKey,clock,box);
   const project=(x:import('../modules/productivity/domain').Item)=>({id:x.id,kind:x.kind,title:x.title,due:x.due,priority:x.priority,category:x.category,status:x.status,revision:x.revision,milestones:x.milestones.map(y=>({id:y.id,title:y.title,done:y.done}))});
   if(target!==null){const first=await storage.read(scope,target),second=await storage.read(scope,target);if(!first.ok||!second.ok||JSON.stringify(first)!==JSON.stringify(second)||!await current(r,c))return fail('UNAVAILABLE',id);return second.data?ok(project(second.data),200,second.data.revision):fail('NOT_FOUND',id);}
   const first=await storage.list(scope,limit,cursor),second=await storage.list(scope,limit,cursor);if(!first.ok)return fail(first.code,id);if(!second.ok||JSON.stringify(first)!==JSON.stringify(second)||!await current(r,c))return fail('UNAVAILABLE',id);
@@ -116,7 +117,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(!m||u.search||!(m[2]?['PATCH','DELETE']:['POST']).includes(r.method))return fail('INVALID_INPUT',id);
   if(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf||!opaque(r.headers.get('Idempotency-Key')))return fail('FORBIDDEN',id);
   if(!await current(r,c))return fail('UNAVAILABLE',id);
-  const x=await executeCapturedD1Productivity(db,c,r,clock,schedulerPolicy,c.scopeExpiresAtMs,input=>allocate(r,c,input),false);
+  const x=await executeCapturedD1Productivity(db,c,r,clock,schedulerPolicy,c.scopeExpiresAtMs,input=>allocate(r,c,input),false,box);
   return x.ok&&await current(r,c)?ok(x.data,r.method==='POST'?201:200,x.data.revision):fail('UNAVAILABLE',id);
  }catch{return fail('UNAVAILABLE',id)}};
  const reconcile:ModuleHandler=async(r,c,id)=>{try{
@@ -144,7 +145,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
     epoch=v;return true;
    }
   };
-  const storage=createPersistentProductivityRead(db,c,cursorKey,clock),items:Item[]=[];
+  const storage=createPersistentProductivityRead(db,c,cursorKey,clock,box),items:Item[]=[];
   const remaining=new Map<'task'|'goal',string|null>([['task',null],['goal',null]]),counts={task:0,goal:0};
   for(let round=0;round<Math.ceil(cap/75)&&remaining.size;round++){
    const page=await storage.reminderRound([...remaining].map(([kind,next])=>({scope:{ownerScope:p.ownerId,kind},next})),guard);
