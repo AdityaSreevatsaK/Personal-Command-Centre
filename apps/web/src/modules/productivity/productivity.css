@@ -97,3 +97,5 @@
 .pcc-workspace .pcc-productivity .pd-primary{background:var(--accent);color:var(--pd-ink);border-color:var(--accent)}
 .pcc-workspace .pcc-productivity .pd-quiet{background:transparent}
 @media(max-width:640px){.pcc-productivity .pd-card,.pcc-productivity .pd-secondary>details{padding:14px}}
+.pcc-productivity [hidden]{display:none}
+.pcc-productivity .pd-item[data-focus]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}

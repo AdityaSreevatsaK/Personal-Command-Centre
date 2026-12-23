@@ -11,7 +11,8 @@ import type {PublicNews} from './public-news';
 import {festivalImage} from '../intelligence/festival-images';
 import type {Festival} from '../intelligence/public-intelligence-model';
 import {WeatherCard} from '../weather/WeatherCard';
-import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick} from './workspace-navigation';
+import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,type RouteFocus} from './workspace-navigation';
+import {RouteFocusContext} from './route-focus';
 import './workspace.css';
 import './workspace-home.css';
 import './workspace-screens.css';
@@ -54,6 +55,9 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const route=resolveWorkspaceRoute(hash,pages.map(page=>page.id)),selected=route.id;
  const [visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set(selected?[selected]:[]));
  const lastSelected=useRef(selected),focusAfterMenuClose=useRef(false);
+ // A hidden page keeps the view it was left on, so leaving it does not reload it.
+ const pageFocus=useRef(new Map<string,RouteFocus|null>());
+ if(selected)pageFocus.current.set(selected,route.focus??null);
  const destinations=catalogue.filter(item=>pages.some(page=>page.id===item.id));
  useHistoryDepth();
  useEffect(()=>{const sync=()=>setHash(window.location.hash);window.addEventListener('hashchange',sync);sync();return()=>window.removeEventListener('hashchange',sync);},[]);
@@ -99,7 +103,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
    {!saved&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {active&&<PageBar id={active.id} title={active.title}/>}
    {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard/>:undefined} festivalImage={festivalPicture} sky={sky} destinations={destinations}/>}
-   {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','notes','prompts'].includes(page.id)?page.content:null}</section>)}
+   {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','notes','prompts'].includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}>{page.content}</RouteFocusContext.Provider>:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span></footer></div>
   <Toasts/>
  </div>;
