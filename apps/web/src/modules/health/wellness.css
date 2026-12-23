@@ -14,7 +14,7 @@
 .pcc-workspace .wellness button.wellness-primary{border-color:var(--accent);background:var(--accent);color:var(--accent-ink);font-weight:650}
 .pcc-workspace .wellness button.wellness-danger{border-color:currentColor;font-weight:650}
 .pcc-workspace .wellness button.wellness-quiet{background:transparent;border-color:transparent;color:var(--accent)}
-.wellness-actions,.wellness-profiles,.wellness-pages{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.wellness-pages{justify-content:space-between}
+.wellness-actions,.wellness-profiles{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .wellness-segment{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
 .pcc-workspace .wellness .wellness-segment button{border-color:transparent;background:transparent;overflow-wrap:anywhere}
 .pcc-workspace .wellness .wellness-segment button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);font-weight:650}
@@ -31,16 +31,27 @@
 .wellness-figure{padding:16px 20px;border:1px solid var(--border);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}.wellness-figure dt{color:var(--subtext);font-size:12.5px;font-weight:600}.wellness-figure dd{margin:6px 0 0;font:400 1.9rem/1.15 Georgia,serif;font-variant-numeric:tabular-nums}.wellness-figure small{display:block;margin-top:4px;font-family:Inter,"Segoe UI",sans-serif}
 .wellness-charts,.wellness-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:var(--wellness-gap);align-items:start}
 .wellness-chart{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:0;min-width:0}.wellness-chart-empty{padding:36px 0;text-align:center;color:var(--subtext)}
-.wellness-reading{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.wellness-reading strong{font:500 22px/1.2 Georgia,serif}.wellness-reading strong[data-missing=true]{color:var(--subtext)}.wellness-reading span{color:var(--subtext);font-size:13px}
-.wellness-plot{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px}.wellness-scale{position:relative}.wellness-scale>span{position:absolute;inset:0}.wellness-scale svg{display:block;overflow:visible}.wellness-scale text{fill:var(--subtext);font-size:11px}
-.wellness-graph{display:block;overflow:visible;touch-action:pan-y;cursor:crosshair}.wellness-grid{stroke:var(--border);stroke-width:1}.wellness-cursor{stroke:var(--subtext);stroke-width:1;stroke-dasharray:3 4}
+.wellness-reading{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.wellness-reading strong{font:500 22px/1.2 Georgia,serif}.wellness-reading span{color:var(--subtext);font-size:13px}
+.wellness-plot{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px}.wellness-scale{position:relative;font-size:12px}.wellness-scale>*{position:absolute;right:0;transform:translateY(-50%);line-height:24px}
+.pcc-workspace .wellness .wellness-scale button.wellness-tick{min-height:24px;padding:0 2px;border:0;border-radius:6px;background:transparent;font-size:12px;line-height:24px;text-decoration:underline dotted;text-underline-offset:3px}.pcc-workspace .wellness .wellness-scale button.wellness-tick[aria-pressed=true]{background:var(--pale);font-weight:700;text-decoration:underline}
+.wellness-graph-area{position:relative;min-width:0;border-radius:6px;touch-action:pan-y;cursor:crosshair}.wellness-graph{display:block;overflow:visible}
+/* Marks use the accent or text colour at full strength, at least 3:1 on every theme's panel. */
+.wellness-grid{stroke:var(--subtext);stroke-opacity:.35;stroke-width:1}.wellness-cursor{stroke:var(--text);stroke-width:1;stroke-dasharray:3 4}
 .wellness-line{stroke:var(--accent);stroke-width:2.5;stroke-linecap:round}.wellness-dot{fill:var(--surface);stroke:var(--accent);stroke-width:2}.wellness-dot[data-picked=true]{fill:var(--accent)}
-.wellness-bar{fill:var(--accent);opacity:.6}.wellness-bar[data-picked=true]{opacity:1}
-.wellness-dates{display:flex;justify-content:space-between;gap:6px;padding-left:56px;color:var(--subtext);font-size:11px}
-.wellness-explore input{width:100%;accent-color:var(--accent)}
+.wellness-bar{fill:var(--accent)}.wellness-bar[data-picked=true]{stroke:var(--text);stroke-width:2}
+/* The casing keeps the trend and threshold lines apart from the bars behind them. */
+.wellness-casing{stroke:var(--surface);stroke-width:5;stroke-linecap:round}.wellness-trend{stroke:var(--text);stroke-width:2;stroke-linecap:round}.wellness-threshold-line{stroke:var(--text);stroke-width:1.5;stroke-dasharray:7 4}
+.wellness-stretch rect{fill:var(--accent);fill-opacity:.18}.wellness-stretch .wellness-stretch-mark{fill:var(--text);fill-opacity:1}
+.wellness-tooltip{position:absolute;top:0;z-index:1;display:grid;width:max-content;max-width:100%;padding:6px 10px;border:1px solid var(--subtext);border-radius:10px;background:var(--surface);box-shadow:var(--shadow);font-size:12px;pointer-events:none}.wellness-tooltip strong{font-size:14px}
+.wellness-dates{display:flex;justify-content:space-between;gap:6px;padding-left:56px;font-size:12px}
+.wellness-legend{display:flex;align-items:center;gap:8px;font-size:12px}.wellness-key{width:22px;border-top:2px solid var(--text)}
+.wellness-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.wellness-stretches{display:grid;gap:8px;font-size:13.5px}.wellness-stretches .wellness-actions{align-items:end}.wellness-stretches label input{max-width:160px}.pcc-workspace .wellness .wellness-stretches button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);font-weight:650}
+.wellness-stretches ul{display:grid;gap:4px;max-height:200px;overflow:auto;margin:0;padding:0;list-style:none}.wellness-stretches li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;padding:6px 10px;border:1px solid var(--border);border-radius:10px}
 .wellness summary{cursor:pointer;font-size:13px;color:var(--accent)}
 .wellness-table>div,.wellness-scroll{max-width:100%;max-height:280px;overflow:auto;margin-top:8px}
 .wellness table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.wellness th,.wellness td{padding:7px 10px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
+.wellness-entry-scroll{max-height:min(540px,70vh);overflow:auto;padding-right:6px}
 .wellness-entries,.wellness-medical,.wellness-steps{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .wellness-entries li{display:grid;grid-template-columns:minmax(110px,1.2fr) minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:6px 14px;padding:var(--home-row,12px) 0;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}.wellness-entries li>form,.wellness-entries li>.wellness-confirm{grid-column:1/-1}.wellness-entries [data-missing=true]{color:var(--subtext)}
 .wellness-medical li{display:grid;gap:8px;padding:14px;border-radius:14px;background:var(--bg);border:1px solid var(--border);overflow-wrap:anywhere}.wellness-medical li[data-ended=true] h4{color:var(--subtext)}

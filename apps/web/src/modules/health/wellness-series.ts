@@ -1,5 +1,4 @@
-// Turns recorded days into chart points. A point without a record is null, never
-// zero, and a line is never drawn across it.
+// Turns recorded days into chart points. A point without a record is null, never zero.
 import {date,validValue} from '../../../../api/src/modules/health/domain';
 import {monthOf,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type WellnessRange=7|30|90|'all';
@@ -33,15 +32,45 @@ export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,ra
  }
  return Object.freeze({unit,points:Object.freeze(points),recorded:values.length,total});
 }
+// Where the line from the last reading before the period crosses the period's first day.
+export function carriedIn(days:readonly WellnessDay[],metric:WellnessMetric,start:string,today:string):number|null{
+ const before=days.filter(day=>day.date<start&&day[metric]!==null).at(-1),first=inRange(days,metric,start,today)[0];
+ if(!before||!first)return null;
+ const from=before[metric]!;return Math.round(from+(first.value-from)*between(before.date,start)/between(before.date,first.date));
+}
+// Days each trend value averages, ending on its point, for daily, weekly and monthly charts.
+export const TREND_DAYS={day:7,week:28,month:91} as const;
+export function trendLine(days:readonly WellnessDay[],metric:WellnessMetric,series:Series):readonly (number|null)[]{
+ return series.points.map(point=>{const values=inRange(days,metric,addDays(point.to,1-TREND_DAYS[series.unit]),point.to);return values.length?mean(values.map(x=>x.value)):null;});
+}
+// A stretch starts and ends on a day at or above the value. Days below it, or not
+// recorded, are allowed while no `window` days of the stretch hold more than `breaks` of them.
+export const STRETCH_RULE={window:7,breaks:2,minimum:3} as const;
+export type Stretch=Readonly<{from:string;to:string;days:number;over:number}>;
+export function stepStretches(days:readonly WellnessDay[],threshold:number,from:string,to:string):readonly Stretch[]{
+ const found:Stretch[]=[];let start='',end='',over=0,missed:string[]=[];
+ const close=()=>{if(over>=STRETCH_RULE.minimum)found.push(Object.freeze({from:start,to:end,days:between(start,end)+1,over}));};
+ for(const {date:day,value} of inRange(days,'steps',from,to)){
+  if(value<threshold)continue;
+  let joins=over>0;
+  for(let miss=joins?addDays(end,1):day;joins&&miss<day;miss=addDays(miss,1)){
+   const earliest=missed.at(-STRETCH_RULE.breaks);
+   if(earliest!==undefined&&between(earliest,miss)<STRETCH_RULE.window)joins=false;else missed.push(miss);
+  }
+  if(!joins){close();start=day;over=0;missed=[];}
+  end=day;over++;
+ }
+ close();return Object.freeze(found);
+}
 // Plain arithmetic over recorded days only.
 export function summarise(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Summary{
  const values=inRange(days,metric,rangeStart(days,range,today),today),latest=values.at(-1)??null;
  return Object.freeze({latest,change:values.length>1?latest!.value-values[0]!.value:null,average:values.length?mean(values.map(x=>x.value)):null,recorded:values.length});
 }
 // Even, round axis marks. Steps start at zero; weight frames the recorded values.
-export function axisTicks(points:readonly SeriesPoint[],metric:WellnessMetric):readonly number[]{
+export function axisTicks(points:readonly SeriesPoint[],metric:WellnessMetric,include:readonly number[]=[]):readonly number[]{
  const values=points.flatMap(p=>p.value===null?[]:[p.value]);if(!values.length)return [];
- const low=metric==='steps'?0:Math.min(...values),high=Math.max(...values,metric==='steps'?100:0),rough=Math.max((high-low)/3,metric==='steps'?25:200),power=10**Math.floor(Math.log10(rough)),step=[1,2,2.5,5,10].map(n=>n*power).find(n=>n>=rough)!;
+ const low=metric==='steps'?0:Math.min(...values,...include),high=Math.max(...values,...include,metric==='steps'?100:0),rough=Math.max((high-low)/3,metric==='steps'?25:200),power=10**Math.floor(Math.log10(rough)),step=[1,2,2.5,5,10].map(n=>n*power).find(n=>n>=rough)!;
  const ticks:number[]=[];for(let at=Math.floor(low/step)*step;;at+=step){ticks.push(at);if(at>=high)break;}
  return ticks.length>1?ticks:[...ticks,ticks[0]!+step];
 }
