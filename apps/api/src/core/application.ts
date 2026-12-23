@@ -19,8 +19,8 @@ export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:Module
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
 export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
-const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',health:'health',notifications:'automation',automation:'automation'});
-const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
+const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',library:'notes',health:'health',notifications:'automation',automation:'automation'});
+const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],library:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 function secure(r:Response,api=true):Response{
  const h=new Headers();for(const k of ['Content-Type','ETag','Allow']){const v=r.headers.get(k);if(v!==null)h.set(k,v);}

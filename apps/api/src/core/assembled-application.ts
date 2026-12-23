@@ -3,6 +3,8 @@ import {createOwnerPrimaryGateway,type OwnerPrimaryGatewayPolicy} from './owner-
 import {createMountedDirectoryRoute,type GatewayDirectoryWritePort} from '../modules/gateway/directory-route';
 import {createNotesRoute} from '../modules/productivity/notes-route';
 import {envelopeBytes} from '../modules/productivity/note-envelope';
+import type {PrivateRecordBox} from './private-records';
+import {createLibraryRoute} from '../modules/library/library-route';
 import {createNotesSharedPort,type NotesSharedProofPort} from './notes-shared-admission';
 // Explicit authenticated composition. All feature reads use existing services and primary storage.
 // No default authority, provider, credential, mutation admission or scheduler.
@@ -57,7 +59,7 @@ export type ReadPorts=Readonly<{
  intelligence?:IntelligenceReadPort;
  publicNewsCache?:PublicNewsCachePort;
 }>;
-export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;ownerPrimaryProductivity?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryProductivityPolicy;cursorKey:CryptoKey}>;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>;gatewayDirectory?:GatewayDirectoryWritePort;ownerPrimaryGateway?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryGatewayPolicy}>};
+export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;ownerPrimaryProductivity?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryProductivityPolicy;cursorKey:CryptoKey}>;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>;gatewayDirectory?:GatewayDirectoryWritePort;ownerPrimaryGateway?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryGatewayPolicy}>;privateRecords?:Readonly<{db:AdmissionDatabase;box:PrivateRecordBox}>;ownerNotes?:boolean};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 function binding(c:ApplicationContext):ReadBinding{
  const {kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked}=c.principal;
@@ -201,7 +203,7 @@ function notesHandler(port:NonNullable<AssemblyOptions['notes']>,resolve:Resolve
  };
 }
 export function createAssembledApplication(options:AssemblyOptions){
- const {readPorts,productivityWrites,ownerPrimaryProductivity,healthWrites,finance,notes,gatewayShortcuts,gatewayDirectory,ownerPrimaryGateway,...auth}=options,clock=auth.clock??Date.now;
+ const {readPorts,productivityWrites,ownerPrimaryProductivity,healthWrites,finance,notes,gatewayShortcuts,gatewayDirectory,ownerPrimaryGateway,privateRecords,ownerNotes,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db&&(!productivityWrites.canonicalOnly||Object.is(productivityWrites.db,auth.db))?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;
@@ -226,6 +228,9 @@ export function createAssembledApplication(options:AssemblyOptions){
   // The notes mount is admitted only on the same authenticated primary DB and
   // with explicit independent proof; existing productivity routes remain intact.
   const notesRoute=notes&&Object.is(notes.db,auth.db)&&readPorts.productivity&&Object.is(notes.db,readPorts.productivity.db)?notesHandler(notes,resolve,auth.origin,clock):null;
+  // Notes and Prompts have their own feature and records: nothing here can hold back the planner.
+  // Mounted without a key too, so the pages can say they are unavailable.
+  const library=ownerNotes?createLibraryRoute(privateRecords&&Object.is(privateRecords.db,auth.db)?privateRecords:null,async(r,c)=>await fresh(resolve,r,binding(c),clock)!==null,clock):null;
   const financeRoute=finance&&Object.is(finance.db,auth.db)?createFinanceRoute(finance,resolve,auth.origin,clock):null;
   const g=readPorts.gateway;
   const primaryGateway=ownerPrimaryGateway&&!g&&!gatewayDirectory&&!gatewayShortcuts&&Object.is(ownerPrimaryGateway.db,auth.db)?createOwnerPrimaryGateway(ownerPrimaryGateway.db,ownerPrimaryGateway.policy,resolve,clock):null;
@@ -245,6 +250,7 @@ export function createAssembledApplication(options:AssemblyOptions){
    ...(publicNews?{intelligence:{enabled:true,read:createPublicNewsRead(publicNews,resolve,clock),mutate:createPublicNewsCacheRefresh(publicNews,resolve,clock)} as const}:{}),
    ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
    ...(primaryGateway?{gateway:{enabled:true,read:primaryGateway.directory,mutate:primaryGateway.directory,reconcile:primaryGateway.directory},'gateway-shortcuts':{enabled:true,read:primaryGateway.shortcuts,mutate:primaryGateway.shortcuts,reconcile:primaryGateway.shortcuts}} as const:{}),
+   ...(library?{notes:{enabled:true,read:library,mutate:library} as const}:{}),
    ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),
    ...(mountedIntelligence?{intelligence:{enabled:true,read:intelligenceRead(mountedIntelligence,resolve,clock),...(legacyIntelligence?{prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),legacyIntelligence,signal,clock);}}:{})} as const}:{}),
    ...(primary?{productivity:{enabled:true,read:primary.read,mutate:primary.mutate,reconcile:primary.reconcile} as const}:{}),

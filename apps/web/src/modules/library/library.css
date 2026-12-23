@@ -1,0 +1,31 @@
+/* Notes and Prompts: the homepage's panels, type and theme tokens. */
+.lib{max-width:1600px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap);min-width:0}
+.lib-status{display:grid;gap:8px}.lib-status:empty{display:none}.lib p{margin:0;overflow-wrap:anywhere}
+.lib-panel{min-width:0;display:grid;gap:14px;justify-items:start;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding);box-shadow:var(--shadow)}
+.lib-detail,.lib-editor{width:100%;max-width:900px;justify-self:center}
+.pcc-workspace .lib h3{font:500 25px/1.2 Georgia,serif;letter-spacing:-.02em;margin:0;overflow-wrap:anywhere}
+.lib-muted{color:var(--subtext);font-size:13px}
+.lib-notice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:12px;background:var(--pale);border:1px solid var(--border);font-size:14px}
+.pcc-workspace .lib button{min-height:40px;border-radius:11px;font-size:14px}
+.pcc-workspace .lib button.lib-primary,.pcc-workspace .lib button.lib-primary:hover:not(:disabled){background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:650}
+.pcc-workspace .lib button.lib-primary:hover:not(:disabled){filter:brightness(1.07)}
+.pcc-workspace .lib button.lib-danger{border-color:var(--warm);color:var(--warm);font-weight:650}
+.lib-tools{display:flex;flex-wrap:wrap;gap:10px}.pcc-workspace .lib-tools input{flex:1 1 220px;min-width:0;min-height:42px;padding:8px 14px;border-radius:12px}
+.lib-filter,.lib-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pcc-workspace .lib .lib-filter button{min-height:34px;padding:5px 14px;border-radius:99px;font-size:13px}
+.pcc-workspace .lib .lib-filter button[aria-pressed=true]{background:var(--pale);border-color:var(--accent);font-weight:600}
+.lib-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:var(--home-gap)}
+.lib-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow)}
+.lib-card[data-pinned=true]{border-color:var(--accent)}.lib-card>button:not(.lib-open){margin:0 8px 6px}
+.pcc-workspace .lib button.lib-open{display:flex;flex:1;flex-direction:column;align-items:stretch;gap:10px;width:100%;padding:10px 12px;border:0;background:transparent;text-align:left}
+.lib-open strong{font:500 20px/1.3 Georgia,serif;overflow-wrap:anywhere}
+.lib-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+.lib-open .lib-muted{margin-top:auto;overflow-wrap:anywhere}
+.lib-tags{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}.lib-tags li{padding:4px 12px;border-radius:99px;background:var(--pale);font-size:12.5px;overflow-wrap:anywhere}
+.lib-body{width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15.5px;line-height:1.65;padding:14px 0;border-block:1px solid var(--border)}
+.lib-editor fieldset{width:100%;min-width:0;display:grid;gap:14px;border:0;margin:0;padding:0}
+.lib-editor label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:600;color:var(--subtext)}
+.pcc-workspace .lib-editor :is(input,textarea){width:100%;min-width:0;padding:10px 12px;border-radius:12px;font-size:16px;font-weight:400}
+.pcc-workspace .lib-editor textarea{min-height:40dvh;resize:vertical;line-height:1.6}
+.lib-editor label.lib-check{display:flex;align-items:center;gap:8px;color:var(--text)}.pcc-workspace .lib-check input{width:auto}
+@media(max-width:700px){.lib-panel{border-radius:18px;padding:16px}.lib-tools button{flex:1 1 100%}}
