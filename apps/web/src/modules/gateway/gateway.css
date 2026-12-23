@@ -50,6 +50,12 @@
 .gateway .gw-card:hover,.gateway .gw-card:focus-within{border-color:var(--accent,Highlight)}
 .gateway .gw-card:has(.gw-card-link:focus-visible){outline:2px solid var(--accent,Highlight);outline-offset:2px}
 .gateway .gw-icon{display:grid;place-items:center;width:3rem;height:3rem;border-radius:13px;background:hsl(var(--gw-hue) 55% 30%);color:#fff;font:600 1.15rem/1 system-ui,sans-serif}
+/* Logos sit on white so dark marks stay visible in the dark theme. */
+.gateway .gw-icon.gw-logo{background:#fff}
+.gateway .gw-icon img{width:2.5rem;height:2.5rem;object-fit:contain}
+.gateway .gw-icon-editor{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-top:.7rem;font-size:.76rem}
+.gateway .gw-icon-preview{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
+.gateway .gw-icon-preview li{display:flex;align-items:center;gap:.6rem}
 /* The name's link stretches over the whole tile; the other controls sit above it. */
 .gateway .gw-card-link{color:var(--text,CanvasText);text-decoration:none}
 .gateway .gw-card-link::after{content:"";position:absolute;inset:0;border-radius:inherit}
