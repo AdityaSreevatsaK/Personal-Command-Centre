@@ -31,21 +31,23 @@ export function festivalDay(date:string,now:number):string{
  return part({weekday:'long'})+', '+part({day:'numeric',month:'long'})+(date.slice(0,4)===dayOf(now).slice(0,4)?'':' '+date.slice(0,4));
 }
 export const countdown=(days:number)=>days===0?'Today':days===1?'Tomorrow':'in '+days+' days';
-export const hasEligibleFeed=(view:View,now:number)=>(view.sources??[]).some(s=>s.nextAttemptAt===null||Date.parse(s.nextAttemptAt)<=now);
+export const eligibleFeeds=(view:View,now:number)=>(view.sources??[]).filter(s=>s.nextAttemptAt===null||Date.parse(s.nextAttemptAt)<=now);
+export const hasEligibleFeed=(view:View,now:number)=>eligibleFeeds(view,now).length>0;
 // Earliest next attempt, only while every feed is still waiting for its turn.
 function nextAttempt(view:View,now:number):string|null{
  return hasEligibleFeed(view,now)?null:(view.sources??[]).flatMap(s=>s.nextAttemptAt===null?[]:[s.nextAttemptAt]).sort()[0]??null;
 }
 // What happened to the last fetch, in terms of what is really saved. Null means
-// there are headlines and nothing to explain.
-export function newsNotice(view:View,{running,result}:NewsRefresh,now:number):string|null{
+// there are headlines and nothing to explain. A background refresh stays silent
+// while headlines are shown, because their age is already on the page.
+export function newsNotice(view:View,{running,automatic,result}:NewsRefresh,now:number):string|null{
  const {briefing}=view,due=nextAttempt(view,now),next=due===null?'':' The feeds can be tried again after '+formatPlannerInstant(due)+'.';
  if(briefing.data===null){
   if(running)return 'No headlines saved yet. Fetching them now…';
   if(result&&!result.ok)return 'Couldn’t fetch headlines: '+failureReason(result.failure)+'. Nothing is saved yet.'+next;
   return due===null?'No headlines saved yet.':'The news feeds were tried but returned no headlines.'+next;
  }
- if(running||!result)return null;
+ if(running||automatic||!result)return null;
  const saved=' Still showing headlines saved '+formatPlannerInstant(briefing.freshness.observedAt)+'.';
  if(!result.ok)return 'Couldn’t refresh: '+failureReason(result.failure)+'.'+saved;
  if(result.claimed===0)return 'No feeds are due yet.'+saved+next;

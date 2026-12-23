@@ -56,9 +56,17 @@ const AI=any('ai','artificial intelligence','machine learning','llms?','openai',
 const TECHNOLOGY=any('cyber ?attacks?','cyberattacks?','cyber incident','cybersecurity','data breach','software','semiconductors?','chip(?:s|makers?)?','nvidia','microsoft','xbox','iphone','spacex','starship','isro','quantum','robots?','data cent(?:re|er)s?','apple warns');
 const ECONOMY=any('inflation','central bank','rbi','sebi','gst','gdp','interest rates?','sensex','nifty','rupee','stock markets?','financial markets','banking','monetary policy','fiscal','budget deficit','trade (?:deals?|pacts?|deficit)','ipo','fdi','crude oil prices','economy raced','financial stress','hospitality investments','crore plan','cash withdrawals');
 const FEED_DESK:Readonly<Record<string,NewsDesk>>=Object.freeze({'ht-india':'national','ht-world':'international','ht-technology':'technology'});
+// A publisher's own section settles these desks when the title alone would not.
+const SECTION_DESKS:readonly (readonly [RegExp,NewsDesk])[]=[
+ [/^https:\/\/www\.thehindu\.com\/sport\//,'sport'],
+ [/^https:\/\/www\.thehindu\.com\/business\//,'economy'],
+ [/^https:\/\/www\.thehindu\.com\/news\/(?:national\/karnataka|cities\/(?:bangalore|mangalore|mysuru))\//i,'karnataka'],
+];
 // Politics stays with its feed (India or International) instead of emptying it.
-export function newsDesk(source:string,title:string):NewsDesk|null{
+export function newsDesk(source:string,title:string,url=''):NewsDesk|null{
  const home=FEED_DESK[source];if(!home)return null;
+ const section=SECTION_DESKS.find(([pattern])=>pattern.test(url))?.[1];
+ if(section)return section==='economy'&&AI.test(title)?'ai_ml':section;
  if(home==='technology')return AI.test(title)&&!lowImportance(title)?'ai_ml':home;
  if(SPORT.test(title))return 'sport';
  if(home==='national'&&KARNATAKA.test(title))return 'karnataka';

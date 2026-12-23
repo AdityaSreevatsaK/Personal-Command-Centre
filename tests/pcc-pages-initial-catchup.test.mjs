@@ -18,8 +18,8 @@ test('postflight labels the first exact failing class and retains all status and
  const paths=['/','/.well-known/oauth-cimd','/api/v1/auth/session','/api/v1/me','/'+asset,'/_worker.js'];
  const good=[()=>new Response('Sign in'),()=>Response.json(metadata),()=>new Response(null,{status:401}),()=>new Response(null,{status:403}),()=>new Response(null,{status:401}),()=>new Response(null,{status:404})];
  const codes=postflightCodes.slice(1);
- const run=(bad=-1,override=()=>new Response('private failure',{status:500}))=>{const called=[];return {called,smoke:()=>smokeProduction(origin,[asset],async(url,opts)=>{assert.equal(opts.redirect,'error');assert.equal(opts.cache,'no-store');const p=new URL(url).pathname,idx=paths.indexOf(p);assert.ok(idx>=0);called.push(p);return idx===bad?override():good[idx]();})}};
- const success=run();await success.smoke();assert.deepEqual(success.called,paths);
+ const run=(bad=-1,override=()=>new Response('private failure',{status:500}))=>{const called=[],signals=new Set();return {called,signals,smoke:()=>smokeProduction(origin,[asset],async(url,opts)=>{assert.equal(opts.redirect,'error');assert.equal(opts.cache,'no-store');assert.ok(opts.signal instanceof AbortSignal);signals.add(opts.signal);const p=new URL(url).pathname,idx=paths.indexOf(p);assert.ok(idx>=0);called.push(p);return idx===bad?override():good[idx]();})}};
+ const success=run();await success.smoke();assert.deepEqual(success.called,paths);assert.equal(success.signals.size,paths.length,'every probe has its own time limit');
  for(let i=0;i<paths.length;i++){const x=run(i);await assert.rejects(x.smoke(),e=>e.message===codes[i]);assert.deepEqual(x.called,paths.slice(0,i+1));}
  for(const [i,bad] of [[0,()=>new Response('missing')],[1,()=>Response.json({...metadata,redirect_uris:[]})],[1,()=>new Response('invalid')],[2,()=>new Response(null,{status:200})],[3,()=>new Response(null,{status:404})],[4,()=>new Response(null,{status:404})],[5,()=>new Response(null,{status:200})],[4,()=>{throw Error('private network detail')} ]])await assert.rejects(run(i,bad).smoke(),e=>e.message===codes[i]);
 });

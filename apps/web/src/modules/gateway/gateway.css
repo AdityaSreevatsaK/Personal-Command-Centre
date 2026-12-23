@@ -63,3 +63,24 @@
 .gateway .gw-skeleton span{height:90px;border-radius:9px;background:var(--surface-2,var(--pale,Canvas));border:1px solid var(--border,GrayText)}
 .gateway .gw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:600px){.gateway .gw-header{align-items:flex-start}.gateway .gw-header .gateway-actions{width:100%}.gateway .gateway-category ul{grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr))}.gateway .gw-category-heading .gateway-actions{margin-inline-start:0}.gateway .gateway-forms fieldset label{flex-basis:100%}.gateway .gateway-forms fieldset label:has(input[type=number]){flex-basis:5rem}}
+
+/* Homepage surfaces. */
+.gateway .gw-card,.gateway .gw-empty,.gateway .gateway-forms,.gateway .gw-utility>section{border-radius:var(--panel-radius,18px)}
+.gateway .gw-card,.gateway .gateway-forms{box-shadow:var(--shadow,none)}
+.gateway .gw-card{padding:1rem}
+.gateway .gateway-forms,.gateway .gw-utility>section{padding:var(--home-padding,1rem)}
+.gateway .gw-category-heading h3{font-size:1.45rem;letter-spacing:-.02em}
+.gateway>p:empty{position:absolute}
+/* The workspace prefix outranks the generic workspace button rule. */
+.pcc-workspace .gateway .gw-primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.pcc-workspace .gateway button[aria-pressed=true]{background:var(--pale);border-color:var(--accent);font-weight:700}
+.pcc-workspace .gateway .gw-tabs button:not([aria-pressed=true]){background:transparent;border-color:transparent;color:var(--subtext)}
+.pcc-workspace .gateway .gw-categories button{border-radius:999px}
+.pcc-workspace .gateway .gw-search button{border:0;background:transparent}
+/* Import and export: long addresses wrap and checkboxes keep their natural size. */
+.gateway .gw-utility>section{grid-template-columns:minmax(0,1fr);color:var(--text)}
+.gateway .gw-utility label{display:flex;align-items:center;gap:.6rem;overflow-wrap:anywhere}
+.gateway .gw-utility label:has(input[type=file]){flex-wrap:wrap}
+.gateway .gw-utility li{overflow-wrap:anywhere}
+.gateway .gw-utility fieldset{flex-direction:column;align-items:stretch}
+.gateway input[type=checkbox]{flex:none;width:18px;height:18px;min-height:0;padding:0;accent-color:var(--accent)}

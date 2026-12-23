@@ -77,3 +77,5 @@
  .festival-item[data-size=line] .festival-art{width:76px}
  .festival-item[data-size=line] .festival-when{min-width:58px;padding:7px 5px}
 }
+.festival-item{border-radius:var(--panel-radius,18px)}
+.pcc-workspace .intel-editorial .festival-filters button{border-radius:999px;padding:6px 14px;font-size:13px}
