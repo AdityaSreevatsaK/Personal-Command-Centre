@@ -2,7 +2,7 @@ const test=require('node:test'),a=require('node:assert/strict'),fs=require('node
 const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
-const {parseCsv,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
+const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
 const {planDaySave}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
@@ -64,11 +64,39 @@ test('a form sends nothing over a change it has not shown',()=>{
  // A change to another day of the month is nothing this form could overwrite.
  a.equal(planDaySave(data(3,day('2026-01-29',5),seen),seen,typed,false).expected,3);
 });
-test('Pacer CSV: quoting, units, disagreeing rows and damaged files',()=>{
- const bytes=text=>new TextEncoder().encode(text);
- const table=parseCsv(bytes('\ufeffDate,Steps,Weight,Note\r\n2026-01-02,100,150,"a, ""quoted""\nnote"\r\n2026-01-02 21:30,100,,\r\n2026-01-03,5,,\r\n2026-01-03,6,,\r\n2026-13-01,1,,\r\n2026-01-04,"1,000",-1,\r\n2099-01-01,1,,\r\n\r\n\r\n'));
- const result=normalisePacer(table,{dateColumn:0,stepsColumn:1,weightColumn:2,dateFormat:'ISO',weightUnit:'lb',today:'2026-02-01'});
+const bytes=text=>new TextEncoder().encode(text);
+const read=text=>csvTable(readCsv(bytes(text)));
+const mapped={dateColumn:0,stepsColumn:1,weightColumn:2,dateFormat:'ISO',weightUnit:'kg',today:'2026-02-01'};
+test('Pacer CSV: quoting, units and disagreeing rows',()=>{
+ const table=read('\ufeffDate,Steps,Weight,Note\r\n2026-01-02,100,150,"a, ""quoted""\nnote"\r\n2026-01-02 21:30,100,,\r\n2026-01-03,5,,\r\n2026-01-03,6,,\r\n2026-13-01,1,,\r\n2026-01-04,"1,000",-1,\r\n2099-01-01,1,,\r\n\r\n\r\n');
+ const result=normalisePacer(table,{...mapped,weightUnit:'lb'});
  a.deepEqual(result.rows,[{date:'2026-01-02',metric:'steps',value:100},{date:'2026-01-02',metric:'weightG',value:68039}]);
- a.deepEqual(result.issues.map(x=>x.code),['REPEATED','CONFLICT','CONFLICT','INVALID_DATE','INVALID_STEPS','INVALID_WEIGHT','FUTURE_DATE']);
- for(const bad of ['','Date,Steps\r\n','Date,Steps\n2026-01-01','Date,Steps\n\n2026-01-01,1','Date,Steps\n"2026-01-01,1','Date,Date\n1,2','Date,Steps\n1,2\0'])a.throws(()=>parseCsv(bytes(bad)),{message:'INVALID_CSV'},JSON.stringify(bad));
+ a.deepEqual(result.issues.map(x=>[x.line,x.code]),[[4,'REPEATED'],[5,'CONFLICT'],[6,'CONFLICT'],[7,'INVALID_DATE'],[8,'INVALID_STEPS'],[8,'INVALID_WEIGHT'],[9,'FUTURE_DATE']]);
+});
+test('Pacer CSV: title lines, odd headings, uneven rows and other separators',()=>{
+ const table=read('Export;made 2026-01-31\n\nDate;Steps;Weight;Steps;;\n2 Jan 2026;100;70,5;7;;\n3 Jan 2026;200\n4 Jan 2026;1;000;70;9;;shifted\n');
+ a.deepEqual(table.header,['Date','Steps (column 2)','Weight','Steps (column 4)']);
+ const result=normalisePacer(table,mapped);
+ a.deepEqual(result.rows,[{date:'2026-01-02',metric:'steps',value:100},{date:'2026-01-02',metric:'weightG',value:70500},{date:'2026-01-03',metric:'steps',value:200}]);
+ a.deepEqual(result.issues,[{line:6,code:'UNEVEN'}]);
+ // An unquoted thousands separator must not be read as the number 1.
+ a.deepEqual(normalisePacer(read('Date\tSteps\tWeight\n01/02/26\t5\t\n'),{...mapped,dateFormat:'DMY'}).rows,[{date:'2026-02-01',metric:'steps',value:5}]);
+ a.deepEqual(normalisePacer(read('Date,Steps,,\n2026-01-02,1,000,,\n'),{...mapped,weightColumn:null}).rows.length,0);
+});
+test('Pacer CSV: several step rows in a day are combined only as chosen and never counted twice',()=>{
+ const table=read('Time,Steps,Weight\n2026-01-02 08:00,100,\n2026-01-02 09:00,100,\n2026-01-02 09:00,100,\n2026-01-02 18:00,50,\n2026-01-03 08:00,10,\n2026-01-03 09:00,x,\n');
+ a.equal(repeatedStepDays(table,mapped),2);
+ const steps=rule=>normalisePacer(table,{...mapped,stepsRule:rule});
+ a.deepEqual(steps('SUM').rows,[{date:'2026-01-02',metric:'steps',value:250}]);
+ a.equal(steps('SUM').combinedDays,1);
+ // The repeated line counts once, and a day with an unreadable row is not saved short.
+ a.deepEqual(steps('SUM').issues,[{line:4,code:'REPEATED'},{line:6,code:'DAY_LEFT_OUT'},{line:7,code:'INVALID_STEPS'}]);
+ a.deepEqual(steps('MAX').rows,[{date:'2026-01-02',metric:'steps',value:100}]);
+ // With no choice, differing values are never added or picked between.
+ a.deepEqual(steps(null).rows,[{date:'2026-01-03',metric:'steps',value:10}]);
+});
+test('Pacer CSV: a damaged file says what is wrong and where, without repeating it',()=>{
+ for(const [text,message] of [['',/empty/],['just one column\n1\n',/No heading row/],['Date,Steps\r\n',/^Line 1: there are no rows/],['Date,Steps\n\n2026-01-01,"SECRET',/^Line 3: a quote is opened/],['Date,Steps\n2026-01-01,"1"SECRET\n',/^Line 2: there is text straight after/],['Date,Steps\nSECRET\0,2',/^Line 2: the file is not plain text/]])
+  a.throws(()=>read(text),error=>message.test(error.message)&&!error.message.includes('SECRET'),JSON.stringify(text));
+ a.throws(()=>readCsv(Uint8Array.from([...bytes('Date,Steps\n'),0xff,10])),{message:/^Line 2: the text is not UTF-8/});
 });

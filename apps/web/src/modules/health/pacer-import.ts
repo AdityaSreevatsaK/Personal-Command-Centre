@@ -1,74 +1,170 @@
 // Reads a Pacer export inside the browser. No network, storage or logging.
-// Pacer's real column layout has not been confirmed, so nothing is assumed from
-// the headings: the owner chooses each column, the date order and the weight unit.
+// Pacer's real column layout has not been confirmed, so the file's shape is read
+// tolerantly and nothing is assumed about meaning: the owner chooses each column,
+// the date order, the weight unit and how several step rows for a day combine.
+// Error messages give a line number and never repeat anything from the file.
 import {date,validValue} from '../../../../api/src/modules/health/domain';
 import {MAX_IMPORT_MONTHS,monthOf,type ImportRow,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type DateFormat='ISO'|'DMY'|'MDY';
 export type WeightUnit='kg'|'lb'|'g';
-export type PacerMapping=Readonly<{dateColumn:number;stepsColumn:number|null;weightColumn:number|null;dateFormat:DateFormat;weightUnit:WeightUnit;today:string}>;
-export type PacerIssue=Readonly<{row:number;code:'INVALID_DATE'|'FUTURE_DATE'|'INVALID_STEPS'|'INVALID_WEIGHT'|'EMPTY'|'REPEATED'|'CONFLICT'}>;
-export type CsvTable=readonly (readonly string[])[];
-export const MAX_CSV_BYTES=1024*1024,MAX_CSV_ROWS=5000,MAX_CSV_COLUMNS=32,MAX_CELL=512;
-const invalid=()=>Error('INVALID_CSV');
-// Strict UTF-8, commas and standard quotes; the separator is never guessed.
-export function parseCsv(bytes:Uint8Array):CsvTable{
- if(bytes.length===0||bytes.length>MAX_CSV_BYTES)throw invalid();
- let s:string;try{s=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw invalid();}
- if(s.includes('\0'))throw invalid();
- const rows:string[][]=[];let row:string[]=[],field='',state:'start'|'plain'|'quoted'|'closed'='start';
- const pushField=()=>{if(row.length>=MAX_CSV_COLUMNS)throw invalid();row.push(field);field='';state='start';};
- const pushRow=()=>{pushField();if(rows.length>MAX_CSV_ROWS)throw invalid();rows.push(row);row=[];};
- for(let i=0;i<s.length;i++){
-  const c=s[i]!;
-  if(state==='quoted'){if(c!=='"')field+=c;else if(s[i+1]==='"'){field+='"';i++;}else state='closed';}
-  else if(c===',')pushField();
-  else if(c==='\r'||c==='\n'){if(c==='\r'){if(s[i+1]!=='\n')throw invalid();i++;}pushRow();}
-  else if(state==='closed'||c==='"'&&state!=='start')throw invalid();
-  else if(c==='"')state='quoted';
-  else{field+=c;state='plain';}
-  if(field.length>MAX_CELL)throw invalid();
+export type StepsRule='SUM'|'MAX';
+export type PacerMapping=Readonly<{dateColumn:number;stepsColumn:number|null;weightColumn:number|null;dateFormat:DateFormat;weightUnit:WeightUnit;today:string;stepsRule?:StepsRule|null}>;
+export type PacerIssue=Readonly<{line:number;code:'INVALID_DATE'|'FUTURE_DATE'|'INVALID_STEPS'|'INVALID_WEIGHT'|'EMPTY'|'REPEATED'|'CONFLICT'|'UNEVEN'|'DAY_LEFT_OUT'|'TOTAL_TOO_HIGH'}>;
+export type CsvRecord=Readonly<{line:number;cells:readonly string[]}>;
+// Heading is the position in records of the row that looks like the column names.
+export type CsvFile=Readonly<{records:readonly CsvRecord[];heading:number}>;
+export type CsvTable=Readonly<{header:readonly string[];rows:readonly (CsvRecord&Readonly<{uneven:boolean}>)[]}>;
+export const MAX_CSV_BYTES=5*1024*1024,MAX_CSV_ROWS=50000,MAX_CSV_COLUMNS=64,MAX_CELL=4096;
+export class CsvError extends Error{}
+const at=(line:number,what:string)=>new CsvError('Line '+line+': '+what);
+const filled=(cell:string)=>cell.trim()!=='';
+function decode(bytes:Uint8Array):string{
+ if(bytes.length===0)throw new CsvError('The file is empty.');
+ if(bytes.length>MAX_CSV_BYTES)throw new CsvError('The file is larger than 5 MB.');
+ if(bytes[0]===0xff&&bytes[1]===0xfe||bytes[0]===0xfe&&bytes[1]===0xff)throw new CsvError('The file is saved as UTF-16. Save it as UTF-8 CSV and choose it again.');
+ const utf8=new TextDecoder('utf-8',{fatal:true});let s:string;
+ try{s=utf8.decode(bytes);}catch{
+  // A line break is never part of a longer UTF-8 character, so lines can be tried one by one.
+  for(let start=0,line=1;start<bytes.length;line++){
+   const end=bytes.indexOf(10,start),next=end<0?bytes.length:end+1;
+   try{utf8.decode(bytes.subarray(start,next));}catch{throw at(line,'the text is not UTF-8. Save the file as UTF-8 CSV and choose it again.');}
+   start=next;
+  }
+  throw new CsvError('The file is not UTF-8 text.');
  }
- if((state as string)==='quoted')throw invalid();if(row.length||(state as string)!=='start')pushRow();
- // Blank lines at the end are not data. One inside the file still refuses it.
- while(rows.length&&rows.at(-1)!.length===1&&rows.at(-1)![0]==='')rows.pop();
- const header=rows[0];
- if(!header||header.length<2||rows.length<2||header.some(x=>!x.trim()||/[\u0000-\u001f\u007f]/.test(x))||new Set(header.map(x=>x.trim().toLowerCase())).size!==header.length||rows.some(r=>r.length!==header.length))throw invalid();
- return Object.freeze(rows.map(r=>Object.freeze(r)));
+ const nul=s.indexOf('\0');if(nul>=0)throw at(s.slice(0,nul).split('\n').length,'the file is not plain text.');
+ return s;
 }
-// A time after the date is allowed and ignored. Several values on one day must then agree.
+// The separator that splits the most lines into the same number of columns.
+// Commas are tried last because they also appear inside values.
+function delimiterOf(s:string):string{
+ const lines=s.split(/\r\n?|\n/,200).map(line=>line.replace(/"[^"]*"/g,''));let best=',',bestLines=0,bestWidth=0;
+ for(const delimiter of ['\t',';',',']){
+  const tally=new Map<number,number>();
+  for(const line of lines){const parts=line.split(delimiter);while(parts.length&&!filled(parts.at(-1)!))parts.pop();if(parts.length>1)tally.set(parts.length,(tally.get(parts.length)??0)+1);}
+  for(const [width,n] of tally)if(n>bestLines||n===bestLines&&width>bestWidth){best=delimiter;bestLines=n;bestWidth=width;}
+ }
+ return best;
+}
+// Standard quoting. Blank lines are skipped, and a quote inside an unquoted value is ordinary text.
+function readRecords(s:string,delimiter:string):CsvRecord[]{
+ const records:CsvRecord[]=[];let row:string[]=[],field='',state:'start'|'plain'|'quoted'|'closed'='start',line=1,first=1,quoteLine=1;
+ const pushField=()=>{if(row.length>=MAX_CSV_COLUMNS)throw at(first,'more than '+MAX_CSV_COLUMNS+' columns.');row.push(field);field='';state='start';};
+ const pushRow=()=>{pushField();if(row.some(filled)){if(records.length>MAX_CSV_ROWS)throw at(first,'the file has more than '+MAX_CSV_ROWS.toLocaleString('en-GB')+' rows.');records.push(Object.freeze({line:first,cells:Object.freeze(row)}));}row=[];};
+ for(let i=0;i<s.length;i++){
+  const c=s[i]!,newline=c==='\n'||c==='\r'&&s[i+1]!=='\n';
+  if(state==='quoted'){if(c!=='"'){field+=c;if(newline)line++;}else if(s[i+1]==='"'){field+='"';i++;}else state='closed';}
+  else if(c===delimiter)pushField();
+  else if(c==='\r'||c==='\n'){if(c==='\r'&&s[i+1]==='\n')i++;pushRow();first=++line;}
+  else if(state==='closed'){if(c!==' ')throw at(line,'there is text straight after a closing quote.');}
+  else if(c==='"'&&!filled(field)){field='';state='quoted';quoteLine=line;}
+  else{field+=c;state='plain';}
+  if(field.length>MAX_CELL)throw at(state==='quoted'?quoteLine:line,'a value is longer than '+MAX_CELL+' characters. Check for a quote that is never closed.');
+ }
+ if((state as string)==='quoted')throw at(quoteLine,'a quote is opened and never closed.');
+ if(row.length||(state as string)!=='start')pushRow();
+ return records;
+}
+// Exports may put title or summary lines first. The heading is the last row without
+// a date that sits above the first full-width row with one.
+function headingOf(records:readonly CsvRecord[]):number{
+ const width=(r:CsvRecord)=>r.cells.reduce((n,cell,i)=>filled(cell)?i+1:n,0),wide=(r:CsvRecord)=>r.cells.filter(filled).length>1;
+ const dated=records.map(r=>r.cells.some(cell=>(['ISO','DMY','MDY'] as const).some(f=>readDate(cell.trim(),f)!==null)));
+ const tally=new Map<number,number>();records.forEach((r,i)=>{if(dated[i])tally.set(width(r),(tally.get(width(r))??0)+1);});
+ const usual=[...tally].sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]?.[0]??0;
+ let candidate=-1;
+ for(const [i,r] of records.entries()){
+  if(!dated[i]){if(wide(r))candidate=i;}
+  else if(candidate>=0&&width(r)>=usual)return candidate;
+ }
+ return records.findIndex(wide);
+}
+export function readCsv(bytes:Uint8Array):CsvFile{
+ const s=decode(bytes),records=readRecords(s,delimiterOf(s)),heading=headingOf(records);
+ if(heading<0)throw new CsvError('No heading row was found. The file needs at least two columns separated by commas, semicolons or tabs.');
+ return Object.freeze({records:Object.freeze(records),heading});
+}
+export function csvTable(file:CsvFile,heading=file.heading):CsvTable{
+ const head=file.records[heading];if(!head)throw new CsvError('That heading row is not in the file.');
+ const names=head.cells.map(cell=>cell.replace(/[\u0000-\u001f\u007f]+/g,' ').trim()),lastNamed=names.reduce((n,name,i)=>name?i:n,-1);
+ // A long row with data past the last heading has probably shifted, for example an
+ // unquoted 1,000, so it is marked and never read.
+ const data=file.records.slice(heading+1).map(r=>({line:r.line,cells:names.map((_,i)=>r.cells[i]??''),uneven:r.cells.length>names.length&&r.cells.some((cell,i)=>i>lastNamed&&filled(cell))}));
+ if(!data.length)throw at(head.line,'there are no rows below this heading row.');
+ const kept=names.map((_,i)=>i).filter(i=>names[i]||data.some(r=>!r.uneven&&filled(r.cells[i]!)));
+ if(kept.length<2)throw at(head.line,'fewer than two columns have anything in them.');
+ const repeated=(name:string)=>names.filter(x=>x.toLowerCase()===name.toLowerCase()).length>1;
+ const header=kept.map(i=>{const name=names[i]!;return !name?'Column '+(i+1)+' (no heading)':repeated(name)?name+' (column '+(i+1)+')':name;});
+ return Object.freeze({header:Object.freeze(header),rows:Object.freeze(data.map(r=>Object.freeze({line:r.line,cells:Object.freeze(kept.map(i=>r.cells[i]!)),uneven:r.uneven})))});
+}
+const MONTH_NAMES=['january','february','march','april','may','june','july','august','september','october','november','december'];
+const monthNumber=(name:string)=>{const lower=name.toLowerCase(),i=MONTH_NAMES.findIndex(m=>m.startsWith(lower==='sept'?'sep':lower));return i<0?'':String(i+1);};
+const WEEKDAY=/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,? +/i;
+const TIME=/(?:,? +|T)\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?: ?[AaPp]\.?[Mm]\.?)?(?: ?(?:Z|(?:GMT|UTC)?[+-]\d{1,2}:?\d{2}|GMT|UTC|IST))?$/;
+// The day is taken as written, with no time zone conversion. A month written as a
+// word cannot be mistaken, so it is accepted whichever order was chosen.
 function readDate(raw:string,format:DateFormat):string|null{
- const day=raw.replace(/[ T]\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?: ?[AaPp][Mm]|Z)?$/,'');
- if(format==='ISO')return date(day)?day:null;
- const m=/^(\d{1,2})([/.-])(\d{1,2})\2(\d{4})$/.exec(day);if(!m)return null;
- const a=m[1]!.padStart(2,'0'),b=m[3]!.padStart(2,'0'),result=m[4]+'-'+(format==='DMY'?b+'-'+a:a+'-'+b);return date(result)?result:null;
+ const text=raw.replace(WEEKDAY,'').replace(TIME,'');let y='',m='',d='',x:RegExpExecArray|null;
+ if(x=/^(\d{1,2})[ -]([A-Za-z]{3,9})\.?,?[ -](\d{4}|\d{2})$/.exec(text))[,d='',m='',y='']=x,m=monthNumber(m);
+ else if(x=/^([A-Za-z]{3,9})\.?[ -](\d{1,2}),?[ -](\d{4})$/.exec(text))[,m='',d='',y='']=x,m=monthNumber(m);
+ else if(format==='ISO'){if(x=/^(\d{4})([/.-])(\d{1,2})\2(\d{1,2})$/.exec(text))[,y='',,m='',d='']=x;else if(x=/^(\d{4})(\d{2})(\d{2})$/.exec(text))[,y='',m='',d='']=x;}
+ else if(x=/^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(text)){const [,a='',,b='',year='']=x;y=year;[d,m]=format==='DMY'?[a,b]:[b,a];}
+ const result=(y.length===2?'20'+y:y)+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0');
+ return date(result)?result:null;
 }
 function readValue(raw:string,metric:WellnessMetric,unit:WeightUnit):number|null{
- if(!(metric==='steps'?/^\d{1,7}$/:/^\d{1,7}(?:\.\d{1,6})?$/).test(raw))return null;
- const value=metric==='steps'?Number(raw):Math.round(Number(raw)*(unit==='kg'?1000:unit==='lb'?453.59237:1));
+ // A comma before one or two digits can only be a decimal comma.
+ const text=metric==='steps'?raw:raw.replace(/^(\d+),(\d{1,2})$/,'$1.$2');
+ if(!(metric==='steps'?/^\d{1,7}$/:/^\d{1,7}(?:\.\d{1,6})?$/).test(text))return null;
+ const value=metric==='steps'?Number(text):Math.round(Number(text)*(unit==='kg'?1000:unit==='lb'?453.59237:1));
  return validValue(metric,value)?value as number:null;
 }
-export function normalisePacer(table:CsvTable,o:PacerMapping):Readonly<{rows:readonly ImportRow[];issues:readonly PacerIssue[]}>{
- const header=table[0],columns=[o.dateColumn,o.stepsColumn,o.weightColumn].filter((x):x is number=>x!==null);
- if(!header||table.length>MAX_CSV_ROWS+1||!date(o.today)||columns.length<2||new Set(columns).size!==columns.length||columns.some(c=>!Number.isInteger(c)||c<0||c>=header.length))throw invalid();
- const found=new Map<string,{entry:ImportRow;row:number}>(),clashes=new Set<string>(),issues:PacerIssue[]=[];
- for(let i=1;i<table.length;i++){
-  const cells=table[i]!,row=i+1,day=readDate(cells[o.dateColumn]!.trim(),o.dateFormat),issue=(code:PacerIssue['code'],at=row)=>{issues.push(Object.freeze({row:at,code}));};
-  if(!day){issue('INVALID_DATE');continue;}if(day>o.today){issue('FUTURE_DATE');continue;}
+// Days with steps on more than one differing row, where the owner must say how to combine them.
+export function repeatedStepDays(table:CsvTable,o:Pick<PacerMapping,'dateColumn'|'stepsColumn'|'dateFormat'>):number{
+ const days=new Map<string,Set<string>>();
+ for(const {cells,uneven} of table.rows){
+  const day=readDate(cells[o.dateColumn]?.trim()??'',o.dateFormat);
+  if(uneven||!day||o.stepsColumn===null||!filled(cells[o.stepsColumn]??''))continue;
+  days.set(day,(days.get(day)??new Set()).add(JSON.stringify(cells)));
+ }
+ return [...days.values()].filter(rows=>rows.size>1).length;
+}
+export function normalisePacer(table:CsvTable,o:PacerMapping):Readonly<{rows:readonly ImportRow[];issues:readonly PacerIssue[];combinedDays:number}>{
+ const columns=[o.dateColumn,o.stepsColumn,o.weightColumn].filter((x):x is number=>x!==null);
+ if(!date(o.today)||columns.length<2||new Set(columns).size!==columns.length||columns.some(c=>!Number.isInteger(c)||c<0||c>=table.header.length))throw new CsvError('Choose a day column and a different column for each value.');
+ const rule=o.stepsColumn===null?null:o.stepsRule??null;
+ const found=new Map<string,{entry:ImportRow;line:number}>(),clashes=new Set<string>(),issues:PacerIssue[]=[],issue=(code:PacerIssue['code'],line:number)=>{issues.push(Object.freeze({line,code}));};
+ const steps=new Map<string,{value:number;rows:number;line:number}>(),incomplete=new Set<string>(),seen=new Set<string>();
+ for(const {line,cells,uneven} of table.rows){
+  const day=readDate(cells[o.dateColumn]!.trim(),o.dateFormat);
+  // A day with an unreadable row would get a total that is too low.
+  if(uneven){issue('UNEVEN',line);if(day&&rule)incomplete.add(day);continue;}
+  if(!day){issue('INVALID_DATE',line);continue;}if(day>o.today){issue('FUTURE_DATE',line);continue;}
+  // An identical row is taken to be the same record exported twice, never a second walk.
+  if(rule){const same=JSON.stringify(cells);if(seen.has(same)){issue('REPEATED',line);continue;}seen.add(same);}
   let empty=true;
   for(const [column,metric] of [[o.stepsColumn,'steps'],[o.weightColumn,'weightG']] as const){
    const raw=column===null?'':cells[column]!.trim();if(!raw)continue;empty=false;
-   const value=readValue(raw,metric,o.weightUnit),key=day+metric;if(value===null){issue(metric==='steps'?'INVALID_STEPS':'INVALID_WEIGHT');continue;}
+   const value=readValue(raw,metric,o.weightUnit),key=day+metric;
+   if(value===null){issue(metric==='steps'?'INVALID_STEPS':'INVALID_WEIGHT',line);if(metric==='steps'&&rule)incomplete.add(day);continue;}
+   if(metric==='steps'&&rule){const total=steps.get(day);if(!total)steps.set(day,{value,rows:1,line});else{total.value=rule==='SUM'?total.value+value:Math.max(total.value,value);total.rows++;}continue;}
    const first=found.get(key);
-   if(clashes.has(key))issue('CONFLICT');
-   else if(!first)found.set(key,{entry:Object.freeze({date:day,metric,value}),row});
-   else if(first.entry.value===value)issue('REPEATED');
+   if(clashes.has(key))issue('CONFLICT',line);
+   else if(!first)found.set(key,{entry:Object.freeze({date:day,metric,value}),line});
+   else if(first.entry.value===value)issue('REPEATED',line);
    // Which of two different values is right is not ours to guess, so neither is used.
-   else{found.delete(key);clashes.add(key);issue('CONFLICT',first.row);issue('CONFLICT');}
+   else{found.delete(key);clashes.add(key);issue('CONFLICT',first.line);issue('CONFLICT',line);}
   }
-  if(empty)issue('EMPTY');
+  if(empty)issue('EMPTY',line);
+ }
+ let combinedDays=0;
+ for(const [day,total] of steps){
+  if(incomplete.has(day))issue('DAY_LEFT_OUT',total.line);
+  else if(!validValue('steps',total.value))issue('TOTAL_TOO_HIGH',total.line);
+  else{found.set(day+'steps',{entry:Object.freeze({date:day,metric:'steps',value:total.value}),line:total.line});if(total.rows>1)combinedDays++;}
  }
  const rows=[...found.values()].map(x=>x.entry).sort((a,b)=>a.date+a.metric<b.date+b.metric?-1:1);
- return Object.freeze({rows:Object.freeze(rows),issues:Object.freeze(issues)});
+ return Object.freeze({rows:Object.freeze(rows),issues:Object.freeze(issues.sort((a,b)=>a.line-b.line)),combinedDays});
 }
 // Whole months per request, so a month is changed once and the server work stays small.
 export function importBatches(rows:readonly ImportRow[]):readonly (readonly ImportRow[])[]{
