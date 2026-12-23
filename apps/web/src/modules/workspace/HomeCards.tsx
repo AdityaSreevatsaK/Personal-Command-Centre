@@ -4,10 +4,11 @@ import {plannerToday} from '../productivity/planner-fields';
 import {quickAddCommand,type QuickAdd,type QuickAddDue} from '../productivity/quick-add';
 import {festivalDetail} from '../intelligence/festival-year-model';
 import {NewsImage} from '../intelligence/NewsImage';
-import {LABELS,type Festival,type Headline,type View} from '../intelligence/public-intelligence-model';
+import {LABELS,type Category,type Festival,type Headline,type View} from '../intelligence/public-intelligence-model';
 import {countdown,festivalDay,hasEligibleFeed,homeHeadlines,newsNotice,type UpcomingFestival} from './home-briefing';
 import {firstShortcuts,type HomeShortcuts} from './home-shortcuts';
 import type {Week} from './home-week';
+import {eventTime} from '../calendar/CalendarViews';
 import {HomeIcon,type HomeIconName} from './HomeIcon';
 import type {NewsRefresh,PublicNews} from './public-news';
 import {failureReason,type Reading} from './resilient-read';
@@ -44,13 +45,17 @@ export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSave
  </form>;
 }
 
-export function WeekAhead({week,known,pending,now}:{week:Week;known:boolean;pending:boolean;now:number}){
+// A day opens its deadlines, or its festivals when it has only those. Each entry opens itself.
+export function WeekAhead({week,known,pending,now,planner,calendar,notice}:{week:Week;known:boolean;pending:boolean;now:number;planner:boolean;calendar:boolean;notice?:string|null}){
  const today=plannerToday(now);
- return <section className="home-panel home-week" aria-label="Week ahead"><div className="home-card-heading"><h3>Week ahead</h3><small>{known?(week.beyond>0?week.beyond+' more in your planner':'Times in IST'):pending?'Checking deadlines…':'Deadlines can’t be checked right now'}</small></div>
-  {known&&week.empty?<Note icon="sun">Nothing is due in the next seven days.</Note>:<ol>{week.days.map(day=><li key={day.date} data-today={day.date===today} data-weekend={['Sat','Sun'].includes(weekday(day.date))} data-empty={day.items.length+day.festivals.length===0}>
-   <p className="home-week-day"><span className="home-week-name" aria-hidden="true">{day.date===today?'Today':weekday(day.date)}</span><span className="home-week-number" aria-hidden="true">{dayNumber(day.date)}</span><time className="home-hidden" dateTime={day.date}>{spoken(day.date)}</time></p>
-   {day.festivals.length+day.items.length>0&&<ul>{day.festivals.map(festival=><li key={festival.id} className="home-week-festival">{festival.title}</li>)}{day.items.map(item=><li key={item.kind+':'+item.id} data-priority={item.priority}><span>{item.title}</span>{!isDateOnlyDeadline(item.due)&&<time dateTime={item.due}>{formatPlannerTime(item.due).replace(/ IST$/,'').replace(/^0/,'')}</time>}{item.priority==='high'&&<span className="home-hidden">High priority</span>}</li>)}</ul>}
-  </li>)}</ol>}</section>;
+ // A later repeat is not due on its day, so it alone does not open that day in the planner.
+ // Google Calendar events are listed on the Festivals page, which has no view for one day of them.
+ const dayHref=(day:Week['days'][number])=>planner&&(day.items.some(item=>!item.upcoming)||day.items.length+day.festivals.length+day.events.length===0)?workspaceHref('productivity',day.date===today?{view:'today'}:{view:'day',date:day.date}):!calendar?null:day.festivals.length>0?workspaceHref('calendar',{view:'day',date:day.date}):day.events.length>0?workspaceHref('calendar'):null;
+ return <section className={'home-panel home-week'+(planner?' home-hit-panel':'')} aria-label="Week ahead"><div className="home-card-heading"><h3>{planner?<a className="home-stretch" href={workspaceHref('productivity')!}>Week ahead</a>:'Week ahead'}</h3><small>{known?(week.beyond>0?week.beyond+' more in your planner':'Times in IST'):pending?'Checking deadlines…':'Deadlines can’t be checked right now'}</small></div>
+  {known&&week.empty?<Note icon="sun">Nothing is due in the next seven days.</Note>:<ol>{week.days.map(day=>{const href=dayHref(day),label=<><span className="home-week-name" aria-hidden="true">{day.date===today?'Today':weekday(day.date)}</span><span className="home-week-number" aria-hidden="true">{dayNumber(day.date)}</span><time className="home-hidden" dateTime={day.date}>{spoken(day.date)}</time></>;return <li key={day.date} className={href?'home-hit':undefined} data-today={day.date===today} data-weekend={['Sat','Sun'].includes(weekday(day.date))} data-empty={day.items.length+day.festivals.length+day.events.length===0}>
+   <p className="home-week-day">{href?<a className="home-stretch" href={href}>{label}</a>:label}</p>
+   {day.festivals.length+day.events.length+day.items.length>0&&<ul>{day.festivals.map(festival=><li key={festival.id} className="home-week-festival home-hit">{calendar?<a className="home-stretch" href={workspaceHref('calendar',{view:'day',date:festival.date})!}>{festival.title}</a>:festival.title}</li>)}{day.events.map((event,index)=><li key={'event:'+index} className="home-week-event home-hit"><span>{calendar?<a className="home-stretch" href={workspaceHref('calendar')!}>{event.title}</a>:event.title}</span>{!event.allDay&&<time dateTime={event.start}>{eventTime(event,day.date)}</time>}</li>)}{day.items.map(item=><li key={item.kind+':'+item.id} className="home-hit" data-priority={item.priority} data-upcoming={item.upcoming}><span>{planner?<a className="home-stretch" href={workspaceHref('productivity',{view:item.kind,id:item.id})!}>{item.title}</a>:item.title}{item.repeat&&<><span aria-hidden="true"> ↻</span><span className="home-hidden">{item.upcoming?' Upcoming repeat':' Repeating task'}</span></>}</span>{!isDateOnlyDeadline(item.due)&&<time dateTime={item.due}>{formatPlannerTime(item.due).replace(/ IST$/,'').replace(/^0/,'')}</time>}{item.priority==='high'&&<span className="home-hidden">High priority</span>}</li>)}</ul>}
+  </li>;})}</ol>}{notice&&<p className="calendar-notice" role="status">{notice}</p>}</section>;
 }
 
 // The first festival leads with its picture, or with the drawn rangoli without one.
@@ -58,23 +63,24 @@ export function Festivals({festivals,now,image,pending}:{festivals:readonly Upco
  const next=festivals[0];
  if(!next)return pending?<div className="home-panel home-festivals home-festivals-wait" aria-hidden="true"/>:null;
  const picture=image?.(next.festival)??null;
- return <section className="home-panel home-festivals" aria-label="Upcoming festivals"><div className="home-festival" data-picture={picture!==null}>{picture?<Picture className="home-festival-picture" src={picture}/>:<Rangoli/>}
-   <div className="home-festival-text"><h3>{next.days===0?'Today is':'Next festival'}</h3><p className="home-festival-name">{next.title}</p><p className="home-festival-date"><time dateTime={next.festival.date}>{festivalDay(next.festival.date,now)}</time></p><p className="home-countdown">{countdown(next.days)}</p><p className="home-festival-detail">{festivalDetail(next.festival)[1]}</p>{next.sameDay.length>0&&<small>Also {next.sameDay.join(', ')}</small>}</div></div>
-  {festivals.length>1&&<ul className="home-festival-more">{festivals.slice(1).map(({festival,title,days,sameDay})=><li key={festival.id}><span className="home-date-tile" aria-hidden="true"><Picture className="home-date-picture" src={image?.(festival)}/><b>{dayNumber(festival.date)}</b>{month(festival.date)}</span><span><strong>{title}</strong><small>{festivalDay(festival.date,now)}{sameDay.length>0?' · also '+sameDay.join(', '):''}</small></span><small className="home-festival-days">{countdown(days)}</small></li>)}</ul>}
+ return <section className="home-panel home-festivals" aria-label="Upcoming festivals"><div className="home-festival home-hit" data-picture={picture!==null}>{picture?<Picture className="home-festival-picture" src={picture}/>:<Rangoli/>}
+   <div className="home-festival-text"><h3>{next.days===0?'Today is':'Next festival'}</h3><p className="home-festival-name"><a className="home-stretch" href={workspaceHref('calendar',{view:'day',date:next.festival.date})!}>{next.title}</a></p><p className="home-festival-date"><time dateTime={next.festival.date}>{festivalDay(next.festival.date,now)}</time></p><p className="home-countdown">{countdown(next.days)}</p><p className="home-festival-detail">{festivalDetail(next.festival)[1]}</p>{next.sameDay.length>0&&<small>Also {next.sameDay.join(', ')}</small>}</div></div>
+  {festivals.length>1&&<ul className="home-festival-more">{festivals.slice(1).map(({festival,title,days,sameDay})=><li key={festival.id} className="home-hit"><span className="home-date-tile" aria-hidden="true"><Picture className="home-date-picture" src={image?.(festival)}/><b>{dayNumber(festival.date)}</b>{month(festival.date)}</span><span><strong><a className="home-stretch" href={workspaceHref('calendar',{view:'day',date:festival.date})!}>{title}</a></strong><small>{festivalDay(festival.date,now)}{sameDay.length>0?' · also '+sameDay.join(', '):''}</small></span><small className="home-festival-days">{countdown(days)}</small></li>)}</ul>}
   <p className="home-festival-foot"><small>Regional dates can vary</small><a href={workspaceHref('calendar')!}>All festivals</a></p></section>;
 }
 
 export function NewsBriefing({port,reading,refreshing,now}:{port:PublicNews;reading:Reading<View>;refreshing:NewsRefresh;now:number}){
  const {data:view,pending,failure}=reading,news=view?homeHeadlines(view,now):null;
  const lagging=view&&failure?(pending?'Still trying to update…':'Couldn’t update: '+failureReason(failure)+'. Showing what was loaded earlier.'):null;
- const link=(h:Headline)=><a href={h.url} target="_blank" rel="noopener noreferrer">{h.title}</a>;
- return <section className="home-panel home-news" aria-label="News briefing" data-briefing={pending?'loading':failure?'unavailable':'ready'}><div className="home-card-heading"><h3>News briefing</h3>{news&&<small>{news.state==='current'?'Updated ':'Older stories · updated '}{formatPlannerInstant(news.observedAt)} · <a href={workspaceHref('intelligence')!}>All news</a></small>}</div>
+ const link=(h:Headline)=><a className="home-stretch" href={h.url} target="_blank" rel="noopener noreferrer">{h.title}</a>;
+ const desk=(category:Category)=><a href={workspaceHref('intelligence',{view:'desk',desk:category})!}>{LABELS[category]}</a>;
+ return <section className="home-panel home-news home-hit-panel" aria-label="News briefing" data-briefing={pending?'loading':failure?'unavailable':'ready'}><div className="home-card-heading"><h3><a className="home-stretch" href={workspaceHref('intelligence')!}>News briefing</a></h3>{news&&<small>{news.state==='current'?'Updated ':'Older stories · updated '}{formatPlannerInstant(news.observedAt)} · <a href={workspaceHref('intelligence')!}>All news</a></small>}</div>
   {!view?<Note icon="news" busy={pending} live>{pending?(failure?'Still trying to load news and festivals…':'Loading saved headlines…'):'News and festivals couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</Note>:lagging&&<p className="home-stale" role="status">{lagging}</p>}
   {!pending&&failure&&<button type="button" onClick={port.briefing.load}>Try again</button>}
   {view&&!news&&<><Note icon="news" busy={refreshing.running} live>{newsNotice(view,refreshing,now)}</Note>{!pending&&!failure&&!refreshing.running&&hasEligibleFeed(view,now)&&<button type="button" onClick={port.refresh}>Fetch headlines</button>}</>}
   {news&&!news.lead&&<Note icon="news">No major stories in the saved headlines. Everything else is on the News page.</Note>}
-  {news?.lead&&<div className="home-stories" data-more={news.more.length>0}><article className="home-lead-story">{news.lead.image?<NewsImage key={news.lead.image} name={news.lead.image}/>:null}<p className="home-desk">{LABELS[news.lead.category]}</p><p className="home-lead">{link(news.lead)}</p><small>{news.lead.publisher} · {festivalDay(news.lead.date,now)}</small></article>
-   {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id}><span><small className="home-desk">{LABELS[h.category]}</small>{link(h)}<small>{h.publisher}</small></span>{h.image?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}</section>;
+  {news?.lead&&<div className="home-stories" data-more={news.more.length>0}><article className="home-lead-story home-hit">{news.lead.image?<NewsImage key={news.lead.image} name={news.lead.image}/>:null}<p className="home-desk">{desk(news.lead.category)}</p><p className="home-lead">{link(news.lead)}</p><small>{news.lead.publisher} · {festivalDay(news.lead.date,now)}</small></article>
+   {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id} className="home-hit"><span><small className="home-desk">{desk(h.category)}</small>{link(h)}<small>{h.publisher}</small></span>{h.image?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}</section>;
 }
 
 // Waits for the planner summary, so the two never compete.
@@ -83,7 +89,7 @@ export function Shortcuts({port,settled}:{port:HomeShortcuts;settled:boolean}){
  useEffect(()=>{if(settled)setReady(true)},[settled]);
  useEffect(()=>{if(!ready)return;port.load();return()=>port.cancel()},[port,ready]);
  const links=directory?firstShortcuts(directory):[],more=directory?directory.links.length-links.length:0,all=workspaceHref('gateway')!;
- return <section className="home-panel home-apps" aria-label="Application shortcuts"><div className="home-card-heading"><h3>Your apps</h3>{links.length>0&&<a href={all}>{more>0?more+' more':'Manage'}</a>}</div>
+ return <section className="home-panel home-apps home-hit-panel" aria-label="Application shortcuts"><div className="home-card-heading"><h3><a className="home-stretch" href={all}>Your apps</a></h3>{links.length>0&&<a href={all}>{more>0?more+' more':'Manage'}</a>}</div>
   {!directory?<><Note icon="applications" busy={pending}>{pending?'Loading your applications…':'Applications couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</Note>{!pending&&<button type="button" onClick={port.load}>Try again</button>}</>
   :links.length===0?<div className="home-invite"><span className="home-note-icon"><HomeIcon name="applications"/></span><p>Keep the sites you open every day one tap away.</p><a href={all}>Add an application</a></div>
   :<ul>{links.map(link=><li key={link.id}><a className="home-app" href={link.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><span className="home-app-mark" aria-hidden="true">{[...link.label][0]?.toLocaleUpperCase('en-IN')}</span><span className="home-app-name">{link.label}</span></a></li>)}</ul>}</section>;

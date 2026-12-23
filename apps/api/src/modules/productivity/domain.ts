@@ -1,9 +1,12 @@
 import { isUtcInstant, occurrenceKey, type DeliveryState, type ErrorCode, type OccurrenceIdentity } from '../../../../../packages/shared-core/contracts';
+import { nextDue, parseSeries, ruleOf, seriesFor } from '../../../../../packages/shared-core/recurrence';
 
 export type Kind = 'task' | 'goal';
 export type Priority = 'low' | 'normal' | 'high';
 export type Milestone = Readonly<{id:string; title:string; done:boolean}>;
-export type Item = Readonly<{ownerScope:string; id:string; kind:Kind; title:string; due:string|null; priority:Priority; category:string|null; status:'open'|'complete'; deleted:boolean; revision:number; createdAt:string; updatedAt:string; generation:number|null; milestones:readonly Milestone[]}>;
+export type Item = Readonly<{ownerScope:string; id:string; kind:Kind; title:string; due:string|null; priority:Priority; category:string|null; status:'open'|'complete'; deleted:boolean; revision:number; createdAt:string; updatedAt:string; generation:number|null; milestones:readonly Milestone[]; repeat?:string}>;
+// Only an open task with a due date repeats; the key is absent otherwise.
+export const validRepeat=(r:Readonly<Record<string,unknown>>):boolean=>!Object.hasOwn(r,'repeat')||r.kind==='task'&&r.status==='open'&&r.due!==null&&parseSeries(r.repeat)!==null;
 export type Occurrence = Readonly<{identity:OccurrenceIdentity; scheduledForUtc:string; sourceRevision:number; state:DeliveryState}>;
 export type Intent = Readonly<{identity:OccurrenceIdentity; scheduledForUtc:string; sourceRevision:number; safeTitle:string}>;
 export type Effect = Readonly<{key:string; action:'cancel_pending'|'invalidate_claim'|'revalidate'; expectedState:DeliveryState; expectedSourceRevision:number}>;
@@ -42,9 +45,29 @@ function makePlan(item:Item,expected:number|null,eventType:string,effects:Effect
 // Pure mutation planner. Caller must authenticate and atomically CAS source, effects, event,
 // receipt and epoch in the shared transaction; no scheduler or provider effect in this module.
 export function create(c:Context,sourceId:string,command:unknown):Result<Plan>{
- if(!validContext(c)||!id(sourceId)||!object(command)||!fields(command,['kind','title','due','priority','category'])||!kind(command.kind)||!str(command.title,200)||!due(command.due)||!priority(command.priority)||!category(command.category))return bad('INVALID_INPUT');
+ if(!validContext(c)||!id(sourceId)||!object(command))return bad('INVALID_INPUT');
+ const {repeat=null,...base}=command;
+ if(!fields(base,['kind','title','due','priority','category'])||!kind(command.kind)||!str(command.title,200)||!due(command.due)||!priority(command.priority)||!category(command.category))return bad('INVALID_INPUT');
  const item:Item={ownerScope:c.ownerScope,id:sourceId,kind:command.kind,title:command.title.trim(),due:command.due,priority:command.priority,category:command.category?.trim()??null,status:'open',deleted:false,revision:1,createdAt:c.now,updatedAt:c.now,generation:null,milestones:[]};
- return makePlan(item,null,'create',[],null);
+ if(repeat===null)return makePlan(item,null,'create',[],null);
+ const series=item.kind==='task'&&item.due!==null?seriesFor(repeat,item.due):null;
+ return series?makePlan({...item,repeat:series},null,'create',[],null):bad('INVALID_INPUT');
+}
+// An absent repeat keeps the current schedule; null stops it.
+function withRepeat(item:Item,current:Item,requested:unknown):Item|null {
+ const {repeat:_previous,...plain}=item;
+ const rule=requested===undefined?current.repeat&&ruleOf(current.repeat):requested;
+ if(rule===undefined||rule===null)return plain;
+ const series=item.kind==='task'&&item.status==='open'&&item.due!==null?seriesFor(rule,item.due,current):null;
+ return series?{...plain,repeat:series}:null;
+}
+// Completing a repeating task moves the same record to its next date, so one
+// revision check covers both and nothing can be created twice. It completes for
+// good only once the schedule has ended.
+function completed(item:Item,now:string):Item {
+ const {repeat,...plain}=item;
+ const next=repeat&&item.due?nextDue(repeat,item.due,Date.parse(now)):null;
+ return next?{...item,due:next}:{...plain,status:'complete'};
 }
 export function mutate(c:Context,current:Item|null,expected:number|null,command:unknown,occ:Occurrence|null):Result<Plan>{
  if(!validContext(c))return bad('INVALID_INPUT');
@@ -57,14 +80,17 @@ export function mutate(c:Context,current:Item|null,expected:number|null,command:
  if(current.deleted&&command.op!=='restore')return bad('NOT_FOUND');
  let item:Item={...current,revision:current.revision+1,updatedAt:c.now};let intent:Intent|null=null;
  switch(command.op){
-  case 'edit':
-   if(!fields(command,['op','title','due','priority','category'])||!str(command.title,200)||!due(command.due)||!priority(command.priority)||!category(command.category))return bad('INVALID_INPUT');
-   item={...item,title:command.title.trim(),due:command.due,priority:command.priority,category:command.category?.trim()??null};
-   if(item.title===current.title&&item.due===current.due&&item.priority===current.priority&&item.category===current.category)return bad('CONFLICT');break;
+  case 'edit': {
+   const {repeat,...base}=command;
+   if(!fields(base,['op','title','due','priority','category'])||!str(command.title,200)||!due(command.due)||!priority(command.priority)||!category(command.category))return bad('INVALID_INPUT');
+   const next=withRepeat({...item,title:command.title.trim(),due:command.due,priority:command.priority,category:command.category?.trim()??null},current,repeat);
+   if(!next)return bad('INVALID_INPUT');item=next;
+   if(item.title===current.title&&item.due===current.due&&item.priority===current.priority&&item.category===current.category&&item.repeat===current.repeat)return bad('CONFLICT');break;
+  }
   case 'complete':case 'reopen':
    if(!fields(command,['op']))return bad('INVALID_INPUT');
    if(current.status===(command.op==='complete'?'complete':'open'))return bad('CONFLICT');
-   item={...item,status:command.op==='complete'?'complete':'open'};break;
+   item=command.op==='complete'?completed(item,c.now):{...item,status:'open'};break;
   case 'delete':case 'restore':
    if(!fields(command,['op']))return bad('INVALID_INPUT');
    if(current.deleted===(command.op==='delete'))return bad('CONFLICT');
