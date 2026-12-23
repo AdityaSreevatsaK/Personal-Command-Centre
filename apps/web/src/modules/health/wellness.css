@@ -1,0 +1,51 @@
+/* Wellness, using the workspace theme tokens and the homepage's panels and serif headings. */
+.wellness{--wellness-gap:clamp(14px,1.8vw,22px);--wellness-padding:clamp(16px,2.2vw,28px);max-width:1200px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--wellness-gap);min-width:0}
+.pcc-workspace[data-density=compact] .wellness{--wellness-gap:10px;--wellness-padding:14px}
+.wellness h2,.wellness h3{font-family:Georgia,serif;font-weight:500;line-height:1.2;margin:0}.wellness h2{font-size:clamp(1.9rem,3vw,2.6rem);letter-spacing:-.02em}.wellness h3{font-size:21px}.wellness h4,.wellness h5{margin:0;font-size:15px}
+.wellness p{margin:0}.wellness small{color:var(--subtext);font-size:12.5px}
+.wellness-head,.wellness-heading,.wellness-toolbar,.wellness-chart-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
+.wellness-head p,.wellness-hint{color:var(--subtext);font-size:13.5px}
+.wellness-link{color:var(--accent);font-size:13.5px;font-weight:600;text-decoration:none}.wellness-link:hover{text-decoration:underline;text-underline-offset:3px}
+.wellness-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;min-width:0;padding:var(--wellness-padding);border:1px solid var(--border);border-radius:20px;background:var(--surface);box-shadow:var(--shadow)}
+.wellness-empty{justify-items:center;text-align:center}.wellness-empty p{max-width:52ch;color:var(--subtext)}
+.wellness-mark{display:grid;place-items:center;width:52px;height:52px;border-radius:16px;background:var(--pale);color:var(--accent)}
+.wellness-loading{min-height:160px;place-items:center;color:var(--subtext)}
+.pcc-workspace .wellness button{min-height:36px;padding:7px 14px;border:1px solid var(--border);border-radius:11px;background:var(--bg);color:var(--text);font-size:13.5px}
+.pcc-workspace .wellness button.wellness-primary{border-color:var(--accent);background:var(--accent);color:var(--accent-ink);font-weight:650}
+.pcc-workspace .wellness button.wellness-danger{border-color:currentColor;font-weight:650}
+.pcc-workspace .wellness button.wellness-quiet{background:transparent;border-color:transparent;color:var(--accent)}
+.wellness-actions,.wellness-profiles,.wellness-pages{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.wellness-pages{justify-content:space-between}
+.wellness-segment{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
+.pcc-workspace .wellness .wellness-segment button{border-color:transparent;background:transparent;overflow-wrap:anywhere}
+.pcc-workspace .wellness .wellness-segment button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);font-weight:650}
+.wellness-notice{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 16px;border-radius:14px;background:var(--pale)}.wellness-notice[data-empty=true]{padding:0;background:transparent}.wellness-notice[data-phase=refused],.wellness-notice[data-phase=unconfirmed]{border:1px solid var(--accent)}
+.wellness-form{display:grid;gap:12px;min-width:0}
+.wellness-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
+.wellness label{display:grid;gap:5px;align-content:start;min-width:0;font-size:12.5px;font-weight:600}
+.wellness input:not([type=range]),.wellness select,.wellness textarea{width:100%;min-width:0;min-height:40px;padding:8px 11px;border:1px solid var(--border);border-radius:11px;background:var(--bg);color:var(--text);font-size:16px;font-weight:400}
+.wellness textarea{resize:vertical}.wellness :is(input,select,textarea,button,summary,a,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wellness-profile-form{justify-self:stretch;max-width:420px;text-align:left}.wellness-empty .wellness-profile-form{justify-self:center;width:100%}
+.wellness-error{color:var(--text);font-weight:600}.wellness-error:empty{display:none}
+.wellness-confirm{display:grid;gap:8px;padding:12px;border:1px solid var(--accent);border-radius:14px;background:var(--pale)}
+.wellness-figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:var(--wellness-gap);margin:0}
+.wellness-figure{padding:16px 20px;border:1px solid var(--border);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}.wellness-figure dt{color:var(--subtext);font-size:12.5px;font-weight:600}.wellness-figure dd{margin:6px 0 0;font:400 1.9rem/1.15 Georgia,serif;font-variant-numeric:tabular-nums}.wellness-figure small{display:block;margin-top:4px;font-family:Inter,"Segoe UI",sans-serif}
+.wellness-charts,.wellness-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:var(--wellness-gap);align-items:start}
+.wellness-chart{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:0;min-width:0}.wellness-chart-empty{padding:36px 0;text-align:center;color:var(--subtext)}
+.wellness-reading{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.wellness-reading strong{font:500 22px/1.2 Georgia,serif}.wellness-reading strong[data-missing=true]{color:var(--subtext)}.wellness-reading span{color:var(--subtext);font-size:13px}
+.wellness-plot{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px}.wellness-scale{position:relative}.wellness-scale>span{position:absolute;inset:0}.wellness-scale svg{display:block;overflow:visible}.wellness-scale text{fill:var(--subtext);font-size:11px}
+.wellness-graph{display:block;overflow:visible;touch-action:pan-y;cursor:crosshair}.wellness-grid{stroke:var(--border);stroke-width:1}.wellness-cursor{stroke:var(--subtext);stroke-width:1;stroke-dasharray:3 4}
+.wellness-line{stroke:var(--accent);stroke-width:2.5;stroke-linecap:round}.wellness-dot{fill:var(--surface);stroke:var(--accent);stroke-width:2}.wellness-dot[data-picked=true]{fill:var(--accent)}
+.wellness-bar{fill:var(--accent);opacity:.6}.wellness-bar[data-picked=true]{opacity:1}
+.wellness-dates{display:flex;justify-content:space-between;gap:6px;padding-left:56px;color:var(--subtext);font-size:11px}
+.wellness-explore input{width:100%;accent-color:var(--accent)}
+.wellness summary{cursor:pointer;font-size:13px;color:var(--accent)}
+.wellness-table>div,.wellness-scroll{max-width:100%;max-height:280px;overflow:auto;margin-top:8px}
+.wellness table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.wellness th,.wellness td{padding:7px 10px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
+.wellness-entries,.wellness-medical,.wellness-steps{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.wellness-entries li{display:grid;grid-template-columns:minmax(110px,1.2fr) minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:6px 14px;padding:var(--home-row,12px) 0;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}.wellness-entries li>form,.wellness-entries li>.wellness-confirm{grid-column:1/-1}.wellness-entries [data-missing=true]{color:var(--subtext)}
+.wellness-medical li{display:grid;gap:8px;padding:14px;border-radius:14px;background:var(--bg);border:1px solid var(--border);overflow-wrap:anywhere}.wellness-medical li[data-ended=true] h4{color:var(--subtext)}
+.wellness-medical dl{display:grid;gap:3px;margin:0;font-size:13.5px}.wellness-medical dl>div{display:flex;gap:8px}.wellness-medical dt{color:var(--subtext);flex:none;min-width:64px}.wellness-medical dd{margin:0}
+.wellness-status{padding:3px 10px;border-radius:999px;background:var(--pale);font-size:12px}.wellness-notes{white-space:pre-wrap;font-size:13.5px}
+.wellness-steps{gap:18px}.wellness-steps>li{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.wellness-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px;margin:0}.wellness-counts>div{padding:10px 14px;border-radius:12px;background:var(--pale)}.wellness-counts>div[data-attention=true]{outline:1px solid var(--accent)}.wellness-counts dt{font-size:12px;color:var(--subtext)}.wellness-counts dd{margin:2px 0 0;font:500 1.4rem Georgia,serif}
+@media(max-width:600px){.wellness-entries li{grid-template-columns:repeat(2,minmax(0,1fr))}.wellness-entries li>strong,.wellness-entries li>.wellness-actions{grid-column:1/-1}.wellness-plot{grid-template-columns:40px minmax(0,1fr)}.wellness-dates{padding-left:48px}.wellness-dates span:nth-child(even){display:none}}

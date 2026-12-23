@@ -29,6 +29,8 @@ export function parseCsv(bytes:Uint8Array):CsvTable{
   if(field.length>MAX_CELL)throw invalid();
  }
  if((state as string)==='quoted')throw invalid();if(row.length||(state as string)!=='start')pushRow();
+ // Blank lines at the end are not data. One inside the file still refuses it.
+ while(rows.length&&rows.at(-1)!.length===1&&rows.at(-1)![0]==='')rows.pop();
  const header=rows[0];
  if(!header||header.length<2||rows.length<2||header.some(x=>!x.trim()||/[\u0000-\u001f\u007f]/.test(x))||new Set(header.map(x=>x.trim().toLowerCase())).size!==header.length||rows.some(r=>r.length!==header.length))throw invalid();
  return Object.freeze(rows.map(r=>Object.freeze(r)));

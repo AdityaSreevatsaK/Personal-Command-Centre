@@ -24,7 +24,7 @@ function useReading<T>(read:((signal:AbortSignal)=>Promise<T>)|null,key:string|n
  return state.key===key?{data:state.data,failure:state.version===version?state.failure:null,fresh:state.fresh&&state.version===version}:{data:null,failure:null,fresh:false};
 }
 export function WellnessUnavailable({retry}:{retry?:()=>void}){
- return <div className="wellness"><div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="wellness"/></span><h2>Wellness is unavailable</h2><p>{retry?'Its private storage could not be opened. No record is shown or changed until it can be.':'It has not been switched on yet. The rest of Taiyou Home works as usual.'}</p>{retry&&<button type="button" onClick={retry}>Try again</button>}</div></div>;
+ return <div className="wellness"><div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="wellness"/></span><h2>{retry?'Wellness is not ready':'Wellness is not set up'}</h2><p>{retry?'Its private storage is not set up, or could not be opened just now. No record is shown or changed until it can be.':'It has not been switched on yet. The rest of Taiyou Home works as usual.'}</p>{retry&&<button type="button" onClick={retry}>Try again</button>}</div></div>;
 }
 // Keeps Wellness findable while its key is missing. A sign-in without any module
 // still shows only the overview.

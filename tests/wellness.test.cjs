@@ -1,0 +1,62 @@
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite');
+const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
+const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
+const {parseCsv,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
+const ROOT='https://fixture.invalid/api/v1/health/wellness';
+const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
+// Synthetic owner, session and key only.
+async function fixture(t,{tables=true}={}){
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec('PRAGMA foreign_keys=ON');
+ for(const name of ['hosted-pilot/0001_auth.sql','hosted-pilot/0002_scope_preferences.sql',...(tables?['proposed/wellness.sql']:[])])db.exec(sql(name));
+ const now=Date.now()-2000,expires=now+60000;
+ db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,1,1,1)').run('owner','issuer','subject');
+ db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,1,?,?,?,0)').run('hash','session','owner','issuer','subject',expires-28800000,expires,'sealed');
+ db.prepare('INSERT INTO app_owner_scope VALUES(?,?,1,1,1,1,1)').run('owner','recipient');
+ const port={prepare:text=>({bind:(...args)=>({text,args})}),async batch(statements){db.exec('BEGIN IMMEDIATE');try{const out=statements.map(s=>({success:true,results:db.prepare(s.text).all(...s.args)}));db.exec('COMMIT');return out;}catch(error){db.exec('ROLLBACK');throw error;}}};
+ const context={principal:{kind:'owner',ownerId:'owner',sessionId:'session',issuer:'issuer',subject:'subject',csrf:'c'.repeat(32),revoked:false,expiresAtMs:expires},recipientScope:'recipient',authorityEpoch:1,recoveryEpoch:1,configRevision:1,requestNowMs:now,scopeExpiresAtMs:expires};
+ const records=createWellnessRecords(port,await createPrivateRecordBox('ab'.repeat(32)));
+ let serial=0;
+ const call=async(handler,method,suffix='',{body,key}={})=>{const response=await records[handler](new Request(ROOT+suffix,{method,headers:{'Idempotency-Key':key??'key-'+ ++serial,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),context,'correlation');return {status:response.status,...await response.json()};};
+ return {db,get:suffix=>call('read','GET',suffix),put:(body,key)=>call('mutate','PUT','',{body,key}),check:key=>call('reconcile','POST','/reconcile',{key})};
+}
+const profile=(slot,name)=>({command:'save-profile',profileId:null,slot,name,expected:0});
+const rows=[{date:'2026-01-30',metric:'steps',value:4321},{date:'2026-01-30',metric:'weightG',value:71234},{date:'2026-02-01',metric:'steps',value:0}];
+test('before the migration Wellness is unavailable, never empty, and writes nothing',async t=>{
+ const f=await fixture(t,{tables:false});
+ a.deepEqual((await f.get('')).data,{state:'unavailable'});
+ a.equal((await f.put(profile(1,'Synthetic One'))).status,503);
+});
+test('records are stored sealed, a re-import adds nothing and one profile cannot read another',async t=>{
+ const f=await fixture(t);
+ a.equal((await f.put(profile(1,'Synthetic One'))).data.saved,true);await f.put(profile(2,'Synthetic Two'));
+ const [one,two]=(await f.get('')).data.profiles,load=id=>f.get('/'+id+'/days');
+ const send={command:'import-days',profileId:one.id,rows};
+ a.deepEqual((await f.put(send)).data.imported,{added:3,duplicates:0,conflicts:0});
+ a.deepEqual((await f.put({...send,rows:[...rows.slice(1),{...rows[0],value:9999}]})).data.imported,{added:0,duplicates:2,conflicts:1});
+ a.deepEqual((await load(one.id)).data.days,[{date:'2026-01-30',weightG:71234,steps:4321},{date:'2026-02-01',weightG:null,steps:0}]);
+ a.deepEqual((await load(two.id)).data.days,[]);
+ const stored=JSON.stringify([f.db.prepare('SELECT * FROM wellness_profile').all(),f.db.prepare('SELECT * FROM wellness_record').all()]);
+ a.doesNotMatch(stored,/Synthetic|4321|71234|2026-01-30/);
+ f.db.prepare("INSERT INTO wellness_record SELECT owner,?,kind,id,revision,sealed FROM wellness_record WHERE profile=?").run(two.id,one.id);
+ a.equal((await load(two.id)).status,503,'a copied row does not open under another profile');
+});
+test('a stale write is refused and a checked key can never apply later',async t=>{
+ const f=await fixture(t);await f.put(profile(1,'Synthetic One'));
+ const [{id}]=(await f.get('')).data.profiles,day=(steps,expected)=>({command:'save-day',profileId:id,day:{date:'2026-01-30',weightG:null,steps},expected});
+ await f.put(day(100,0));
+ a.equal((await f.put(day(200,0))).status,412);
+ a.deepEqual((await f.check('lost-key')).data,{saved:false});
+ a.equal((await f.put(day(300,1),'lost-key')).status,503);
+ a.equal((await f.get('/'+id+'/days')).data.days[0].steps,100);
+ f.db.exec('UPDATE auth_session SET revoked=1');
+ a.equal((await f.put(day(400,1))).status,503);
+});
+test('Pacer CSV: quoting, units, disagreeing rows and damaged files',()=>{
+ const bytes=text=>new TextEncoder().encode(text);
+ const table=parseCsv(bytes('\ufeffDate,Steps,Weight,Note\r\n2026-01-02,100,150,"a, ""quoted""\nnote"\r\n2026-01-02 21:30,100,,\r\n2026-01-03,5,,\r\n2026-01-03,6,,\r\n2026-13-01,1,,\r\n2026-01-04,"1,000",-1,\r\n2099-01-01,1,,\r\n\r\n\r\n'));
+ const result=normalisePacer(table,{dateColumn:0,stepsColumn:1,weightColumn:2,dateFormat:'ISO',weightUnit:'lb',today:'2026-02-01'});
+ a.deepEqual(result.rows,[{date:'2026-01-02',metric:'steps',value:100},{date:'2026-01-02',metric:'weightG',value:68039}]);
+ a.deepEqual(result.issues.map(x=>x.code),['REPEATED','CONFLICT','CONFLICT','INVALID_DATE','INVALID_STEPS','INVALID_WEIGHT','FUTURE_DATE']);
+ for(const bad of ['','Date,Steps\r\n','Date,Steps\n2026-01-01','Date,Steps\n\n2026-01-01,1','Date,Steps\n"2026-01-01,1','Date,Date\n1,2','Date,Steps\n1,2\0'])a.throws(()=>parseCsv(bytes(bad)),{message:'INVALID_CSV'},JSON.stringify(bad));
+});
