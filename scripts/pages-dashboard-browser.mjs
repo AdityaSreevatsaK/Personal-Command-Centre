@@ -311,6 +311,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   if(b&&running)await b.call('Browser.close').catch(()=>{});b?.close();
   if(child&&running){child.kill('SIGTERM');for(let i=0;i<30&&running;i++)await sleep(100);if(running){child.kill('SIGKILL');for(let i=0;i<30&&running;i++)await sleep(100);}}
   if(server){server.closeAllConnections();await new Promise(ok=>server.close(ok));}
-  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  // Chromium helper processes can outlive the main process and write late into the profile. Unlike rmSync, the async rm retries the whole tree on ENOTEMPTY.
+  await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});
  }
 }
