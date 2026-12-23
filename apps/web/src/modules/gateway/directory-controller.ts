@@ -1,6 +1,7 @@
 import {projectDirectory,createViewAcceptance,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import type {Command,Directory,Failure} from '../../../../api/src/modules/gateway/domain';
 import {showToast} from '../../core/toast-store';
+import type {IconPort} from './link-icons';
 
 // Trusted authenticated adapter boundary. Admission is advisory in this view;
 // the server must atomically enforce the actual command, scope and durable gate.
@@ -8,6 +9,7 @@ export type GatewayMutation=Command|Readonly<{kind:'importPortable';expected:rea
 export type DirectoryRead = Readonly<{scope:ViewScope;projection:unknown;writeAdmission:'clear'|'blocked';importReady?:true;rollbackKey?:string|null}>;
 export type AttemptReply = Readonly<{attemptKey:string;outcome:'committed'|'not-applied';snapshot:DirectoryRead;code?:Failure}>|Readonly<{attemptKey:string;outcome:'unresolved'}>;
 export interface GatewayPort {
+ icons?:IconPort;
  currentScope():ViewScope|null;
  subscribeScope(listener:()=>void):()=>void; // synchronously signals verified revocation/replacement
  read(signal:AbortSignal):Promise<DirectoryRead>;

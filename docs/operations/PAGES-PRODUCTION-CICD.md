@@ -20,6 +20,12 @@ Package bounds: `scripts/pcc-pages-package.mjs` accepts at most 96 site files, 8
 
 `PCC_PRIVATE_DATA_KEY` is optional in the same way: exactly 64 lowercase hexadecimal characters (32 random bytes). It encrypts private records before they reach D1. Missing or malformed, only those records are unavailable; sign-in and everything else keep working. Generate it on the owner's own machine and keep a copy in the owner's password manager: if it is lost or replaced, existing private records cannot be read again. Never put it in source, tests, logs, documentation or chat. Its limits are in [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server).
 
+## Switching on application icons
+
+[0015_gateway_link_icons.sql](../../migrations/optional/0015_gateway_link_icons.sql) only adds one table, needs no secret and does not change the release stage. The owner runs or approves this. First confirm the release containing the file is verified in production, because an older gate stops every release on the new table. Then back up D1, stage and apply only that file with the steps for [private records](#switching-on-private-records-notes-prompts-wellness) in a new folder, and run the release gate. No new deployment is needed: reload the Applications page.
+
+Rolling back the application code is safe: older code ignores the table and shows initials. Keep the gate on a control revision that lists 0015 while the table exists.
+
 ## Switching on private records (Notes, Prompts, Wellness)
 
 [0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.

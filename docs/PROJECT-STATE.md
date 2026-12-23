@@ -15,6 +15,10 @@ Successor integration after the annual calendar: private scoped display name, dy
 - Homepage: the festival card leads with the date, and Entertainment opens in the same tab.
 - Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. It sits beside today’s priorities. Beside the current conditions it shows today’s high and low with the IST hour of each, taken from that day’s hourly forecast (earliest hour when equal), and today’s rain chance unless the card already says no rain is expected; later days are not shown, though the response still carries them. The Worker adds the hours only for a page that asks with `X-PCC-Weather-Times: 1`, so an already open earlier page keeps working.
 
+### 23 December 2026: application icons (source, not yet deployed)
+
+- The Applications tiles can show a private icon per link, added in the Edit dialog or in bulk. It stays off until the owner applies [optional migration 0015](operations/PAGES-PRODUCTION-CICD.md#switching-on-application-icons). The homepage shortcuts still show a letter.
+
 ### 23 December 2026: homepage (source, not yet deployed)
 
 - Quick add for tasks, a week-ahead strip, application shortcuts and a photographic banner for dawn, day, dusk and night. An uncertain quick add is checked with its original key and never sent twice.
