@@ -18,11 +18,13 @@ export function WellnessChart({pair,series,metric,title,empty,latest,trend,enter
  const ticks=axisTicks(points,metric,[threshold,enters,goal,pair?.enters??null,...second].filter(value=>value!==null)),low=ticks[0]!,high=ticks.at(-1)!,slot=points.length===1?94:94/(points.length-1);
  const bar=Math.min(94/points.length*.68,5),x=(i:number)=>points.length===1?50:3+slot*i,y=(value:number)=>TOP+HEIGHT*(1-(value-low)/(high-low)),pc=(n:number)=>n.toFixed(3)+'%';
  const averaged=unit==='day'?'':UNITS[unit]+'ly averages of recorded days';
- const describe=(p:SeriesPoint,i:number)=>p.value===null?'Not recorded':(pair?formatPressure(p.value,under(i)):formatValue(p.value,metric))+(unit==='day'?'':' average of '+p.recorded+(p.recorded===1?' day':' days'));
+ const describe=(p:SeriesPoint,i:number)=>p.value===null?'Not recorded':(pair?formatPressure(p.value,under(i)):formatValue(p.value,metric))+(unit==='day'||p.recorded===1?'':' average of '+p.recorded+' days');
  const recorded=series.recorded+' of '+series.total+(series.total===1?' day':' days')+' recorded',range=recordedAt.map(i=>points[i]!.value!);
  const extent=(values:readonly number[])=>'from '+formatValue(Math.min(...values),metric)+' to '+formatValue(Math.max(...values),metric);
  const summary=title+': '+recorded+(averaged&&', '+averaged)+', '+(pair?'systolic '+extent(range)+', diastolic '+extent(second):extent(range))+'. '+(metric==='steps'?'Days without a record are left blank.':'The line joins readings across days without one.')+(goal===null?'':' Target: '+formatValue(goal,metric)+'.');
  const average=trend?.[at]??null,trendName=TREND_DAYS[unit]+'-day average';
+ // A lone reading whose average reads the same would only be shown twice.
+ const repeated=average!==null&&point.recorded===1&&formatValue(average,metric)===formatValue(point.value!,metric);
  const show=(index:number)=>{setPicked(index);setShown(true);};
  const follow=(event:PointerEvent<HTMLDivElement>)=>{const box=event.currentTarget.getBoundingClientRect();if(box.width<=0)return;const across=(event.clientX-box.left)/box.width*100;show(stops.reduce((best,i)=>Math.abs(x(i)-across)<Math.abs(x(best)-across)?i:best,stops[0]!));};
  const keys=(event:KeyboardEvent<HTMLDivElement>)=>{
@@ -50,7 +52,7 @@ export function WellnessChart({pair,series,metric,title,empty,latest,trend,enter
      {goal!==null&&goal!==threshold&&<><line className="wellness-casing" x1="0" x2="100%" y1={y(goal)} y2={y(goal)}/><line className="wellness-goal-line" x1="0" x2="100%" y1={y(goal)} y2={y(goal)}/></>}
      {threshold!==null&&<><line className="wellness-casing" x1="0" x2="100%" y1={y(threshold)} y2={y(threshold)}/><line className="wellness-threshold-line" x1="0" x2="100%" y1={y(threshold)} y2={y(threshold)}/></>}
     </svg>
-    {shown&&<div className="wellness-tooltip" style={{left:pc(x(at)),transform:'translateX(-'+pc(x(at))+')'}}><span>{formatPoint(point,unit)}</span><strong>{describe(point,at)}</strong>{average!==null&&<span>{trendName}: {formatValue(average,metric)}</span>}</div>}
+    {shown&&<div className="wellness-tooltip" style={{left:pc(x(at)),transform:'translateX(-'+pc(x(at))+')'}}><span>{formatPoint(point,unit)}</span><strong>{describe(point,at)}</strong>{average!==null&&!repeated&&<span>{trendName}: {formatValue(average,metric)}</span>}</div>}
    </div></div>
   <div className="wellness-dates" aria-hidden="true">{dateMarks(points.length).map(i=><span key={i}>{unit==='month'?points[i]!.from.slice(0,7):formatDay(points[i]!.from,series.total>300)}</span>)}</div>
   <p className="wellness-hidden" id={id}>{summary}</p>
