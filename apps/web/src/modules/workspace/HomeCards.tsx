@@ -1,0 +1,90 @@
+import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {formatPlannerDeadline,formatPlannerInstant,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
+import {plannerToday} from '../productivity/planner-fields';
+import {quickAddCommand,type QuickAdd,type QuickAddDue} from '../productivity/quick-add';
+import {festivalDetail} from '../intelligence/festival-year-model';
+import {NewsImage} from '../intelligence/NewsImage';
+import {LABELS,type Festival,type Headline,type View} from '../intelligence/public-intelligence-model';
+import {countdown,festivalDay,hasEligibleFeed,homeHeadlines,newsNotice,type UpcomingFestival} from './home-briefing';
+import {firstShortcuts,type HomeShortcuts} from './home-shortcuts';
+import type {Week} from './home-week';
+import {HomeIcon,type HomeIconName} from './HomeIcon';
+import type {NewsRefresh,PublicNews} from './public-news';
+import {failureReason,type Reading} from './resilient-read';
+import {workspaceHref} from './workspace-navigation';
+// Loading, failed and empty states share one quiet layout.
+export function Note({icon,busy=false,live=false,children}:{icon:HomeIconName;busy?:boolean;live?:boolean;children:React.ReactNode}){return <div className="home-note" data-busy={busy}><span className="home-note-icon"><HomeIcon name={icon}/></span><p role={live?'status':undefined}>{children}</p></div>;}
+// Same-origin pictures only. A missing or broken one leaves the text layout.
+function Picture({src,className}:{src:string|null|undefined;className:string}){
+ const [broken,setBroken]=useState<string|null>(null);
+ return src&&broken!==src?<img className={className} src={src} alt="" loading="lazy" decoding="async" onError={()=>setBroken(src)}/>:null;
+}
+const petals=[0,45,90,135,180,225,270,315];
+function Rangoli(){return <svg className="home-rangoli" aria-hidden="true" viewBox="-100 -100 200 200">{petals.map(turn=><g key={turn} transform={'rotate('+turn+')'}><path d="M0 -24C16 -44 16 -62 0 -84C-16 -62 -16 -44 0 -24Z"/><path d="M0 -36C7 -48 7 -58 0 -70C-7 -58 -7 -48 0 -36Z"/><path d="M0 -44C11 -56 11 -68 0 -80C-11 -68 -11 -56 0 -44Z" transform="rotate(22.5)"/><circle cy="-92" r="2.4"/><circle cy="-88" r="1.6" transform="rotate(22.5)"/></g>)}<circle r="22"/><circle r="13"/></svg>;}
+const dayPart=(options:Intl.DateTimeFormatOptions)=>{const format=new Intl.DateTimeFormat('en-GB',{...options,timeZone:'UTC'});return (date:string)=>format.format(new Date(date+'T00:00:00Z'));};
+const weekday=dayPart({weekday:'short'}),dayNumber=dayPart({day:'numeric'}),month=dayPart({month:'short'}),spoken=dayPart({weekday:'long',day:'numeric',month:'long'});
+
+const dueChoices=[['today','Today'],['tomorrow','Tomorrow'],['pick','Pick a date']] as const;
+export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSaved:()=>void}){
+ const state=useSyncExternalStore(port.subscribe,port.getSnapshot),{phase,saved,last,checked}=state;
+ const [title,setTitle]=useState(''),[choice,setChoice]=useState<QuickAddDue>('none'),[picked,setPicked]=useState('');
+ const field=useRef<HTMLInputElement>(null),seen=useRef(saved),[added,setAdded]=useState(false);
+ // The port outlives this view, so only a save made while it is open is announced.
+ useEffect(()=>{if(seen.current===saved)return;seen.current=saved;setAdded(true);setTitle('');setChoice('none');setPicked('');onSaved();field.current?.focus();},[saved,onSaved]);
+ const locked=phase==='saving'||phase==='checking'||phase==='unconfirmed',command=quickAddCommand(title,choice,picked,now);
+ const due=last?.due?'due '+formatPlannerDeadline(last.due).replace(/ IST$/,''):'with no due date';
+ return <form className="home-quick" aria-label="Quick add task" onSubmit={event=>{event.preventDefault();if(locked)return;
+  // The page clock can lag after sleep, so "today" is worked out again when it is sent.
+  const fresh=quickAddCommand(title,choice,picked,Date.now());if(fresh){setAdded(false);port.submit(fresh);}}}>
+  <div className="home-quick-row"><span className="home-quick-mark"><HomeIcon name="plus"/></span><input ref={field} aria-label="New task" placeholder="Add a task" maxLength={200} autoComplete="off" value={title} readOnly={locked} onChange={event=>{setTitle(event.target.value);setAdded(false);}}/><button type="submit" className="home-quick-add" disabled={!command||locked}>{phase==='saving'?'Adding…':'Add'}</button></div>
+  <div className="home-quick-due" role="group" aria-label="Due date, optional">{dueChoices.map(([id,label])=><button key={id} type="button" aria-pressed={choice===id} disabled={locked} onClick={()=>setChoice(choice===id?'none':id)}>{label}</button>)}{choice==='pick'&&<input type="date" aria-label="Due date" min={plannerToday(now)} max="2099-12-31" value={picked} disabled={locked} onChange={event=>setPicked(event.target.value)}/>}</div>
+  {phase==='unconfirmed'||phase==='checking'?<div className="home-quick-status" role="alert"><p>{checked&&phase!=='checking'?'Still not confirmed. Look for “'+last?.title+'” in your planner before adding it again. Reloading this page clears this message.':'“'+last?.title+'” was sent, but the planner hasn’t confirmed it. It won’t be sent twice.'}</p><button type="button" disabled={phase==='checking'} onClick={port.check}>{phase==='checking'?'Checking…':'Check if it was saved'}</button></div>
+  :phase==='refused'?<p className="home-quick-status" role="alert">The planner isn’t accepting changes right now. Nothing was sent, so you can try again.</p>
+  :added&&last?<p className="home-quick-status" role="status">Added “{last.title}”, {due}.</p>:null}
+ </form>;
+}
+
+export function WeekAhead({week,known,pending,now}:{week:Week;known:boolean;pending:boolean;now:number}){
+ const today=plannerToday(now);
+ return <section className="home-panel home-week" aria-label="Week ahead"><div className="home-card-heading"><h3>Week ahead</h3><small>{known?(week.beyond>0?week.beyond+' more in your planner':'Times in IST'):pending?'Checking deadlines…':'Deadlines can’t be checked right now'}</small></div>
+  {known&&week.empty?<Note icon="sun">Nothing is due in the next seven days.</Note>:<ol>{week.days.map(day=><li key={day.date} data-today={day.date===today} data-empty={day.items.length+day.festivals.length===0}>
+   <p className="home-week-day"><span className="home-week-name" aria-hidden="true">{day.date===today?'Today':weekday(day.date)}</span><span className="home-week-number" aria-hidden="true">{dayNumber(day.date)}</span><time className="home-hidden" dateTime={day.date}>{spoken(day.date)}</time></p>
+   {day.festivals.length+day.items.length>0&&<ul>{day.festivals.map(festival=><li key={festival.id} className="home-week-festival">{festival.title}</li>)}{day.items.map(item=><li key={item.kind+':'+item.id} data-priority={item.priority}><span>{item.title}</span>{!isDateOnlyDeadline(item.due)&&<time dateTime={item.due}>{formatPlannerTime(item.due).replace(/ IST$/,'').replace(/^0/,'')}</time>}{item.priority==='high'&&<span className="home-hidden">High priority</span>}</li>)}</ul>}
+  </li>)}</ol>}</section>;
+}
+
+// The first festival leads with its picture, or with the drawn rangoli without one.
+export function Festivals({festivals,now,image,pending}:{festivals:readonly UpcomingFestival[];now:number;image?:((festival:Festival)=>string|null)|undefined;pending:boolean}){
+ const next=festivals[0];
+ if(!next)return pending?<div className="home-panel home-festivals home-festivals-wait" aria-hidden="true"/>:null;
+ const picture=image?.(next.festival)??null;
+ return <section className="home-panel home-festivals" aria-label="Upcoming festivals"><div className="home-festival" data-picture={picture!==null}>{picture?<Picture className="home-festival-picture" src={picture}/>:<Rangoli/>}
+   <div className="home-festival-text"><h3>Next festival</h3><p className="home-festival-name">{next.title}</p><p className="home-festival-date"><time dateTime={next.festival.date}>{festivalDay(next.festival.date,now)}</time></p><p className="home-countdown">{countdown(next.days)}</p><p className="home-festival-detail">{festivalDetail(next.festival)[1]}</p>{next.sameDay.length>0&&<small>Also {next.sameDay.join(', ')}</small>}</div></div>
+  {festivals.length>1&&<ul className="home-festival-more">{festivals.slice(1).map(({festival,title,days,sameDay})=><li key={festival.id}><span className="home-date-tile" aria-hidden="true"><Picture className="home-date-picture" src={image?.(festival)}/><b>{dayNumber(festival.date)}</b>{month(festival.date)}</span><span><strong>{title}</strong><small>{festivalDay(festival.date,now)}{sameDay.length>0?' · also '+sameDay.join(', '):''}</small></span><small className="home-festival-days">{countdown(days)}</small></li>)}</ul>}
+  <p className="home-festival-foot"><small>Regional dates can vary</small><a href={workspaceHref('calendar')!}>All festivals</a></p></section>;
+}
+
+export function NewsBriefing({port,reading,refreshing,now}:{port:PublicNews;reading:Reading<View>;refreshing:NewsRefresh;now:number}){
+ const {data:view,pending,failure}=reading,news=view?homeHeadlines(view,now):null;
+ const lagging=view&&failure?(pending?'Still trying to update…':'Couldn’t update: '+failureReason(failure)+'. Showing what was loaded earlier.'):null;
+ const link=(h:Headline)=><a href={h.url} target="_blank" rel="noopener noreferrer">{h.title}</a>;
+ return <section className="home-panel home-news" aria-label="News briefing" data-briefing={pending?'loading':failure?'unavailable':'ready'}><div className="home-card-heading"><h3>News briefing</h3>{news&&<small>{news.state==='current'?'Updated ':'Older stories · updated '}{formatPlannerInstant(news.observedAt)} · <a href={workspaceHref('intelligence')!}>All news</a></small>}</div>
+  {!view?<Note icon="news" busy={pending} live>{pending?(failure?'Still trying to load news and festivals…':'Loading saved headlines…'):'News and festivals couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</Note>:lagging&&<p className="home-stale" role="status">{lagging}</p>}
+  {!pending&&failure&&<button type="button" onClick={port.briefing.load}>Try again</button>}
+  {view&&!news&&<><Note icon="news" busy={refreshing.running} live>{newsNotice(view,refreshing,now)}</Note>{!pending&&!failure&&!refreshing.running&&hasEligibleFeed(view,now)&&<button type="button" onClick={port.refresh}>Fetch headlines</button>}</>}
+  {news&&!news.lead&&<Note icon="news">No major stories in the saved headlines. Everything else is on the News page.</Note>}
+  {news?.lead&&<div className="home-stories" data-more={news.more.length>0}><article className="home-lead-story">{news.lead.image?<NewsImage key={news.lead.image} name={news.lead.image}/>:null}<p className="home-desk">{LABELS[news.lead.category]}</p><p className="home-lead">{link(news.lead)}</p><small>{news.lead.publisher} · {festivalDay(news.lead.date,now)}</small></article>
+   {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id}><span><small className="home-desk">{LABELS[h.category]}</small>{link(h)}<small>{h.publisher}</small></span>{h.image?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}</section>;
+}
+
+// Waits for the planner summary, so the two never compete.
+export function Shortcuts({port,settled}:{port:HomeShortcuts;settled:boolean}){
+ const {data:directory,pending,failure}=useSyncExternalStore(port.subscribe,port.getSnapshot),[ready,setReady]=useState(settled);
+ useEffect(()=>{if(settled)setReady(true)},[settled]);
+ useEffect(()=>{if(!ready)return;port.load();return()=>port.cancel()},[port,ready]);
+ const links=directory?firstShortcuts(directory):[],more=directory?directory.links.length-links.length:0,all=workspaceHref('gateway')!;
+ return <section className="home-panel home-apps" aria-label="Application shortcuts"><div className="home-card-heading"><h3>Your apps</h3>{links.length>0&&<a href={all}>{more>0?more+' more':'Manage'}</a>}</div>
+  {!directory?<><Note icon="applications" busy={pending}>{pending?'Loading your applications…':'Applications couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</Note>{!pending&&<button type="button" onClick={port.load}>Try again</button>}</>
+  :links.length===0?<div className="home-invite"><span className="home-note-icon"><HomeIcon name="applications"/></span><p>Keep the sites you open every day one tap away.</p><a href={all}>Add an application</a></div>
+  :<ul>{links.map(link=><li key={link.id}><a className="home-app" href={link.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><span className="home-app-mark" aria-hidden="true">{[...link.label][0]?.toLocaleUpperCase('en-IN')}</span><span className="home-app-name">{link.label}</span></a></li>)}</ul>}</section>;
+}

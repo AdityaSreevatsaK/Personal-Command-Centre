@@ -1,66 +1,61 @@
-import React,{useEffect,useState,useSyncExternalStore} from 'react';
-import {formatPlannerDeadline,formatPlannerInstant,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
+import React,{useCallback,useEffect,useMemo,useState,useSyncExternalStore,type ReactNode} from 'react';
+import {formatPlannerDeadline,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
+import type {QuickAdd} from '../productivity/quick-add';
+import type {Festival,View} from '../intelligence/public-intelligence-model';
 import {workspaceHref} from './workspace-navigation';
 import {prioritySentence,todayPrioritySummary} from './home-priorities';
-import {clockLabel,moonPath,skyAt,type SkyStyle} from './sky-model';
-import {countdown,festivalDay,hasEligibleFeed,homeHeadlines,newsNotice,nextFestival} from './home-briefing';
-import type {PublicNews} from './public-news';
+import {clockLabel,greetingAt,skyAt,type SkyStyle} from './sky-model';
+import {upcomingFestivals} from './home-briefing';
+import type {HomeShortcuts} from './home-shortcuts';
+import {weekAhead} from './home-week';
+import {HomeIcon,type HomeIconName} from './HomeIcon';
+import {SkyScene} from './HomeSky';
+import {Festivals,NewsBriefing,Note,QuickAddTask,Shortcuts,WeekAhead} from './HomeCards';
+import type {NewsRefresh,PublicNews} from './public-news';
 import {failureReason,staleNotice,type Reading,type ResilientRead} from './resilient-read';
-import {festivalDetail} from '../intelligence/festival-year-model';
 import {indiaDateKey,type DailyPriorities as DailyOverviewData,type DeadlinePriority} from '../../../../../packages/shared-core/daily-overview';
 export type DailyOverviewPort=ResilientRead<DailyOverviewData>;
 export type Destination={id:string;title:string;description:string;icon:HomeIconName};
-export type HomeIconName='menu'|'bell'|'settings'|'news'|'calendar'|'planner'|'wellness'|'applications'|'entertainment'|'finance'|'arrow'|'close'|'sun';
-const paths:Record<HomeIconName,string>={menu:'M4 6h16M4 12h16M4 18h16',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2',news:'M4 3h16v18H4zM8 7h8M8 11h8M8 15h5',calendar:'M3 6h18v15H3zM7 3v6m10-6v6M3 11h18M8 15h3m2 0h3',planner:'M4 4h16v16H4zM8 9l2 2 5-5M8 16h8',wellness:'M3 12h4l2-6 4 12 3-6h5',applications:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',entertainment:'M3 5h18v14H3zM3 9h18M8 5v4m8-4v4M9 12l5 3-5 3z',finance:'M3 7h18v13H3zM3 7l3-4h12l3 4M8 13h8',arrow:'M5 12h14m-6-6 6 6-6 6',close:'M6 6l12 12M18 6 6 18',sun:'M12 3v2m0 14v2M3 12h2m14 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10'};
-export function HomeIcon({name}:{name:HomeIconName}){return <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>;}
+// Optional: the festival card has a complete layout without a picture.
+export type FestivalPicture=(festival:Festival)=>string|null;
 const dateFormatter=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:'long',day:'numeric',month:'long',year:'numeric'});
-export function greetingAt(now:number){const hour=new Date(now+330*60000).getUTCHours();return hour<12?'Good morning':hour<17?'Good afternoon':'Good evening';}
 function PriorityRow({item,observedAt}:{item:DeadlinePriority;observedAt:string}){
  const overdue=item.due!==null&&Date.parse(item.due)<Date.parse(observedAt);
  return <li className="home-priority-row"><span className="home-priority-mark" data-priority={item.priority}/><span><strong>{item.title}</strong><small>{item.kind==='task'?'Task':'Goal'}{item.priority==='high'?' · High priority':''}</small></span><time data-overdue={overdue}>{item.due===null?'No deadline':overdue?'Overdue · '+formatPlannerDeadline(item.due):formatPlannerDeadline(item.due)}</time></li>;
 }
-// Decorative only: the greeting, clock and sun time are ordinary text beside it.
-function SkyScene({sky}:{sky:ReturnType<typeof skyAt>}){
- return <div className="sky-scene" aria-hidden="true"><div className="sky-stars"/><div className="sky-track"><svg className="sky-arc" viewBox="0 0 1000 300" preserveAspectRatio="none"><path d="M0 300Q500 -210 1000 300" vectorEffect="non-scaling-stroke"/></svg><div className="sky-body" style={{left:sky.left+'%',top:sky.top+'%'}}>{sky.phase==='night'?<svg className="sky-moon" viewBox="-32 -32 64 64"><circle r="30"/><path d={moonPath(sky.moon)}/></svg>:<div className="sky-sun"/>}</div></div><svg className="sky-hills" viewBox="0 0 1200 160" preserveAspectRatio="none"><path d="M0 95C160 30 270 85 410 62S690 18 830 66 1080 50 1200 78V160H0Z"/><path d="M0 130C200 80 330 125 520 104S880 78 1200 122V160H0Z"/></svg></div>;
-}
-// The refresh waits for the planner summary, so the two never compete.
-function BriefingCards({port,now,settled}:{port:PublicNews;now:number;settled:boolean}){
- const reading=useSyncExternalStore(port.briefing.subscribe,port.briefing.getSnapshot),refreshing=useSyncExternalStore(port.refreshing.subscribe,port.refreshing.getSnapshot);
- const {data:view,pending,failure}=reading;
- useEffect(()=>{port.open();return()=>port.briefing.cancel()},[port]);
- useEffect(()=>{if(settled&&!pending)port.refreshIfEmpty()},[port,settled,pending]);
- const news=view?homeHeadlines(view,now):null,next=view?nextFestival(view,now):null;
- const lagging=view&&failure?(pending?'Still trying to update…':'Couldn’t update: '+failureReason(failure)+'. Showing what was loaded earlier.'):null;
- const story=(h:NonNullable<typeof news>['lead'])=><a href={h.url} target="_blank" rel="noopener noreferrer">{h.title}</a>;
- return <div className="home-column" data-briefing={pending?'loading':failure?'unavailable':'ready'}>
-  <section className="home-panel home-news" aria-label="News briefing"><div className="home-card-heading"><h3>News briefing</h3>{news&&<small>{news.state==='current'?'Updated ':'Older stories · updated '}{formatPlannerInstant(news.observedAt)}</small>}</div>
-   {!view?<p role="status">{pending?(failure?'Still trying to load news and festivals…':'Loading saved headlines…'):'News and festivals couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</p>:lagging&&<p role="status">{lagging}</p>}
-   {!pending&&failure&&<button type="button" onClick={port.briefing.load}>Try again</button>}
-   {view&&!news&&<><p role="status">{newsNotice(view,refreshing,now)}</p>{!pending&&!failure&&!refreshing.running&&hasEligibleFeed(view,now)&&<button type="button" onClick={port.refresh}>Fetch headlines</button>}</>}
-   {news&&<><p className="home-lead">{story(news.lead)}</p><small>{news.lead.publisher} · {news.lead.date}</small>{news.more.length>0&&<ul>{news.more.map(h=><li key={h.id}>{story(h)}<small>{h.publisher}</small></li>)}</ul>}</>}</section>
-  {next&&<section className="home-panel home-festival" aria-label="Next festival"><h3>Next festival</h3><p className="home-festival-name">{next.festival.title}</p><p className="home-festival-date"><time dateTime={next.festival.date}>{festivalDay(next.festival.date,now)}</time></p><p className="home-countdown">{countdown(next.days)}</p><p>{festivalDetail(next.festival)[1]}</p><small>{next.sameDay.length>0?'Also '+next.sameDay.join(', ')+' · ':''}Regional dates can vary</small></section>}
- </div>;
-}
-const notConnected:Reading<DailyOverviewData>=Object.freeze({data:null,pending:false,failure:null}),idle=()=>()=>{},none=()=>notConnected;
-export function DailyOverview({port,briefing,sky:style='living',destinations,displayName}:{displayName?:string|undefined;port?:DailyOverviewPort|undefined;briefing?:PublicNews|undefined;sky?:SkyStyle;destinations:readonly Destination[]}){
- const [now,setNow]=useState(Date.now),reading=useSyncExternalStore(port?.subscribe??idle,port?.getSnapshot??none);
+const notConnected:Reading<DailyOverviewData>=Object.freeze({data:null,pending:false,failure:null}),noBriefing:Reading<View>=Object.freeze({data:null,pending:false,failure:null}),notRefreshing:NewsRefresh=Object.freeze({running:false,result:null});
+const idle=()=>()=>{};
+export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festivalImage,sky:style='living',destinations,displayName}:{displayName?:string|undefined;port?:DailyOverviewPort|undefined;briefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;weather?:ReactNode;festivalImage?:FestivalPicture|undefined;sky?:SkyStyle;destinations:readonly Destination[]}){
+ const [now,setNow]=useState(Date.now),reading=useSyncExternalStore(port?.subscribe??idle,port?.getSnapshot??(()=>notConnected));
+ const news=useSyncExternalStore(briefing?.briefing.subscribe??idle,briefing?.briefing.getSnapshot??(()=>noBriefing)),refreshing=useSyncExternalStore(briefing?.refreshing.subscribe??idle,briefing?.refreshing.getSnapshot??(()=>notRefreshing));
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),60000);return()=>clearInterval(timer)},[]);
  useEffect(()=>{if(!port)return;port.load();return()=>port.cancel()},[port]);
- const {data:summary,pending,failure}=reading;
+ useEffect(()=>{if(!briefing)return;briefing.open();return()=>briefing.briefing.cancel()},[briefing]);
+ const {data:summary,pending,failure}=reading,settled=!port||!pending;
+ // The refresh waits for the planner summary, so the two never compete.
+ useEffect(()=>{if(briefing&&settled&&!news.pending)briefing.refreshIfEmpty()},[briefing,settled,news.pending]);
+ const reload=useCallback(()=>port?.load(),[port]);
  const expired=summary!==null&&indiaDateKey(Date.parse(summary.observedAt))!==indiaDateKey(now);
  const data=expired?null:summary;
  const priorities=todayPrioritySummary(data),stale=data?staleNotice(reading,formatPlannerTime(data.observedAt)):null;
  const absent=pending?(failure?'Still trying to reach your planner…':'Checking your planner…'):expired&&!failure?'Today has changed. Refresh to check current deadlines.':'Your planner summary couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.';
  const sky=skyAt(now),sentence=prioritySentence(data),next=data?[...data.today.items,...data.upcoming.items].find(item=>Date.parse(item.due)>now):undefined;
+ const today=indiaDateKey(now);
+ // Seven dates cover the week strip; the card shows the first three.
+ const festivals=useMemo(()=>news.data?upcomingFestivals(news.data,Date.parse(today+'T12:00:00+05:30'),7):[],[news.data,today]);
+ const week=weekAhead(data,festivals.flatMap(({festival:{id,date},title,sameDay})=>[{id,title,date},...sameDay.map(other=>({id:id+':'+other,title:other,date}))]),now);
+ const showWeek=data!==null||festivals.length>0||port!==undefined&&pending;
  return <section className="home-overview" aria-label="Dashboard overview" data-overview={!port?'not-connected':pending?'loading':!data?'unavailable':failure?'stale':'ready'}>
   <div className="home-greeting" data-sky={style} data-phase={sky.phase}>{style==='living'&&<SkyScene sky={sky}/>}
    <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2>{greetingAt(now)}{displayName?', '+displayName:''}.</h2>{port&&<p className="home-sentence">{sentence===null?absent:data&&stale?sentence+' (as of '+formatPlannerTime(data.observedAt)+')':sentence}</p>}{next&&<p className="home-next"><strong>Next</strong> {next.title}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</p>}</div>
    <div className="home-clock"><strong>{clockLabel(sky.minute)}</strong><span>{sky.next.kind} in Bengaluru at {clockLabel(sky.next.minute)}</span></div>
   </div>
-  <nav className="home-destinations" aria-label="Your destinations">{destinations.filter(item=>item.id!=='automation').map(item=>{const href=workspaceHref(item.id);return href?<a key={item.id} className="home-destination" href={href} title={item.description}><HomeIcon name={item.icon}/><strong>{item.title}</strong></a>:null;})}<a className="home-destination home-entertainment" href="https://taiyous-shared-core.pages.dev/" rel="noreferrer" referrerPolicy="no-referrer"><HomeIcon name="entertainment"/><strong>Entertainment</strong></a></nav>
-  <div className="home-summary-grid" data-columns={port&&briefing?2:1}>{port&&<div className="home-column"><section className="home-panel home-today" aria-label="Today's priorities"><div className="home-card-heading"><h3>Today's priorities</h3>{priorities&&<p className="home-priority-counts"><span><strong>{priorities.overdue}</strong> overdue</span><span><strong>{priorities.today}</strong> due today</span></p>}</div>{!data||!priorities?<><p role="status">{absent}</p>{!pending&&<button type="button" onClick={port.load}>{failure?'Try again':'Refresh'}</button>}</>:<><small role="status">{stale??'Open tasks and goals · As of '+formatPlannerTime(data.observedAt)}</small>{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}{priorities.items.length>0?<><ul>{priorities.items.map(item=><PriorityRow key={item.kind+':'+item.id} item={item} observedAt={data.observedAt}/>)}</ul>{priorities.hidden>0&&<p>{priorities.hidden} more {priorities.hidden===1?'deadline':'deadlines'} in your planner.</p>}</>:<p>No overdue or due-today open items.</p>}</>}</section>
-  <section className="home-panel" aria-label="Upcoming deadlines"><div className="home-card-heading"><h3>Upcoming deadlines</h3><small>Next 7 days</small></div>{!data?<p>{pending?'Checking deadlines…':'Deadlines can’t be checked right now.'}</p>:data.upcoming.items.length?<><ul>{data.upcoming.items.map(item=><PriorityRow key={item.kind+':'+item.id} item={item} observedAt={data.observedAt}/>)}</ul>{data.upcoming.total>data.upcoming.items.length&&<p>{data.upcoming.total-data.upcoming.items.length} more in your planner.</p>}</>:<p>No open deadlines in the next seven days.</p>}</section>
-  {data&&data.milestones.total>0&&<section className="home-panel home-milestones" aria-label="Next milestones"><div className="home-card-heading"><h3>Next milestones</h3><small>Goal deadlines, not milestone dates</small></div><ul>{data.milestones.items.map(milestone=><li className="home-priority-row" key={milestone.goalId}><span className="home-priority-mark"/><span><strong>{milestone.title}</strong><small>{milestone.goalTitle} · {milestone.remaining} unfinished</small></span><time>{formatPlannerDeadline(milestone.goalDue)}</time></li>)}</ul>{data.milestones.total>data.milestones.items.length&&<p>More dated goals in your planner.</p>}</section>}
-  </div>}{briefing&&<BriefingCards port={briefing} now={now} settled={!port||!pending}/>}</div>
+  <nav className="home-destinations" aria-label="Your destinations">{destinations.filter(item=>item.id!=='automation').map(item=>{const href=workspaceHref(item.id);return href?<a key={item.id} className="home-destination" href={href} title={item.description}><span><HomeIcon name={item.icon}/></span><strong>{item.title}</strong></a>:null;})}<a className="home-destination home-entertainment" href="https://taiyous-shared-core.pages.dev/" rel="noreferrer" referrerPolicy="no-referrer"><span><HomeIcon name="entertainment"/></span><strong>Entertainment</strong></a></nav>
+  {(port||weather)&&<div className="home-row">{port&&<div className="home-column home-main"><section className="home-panel home-today" aria-label="Today's priorities"><div className="home-card-heading"><h3>Today's priorities</h3>{priorities&&<p className="home-priority-counts"><span data-attention={priorities.overdue>0}><strong>{priorities.overdue}</strong> overdue</span><span><strong>{priorities.today}</strong> due today</span></p>}</div>{!data||!priorities?<><Note icon="planner" busy={pending} live>{absent}</Note>{!pending&&<button type="button" onClick={port.load}>{failure?'Try again':'Refresh'}</button>}</>:<><small className={stale?'home-stale':undefined} role="status">{stale??'Open tasks and goals · As of '+formatPlannerTime(data.observedAt)}</small>{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}{priorities.items.length>0?<><ul>{priorities.items.map(item=><PriorityRow key={item.kind+':'+item.id} item={item} observedAt={data.observedAt}/>)}</ul>{priorities.hidden>0&&<p>{priorities.hidden} more {priorities.hidden===1?'deadline':'deadlines'} in your planner.</p>}</>:<Note icon="sun">No overdue or due-today open items.</Note>}</>}{quickAdd&&<QuickAddTask port={quickAdd} now={now} onSaved={reload}/>}</section>
+  {data&&data.milestones.total>0&&<section className="home-panel home-milestones" aria-label="Next milestones"><div className="home-card-heading"><h3>Next milestones</h3><small>Goal deadlines, not milestone dates</small></div><ul>{data.milestones.items.map(milestone=><li className="home-priority-row" key={milestone.goalId}><span className="home-priority-mark"/><span><strong>{milestone.title}</strong><small>{milestone.goalTitle} · {milestone.remaining} unfinished</small></span><time>{formatPlannerDeadline(milestone.goalDue)}</time></li>)}</ul>{data.milestones.total>data.milestones.items.length&&<p>More dated goals in your planner.</p>}</section>}</div>}
+   {weather&&<div className="home-column home-side">{weather}</div>}</div>}
+  {showWeek&&<WeekAhead week={week} known={data!==null} pending={pending} now={now}/>}
+  {briefing&&<div className="home-row"><NewsBriefing port={briefing} reading={news} refreshing={refreshing} now={now}/>{(festivals.length>0||news.pending)&&<div className="home-column home-side"><Festivals festivals={festivals.slice(0,3)} now={now} image={festivalImage} pending={news.pending}/></div>}</div>}
+  {shortcuts&&<Shortcuts port={shortcuts} settled={settled}/>}
  </section>;
 }

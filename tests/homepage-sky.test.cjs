@@ -1,6 +1,10 @@
-const {test}=require('node:test');const assert=require('node:assert/strict');
-const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
-const {homeHeadlines,nextFestival,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
+const {groupFestivalYear,isMajorFestival}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
+const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
+const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
+const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
+const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle,greetingAt}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
+const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
 const {createPublicNews}=require('../.build/apps/web/src/modules/workspace/public-news.js');
 const {ReadError}=require('../.build/apps/web/src/core/scoped-read.js');
@@ -13,11 +17,12 @@ test('the next sun event rolls over to tomorrow after sunset',()=>{assert.equal(
 test('moon phase matches known new and full moons',()=>{const p=moonPhase(Date.parse('2024-04-08T18:21:00Z'));assert.ok(Math.min(p,1-p)<0.03);assert.ok(Math.abs(moonPhase(Date.parse('2024-09-18T02:34:00Z'))-0.5)<0.03);for(const x of [0,0.1,0.3,0.6,0.9])assert.match(moonPath(x),/^M0 -30A30 30 0 0 [01] 0 30A[\d.]+ 30 0 0 [01] 0 -30Z$/);});
 test('clock labels and stored banner choice fail safe',()=>{assert.equal(clockLabel(0),'12:00 am');assert.equal(clockLabel(720),'12:00 pm');assert.equal(clockLabel(1061),'5:41 pm');for(const x of [null,'','x'])assert.equal(skyStyle(x),'living');assert.equal(skyStyle('calm'),'calm');});
 test('banner sentence never assumes totals',()=>{const s=(o,t)=>prioritySentence({overdue:{total:o},today:{total:t}});assert.equal(prioritySentence(null),null);assert.equal(s(0,0),'Nothing due today.');assert.equal(s(1,2),'2 due today and 1 overdue.');assert.equal(s(0,2),'2 due today.');assert.equal(s(3,0),'3 overdue, nothing else due today.');});
+test('the greeting changes at 5 am, noon and 5 pm IST',()=>{for(const [time,greeting] of [['00:35','Good evening'],['04:59','Good evening'],['05:00','Good morning'],['11:59','Good morning'],['12:00','Good afternoon'],['16:59','Good afternoon'],['17:00','Good evening']])assert.equal(greetingAt(ist('2026-12-23',time)),greeting,time);});
 const now=ist('2027-01-10','09:00'),headline=(id,category,date,kind='publisher_headline')=>({id,title:'Title '+id,category,date,kind}),festival=(id,date)=>({id,title:id,date,kind:'observance'});
 const view=(items,status='fresh',calendar=[])=>({version:2,briefing:items?{freshness:{status,observedAt:new Date(now-3600000).toISOString()},coverage:'partial',data:{items}}:{freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null},calendar:{data:calendar}});
-test('headlines prefer recent news over research and vary desks',()=>{const r=homeHeadlines(view([headline('r','ai_ml','2027-01-10','research_preprint'),headline('a','national','2027-01-09'),headline('b','national','2027-01-08'),headline('c','economy','2027-01-07')]),now);assert.equal(r.state,'current');assert.equal(r.lead.id,'a');assert.deepEqual(r.more.map(x=>x.id),['c','r','b']);});
+test('a quiet day has no lead instead of filler',()=>{const r=homeHeadlines(view([headline('a','national','2027-01-10')]),now);assert.equal(r.state,'current');assert.equal(r.lead,null);assert.deepEqual(r.more,[]);});
 test('old or missing coverage is labelled, never hidden as current',()=>{assert.equal(homeHeadlines(view(null),now),null);assert.equal(homeHeadlines(view([headline('a','national','2027-01-09')],'stale'),now).state,'older');assert.equal(homeHeadlines(view([headline('a','national','2027-01-09')]),now+2*86400000).state,'older');});
-test('next festival counts IST days and skips past and leave-only rows',()=>{const rows=[festival('republic-day','2027-01-12'),festival('makara-sankranti','2027-01-15'),festival('christmas','2027-12-25')];let r=nextFestival(view(null,'fresh',rows),now);assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.days,5);r=nextFestival(view(null,'fresh',rows),ist('2027-01-15','00:01'));assert.equal(r.days,0);assert.equal(nextFestival(view(null,'fresh',rows),ist('2027-01-16','00:01')).festival.id,'christmas');assert.equal(nextFestival(view(null,'fresh',rows),ist('2027-12-26','08:00')),null);});
+test('next festival counts IST days and skips past and minor rows',()=>{const rows=[festival('republic-day','2027-01-12'),festival('ratha-saptami','2027-01-13'),festival('makara-sankranti','2027-01-15'),festival('christmas','2027-12-25')];let r=upcomingFestivals(view(null,'fresh',rows),now)[0];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.title,'Makara Sankranti');assert.equal(r.days,5);r=upcomingFestivals(view(null,'fresh',rows),ist('2027-01-15','00:01'))[0];assert.equal(r.days,0);assert.equal(upcomingFestivals(view(null,'fresh',rows),ist('2027-01-16','00:01'))[0].festival.id,'christmas');assert.equal(upcomingFestivals(view(null,'fresh',rows),ist('2027-12-26','08:00')).length,0);});
 test('the festival card names the full date and adds only a different year',()=>{assert.equal(festivalDay('2027-01-15',now),'Friday, 15 January');assert.equal(festivalDay('2027-01-15',ist('2026-12-23','08:00')),'Friday, 15 January 2027');assert.deepEqual([0,1,23].map(countdown),['Today','Tomorrow','in 23 days']);});
 const settled=async(store,done=x=>!x.pending)=>{while(!done(store.getSnapshot()))await new Promise(next=>{const stop=store.subscribe(()=>{stop();next();});});return store.getSnapshot();};
 test('a failed summary retries within its budget and keeps the last good value labelled',async()=>{
@@ -30,12 +35,62 @@ test('a failed summary retries within its budget and keeps the last good value l
  current=true;answer=async()=>{throw new ReadError('declined');};calls=0;read.load();await settled(read,x=>x.failure!==null);read.cancel();await new Promise(done=>setTimeout(done,20));assert.equal(calls,1,'leaving the page cancels the retry');
 });
 test('an empty news cache is fetched once, never in a loop, and is never called retained',async()=>{
- const sources=['un-geneva','arxiv-ai','ht-india','ht-world','ht-technology'],none={freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null};
+ const sources=['ht-india','ht-world','ht-technology'],none={freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null};
  const empty=nextAttemptAt=>({version:2,briefing:none,calendar:none,sources:sources.map(source=>({source,status:'unavailable',observedAt:null,nextAttemptAt}))});
  let posts=0,saved=empty(null);const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'csrf',subscribe:()=>()=>{}};
  const news=createPublicNews(session,'instance',async(_path,init)=>{if(init.method==='POST'){posts++;assert.equal(init.headers['X-CSRF-Token'],'csrf');return new Response(null,{status:503});}return Response.json({ok:true,data:saved});});
  news.open();await settled(news.briefing);news.refreshIfEmpty();news.refreshIfEmpty();assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Fetching them now/);
  await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.open();await settled(news.briefing);news.refreshIfEmpty();assert.equal(posts,1);
  const {result}=news.refreshing.getSnapshot(),view=news.briefing.getSnapshot().data;assert.deepEqual(result,{ok:false,failure:'declined'});assert.equal(newsNotice(view,{running:false,result},Date.now()),'Couldn’t fetch headlines: the server declined the request. Nothing is saved yet.');
- assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,result:{ok:true,claimed:5,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
+ assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,result:{ok:true,claimed:3,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
 });
+const {homeTopStories}=require('../.build/apps/web/src/modules/intelligence/public-intelligence-model.js');
+const {importFeed,importReaderSnapshot,readerSnapshot}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds.js');
+const story=(id,category,title,date='2027-01-10')=>({id,category,title,date});
+test('the homepage features real news and never buying advice',()=>{
+ const guides=['My work-from-home desk needs a second screen, and these 27-inch monitors fit the budget','Waterproof CCTV cameras with night vision: 8 options for round-the-clock outdoor security and surveillance coverage','No watch face, no notifications, just health tracking: Is Google Fitbit Air the wearable you need?','5 Smart air purifiers under ₹15,000 with real-time AQI displays built for severe North India winter smog','Horoscope today: what the stars say about the budget'].map((t,i)=>story('g'+i,'technology',t));
+ assert.deepEqual(homeTopStories(view(guides),now),[]);
+ const real=[['international','Argentine court convicts six in Maradona homicide trial, doctor gets 10 years'],['national','Delhi court allows Congress leader P Chidambaram to travel abroad'],['international','Bangladesh bars ministers from making unapproved foreign policy remarks'],['karnataka','Karnataka assembly rejects delimitation-linked Constitution Amendment Bill'],['ai_ml','OpenAI launches GPT-6.2 Cyber, beats Google and Anthropic models in cybersecurity benchmark']].map(([c,t],i)=>story('r'+i,c,t));
+ assert.deepEqual(homeTopStories(view([...guides,...real]),now).map(x=>x.id).sort(),['r0','r1','r2','r3','r4']);
+ const top=homeTopStories(view([...real,story('dup','international','Bangladesh bars officials from making unapproved foreign policy remarks'),story('i3','international','Iraq drone strike kills 3, government declares emergency'),story('old','economy','RBI raises interest rates, rupee gains','2027-01-06')]),now);
+ assert.equal(top.length,5);assert.equal(top.filter(x=>/^Bangladesh bars/.test(x.title)).length,1);assert.ok(top.filter(x=>x.category==='international').length<=2);assert.ok(!top.some(x=>x.id==='old'));
+});
+test('a full feed is trimmed to the saved size limit, keeps every desk and drops repeats',()=>{
+ const observedAt=new Date(now).toISOString(),policy={source:'ht-india',revision:1,validUntil:new Date(now+86400000).toISOString(),display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false};
+ const titles=[...Array.from({length:90},(_,i)=>'Court orders subject'+i+' region'+i+' matter'+i),'Karnataka cabinet approves dam survey','Karnataka cabinet approves dam survey project','RBI imposes penalty on lender','India clinch series in Colombo ODI: captain shines'];
+ const xml='<rss version="2.0"><channel>'+titles.map((t,i)=>'<item><title>'+t+'</title><link>https://www.hindustantimes.com/india-news/'+'long-slug-'.repeat(12)+'-1017978299'+String(1000+i)+'.html</link><pubDate>Sun, 10 Jan 2027 08:00:00 +0530</pubDate></item>').join('')+'</channel></rss>';
+ const batch=importFeed('ht-india',xml,policy,observedAt,observedAt,()=>true),saved=readerSnapshot(batch);
+ assert.ok(Buffer.byteLength(saved)<=8192);assert.deepEqual(importReaderSnapshot('ht-india',saved,policy,observedAt),batch);
+ const kept=batch.items.map(x=>x.title);assert.equal(kept.filter(t=>t.startsWith('Karnataka')).length,1);assert.ok(kept.includes('RBI imposes penalty on lender'));assert.ok(kept.some(t=>t.startsWith('India clinch')));assert.equal(kept.filter(t=>t.startsWith('Court')).length,8);
+ assert.equal(importReaderSnapshot('ht-india',saved.replace('hindustantimes.com','example.com'),policy,observedAt),null);
+});
+const {quickAddCommand,createQuickAdd}=require('../.build/apps/web/src/modules/productivity/quick-add.js');
+const {weekAhead}=require('../.build/apps/web/src/modules/workspace/home-week.js');
+test('quick add dates are whole IST days and never in the past',()=>{
+ const late=ist('2027-01-10','23:59'),due=(choice,picked,at=late)=>quickAddCommand(' Water plants ',choice,picked??'',at)?.due;
+ assert.equal(due('today'),'2027-01-10T18:29:59.999Z');assert.equal(due('today','',late+60000),'2027-01-11T18:29:59.999Z');assert.equal(due('tomorrow'),'2027-01-11T18:29:59.999Z');
+ assert.equal(due('none'),null);assert.equal(quickAddCommand('x','pick','2027-01-09',late),null);assert.equal(quickAddCommand('x','pick','',late),null);assert.equal(quickAddCommand('  ','today','',late),null);
+});
+test('an uncertain quick add is only ever checked with its original key, never sent again',async()=>{
+ const keys=[],checks=[];let fail='before',found=false;const form=quickAddCommand('Water plants','none','',now);
+ const quick=createQuickAdd(onSend=>({create:async(_kind,_form,{key})=>{keys.push(key);if(fail==='before')throw Error('gate');onSend();if(fail)throw Error('lost');return {id:'t',kind:'task',revision:1};},reconcile:async original=>{checks.push(original.key);if(!found)throw Error('unknown');return {id:'t',kind:'task',revision:1};}}),()=>'key-'+keys.length);
+ const run=async action=>{action();await new Promise(done=>setImmediate(done));return quick.getSnapshot();};
+ assert.equal((await run(()=>quick.submit(form))).phase,'refused');fail='after';assert.equal((await run(()=>quick.submit(form))).phase,'unconfirmed');
+ await run(()=>quick.submit(form));assert.deepEqual(keys,['key-0','key-1']);
+ const unsure=await run(quick.check);assert.equal(unsure.phase,'unconfirmed');assert.equal(unsure.checked,true);assert.equal(unsure.saved,0);
+ found=true;const done=await run(quick.check);assert.equal(done.phase,'idle');assert.equal(done.saved,1);assert.deepEqual(checks,['key-1','key-1']);
+ fail='';quick.submit(form);quick.submit(form);await run(()=>{});assert.equal(keys.length,3,'a double click sends one task');
+});
+test('the week strip counts every deadline it cannot place',()=>{
+ const item=(id,due)=>({kind:'task',id,title:id,due,priority:'normal'}),data={today:{total:1,items:[item('a','2027-01-10T18:29:59.999Z')]},upcoming:{total:9,items:[item('b','2027-01-10T18:30:00.000Z'),item('c','2027-02-01T10:00:00.000Z')]}};
+ const week=weekAhead(data,[{id:'f',title:'F',date:'2027-01-15'}],now);assert.equal(week.days.length,7);assert.equal(week.days[0].items[0].id,'a');assert.equal(week.days[1].items[0].id,'b');assert.equal(week.days[5].festivals.length,1);assert.equal(week.beyond,8);assert.equal(week.empty,false);
+});
+test('major festivals start at the current IST month and keep earlier dates apart',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),ids=months=>months.flatMap(m=>m.rows.map(e=>e.id));
+ let y=groupFestivalYear(rows,'major',ist('2027-01-01','00:30'));assert.deepEqual(ids(y.earlier),['vaikuntha-ekadashi-2026','hanumad-vrata-2026','christmas-2026']);assert.equal(y.upcoming[0].month,'2027-01');assert.equal(y.nextId,'makara-sankranti');
+ for(const id of ['ramzan-holiday','good-friday','eid-milad','christmas'])assert.ok(ids(y.upcoming).includes(id),id);for(const id of ['republic-day','ugadi-holiday','ratha-saptami'])assert.ok(!ids(y.upcoming).includes(id),id);
+ y=groupFestivalYear(rows,'major',ist('2027-03-22','08:00'));assert.deepEqual(y.upcoming[0].rows.map(e=>e.id),['holi-colours','good-friday']);assert.equal(ids(y.earlier).at(-1),'ramzan-holiday');
+ y=groupFestivalYear(rows,'major',ist('2028-01-02','09:00'));assert.equal(y.upcoming.length,0);assert.equal(y.nextId,null);});
+test('every major festival has a shipped picture that matches its pinned digest',async()=>{const {festivalAssets}=await import('../scripts/pcc-festival-assets.mjs'),dir=path.join(__dirname,'../apps/web/public'),names=FESTIVAL_PICTURE_NAMES.map(festivalAssetPath);
+ assert.deepEqual(Object.keys(festivalAssets).map(n=>'/assets/'+n).sort(),[...names].sort());assert.deepEqual(fs.readdirSync(path.join(dir,'assets')).filter(n=>n.startsWith('festival-')).sort(),Object.keys(festivalAssets).sort());
+ for(const [name,digest] of Object.entries(festivalAssets))assert.equal(createHash('sha256').update(fs.readFileSync(path.join(dir,'assets',name))).digest('hex'),digest,name);
+ for(const e of reviewedKarnatakaCalendar(ist('2027-01-01','00:30')).filter(isMajorFestival))assert.ok(names.includes(festivalImage(e.id)?.src),e.id);assert.equal(festivalImage('republic-day'),null);});
