@@ -40,6 +40,7 @@ Limits:
 
 - One calendar. Google decides how soon its iCal feed reflects a change; this app adds at most two minutes.
 - Repeats are read for daily, weekly, monthly and yearly rules with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `WKST`, excluded dates and changed or cancelled single occurrences.
+- Repeat work is bounded because anyone can send an invitation. A `COUNT` above 5,000 is not read, one series is walked for at most 1,500 periods, and all series share 6,000. Cheaper series are read first. A series over a limit is left out and counted as not shown. This limits CPU use but does not guarantee the Workers free plan CPU limit.
 - Not read: `BYSETPOS`, `BYYEARDAY`, `BYWEEKNO`, hourly or shorter rules, `RDATE`, "this and following" overrides, a yearly `BYDAY` or `BYMONTHDAY` without `BYMONTH`, and time zone names that are not IANA names. The page says that some events can't be shown.
 - A feed over 2 MiB or 5,000 events is refused as unavailable. Parsing a feed of about 1,000 events took about 9 ms on a desktop; a much larger calendar may exceed the Worker CPU limit and show as unavailable.
 - A 503 carries `X-PCC-Reason`: `CALENDAR_SETTING` (the value is not an accepted address), `CALENDAR_FETCH` (Google did not return the file) or `CALENDAR_CONTENT` (too large or not a complete calendar).
