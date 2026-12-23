@@ -70,7 +70,7 @@ async function batchRows(db:AuthDatabase,statements:readonly {sql:string;args:(s
  if(out.length!==statements.length||out.some(x=>x?.success!==true||!Array.isArray(x.results)||x.results.length>1))throw Error('UNAVAILABLE');
  return out.map(x=>x.results!);
 }
-// Null until the proposed four-hour table has been created.
+// Null until the optional four-hour table has been created.
 async function scheduledLedger(db:AuthDatabase,now:()=>number):Promise<Ledger|null>{
  const [rows]=await batchRows(db,[{sql:"SELECT 1 AS ready FROM sqlite_master WHERE type='table' AND name=?",args:[SCHEDULED_LEDGER.table]}],now);
  return rows!.length?SCHEDULED_LEDGER:null;

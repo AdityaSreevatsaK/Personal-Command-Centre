@@ -1,6 +1,6 @@
 // Public page names only. The URL is a view selector, never an admission token.
 // Root fragments preserve the existing authenticated Pages document allowlist.
-const routes={intelligence:'news',calendar:'festivals',productivity:'planner',health:'wellness',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts'} as const;
+const routes={intelligence:'news',calendar:'festivals',productivity:'planner',health:'wellness','health-medical':'wellness-medical',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts'} as const;
 const homeHref='/#/overview';
 export function workspaceHref(id:string):string|null{
  if(id==='')return homeHref;
