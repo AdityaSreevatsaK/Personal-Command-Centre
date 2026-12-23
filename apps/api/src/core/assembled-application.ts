@@ -18,6 +18,7 @@ import {createHealthSelectionFence} from './health-selection-fence';
 import {createProductivityWriteRoute,type ProductivityWritePort} from './productivity-write-route';
 import {createAuthenticatedApplication,type CompositionOptions} from './authenticated-application';
 import type {ApplicationContext,FeatureRegistry,ModuleHandler} from './application';
+import {createWellnessRecords} from './wellness-records';
 import {createGatewayStorage,type GatewayDatabase,type GatewayGuard,type GatewayRetentionProof} from '../modules/gateway/storage';
 import type {GatewayPrimaryBinding} from '../modules/gateway/primary-read';
 import {createPersistentProductivityRead,type ProductivityReadBinding} from '../modules/productivity/read-storage';
@@ -245,6 +246,7 @@ export function createAssembledApplication(options:AssemblyOptions){
   const mountedIntelligence=intelligence&&(legacyIntelligence||Object.is(intelligence.db,auth.db))?intelligence:null;
   // Directory mutations exist only with the explicit shared provider on the authenticated primary.
   const directory=g&&gatewayDirectory&&Object.is(g.db,auth.db)&&Object.is(gatewayDirectory.db,auth.db)?createMountedDirectoryRoute(g,gatewayDirectory,resolve,auth.origin,clock):null;
+  const wellness=privateRecords&&!health&&Object.is(privateRecords.db,auth.db)?createWellnessRecords(privateRecords.db,privateRecords.box,clock):null;
   const publicNews=readPorts.publicNewsCache&&!intelligence&&Object.is(readPorts.publicNewsCache.db,auth.db)?readPorts.publicNewsCache:null;
   const features:FeatureRegistry={
    ...(publicNews?{intelligence:{enabled:true,read:createPublicNewsRead(publicNews,resolve,clock),mutate:createPublicNewsCacheRefresh(publicNews,resolve,clock)} as const}:{}),
@@ -260,6 +262,7 @@ export function createAssembledApplication(options:AssemblyOptions){
     ...(notesRoute||write?{reconcile:async(r:Request,c:ApplicationContext,id:string)=>isNotes(r)?(notesRoute?notesRoute(r,c,id):fail('NOT_FOUND',id)):write?write.reconcile(r,c,id):fail('UNAVAILABLE',id)}:{})
    } as const}:{}),
    ...(g?{gateway:{enabled:true,read:directory??gatewayRead(g,resolve,clock),...(directory?{mutate:directory,reconcile:directory}:{})} as const}:{}),
+   ...(wellness?{health:{enabled:true,...wellness} as const}:{}),
    ...(health?{health:{enabled:true,read:async(r:Request,c:ApplicationContext,id:string)=>{
     const routes=healthData(r)!;
     return /^\/api\/v1\/health\/[A-Za-z0-9_-]{1,128}\/write-status$/.test(new URL(r.url).pathname)?(routes.write?routes.write.status(r,c,id):ok({state:'unavailable'})):routes.read(r,c,id);
