@@ -4,7 +4,7 @@
 .pcc-workspace[data-density=compact]{--home-gap:12px;--home-padding:16px;--home-row:8px}
 .pcc-workspace .ws-toolbar{min-height:58px;padding:8px clamp(14px,3vw,40px);background:var(--bg)}
 .pcc-workspace .ws-header-start{gap:14px}.pcc-workspace .ws-header-start .ws-brand strong{font:500 23px/1.1 Georgia,serif;letter-spacing:-.035em}
-.pcc-workspace .ws-controls{gap:8px}.pcc-workspace .ws-controls .ws-icon-button,.pcc-workspace .ws-menu-toggle{display:grid;place-items:center;min-width:38px;width:38px;min-height:38px;padding:7px;background:transparent;border:1px solid transparent;border-radius:10px}
+.pcc-workspace .ws-controls{gap:8px}.pcc-workspace .ws-controls .ws-icon-button,.pcc-workspace .ws-menu-toggle{display:grid;place-items:center;min-width:44px;width:44px;min-height:44px;padding:7px;background:transparent;border:1px solid transparent;border-radius:10px}
 .pcc-workspace .ws-controls .ws-icon-button:hover,.pcc-workspace .ws-menu-toggle:hover{background:var(--pale);border-color:var(--border)}
 .pcc-workspace .ws-main{padding:var(--home-gap) clamp(14px,3vw,40px)}
 .home-overview{max-width:1600px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap);min-width:0}

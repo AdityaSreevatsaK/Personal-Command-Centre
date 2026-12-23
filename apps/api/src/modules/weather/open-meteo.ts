@@ -1,14 +1,21 @@
-import {decodeWeather,type Weather} from '../../../../../packages/shared-core/weather';
+import {decodeAirQuality,decodeWeather,type AirQuality,type Weather} from '../../../../../packages/shared-core/weather';
 import type {WeatherLocation} from './weather-location';
 // Open-Meteo free API: non-commercial use, no key, CC BY 4.0 with a visible link.
-const ENDPOINT='https://api.open-meteo.com/v1/forecast',TIMEOUT=4000,MAX_BYTES=16384;
+// The air quality feed is modelled by CAMS and needs its own visible credit.
+const ENDPOINT='https://api.open-meteo.com/v1/forecast',AIR_ENDPOINT='https://air-quality-api.open-meteo.com/v1/air-quality',TIMEOUT=4000,MAX_BYTES=16384;
+// Air is an extra, so it gets less time than the forecast it travels with.
+const AIR_TIMEOUT=1500,REJECTED=Symbol('rejected');
 const HOUR=3600,DAY=86400,IST=19800,HOURS=24,DAYS=3;
 const CURRENT=['temperature_2m','apparent_temperature','relative_humidity_2m','wind_speed_10m','weather_code','is_day'] as const;
 const HOURLY=['temperature_2m','precipitation_probability','weather_code','is_day'] as const;
 const DAILY=['temperature_2m_max','temperature_2m_min','precipitation_probability_max','weather_code'] as const;
 const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-export function forecastUrl({latitude,longitude}:WeatherLocation):string{
- return ENDPOINT+'?'+new URLSearchParams({latitude:String(latitude),longitude:String(longitude),current:CURRENT.join(','),hourly:HOURLY.join(','),daily:DAILY.join(','),timezone:'Asia/Kolkata',timeformat:'unixtime',temperature_unit:'celsius',wind_speed_unit:'kmh',forecast_days:String(DAYS),forecast_hours:String(HOURS)});
+// `uv: false` is the request as it was before UV, kept in case the provider rejects the newer one.
+export function forecastUrl({latitude,longitude}:WeatherLocation,uv=true):string{
+ return ENDPOINT+'?'+new URLSearchParams({latitude:String(latitude),longitude:String(longitude),current:[...CURRENT,...(uv?['uv_index']:[])].join(','),hourly:HOURLY.join(','),daily:[...DAILY,...(uv?['uv_index_max']:[])].join(','),timezone:'Asia/Kolkata',timeformat:'unixtime',temperature_unit:'celsius',wind_speed_unit:'kmh',forecast_days:String(DAYS),forecast_hours:String(HOURS)});
+}
+export function airQualityUrl({latitude,longitude}:WeatherLocation):string{
+ return AIR_ENDPOINT+'?'+new URLSearchParams({latitude:String(latitude),longitude:String(longitude),current:'us_aqi,pm2_5,pm10',timezone:'Asia/Kolkata',timeformat:'unixtime'});
 }
 // Parallel arrays become rows only when every column has the expected length.
 function rows(v:unknown,fields:readonly string[],count:number,step:number):Record<string,unknown>[]|null{
@@ -20,6 +27,14 @@ function rows(v:unknown,fields:readonly string[],count:number,step:number):Recor
 }
 const iso=(seconds:unknown)=>new Date(Number(seconds)*1000).toISOString();
 const daylight=(v:unknown)=>v===1?true:v===0?false:null;
+// UV and air are extras: a missing or odd value is left out, never fails the forecast.
+const optional=(v:unknown,max:number)=>typeof v==='number'&&v>=0&&v<=max?v:null;
+export function readAirQuality(x:unknown,now:number):AirQuality|null{
+ if(!object(x)||x.utc_offset_seconds!==IST||!object(x.current))return null;
+ const c=x.current;
+ if(!Number.isSafeInteger(c.time)||Math.abs(now/1000-Number(c.time))>2*HOUR)return null;
+ return decodeAirQuality({observedAt:iso(c.time),usAqi:c.us_aqi,pm25:optional(c.pm2_5,5000),pm10:optional(c.pm10,5000)});
+}
 export function readForecast(x:unknown,label:string,now:number):Weather|null{
  try{
   if(!object(x)||x.utc_offset_seconds!==IST||!object(x.current)||!object(x.current_units)||x.current_units.temperature_2m!=='°C'||x.current_units.wind_speed_10m!=='km/h')return null;
@@ -28,19 +43,27 @@ export function readForecast(x:unknown,label:string,now:number):Weather|null{
   // The feed gives each hour the chance for the hour before it. Take the next
   // row's value so that "4 pm" describes 4 to 5 pm; the last row has none.
   const hours=hourly.slice(0,-1).map((h,i)=>({at:iso(h.time),temperature:h.temperature_2m,rain:hourly[i+1]?.precipitation_probability,code:h.weather_code,day:daylight(h.is_day)}));
-  const days=daily.map(d=>({date:iso(Number(d.time)+IST).slice(0,10),high:d.temperature_2m_max,low:d.temperature_2m_min,rain:d.precipitation_probability_max,code:d.weather_code}));
-  return decodeWeather({label,observedAt:iso(c.time),current:{temperature:c.temperature_2m,feelsLike:c.apparent_temperature,humidity:c.relative_humidity_2m,wind:c.wind_speed_10m,code:c.weather_code,day:daylight(c.is_day)},hours,days});
+  const peaks:unknown=object(x.daily)?x.daily.uv_index_max:null;
+  const days=daily.map((d,i)=>({date:iso(Number(d.time)+IST).slice(0,10),high:d.temperature_2m_max,low:d.temperature_2m_min,rain:d.precipitation_probability_max,code:d.weather_code,uv:optional(Array.isArray(peaks)&&peaks.length===DAYS?peaks[i]:null,25)}));
+  return decodeWeather({label,observedAt:iso(c.time),current:{temperature:c.temperature_2m,feelsLike:c.apparent_temperature,humidity:c.relative_humidity_2m,wind:c.wind_speed_10m,code:c.weather_code,day:daylight(c.is_day),uv:optional(c.uv_index,25)},hours,days,air:null});
+ }catch{return null;}
+}
+// Fixed request: nothing from the browser is forwarded, so no address, cookie,
+// identity or referrer. Same options as the reviewed news feed request.
+async function fetchJson(url:string,transport:typeof fetch,signal:AbortSignal):Promise<unknown>{
+ try{
+  const response=await transport(url,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',headers:{Accept:'application/json'},signal});
+  if(response.status!==200||response.redirected||response.url!==url||!response.body||response.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'){void response.body?.cancel().catch(()=>{});return response.status===400?REJECTED:null;}
+  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let text='',size=0;
+  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BYTES||signal.aborted)return null;text+=decoder.decode(value,{stream:true});}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+  return JSON.parse(text+decoder.decode());
  }catch{return null;}
 }
 export async function fetchForecast(location:WeatherLocation,transport:typeof fetch,clock:()=>number,requested:AbortSignal):Promise<Weather|null>{
- try{
-  const url=forecastUrl(location),signal=AbortSignal.any([requested,AbortSignal.timeout(TIMEOUT)]);
-  // Fixed request: nothing from the browser is forwarded, so no address, cookie,
-  // identity or referrer. Same options as the reviewed news feed request.
-  const response=await transport(url,{method:'GET',redirect:'error',credentials:'omit',cache:'no-store',headers:{Accept:'application/json'},signal});
-  if(response.status!==200||response.redirected||response.url!==url||!response.body||response.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'){void response.body?.cancel().catch(()=>{});return null;}
-  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let text='',size=0;
-  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BYTES||signal.aborted)return null;text+=decoder.decode(value,{stream:true});}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
-  return readForecast(JSON.parse(text+decoder.decode()),location.label,clock());
- }catch{return null;}
+ const signal=AbortSignal.any([requested,AbortSignal.timeout(TIMEOUT)]);
+ const air=fetchJson(airQualityUrl(location),transport,AbortSignal.any([requested,AbortSignal.timeout(AIR_TIMEOUT)]));
+ let forecast=await fetchJson(forecastUrl(location),transport,signal);
+ if(forecast===REJECTED)forecast=await fetchJson(forecastUrl(location,false),transport,signal);
+ const weather=readForecast(forecast,location.label,clock()),quality=readAirQuality(await air,clock());
+ return weather&&{...weather,air:quality};
 }

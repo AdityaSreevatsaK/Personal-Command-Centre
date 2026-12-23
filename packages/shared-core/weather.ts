@@ -1,24 +1,34 @@
 // Weather wire contract shared by the Worker and the homepage card. Public
 // forecast data plus one display label; coordinates never reach the browser.
 export const WEATHER_PATH='/api/v1/weather';
-export type WeatherNow=Readonly<{temperature:number;feelsLike:number;humidity:number;wind:number;code:number;day:boolean}>;
+export type WeatherNow=Readonly<{temperature:number;feelsLike:number;humidity:number;wind:number;code:number;day:boolean;uv:number|null}>;
 // `rain` is the chance during the hour that starts at `at`, or null if unknown.
 export type WeatherHour=Readonly<{at:string;temperature:number;rain:number|null;code:number;day:boolean}>;
-export type WeatherDay=Readonly<{date:string;high:number;low:number;rain:number|null;code:number}>;
-export type Weather=Readonly<{label:string;observedAt:string;current:WeatherNow;hours:readonly WeatherHour[];days:readonly WeatherDay[]}>;
+export type WeatherDay=Readonly<{date:string;high:number;low:number;rain:number|null;code:number;uv:number|null}>;
+// US AQI and particulates (µg/m³) from the CAMS model; India's own CPCB index is scaled differently.
+export type AirQuality=Readonly<{observedAt:string;usAqi:number;pm25:number|null;pm10:number|null}>;
+export type Weather=Readonly<{label:string;observedAt:string;current:WeatherNow;hours:readonly WeatherHour[];days:readonly WeatherDay[];air:AirQuality|null}>;
 const HOUR=3600000,DAY=24*HOUR,IST=330*60000;
 const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const within=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const degrees=(v:unknown):v is number=>within(v,-90,65);
 const chance=(v:unknown):v is number|null=>v===null||within(v,0,100);
+const uvIndex=(v:unknown):v is number|null=>v===null||within(v,0,25);
+const particles=(v:unknown):v is number|null=>v===null||within(v,0,5000);
 const code=(v:unknown):v is number=>within(v,0,99)&&Number.isInteger(v);
 const instant=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const civil=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&instant(v+'T00:00:00.000Z');
 export const weatherLabel=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=40&&v===v.trim()&&/^\p{L}[\p{L}\p{M}\p{N} .,'\u2019()-]*$/u.test(v);
+export function decodeAirQuality(x:unknown):AirQuality|null{
+ if(!exact(x,['observedAt','usAqi','pm25','pm10'])||!instant(x.observedAt)||!within(x.usAqi,0,1000)||!particles(x.pm25)||!particles(x.pm10))return null;
+ return {observedAt:x.observedAt,usAqi:x.usAqi,pm25:x.pm25,pm10:x.pm10};
+}
 export function decodeWeather(x:unknown):Weather|null{
- if(!exact(x,['label','observedAt','current','hours','days'])||!weatherLabel(x.label)||!instant(x.observedAt)||!Array.isArray(x.hours)||x.hours.length<1||x.hours.length>24||!Array.isArray(x.days)||x.days.length<1||x.days.length>3)return null;
+ if(!exact(x,['label','observedAt','current','hours','days','air'])||!weatherLabel(x.label)||!instant(x.observedAt)||!Array.isArray(x.hours)||x.hours.length<1||x.hours.length>24||!Array.isArray(x.days)||x.days.length<1||x.days.length>3)return null;
  const c=x.current;
- if(!exact(c,['temperature','feelsLike','humidity','wind','code','day'])||!degrees(c.temperature)||!degrees(c.feelsLike)||!within(c.humidity,0,100)||!within(c.wind,0,450)||!code(c.code)||typeof c.day!=='boolean')return null;
+ if(!exact(c,['temperature','feelsLike','humidity','wind','code','day','uv'])||!degrees(c.temperature)||!degrees(c.feelsLike)||!within(c.humidity,0,100)||!within(c.wind,0,450)||!code(c.code)||typeof c.day!=='boolean'||!uvIndex(c.uv))return null;
+ const air=x.air===null?null:decodeAirQuality(x.air);
+ if(x.air!==null&&!air)return null;
  const hours:WeatherHour[]=[],days:WeatherDay[]=[];
  for(const h of x.hours as unknown[]){
   const prior=hours.at(-1);
@@ -27,10 +37,10 @@ export function decodeWeather(x:unknown):Weather|null{
  }
  for(const d of x.days as unknown[]){
   const prior=days.at(-1);
-  if(!exact(d,['date','high','low','rain','code'])||!civil(d.date)||prior&&Date.parse(d.date)-Date.parse(prior.date)!==DAY||!degrees(d.high)||!degrees(d.low)||d.low>d.high||!chance(d.rain)||!code(d.code))return null;
-  days.push({date:d.date,high:d.high,low:d.low,rain:d.rain,code:d.code});
+  if(!exact(d,['date','high','low','rain','code','uv'])||!civil(d.date)||prior&&Date.parse(d.date)-Date.parse(prior.date)!==DAY||!degrees(d.high)||!degrees(d.low)||d.low>d.high||!chance(d.rain)||!code(d.code)||!uvIndex(d.uv))return null;
+  days.push({date:d.date,high:d.high,low:d.low,rain:d.rain,code:d.code,uv:d.uv});
  }
- return {label:x.label,observedAt:x.observedAt,current:{temperature:c.temperature,feelsLike:c.feelsLike,humidity:c.humidity,wind:c.wind,code:c.code,day:c.day},hours,days};
+ return {label:x.label,observedAt:x.observedAt,current:{temperature:c.temperature,feelsLike:c.feelsLike,humidity:c.humidity,wind:c.wind,code:c.code,day:c.day,uv:c.uv},hours,days,air};
 }
 export type Sky='clear'|'partly'|'cloud'|'fog'|'drizzle'|'rain'|'snow'|'thunder';
 // WMO weather interpretation codes, as listed in the Open-Meteo documentation.
@@ -54,4 +64,21 @@ export function weatherOutlook(weather:Weather,now:number):string{
  if(!next)return 'No rain expected in the next '+(known.length<12?'few':'12')+' hours';
  const when=next===hours[0]?'within the hour':'after '+hourLabel(next.at);
  return likely?'Rain likely '+when:'Rain possible '+when;
+}
+export type Umbrella='take'|'maybe'|'no'|'unknown';
+// Same twelve hours and thresholds as the rain sentence above.
+export function umbrellaAdvice(weather:Weather,now:number):Umbrella{
+ const hours=hoursAhead(weather,now,12),known=hours.filter(h=>h.rain!==null);
+ if(!known.length)return 'unknown';
+ if(wet(weather.current.code)||known.some(h=>(h.rain??0)>=LIKELY))return 'take';
+ return hours.some(h=>wet(h.code)||(h.rain??0)>=POSSIBLE)?'maybe':'no';
+}
+// US EPA AQI categories.
+export function airQualityBand(usAqi:number):string{
+ return usAqi<=50?'Good':usAqi<=100?'Moderate':usAqi<=150?'Unhealthy for sensitive groups':usAqi<=200?'Unhealthy':usAqi<=300?'Very unhealthy':'Hazardous';
+}
+// World Health Organization UV index categories, on the rounded index.
+export function uvBand(index:number):string{
+ const uv=Math.round(index);
+ return uv<3?'Low':uv<6?'Moderate':uv<8?'High':uv<11?'Very high':'Extreme';
 }
