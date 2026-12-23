@@ -1,51 +1,115 @@
 import {festivalAssetPath,type FestivalPictureName} from '../../../../../packages/shared-core/festival-assets';
-// Public domain or CC0 works only, each checked on its own Commons or museum
-// record on 23 December 2026. Shipped as 512x640 crops without metadata.
-type Work=Readonly<{alt:string;title:string;creator:string;licence:'Public domain'|'CC0';sourceUrl:string}>;
+// Public domain, CC0, CC BY or CC BY-SA works only, each checked on its own
+// Commons or museum record on 23 December 2026. Shipped as 512x640 crops without
+// metadata; a crop of a CC BY-SA work stays under that work's licence.
+type Licence='Public domain'|'CC0'|`CC ${'BY'|'BY-SA'} ${'2.0'|'3.0'|'4.0'}`;
+type Work=Readonly<{alt:string;title:string;creator:string;licence:Licence;sourceUrl:string}>;
 const WORKS:Readonly<Record<FestivalPictureName,Work>>={
  'akshaya-tritiya':{alt:'Vishnu and Lakshmi enthroned on the shoulders of Garuda',title:'Garuda carrying Vishnu and Lakshmi',creator:'Unknown artist, about 1820',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Lakshmi_Vishnu.jpg'},
+ 'ambedkar-jayanti':{alt:'A painted portrait of B R Ambedkar',title:'Ambedkar oil painting',creator:'Rajasekharan Parameswaran, 2025',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:AMBEDKAR_OIL_PAINTING_BY_RAJASEKHARAN.jpg'},
+ anantashayana:{alt:'Vishnu reclining on the serpent with Lakshmi at his feet',title:'Sheshashayi Laxminarayan',creator:'M. V. Dhurandhar, 1941',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Sheshashayi_-_Laxminarayan_by_DHURANDHAR_MV.jpg'},
+ andal:{alt:'A temple image of Andal dressed in flower garlands',title:'Aandaal alangaram',creator:'Harizen20, 2016',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Aandaal_alangaram.jpg'},
  'ayudha-puja':{alt:'Saraswati playing the veena beside a river, with a peacock',title:'Saraswati',creator:'Raja Ravi Varma, 1894',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Saraswati_by_Raja_Ravi_Varma.jpg'},
  'bali-padyami':{alt:'King Bali pouring water into the hands of Vamana',title:'Vamana accepting water from Bali',creator:'Unknown artist, Mughal style, late 17th century',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Vi%E1%B9%A3%E1%B9%87u_as_V%C4%81mana_accepting_water_from_Bali_as_token_of_a_gift.jpg'},
+ basaveshwara:{alt:'A statue of Basavanna on horseback in Bengaluru',title:'Equestrian statue of Basaveshwara, Vidhana Soudha',creator:'iMahesh, 2026',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Vidhana_Soudha_(Bengaluru)_-_Bronze_equestrian_statue_of_the_12th-century_social_reformer_Jagajyothi_Basaveshwara.jpg'},
+ 'bhimana-amavasya':{alt:'Shiva and Parvati standing with Nandi',title:'Shiva, Parvati and Nandi (oleograph)',creator:'Raja Ravi Varma',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:An_Oleograph_of_Shiva,_Parvati_and_Nandi_by_Raja_Ravi_Varma.jpg'},
+ 'buddha-purnima':{alt:'A seated Buddha carved in an Ajanta cave shrine',title:'Buddha at Ajanta Cave 1',creator:'Shishirdasika, 2023',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Buddha_at_Ajanta_Cave_1.jpg'},
  christmas:{alt:'Mary and Joseph kneeling beside the infant Jesus',title:'The Nativity',creator:'Lorenzo Lotto, 1523',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:The_Nativity_-_Lorenzo_Lotto_(1523)_National_Gallery_of_Art.jpg'},
+ dattatreya:{alt:'Dattatreya with three heads, a cow and four dogs',title:'Dattatreya',creator:'Raja Ravi Varma, about 1890',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Ravi_Varma-Dattatreya.jpg'},
  deepavali:{alt:'Women lighting sparklers on a terrace under fireworks',title:'Royal Women Celebrating Diwali',creator:'Unknown artist, Lucknow, about 1760',licence:'CC0',sourceUrl:'https://clevelandart.org/art/1971.82'},
+ dhanteras:{alt:'A stone carving of Dhanvantari at Somanathapura',title:'Dhanvantari sculpture at Somanathapura',creator:'prashanthns',licence:'CC BY-SA 3.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Dhanavantri_sculpture_at_Somanathapura,_Karnataka.jpg'},
+ easter:{alt:'An angel greeting the women at the empty tomb',title:'The Holy Women at the Sepulchre',creator:'Peter Paul Rubens, about 1611–14',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:The_Holy_Women_at_the_Sepulchre_by_Peter_Paul_Rubens.jpg'},
  'eid-al-adha':{alt:'The Great Mosque of Mecca with the Kaaba at its centre',title:'View of Masjid al-Haram',creator:'Raja Ravi Varma, 1900',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:1900_view_of_Masjid_al-Haram.jpg'},
  'eid-al-fitr':{alt:'A ceramic mosque lamp painted with red carnations',title:'Mosque Lamp',creator:'Iznik, Turkey, 1585–95',licence:'CC0',sourceUrl:'https://clevelandart.org/art/1944.236'},
  'eid-milad':{alt:'The Prophet’s Mosque in Medina with its green dome',title:'Views of Mecca, Medina and Jerusalem (detail)',creator:'Raja Ravi Varma, 1900',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:1900_views_of_Mecca,_Medina_and_Jerusalem.jpg'},
+ 'ellu-amavasya':{alt:'A field of sunflowers in north Karnataka',title:'Sunflower Field near Raichur, India',creator:'MikeLynch, 2013',licence:'CC BY-SA 3.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Sunflower_Field_near_Raichur,_India.jpg'},
+ 'gandhi-jayanti':{alt:'A studio portrait of Mahatma Gandhi',title:'Mahatma Gandhi, studio, 1931',creator:'Elliott & Fry, 1931',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Mahatma-Gandhi,_studio,_1931.jpg'},
  'ganesha-chaturthi':{alt:'Ganesha riding his mouse beside a lotus pond',title:'Ganesha on his vahana',creator:'Unknown artist, India, 1910',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Ganesh_on_his_vahana,_a_mouse_or_rat.jpg'},
  'good-friday':{alt:'Jesus wearing the crown of thorns and carrying the cross',title:'Christ Carrying the Cross',creator:'El Greco, about 1577–87',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Christ_Carrying_the_Cross_MET_DT714.jpg'},
  'gowri-habba':{alt:'Gowri seated on a lotus with Shiva, Ganesha and Kartikeya',title:'The Holy Family',creator:'Unknown artist, Mankot-Basohli, about 1750',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:The_Holy_Family,_Shiva,_Parvati,_with_their_sons_Ganesha_and_Karttikeya,_National_Museum,_New_Delhi_(cropped2).jpg'},
+ 'guru-nanak':{alt:'A mural of Guru Nanak seated',title:'Mural painting of Guru Nanak, Gurdwara Baba Atal Rai',creator:'Jaimal Singh Naqqash and Mehtab Singh, 19th century; photograph by Amritpal Singh Mann',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Mural_painting_of_Guru_Nanak_from_Gurdwara_Baba_Atal_Rai.jpg'},
  'guru-purnima':{alt:'The sage Vyasa bending to speak to a worm in a meadow',title:'Vyasa conversation with worm',creator:'Unknown artist, Mughal India, about 1598',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Vyasa_conversation_with_worm.jpg'},
  'hanuma-jayanti':{alt:'Hanuman carrying the mountain of herbs and his mace',title:'Hanuman fetches the herb-bearing mountain',creator:'Ravi Varma Press, 1910',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Hanuman_fetches_the_herb-bearing_mountain,_in_a_print_from_the_Ravi_Varma_Press,_1910\'s.jpg'},
  holi:{alt:'Krishna and Radha playing Holi among clouds of colour',title:'A Holi Festival',creator:'Unknown artist, Lucknow, 19th century',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:A_Holi_Festival_-_Krishna_Radha_and_Gopis.jpg'},
+ huttari:{alt:'A farmer harvesting ripe paddy',title:'Farmer manually harvesting rice in Raichur',creator:'Nanditha Gogate, WELL Labs, 2025',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Farmer_manually_harvesting_rice_in_Raichur,_Karnataka.jpg'},
+ 'jumat-ul-vida':{alt:'Friday prayer in the courtyard of the Jama Masjid, Delhi',title:'Juma Masjid, Delhi, annual Friday prayer meeting (postcard)',creator:'H.A. Mirza & Sons, 1905',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Juma_Masjid,_Delhi_with_a_scene_of_Annual_Friday_Prayer-Meeting.jpg'},
+ 'kadalekai-parishe':{alt:'A heap of groundnuts at the Kadalekai Parishe',title:'Basavanagudi Kadalekai Parishe (2025)',creator:'Gpkp, 2025',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Basavanagudi_Kadalekai_Parishe_(2025)_Bangalore_(12).jpg'},
+ kailpodh:{alt:'Traditional Kodava dress with sash and dagger',title:'Kodava guy in traditional attire',creator:'Raqesh Thimmaiah, 2019',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Kodava_guy_in_traditional_attire.jpg'},
+ 'kamana-habba':{alt:'Shiva turning Kama to ashes with his third eye',title:'Madan-Bhasma',creator:'Unknown artist, about 1890',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Madan-Bhasma_(Shiva_Turns_to_Ashes).jpg'},
+ kanakadasa:{alt:'A garlanded statue of Kanakadasa',title:'Bronze statue of Kanaka Dasa, Bada',creator:'Hariprasad sure, 2016',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Bronze_statue_of_Kanaka_Dasa,_Bada,_Bankapur.jpg'},
+ 'kara-hunnime':{alt:'Decorated bullocks receiving worship',title:'Decorated Bullocks and Ritual Worship, Central India',creator:'Varaprasad Sidam, 2026',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Pora_Festival_of_the_Gond_Tribe_%E2%80%93_Decorated_Bullocks_and_Ritual_Worship,_Central_India.jpg'},
+ karaga:{alt:'The flower-covered Karaga during the Bengaluru procession',title:'Poo Karagu Visits Dargah',creator:'Thigala4u alias Shri, 2009',licence:'CC BY-SA 2.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Poo_Karagu_Visits_Dargah.JPG'},
+ 'karthika-hunnime':{alt:'Oil lamps burning in the dark',title:'Karthika Deepam',creator:'Devilal, 2012',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Karthika_Deepam_BN3Q6336.jpg'},
+ kaveri:{alt:'The temple and pond at Talakaveri, source of the Kaveri',title:'Talakaveri Temple',creator:'Shanmugamp7, 2018',licence:'CC BY-SA 3.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Talakaveri_Temple.jpg'},
  'krishna-janmashtami':{alt:'The child Krishna holding on to his mother Yashoda',title:'Yashoda with Krishna',creator:'Raja Ravi Varma, before 1911',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Yashoda_with_Krishna,_Raja_Ravi_Varma.jpg'},
+ 'madhva-navami':{alt:'A figure of Madhvacharya seated beneath a tree',title:'Madhvacharya',creator:'T.sujatha, 2014',licence:'CC BY-SA 3.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:%E0%B0%AE%E0%B0%A6%E0%B1%8D%E0%B0%B5%E0%B0%BE%E0%B0%9A%E0%B0%BE%E0%B0%B0%E0%B1%8D%E0%B0%AF%E0%B1%81%E0%B0%A1%E0%B1%81.jpg'},
  'maha-shivaratri':{alt:'Shiva and Parvati enthroned with Ganesha and Nandi',title:'Shankar',creator:'Ravi Varma Press, 1910s',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:A_version_from_the_Ravi_Varma_press-_%22Shankar,%22_c.1910\'s.jpg'},
+ mahalaya:{alt:'People offering tarpana to their ancestors on a riverbank',title:'Tarpan ritual',creator:'Susovan Chakraborty5, 2021',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:TARPAN_RITUAL.jpg'},
  'mahavira-jayanti':{alt:'Queen Trishala holding the newborn Mahavira',title:'Birth of Mahavira, from a Kalpa-sutra',creator:'Unknown artist, Gujarat, about 1400',licence:'CC0',sourceUrl:'https://clevelandart.org/art/1976.27.b'},
  'makara-sankranti':{alt:'The sun god Surya within a ring of red rays',title:'Suryabhagavan',creator:'Unknown artist, Tiruchirappalli, about 1825',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Suryabhagavan.jpg'},
+ 'may-day':{alt:'The Triumph of Labour statue in Chennai',title:'Triumph of Labour statue at Marina Beach',creator:'Pinakpani, 2022',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Triumph_of_Labour_or_Labour_statue,_at_the_Marina_Beach_06.jpg'},
+ 'monthi-fest':{alt:'Women tending the newborn Mary',title:'Birth of the Virgin',creator:'Bartolomé Esteban Murillo, about 1660',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Bartolom%C3%A9_Esteban_Perez_Murillo_006.jpg'},
  muharram:{alt:'The Bara Imambara in Lucknow',title:'Exterior of Asaf-ud-Daula’s Imambara',creator:'Felice A. Beato, 1858',licence:'CC0',sourceUrl:'https://clevelandart.org/art/2019.170.19'},
  'nagara-panchami':{alt:'Krishna standing on the serpent Kaliya beside the river',title:'Kaliya’s wives and Krishna',creator:'Unknown artist, Kangra, about 1785–90; photograph by Ismoon',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Kaliya\'s_wifes_and_Krishna._Kangra_c.1785-90._Painting_of_India.JPG'},
  'naraka-chaturdashi':{alt:'Krishna on Garuda meeting the war elephants of Narakasura',title:'Krishna Battles the Armies of the Demon Naraka',creator:'Unknown artist, Delhi-Agra area, about 1520–40',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Krishna_Narakasura.jpg'},
+ narasimha:{alt:'Narasimha slaying Hiranyakashipu as Prahlada looks on',title:'Narasimha',creator:'Chitrashala Press, 1886',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Narasimha_MET_DP-16219-016.jpg'},
+ 'narayana-guru':{alt:'A painted portrait of Narayana Guru',title:'Narayana Guru, oil painting',creator:'Rajasekharan Parameswaran, 2024',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:NARAYANA_GURU_-_OIL_PAINTING_BY_RAJASEKHARAN.jpg'},
+ 'national-flag':{alt:'The Indian national flag flying',title:'Flag of India flying in wind against cloudy sky',creator:'Gkm563, 2026',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Flag_of_India_flying_in_wind_against_cloudy_sky.jpg'},
  navaratri:{alt:'Durga with her lion, Lakshmi, Saraswati, Ganesha and Kartikeya',title:'Shri Shri Durga',creator:'Chore Bagan Art Studio, about 1885–95',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Shri_Shri_Durga_MET_DP-16219-015.jpg'},
+ 'new-year':{alt:'Fireworks in a night sky',title:'Fireworks display at night',creator:'IIP Photo Archive, 2018',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Fireworks_display_at_night.jpg'},
+ onam:{alt:'A pookalam, the Onam flower carpet',title:'Pookalam 2022.08.31',creator:'BrijeshPookkottur, 2022',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Pookalam_2022.08.31_-_01.jpg'},
+ rajyotsava:{alt:'The yellow and red Kannada flag on a moving auto-rickshaw',title:'Kannada Flag Auto',creator:'Ravinder M A, 2010',licence:'CC BY 2.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Kannada_Flag_Auto.jpg'},
  'raksha-bandhan':{alt:'Two wrists with rakhis tied around them',title:'Rakhi tied to brothers by their sister',creator:'Greeshma856, 2025',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:RakshaBandan.jpg'},
  'rama-navami':{alt:'Rama and Sita enthroned with Hanuman and Rama’s brothers',title:'Ramapanchayan',creator:'Raja Ravi Varma, before 1906',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Ramapanchayan,_Raja_Ravi_Varma_(Lithograph).jpg'},
+ ramanuja:{alt:'Ramanujacharya seated with folded hands',title:'Ramanuja',creator:'Chitrashala Press, 1920s',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Ramanuja1920s.jpg'},
+ 'ratha-saptami':{alt:'Surya on his chariot drawn by seven horses',title:'Surya riding on 7 horses chariot',creator:'Gita Press Gorakhpur',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Surya_riding_on_7_horses_chariot.jpg'},
+ 'shab-e-barat':{alt:'A hand holding a lit lamp at dusk',title:'Shab e barat',creator:'Maisam Abbasi, 2016',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Shab_e_barat.jpg'},
+ shankaracharya:{alt:'Adi Shankaracharya teaching his disciples',title:'Sankaracharya',creator:'Raja Ravi Varma, about 1904',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Raja_Ravi_Varma_-_Sankaracharya.jpg'},
+ subrahmanya:{alt:'Subrahmanya with his consorts on a peacock',title:'Subrahmanya with Valli and Devasena',creator:'Raja Ravi Varma, Ravi Varma Press',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Murugan_by_Raja_Ravi_Varma.jpg'},
+ tulasi:{alt:'A Tulasi plant set for worship with lamps and sugarcane',title:'Tulasi Vivah Pooja',creator:'Suyash.dwivedi, 2023',licence:'CC BY-SA 4.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Tulasi_Vivah_Pooja_2.jpg'},
  ugadi:{alt:'Raw mangoes, mango leaves and neem flowers on blue cloth',title:'Ugadhi 2024',creator:'Shivani Nancharla, 2024',licence:'CC0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Ugadhi_2024.jpg'},
+ upakarma:{alt:'A young man receiving the sacred thread',title:'A yagyopaveet sanskar upanayana samskara',creator:'vinodbahal, 2007',licence:'CC BY 2.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:A_yagyopaveet_sanskar_upanayana_samskara.jpg'},
  'vaikuntha-ekadashi':{alt:'Vishnu and Lakshmi enthroned in Vaikuntha',title:'A Vision of Vishnu (Vaikuntha Darshana)',creator:'Attributed to Murad and Lupha, about 1710–15',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Brooklyn_Museum_-_A_Vision_of_Vishnu_(Vaikuntha_Darshana).jpg'},
+ valmiki:{alt:'Narada visiting the sage Valmiki at his hermitage',title:'Narada at the hermitage of Valmiki',creator:'Unknown artist, early 19th century',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Sage_Narada_at_the_hermitage_of_Sage_Valmiki_requesting_him_to_write_the_Story_of_Rama.jpg'},
  varalakshmi:{alt:'Lakshmi standing on a red lotus between two elephants',title:'Goddess Lakshmi',creator:'Raja Ravi Varma, 1896',licence:'Public domain',sourceUrl:'https://commons.wikimedia.org/wiki/File:Raja_Ravi_Varma,_Goddess_Lakshmi,_1896.jpg'},
- vijayadashami:{alt:'Rama and Lakshmana facing the ten-headed Ravana',title:'Rama and Lakshmana Fighting Ravana',creator:'Unknown artist, Chamba, about 1765',licence:'CC0',sourceUrl:'https://clevelandart.org/art/1953.357'}
+ vijayadashami:{alt:'Rama and Lakshmana facing the ten-headed Ravana',title:'Rama and Lakshmana Fighting Ravana',creator:'Unknown artist, Chamba, about 1765',licence:'CC0',sourceUrl:'https://clevelandart.org/art/1953.357'},
+ vishwakarma:{alt:'A decorated shrine image of Vishwakarma',title:'Vishwakarma statue, Mandi',creator:'John Hill, 2010',licence:'CC BY-SA 3.0',sourceUrl:'https://commons.wikimedia.org/wiki/File:Vishwakarma_statue,_Mandi.jpg'}
 };
 const PICTURES:ReadonlyMap<string,FestivalPictureName>=new Map([
- ['vaikuntha-ekadashi-2026','vaikuntha-ekadashi'],['hanumad-vrata-2026','hanuma-jayanti'],['christmas-2026','christmas'],
- ['makara-sankranti','makara-sankranti'],['maha-shivaratri','maha-shivaratri'],['ramzan-holiday','eid-al-fitr'],
- ['holi-colours','holi'],['good-friday','good-friday'],['yugadi','ugadi'],['rama-navami','rama-navami'],
- ['mahavira-jayanti','mahavira-jayanti'],['akshaya-tritiya','akshaya-tritiya'],['bakrid-holiday','eid-al-adha'],
- ['muharram-holiday','muharram'],['guru-purnima','guru-purnima'],['nagara-panchami','nagara-panchami'],
- ['varalakshmi-vrat','varalakshmi'],['eid-milad','eid-milad'],['raksha-bandhan','raksha-bandhan'],
- ['krishna-janmashtami','krishna-janmashtami'],['gowri-habba','gowri-habba'],['vinayaka-vrata','ganesha-chaturthi'],
- ['navaratri','navaratri'],['ayudha-observance','ayudha-puja'],['dasara-observance','vijayadashami'],
- ['naraka-chaturdashi','naraka-chaturdashi'],['deepavali-observance','deepavali'],['bali-padyami','bali-padyami'],
- ['hanumad-vrata','hanuma-jayanti'],['christmas','christmas']
+ // Every reviewed calendar row, in date order. Rows for one festival share a picture.
+ ['champa-shashti-2026','subrahmanya'],['dhanu-sankramana-2026','andal'],['vaikuntha-ekadashi-2026','vaikuntha-ekadashi'],
+ ['hanumad-vrata-2026','hanuma-jayanti'],['datta-jayanti-2026','dattatreya'],['christmas-eve-2026','christmas'],
+ ['christmas-2026','christmas'],['new-years-day','new-year'],['ellu-amavasya','ellu-amavasya'],
+ ['makara-sankranti','makara-sankranti'],['shab-e-barat','shab-e-barat'],['republic-day','national-flag'],
+ ['vasant-panchami','ayudha-puja'],['ratha-saptami','ratha-saptami'],['madhva-navami','madhva-navami'],
+ ['jumat-ul-vida','jumat-ul-vida'],['maha-shivaratri','maha-shivaratri'],['ramzan-holiday','eid-al-fitr'],
+ ['kamana-habba','kamana-habba'],['holi-colours','holi'],['good-friday','good-friday'],
+ ['easter-sunday','easter'],['ugadi-holiday','ugadi'],['yugadi','ugadi'],
+ ['ambedkar-jayanti','ambedkar-jayanti'],['rama-navami','rama-navami'],['mahavira-jayanti','mahavira-jayanti'],
+ ['bengaluru-karaga','karaga'],['hanuman-jayanti','hanuma-jayanti'],['may-day','may-day'],
+ ['akshaya-tritiya','akshaya-tritiya'],['basaveshwara-jayanti','basaveshwara'],['ramanujacharya-jayanti','ramanuja'],
+ ['shankaracharya-jayanti','shankaracharya'],['bakrid-holiday','eid-al-adha'],['narasimha-jayanti','narasimha'],
+ ['buddha-purnima','buddha-purnima'],['muharram-holiday','muharram'],['kara-hunnime','kara-hunnime'],
+ ['devshayani-ekadashi','anantashayana'],['guru-purnima','guru-purnima'],['bhimana-amavasya','bhimana-amavasya'],
+ ['nagara-panchami','nagara-panchami'],['varalakshmi-vrat','varalakshmi'],['eid-milad','eid-milad'],
+ ['independence-day','national-flag'],['rig-upakarma','upakarma'],['raksha-bandhan','raksha-bandhan'],
+ ['yajur-upakarma','upakarma'],['krishna-janmashtami','krishna-janmashtami'],['gowri-habba','gowri-habba'],
+ ['kailpodh','kailpodh'],['vinayaka-vrata','ganesha-chaturthi'],['monthi-fest','monthi-fest'],
+ ['onam','onam'],['ananta-vrata','anantashayana'],['narayana-guru-jayanti','narayana-guru'],
+ ['vishwakarma','vishwakarma'],['mahalaya','mahalaya'],['navaratri','navaratri'],
+ ['gandhi-jayanti','gandhi-jayanti'],['ayudha-observance','ayudha-puja'],['dasara-observance','vijayadashami'],
+ ['mahanavami','ayudha-puja'],['vijaya-dashami','vijayadashami'],['valmiki-jayanti','valmiki'],
+ ['kaveri-sankramana','kaveri'],['dhanteras','dhanteras'],['naraka-chaturdashi','naraka-chaturdashi'],
+ ['deepavali-observance','deepavali'],['bali-padyami','bali-padyami'],['deepavali','deepavali'],
+ ['kannada-rajyotsava','rajyotsava'],['tulasi-habba','tulasi'],['guru-nanak-jayanti','guru-nanak'],
+ ['karthika-hunnime','karthika-hunnime'],['kanakadasa-jayanti','kanakadasa'],['kadalekai-parishe','kadalekai-parishe'],
+ ['champa-shashti','subrahmanya'],['hanumad-vrata','hanuma-jayanti'],['datta-jayanti','dattatreya'],
+ ['huttari','huttari'],['christmas-eve','christmas'],['christmas','christmas']
 ]);
 export type FestivalImage=Readonly<{src:string;alt:string}>;
-export type FestivalCredit=Readonly<{src:string;title:string;creator:string;licence:string;sourceUrl:string}>;
+export type FestivalCredit=Readonly<{src:string;title:string;creator:string;licence:string;licenceUrl:string|null;sourceUrl:string}>;
+// The licence deed that CC BY and CC BY-SA ask a credit to link to.
+const licenceUrl=(licence:Licence):string|null=>{const [family,terms,version]=licence.split(' ');return family==='CC'&&terms&&version?'https://creativecommons.org/licenses/'+terms.toLowerCase()+'/'+version+'/':null;};
 export function festivalImage(id:string):FestivalImage|null{const name=PICTURES.get(id);return name===undefined?null:{src:festivalAssetPath(name),alt:WORKS[name].alt};}
 // One credit per picture, in calendar order.
-export const FESTIVAL_CREDITS:readonly FestivalCredit[]=[...new Set(PICTURES.values())].map(name=>{const {title,creator,licence,sourceUrl}=WORKS[name];return {src:festivalAssetPath(name),title,creator,licence,sourceUrl};});
+export const FESTIVAL_CREDITS:readonly FestivalCredit[]=[...new Set(PICTURES.values())].map(name=>{const {title,creator,licence,sourceUrl}=WORKS[name];return {src:festivalAssetPath(name),title,creator,licence,licenceUrl:licenceUrl(licence),sourceUrl};});
