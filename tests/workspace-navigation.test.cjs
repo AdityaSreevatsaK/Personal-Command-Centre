@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
-const {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
+const {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyDepth}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
 const {todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
 const admitted=['intelligence','calendar','productivity','health','gateway','finance','automation','notes','prompts'];
 const expected=['news','festivals','planner','wellness','applications','finance','notifications','notes','prompts'];
@@ -12,3 +12,4 @@ test('unavailable overview never fabricates zero counts',()=>{assert.equal(today
 test('verified empty overview displays real zero counts',()=>{assert.deepEqual(todayPrioritySummary({overdue:{total:0,items:[]},today:{total:0,items:[]}}),{overdue:0,today:0,items:[],hidden:0});});
 test('counts reflect full bounded summary, overdue rows first, maximum five shown',()=>{const data={overdue:{total:9,items:['o1','o2','o3','o4']},today:{total:7,items:['t1','t2','t3','t4']}};const before=JSON.stringify(data);assert.deepEqual(todayPrioritySummary(data),{overdue:9,today:7,items:['o1','o2','o3','o4','t1'],hidden:11});assert.equal(JSON.stringify(data),before);});
 test('hidden count includes omitted upstream rows even when fewer than five shown',()=>{assert.deepEqual(todayPrioritySummary({overdue:{total:7,items:['a','b','c','d']},today:{total:0,items:[]}}),{overdue:7,today:0,items:['a','b','c','d'],hidden:3});});
+test('Back counts only in-app entries, so a directly opened page goes home instead of leaving',()=>{const first=historyDepth(null,null,'#/news');assert.equal(first,0);const next=historyDepth(null,{depth:first,hash:'#/news'},'#/notes');assert.equal(next,1);assert.equal(historyDepth(null,{depth:next,hash:'#/notes'},'#/notes'),1);assert.equal(historyDepth({pccDepth:0},{depth:next,hash:'#/notes'},'#/news'),0);for(const state of [{pccDepth:-1},{pccDepth:'9'},{}])assert.equal(historyDepth(state,null,'#/news'),0);});

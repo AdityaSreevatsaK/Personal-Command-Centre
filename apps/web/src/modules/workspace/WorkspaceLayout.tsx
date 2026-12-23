@@ -3,6 +3,7 @@ import type {Preferences} from '../../../../api/src/core/home';
 import {skyStyle,type SkyStyle} from './sky-model';
 import {DailyOverview,type DailyOverviewPort,type Destination} from './DailyOverview';
 import {HomeIcon} from './HomeIcon';
+import {PageBar,useHistoryDepth} from './PageBar';
 import type {HomeShortcuts} from './home-shortcuts';
 import type {QuickAdd} from '../productivity/quick-add';
 import type {PublicNews} from './public-news';
@@ -50,8 +51,9 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const [visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set(selected?[selected]:[]));
  const lastSelected=useRef(selected),focusAfterMenuClose=useRef(false);
  const destinations=catalogue.filter(item=>pages.some(page=>page.id===item.id));
+ useHistoryDepth();
  useEffect(()=>{const sync=()=>setHash(window.location.hash);window.addEventListener('hashchange',sync);sync();return()=>window.removeEventListener('hashchange',sync);},[]);
- useEffect(()=>{if(route.replace&&window.location.hash===hash){window.history.replaceState(null,'',route.href);setHash(window.location.hash);}},[hash,route.href,route.replace]);
+ useEffect(()=>{if(route.replace&&window.location.hash===hash){window.history.replaceState(window.history.state,'',route.href);setHash(window.location.hash);}},[hash,route.href,route.replace]);
  // Retain visited ordinary planner/receipt state. Native hash navigation
  // (including back/forward) selects only currently admitted page IDs.
  useLayoutEffect(()=>{if(selected)setVisited(previous=>previous.has(selected)?previous:new Set([...previous,selected]));if(lastSelected.current===selected)return;lastSelected.current=selected;if(navigation.current?.open){focusAfterMenuClose.current=true;navigation.current.close();}else main.current?.focus({preventScroll:true});},[selected]);
@@ -76,7 +78,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  useEffect(()=>{const icon=document.getElementById('taiyou-favicon') as HTMLLinkElement|null;if(icon)icon.href='/assets/taiyou-favicon-transparent-'+baseTheme(appearance)+'.svg';},[appearance]);
  return <div className="pcc-workspace" data-theme={appearance} data-density={density} data-preferences={saved?'verified':'unavailable'}>
   <a href="#workspace-main" className="ws-skip" onClick={event=>{if(plainWorkspaceClick(event)){event.preventDefault();main.current?.focus();main.current?.scrollIntoView({block:'start'});}}}>Skip to content</a>
-  <div className="ws-body"><header className="ws-toolbar"><div className="ws-header-start"><a href={workspaceHref('')!} className="ws-brand" aria-label="Taiyou Home, return to Overview"><img className="ws-mark" src={'/assets/taiyou-sun-'+baseTheme(appearance)+'.webp'} alt="" width={32} height={32}/><strong>Taiyou Home</strong></a><h1>{active?.title??'Overview'}</h1></div><div className="ws-controls">
+  <div className="ws-body"><header className="ws-toolbar"><div className="ws-header-start"><a href={workspaceHref('')!} className="ws-brand" aria-label="Taiyou Home, return to Overview"><img className="ws-mark" src={'/assets/taiyou-sun-'+baseTheme(appearance)+'.webp'} alt="" width={32} height={32}/><strong>Taiyou Home</strong></a>{!active&&<h1>Overview</h1>}</div><div className="ws-controls">
    {destinations.some(item=>item.id==='automation')&&<a href={workspaceHref('automation')!} className="ws-icon-button" aria-label="Notifications" aria-current={active?.id==='automation'?'page':undefined}><HomeIcon name="bell"/></a>}
    <button ref={settingsButton} type="button" className="ws-icon-button" aria-label="Appearance and settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={showSettings}><HomeIcon name="settings"/></button>
    <button ref={menuButton} type="button" className="ws-menu-toggle" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={showMenu}><HomeIcon name="menu"/></button>
@@ -91,6 +93,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
   </dialog>
   <main ref={main} id="workspace-main" className="ws-main" tabIndex={-1}>
    {!saved&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
+   {active&&<PageBar id={active.id} title={active.title}/>}
    {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard/>:undefined} festivalImage={festivalPicture} sky={sky} destinations={destinations}/>}
    {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','notes','prompts'].includes(page.id)?page.content:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span></footer></div>

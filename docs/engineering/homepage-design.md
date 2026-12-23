@@ -6,6 +6,8 @@ Neutral time-aware greeting until the authenticated contract explicitly carries 
 
 Existing endpoint paths retained; shared typed operation names and getDailyPriorities added. Broader compatible aliases and read-clock diagnostic/witness remain separate reviewed changes. Existing reminder scan, release policy, DB and OAuth unchanged. Actual production signed read acceptance and responsive browser verification required.
 
+Inner pages: the header shows only the Taiyou Home link. A Back link above the page content returns to the previous in-app page, or to the homepage when the page was opened directly. The page name remains a level-one heading, visually hidden where the page already shows its own.
+
 
 Follow-on: optional validated owner-scoped presentation configuration supplied through the existing signed session-scope response only. No public identity or new GET, no local persistent name cache. Missing/malformed/foreign scope remains neutral. Production binding must be permitted by exact reviewed release control before provisioning. Footer uses the IST year. Calendar sources are deduplicated by exact URL with per-row numbered references.
 

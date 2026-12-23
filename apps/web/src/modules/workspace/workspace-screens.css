@@ -16,3 +16,13 @@
  .pcc-workspace{--panel-radius:18px}
  .pcc-workspace .ws-main :is(.pcc-productivity,.gateway,.pcc-automation-live,.intel-editorial,.finance-feature) :is(button,select){min-height:40px}
 }
+/* Inner pages: Back sits above the page's own heading, on the same measure as its content. */
+.pcc-workspace .ws-page-bar{display:flex;align-items:center;gap:12px;max-width:1600px;margin:0 auto 10px}
+.pcc-workspace .ws-page-bar:is([data-page=productivity],[data-page=automation],[data-page=health],[data-page=health-medical]){max-width:1200px}
+.pcc-workspace .ws-page-bar[data-page=finance]{max-width:1100px}
+.pcc-workspace .ws-page-bar a.ws-back{display:grid;place-items:center;flex:none;width:44px;height:44px;border:1px solid var(--border);border-radius:11px;background:var(--surface);color:var(--text)}
+.pcc-workspace .ws-page-bar a.ws-back:hover{background:var(--pale)}
+.pcc-workspace .ws-back svg{transform:scaleX(-1)}
+.pcc-workspace .ws-page-title{margin:0;font:500 clamp(1.75rem,3vw,2.4rem)/1.12 Georgia,serif;letter-spacing:-.03em}
+/* Where the page shows its own heading, the page name stays for assistive technology only. */
+.pcc-workspace .ws-main:has(>section:not([hidden]) :is(h1,h2)) .ws-page-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
