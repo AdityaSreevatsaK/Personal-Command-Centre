@@ -103,7 +103,8 @@
 /* Weekends are tinted. Today keeps that tint and adds its own frame and label, so both show. */
 .home-week ol>li[data-weekend=true]{background:var(--weekend);border-color:var(--weekend-line)}.home-week li[data-weekend=true] .home-week-name{font-weight:700;color:var(--warm)}
 .home-week ol>li[data-today=true]{border:3px solid var(--accent);padding:6px calc(clamp(8px,.8vw,14px) - 2px)}.home-week ol>li[data-today=true]:not([data-weekend=true]){background:var(--pale)}.home-week li[data-today=true] .home-week-name{padding:1px 7px;border-radius:99px;font-weight:700;background:var(--accent);color:var(--accent-ink)}
-.home-week ul{display:grid;gap:7px;margin:0}.home-week ul li{padding-left:10px;border-left:3px solid var(--accent);font-size:13.5px;font-weight:550;line-height:1.38;overflow-wrap:anywhere}.home-week ul li[data-priority=high]{border-color:var(--warm)}.home-week ul time{display:block;color:var(--subtext);font-size:12px;font-weight:400}
+.home-week ul{display:grid;gap:7px;margin:0}.home-week ul li{padding-left:10px;border-left:3px solid var(--accent);font-size:13.5px;font-weight:550;line-height:1.38;overflow-wrap:anywhere}.home-week ul li[data-priority=high]{border-color:var(--warm)}.home-week ul li[data-upcoming]{border-left-style:dashed;color:var(--subtext);font-weight:400}.home-week ul time{display:block;color:var(--subtext);font-size:12px;font-weight:400}
+.home-week ul .home-week-event{border-left-style:dotted}.home-week>.calendar-notice{margin:10px 0 0;color:var(--subtext);font-size:13px}
 .home-week ul .home-week-festival{padding:4px 8px;border:1px solid var(--weekend-line);border-radius:8px;background:var(--surface);color:var(--warm);font-size:13px}
 
 /* News: a lead with room to breathe, then up to four more. The frame shape comes from news-image.css. */
@@ -182,3 +183,20 @@
  :is([data-phase=day],[data-phase=dusk]) .sky-track{bottom:32%}
  .home-greeting[data-sky=living]:not([data-phase=night])::after{background:linear-gradient(180deg,var(--veil) 22%,transparent 46%)}}
 @media(max-width:600px){[data-phase=dawn] .sky-day{top:13%;bottom:-13%}}
+/* Whole cards and rows open their own view: one real link each, stretched over its card. */
+.home-hit,.home-hit-panel{position:relative}
+.home-hit-panel :is(a:not(.home-stretch),button,input,.home-hit,.home-quick),.home-hit a:not(.home-stretch){position:relative;z-index:1}
+.pcc-workspace :is(a.home-stretch,.home-sentence a,a.home-next){color:inherit;text-decoration:none}
+.pcc-workspace .home-sentence a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+.pcc-workspace a.home-next:hover{text-decoration:underline}
+.home-stretch::after{content:'';position:absolute;inset:0;border-radius:inherit}
+.pcc-workspace a.home-stretch:focus-visible{outline:none}
+.home-stretch:focus-visible::after{outline:3px solid var(--accent);outline-offset:-3px}
+.home-festival .home-stretch:focus-visible::after{outline-color:#ffdcae}
+.home-hit:has(.home-stretch:hover){box-shadow:0 0 0 2px var(--accent)}
+.home-priority-row.home-hit:has(.home-stretch:hover),.home-festival-more li:has(.home-stretch:hover),.home-stories li:has(.home-stretch:hover){box-shadow:none;background:var(--pale)}
+.home-festival:has(.home-stretch:hover){box-shadow:inset 0 0 0 2px #ffdcae}
+.home-hit-panel:has(>.home-card-heading .home-stretch:hover){border-color:var(--accent)}
+.home-week .home-week-day .home-stretch{display:flex;flex:1;flex-direction:inherit;align-items:inherit;justify-content:inherit;gap:inherit}
+.pcc-workspace .home-panel .home-card-heading h3 a{color:inherit;font:inherit;letter-spacing:inherit}
+.pcc-workspace .home-news .home-desk a{color:var(--accent)}

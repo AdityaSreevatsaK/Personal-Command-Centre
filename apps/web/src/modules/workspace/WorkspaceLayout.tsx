@@ -11,7 +11,9 @@ import type {PublicNews} from './public-news';
 import {festivalImage} from '../intelligence/festival-images';
 import type {Festival} from '../intelligence/public-intelligence-model';
 import {WeatherCard} from '../weather/WeatherCard';
-import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick} from './workspace-navigation';
+import {createCalendarClient} from '../calendar/calendar-client';
+import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,type RouteFocus} from './workspace-navigation';
+import {RouteFocusContext} from './route-focus';
 import './workspace.css';
 import './workspace-home.css';
 import './workspace-screens.css';
@@ -54,6 +56,9 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const route=resolveWorkspaceRoute(hash,pages.map(page=>page.id)),selected=route.id;
  const [visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set(selected?[selected]:[]));
  const lastSelected=useRef(selected),focusAfterMenuClose=useRef(false);
+ // A hidden page keeps the view it was left on, so leaving it does not reload it.
+ const pageFocus=useRef(new Map<string,RouteFocus|null>());
+ if(selected)pageFocus.current.set(selected,route.focus??null);
  const destinations=catalogue.filter(item=>pages.some(page=>page.id===item.id));
  useHistoryDepth();
  useEffect(()=>{const sync=()=>setHash(window.location.hash);window.addEventListener('hashchange',sync);sync();return()=>window.removeEventListener('hashchange',sync);},[]);
@@ -69,7 +74,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const closeCurrent=(id:string,event:React.MouseEvent<HTMLAnchorElement>)=>{if(selected===id&&plainWorkspaceClick(event))navigation.current?.close();};
  const showMenu=()=>{if(navigation.current&&!navigation.current.open){navigation.current.showModal();setMenuOpen(true);}};
  const saved=state.preferences,visual=saved??presentation,blocked=!saved||state.pending||state.writeBlocked;
- const [sky,setSky]=useState<SkyStyle>(storedSky);
+ const [sky,setSky]=useState<SkyStyle>(storedSky),[calendar]=useState(()=>createCalendarClient());
  const [palette,setPalette]=useState<Palette|null>(storedPalette),[preview,setPreview]=useState<{palette:Palette;density:Density}|null>(null),[requested,setRequested]=useState<{palette:Palette;density:Density;revision:number}|null>(null);
  // The palette is a device choice, so it still applies when saved preferences cannot be read.
  const committedPalette=palette&&(!saved||baseTheme(palette)===visual.theme)?palette:defaultPalette(visual.theme);
@@ -98,8 +103,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
   <main ref={main} id="workspace-main" className="ws-main" tabIndex={-1}>
    {!saved&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {active&&<PageBar id={active.id} title={active.title}/>}
-   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard/>:undefined} festivalImage={festivalPicture} sky={sky} destinations={destinations}/>}
-   {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','notes','prompts'].includes(page.id)?page.content:null}</section>)}
+   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard/>:undefined} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations}/>}
+   {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','notes','prompts'].includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}>{page.content}</RouteFocusContext.Provider>:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span></footer></div>
   <Toasts/>
  </div>;
