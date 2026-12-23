@@ -1,5 +1,5 @@
 import React,{useState,type FormEvent,type UIEvent} from 'react';
-import {monthOf,VITAL_KEYS,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric,type WellnessProfile} from '../../../../api/src/modules/health/wellness';
+import {monthOf,VITAL_KEYS,type Vital,type WellnessDay,type WellnessDays,type WellnessProfile} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {buildSeries,carriedIn,formatDay,formatValue,kilograms,parseReading,parseSteps,parseWeight,planDaySave,rangeStart,rateSteps,rateTargetWeight,rateWeight,sameDay,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
 import {StretchPanel,WellnessChart} from './WellnessChart';
@@ -10,7 +10,7 @@ import {blocked,ChangedNotice,ConfirmDelete,TargetsForm,useCheckedSave,useOpenin
 type Props={client:WellnessClient;write:WellnessWrite;profile:WellnessProfile;data:WellnessDays;today:string;fresh:boolean};
 type Open=Readonly<{kind:'add'|'import'|'targets'}>|Readonly<{kind:'edit'|'delete';day:WellnessDay}>|null;
 const RANGES:readonly Readonly<{value:WellnessRange;label:string}>[]=[{value:7,label:'7 days'},{value:30,label:'30 days'},{value:90,label:'90 days'},{value:'all',label:'All time'}],BATCH=30;
-const amount=(day:WellnessDay,metric:WellnessMetric)=>day[metric]===null?'Not recorded':formatValue(day[metric],metric);
+const amount=(day:WellnessDay,metric:'weightG'|'steps')=>day[metric]===null?'Not recorded':formatValue(day[metric],metric);
 const typedVitals=(day:WellnessDay|null)=>Object.fromEntries(VITAL_KEYS.map(key=>[key,day?.[key]===undefined?'':String(day[key])])) as Record<Vital,string>;
 const READINGS:readonly Readonly<{key:Vital;label:string}>[]=[{key:'fbs',label:'Fasting sugar (FBS), mg/dL'},{key:'pp',label:'After-meal sugar (PP), mg/dL'},{key:'systolic',label:'BP systolic (upper)'},{key:'diastolic',label:'BP diastolic (lower)'}];
 function EntryForm({client,write,data,today,day,onDone}:Omit<Props,'fresh'|'profile'>&{day:WellnessDay|null;onDone:()=>void}){
