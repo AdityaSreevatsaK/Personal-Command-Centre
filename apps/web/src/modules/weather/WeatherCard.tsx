@@ -19,9 +19,12 @@ function WeatherIcon({code,day}:{code:number;day:boolean}){
   {sky!=='clear'&&sky!=='partly'&&sky!=='cloud'&&<path className="weather-fall" data-sky={sky} d={DROPS[sky]}/>}
  </svg>;
 }
+function Extreme({name,value,at}:{name:'High'|'Low';value:number;at:string|undefined}){
+ return <span><span>{name}</span> <strong>{degrees(value)}</strong>{at&&<> <time dateTime={at}><span className="weather-hidden">at </span>{hourLabel(at)}</time></>}</span>;
+}
 function Day({day,index}:{day:WeatherDay;index:number}){
- return <li><WeatherIcon code={day.code} day/><div><strong>{index===0?'Today':index===1?'Tomorrow':weekday.format(new Date(day.date+'T00:00:00Z'))}</strong><span className="weather-hidden">{weatherCondition(day.code).text}, </span>
-  <p><span className="weather-hidden">high </span>{degrees(day.high)} <span className="weather-low"><span className="weather-hidden">low </span>{degrees(day.low)}</span></p><small>Rain {percent(day.rain)}</small></div></li>;
+ return <li><WeatherIcon code={day.code} day/><div><strong>{index===0?'Today':index===1?'Tomorrow':weekday.format(new Date(day.date+'T00:00:00Z'))}</strong><span className="weather-hidden">{weatherCondition(day.code).text}, </span><small>Rain {percent(day.rain)}</small></div>
+  <p className="weather-range"><Extreme name="High" value={day.high} at={day.highAt}/> <Extreme name="Low" value={day.low} at={day.lowAt}/></p></li>;
 }
 function Forecast({weather,now}:{weather:Weather;now:number}){
  const {current}=weather,hours=hoursAhead(weather,now,8),days=daysAhead(weather,now);
@@ -30,6 +33,7 @@ function Forecast({weather,now}:{weather:Weather;now:number}){
    <div><p className="weather-condition">{weatherCondition(current.code).text}</p><p>Feels like {degrees(current.feelsLike)} · Humidity {percent(current.humidity)} · Wind {Math.round(current.wind)} km/h</p><p className="weather-outlook">{weatherOutlook(weather,now)}</p></div></div>
   {hours.length>0&&<ol className="weather-hours" aria-label="Next hours">{hours.map((h,i)=><li key={h.at}><span>{i===0?'Now':hourLabel(h.at)}</span><WeatherIcon code={h.code} day={h.day}/><span className="weather-hidden">{weatherCondition(h.code).text}, </span><strong>{degrees(h.temperature)}</strong><small><span className="weather-hidden">rain </span>{percent(h.rain)}</small></li>)}</ol>}
   {days.length>0&&<ul className="weather-days" aria-label="Three-day outlook">{days.map((d,i)=><Day key={d.date} day={d} index={i}/>)}</ul>}
+  {days.some(d=>d.highAt)&&<small className="weather-times">High and low are for the whole day, with their expected hours in IST.</small>}
  </div>;
 }
 const UMBRELLA:Readonly<Record<Umbrella,string>>={take:'Carry an umbrella',maybe:'An umbrella may help',no:'No umbrella needed',unknown:'Rain chances not available'};
