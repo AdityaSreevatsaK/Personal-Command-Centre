@@ -31,6 +31,22 @@ function secure(r:Response,api=true):Response{
  if(api&&((r.status>=300&&r.status<400)||(r.body!==null&&!/^application\/json(?:;|$)/i.test(h.get('Content-Type')??''))))throw Error('invalid module response');
  return new Response(r.body,{status:r.status,headers:h});
 }
+// Exact public files whose names stay the same when a release changes their content.
+const FIXED_ASSETS:ReadonlySet<string>=new Set(["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp","/assets/taiyou.webmanifest"]);
+const isFixedAsset=(path:string)=>FIXED_ASSETS.has(path)||isFestivalAsset(path);
+const ASSET_TYPES:Readonly<Record<string,RegExp>>=Object.freeze({js:/^(?:application|text)\/javascript(?:;|$)/i,css:/^text\/css(?:;|$)/i,webp:/^image\/webp(?:;|$)/i,svg:/^image\/svg\+xml(?:;|$)/i,webmanifest:/^application\/manifest\+json(?:;|$)/i});
+// How long the owner's browser may keep a public app file. Null keeps no-store.
+// Always private: these files sit behind sign-in, so no shared cache may hold them.
+function assetCache(path:string,request:Request,response:Response):string|null{
+ // The build puts an eight-character content hash in script and style names.
+ const policy=/^\/assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.(?:js|css)$/.test(path)?'private, max-age=31536000, immutable':isFixedAsset(path)?'private, max-age=3600, stale-while-revalidate=604800':null;
+ if(policy===null)return null;
+ if(response.status===304)return request.headers.has('If-None-Match')?policy:null;
+ // Pages answers a missing file with the app page and status 200. Storing that
+ // under a script or picture name would break the app, so the type must match.
+ const type=ASSET_TYPES[path.slice(path.lastIndexOf('.')+1)];
+ return response.status===200&&type?.test(response.headers.get('Content-Type')??'')?policy:null;
+}
 const fail=(code:ErrorCode,id:string)=>secure(Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]}));
 const ok=(data:unknown,revision?:number)=>secure(Response.json({ok:true,data},{headers:revision===undefined?{}:{ETag:revisionHeader(revision)}}));
 const method=(allow:string)=>secure(new Response(null,{status:405,headers:{Allow:allow}}));
@@ -221,9 +237,10 @@ export function createApplication(ports:ApplicationPorts){
     if(!p.mutate||!allowed.includes(request.method))return method(['GET',...allowed].join(', '));
     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
    }
-   if(request.method!=='GET'||url.search||!(isAppPath(path)||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp","/assets/taiyou.webmanifest"].includes(path)||isFestivalAsset(path)))return fail('NOT_FOUND',id);
+   if(request.method!=='GET'||url.search||!(isAppPath(path)||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||isFixedAsset(path)))return fail('NOT_FOUND',id);
    // Every app page is the same document; the browser chooses the view from the address.
-   const response=await ports.assets(path!=='/'&&isAppPath(path)?new Request(ports.origin+'/',request):request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}return secure(response,false);
+   const response=await ports.assets(path!=='/'&&isAppPath(path)?new Request(ports.origin+'/',request):request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}
+   const sent=secure(response,false),cache=assetCache(path,request,response);if(cache!==null)sent.headers.set('Cache-Control',cache);return sent;
   }catch{return fail('INTERNAL',id);}
  }};
 }
