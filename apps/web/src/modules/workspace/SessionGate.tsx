@@ -39,8 +39,8 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
   const {path}=workspaceOperations.getDailyPriorities,read=featureTransport(session,instanceKey,'productivity',p=>p===path),current=()=>session.canAccess(instanceKey,'productivity');
   return createResilientRead(async signal=>{const summary=decodeDailyPriorities(await readData(read,path,signal));if(!summary||signal.aborted||!current())throw new ReadError('failed');return summary;},current);
  },[session,instanceKey,capabilities]);
- const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
+ const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts,taskActions=modules.find(module=>module.taskActions)?.taskActions;
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={dailyOverview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withWellnessPage(modules)}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={dailyOverview} homeBriefing={homeBriefing} quickAdd={quickAdd} taskActions={taskActions} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withWellnessPage(modules)}/>;
 }

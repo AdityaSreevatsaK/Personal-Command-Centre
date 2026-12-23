@@ -10,3 +10,13 @@ Existing endpoint paths retained; shared typed operation names and getDailyPrior
 Follow-on: optional validated owner-scoped presentation configuration supplied through the existing signed session-scope response only. No public identity or new GET, no local persistent name cache. Missing/malformed/foreign scope remains neutral. Production binding must be permitted by exact reviewed release control before provisioning. Footer uses the IST year. Calendar sources are deduplicated by exact URL with per-row numbered references.
 
 Other signed-in screens (Planner, News, Festivals, Applications, Notifications, Finance and navigation) reuse the homepage tokens through `workspace-screens.css` and their module stylesheets: one heading style, shared panel radius per density, no card-inside-card page wrapper, and panel-style loading, empty and failure states. The generic `.pcc-workspace button` rule outranks single-class module button styles, so primary and selected states need the `.pcc-workspace` prefix.
+
+## Today Board (23 December 2026, source only)
+
+The homepage is a twelve-column grid under a shorter sky banner: today's tasks (largest), day timeline, air quality / UV / rain, goals, countdowns, long weekends, news, festival, forecast, sun / moon / year, week ahead and applications. One column on phones, with a bottom bar. Ctrl+K searches what is already loaded and adds a task due today. All eight themes use the existing tokens.
+
+No new request at load. The guarded daily-priorities response (same scan) now also carries each deadline's revision, tasks finished today (complete and last changed today; records have no completion time), open goal milestone counts and countdowns (open task or goal with a date and the category "Countdown"; no migration). Each group is capped at four. Worker and web build ship together, because the decoder accepts only this exact shape.
+
+Tick-off and undo use the planner's scoped write with a per-write admission check. The write carries the shown revision in If-Match, is disabled while the summary is loading or stale, is never sent again automatically, and an unconfirmed result can only be checked with its original key.
+
+Long weekends use the reviewed calendar's public holidays and assume Saturdays and Sundays off. "On this day" is not included: it needs a new relay route for Wikimedia's feed, whose live contract has not been verified.

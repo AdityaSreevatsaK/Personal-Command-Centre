@@ -16,6 +16,7 @@ import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gatew
 import {createProductivityClient,createProductivityDispatch,decodeProductivityWriteStatus} from '../productivity/client';
 import {ProductivityPanel} from '../productivity/ProductivityPanel';
 import {createHomeQuickAdd,type QuickAdd} from '../productivity/quick-add';
+import {createHomeTaskActions,type TaskActions} from '../productivity/task-actions';
 import {createHomeShortcuts} from './home-shortcuts';
 import {createLibrary} from '../library/library-client';
 import {LibraryPage} from '../library/LibraryPage';
@@ -50,9 +51,9 @@ function GatewayHost({session,instanceKey}:Host){
  },scope):undefined,[scope,directoryBinding,session,instanceKey]);
  return port?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={shortcutScope}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
 }
-function ProductivityHost({session,instanceKey,quickAdd}:Host&{quickAdd:QuickAdd}){
+function ProductivityHost({session,instanceKey,quickAdd,taskActions}:Host&{quickAdd:QuickAdd;taskActions:TaskActions}){
  // The planner stays mounted once visited, so it rereads after a homepage addition.
- const {saved}=useSyncExternalStore(quickAdd.subscribe,quickAdd.getSnapshot);
+ const {saved}=useSyncExternalStore(quickAdd.subscribe,quickAdd.getSnapshot),{changed}=useSyncExternalStore(taskActions.subscribe,taskActions.getSnapshot);
  const read=useMemo(()=>transport({session,instanceKey},'productivity',p=>{const canonical=controllerLegacyClientPath(p,'GET');return canonical==='/api/v1/productivity/write-status'||/^\/api\/v1\/(tasks|goals)\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?$/.test(canonical);}),[session,instanceKey]);
  const gate=useMemo(()=>({enabled:false,migration:false}),[read]);
  const [admitted,setAdmitted]=useState<typeof gate|null>(null),[migrationReady,setMigrationReady]=useState<typeof gate|null>(null),[admissionRefresh,setAdmissionRefresh]=useState(0);
@@ -78,7 +79,7 @@ function ProductivityHost({session,instanceKey,quickAdd}:Host&{quickAdd:QuickAdd
   const migrationClient={...batch,create:async(kind:Parameters<typeof batch.create>[0],form:Parameters<typeof batch.create>[1],attempt?:Parameters<typeof batch.create>[2])=>{if(!attempt)throw Error('UNAVAILABLE');return batch.create(kind,form,attempt);},remove:async(item:Parameters<typeof batch.remove>[0],attempt?:Parameters<typeof batch.remove>[1])=>{if(!attempt)throw Error('UNAVAILABLE');return batch.remove(item,attempt);},change:async()=>{throw Error('UNAVAILABLE');}};
   return {ordinary,migrationClient};
  },[read,write,gate,session,instanceKey]);
- return <ProductivityPanel externalChanges={saved} client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
+ return <ProductivityPanel externalChanges={saved+changed} client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
 }
 
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
@@ -101,7 +102,7 @@ function FinanceHost({session,instanceKey}:Host){
 export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
   intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<ConnectedPublicIntelligence news={news} page="calendar"/>}};},
-  productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key);return {id:'productivity',title:'Tasks and goals',quickAdd,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>};},
+  productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key),taskActions=createHomeTaskActions(session,key);return {id:'productivity',title:'Tasks and goals',quickAdd,taskActions,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd} taskActions={taskActions}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>};},
   notes:(key:string)=>{const note=createLibrary(session,key,'note'),prompt=createLibrary(session,key,'prompt');return {id:'notes',title:'Notes',content:<LibraryPage library={note}/>,secondary:{id:'prompts',title:'Prompt Library',content:<LibraryPage library={prompt}/>}};},
   gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>,shortcuts:createHomeShortcuts(session,key)}),
   health:(key:string)=>{const client=createWellnessClient(session,key);return {id:'health',title:'Wellness',content:<WellnessPage client={client} page="records"/>,secondary:{id:'health-medical',title:'Ailments and medicines',content:<WellnessPage client={client} page="medical"/>}};},

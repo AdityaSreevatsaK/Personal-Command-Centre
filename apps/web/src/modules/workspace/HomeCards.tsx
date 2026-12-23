@@ -27,10 +27,10 @@ const weekday=dayPart({weekday:'short'}),dayNumber=dayPart({day:'numeric'}),mont
 const dueChoices=[['today','Today'],['tomorrow','Tomorrow'],['pick','Pick a date']] as const;
 export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSaved:()=>void}){
  const state=useSyncExternalStore(port.subscribe,port.getSnapshot),{phase,saved,last,checked}=state;
- const [title,setTitle]=useState(''),[choice,setChoice]=useState<QuickAddDue>('none'),[picked,setPicked]=useState('');
+ const [title,setTitle]=useState(''),[choice,setChoice]=useState<QuickAddDue>('today'),[picked,setPicked]=useState('');
  const field=useRef<HTMLInputElement>(null),seen=useRef(saved),[added,setAdded]=useState(false);
  // The port outlives this view, so only a save made while it is open is announced.
- useEffect(()=>{if(seen.current===saved)return;seen.current=saved;setAdded(true);setTitle('');setChoice('none');setPicked('');onSaved();field.current?.focus();},[saved,onSaved]);
+ useEffect(()=>{if(seen.current===saved)return;seen.current=saved;setAdded(true);setTitle('');setChoice('today');setPicked('');onSaved();field.current?.focus();},[saved,onSaved]);
  const locked=phase==='saving'||phase==='checking'||phase==='unconfirmed',command=quickAddCommand(title,choice,picked,now);
  const due=last?.due?'due '+formatPlannerDeadline(last.due).replace(/ IST$/,''):'with no due date';
  return <form className="home-quick" aria-label="Quick add task" onSubmit={event=>{event.preventDefault();if(locked)return;

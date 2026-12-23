@@ -582,6 +582,12 @@ test('signed Pages daily priorities uses current persistent records, not a write
  a.notEqual((await f.req(DAILY_PRIORITIES_PATH)).status,200);a.notEqual((await f.req(DAILY_PRIORITIES_PATH+'?limit=25','GET',h)).status,200);
  a.notEqual((await f.req(DAILY_PRIORITIES_PATH,'POST',{...h,Origin:site,'X-CSRF-Token':csrf})).status,200);
  const t1=(await client.list('task',null,signal)).items.find(x=>x.id===task.id);await client.change(t1,{op:'complete'});a.equal((await read()).overdue.total,0);
+ // The homepage ticks with the revision in the summary: the live shape decodes, and an older one is refused.
+ const {decodeDailyPriorities}=require('../.build/packages/shared-core/daily-overview'),ticked=await read(),finished=ticked.done.items[0];
+ a.deepEqual(decodeDailyPriorities(ticked),ticked);a.equal(finished.id,task.id);a.equal(finished.revision,x.overdue.items[0].revision+1);
+ await a.rejects(client.change({id:task.id,kind:'task',revision:x.overdue.items[0].revision},{op:'reopen'}));a.equal((await read()).done.total,1);
+ await client.change({id:finished.id,kind:'task',revision:finished.revision},{op:'reopen'});a.equal((await read()).overdue.total,1);
+ await client.change({id:finished.id,kind:'task',revision:finished.revision+1},{op:'complete'});a.equal((await read()).overdue.total,0);
  // Bounded D1 round trips for a full first page of both kinds, within the client timeout.
  const add=(kind,n)=>{const id='bulk-'+String(n).padStart(3,'0'),key=JSON.stringify([f.config.ownerId,kind,id]),stamp=new Date(Date.now()-1000).toISOString();
   f.db.prepare('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)').run(key,f.config.ownerId,kind,id,1,null,JSON.stringify({ownerScope:f.config.ownerId,id,kind,title:'Synthetic '+id,due:past,priority:'normal',category:null,status:'open',deleted:false,revision:1,createdAt:stamp,updatedAt:stamp,generation:null,milestones:[]}));
@@ -596,7 +602,7 @@ test('signed Pages daily priorities uses current persistent records, not a write
  f.db.prepare("UPDATE tx_attempt SET state='open' WHERE receipt_key=?").run(attempt);a.equal((await f.req(DAILY_PRIORITIES_PATH,'GET',h)).status,503);
  f.db.prepare("UPDATE tx_attempt SET state='committed' WHERE receipt_key=?").run(attempt);a.equal((await read()).overdue.total,174);
  f.db.prepare('UPDATE tx_authority SET enabled=0').run();a.notEqual((await f.req(DAILY_PRIORITIES_PATH,'GET',h)).status,200);
- a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,receipts+1);
+ a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,receipts+3);
 });
 
 test('descriptive controller aliases share actual signed Pages scope, ordinary storage and receipts',async t=>{

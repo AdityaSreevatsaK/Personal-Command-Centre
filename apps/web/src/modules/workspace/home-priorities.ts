@@ -7,8 +7,8 @@ export function prioritySentence(data:Readonly<{overdue:Readonly<{total:number}>
  return today+' due today'+(overdue===0?'.':' and '+overdue+' overdue.');
 }
 // Input is the already verified bounded overview response, not a new read.
-export function todayPrioritySummary<T>(data:Readonly<{overdue:Group<T>;today:Group<T>}>|null){
+export function todayPrioritySummary<T>(data:Readonly<{overdue:Group<T>;today:Group<T>}>|null,shown=5){
  if(data===null)return null;
- const items=[...data.overdue.items,...data.today.items].slice(0,5);
+ const items=[...data.overdue.items,...data.today.items].slice(0,shown);
  return {overdue:data.overdue.total,today:data.today.total,items,hidden:data.overdue.total+data.today.total-items.length};
 }
