@@ -72,6 +72,7 @@ test('actual browser finance create, held edit, exact reconciliation, reload and
  const click=async(text,selector='button')=>{const expr=button(text,selector);await until(()=>b.run('!!('+expr+')'));await b.run('('+expr+').click(); true');};
  const finance='.finance-feature';
  const waitText=text=>until(()=>b.run('document.querySelector('+JSON.stringify(finance)+')?.innerText.includes('+JSON.stringify(text)+')===true'));
+ const waitToast=text=>until(()=>b.run('document.querySelector(".pcc-toasts")?.innerText.includes('+JSON.stringify(text)+')===true'));
  const ready=()=>until(()=>b.run('!!document.querySelector(".finance-feature form [name=label]")&&!document.querySelector(".finance-feature form [name=label]").disabled'));
  await click('Sign in');await click('Finance and deadlines','nav button');await waitText('Records read from the authorised store.');
  // Unknown/review paths cannot reach the delegate; no valid CSRF means no effect.
@@ -84,13 +85,13 @@ test('actual browser finance create, held edit, exact reconciliation, reload and
   await b.run('(()=>{Object.defineProperty(crypto,"randomUUID",{configurable:true,value:()=>{delete crypto.randomUUID;return '+JSON.stringify(key)+'}});const f=document.querySelector(".finance-feature form");f.elements.namedItem("label").value='+JSON.stringify(label)+';f.elements.namedItem("amount").value='+JSON.stringify(amount)+';f.elements.namedItem("due").value="2026-12-31";return true})()');
   await click('Save commitment',finance+' button');
  }
- await save('Synthetic utility','100.25','finance-create');await waitText('Committed and read back.');await waitText('Synthetic utility');await ready();a.equal(b.commands(),baseline+1);
+ await save('Synthetic utility','100.25','finance-create');await waitToast('Committed and read back.');await waitText('Synthetic utility');await ready();a.equal(b.commands(),baseline+1);
  console.log(JSON.stringify({phase:'finance-create',passed:true}));
  await save('Synthetic utility revised','99.50','finance-lost',true);await waitText('Operation unresolved.');
  await until(()=>b.run('document.querySelector(".finance-feature form [name=label]")?.disabled===true'));a.equal(b.commands(),baseline+2);
- await click('Check previous operation',finance+' button');await waitText('Previous receipt confirmed');await waitText('Synthetic utility revised');await ready();a.equal(b.commands(),baseline+2);
+ await click('Check previous operation',finance+' button');await waitToast('Previous receipt confirmed');await waitText('Synthetic utility revised');await ready();a.equal(b.commands(),baseline+2);
  console.log(JSON.stringify({phase:'finance-reconciled',passed:true,noReplay:true}));
- await save('Synthetic utility final','98.50','finance-final',true);await waitText('Committed and read back.');await waitText('Synthetic utility final');await ready();a.equal(b.commands(),baseline+3);
+ await save('Synthetic utility final','98.50','finance-final',true);await waitToast('Committed and read back.');await waitText('Synthetic utility final');await ready();a.equal(b.commands(),baseline+3);
  await b.run('window.__syntheticBeforeReload=true');await b.call('Page.reload');await until(()=>b.run('window.__syntheticBeforeReload!==true&&document.readyState!=="loading"'));await click('Finance and deadlines','nav button');await waitText('Synthetic utility final');await waitText('Records read from the authorised store.');a.equal(b.commands(),baseline+3);
  await click('Sign out');await until(()=>b.run('!document.querySelector(".finance-feature")'));
  await until(()=>b.run('document.querySelector("main [role=status]")?.textContent.trim()==="Signed out."'));

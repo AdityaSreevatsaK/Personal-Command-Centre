@@ -2,9 +2,8 @@
 .gateway{display:grid;gap:.85rem;min-width:0;color:var(--text,CanvasText);font-size:.875rem}
 .gateway *{box-sizing:border-box;min-width:0}
 .gateway h2,.gateway h3,.gateway p{margin:0}
-.gateway .gw-header{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:1rem;padding:.6rem 0}
-.gateway .gw-header h2{font:500 clamp(1.65rem,3vw,2rem)/1.2 Georgia,"Times New Roman",serif;letter-spacing:-.035em;margin:.25rem 0}
-.gateway .gw-overline{font-size:.65rem;font-weight:700;letter-spacing:.13em;color:var(--muted,CanvasText)}
+.gateway .gw-header{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.pcc-workspace main.ws-main .gateway .gw-header h2{font-size:1.5rem;margin:0 .5rem 0 0}
 .gateway .gw-muted,.gateway small{color:var(--muted,CanvasText);font-size:.76rem}
 .gateway .gw-count{display:inline-flex;align-items:center;font:600 .72rem/1 system-ui,sans-serif;background:var(--surface-2,var(--pale,Canvas));color:var(--muted,CanvasText);border-radius:999px;padding:.35rem .55rem;vertical-align:middle}
 .gateway button,.gateway input,.gateway select{font:inherit;color:inherit;border:1px solid var(--border,GrayText);background:var(--surface,Canvas);border-radius:8px;padding:.45rem .65rem;max-width:100%;min-height:36px}
@@ -16,15 +15,8 @@
 .gateway :focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:3px}
 .gateway select option{color:CanvasText;background:Canvas}
 .gateway-actions,.gateway .gw-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
-.gateway .gw-tabs,.gateway .gw-categories{display:flex;align-items:center;gap:.35rem;overflow-x:auto;padding:4px;scrollbar-width:thin}
-.gateway .gw-tabs{border-bottom:1px solid var(--border,GrayText)}
-.gateway .gw-tabs button,.gateway .gw-categories button{flex:none;white-space:nowrap}
-.gateway .gw-tabs button{border-color:transparent;background:transparent;color:var(--muted,CanvasText)}
 .gateway button[aria-pressed=true]{background:var(--accent-soft,var(--surface-2,Canvas));border-color:var(--accent,Highlight);color:var(--text,CanvasText);font-weight:700}
-.gateway .gw-categories button{border-radius:999px;font-size:.78rem}
-.gateway .gw-categories button span{margin-left:.2rem;color:var(--muted,CanvasText)}
-.gateway .gw-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
-.gateway .gw-search{display:flex;flex:1 1 16rem;align-items:center;border:1px solid var(--border,GrayText);background:var(--surface,Canvas);border-radius:9px;padding:0 .4rem}
+.gateway .gw-search{display:flex;flex:1 1 14rem;max-width:32rem;align-items:center;border:1px solid var(--border,GrayText);background:var(--surface,Canvas);border-radius:9px;padding:0 .4rem}
 .gateway .gw-search:focus-within{border-color:var(--accent,Highlight)}
 .gateway .gw-search input{border:0;flex:1;background:transparent;width:100%;min-width:0}
 .gateway .gw-search button{border:0;background:transparent;font-size:.75rem}
@@ -42,40 +34,45 @@
 .gateway fieldset label:has(input[type=number]){flex:0 1 5rem}
 .gateway fieldset input,.gateway fieldset select{width:100%;min-width:0}
 .gateway fieldset input[type=checkbox]{width:auto;min-height:0}
-.gateway .gw-category-heading{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.65rem}
-.gateway .gw-category-heading h3{font:500 1.25rem Georgia,serif;overflow-wrap:anywhere}
-.gateway .gw-category-heading .gateway-actions{margin-inline-start:auto}
-.gateway .gateway-category{padding-block:.6rem;border-top:1px solid var(--border,GrayText)}
-.gateway .gateway-category ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:.65rem}
-.gateway .gw-card{display:flex;flex-direction:column;gap:.6rem;min-height:142px;background:var(--surface,Canvas);border:1px solid var(--border,GrayText);border-radius:var(--radius,12px);padding:.8rem;overflow-wrap:anywhere}
-.gateway .gw-card:hover,.gateway .gw-card:focus-within{border-color:var(--accent,Highlight)}
-.gateway .gw-card-top{display:flex;align-items:center;justify-content:space-between}
-.gateway .gw-monogram{display:grid;place-items:center;width:36px;height:36px;border-radius:9px;background:var(--accent-soft,var(--surface-2,Canvas));color:var(--accent,Highlight);font:600 1.2rem Georgia,serif}
-.gateway .gw-star{font-size:1.1rem;padding:.25rem .5rem;min-width:36px}
-.gateway .gw-card-copy{display:grid;gap:.15rem;flex:1}
-.gateway .gw-card-link{color:var(--text,CanvasText);font:600 1rem/1.35 Georgia,serif;text-decoration:none;overflow-wrap:anywhere}
-.gateway .gw-card-link:hover{text-decoration:underline;text-underline-offset:3px}
-.gateway .gw-card-actions{border-top:1px solid var(--border,GrayText);padding-top:.4rem}
-.gateway .gw-card-actions button{font-size:.72rem;padding:.25rem .55rem;min-height:32px}
 .gateway .gw-empty{border:1px dashed var(--border,GrayText);background:var(--surface,Canvas);border-radius:var(--radius,12px);padding:1.5rem;text-align:center;color:var(--muted,CanvasText)}
 .gateway .gw-empty h2{font:500 1.3rem Georgia,serif;color:var(--text,CanvasText)}
 .gateway .gw-skeleton{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:.6rem;margin-top:.7rem}
 .gateway .gw-skeleton span{height:90px;border-radius:9px;background:var(--surface-2,var(--pale,Canvas));border:1px solid var(--border,GrayText)}
 .gateway .gw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media(max-width:600px){.gateway .gw-header{align-items:flex-start}.gateway .gw-header .gateway-actions{width:100%}.gateway .gateway-category ul{grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr))}.gateway .gw-category-heading .gateway-actions{margin-inline-start:0}.gateway .gateway-forms fieldset label{flex-basis:100%}.gateway .gateway-forms fieldset label:has(input[type=number]){flex-basis:5rem}}
+/* Application tiles: categories sit side by side so the whole directory fits one screen. */
+.gateway .gw-manage{display:grid;gap:.6rem;border:1px solid var(--border,GrayText);background:var(--surface,Canvas);padding:.8rem}
+.gateway .gw-groups{display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.1rem 1.75rem}
+.gateway .gateway-category{max-width:100%}
+.gateway .gw-category-heading{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.4rem}
+.gateway .gw-category-heading h3{font:600 .85rem/1.3 system-ui,sans-serif;color:var(--muted,CanvasText);overflow-wrap:anywhere}
+.gateway .gateway-category ul{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.6rem}
+.gateway .gw-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:.4rem;width:7rem;padding:.75rem .4rem .6rem;text-align:center;background:var(--surface,Canvas);border:1px solid var(--border,GrayText);border-radius:14px;overflow-wrap:anywhere}
+.gateway .gw-card:hover,.gateway .gw-card:focus-within{border-color:var(--accent,Highlight)}
+.gateway .gw-card:has(.gw-card-link:focus-visible){outline:2px solid var(--accent,Highlight);outline-offset:2px}
+.gateway .gw-icon{display:grid;place-items:center;width:3rem;height:3rem;border-radius:13px;background:hsl(var(--gw-hue) 55% 30%);color:#fff;font:600 1.15rem/1 system-ui,sans-serif}
+/* The name's link stretches over the whole tile; the other controls sit above it. */
+.gateway .gw-card-link{color:var(--text,CanvasText);text-decoration:none}
+.gateway .gw-card-link::after{content:"";position:absolute;inset:0;border-radius:inherit}
+.gateway .gw-card-link:focus-visible{outline:0}
+.gateway .gw-card-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:600;font-size:.8rem;line-height:1.3}
+.pcc-workspace .gateway .gw-card .gw-star{position:absolute;z-index:1;top:2px;right:2px;min-width:28px;min-height:28px;padding:0;border:0;background:transparent;font-size:1rem;line-height:1;opacity:0}
+.pcc-workspace .gateway .gw-card:hover .gw-star,.pcc-workspace .gateway .gw-card .gw-star:is(:focus-visible,[aria-pressed=true]),.pcc-workspace .gateway.gw-managing .gw-card .gw-star{opacity:1}
+/* Without hover, an unpinned star would be an invisible tap target. */
+@media(hover:none){.pcc-workspace .gateway:not(.gw-managing) .gw-card .gw-star[aria-pressed=false]{display:none}}
+.gateway .gw-card-actions{position:relative;z-index:1;justify-content:center}
+.gateway .gw-card-actions button{font-size:.72rem;padding:.25rem .45rem;min-height:32px}
+.gateway.gw-managing .gateway-category{flex-basis:100%}
+.gateway.gw-managing .gw-card{width:9rem}
+@media(max-width:600px){.gateway .gw-header h2{width:100%}.gateway .gw-header label{flex:1 1 8rem}.gateway .gw-header .gw-search{flex-basis:100%}.gateway .gw-header select{width:100%}.gateway .gateway-category ul{gap:.45rem}.gateway .gw-card{width:6.5rem}.gateway .gateway-forms fieldset label{flex-basis:100%}.gateway .gateway-forms fieldset label:has(input[type=number]){flex-basis:5rem}}
 
 /* Homepage surfaces. */
-.gateway .gw-card,.gateway .gw-empty,.gateway .gateway-forms,.gateway .gw-utility>section{border-radius:var(--panel-radius,18px)}
-.gateway .gw-card,.gateway .gateway-forms{box-shadow:var(--shadow,none)}
-.gateway .gw-card{padding:1rem}
+.gateway .gw-empty,.gateway .gateway-forms,.gateway .gw-manage,.gateway .gw-utility>section{border-radius:var(--panel-radius,18px)}
+.gateway .gateway-forms{box-shadow:var(--shadow,none)}
 .gateway .gateway-forms,.gateway .gw-utility>section{padding:var(--home-padding,1rem)}
-.gateway .gw-category-heading h3{font-size:1.45rem;letter-spacing:-.02em}
 .gateway>p:empty{position:absolute}
 /* The workspace prefix outranks the generic workspace button rule. */
 .pcc-workspace .gateway .gw-primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .pcc-workspace .gateway button[aria-pressed=true]{background:var(--pale);border-color:var(--accent);font-weight:700}
-.pcc-workspace .gateway .gw-tabs button:not([aria-pressed=true]){background:transparent;border-color:transparent;color:var(--subtext)}
-.pcc-workspace .gateway .gw-categories button{border-radius:999px}
 .pcc-workspace .gateway .gw-search button{border:0;background:transparent}
 /* Import and export: long addresses wrap and checkboxes keep their natural size. */
 .gateway .gw-utility>section{grid-template-columns:minmax(0,1fr);color:var(--text)}

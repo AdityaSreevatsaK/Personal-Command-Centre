@@ -3,6 +3,7 @@ import type {Preferences} from '../../../../api/src/core/home';
 import {skyStyle,type SkyStyle} from './sky-model';
 import {DailyOverview,type DailyOverviewPort,type Destination} from './DailyOverview';
 import {HomeIcon} from './HomeIcon';
+import {Toasts} from '../../core/Toasts';
 import {PageBar,useHistoryDepth} from './PageBar';
 import type {HomeShortcuts} from './home-shortcuts';
 import type {QuickAdd} from '../productivity/quick-add';
@@ -101,5 +102,6 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
    {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard/>:undefined} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations}/>}
    {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','notes','prompts'].includes(page.id)?page.content:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span></footer></div>
+  <Toasts/>
  </div>;
 }

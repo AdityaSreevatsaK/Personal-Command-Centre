@@ -1,5 +1,6 @@
 import {projectDirectory,createViewAcceptance,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import type {Command,Directory,Failure} from '../../../../api/src/modules/gateway/domain';
+import {showToast} from '../../core/toast-store';
 
 // Trusted authenticated adapter boundary. Admission is advisory in this view;
 // the server must atomically enforce the actual command, scope and durable gate.
@@ -42,7 +43,7 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
   if(!captured||!reply||reply.attemptKey!==captured.key||reply.outcome==='unresolved'||(reply.outcome!=='committed'&&reply.outcome!=='not-applied')||!validRead(reply.snapshot)||reply.snapshot.writeAdmission!=='clear')return false;
   if(!view.reconcile(ticket,scope,{receiptKey:captured.key,mutationTicket:captured.ticket,outcome:reply.outcome,writeAdmission:'clear'},reply.snapshot.projection))return false;
   uncertain=null;acceptImport(reply.snapshot);
-  if(reply.outcome==='committed'){resetVersion++;notice='Saved. Previous attempt confirmed.';}else notice='Previous attempt confirmed not applied. Review your draft before saving.';
+  if(reply.outcome==='committed'){resetVersion++;notice='';showToast('Saved. Previous attempt confirmed.');}else notice='Previous attempt confirmed not applied. Review your draft before saving.';
   return true;
  }
  async function refresh(){
@@ -68,7 +69,7 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
   const abort=start();
   try{if(!current(abort))return {ok:false,code:'UNAUTHENTICATED'};const reply=await port.submit(key,captured,abort.signal);if(!current(abort))return {ok:false,code:'UNAUTHENTICATED'};
    if(reply&&reply.attemptKey===key&&reply.outcome==='committed'&&validRead(reply.snapshot)){
-    if(view.complete(ticket,scope,reply.snapshot.projection)){binding=view.bind(scope,reply.snapshot.writeAdmission);acceptImport(reply.snapshot);notice='Saved.';return {ok:true};}
+    if(view.complete(ticket,scope,reply.snapshot.projection)){binding=view.bind(scope,reply.snapshot.writeAdmission);acceptImport(reply.snapshot);return {ok:true};}
    }
    unknownMutation(ticket,key);
    // A trusted definitive no-effect reply can be consumed without a second request.

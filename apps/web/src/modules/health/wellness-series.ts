@@ -1,11 +1,11 @@
 // Turns recorded days into chart points. A point without a record is null, never zero.
 import {bmiOf,date,validValue} from '../../../../api/src/modules/health/domain';
-import {HEIGHT_MM,monthOf,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
+import {HEIGHT_MM,METRICS,monthOf,validReading,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type WellnessRange=7|30|90|'all';
 export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
 export type Series=Readonly<{unit:'day'|'week'|'month';points:readonly SeriesPoint[];recorded:number;total:number}>;
 export type Summary=Readonly<{latest:Readonly<{date:string;value:number}>|null;change:number|null;average:number|null;recorded:number}>;
-export const sameDay=(a:WellnessDay|null,b:WellnessDay|null)=>(a?.weightG??null)===(b?.weightG??null)&&(a?.steps??null)===(b?.steps??null);
+export const sameDay=(a:WellnessDay|null,b:WellnessDay|null)=>METRICS.every(metric=>(a?.[metric]??null)===(b?.[metric]??null));
 // The save a day form may send. `seen` is the saved day the person had in front
 // of them; if it has changed since, nothing is sent until they have seen it.
 export function planDaySave(data:WellnessDays,seen:WellnessDay|null,typed:WellnessDay,adding:boolean):Readonly<{day:WellnessDay;expected:number}>|null{
@@ -13,13 +13,13 @@ export function planDaySave(data:WellnessDays,seen:WellnessDay|null,typed:Wellne
  if(!sameDay(seen,current))return null;
  // Adding to a recorded day fills or replaces only the values that were typed.
  const kept=adding?current:null;
- return {day:{date:typed.date,weightG:typed.weightG??kept?.weightG??null,steps:typed.steps??kept?.steps??null},expected:data.revisions[monthOf(typed.date)]??0};
+ return {day:{...kept,...typed,weightG:typed.weightG??kept?.weightG??null,steps:typed.steps??kept?.steps??null},expected:data.revisions[monthOf(typed.date)]??0};
 }
 export function addDays(day:string,offset:number):string{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);}
 const between=(a:string,b:string)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);
 const mean=(values:readonly number[])=>Math.round(values.reduce((a,b)=>a+b,0)/values.length);
 export const rangeStart=(days:readonly WellnessDay[],range:WellnessRange,today:string)=>range==='all'?days[0]?.date??today:addDays(today,1-range);
-const inRange=(days:readonly WellnessDay[],metric:WellnessMetric,from:string,to:string)=>days.flatMap(day=>{const value=day[metric];return value!==null&&day.date>=from&&day.date<=to?[{date:day.date,value}]:[];});
+const inRange=(days:readonly WellnessDay[],metric:WellnessMetric,from:string,to:string)=>days.flatMap(day=>{const value=day[metric]??null;return value!==null&&day.date>=from&&day.date<=to?[{date:day.date,value}]:[];});
 // Long histories are averaged by week or month so each point stays readable.
 export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Series{
  const start=rangeStart(days,range,today),total=between(start,today)+1,unit=total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
@@ -34,7 +34,7 @@ export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,ra
 }
 // Where the line from the last reading before the period crosses the period's first day.
 export function carriedIn(days:readonly WellnessDay[],metric:WellnessMetric,start:string,today:string):number|null{
- const before=days.filter(day=>day.date<start&&day[metric]!==null).at(-1),first=inRange(days,metric,start,today)[0];
+ const before=days.filter(day=>day.date<start&&(day[metric]??null)!==null).at(-1),first=inRange(days,metric,start,today)[0];
  if(!before||!first)return null;
  const from=before[metric]!;return Math.round(from+(first.value-from)*between(before.date,start)/between(before.date,first.date));
 }
@@ -73,13 +73,24 @@ export function rateBmi(bmi:number):Rating{
  return bmi<BMI_LIMITS.obese?{level:'caution',label:'Overweight'}:{level:'poor',label:'Obese'};
 }
 export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,heightMm));
-export function rateTargetWeight(weightG:number,heightMm:number):Rating{
- const {level}=rateWeight(weightG,heightMm);
- return level==='good'?{level,label:'Within healthy range'}:{level,label:(bmiOf(weightG,heightMm)<BMI_LIMITS.healthy?'Below':'Above')+' healthy range'};
-}
 export function rateSteps(steps:number,target:number):Rating{
  if(steps>=target)return {level:'good',label:'On target'};
  return steps>=target*STEPS_CLOSE?{level:'caution',label:'Close to target'}:{level:'poor',label:'Below target'};
+}
+// Blood sugar in mg/dL: the value each band starts at. PP is two hours after a meal.
+export const SUGAR_LIMITS={fbs:{low:70,above:100,high:126},pp:{low:70,above:140,high:200}} as const;
+// Blood pressure in mmHg. Low is under either number; the other bands start at either.
+export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},above:{systolic:120,diastolic:80},high:{systolic:140,diastolic:90}} as const;
+// A raised number outweighs a low one.
+function band(high:boolean,above:boolean,low:boolean):Rating{
+ if(high)return {level:'poor',label:'High'};
+ if(above)return {level:'caution',label:'Above range'};
+ return low?{level:'caution',label:'Low'}:{level:'good',label:'Normal'};
+}
+export function rateSugar(value:number,metric:'fbs'|'pp'):Rating{const limit=SUGAR_LIMITS[metric];return band(value>=limit.high,value>=limit.above,value<limit.low);}
+export function ratePressure(systolic:number,diastolic:number):Rating{
+ const {low,above,high}=PRESSURE_LIMITS;
+ return band(systolic>=high.systolic||diastolic>=high.diastolic,systolic>=above.systolic||diastolic>=above.diastolic,systolic<low.systolic||diastolic<low.diastolic);
 }
 // Centimetres with at most one decimal, stored as millimetres.
 export function parseHeight(text:string):number|null{const s=text.trim();if(!/^\d{2,3}(?:\.\d)?$/.test(s))return null;const mm=Math.round(Number(s)*10);return mm>=HEIGHT_MM.min&&mm<=HEIGHT_MM.max?mm:null;}
@@ -91,7 +102,7 @@ export function summarise(days:readonly WellnessDay[],metric:WellnessMetric,rang
 // Even, round axis marks. Steps start at zero; weight frames the recorded values.
 export function axisTicks(points:readonly SeriesPoint[],metric:WellnessMetric,include:readonly number[]=[]):readonly number[]{
  const values=points.flatMap(p=>p.value===null?[]:[p.value]);if(!values.length)return [];
- const low=metric==='steps'?0:Math.min(...values,...include),high=Math.max(...values,...include,metric==='steps'?100:0),rough=Math.max((high-low)/3,metric==='steps'?25:200),power=10**Math.floor(Math.log10(rough)),step=[1,2,2.5,5,10].map(n=>n*power).find(n=>n>=rough)!;
+ const low=metric==='steps'?0:Math.min(...values,...include),high=Math.max(...values,...include,metric==='steps'?100:0),rough=Math.max((high-low)/3,metric==='steps'?25:metric==='weightG'?200:5),power=10**Math.floor(Math.log10(rough)),step=[1,2,2.5,5,10].map(n=>n*power).find(n=>n>=rough)!;
  const ticks:number[]=[];for(let at=Math.floor(low/step)*step;;at+=step){ticks.push(at);if(at>=high)break;}
  return ticks.length>1?ticks:[...ticks,ticks[0]!+step];
 }
@@ -100,6 +111,9 @@ export function dateMarks(count:number):readonly number[]{const marks=Math.min(c
 export function parseWeight(text:string):number|null{const s=text.trim();if(!/^\d{1,3}(?:\.\d{1,3})?$/.test(s))return null;const grams=Math.round(Number(s)*1000);return validValue('weightG',grams)?grams:null;}
 export function parseSteps(text:string):number|null{const s=text.trim();if(!/^\d{1,7}$/.test(s))return null;const steps=Number(s);return validValue('steps',steps)?steps:null;}
 export const kilograms=(grams:number)=>(grams/1000).toLocaleString('en-GB',{maximumFractionDigits:2});
-export const formatValue=(value:number,metric:WellnessMetric)=>metric==='weightG'?kilograms(value)+' kg':value.toLocaleString('en-GB')+(value===1?' step':' steps');
+export function parseReading(text:string,metric:Vital):number|null{const s=text.trim();if(!/^\d{1,4}$/.test(s))return null;const value=Number(s);return validReading(metric,value)?value:null;}
+const UNITS_OF:Readonly<Record<Vital,string>>={fbs:'mg/dL',pp:'mg/dL',systolic:'mmHg',diastolic:'mmHg'};
+export const formatValue=(value:number,metric:WellnessMetric)=>metric==='weightG'?kilograms(value)+' kg':metric==='steps'?value.toLocaleString('en-GB')+(value===1?' step':' steps'):value.toLocaleString('en-GB')+' '+UNITS_OF[metric];
+export const formatPressure=(systolic:number,diastolic:number)=>systolic+'/'+diastolic+' mmHg';
 export const formatDay=(day:string,year=true)=>date(day)?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',...(year?{year:'numeric' as const}:{}),timeZone:'UTC'}).format(new Date(day+'T00:00:00Z')):'';
 export const formatPoint=(point:SeriesPoint,unit:Series['unit'])=>unit==='month'?new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(point.from+'T00:00:00Z')):unit==='week'&&point.from!==point.to?formatDay(point.from,false)+' to '+formatDay(point.to):formatDay(point.from);
