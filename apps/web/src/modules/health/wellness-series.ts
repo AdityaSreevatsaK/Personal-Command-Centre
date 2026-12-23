@@ -73,7 +73,8 @@ export function rateBmi(bmi:number):Rating{
 }
 export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,heightMm));
 // Blood sugar in mg/dL: the value each band starts at. PP is two hours after a meal.
-export const SUGAR_LIMITS={fbs:{low:70,above:100,high:126},pp:{low:70,above:140,high:200}} as const;
+// Fasting allows 10% over the 100 mg/dL guide: up to 110 is normal.
+export const SUGAR_LIMITS={fbs:{low:70,above:111,high:126},pp:{low:70,above:140,high:200}} as const;
 // Blood pressure in mmHg. Low is under either number; the other bands start at either.
 export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},above:{systolic:120,diastolic:80},high:{systolic:140,diastolic:90}} as const;
 // A raised number outweighs a low one.

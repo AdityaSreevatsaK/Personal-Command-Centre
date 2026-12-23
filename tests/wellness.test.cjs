@@ -128,7 +128,7 @@ test('height and targets are stored sealed and a rename keeps them',async t=>{
  a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_profile').all()),/Synthetic|1723|68250|8765/);
 });
 test('sugar and blood pressure ranges change exactly at their limits',()=>{
- a.deepEqual([69,70,99,100,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
+ a.deepEqual([69,70,110,111,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
  a.deepEqual([69,70,139,140,199,200].map(x=>rateSugar(x,'pp').label),['Low','Normal','Normal','Above range','Above range','High']);
  const pressures=[[89,70],[100,59],[90,60],[119,79],[120,70],[110,80],[139,89],[140,70],[110,90],[150,55]];
  a.deepEqual(pressures.map(([s,d])=>ratePressure(s,d).label),['Low','Low','Normal','Normal','Above range','Above range','Above range','High','High','High']);
