@@ -8,11 +8,9 @@ import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
 import type {WellnessClient} from './wellness-client';
 import {WellnessRecords} from './WellnessRecords';
 import {WellnessMedicalPanel} from './WellnessMedicalPanel';
-import {blocked,ChangedNotice,ProfileForm,useCheckedSave,WriteNotice} from './WellnessForms';
+import {blocked,ProfileForm,useCheckedSave,WriteNotice} from './WellnessForms';
 import './wellness.css';
 type Page='records'|'medical';
-// base is the revision the typed name is based on; load remounts the form to take the saved name.
-type Naming=Readonly<{slot:1|2;name:string;base:number;load:number}>;
 type Reading<T>=Readonly<{data:T|null;failure:string|null;fresh:boolean}>;
 // Reads again when the version changes and keeps the last values until then. A
 // failed read never looks like an empty record.
@@ -34,21 +32,20 @@ export const withWellnessPage=(modules:readonly WorkspaceModule[]):readonly Work
 function Failed({reason,retry}:{reason:string;retry:()=>void}){return <div className="wellness-panel wellness-empty"><p role="status">These records could not be loaded: {reason}.</p><button type="button" onClick={retry}>Try again</button></div>;}
 function Loading(){return <div className="wellness-panel wellness-loading"><p role="status">Loading your records…</p></div>;}
 export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
- const {profileId,version,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),[naming,setNaming]=useState<Naming|null>(null),save=useCheckedSave(client,write,()=>setNaming(null)),retry=()=>setAttempt(n=>n+1);
+ const {profileId,version,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false)),retry=()=>setAttempt(n=>n+1);
  const overview=useReading<WellnessOverview>(client.overview,'profiles',version,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[],selected=profiles.find(p=>p.id===profileId)??profiles[0]??null,id=selected?.id??null;
  const days=useReading<WellnessDays>(id?signal=>client.days(id,signal):null,page==='records'?id:null,version,attempt),medical=useReading<WellnessMedical>(id?signal=>client.medical(id,signal):null,page==='medical'?id:null,version,attempt);
  if(overview.data?.state==='unavailable')return <WellnessUnavailable retry={retry}/>;
  if(!overview.data)return <div className="wellness">{overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>}</div>;
  const free=([1,2] as const).find(slot=>!profiles.some(p=>p.slot===slot)),today=wellnessToday(Date.now()),busy=blocked(write)||!overview.fresh;
- const inSlot=(slot:1|2)=>profiles.find(p=>p.slot===slot)??null,saveName=(slot:1|2,name:string,expected:number)=>void save({command:'save-profile',profileId:inSlot(slot)?.id??null,slot,name,expected});
- const current=naming&&inSlot(naming.slot),newer=naming&&current&&current.revision!==naming.base?current:null;
+ // Only a profile that does not exist yet can be named here.
+ const saveName=(slot:1|2,name:string)=>void save({command:'save-profile',profileId:null,slot,name,expected:0});
  const reading=page==='records'?days:medical;
  return <div className="wellness"><header className="wellness-head"><div><h2>{page==='records'?'Wellness':'Ailments and medicines'}</h2><p>{page==='records'?'Weight, steps, blood sugar and blood pressure':'Private records for each profile'}</p></div><a className="wellness-link" href={workspaceHref(page==='records'?'health-medical':'health')!}>{page==='records'?'Ailments and medicines':'Daily records'}</a></header>
   <WriteNotice client={client} write={write}/>
-  {!selected?<div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="wellness"/></span><h3>Name the first profile</h3><p>Wellness keeps two separate profiles. Names and records are encrypted before they are stored.</p><ProfileForm slot={1} busy={busy} onSave={name=>saveName(1,name,0)}/></div>:<>
-   <div className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><button key={profile.id} type="button" aria-pressed={profile.id===selected.id} onClick={()=>{setNaming(null);client.choose(profile.id);}}>{profile.name}</button>)}</div><button type="button" className="wellness-quiet" disabled={busy} onClick={()=>setNaming({slot:selected.slot,name:selected.name,base:selected.revision,load:0})}>Rename</button>{free&&<button type="button" className="wellness-quiet" disabled={busy} onClick={()=>setNaming({slot:free,name:'',base:0,load:0})}>Add second profile</button>}</div>
-   {naming&&<div className="wellness-panel"><ProfileForm key={naming.slot+':'+naming.load} slot={naming.slot} name={naming.name} busy={busy} onSave={name=>saveName(naming.slot,name,naming.base)} onCancel={()=>setNaming(null)}
-    changed={newer&&<ChangedNotice saved={newer.name} onLoad={()=>setNaming({...naming,name:newer.name,base:newer.revision,load:naming.load+1})} onKeep={()=>setNaming({...naming,base:newer.revision})}/>}/></div>}
+  {!selected?<div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="wellness"/></span><h3>Name the first profile</h3><p>Wellness keeps two separate profiles. Names and records are encrypted before they are stored.</p><ProfileForm slot={1} busy={busy} onSave={name=>saveName(1,name)}/></div>:<>
+   <div className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><button key={profile.id} type="button" aria-pressed={profile.id===selected.id} onClick={()=>{setAdding(false);client.choose(profile.id);}}>{profile.name}</button>)}</div>{free&&<button type="button" className="wellness-quiet" disabled={busy} onClick={()=>setAdding(true)}>Add second profile</button>}</div>
+   {adding&&free&&<div className="wellness-panel"><ProfileForm slot={free} busy={busy} onSave={name=>saveName(free,name)} onCancel={()=>setAdding(false)}/></div>}
    {reading.failure&&<Failed reason={reading.failure} retry={retry}/>}
    {page==='records'?days.data?<WellnessRecords key={selected.id} client={client} write={write} profile={selected} data={days.data} today={today} fresh={days.fresh}/>:!days.failure&&<Loading/>:medical.data?<WellnessMedicalPanel key={selected.id} client={client} write={write} data={medical.data} fresh={medical.fresh}/>:!medical.failure&&<Loading/>}</>}
  </div>;

@@ -5,6 +5,7 @@ import type {Snapshot as PersistentSnapshot,Command as PersistentCommand} from '
 import {GatewayMigration} from './GatewayMigration';
 import type {GatewayMutation} from './directory-controller';
 import './gateway.css';
+import {showToast} from '../../core/toast-store';
 // Integration supplies an authorised complete bounded snapshot and mutation adapter.
 // No default links, network requests, browser storage, or production route here.
 type MutationResult = {ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNAUTHENTICATED'};
@@ -25,7 +26,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const [editor,setEditor]=useState<'category'|'link'|null>(null);
  const [sort,setSort]=useState<'saved'|'name'>('name');
  const [pending,setPending]=useState(false);const busy=useRef(false);const [notice,setNotice]=useState('');
- async function run(command:GatewayMutation,after?:()=>void){if(busy.current||writeBlocked)return;busy.current=true;setPending(true);setNotice('');try{const r=await mutate(command);if(r.ok){after?.();setNotice('Saved.');}else setNotice(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setPending(false)}}
+ async function run(command:GatewayMutation,after?:()=>void){if(busy.current||writeBlocked)return;busy.current=true;setPending(true);setNotice('');try{const r=await mutate(command);if(r.ok){after?.();showToast('Saved.');}else setNotice(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setPending(false)}}
  const resetCategory=()=>{setEditingCategory(null);setCategory(emptyCategory);setEditor(null)};
  const resetLink=()=>{setEditingLink(null);setLink(emptyLink);setEditor(null)};
  const addCategory=()=>{setEditingLink(null);setEditingCategory(null);setCategory(emptyCategory);setEditor('category')};
