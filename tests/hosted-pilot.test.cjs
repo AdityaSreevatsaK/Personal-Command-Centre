@@ -29,7 +29,7 @@ async function fixture(t,publicClient=false,stable=false,pages=false,newsTranspo
  let assetReads=0,calls=0,nonce='',expectedChallenge='',subject=config.subject;const ASSETS={async fetch(){assetReads++;return new Response('synthetic pilot asset',{headers:{'Content-Type':'text/html'}})}};
  const signing=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
  const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid:'fixture-rsa',alg:'RS256',use:'sig'};
- const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&input.startsWith('https://www.hindustantimes.com/'))return newsTransport(input,init);if(typeof input==='string'&&input.startsWith('https://api.open-meteo.com/'))return weatherTransport(input,undefined,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
+ const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&/^https:\/\/www\.(?:hindustantimes|thehindu)\.com\//.test(input))return newsTransport(input,init);if(typeof input==='string'&&input.startsWith('https://api.open-meteo.com/'))return weatherTransport(input,undefined,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
   if(input===issuer+'/oauth/jwks'){a.equal(init.method,'GET');return Response.json({keys:[jwk]});}
   a.equal(input,issuer+'/oauth/token');a.equal(init.method,'POST');a.equal(init.body.get('client_id'),config.clientId);a.equal(init.body.get('client_secret'),publicClient?null:'fixture-only-secret');a.equal(init.body.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(init.body.get('grant_type'),'authorization_code');a.ok(init.body.get('code_verifier').length>=43);a.equal(b64(await crypto.subtle.digest('SHA-256',Buffer.from(init.body.get('code_verifier')))),expectedChallenge);
   const iat=Math.floor(Date.now()/1000),h=b64(JSON.stringify({alg:'RS256',kid:'fixture-rsa',typ:'JWT'})),p=b64(JSON.stringify({iss:issuer,sub:subject,aud:config.clientId,nonce,iat,exp:iat+300})),sig=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,Buffer.from(h+'.'+p)));return Response.json({id_token:h+'.'+p+'.'+sig});
@@ -249,7 +249,11 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
   calls++;a.equal(init.method,'GET');a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.equal(init.cache,'no-store');
   a.equal(new Headers(init.headers).has('Cookie'),false);a.equal(new Headers(init.headers).has('Authorization'),false);
   const now=new Date();let xml,type;
-  {
+  if(url.startsWith('https://www.thehindu.com/')){
+   // The business feed answers; every other further feed fails and is left out.
+   if(url!=='https://www.thehindu.com/business/feeder/default.rss')return new Response(null,{status:503});
+   xml='<rss version="2.0"><channel><item><title>Synthetic lender posts quarterly figures</title><link>https://www.thehindu.com/business/Industry/synthetic-lender/article71800001.ece</link><pubDate>'+now.toUTCString()+'</pubDate></item></channel></rss>';type='application/xml';
+  }else{
    const source=['ht-india','ht-world','ht-technology'].find(s=>FEEDS[s].url===url);a.ok(source);
    if(source===failedSource)return new Response(null,{status:503});
    const section=source==='ht-india'?'india-news':source==='ht-world'?'world-news':'technology';
@@ -272,35 +276,36 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
  const read=async(refresh=false)=>{const r=await f.req(refresh?'/api/v1/intelligence/refreshNews':'/api/v1/intelligence/v2',refresh?'POST':'GET',refresh?{...refreshHeaders,'Content-Length':'0'}:h,env,refresh?streamBody():undefined);a.equal(r.status,200);const view=decodePublicIntelligence((await r.json()).data);a.ok(view);return view;};
  const empty=await read();a.equal(empty.briefing.freshness.status,'unavailable');a.equal(calls,0);a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,401);
  a.equal((await f.req('/api/v1/intelligence/refreshNews','POST',{...refreshHeaders,'Content-Length':'0'},env,streamBody('{}'))).status,404);a.equal(calls,0);
- const coldStart=f.d1Calls();const first=await read(true);a.ok(f.d1Calls()-coldStart<=25);console.log('PCC_NEWS_COLD_D1_CALLS='+String(f.d1Calls()-coldStart));a.equal(first.briefing.data.items.length,5);a.equal(first.sources.length,3);
+ const coldStart=f.d1Calls();const first=await read(true);a.ok(f.d1Calls()-coldStart<=25);console.log('PCC_NEWS_COLD_D1_CALLS='+String(f.d1Calls()-coldStart));a.equal(first.briefing.data.items.length,6);a.equal(first.sources.length,3);
  a.ok(first.sources.every(s=>s.status==='fresh'&&s.observedAt&&Date.parse(s.nextAttemptAt)>Date.now()));
  a.deepEqual(first.briefing.data.categories,{karnataka:'unknown',national:'partial',international:'partial',economy:'partial',technology:'partial',ai_ml:'unknown',sport:'unknown'});
- const ht=first.briefing.data.items.filter(x=>x.source.startsWith('ht-'));a.equal(ht.length,5);a.ok(ht.every(x=>x.kind==='publisher_headline'&&x.publisher==='Hindustan Times'&&!x.url.includes('?')&&x.acquisition==='feed'));
+ const ht=first.briefing.data.items.filter(x=>x.source.startsWith('ht-'));a.equal(ht.length,6);a.ok(ht.every(x=>x.kind==='publisher_headline'&&x.publisher===(x.id.startsWith('th:')?'The Hindu':'Hindustan Times')&&!x.url.includes('?')&&x.acquisition==='feed'));
+ a.deepEqual(ht.filter(x=>x.id.startsWith('th:')).map(x=>[x.id,x.source,x.category]),[['th:71800001','ht-technology','economy']]);
  const calendar=reviewedKarnatakaCalendar(Date.now());a.deepEqual(first.calendar.data,calendar);
  if(calendar){a.equal(calendar.length,84);a.equal(calendar.filter(x=>x.kind==='public_holiday').length,19);a.ok(calendar.some(x=>x.id==='yugadi'&&x.date==='2027-04-07'&&!x.confirmed));}
- a.equal(calls,3);a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache WHERE snapshot_json IS NOT NULL').get().n,3);
+ a.equal(calls,6);a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache WHERE snapshot_json IS NOT NULL').get().n,3);
  const warmStart=f.d1Calls();await read();const warmCalls=f.d1Calls()-warmStart;a.ok(warmCalls<=10);console.log('PCC_NEWS_WARM_D1_CALLS='+warmCalls);
  for(const repeated of await Promise.all([read(),read()]))a.deepEqual(repeated.briefing.data,first.briefing.data);
- a.equal(calls,3);
+ a.equal(calls,6);
  // Force only the *fixture* source to become eligible. Failure must retain old
  // valid metadata with stale status, and a later immediate reload must not retry.
  // The row is exactly what the previous release saved, so it must stay readable.
  const before=Date.now()-60000,observedAt=new Date(before).toISOString(),date=new Date(before+19800000).toISOString().slice(0,10);
  const old={policy:{source:'ht-india',revision:1,validUntil:policy.validUntil,display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false},observedAt,items:[1,2,3,4].map(i=>({id:'ht:10179782993410'+i,url:'https://www.hindustantimes.com/india-news/saved-10179782993410'+i+'.html',source:'ht-india',title:'Synthetic '+['monsoon arrives early','bridge repairs finish','farmers plant millet','library opens tonight'][i-1],category:'national',date,dateKind:'published',publisher:'Hindustan Times',kind:'publisher_headline',observedAt}))};
  const expired=Date.now()-21600001;f.db.prepare("UPDATE pcc_public_news_cache SET attempted_ms=?,next_ms=?,snapshot_json=? WHERE source='ht-india'").run(expired,expired+21600000,JSON.stringify(old));
- failedSource='ht-india';const failed=await read(true);a.equal(calls,4);a.equal(failed.sources.find(x=>x.source==='ht-india').status,'stale');a.equal(failed.briefing.freshness.status,'stale');a.equal(failed.briefing.data.items.filter(x=>x.source==='ht-india').length,4);
- await read();a.equal(calls,4);
+ failedSource='ht-india';const failed=await read(true);a.equal(calls,8);a.equal(failed.sources.find(x=>x.source==='ht-india').status,'stale');a.equal(failed.briefing.freshness.status,'stale');a.equal(failed.briefing.data.items.filter(x=>x.source==='ht-india').length,4);
+ await read();a.equal(calls,8);
  // No stale content beyond the bounded display window.
  old.observedAt=new Date(Date.now()-86400001).toISOString();for(const x of old.items)x.observedAt=old.observedAt;
  f.db.prepare("UPDATE pcc_public_news_cache SET snapshot_json=? WHERE source='ht-india'").run(JSON.stringify(old));
- const tooOld=await read();a.equal(tooOld.sources.find(x=>x.source==='ht-india').status,'unavailable');a.equal(tooOld.briefing.data.categories.national,'unknown');a.equal(calls,4);
+ const tooOld=await read();a.equal(tooOld.sources.find(x=>x.source==='ht-india').status,'unavailable');a.equal(tooOld.briefing.data.categories.national,'unknown');a.equal(calls,8);
  a.equal((await f.req('/api/v1/intelligence/v2?source=ht-india','GET',h,env)).status,404);
  a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,401);
  a.equal((await f.req('/api/v1/intelligence/v2','POST',refreshHeaders,env,JSON.stringify({source:'ht-india'}))).status,404);
- const calendarOnly=await f.req('/api/v1/intelligence/calendar','GET',h,env);a.equal(calendarOnly.status,200);a.equal((await calendarOnly.json()).data.briefing.freshness.status,'unavailable');a.equal(calls,4);
+ const calendarOnly=await f.req('/api/v1/intelligence/calendar','GET',h,env);a.equal(calendarOnly.status,200);a.equal((await calendarOnly.json()).data.briefing.freshness.status,'unavailable');a.equal(calls,8);
  a.equal((await f.req('/api/v1/intelligence/calendar','POST',refreshHeaders,env)).status,405);
  f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();
- a.equal((await f.req('/api/v1/intelligence/v2','GET',h,env)).status,401);a.equal(calls,4);
+ a.equal((await f.req('/api/v1/intelligence/v2','GET',h,env)).status,401);a.equal(calls,8);
 });
 
 test('news images are relayed by saved story key only, to the owner only, and anything unexpected is refused',async t=>{
@@ -444,12 +449,14 @@ test('ordinary Pages milestone removal is revision-bound, preserves other milest
 });
 
 if(process.env.PCC_REVIEWED_CHROMIUM)test('built React daily briefing refreshes admitted deadlines and respects the public source cache',{timeout:120000},async t=>{
- const {FEEDS}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
+ const {FEEDS,readerFeedUrls}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
  const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
- let calls=0,failedSource=null;const f=await fixture(t,true,true,true,async(url,init)=>{
-  calls++;a.equal(init.method,'GET');a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.equal(init.cache,'no-store');
+ const fetched=[];let failedSource=null;const f=await fixture(t,true,true,true,async(url,init)=>{
+  fetched.push(url);a.equal(init.method,'GET');a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.equal(init.cache,'no-store');
   a.equal(new Headers(init.headers).has('Cookie'),false);a.equal(new Headers(init.headers).has('Authorization'),false);
   const now=new Date();let xml,type;
+  // Further publishers' feeds are unavailable here, so only the three primary feeds give headlines.
+  if(url.startsWith('https://www.thehindu.com/'))return new Response(null,{status:503});
   {
    const source=['ht-india','ht-world','ht-technology'].find(s=>FEEDS[s].url===url);a.ok(source);
    if(source===failedSource)return new Response(null,{status:503});
@@ -467,7 +474,8 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React daily briefing refreshes 
  for(const n of ['0007_mvp_public_news_cache','0008_mvp_public_news_expansion'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
  const {origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision}=f.config;
  f.env.PCC_PUBLIC_NEWS_POLICY=JSON.stringify({mode:'public-metadata-cache-v1',origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision,revision:1,validUntil:new Date(Date.now()+86400000).toISOString()});
- await browserDashboard(f,cookie,{briefing:true,sourceCalls:()=>calls});
+ await browserDashboard(f,cookie,{briefing:true,sourceCalls:()=>fetched.length});
+ a.deepEqual(fetched.sort(),Object.keys(FEEDS).filter(s=>s.startsWith('ht-')).flatMap(s=>readerFeedUrls(s)).sort(),'each reader feed is fetched exactly once');
 });
 
 if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway category, application and shortcut persistence across reload',{timeout:120000},async t=>{
