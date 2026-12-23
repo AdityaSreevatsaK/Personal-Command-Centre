@@ -267,7 +267,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    }
    async function nav(){
     const find='[...document.querySelectorAll(".ws-navigation nav a")].find(x=>x.textContent==="Tasks and goals"&&!x.disabled)';
-    await until(()=>b.run('!!document.querySelector(".ws-menu-toggle")'));await b.run('document.querySelector(".ws-menu-toggle").click();true');await until(()=>b.run('!!('+find+')'));await b.run('('+find+').click();true');await until(()=>b.run('location.hash==="#/planner"&&!document.querySelector(".ws-navigation")?.open'));
+    await until(()=>b.run('!!document.querySelector(".ws-menu-toggle")'));await b.run('document.querySelector(".ws-menu-toggle").click();true');await until(()=>b.run('!!('+find+')'));await b.run('('+find+').click();true');await until(()=>b.run('location.pathname==="/planner"&&!document.querySelector(".ws-navigation")?.open'));
    }
    async function title(value){
     const find=section+'?.querySelector("fieldset:not(:disabled) input:not(:disabled)")';
