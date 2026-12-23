@@ -3,7 +3,10 @@
 // this cannot place correctly is counted as skipped instead of being guessed.
 import {CALENDAR_EVENT_LIMIT,CALENDAR_TEXT_LIMIT,type CalendarEvent} from '../../../../../packages/shared-core/calendar';
 const DAY=86400000,IST_ZONE='Asia/Kolkata';
-const MAX_EVENTS=5000,MAX_EXCEPTIONS=2000,MAX_RULE=512,MAX_PERIODS=20000,MAX_TOTAL_PERIODS=50000;
+const MAX_EVENTS=5000,MAX_EXCEPTIONS=2000,MAX_RULE=512;
+// The Workers free plan allows very little CPU, so repeating work is bounded twice:
+// no series may walk far, and all of them share one total (a period is at most about a month).
+const MAX_COUNT=5000,MAX_SERIES_PERIODS=1500,MAX_TOTAL_PERIODS=6000;
 const WEEKDAYS=['SU','MO','TU','WE','TH','FR','SA'];
 type Property=Readonly<{params:Readonly<Record<string,string>>;value:string}>;
 // Lines are split into name, parameters and value only when an event needs them.
@@ -103,8 +106,9 @@ function length(end:Property|undefined,span:Property|undefined,start:When,fallba
  const value=duration(span.value);return start.allDay?Math.max(1,Math.ceil(value/DAY)):value;
 }
 
+// Repeated values are dropped: they would repeat the work and the events.
 function numbers(value:string|undefined,limit:number):number[]{
- return value===undefined?[]:value.split(',').map(item=>{const n=Number(item);if(!/^[+-]?\d{1,3}$/.test(item)||n===0||Math.abs(n)>limit)unsupported();return n;});
+ return value===undefined?[]:[...new Set(value.split(',').map(item=>{const n=Number(item);if(!/^[+-]?\d{1,3}$/.test(item)||n===0||Math.abs(n)>limit)unsupported();return n;}))];
 }
 function rule(value:string,start:When):Rule{
  if(value.length>MAX_RULE)unsupported();
@@ -112,8 +116,9 @@ function rule(value:string,start:When):Rule{
  for(const key of parts.keys())if(!['FREQ','INTERVAL','COUNT','UNTIL','BYDAY','BYMONTHDAY','BYMONTH','WKST'].includes(key))unsupported();
  const frequency=parts.get('FREQ'),interval=Number(parts.get('INTERVAL')??1),count=parts.has('COUNT')?Number(parts.get('COUNT')):null;
  if(frequency!=='DAILY'&&frequency!=='WEEKLY'&&frequency!=='MONTHLY'&&frequency!=='YEARLY')return unsupported();
- if(!Number.isInteger(interval)||interval<1||interval>1000||count!==null&&(!Number.isInteger(count)||count<1))unsupported();
- const byDay=(parts.get('BYDAY')?.split(',')??[]).map(item=>{const m=/^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/.exec(item)??unsupported();return {nth:Number(m[1]??0),weekday:WEEKDAYS.indexOf(m[2]!)};});
+ if(!Number.isInteger(interval)||interval<1||interval>1000||count!==null&&(!Number.isInteger(count)||count<1||count>MAX_COUNT))unsupported();
+ // A month holds no more than five of any weekday.
+ const byDay=[...new Map((parts.get('BYDAY')?.split(',')??[]).map(item=>{const m=/^([+-]?[1-5])?(SU|MO|TU|WE|TH|FR|SA)$/.exec(item)??unsupported(),day={nth:Number(m[1]??0),weekday:WEEKDAYS.indexOf(m[2]!)};return [day.nth*7+day.weekday,day] as const;})).values()];
  const byMonthDay=numbers(parts.get('BYMONTHDAY'),31),byMonth=numbers(parts.get('BYMONTH'),12),weekStart=WEEKDAYS.indexOf(parts.get('WKST')??'MO');
  const ordinal=byDay.some(d=>d.nth!==0);
  if(weekStart<0||byMonth.some(m=>m<0)||ordinal&&(frequency==='DAILY'||frequency==='WEEKLY'||byMonthDay.length>0)||frequency==='WEEKLY'&&byMonthDay.length>0||frequency==='YEARLY'&&byMonth.length===0&&(byDay.length>0||byMonthDay.length>0))unsupported();
@@ -155,12 +160,27 @@ function period(r:Rule,start:When,k:number):{from:number;days:number[]}{
  const months=(r.byMonth.length?[...r.byMonth]:[began.getUTCMonth()+1]).sort((a,b)=>a-b);
  return {from:monthStart(year+step,0),days:months.flatMap(m=>inMonth(r,(year+step-1970)*12+m-1,date))};
 }
-// Without COUNT, intervals long before the window can be passed over.
-function firstPeriod(r:Rule,start:When,day:number):number{
- if(r.count!==null||day<=start.day)return 0;
- const size={DAILY:1,WEEKLY:7,MONTHLY:31,YEARLY:366}[r.frequency];
- return Math.max(0,Math.floor((day-start.day)/(size*r.interval))-1);
+// Occurrences each later interval holds, where that never varies; otherwise null.
+function perPeriod(r:Rule):number|null{
+ if(r.byMonth.length||r.byMonthDay.length)return null;
+ if(r.frequency==='DAILY')return r.byDay.length?null:1;
+ return r.frequency==='WEEKLY'?r.byDay.length||1:null;
 }
+// Intervals long before the window are passed over, along with the occurrences
+// they hold. With COUNT this needs to know how many that is.
+function skipTo(r:Rule,start:When,day:number):{k:number;n:number}{
+ const size={DAILY:1,WEEKLY:7,MONTHLY:31,YEARLY:366}[r.frequency],k=Math.floor((day-start.day)/(size*r.interval))-1,each=perPeriod(r);
+ if(k<1||r.count!==null&&each===null)return {k:0,n:1};
+ const first=r.count===null?0:period(r,start,0).days.filter(d=>d>start.day).length;
+ return {k,n:1+first+(k-1)*(each??0)};
+}
+// The most this series can draw from the shared total before it passes the window.
+function cost(r:Rule,start:When,from:number,toDay:number):number{
+ const size={DAILY:1,WEEKLY:7,MONTHLY:28,YEARLY:365}[r.frequency],periods=Math.ceil(Math.max(0,toDay-start.day)/(size*r.interval))+1-skipTo(r,start,from).k;
+ return Math.min(periods,MAX_SERIES_PERIODS)*weight(r);
+}
+// A yearly interval expands each of its months.
+const weight=(r:Rule)=>r.frequency==='YEARLY'?r.byMonth.length||1:1;
 
 export function readCalendarFeed(source:string,fromDay:number,days:number):CalendarRead{
  const {events:raws,zone}=components(source),fallback=zone&&formatter(zone)?zone:IST_ZONE;
@@ -201,40 +221,51 @@ export function readCalendarFeed(source:string,fromDay:number,days:number):Calen
    keys.add(keyOf(whenOf(id,fallback)));
   }catch(error){if(!(error instanceof Unsupported))throw error;broken.add(uid(raw));}
  }
- for(const raw of raws){
-  const override=raw.lines.has('RECURRENCE-ID');
-  if(longPast(raw)||cancelled(raw)||ended.size>0&&ended.has(uid(raw)))continue;
+ // Each event is atomic: one that cannot be placed adds nothing and is counted.
+ const attempt=(work:()=>void)=>{
   const before=placed.length;
-  try{
-   // A series whose exceptions cannot be read would show wrong times, so none of it is shown.
-   if(broken.has(uid(raw))||raw.overflow||raw.lines.has('RDATE'))unsupported();
-   const first=get(raw,'DTSTART')??unsupported(),start=whenOf(first,fallback),span=length(get(raw,'DTEND'),get(raw,'DURATION'),start,fallback),recurrence=get(raw,'RRULE');
-   if(override||!recurrence){place(raw,start,span);continue;}
-   const r=rule(recurrence.value,start),excluded=new Set(replaced.get(uid(raw))),excludedDays=new Set<number>();
-   let exceptions=0;
-   for(const line of raw.exdates.map(property))for(const value of line.value.split(',')){
-    if(++exceptions>MAX_EXCEPTIONS)unsupported();const gone=when(value,line.params.TZID,fallback);if(gone.allDay)excludedDays.add(gone.day);else excluded.add('t'+at(gone));}
-   const reach=start.allDay?span:Math.ceil(span/DAY);
-   const emit=(day:number)=>{const next={...start,day};if(!excludedDays.has(day)&&!excluded.has(keyOf(next)))place(raw,next,span);};
-   const after=(day:number)=>r.until!==null&&(r.until.allDay||start.allDay?day>r.until.day:at(start,day)>at(r.until));
-   if(after(start.day))continue;
-   emit(start.day);
-   let n=1;
-   for(let k=firstPeriod(r,start,fromDay-reach-2),steps=0;;k++,steps++){
-    if(steps>=MAX_PERIODS||budget--<=0)unsupported();
-    const {from,days:selected}=period(r,start,k);
-    if(from>toDay||r.until!==null&&from>r.until.day+1||r.count!==null&&n>=r.count)break;
-    for(const day of selected){
-     if(day<=start.day)continue;
-     if(r.count!==null&&++n>r.count||after(day))break;
-     if(day>=fromDay-reach-2&&day<=toDay)emit(day);
-    }
-   }
-  }catch(error){
+  try{work();}catch(error){
    if(!(error instanceof Unsupported||error instanceof RangeError))throw error;
    placed.length=before;skipped++;
   }
+ };
+ const series:{cost:number;expand:()=>void}[]=[];
+ for(const raw of raws){
+  const override=raw.lines.has('RECURRENCE-ID');
+  if(longPast(raw)||cancelled(raw)||ended.size>0&&ended.has(uid(raw)))continue;
+  attempt(()=>{
+   // A series whose exceptions cannot be read would show wrong times, so none of it is shown.
+   if(broken.has(uid(raw))||raw.overflow||raw.lines.has('RDATE'))unsupported();
+   const first=get(raw,'DTSTART')??unsupported(),start=whenOf(first,fallback),span=length(get(raw,'DTEND'),get(raw,'DURATION'),start,fallback),recurrence=get(raw,'RRULE');
+   if(override||!recurrence){place(raw,start,span);return;}
+   const r=rule(recurrence.value,start),reach=start.allDay?span:Math.ceil(span/DAY),from=fromDay-reach-2;
+   series.push({cost:cost(r,start,from,toDay),expand:()=>{
+    const excluded=new Set(replaced.get(uid(raw))),excludedDays=new Set<number>();
+    let exceptions=0;
+    for(const line of raw.exdates.map(property))for(const value of line.value.split(',')){
+     if(++exceptions>MAX_EXCEPTIONS)unsupported();const gone=when(value,line.params.TZID,fallback);if(gone.allDay)excludedDays.add(gone.day);else excluded.add('t'+at(gone));}
+    const emit=(day:number)=>{const next={...start,day};if(!excludedDays.has(day)&&!excluded.has(keyOf(next)))place(raw,next,span);};
+    // Days clearly before UNTIL need no time zone work.
+    const after=(day:number)=>r.until!==null&&day>=r.until.day-2&&(r.until.allDay||start.allDay?day>r.until.day:at(start,day)>at(r.until));
+    if(after(start.day))return;
+    emit(start.day);
+    let {k,n}=skipTo(r,start,from);
+    for(let steps=0;;k++,steps++){
+     const {from:begins,days:selected}=period(r,start,k);
+     if(begins>toDay||r.until!==null&&begins>r.until.day+1||r.count!==null&&n>=r.count)break;
+     budget-=weight(r);
+     if(steps>=MAX_SERIES_PERIODS||budget<0)unsupported();
+     for(const day of selected){
+      if(day<=start.day)continue;
+      if(r.count!==null&&++n>r.count||after(day))break;
+      if(day>=from&&day<=toDay)emit(day);
+     }
+    }
+   }});
+  });
  }
+ // Cheapest first, so a costly series can only crowd out ones costlier than itself.
+ for(const {expand} of series.sort((a,b)=>a.cost-b.cost))attempt(expand);
  placed.sort((a,b)=>a.at-b.at||(a.event.title<b.event.title?-1:a.event.title>b.event.title?1:0));
  return {events:placed.slice(0,CALENDAR_EVENT_LIMIT).map(p=>p.event),skipped,truncated:placed.length>CALENDAR_EVENT_LIMIT};
 }
