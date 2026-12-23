@@ -13,6 +13,18 @@ Successor integration after the annual calendar: private scoped display name, dy
 - Planner summary: database round trips cut from 29 to 8. Homepage reads retry a bounded number of times and keep the last good data in memory only, labelled as not current. The cause of the live failures is not proven.
 - News: refresh accepts the browser's empty POST body, and headlines are fetched automatically once per session when nothing is saved.
 - Homepage: the festival card leads with the date, and Entertainment opens in the same tab.
+- Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. It sits beside today’s priorities.
+
+### 23 December 2026: homepage (source, not yet deployed)
+
+- Quick add for tasks, a week-ahead strip, application shortcuts and a photographic banner for dawn, day, dusk and night. An uncertain quick add is checked with its original key and never sent twice.
+- The banner photos are CC0 1.0 and the moon is credited NASA imagery; see [productivity](modules/productivity.md).
+- The festival card uses the Festivals page pictures, names and major-festival list. The weather card is compact, and short news desks share a row.
+
+### 23 December 2026: news desks (source, not yet deployed)
+
+- News is filed under seven desks and ranked by importance. Empty desks are hidden, and buying guides never lead or reach the homepage list. arXiv and UN Geneva are retired from the reader. No schema change.
+- Stories carry the publisher's own picture, relayed to the signed-in owner by story key. The News page leads with one large story, then picture cards by desk with everyday dates; feed details sit at the bottom.
 
 The material below is retained historical evidence, not the current activation or deployment procedure. Use [Pages production CI/CD](operations/PAGES-PRODUCTION-CICD.md) for current releases.
 

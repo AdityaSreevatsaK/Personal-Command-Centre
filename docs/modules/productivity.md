@@ -31,6 +31,21 @@ Internal destinations are root-relative fragment links: /#/overview, /#/news, /#
 ## Homepage banner and briefing
 
 - The banner sky follows Bengaluru sunrise and sunset. `sky-model.ts` calculates it in the browser; it does not read the device location or call a service. The moon shows an approximate phase.
+- Each phase is one opaque WebP photo with its own sky in `apps/web/public/assets/`: `pcc-scene-{dawn,day,dusk}.webp` (2600 × 1180) and `pcc-scene-night.webp` (3200 × 1100), with `pcc-scene-night-phone.webp` (1080 × 1500) at 900 px and below. Only the current phase loads, plus `pcc-moon.webp` at night, where the moon moves and passes behind the peak. Drawn hills are the fallback.
+- To replace a photo keep its name and size, strip all metadata, then update its blob hash in `scripts/pcc-pages-package.mjs`, `scripts/pcc-release-package.mjs` and `scripts/pcc-release-source.mjs`.
+
+| Asset | Source | Edits | Licence |
+| --- | --- | --- | --- |
+| Dawn | [Mountain sunrise](<https://commons.wikimedia.org/wiki/File:Mountain_sunrise_(Unsplash).jpg>), Alice Donovan Rouse | Mirrored, cropped, sky extended, toned | CC0 1.0 |
+| Day | [Dolomites, Italy](<https://commons.wikimedia.org/wiki/File:Dolomites,_Italy_(Unsplash_5dld7m0ra8M).jpg>), OLDSKOOL | Mirrored, cropped, toned | CC0 1.0 |
+| Dusk | The same Dolomites photo | As day, with the sky and light recoloured | CC0 1.0 |
+| Night, night-phone | [Purple Milky Way Silverthorne](<https://commons.wikimedia.org/wiki/File:Purple_Milky_Way_Silverthorne_(Unsplash).jpg>), Nathan Anderson | Cropped, toned | CC0 1.0 |
+| Moon | [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/), NASA's Scientific Visualization Studio | Cropped to the disc | NASA imagery, credited; not CC0 |
+
+The photo originals match these public records on pixel dimensions and file size. The CC0 photos need no credit, but the appearance panel names their creators.
+
 - **Living sky** or **Calm** is chosen in Appearance and stored on the device only.
-- One cached news read supplies both the news and festival cards. Opening the homepage never acquires news. Older coverage is labelled with the time it was last updated.
-- The next festival uses reviewed observances and leaves out leave-only rows.
+- One cached news read supplies both the news and festival cards. Opening the homepage acquires news only when nothing is saved, once per session. Older coverage is labelled with the time it was last updated.
+- The news card shows at most five stories, each above the importance threshold and no more than two days old, with the publisher’s picture when there is one. A quiet day shows fewer or none; nothing is added as filler.
+- The weather card reads `/api/v1/weather` on its own. Its failure stays inside the card.
+- The festival card and the week strip show major festivals only, with the same everyday names as the Festivals page. The next festival's picture stands beside its text, never under it.

@@ -1,0 +1,30 @@
+import React,{useState} from 'react';
+import {moonLimb,moonPath,stars,type Sky} from './sky-model';
+// One photograph per phase, with its own sky. The drawn hills stay until it has loaded, or if it never does.
+function Scenery({phase}:{phase:Exclude<Sky['phase'],'night'>}){
+ const [loaded,setLoaded]=useState(false);
+ return <div className="sky-land" data-loaded={loaded}><Hills/><img src={'/assets/pcc-scene-'+phase+'.webp'} alt="" decoding="async" onLoad={()=>setLoaded(true)} onError={()=>setLoaded(false)}/></div>;
+}
+function Hills(){return <svg viewBox="0 0 1200 160" preserveAspectRatio="none"><path d="M0 95C160 30 270 85 410 62S690 18 830 66 1080 50 1200 78V160H0Z"/><path d="M0 130C200 80 330 125 520 104S880 78 1200 122V160H0Z"/></svg>;}
+// The night photo has its own sky, so it covers the drawn stars. The same file is
+// shown again in front, clipped to its outline, so the moon passes behind the peak.
+function NightPhoto({front=false,onLoad}:{front?:boolean;onLoad?:()=>void}){
+ return <picture className={front?'sky-photo sky-front':'sky-photo'}><source media="(max-width:900px)" srcSet="/assets/pcc-scene-night-phone.webp"/><img src="/assets/pcc-scene-night.webp" alt="" decoding="async" {...(onLoad?{onLoad}:{})}/></picture>;
+}
+// The full disc is one image; a softened mask leaves the lit part, and earthshine the rest.
+function Moon({phase}:{phase:number}){
+ return <svg className="sky-moon" viewBox="-32 -32 64 64"><defs><filter id="sky-terminator" x="-40" y="-40" width="80" height="80" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="1.3"/></filter><mask id="sky-lit" x="-40" y="-40" width="80" height="80" maskUnits="userSpaceOnUse"><g filter="url(#sky-terminator)"><path d={moonPath(phase)} fill="#fff"/><path d={moonLimb(phase)} fill="none" stroke="#fff" strokeWidth="7"/></g></mask></defs>
+  <circle className="sky-moon-dark" r="29.7"/><image className="sky-earthshine" href="/assets/pcc-moon.webp" x="-30" y="-30" width="60" height="60"/><g mask="url(#sky-lit)"><circle className="sky-moon-plain" r="29.4"/><image href="/assets/pcc-moon.webp" x="-30" y="-30" width="60" height="60"/></g></svg>;
+}
+const Stars=({from=0,to=stars.length}:{from?:number;to?:number})=><>{stars.slice(from,to).map((group,index)=><svg key={index} className="sky-stars" data-group={from+index} viewBox="0 0 1600 420" preserveAspectRatio="xMidYMin slice">{group.map(([x,y,r,o])=><circle key={x+':'+y} cx={x} cy={y} r={r} opacity={o}/>)}</svg>)}</>;
+function Track({sky,children}:{sky:Sky;children:React.ReactNode}){
+ return <div className="sky-track"><svg className="sky-arc" viewBox="0 0 1000 300" preserveAspectRatio="none"><path d="M0 300Q500 -210 1000 300" vectorEffect="non-scaling-stroke"/></svg><div className="sky-body" style={{left:sky.left+'%',top:sky.top+'%'}}>{children}</div></div>;
+}
+function NightScene({sky}:{sky:Sky}){
+ const [loaded,setLoaded]=useState(false);
+ return <><Stars to={2}/><div className="sky-land" data-loaded={loaded}><Hills/><NightPhoto onLoad={()=>setLoaded(true)}/></div><Stars from={2}/><Track sky={sky}><Moon phase={sky.moon}/></Track>{loaded&&<NightPhoto front/>}</>;
+}
+// Decorative only: the greeting, clock and sun time are ordinary text beside it.
+export function SkyScene({sky}:{sky:Sky}){
+ return <div className="sky-scene" aria-hidden="true">{sky.phase==='night'?<NightScene sky={sky}/>:<Scenery key={sky.phase} phase={sky.phase}/>}</div>;
+}

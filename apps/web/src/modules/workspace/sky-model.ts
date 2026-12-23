@@ -18,6 +18,14 @@ export function moonPath(phase:number,r=30):string{
  const waxing=phase<0.5,bulge=Math.round(Math.abs(Math.cos(2*Math.PI*phase))*r*100)/100,gibbous=phase>0.25&&phase<0.75;
  return `M0 ${-r}A${r} ${r} 0 0 ${waxing?1:0} 0 ${r}A${bulge} ${r} 0 0 ${waxing===gibbous?1:0} 0 ${-r}Z`;
 }
+// Outer edge of the lit side, so softening the terminator never softens the limb.
+export function moonLimb(phase:number,r=33):string{return `M0 ${-r}A${r} ${r} 0 0 ${phase<0.5?1:0} 0 ${r}`;}
+export type Star=readonly [x:number,y:number,r:number,opacity:number];
+// Fixed star field in three groups, mostly faint with a few bright ones, so twinkling is three opacity changes.
+export const stars:readonly (readonly Star[])[]=(()=>{
+ let seed=20261223;const next=()=>{seed=Math.imul(seed^seed>>>15,seed|1);seed^=seed+Math.imul(seed^seed>>>7,seed|61);return ((seed^seed>>>14)>>>0)/4294967296;};
+ return [90,34,22].map(count=>Array.from({length:count},():Star=>{const bright=next()**5;return [Math.round(next()*1600),Math.round(next()**1.35*300),Math.round((0.55+bright*1.15)*100)/100,Math.round((0.3+next()*0.3+bright*0.4)*100)/100];}));
+})();
 export function skyAt(now:number):Sky{
  const local=new Date(now+IST),minute=local.getUTCHours()*60+local.getUTCMinutes(),{sunrise,sunset}=sunTimes(now);
  const phase:SkyPhase=minute<sunrise-40||minute>=sunset+40?'night':minute<sunrise+50?'dawn':minute<sunset-50?'day':'dusk';
@@ -29,5 +37,7 @@ export function skyAt(now:number):Sky{
  return {phase,minute,sunrise,sunset,left,top,next,moon:moonPhase(now)};
 }
 export function clockLabel(minute:number):string{return ((Math.floor(minute/60)+11)%12+1)+':'+String(minute%60).padStart(2,'0')+(minute<720?' am':' pm');}
+// IST clock: the small hours belong to the evening before, not to the morning.
+export function greetingAt(now:number):string{const hour=new Date(now+IST).getUTCHours();return hour>=5&&hour<12?'Good morning':hour>=12&&hour<17?'Good afternoon':'Good evening';}
 export type SkyStyle='living'|'calm';
 export function skyStyle(value:unknown):SkyStyle{return value==='calm'?'calm':'living';}
