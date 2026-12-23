@@ -71,3 +71,19 @@ test('the page keeps typed text until a save is proven: a lost answer is only ch
  now+=SETTLED_MS;answer=()=>data({saved:null});library.check();await settle();
  a.equal(state().write.phase,'refused');a.equal(state().draft.fields.body,'Never arrived');
 });
+test('a task note is sealed, stays with its own task, is never overwritten by a stale edit and cannot be deleted',async t=>{
+ const {db,c,D1}=await fixture(t),{createLibraryRoute}=require('../.build/apps/api/src/modules/library/library-route');
+ const route=createLibraryRoute({db:D1,box:await createPrivateRecordBox('ab'.repeat(32))},async()=>true);
+ const call=async(method,suffix,{key,match,body}={})=>{const r=await route(new Request('https://fixture.invalid/api/v1/library/task-notes'+suffix,{method,headers:{...(key?{'Idempotency-Key':key}:{}),...(match?{'If-Match':match}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),c,'fixture-correlation');return {status:r.status,data:(await r.json()).data};};
+ a.deepEqual((await call('GET','/'+id(1))).data,{available:true,note:null});
+ a.equal((await call('POST','',{key:'k1',body:{id:id(1),content:{body:'Synthetic note\nsecond line'}}})).status,201);
+ a.doesNotMatch(db.prepare("SELECT sealed FROM private_record WHERE kind='task-note'").get().sealed,/Synthetic/);
+ a.equal((await call('GET','/'+id(1))).data.note.content.body,'Synthetic note\nsecond line');
+ a.deepEqual((await call('GET','/'+id(2))).data,{available:true,note:null});
+ a.equal((await call('PATCH','/'+id(1),{key:'k2',match:'"1"',body:{content:{body:''}}})).status,200);
+ a.equal((await call('PATCH','/'+id(1),{key:'k3',match:'"1"',body:{content:{body:'stale'}}})).status,412);
+ a.equal((await call('POST','',{key:'k4',body:{id:id(2),content:{body:'x'.repeat(8193)}}})).status,400);
+ a.equal((await call('DELETE','/'+id(1),{key:'k5',match:'"2"'})).status,404);
+ a.equal((await call('GET','/'+id(1))).data.note.content.body,'');
+ db.exec('DROP TABLE private_record');a.deepEqual((await call('GET','/'+id(1))).data,{available:false});
+});

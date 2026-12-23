@@ -15,6 +15,7 @@ import {ConnectedGateway} from '../gateway/ConnectedGateway';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import {createProductivityClient,createProductivityDispatch,decodeProductivityWriteStatus} from '../productivity/client';
 import {ProductivityPanel} from '../productivity/ProductivityPanel';
+import {createTaskNotes} from '../productivity/task-note-client';
 import {createHomeQuickAdd,type QuickAdd} from '../productivity/quick-add';
 import {createHomeShortcuts} from './home-shortcuts';
 import {createLibrary} from '../library/library-client';
@@ -78,7 +79,8 @@ function ProductivityHost({session,instanceKey,quickAdd}:Host&{quickAdd:QuickAdd
   const migrationClient={...batch,create:async(kind:Parameters<typeof batch.create>[0],form:Parameters<typeof batch.create>[1],attempt?:Parameters<typeof batch.create>[2])=>{if(!attempt)throw Error('UNAVAILABLE');return batch.create(kind,form,attempt);},remove:async(item:Parameters<typeof batch.remove>[0],attempt?:Parameters<typeof batch.remove>[1])=>{if(!attempt)throw Error('UNAVAILABLE');return batch.remove(item,attempt);},change:async()=>{throw Error('UNAVAILABLE');}};
   return {ordinary,migrationClient};
  },[read,write,gate,session,instanceKey]);
- return <ProductivityPanel externalChanges={saved} client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
+ const taskNotes=useMemo(()=>session.canAccess(instanceKey,'notes')?createTaskNotes(session,instanceKey):undefined,[session,instanceKey]);
+ return <ProductivityPanel {...(taskNotes?{taskNotes}:{})} externalChanges={saved} client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
 }
 
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};

@@ -8,6 +8,12 @@ export type LibraryStamp=Readonly<{id:string;revision:number;createdAt:string;up
 export type LibraryItem=LibraryStamp&Readonly<{content:LibraryContent|null}>;
 export type LibraryPage=Readonly<{available:true;items:readonly LibraryItem[];nextCursor:string|null}>|Readonly<{available:false}>;
 export const LIBRARY_LIMITS=Object.freeze({title:200,bodyBytes:32768,tags:10,tag:40,records:500,page:50,requestBytes:72*1024});
+// One free-text note per planner task, stored under the task's id. Clearing
+// the text saves an empty note: a deleted record's id can never be used again.
+export type TaskNoteContent=Readonly<{body:string}>;
+export type TaskNote=LibraryStamp&Readonly<{content:TaskNoteContent|null}>;
+export const TASK_NOTE_LIMITS=Object.freeze({bodyBytes:8192,records:200,page:50});
+export const taskNotePath=(taskId?:string)=>'/api/v1/library/task-notes'+(taskId===undefined?'':'/'+taskId);
 const collections:Readonly<Record<LibraryKind,string>>=Object.freeze({note:'/api/v1/library/notes',prompt:'/api/v1/library/prompts'});
 export const libraryPath=(kind:LibraryKind,target?:string)=>collections[kind]+(target===undefined?'':'/'+target);
 export const isLibraryId=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
@@ -23,9 +29,21 @@ export function libraryContent(v:unknown):LibraryContent|null{
  if(tags.length>LIBRARY_LIMITS.tags||!tags.every((t):t is string=>typeof t==='string'&&t.length>0&&t.length<=LIBRARY_LIMITS.tag&&t===t.trim()&&!/[\x00-\x1f\x7f,]/.test(t))||new Set(tags.map(t=>t.toLowerCase())).size!==tags.length)return null;
  return Object.freeze({title,body,tags:Object.freeze([...tags]),pinned});
 }
+export function taskNoteContent(v:unknown):TaskNoteContent|null{
+ if(!exact(v,['body'])||typeof v.body!=='string'||/[\x00-\x08\x0b-\x1f\x7f]/.test(v.body)||bodyBytes(v.body)>TASK_NOTE_LIMITS.bodyBytes)return null;
+ return Object.freeze({body:v.body});
+}
 const stamped=(v:Record<string,unknown>):boolean=>isLibraryId(v.id)&&typeof v.revision==='number'&&Number.isSafeInteger(v.revision)&&v.revision>=1&&isUtcInstant(v.createdAt)&&isUtcInstant(v.updatedAt)&&v.updatedAt>=v.createdAt;
 export function decodeLibraryStamp(v:unknown):LibraryStamp|null{
  return exact(v,['id','revision','createdAt','updatedAt'])&&stamped(v)?v as LibraryStamp:null;
+}
+// Null when the reply is malformed or belongs to another task.
+export function decodeTaskNote(v:unknown,taskId:string):Readonly<{available:false}|{available:true;note:TaskNote|null}>|null{
+ if(exact(v,['available'])&&v.available===false)return {available:false};
+ if(!exact(v,['available','note'])||v.available!==true)return null;
+ const x=v.note;if(x===null)return {available:true,note:null};
+ if(!exact(x,['id','revision','createdAt','updatedAt','content'])||!stamped(x)||x.id!==taskId||x.content!==null&&!taskNoteContent(x.content))return null;
+ return {available:true,note:x as TaskNote};
 }
 export function decodeLibraryPage(v:unknown,after:string|null):LibraryPage|null{
  if(exact(v,['available'])&&v.available===false)return {available:false};
