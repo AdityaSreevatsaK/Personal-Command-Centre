@@ -8,15 +8,17 @@ export type OpenItem=LibraryItem&Readonly<{content:LibraryContent}>;
 export type DraftFields=Readonly<{title:string;body:string;tags:string;pinned:boolean}>;
 export type Draft=Readonly<{id:string;revision:number|null;base:DraftFields;fields:DraftFields}>;
 type Operation='save'|'pin'|'delete';
-// refused: certainly not saved. changed: another edit came first. unconfirmed: it was
-// sent and no answer came back, so only a check by its original key may follow.
+// refused: not saved, or (after a check) possibly saved and since replaced.
+// changed: another edit came first. unconfirmed: it was sent and no answer came
+// back, so only a check by its original key may follow.
 export type LibraryWrite=Readonly<{operation:Operation;phase:'sending'|'refused'|'changed'|'full'|'unconfirmed'|'checking';title:string;checked:boolean}>;
 export type LibraryEditing=Readonly<{openId:string|null;draft:Draft|null;write:LibraryWrite|null;done:'saved'|'deleted'|null}>;
 type Command=Readonly<{operation:Operation;id:string;key:string;expected:number|null;content:LibraryContent|null;title:string}>;
 export type Library=Readonly<{kind:LibraryKind;reading:ResilientRead<LibraryView>;editing:Store<LibraryEditing>;open:(id:string|null)=>void;create:()=>void;edit:(item:OpenItem)=>void;change:(fields:Partial<DraftFields>)=>void;discard:()=>void;save:()=>void;saveAsNew:()=>void;pin:(item:OpenItem)=>void;remove:(item:OpenItem)=>void;check:()=>void}>;
 const WRITE_TIMEOUT=20000,MAX_PAGES=100;
 // The server gives up on a write after eight seconds. Once this has passed, a
-// check that finds nothing means the write did not and will not happen.
+// check that finds nothing means the write will not happen later. It may still
+// have been saved and then replaced: only the latest write key is kept.
 export const SETTLED_MS=30000;
 const blank:DraftFields=Object.freeze({title:'',body:'',tags:'',pinned:false});
 export const untitled=(kind:LibraryKind)=>kind==='note'?'Untitled note':'Untitled prompt';

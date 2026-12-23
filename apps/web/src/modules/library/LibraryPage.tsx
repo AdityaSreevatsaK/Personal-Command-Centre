@@ -27,7 +27,9 @@ function message(write:LibraryWrite,kind:LibraryKind,drafting:boolean):string{
  if(write.phase==='unconfirmed')return 'No answer came back, so '+name+' may or may not have changed.'+(write.checked?' It is still not confirmed. Try the check again shortly.':'');
  if(write.phase==='full')return 'You have reached the limit of '+LIBRARY_LIMITS.records+' '+words[kind].many+'. Delete one, then try again.';
  if(write.phase==='changed')return name+' was changed or deleted elsewhere, so nothing was overwritten.'+(drafting?' Your text is still here: save it as a new copy, or cancel to see the newer version.':' The newer version is shown.');
- return (write.checked?'Checked: ':'')+name+' was not changed.'+(drafting?' Your text is still here.':'')+' Try again.';
+ // A check only matches the latest write, so it cannot rule out one that was edited since.
+ const outcome=write.checked?'Checked: your change to '+name+' was not found. Either it was not saved, or it was saved and then changed elsewhere.':name+' was not changed.';
+ return outcome+(drafting?' Your text is still here.':'')+' Try again.';
 }
 function WriteStatus({library,write,done,drafting}:{library:Library;write:LibraryWrite|null;done:'saved'|'deleted'|null;drafting:boolean}){
  return <div className="lib-status" role="status">
