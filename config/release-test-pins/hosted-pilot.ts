@@ -10,6 +10,7 @@ import type {AdmissionDatabase} from './core/productivity-admission';
 import type {CompositionOptions} from './core/authenticated-application';
 import {createAssembledApplication,type ReadPorts} from './core/assembled-application';
 import {createWeatherRead} from './modules/weather/weather-route';
+import {createPrivateRecordBox} from './core/private-records';
 import {readPublicNewsPolicy} from './modules/intelligence/public-news-cache';
 import type {V2PrimaryDatabase} from './modules/intelligence/v2-primary-read';
 import {createRs256OidcVerifier,type VerifierFailure} from './auth/oidc-rs256';
@@ -23,7 +24,7 @@ const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.free
  claims_clock:'CLAIMS_CLOCK',claims_issuer:'CLAIMS_ISSUER',claims_subject:'CLAIMS_SUBJECT',claims_audience:'CLAIMS_AUDIENCE',
  claims_nonce:'CLAIMS_NONCE',claims_time:'CLAIMS_TIME',claims_hash:'TOKEN_HASH',final_clock:'TOKEN_TIME'
 });
-export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_OWNER_PRIMARY_GATEWAY_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string;PCC_OWNER_PRESENTATION?:string;PCC_WEATHER_LOCATION?:string}>;
+export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_OWNER_PRIMARY_GATEWAY_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string;PCC_OWNER_PRESENTATION?:string;PCC_WEATHER_LOCATION?:string;PCC_PRIVATE_DATA_KEY?:string}>;
 const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/authorize',tokenEndpoint=issuer+'/oauth/token',jwksUri=issuer+'/oauth/jwks';
 async function readinessStatus(db:DB,c:Config,clock:()=>number):Promise<InitStage>{
  const start=clock();if(!configCurrent(c,start))return 'D1_CLOCK_UNVERIFIED';
@@ -95,7 +96,9 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  // Failure of the optional domain key cannot break the verified base login.
  const primary=primaryPolicy?await ownerPrimaryCursorKey(primaryPolicy).then(cursorKey=>({db:env.DB,policy:primaryPolicy,cursorKey}),()=>undefined):undefined;
  const gatewayPolicy=parseOwnerPrimaryGatewayPolicy(env.PCC_OWNER_PRIMARY_GATEWAY_POLICY,c);
- const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(c.mode==='owner-read-only'?{allowPreferenceWrites:true,weather:weather(env.PCC_WEATHER_LOCATION)}:{}),...(primary?{ownerPrimaryProductivity:primary}:{}),...(gatewayPolicy?{ownerPrimaryGateway:{db:env.DB,policy:gatewayPolicy}}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
+ // Optional: without a valid key only private records are unavailable.
+ const privateBox=c.mode==='owner-read-only'?await createPrivateRecordBox(env.PCC_PRIVATE_DATA_KEY):null;
+ const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(c.mode==='owner-read-only'?{allowPreferenceWrites:true,weather:weather(env.PCC_WEATHER_LOCATION)}:{}),...(primary?{ownerPrimaryProductivity:primary}:{}),...(gatewayPolicy?{ownerPrimaryGateway:{db:env.DB,policy:gatewayPolicy}}:{}),...(privateBox?{privateRecords:{db:env.DB,box:privateBox}}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
  stage='ROOT_RESPONSE_UNVERIFIED';
  // A diagnostic request cannot carry a session or be passed to OAuth; only
  // exercise the anonymous static entry on the exact query-free root.

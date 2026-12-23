@@ -3,6 +3,7 @@ import {createOwnerPrimaryGateway,type OwnerPrimaryGatewayPolicy} from './owner-
 import {createMountedDirectoryRoute,type GatewayDirectoryWritePort} from '../modules/gateway/directory-route';
 import {createNotesRoute} from '../modules/productivity/notes-route';
 import {envelopeBytes} from '../modules/productivity/note-envelope';
+import type {PrivateRecordBox} from './private-records';
 import {createNotesSharedPort,type NotesSharedProofPort} from './notes-shared-admission';
 // Explicit authenticated composition. All feature reads use existing services and primary storage.
 // No default authority, provider, credential, mutation admission or scheduler.
@@ -57,7 +58,7 @@ export type ReadPorts=Readonly<{
  intelligence?:IntelligenceReadPort;
  publicNewsCache?:PublicNewsCachePort;
 }>;
-export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;ownerPrimaryProductivity?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryProductivityPolicy;cursorKey:CryptoKey}>;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>;gatewayDirectory?:GatewayDirectoryWritePort;ownerPrimaryGateway?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryGatewayPolicy}>};
+export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;ownerPrimaryProductivity?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryProductivityPolicy;cursorKey:CryptoKey}>;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>;gatewayDirectory?:GatewayDirectoryWritePort;ownerPrimaryGateway?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryGatewayPolicy}>;privateRecords?:Readonly<{db:AdmissionDatabase;box:PrivateRecordBox}>};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 function binding(c:ApplicationContext):ReadBinding{
  const {kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked}=c.principal;
@@ -201,7 +202,7 @@ function notesHandler(port:NonNullable<AssemblyOptions['notes']>,resolve:Resolve
  };
 }
 export function createAssembledApplication(options:AssemblyOptions){
- const {readPorts,productivityWrites,ownerPrimaryProductivity,healthWrites,finance,notes,gatewayShortcuts,gatewayDirectory,ownerPrimaryGateway,...auth}=options,clock=auth.clock??Date.now;
+ const {readPorts,productivityWrites,ownerPrimaryProductivity,healthWrites,finance,notes,gatewayShortcuts,gatewayDirectory,ownerPrimaryGateway,privateRecords,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db&&(!productivityWrites.canonicalOnly||Object.is(productivityWrites.db,auth.db))?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;

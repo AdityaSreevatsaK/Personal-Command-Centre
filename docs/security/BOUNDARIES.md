@@ -13,6 +13,16 @@ PCC source is public; access, actual configuration and records must be private. 
 
 See [development and deployment](../operations/DEVELOPMENT.md), [acceptance gates](../operations/ACCEPTANCE.md) and exact source in apps/api/src/auth, core and security. Do not weaken checks to make a UI or test pass.
 
+## Private records encrypted by the server
+
+Owner decision, 23 December 2026: signing in is enough to read private records. There is no recovery code, passkey or second step. This replaces the earlier browser-held key design for these records.
+
+- `apps/api/src/core/private-records.ts` encrypts each record in the Worker before D1 stores it: AES-256-GCM, a fresh random 96-bit nonce per write, and a separate key per record kind derived with HKDF-SHA-256 from the Worker secret `PCC_PRIVATE_DATA_KEY`. Owner, kind, id and revision are authenticated, so a stored value cannot be moved to another record or an older revision of it replayed under a newer number.
+- It protects a leaked database or database backup, which holds ciphertext only. Record ids, kinds, revisions, timestamps and approximate sizes stay readable.
+- It does not protect content from whoever controls the Cloudflare account or the deployed application, or from anyone using a signed-in session. This is not end-to-end encryption and must not be described as such.
+- It cannot detect the whole database being restored to an older consistent copy.
+- Losing the key loses the records. The stored format carries a key version so that rotation can be added; rotation is not implemented.
+
 ## Proposed ordinary-record primary-authoritative mode (decision required)
 
 A separately reviewed optional owner policy may enable only non-sensitive tasks and goals on the existing canonical D1 ledger. This is an explicit alternative to independently witnessed domain inventory and receipts, not an implementation of that stronger guarantee. Identity, current scope, same-statement SQL fences, original-key receipts, revision checks, bounded retention and no replay remain mandatory. Primary-only recovery cannot detect a rollback to an internally consistent older snapshot; restore, corruption, authority changes or ambiguous no-effect attempts must suspend this mode until independent owner reconciliation. No automatic grant bootstrap, purge, sensitive records, Notes, finance, health, live intelligence or scheduler admission. Absent policy, the working authentication and current capabilities are unchanged. Activation needs explicit architecture approval and reviewed domain migration/onboarding on the existing database; this candidate is not deployed or an approval.
