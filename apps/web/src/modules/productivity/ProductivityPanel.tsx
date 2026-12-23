@@ -29,12 +29,12 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  const [milestoneEdit,setMilestoneEdit]=useState<{goal:Detail;milestone:Detail['milestones'][number]}|null>(null);
  // The add form stays open across saves so several items can be entered in a row.
  const [adding,setAdding]=useState(false);
+ // The item type, status filter and focused view come from the address.
+ const routed=useRouteFocus(),listing=routed.focus?.view==='list'?routed.focus:null,kind:Kind=listing?.kind??'task',filter:PlannerStatus=listing?.status??'all';
  const [showDetails,setShowDetails]=useState(false),quickMode=kind==='task'&&!editing&&!showDetails;
  const mutationLock=useRef(false),active=useRef<AbortController|null>(null);
  const [original,setOriginal]=useState<ReceiptLookup|null>(null),[recoveryMessage,setRecoveryMessage]=useState('');
  const [listError,setListError]=useState(false),[search,setSearch]=useState('');
- // The item type, status filter and focused view come from the address.
- const routed=useRouteFocus(),listing=routed.focus?.view==='list'?routed.focus:null,kind:Kind=listing?.kind??'task',filter:PlannerStatus=listing?.status??'all';
  const focus=routed.focus?.view==='today'||routed.focus?.view==='day'||routed.focus?.view==='task'||routed.focus?.view==='goal'?routed.focus:null,focusKey=focus?workspaceHref('productivity',focus):null;
  const cursor=paged.kind===kind?paged.cursor:null,setCursor=(next:string|null)=>setPaged({kind,cursor:next});
  const list=(nextKind:Kind,status:PlannerStatus)=>navigate(workspaceHref('productivity',{view:'list',kind:nextKind,status})!);
