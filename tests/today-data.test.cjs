@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
-const {fetchForecast,forecastUrl,airQualityUrl}=require('../.build/apps/api/src/modules/weather/open-meteo.js');
+const {fetchForecast,readForecast,forecastUrl,airQualityUrl}=require('../.build/apps/api/src/modules/weather/open-meteo.js');
 const {decodeWeather,umbrellaAdvice,airQualityBand,uvBand}=require('../.build/packages/shared-core/weather.js');
 const {longWeekends}=require('../.build/packages/shared-core/long-weekends.js');
 const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
@@ -9,7 +9,7 @@ const ist=(day,time)=>Date.parse(day+'T'+time+':00+05:30');
 test('air quality and UV are extras that never cost the forecast',async()=>{
  const now=ist('2026-12-23','10:00'),at=now/1000,midnight=ist('2026-12-23','00:00')/1000,list=(n,f)=>Array.from({length:n},(_,i)=>f(i));
  const forecast=()=>({utc_offset_seconds:19800,current_units:{temperature_2m:'°C',wind_speed_10m:'km/h'},current:{time:at,temperature_2m:24,apparent_temperature:25,relative_humidity_2m:60,wind_speed_10m:9,weather_code:2,is_day:1,uv_index:6.4},
-  hourly:{time:list(24,i=>at+i*3600),temperature_2m:list(24,()=>23),precipitation_probability:list(24,i=>i===4?80:0),weather_code:list(24,()=>1),is_day:list(24,()=>1)},
+  hourly:{time:list(72,i=>midnight+i*3600),temperature_2m:list(72,()=>23),precipitation_probability:list(72,i=>i===14?80:0),weather_code:list(72,()=>1),is_day:list(72,()=>1)},
   daily:{time:list(3,i=>midnight+i*86400),temperature_2m_max:[28,29,27],temperature_2m_min:[17,18,16],precipitation_probability_max:[80,10,null],weather_code:[61,2,3],uv_index_max:[8,7,null]}});
  const air={utc_offset_seconds:19800,current:{time:at,us_aqi:72,pm2_5:22.5,pm10:null}},place={label:'Sample',latitude:12.97,longitude:77.59};
  const read=(airReply,body=forecast())=>fetchForecast(place,async url=>{
@@ -34,6 +34,28 @@ test('air quality and UV are extras that never cost the forecast',async()=>{
  assert.equal(waited.air,null);assert.equal(waited.current.temperature,24);assert.ok(Date.now()-started<3500);
  assert.ok(airQualityUrl(place).startsWith('https://air-quality-api.open-meteo.com/v1/air-quality?latitude=12.97&longitude=77.59&'));
  assert.deepEqual([50,51,151].map(airQualityBand),['Good','Moderate','Unhealthy']);assert.deepEqual([2.4,2.5,11].map(uvBand),['Low','Moderate','Extreme']);
+});
+
+test('high and low carry the IST hour of the same reading, across the whole day',()=>{
+ const now=ist('2026-12-23','14:10'),midnight=ist('2026-12-23','00:00')/1000,list=(n,f)=>Array.from({length:n},(_,i)=>f(i));
+ const temperature=list(72,()=>22);
+ // Today: the low has already passed, and the high is tied between 1 pm and 3 pm.
+ temperature[5]=15.6;temperature[13]=28.4;temperature[15]=28.4;
+ // Tomorrow: midnight and 11 pm belong to the day. The third day has a gap.
+ temperature[24]=14;temperature[47]=30;temperature[50]=null;
+ const body={utc_offset_seconds:19800,current_units:{temperature_2m:'°C',wind_speed_10m:'km/h'},current:{time:now/1000,temperature_2m:27,apparent_temperature:27,relative_humidity_2m:60,wind_speed_10m:9,weather_code:2,is_day:1},
+  hourly:{time:list(72,i=>midnight+i*3600),temperature_2m:temperature,precipitation_probability:list(72,()=>0),weather_code:list(72,()=>1),is_day:list(72,()=>1)},
+  daily:{time:list(3,i=>midnight+i*86400),temperature_2m_max:[29,30,27],temperature_2m_min:[15,14,16],precipitation_probability_max:[0,0,0],weather_code:[1,1,1]}};
+ const weather=readForecast(body,'Sample',now),at=(day,time)=>new Date(ist(day,time)).toISOString();
+ assert.equal(weather.hours[0].at,at('2026-12-23','14:00'));assert.equal(weather.hours.length,23);
+ const [today,tomorrow,third]=weather.days;
+ assert.deepEqual([today.high,today.highAt,today.low,today.lowAt],[28.4,at('2026-12-23','13:00'),15.6,at('2026-12-23','05:00')]);
+ assert.deepEqual([tomorrow.high,tomorrow.highAt,tomorrow.low,tomorrow.lowAt],[30,at('2026-12-24','23:00'),14,at('2026-12-24','00:00')]);
+ assert.deepEqual([third.high,third.low,'highAt' in third,'lowAt' in third],[27,16,false,false]);
+ assert.deepEqual(decodeWeather(weather),weather);
+ // A time outside its day, or only one of the pair, is refused.
+ const {lowAt,...half}=today;
+ for(const day of [{...today,highAt:at('2026-12-24','13:00')},half])assert.equal(decodeWeather({...weather,days:[day]}),null);
 });
 
 test('long weekends use only listed public holidays and at most one leave day',()=>{
