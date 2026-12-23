@@ -18,7 +18,7 @@ function GatewayView({controller,shortcutScope}:{controller:DirectoryController;
  const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
  if(state.retired)return <section className="gateway" aria-label="Gateway workspace"><p className="gw-empty" role="alert">Application directory unavailable. Sign in again.</p></section>;
  // Refresh leads the page only after a failure or when the view is stale; otherwise it sits under Manage.
- const stale=!state.busy&&(state.status!=='ready'||state.writeBlocked||!!state.notice&&!state.notice.startsWith('Saved.'));
+ const stale=!state.busy&&(state.status!=='ready'||state.writeBlocked||!!state.notice);
  const refresh=<button type="button" disabled={state.busy} onClick={()=>void controller.refresh()}>Refresh directory</button>;
  const tools=stale?null:refresh;
  return <section aria-label="Gateway workspace" className="gateway">

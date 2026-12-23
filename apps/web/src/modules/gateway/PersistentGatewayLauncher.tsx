@@ -22,7 +22,7 @@ function BoundLauncher({client,editorKey,directory,status,writeBlocked,directory
  const needsRefresh=ready&&(loaded.current?.client!==client||loaded.current?.directory!==directory);
  useEffect(()=>{if(!ready){loaded.current=null;return;}if(!directory||state.busy||directoryBusy||loaded.current?.client===client&&loaded.current.directory===directory)return;loaded.current={client,directory};void client.refresh();},[client,ready,directory,state.busy,directoryBusy]);
  const idle=!state.busy&&!needsRefresh&&!directoryBusy;
- const stale=idle&&(!state.preferences||state.blocked||!!state.notice&&!state.notice.startsWith('Saved.'));
+ const stale=idle&&(!state.preferences||state.blocked||!!state.notice);
  const refresh=<button type="button" disabled={!idle} onClick={()=>void client.refresh()}>Refresh saved shortcuts</button>;
  const launcher=<GatewayLauncher key={editorKey} directory={directory} status={status} writeBlocked={!ready||writeBlocked||state.busy} mutate={mutate} importReady={importReady} rollbackKey={rollbackKey} tools={ready&&!stale?<>{tools}{refresh}</>:tools} persistent={{state:{...state,blocked:state.blocked||needsRefresh||directoryBusy},submit:client.submit}}/>;
  if(!ready)return launcher;
