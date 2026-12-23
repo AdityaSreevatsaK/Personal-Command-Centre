@@ -1,6 +1,6 @@
 # Notes and Prompts
 
-Owner-only private notes and reusable prompts, at `#/notes` and `#/prompts`. Signing in is enough. Source candidate: not deployed or activated.
+Owner-only private notes and reusable prompts, at `/notes` and `/prompts`. Signing in is enough. Source candidate: not deployed or activated.
 
 ## Behaviour
 

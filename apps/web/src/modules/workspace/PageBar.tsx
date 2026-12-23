@@ -1,16 +1,17 @@
 import React,{useEffect,useRef} from 'react';
 import {HomeIcon} from './HomeIcon';
 import {historyDepth,plainWorkspaceClick,workspaceHref,type HistoryMark} from './workspace-navigation';
+import {LOCATION_EVENT} from './route-focus';
 
 // Numbers each history entry by how far it is from where the visitor arrived, so Back never leaves the site.
 export function useHistoryDepth():void{
  const seen=useRef<HistoryMark|null>(null);
  useEffect(()=>{
-  const mark=()=>{const hash=window.location.hash,depth=historyDepth(window.history.state,seen.current,hash);seen.current={depth,hash};window.history.replaceState({pccDepth:depth},'');};
+  const mark=()=>{const address=window.location.pathname+window.location.hash,depth=historyDepth(window.history.state,seen.current,address);seen.current={depth,address};window.history.replaceState({pccDepth:depth},'');};
   mark();
-  // popstate also covers a link to the page already shown, which raises no hashchange.
-  window.addEventListener('popstate',mark);window.addEventListener('hashchange',mark);
-  return()=>{window.removeEventListener('popstate',mark);window.removeEventListener('hashchange',mark);};
+  const events=['popstate','hashchange',LOCATION_EVENT];
+  for(const name of events)window.addEventListener(name,mark);
+  return()=>{for(const name of events)window.removeEventListener(name,mark);};
  },[]);
 }
 

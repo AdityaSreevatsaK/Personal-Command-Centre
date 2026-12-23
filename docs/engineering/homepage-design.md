@@ -6,7 +6,24 @@ Neutral time-aware greeting until the authenticated contract explicitly carries 
 
 Existing endpoint paths retained; shared typed operation names and getDailyPriorities added. Broader compatible aliases and read-clock diagnostic/witness remain separate reviewed changes. Existing reminder scan, release policy, DB and OAuth unchanged. Actual production signed read acceptance and responsive browser verification required.
 
-Homepage items open their own view. Each card or row has one real link stretched over it, with any other link or control kept above it. Addresses are root fragments carrying only record ids, IST dates and desk names, parsed strictly by `workspace-navigation.ts`: `#/planner/today`, `#/planner/day/<date>`, `#/planner/task/<id>`, `#/planner/goal/<id>`, `#/festivals/day/<date>` and `#/news/desk/<desk>`. A focused planner view reads every task and goal page, so it costs more reads than the ordinary planner page. Calendar events open the Festivals page, where the Google Calendar list is at the top. Headlines and application tiles still open their own sites. Weather and the sunrise time have no view of their own and are not links.
+Homepage items open their own view. Each card or row has one real link stretched over it, with any other link or control kept above it. Calendar events in Week ahead open that day in the planner, which lists the day's events and upcoming repeats; the event list under Today's priorities opens the Festivals page. The weather card opens `/weather`. A focused planner view reads every task and goal page, so it costs more reads than the ordinary planner page. Headlines and application tiles still open their own sites. The sunrise time has no view of its own and is not a link.
+
+Addresses are real paths, changed with the History API and parsed strictly by `workspace-navigation.ts`:
+
+| Path | Shows |
+| --- | --- |
+| `/` | Overview |
+| `/news`, `/news/<desk>` | All desks or one desk (`karnataka`, `national`, `international`, `politics`, `economy`, `technology`, `ai-ml`, `sport`) |
+| `/festivals`, `/festivals/<list>`, `/festivals/day/<date>` | Festival list (`major`, `hindu`, `other`, `holidays`, `all`) or one date |
+| `/planner`, `/planner/tasks`, `/planner/goals`, each optionally `/open` or `/complete` | Planner list |
+| `/planner/today`, `/planner/day/<date>`, `/planner/task/<id>`, `/planner/goal/<id>` | Focused planner view |
+| `/wellness/<profile>`, `/wellness/<profile>/<7-days, 30-days or 90-days>`, `/wellness/<profile>/medical` | One profile |
+| `/applications`, `/applications/<view>`, `/applications/category/<id>`, `/applications/<view>/category/<id>` | Application view (`favourites`, `recent`, `entertainment`, `engineering`) and category |
+| `/weather`, `/credits`, `/notifications`, `/finance`, `/notes`, `/prompts` | That page |
+
+Paths carry record ids, dates and filter names. The one exception is `<profile>`, a slug made at run time from the Wellness profile name, at the owner's request: it therefore appears in browser history and in the request address the host receives. Search text, tags and record content never go in an address. Old `#/` links are rewritten to paths, and unknown addresses go to the Overview.
+
+Anything that shows another view is a real link, so it can be opened in a new tab or window; a plain click changes the view without a reload, and controls that only act stay buttons. Tabs and pills use `ViewLink`, which marks the selected one with `aria-current`, so a style for those buttons must also cover `a.ws-view`. Dropdowns cannot offer links.
 
 Inner pages: the header shows only the Taiyou Home link. A Back link above the page content returns to the previous in-app page, or to the homepage when the page was opened directly. The page name remains a level-one heading, visually hidden where the page already shows its own.
 
