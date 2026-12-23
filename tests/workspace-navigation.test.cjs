@@ -3,8 +3,8 @@ const {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyDepth,prof
 const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
 const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
 const {todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
-const admitted=['intelligence','calendar','productivity','health','health-medical','gateway','finance','automation','notes','prompts'];
-const expected=['news','festivals','planner','wellness','wellness-medical','applications','finance','notifications','notes','prompts'];
+const admitted=['intelligence','calendar','productivity','health','health-medical','gateway','finance','automation','notes','prompts','github'];
+const expected=['news','festivals','planner','wellness','wellness-medical','applications','finance','notifications','notes','prompts','github'];
 const at=address=>{const [pathname,fragment]=address.split('#');return {pathname:pathname||'/',hash:fragment===undefined?'':'#'+fragment};};
 const resolve=(address,ids=admitted)=>resolveWorkspaceRoute(at(address),ids);
 const home=replace=>({id:'',href:'/',replace});

@@ -1,4 +1,4 @@
-/* Canonical Taiyou's Novel Library @ 606a238f6712f69b5f811e0d4b73fe72bb0dd0e4: src/theme-palettes.css exact palette tokens, adapted workspace surfaces. No library data or external assets. */
+/* Canonical Taiyou's Novel Library @ 606a238f6712f69b5f811e0d4b73fe72bb0dd0e4: src/theme-palettes.css exact palette tokens, adapted workspace surfaces; the sepia and ocean accents are darkened to read at 4.5:1 on every surface. No library data or external assets. */
 .theme-light,.pcc-workspace[data-theme=light]{--bg:#f6f8fc; --surface:#ffffff; --border:#dce3ee;
   --text:#26334a; --subtext:#58677d; --pale:#ecf2fa;
   --surface-soft:#e8eef7; --reader-paper:#fffefa;
@@ -7,7 +7,7 @@
 .theme-sepia,.pcc-workspace[data-theme=sepia]{--bg:#f1e9db; --surface:#faf2e5; --border:#e5d7c1;
   --text:#403529; --subtext:#6e5e4e; --pale:#f2e6d2;
   --surface-soft:#ebdec9; --reader-paper:#f4ead7;
-  --accent:#6b6381; --accent-ink:#ffffff;
+  --accent:#645c7a; --accent-ink:#ffffff;
   --shadow:0 16px 50px #412c1513;;color-scheme:light}
 .theme-midnight,.pcc-workspace[data-theme=midnight]{--bg:#0c1527; --surface:#14243b; --border:#30425e;
   --text:#e9f0fc; --subtext:#b3c3da; --pale:#1d3451;
@@ -17,7 +17,7 @@
 .theme-ocean,.pcc-workspace[data-theme=ocean]{--bg:#e9f2fa; --surface:#f9fcff; --border:#cbdde9;
   --text:#244464; --subtext:#48647e; --pale:#dcebf6;
   --surface-soft:#d1e5f3; --reader-paper:#e8f3fb;
-  --accent:#376e9c; --accent-ink:#ffffff;
+  --accent:#32668f; --accent-ink:#ffffff;
   --shadow:0 16px 50px #173d6615;;color-scheme:light}
 .theme-plum,.pcc-workspace[data-theme=plum]{--bg:#211b2a; --surface:#30273a; --border:#55465e;
   --text:#f4eaf4; --subtext:#c9b6cc; --pale:#403349;
@@ -36,7 +36,9 @@ html,body,#root{margin:0;min-height:100%;font-family:Inter,"Segoe UI",-apple-sys
 .pcc-workspace .ws-sidebar nav{display:grid;gap:5px;margin:24px 0}.pcc-workspace .ws-sidebar button{font-size:13px;color:#d7e1f0;background:transparent;border:0;border-radius:10px;padding:13px 14px;text-align:left;transition:background .15s}.pcc-workspace .ws-sidebar nav button:hover{background:#2c486e}.pcc-workspace .ws-sidebar nav button[aria-current=page]{background:#355782;color:#fff;box-shadow:inset 2px 0 #bcc5d8;font-weight:650}
 .pcc-workspace .ws-body{min-width:0}.pcc-workspace .ws-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;background:var(--surface);border-bottom:1px solid var(--border);padding:18px clamp(20px,4vw,52px)}
 .pcc-workspace .ws-toolbar h1{font:500 clamp(30px,3vw,42px)/1.12 Georgia,serif;margin:6px 0 0;letter-spacing:-1.3px}.pcc-workspace .ws-toolbar small,.pcc-workspace .ws-welcome small{font-size:10px;font-weight:750;letter-spacing:1.6px;color:var(--muted)}
-.pcc-workspace .ws-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.pcc-workspace :is(button,:where(a.ws-view)):not(.ws-sidebar button),.ws-bootstrap button{border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);padding:9px 12px;transition:background .15s,transform .15s}.pcc-workspace :is(button,:where(a.ws-view)):not(.ws-sidebar button):hover:not(:disabled,[aria-disabled=true]){background:var(--pale)}.pcc-workspace input,.pcc-workspace select,.pcc-workspace textarea{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px;max-width:100%}
+/* The shared button hover only lays a wash: it outranks selected and primary rules, so replacing
+   their fill would leave their light or dark ink on a pale background. */
+.pcc-workspace .ws-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.pcc-workspace :is(button,:where(a.ws-view)):not(.ws-sidebar button),.ws-bootstrap button{border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);padding:9px 12px;transition:background .15s,transform .15s}.pcc-workspace :is(button,:where(a.ws-view)):not(.ws-sidebar button):hover:not(:disabled,[aria-disabled=true]){background-image:linear-gradient(color-mix(in srgb,var(--text) 6%,transparent),color-mix(in srgb,var(--text) 6%,transparent))}.pcc-workspace input,.pcc-workspace select,.pcc-workspace textarea{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px;max-width:100%}
 .pcc-workspace .ws-main{max-width:1490px;margin:0 auto;padding:clamp(20px,4vw,52px);min-width:0}.pcc-workspace[data-density=compact] .ws-main{padding:14px}
 .pcc-workspace .ws-skip{position:fixed;top:8px;left:8px;transform:translateY(-150%);z-index:30;background:var(--surface);color:var(--text);padding:10px}.pcc-workspace .ws-skip:focus{transform:none}.pcc-workspace :focus-visible,.ws-bootstrap :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .pcc-workspace .ws-notice{padding:10px 14px;margin:0 0 20px;background:var(--pale);border:1px solid var(--border);border-radius:9px;font-size:12px;color:var(--muted)}
@@ -58,3 +60,7 @@ html,body,#root{margin:0;min-height:100%;font-family:Inter,"Segoe UI",-apple-sys
 .pcc-workspace a.ws-brand,.pcc-workspace a.ws-icon-button{color:var(--text);text-decoration:none}
 .pcc-workspace .ws-header-start a.ws-brand:hover{background:var(--pale)}
 .pcc-workspace .ws-controls a.ws-icon-button{min-height:44px;border-radius:10px}
+
+/* Field edges and placeholders must be visible in every theme; --border is for decoration. */
+.pcc-workspace[data-theme] :is(input:not([type=checkbox],[type=radio],[type=range],[type=file]),select,textarea,.pd-picker>summary,.gw-search):not(:focus-within){border-color:var(--line)}
+.pcc-workspace ::placeholder{color:var(--subtext);opacity:1}
