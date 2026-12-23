@@ -19,7 +19,7 @@ async function fixture(t,{tables=true}={}){
  const records=createWellnessRecords(port,await createPrivateRecordBox('ab'.repeat(32)));
  let serial=0;
  const call=async(handler,method,suffix='',{body,key}={})=>{const response=await records[handler](new Request(ROOT+suffix,{method,headers:{'Idempotency-Key':key??'key-'+ ++serial,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),context,'correlation');return {status:response.status,...await response.json()};};
- return {db,get:suffix=>call('read','GET',suffix),put:(body,key)=>call('mutate','PUT','',{body,key}),check:key=>call('reconcile','POST','/reconcile',{key})};
+ return {db,context,records,get:suffix=>call('read','GET',suffix),put:(body,key)=>call('mutate','PUT','',{body,key}),check:key=>call('reconcile','POST','/reconcile',{key})};
 }
 const profile=(slot,name)=>({command:'save-profile',profileId:null,slot,name,expected:0});
 const rows=[{date:'2026-01-30',metric:'steps',value:4321},{date:'2026-01-30',metric:'weightG',value:71234},{date:'2026-02-01',metric:'steps',value:0}];
@@ -27,6 +27,17 @@ test('before the migration Wellness is unavailable, never empty, and writes noth
  const f=await fixture(t,{tables:false});
  a.deepEqual((await f.get('')).data,{state:'unavailable'});
  a.equal((await f.put(profile(1,'Synthetic One'))).status,503);
+});
+test('a database clock slightly behind still reads; a refusal is a named failure, not a missing setup',async t=>{
+ const f=await fixture(t),read=()=>f.records.read(new Request(ROOT),f.context,'correlation');
+ f.context.requestNowMs=Date.now()+500;
+ a.equal((await read()).status,200,'clock skew within the tolerance');
+ a.equal((await f.put(profile(1,'Synthetic One'))).data.saved,true);
+ const refused=async()=>{const r=await read();return [r.status,r.headers.get('X-PCC-Reason')];};
+ f.context.requestNowMs=Date.now()+5000;
+ a.deepEqual(await refused(),[503,'NOT_ADMITTED']);
+ f.context.requestNowMs=Date.now();f.db.exec('UPDATE auth_session SET revoked=1');
+ a.deepEqual(await refused(),[503,'NOT_ADMITTED']);
 });
 test('records are stored sealed, a re-import adds nothing and one profile cannot read another',async t=>{
  const f=await fixture(t);

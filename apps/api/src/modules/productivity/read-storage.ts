@@ -1,4 +1,5 @@
 // Inactive persistent read adapter; S01 owns route, schema and primary DB binding.
+import {earliestDbTime} from '../../core/clock-tolerance';
 import type {CurrentBinding,ReadDatabase} from '../../core/productivity-reconciliation';
 import {isUtcInstant,type Page} from '../../../../../packages/shared-core/contracts';
 import {validRepeat,type Item,type Kind,type Result} from './domain';
@@ -55,21 +56,21 @@ export function createPersistentProductivityRead(db:ReadDatabase,binding:Product
  }
  // Keep each original guarded SELECT and strict row decoder, but execute up to
  // two kind-specific pages in one primary D1 transaction. No new SQL shape.
- // The D1 clock is bounded below by the verified request time, not a Worker
- // clock read just before the query, which a millisecond of skew would fail.
+ // The D1 clock is bounded below by the verified request time, less the shared
+ // tolerance for skew between the two clocks.
  // Optional leading guard statements share the transaction and must be accepted
  // before any row is decoded.
  type PageQuery=Readonly<{kind:Kind;id:string;limit:number;single:boolean}>;
  async function queryMany(queries:readonly PageQuery[],guard?:RoundGuard):Promise<readonly {items:Item[];observedAtMs:number}[]>{
   const now=clock();if(!validTime(now)||queries.length<1||queries.length>2)throw Error('authority');
   const leading=guard?.statements??[];
-  const batch=await db.batch([...leading,...queries.map(({kind,id,limit,single})=>db.prepare(select(single)).bind(kind,id,owner,p.sessionId,p.issuer,p.subject,b.authorityEpoch,p.expiresAtMs,b.recipientScope,b.recoveryEpoch,b.configRevision,b.requestNowMs,b.scopeExpiresAtMs,limit))]);
+  const batch=await db.batch([...leading,...queries.map(({kind,id,limit,single})=>db.prepare(select(single)).bind(kind,id,owner,p.sessionId,p.issuer,p.subject,b.authorityEpoch,p.expiresAtMs,b.recipientScope,b.recoveryEpoch,b.configRevision,earliestDbTime(b.requestNowMs),b.scopeExpiresAtMs,limit))]);
   const after=clock();if(batch.length!==leading.length+queries.length||!validTime(after)||after<now)throw Error('read');
   if(guard&&!guard.accept(batch.slice(0,leading.length)))throw Error('guard');
   return queries.map(({kind,id,limit,single},index)=>{
    const out=batch[leading.length+index];if(out?.success!==true||!Array.isArray(out.results)||out.results.length<1||out.results.length>limit)throw Error('read');
   const items:Item[]=[];let previous=single?'':id;
-  for(const r of out.results){if(!record(r)||r.auth_owner!==owner||r.session_id!==p.sessionId||r.issuer!==p.issuer||r.subject!==p.subject||r.authority_epoch!==b.authorityEpoch||r.expires_at!==p.expiresAtMs||r.revoked!==0||r.auth_active!==1||r.auth_reconciled!==1||r.recipient!==b.recipientScope||r.recovery_epoch!==b.recoveryEpoch||r.config_revision!==b.configRevision||r.enabled!==1||r.scope_reconciled!==1||!integer(r.now_ms,0)||r.now_ms<b.requestNowMs||r.now_ms>=b.scopeExpiresAtMs||!integer(r.issued_at,0)||r.issued_at>r.now_ms)throw Error('authority');
+  for(const r of out.results){if(!record(r)||r.auth_owner!==owner||r.session_id!==p.sessionId||r.issuer!==p.issuer||r.subject!==p.subject||r.authority_epoch!==b.authorityEpoch||r.expires_at!==p.expiresAtMs||r.revoked!==0||r.auth_active!==1||r.auth_reconciled!==1||r.recipient!==b.recipientScope||r.recovery_epoch!==b.recoveryEpoch||r.config_revision!==b.configRevision||r.enabled!==1||r.scope_reconciled!==1||!integer(r.now_ms,0)||r.now_ms<earliestDbTime(b.requestNowMs)||r.now_ms>=b.scopeExpiresAtMs||!integer(r.issued_at,0)||r.issued_at>r.now_ms)throw Error('authority');
    if(r.source_key===null){if(out.results.length!==1||r.id!==null||r.payload!==null)throw Error('empty');continue;}
    const item=decodeSource(r,owner,kind);if((single&&item.id!==id)||item.id<=previous)throw Error('order');previous=item.id;items.push(item);
   }
