@@ -1,0 +1,10 @@
+/* Success toasts, top right. The colours are fixed so they read the same in every theme. */
+.pcc-toasts{position:fixed;top:max(66px,calc(56px + env(safe-area-inset-top)));right:max(16px,env(safe-area-inset-right));z-index:20000;display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:min(340px,calc(100vw - 32px));pointer-events:none}
+.pcc-toast{display:flex;align-items:center;gap:11px;max-width:100%;box-sizing:border-box;padding:11px 12px;border-radius:11px;color:#dcffec;background:#143c2c;border:1px solid #4b9f75;box-shadow:0 9px 26px #05121a73;pointer-events:auto;animation:pcc-toast-arrive .19s ease-out}
+.pcc-toast-mark{flex:0 0 27px;width:27px;height:27px;display:inline-grid;place-items:center;border-radius:50%;background:#2d8057;color:#eafff3;font-size:16px;font-weight:850}
+.pcc-toast-message{min-width:0;font-size:13px;font-weight:750;overflow-wrap:anywhere}
+.pcc-workspace .pcc-toasts .pcc-toast button.pcc-toast-close{flex:0 0 32px;width:32px;height:32px;padding:0;border:0;background:transparent;color:#c5e4d2;font-size:21px;line-height:1;cursor:pointer}
+.pcc-workspace .pcc-toasts .pcc-toast button.pcc-toast-close:hover{background:#ffffff1f}
+.pcc-workspace .pcc-toasts .pcc-toast button.pcc-toast-close:focus-visible{outline:2px solid #fff;outline-offset:1px}
+@keyframes pcc-toast-arrive{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.pcc-toast{animation:none}}

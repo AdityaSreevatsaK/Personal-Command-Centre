@@ -80,13 +80,14 @@ test('actual mounted gateway unavailable saved shortcuts versus verified empty',
  const inArea=JSON.stringify(area);
  const text=label=>'[...document.querySelectorAll('+inArea+'+" p")].some(x=>x.textContent.trim()==='+JSON.stringify(label)+')';
  await until(()=>b.run('document.querySelector('+JSON.stringify(area+' button[aria-label^="Add favourite"]')+')?.disabled===true'));
- await click('Favourites',area+' button');
+ const view=async value=>a.equal(await b.run('(()=>{const x=document.querySelector('+JSON.stringify(area+' select.gw-view')+');if(!x)return false;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(x,'+JSON.stringify(value)+');x.dispatchEvent(new Event("change",{bubbles:true}));return true})()'),true);
+ await view('favourites');
  await until(()=>b.run(text('Saved shortcuts unavailable.')));
  a.equal(await b.run(text('Pin applications to see them here.')),false);
- await click('Recently launched',area+' button');
+ await view('recent');
  await until(()=>b.run(text('Saved shortcuts unavailable.')));
  a.equal(await b.run(text('Launch an application to see it here.')),false);
- await click('All applications',area+' button');
+ await view('all');
  const linkSelector=JSON.stringify(area+' li a');
  // The click exercises the mounted handler; prevent only the final navigation
  // at document bubble, after React root handling. Never visit an external site.
@@ -95,9 +96,9 @@ test('actual mounted gateway unavailable saved shortcuts versus verified empty',
  a.equal(b.commands(),0);
  await b.call('Network.setBlockedURLs',{urls:[]});
  await click('Refresh saved shortcuts');await until(pin);
- await click('Favourites',area+' button');await until(()=>b.run(text('Pin applications to see them here.')));
+ await view('favourites');await until(()=>b.run(text('Pin applications to see them here.')));
  a.equal(await b.run(text('Saved shortcuts unavailable.')),false);
- await click('Recently launched',area+' button');await until(()=>b.run(text('Launch an application to see it here.')));
+ await view('recent');await until(()=>b.run(text('Launch an application to see it here.')));
  a.equal(await b.run(text('Saved shortcuts unavailable.')),false);
  a.equal(b.commands(),0);
  bodyComplete=true;console.log(JSON.stringify({phase:'gateway-unavailable-body-complete',unavailableDistinctFromEmpty:true,blockedPin:true,linkRetained:true,commands:0}));

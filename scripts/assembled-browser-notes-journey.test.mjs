@@ -89,6 +89,7 @@ test('actual browser encrypted notes create, held edit, reconcile, reload, delet
  const click=async(text,selector='button')=>{const expr=button(text,selector);await until(()=>b.run('!!('+expr+')'));await b.run('('+expr+').click(); true');};
  const area='section[aria-label="Encrypted notes and journal"]';
  const waitText=txt=>until(()=>b.run('document.querySelector('+JSON.stringify(area)+')?.innerText.includes('+JSON.stringify(txt)+')===true'));
+ const waitToast=txt=>until(()=>b.run('document.querySelector(".pcc-toasts")?.innerText.includes('+JSON.stringify(txt)+')===true'));
  const ready=()=>until(()=>b.run('document.querySelector('+JSON.stringify(area+' fieldset')+')?.disabled===false'));
  const key=async value=>b.run('(()=>{Object.defineProperty(crypto,"randomUUID",{configurable:true,value:()=>{delete crypto.randomUUID;return '+JSON.stringify(value)+'}});return true})()');
  async function fill(title,body){
@@ -97,13 +98,13 @@ test('actual browser encrypted notes create, held edit, reconcile, reload, delet
  await click('Sign in');await click('Tasks and goals','nav button');await waitText('Encrypted records read back.');await ready();
  a.equal(await b.run('(async()=>{const r=await fetch("/api/v1/notes",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});return r.status})()'),401);
  const baseline=b.commands();a.equal(baseline,1);
- await fill('Synthetic note title','Synthetic secret text');await click('Save encrypted note',area+' button');await waitText('Committed and read back.');await waitText('Synthetic note title');await ready();a.equal(b.commands(),baseline+1);
+ await fill('Synthetic note title','Synthetic secret text');await click('Save encrypted note',area+' button');await waitToast('Committed and read back.');await waitText('Synthetic note title');await ready();a.equal(b.commands(),baseline+1);
  await click('Edit note',area+' button');await fill('Synthetic note title revised','Synthetic secret text revised');await key('notes-edit');await click('Save encrypted note',area+' button');await waitText('Notes unavailable or operation unresolved.');a.equal(b.commands(),baseline+2);
- await click('Check previous note operation',area+' button');await waitText('Previous receipt confirmed and read back.');await waitText('Synthetic note title revised');await ready();a.equal(b.commands(),baseline+2);
+ await click('Check previous note operation',area+' button');await waitToast('Previous receipt confirmed and read back.');await waitText('Synthetic note title revised');await ready();a.equal(b.commands(),baseline+2);
  await b.run('window.__syntheticBeforeReload=true');await b.call('Page.reload');await until(()=>b.run('window.__syntheticBeforeReload!==true&&document.readyState!=="loading"'));await click('Tasks and goals','nav button');await waitText('Synthetic note title revised');await ready();
  b.beginDeleteTrace();
  await key('notes-delete');await b.run('window.confirm=()=>true');await click('Delete note',area+' button');
- const ui=()=>b.run('(()=>{const s=document.querySelector('+JSON.stringify(area)+');const p=s?.querySelector("[role=status]")?.textContent??"";return {present:!!s,unresolved:p.includes("operation unresolved"),blocked:p.includes("Writes blocked"),deletion:p.includes("Deletion committed"),items:s?.querySelectorAll("article").length??0}})()');
+ const ui=()=>b.run('(()=>{const s=document.querySelector('+JSON.stringify(area)+');const p=s?.querySelector("[role=status]")?.textContent??"";return {present:!!s,unresolved:p.includes("operation unresolved"),blocked:p.includes("Writes blocked"),deletion:(document.querySelector(".pcc-toasts")?.textContent??"").includes("Deletion committed"),items:s?.querySelectorAll("article").length??0}})()');
  try{
   const outcome=await until(async()=>{const u=await ui();return u.deletion||u.unresolved||!u.present?u:false;});
   a.equal(outcome.deletion,true,'delete receipt or readback denied');
