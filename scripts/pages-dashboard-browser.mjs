@@ -282,7 +282,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    const task='Synthetic browser task',edited='Synthetic browser task edited',goal='Synthetic browser goal';
    await nav();await button('Add task');await title(task);await button('Capture task');await until(()=>visible(task,'open'));
    // Local presentation controls must not issue domain or session requests.
-   const beforeFilter=apiReads.length,search=section+'?.querySelector("input[type=search]")';
+   const beforeFilter=apiReads.length,search=section+'?.querySelector(".pd-filters input[type=search]")';
    async function filter(value){await b.run('(()=>{const x='+search+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');}
    await filter('synthetic-no-match');await until(()=>b.run('('+section+')?.textContent.includes("No items match these filters")'));await filter('');await until(()=>visible(task,'open'));
    assert.equal(apiReads.length,beforeFilter,'local search initiated unexpected GET');
