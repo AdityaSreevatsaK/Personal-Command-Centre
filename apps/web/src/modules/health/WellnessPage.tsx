@@ -1,7 +1,6 @@
 import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {wellnessToday,type WellnessDays,type WellnessMedical,type WellnessOverview} from '../../../../api/src/modules/health/wellness';
-import {readFailure} from '../../core/scoped-read';
-import {failureReason} from '../workspace/resilient-read';
+import {createResilientRead,failureReason} from '../workspace/resilient-read';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {workspaceHref} from '../workspace/workspace-navigation';
 import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
@@ -13,23 +12,29 @@ import './wellness.css';
 type Page='records'|'medical';
 type Reading<T>=Readonly<{data:T|null;failure:string|null;fresh:boolean}>;
 // Reads again when the version changes and keeps the last values until then. A
-// failed read never looks like an empty record.
+// failed read is retried a bounded number of times and never looks like an empty
+// record.
 function useReading<T>(read:((signal:AbortSignal)=>Promise<T>)|null,key:string|null,version:number,attempt:number):Reading<T>{
  const [state,setState]=useState<Reading<T>&{key:string|null;version:number}>({data:null,failure:null,fresh:false,key:null,version:-1});
  useEffect(()=>{
-  if(!read||key===null)return;const stop=new AbortController();
-  read(stop.signal).then(data=>{if(!stop.signal.aborted)setState({data,failure:null,fresh:true,key,version});},error=>{if(!stop.signal.aborted)setState(s=>({data:s.key===key?s.data:null,failure:failureReason(readFailure(error)),fresh:false,key,version}));});
-  return()=>stop.abort();
+  if(!read||key===null)return;const reading=createResilientRead(read,()=>true);
+  setState(s=>s.failure?{...s,failure:null}:s);
+  const unsubscribe=reading.subscribe(()=>{
+   const {data,pending,failure}=reading.getSnapshot();if(pending)return;
+   setState(s=>failure?{data:s.key===key?s.data:null,failure:failureReason(failure),fresh:false,key,version}:{data,failure:null,fresh:true,key,version});
+  });
+  reading.load();
+  return()=>{unsubscribe();reading.cancel();};
  },[key,version,attempt]);
  return state.key===key?{data:state.data,failure:state.version===version?state.failure:null,fresh:state.fresh&&state.version===version}:{data:null,failure:null,fresh:false};
 }
 export function WellnessUnavailable({retry}:{retry?:()=>void}){
- return <div className="wellness"><div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="wellness"/></span><h2>{retry?'Wellness is not ready':'Wellness is not set up'}</h2><p>{retry?'Its private storage is not set up, or could not be opened just now. No record is shown or changed until it can be.':'It has not been switched on yet. The rest of Taiyou Home works as usual.'}</p>{retry&&<button type="button" onClick={retry}>Try again</button>}</div></div>;
+ return <div className="wellness"><div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="wellness"/></span><h2>Wellness is not set up</h2><p>{retry?'Its private storage has not been set up. No record is shown or changed until it is.':'It has not been switched on yet. The rest of Taiyou Home works as usual.'}</p>{retry&&<button type="button" onClick={retry}>Try again</button>}</div></div>;
 }
 // Keeps Wellness findable while its key is missing. A sign-in without any module
 // still shows only the overview.
 export const withWellnessPage=(modules:readonly WorkspaceModule[]):readonly WorkspaceModule[]=>modules.length===0||modules.some(module=>module.id==='health')?modules:[...modules,{id:'health',title:'Wellness',content:<WellnessUnavailable/>}];
-function Failed({reason,retry}:{reason:string;retry:()=>void}){return <div className="wellness-panel wellness-empty"><p role="status">These records could not be loaded: {reason}.</p><button type="button" onClick={retry}>Try again</button></div>;}
+function Failed({reason,retry}:{reason:string;retry:()=>void}){return <div className="wellness-panel wellness-empty"><p role="status">These records could not be loaded just now: {reason}.</p><button type="button" onClick={retry}>Try again</button></div>;}
 function Loading(){return <div className="wellness-panel wellness-loading"><p role="status">Loading your records…</p></div>;}
 export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
  const {profileId,version,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false)),retry=()=>setAttempt(n=>n+1);

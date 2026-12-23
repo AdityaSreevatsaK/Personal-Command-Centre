@@ -25,7 +25,7 @@ const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intellig
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],library:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 function secure(r:Response,api=true):Response{
- const h=new Headers();for(const k of ['Content-Type','ETag','Allow']){const v=r.headers.get(k);if(v!==null)h.set(k,v);}
+ const h=new Headers();for(const k of ['Content-Type','ETag','Allow','X-PCC-Reason']){const v=r.headers.get(k);if(v!==null)h.set(k,v);}
  h.set('Cache-Control','private, no-store');h.set('Content-Security-Policy',CSP);h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','no-referrer');h.set('Cross-Origin-Resource-Policy','same-origin');
  if(api&&((r.status>=300&&r.status<400)||(r.body!==null&&!/^application\/json(?:;|$)/i.test(h.get('Content-Type')??''))))throw Error('invalid module response');
  return new Response(r.body,{status:r.status,headers:h});
@@ -151,7 +151,7 @@ export function createApplication(ports:ApplicationPorts){
    if(outside){
     if(url.search)return fail('INVALID_INPUT',id);if(request.method!=='GET')return method('GET');
     const response=await outside(request,ctx,id);if(!await freshRelease(request,ctx))return fail('UNAVAILABLE',id);
-    const released=secure(response),reason=response.headers.get('X-PCC-Reason');if(reason!==null)released.headers.set('X-PCC-Reason',reason);return released;
+    return secure(response);
    }
    if(path.startsWith('/api/')){
     const feature=featureFor(path),p=feature?features.get(feature):undefined;if(!p)return fail('NOT_FOUND',id);

@@ -14,10 +14,18 @@ type Row=Record<string,unknown>;
 type Plan=Readonly<{checks:readonly Part[];changes:readonly Part[];imported?:ImportCounts}>;
 type Refusal=Readonly<{refused:ErrorCode}>;
 const RECEIPT_DAYS=30;
-const fail=(code:ErrorCode,id:string)=>Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]});
-const ok=(data:unknown)=>Response.json({ok:true,data});
+// Fixed, non-sensitive codes for the signed-in owner's network log.
+type ReadRefusal='NOT_SET_UP'|'NOT_ADMITTED'|'RECORD_UNREADABLE'|'STORAGE_ERROR';
+class Refused extends Error{
+ readonly reason:ReadRefusal;
+ constructor(reason:ReadRefusal){super('UNAVAILABLE');this.reason=reason;}
+}
+const why=(error:unknown):ReadRefusal=>error instanceof Refused?error.reason:error instanceof Error&&error.message.includes('no such table: wellness_')?'NOT_SET_UP':'STORAGE_ERROR';
+const tagged=(reason:ReadRefusal|undefined):HeadersInit=>reason?{'X-PCC-Reason':reason}:{};
+const fail=(code:ErrorCode,id:string,reason?:ReadRefusal)=>Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code],headers:tagged(reason)});
+const ok=(data:unknown,reason?:ReadRefusal)=>Response.json({ok:true,data},{headers:tagged(reason)});
 const revision=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0;
-const unavailable=()=>Error('UNAVAILABLE');
+const unavailable=()=>Error('UNAVAILABLE'),unreadable=()=>new Refused('RECORD_UNREADABLE');
 async function readBody(r:Request):Promise<unknown>{
  if(r.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'||!r.body)throw Error('body');
  const reader=r.body.getReader(),chunks:Uint8Array[]=[];let size=0;
@@ -31,7 +39,8 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
  async function select(c:ApplicationContext,parts:readonly Part[]):Promise<readonly (readonly Row[])[]>{
   const guard=session(c),all:readonly Part[]=[{sql:'SELECT 1 AS live WHERE '+guard.sql,args:guard.args},...parts];
   const results=await db.batch(all.map(part=>db.prepare(part.sql).bind(...part.args)));
-  if(results.length!==all.length||results.some(r=>r.success!==true||!Array.isArray(r.results))||results[0]!.results!.length!==1)throw unavailable();
+  if(results.length!==all.length||results.some(r=>r.success!==true||!Array.isArray(r.results)))throw unavailable();
+  if(results[0]!.results!.length!==1)throw new Refused('NOT_ADMITTED');
   return results.slice(1).map(r=>r.results as Row[]);
  }
  // The profile is part of the authenticated id, so a record sealed for one profile
@@ -39,18 +48,18 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
  const scope=(c:ApplicationContext,kind:PrivateRecordKind,id:string,rev:number)=>({owner:c.principal.ownerId,kind,id,revision:rev});
  const recordScope=(c:ApplicationContext,profile:string,kind:RecordKind,id:string,rev:number)=>scope(c,kind,profile+'_'+id,rev);
  async function openProfile(c:ApplicationContext,row:Row):Promise<WellnessProfile>{
-  const {id,slot,sealed}=row;if(!opaque(id)||slot!==1&&slot!==2||!revision(row.revision)||typeof sealed!=='string')throw unavailable();
+  const {id,slot,sealed}=row;if(!opaque(id)||slot!==1&&slot!==2||!revision(row.revision)||typeof sealed!=='string')throw unreadable();
   const content=decodeProfileContent(await box.open(scope(c,'health-profile',id,row.revision),sealed));
-  if(!content)throw unavailable();
+  if(!content)throw unreadable();
   return {id,slot,revision:row.revision,...content};
  }
  async function openRecord(c:ApplicationContext,profile:string,kind:RecordKind,row:Row):Promise<{id:string;revision:number;value:unknown}>{
-  if(typeof row.id!=='string'||!revision(row.revision)||typeof row.sealed!=='string')throw unavailable();
-  const value=await box.open(recordScope(c,profile,kind,row.id,row.revision),row.sealed);if(value===null)throw unavailable();
+  if(typeof row.id!=='string'||!revision(row.revision)||typeof row.sealed!=='string')throw unreadable();
+  const value=await box.open(recordScope(c,profile,kind,row.id,row.revision),row.sealed);if(value===null)throw unreadable();
   return {id:row.id,revision:row.revision,value};
  }
  async function openMonth(c:ApplicationContext,profile:string,row:Row){
-  const {id,revision:rev,value}=await openRecord(c,profile,'health-day',row),days=decodeMonth(id,value);if(!days)throw unavailable();
+  const {id,revision:rev,value}=await openRecord(c,profile,'health-day',row),days=decodeMonth(id,value);if(!days)throw unreadable();
   return {month:id,revision:rev,days};
  }
  const profileRow=(c:ApplicationContext,id:string):Part=>({sql:'SELECT id,slot,revision FROM wellness_profile WHERE owner=? AND id=?',args:[c.principal.ownerId,id]});
@@ -59,12 +68,13 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
  const read:ModuleHandler=async(r,c,id)=>{
   const url=new URL(r.url);if(url.search)return fail('INVALID_INPUT',id);
   if(url.pathname===WELLNESS_PATH){
-   // A missing table, a wrong key or a failed read all mean unavailable, never empty.
+   // Only missing tables mean not set up. Every other failure is a failed read,
+   // and neither ever looks empty.
    try{
     const [rows]=await select(c,[{sql:'SELECT id,slot,revision,sealed FROM wellness_profile WHERE owner=? ORDER BY slot LIMIT 3',args:[c.principal.ownerId]}]);
     if(!rows||rows.length>2)throw unavailable();
     return ok({state:'ready',profiles:await Promise.all(rows.map(row=>openProfile(c,row)))});
-   }catch{return ok({state:'unavailable'});}
+   }catch(error){const reason=why(error);return reason==='NOT_SET_UP'?ok({state:'unavailable'},reason):fail('UNAVAILABLE',id,reason);}
   }
   const match=/^\/([A-Za-z0-9_-]{1,60})\/(days|medical)$/.exec(url.pathname.startsWith(WELLNESS_PATH)?url.pathname.slice(WELLNESS_PATH.length):'');
   if(!match)return fail('NOT_FOUND',id);
@@ -72,18 +82,18 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
   try{
    if(match[2]==='days'){
     const [owned,rows]=await select(c,[profileRow(c,profile),recordRows(c,profile,'health-day',MAX_MONTHS+1)]);
-    if(owned!.length!==1)return fail('NOT_FOUND',id);if(rows!.length>MAX_MONTHS)throw unavailable();
+    if(owned!.length!==1)return fail('NOT_FOUND',id);if(rows!.length>MAX_MONTHS)throw unreadable();
     const months=await Promise.all(rows!.map(row=>openMonth(c,profile,row)));
     return ok({profileId:profile,revisions:Object.fromEntries(months.map(m=>[m.month,m.revision])),days:months.flatMap(m=>m.days)});
    }
    const [owned,ailments,medicines]=await select(c,[profileRow(c,profile),recordRows(c,profile,'health-condition',MAX_MEDICAL_RECORDS+1),recordRows(c,profile,'health-medicine',MAX_MEDICAL_RECORDS+1)]);
    if(owned!.length!==1)return fail('NOT_FOUND',id);
    const open=async<T extends MedicalData>(kind:MedicalKind,rows:readonly Row[]):Promise<readonly MedicalRecord<T>[]>=>{
-    if(rows.length>MAX_MEDICAL_RECORDS)throw unavailable();
-    return Promise.all(rows.map(async row=>{const x=await openRecord(c,profile,kind,row),data=decodeMedical(kind,x.value);if(!data)throw unavailable();return {id:x.id,revision:x.revision,data:data as T};}));
+    if(rows.length>MAX_MEDICAL_RECORDS)throw unreadable();
+    return Promise.all(rows.map(async row=>{const x=await openRecord(c,profile,kind,row),data=decodeMedical(kind,x.value);if(!data)throw unreadable();return {id:x.id,revision:x.revision,data:data as T};}));
    };
    return ok({profileId:profile,ailments:await open<Ailment>('health-condition',ailments!),medicines:await open<Medicine>('health-medicine',medicines!)});
-  }catch{return fail('UNAVAILABLE',id);}
+  }catch(error){return fail('UNAVAILABLE',id,why(error));}
  };
  // Refusals happen here, before anything is written. The same conditions are then
  // checked again inside the write transaction, in case something changed in between.
