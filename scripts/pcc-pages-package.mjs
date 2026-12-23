@@ -29,12 +29,12 @@ function scan(dir,rel=''){
 function manifest(dir,source,tree,lock){
  if(!hex(source)||!hex(tree)||!/^[a-f0-9]{64}$/.test(lock))fail();
  const site=path.join(dir,'site'),files=scan(site);
- if(files.length<4||files.length>48||files.reduce((n,e)=>n+e.size,0)>8*1024*1024||!['_worker.js','_routes.json','index.html'].every(p=>files.some(f=>f.path===p))||!files.some(f=>/^assets\/.+\.js$/.test(f.path))||fs.readFileSync(path.join(site,'_routes.json'),'utf8')!==routes)fail();
+ if(files.length<4||files.length>96||files.reduce((n,e)=>n+e.size,0)>8*1024*1024||!['_worker.js','_routes.json','index.html'].every(p=>files.some(f=>f.path===p))||!files.some(f=>/^assets\/.+\.js$/.test(f.path))||fs.readFileSync(path.join(site,'_routes.json'),'utf8')!==routes)fail();
  return JSON.stringify({version:1,target:'pages',source,tree,lock,files});
 }
 export function verify(dir,source,tree,lock,digest){
  if(!/^[a-f0-9]{64}$/.test(digest)||JSON.stringify(fs.readdirSync(dir).sort())!=='["manifest.json","site"]')fail();
- const f=path.join(dir,'manifest.json'),s=fs.lstatSync(f);if(!s.isFile()||s.isSymbolicLink()||s.size>8192)fail();
+ const f=path.join(dir,'manifest.json'),s=fs.lstatSync(f);if(!s.isFile()||s.isSymbolicLink()||s.size>16384)fail();
  const raw=fs.readFileSync(f,'utf8');if(sha(raw)!==digest||raw!==manifest(dir,source,tree,lock))fail();
  return true;
 }

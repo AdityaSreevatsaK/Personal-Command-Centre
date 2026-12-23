@@ -34,7 +34,7 @@ const scan=(dir,rel='',skipManifest=false)=>{
 function manifest(dir,source,tree,lock){
  if(!hex(source)||!hex(tree)||!/^[a-f0-9]{64}$/.test(lock))fail();
  const entries=scan(dir);
- if(entries.length<3||entries.length>48||!entries.some(e=>e.path==='worker.js')||!entries.some(e=>e.path==='web/index.html')||!entries.some(e=>/^web\/assets\/.+\.js$/.test(e.path))||entries.reduce((n,e)=>n+e.size,0)>8*1024*1024)fail();
+ if(entries.length<3||entries.length>96||!entries.some(e=>e.path==='worker.js')||!entries.some(e=>e.path==='web/index.html')||!entries.some(e=>/^web\/assets\/.+\.js$/.test(e.path))||entries.reduce((n,e)=>n+e.size,0)>8*1024*1024)fail();
  return {version:1,source,tree,lock,disabledOnly:true,files:entries};
 }
 export function makeConfig(dir,db){
@@ -48,13 +48,13 @@ export function seal(dir,source,tree,lock){
 }
 export function verify(dir,source,tree,lock,digest){
  if(!/^[a-f0-9]{64}$/.test(digest))fail();
- const p=path.join(dir,'manifest.json'),s=fs.lstatSync(p);if(!s.isFile()||s.isSymbolicLink()||s.size>8192)fail();
+ const p=path.join(dir,'manifest.json'),s=fs.lstatSync(p);if(!s.isFile()||s.isSymbolicLink()||s.size>16384)fail();
  const raw=fs.readFileSync(p);if(sha(raw)!==digest)fail();
  const value=JSON.parse(raw.toString('utf8'));
  // Enumerate the exact full directory without moving the manifest or trusting
  // path names supplied by the manifest.
  const actual=scan(dir,'',true);
- if(JSON.stringify(value)!==JSON.stringify({version:1,source,tree,lock,disabledOnly:true,files:actual})||actual.length<3||actual.length>48||!actual.some(x=>x.path==='worker.js')||!actual.some(x=>x.path==='web/index.html')||!actual.some(x=>/^web\/assets\/.+\.js$/.test(x.path))||actual.reduce((n,e)=>n+e.size,0)>8*1024*1024)fail();
+ if(JSON.stringify(value)!==JSON.stringify({version:1,source,tree,lock,disabledOnly:true,files:actual})||actual.length<3||actual.length>96||!actual.some(x=>x.path==='worker.js')||!actual.some(x=>x.path==='web/index.html')||!actual.some(x=>/^web\/assets\/.+\.js$/.test(x.path))||actual.reduce((n,e)=>n+e.size,0)>8*1024*1024)fail();
  return true;
 }
 const envFor=(dir)=>({PATH:process.env.PATH,HOME:dir,TMPDIR:dir,CI:'true',WRANGLER_SEND_METRICS:'false',CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:'false',CLOUDFLARE_INCLUDE_PROCESS_ENV:'false'});
