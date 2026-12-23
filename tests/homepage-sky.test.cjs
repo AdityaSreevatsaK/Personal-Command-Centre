@@ -3,7 +3,7 @@ const {groupFestivalYear,isMajorFestival}=require('../.build/apps/web/src/module
 const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
 const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
 const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
-const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle,greetingAt}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
+const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle,greetingAt,greetingEms,sunHeight}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
 const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
 const {createPublicNews}=require('../.build/apps/web/src/modules/workspace/public-news.js');
@@ -18,6 +18,7 @@ test('moon phase matches known new and full moons',()=>{const p=moonPhase(Date.p
 test('clock labels and stored banner choice fail safe',()=>{assert.equal(clockLabel(0),'12:00 am');assert.equal(clockLabel(720),'12:00 pm');assert.equal(clockLabel(1061),'5:41 pm');for(const x of [null,'','x'])assert.equal(skyStyle(x),'living');assert.equal(skyStyle('calm'),'calm');});
 test('banner sentence never assumes totals',()=>{const s=(o,t)=>prioritySentence({overdue:{total:o},today:{total:t}});assert.equal(prioritySentence(null),null);assert.equal(s(0,0),'Nothing due today.');assert.equal(s(1,2),'2 due today and 1 overdue.');assert.equal(s(0,2),'2 due today.');assert.equal(s(3,0),'3 overdue, nothing else due today.');});
 test('the greeting changes at 5 am, noon and 5 pm IST',()=>{for(const [time,greeting] of [['00:35','Good evening'],['04:59','Good evening'],['05:00','Good morning'],['11:59','Good morning'],['12:00','Good afternoon'],['16:59','Good afternoon'],['17:00','Good evening']])assert.equal(greetingAt(ist('2026-12-23',time)),greeting,time);});
+test('a longer greeting is sized smaller and the sun warms towards the horizon',()=>{assert.ok(greetingEms('Good afternoon, Aditya.')>greetingEms('Good evening, Aditya.'));assert.ok(greetingEms('Good morning, WWWW.')>greetingEms('Good morning, iiii.'));assert.equal(sunHeight(15),100);assert.ok(sunHeight(skyAt(ist('2026-12-22','07:00')).top)<sunHeight(skyAt(ist('2026-12-22','09:00')).top));assert.equal(sunHeight(100),0);});
 const now=ist('2027-01-10','09:00'),headline=(id,category,date,kind='publisher_headline')=>({id,title:'Title '+id,category,date,kind}),festival=(id,date)=>({id,title:id,date,kind:'observance'});
 const view=(items,status='fresh',calendar=[])=>({version:2,briefing:items?{freshness:{status,observedAt:new Date(now-3600000).toISOString()},coverage:'partial',data:{items}}:{freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null},calendar:{data:calendar}});
 test('a quiet day has no lead instead of filler',()=>{const r=homeHeadlines(view([headline('a','national','2027-01-10')]),now);assert.equal(r.state,'current');assert.equal(r.lead,null);assert.deepEqual(r.more,[]);});

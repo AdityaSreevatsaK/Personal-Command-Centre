@@ -1,9 +1,15 @@
 import React,{useState} from 'react';
-import {moonLimb,moonPath,stars,type Sky} from './sky-model';
+import {moonLimb,moonPath,stars,sunHeight,type Sky} from './sky-model';
 // One photograph per phase, with its own sky. The drawn hills stay until it has loaded, or if it never does.
-function Scenery({phase}:{phase:Exclude<Sky['phase'],'night'>}){
+// As at night, the file is shown again in front, clipped to its ridge, so the sun passes behind it.
+function DayPhoto({phase,front=false,onLoad,onError}:{phase:Exclude<Sky['phase'],'night'>;front?:boolean;onLoad?:()=>void;onError?:()=>void}){
+ return <picture className={front?'sky-photo sky-day sky-front':'sky-photo sky-day'}><img src={'/assets/pcc-scene-'+phase+'.webp'} alt="" decoding="async" {...(onLoad?{onLoad}:{})} {...(onError?{onError}:{})}/></picture>;
+}
+function DayScene({sky,phase}:{sky:Sky;phase:Exclude<Sky['phase'],'night'>}){
  const [loaded,setLoaded]=useState(false);
- return <div className="sky-land" data-loaded={loaded}><Hills/><img src={'/assets/pcc-scene-'+phase+'.webp'} alt="" decoding="async" onLoad={()=>setLoaded(true)} onError={()=>setLoaded(false)}/></div>;
+ // Twilight either side of the day has no sun above the horizon.
+ const up=sky.minute>=sky.sunrise&&sky.minute<sky.sunset;
+ return <><div className="sky-land" data-loaded={loaded}><Hills/><DayPhoto phase={phase} onLoad={()=>setLoaded(true)} onError={()=>setLoaded(false)}/></div>{up&&<Track sky={sky} warmth={sunHeight(sky.top)}><div className="sky-sun"/></Track>}{loaded&&<DayPhoto phase={phase} front/>}</>;
 }
 function Hills(){return <svg viewBox="0 0 1200 160" preserveAspectRatio="none"><path d="M0 95C160 30 270 85 410 62S690 18 830 66 1080 50 1200 78V160H0Z"/><path d="M0 130C200 80 330 125 520 104S880 78 1200 122V160H0Z"/></svg>;}
 // The night photo has its own sky, so it covers the drawn stars. The same file is
@@ -17,8 +23,8 @@ function Moon({phase}:{phase:number}){
   <circle className="sky-moon-dark" r="29.7"/><image className="sky-earthshine" href="/assets/pcc-moon.webp" x="-30" y="-30" width="60" height="60"/><g mask="url(#sky-lit)"><circle className="sky-moon-plain" r="29.4"/><image href="/assets/pcc-moon.webp" x="-30" y="-30" width="60" height="60"/></g></svg>;
 }
 const Stars=({from=0,to=stars.length}:{from?:number;to?:number})=><>{stars.slice(from,to).map((group,index)=><svg key={index} className="sky-stars" data-group={from+index} viewBox="0 0 1600 420" preserveAspectRatio="xMidYMin slice">{group.map(([x,y,r,o])=><circle key={x+':'+y} cx={x} cy={y} r={r} opacity={o}/>)}</svg>)}</>;
-function Track({sky,children}:{sky:Sky;children:React.ReactNode}){
- return <div className="sky-track"><svg className="sky-arc" viewBox="0 0 1000 300" preserveAspectRatio="none"><path d="M0 300Q500 -210 1000 300" vectorEffect="non-scaling-stroke"/></svg><div className="sky-body" style={{left:sky.left+'%',top:sky.top+'%'}}>{children}</div></div>;
+function Track({sky,warmth,children}:{sky:Sky;warmth?:number;children:React.ReactNode}){
+ return <div className="sky-track"><svg className="sky-arc" viewBox="0 0 1000 300" preserveAspectRatio="none"><path d="M0 300Q500 -210 1000 300" vectorEffect="non-scaling-stroke"/></svg><div className="sky-body" style={{left:sky.left+'%',top:sky.top+'%',...(warmth===undefined?{}:{'--noon':warmth+'%'})}}>{children}</div></div>;
 }
 function NightScene({sky}:{sky:Sky}){
  const [loaded,setLoaded]=useState(false);
@@ -26,5 +32,5 @@ function NightScene({sky}:{sky:Sky}){
 }
 // Decorative only: the greeting, clock and sun time are ordinary text beside it.
 export function SkyScene({sky}:{sky:Sky}){
- return <div className="sky-scene" aria-hidden="true">{sky.phase==='night'?<NightScene sky={sky}/>:<Scenery key={sky.phase} phase={sky.phase}/>}</div>;
+ return <div className="sky-scene" aria-hidden="true">{sky.phase==='night'?<NightScene sky={sky}/>:<DayScene key={sky.phase} sky={sky} phase={sky.phase}/>}</div>;
 }
