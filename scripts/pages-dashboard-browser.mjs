@@ -229,7 +229,12 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await b.run('document.querySelector("a.ws-back").click();true');await until(()=>b.run('location.hash==="#/news"&&document.title==="TH - News"'));
    await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('location.hash==="#/overview"&&document.querySelector(".home-overview")?.dataset.overview==="ready"'));
    assert.equal(await b.run('(()=>{const card=document.querySelector(".home-today");return card?.innerText.includes("fixture-deadline-second")&&Number(card.querySelector(".home-priority-counts strong")?.textContent)>0})()'),true);
-   await until(()=>b.run('!!document.querySelector(".home-news .home-lead a[rel~=noopener]")&&document.querySelectorAll(".home-news li a").length===4&&[...document.querySelectorAll(".home-stories a")].every(x=>x.textContent.startsWith("Synthetic "))'));
+   await until(()=>b.run('!!document.querySelector(".home-news .home-lead a[rel~=noopener]")&&document.querySelectorAll(".home-news li a[target=_blank]").length===4&&[...document.querySelectorAll(".home-stories a[target=_blank]")].every(x=>x.textContent.startsWith("Synthetic "))'));
+   // A homepage row opens its own view, by id only, and that address survives a reload.
+   await b.run('[...document.querySelectorAll(".home-today .home-priority-row a")].find(x=>x.textContent==="fixture-deadline-second").click();true');
+   const focused=()=>b.run('location.hash==='+JSON.stringify('#/planner/task/'+second.id)+'&&document.querySelector(".pd-item[data-focus] h3")?.textContent==="fixture-deadline-second"');
+   await until(focused);await b.call('Page.reload');await until(verified);await until(focused);
+   await b.run('document.querySelector("a.ws-back").click();true');await until(()=>b.run('location.hash==="#/overview"&&document.querySelector(".home-overview")?.dataset.overview==="ready"'));
    // Three failed reads are the whole automatic budget. The last good summary stays, and says so.
    const priorityReads=()=>apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,beforeOutage=priorityReads();
    await nav('Festivals');await until(()=>b.run('document.title==="TH - Festivals"'));failPriorities=3;await b.run('document.querySelector(".ws-brand").click();true');
