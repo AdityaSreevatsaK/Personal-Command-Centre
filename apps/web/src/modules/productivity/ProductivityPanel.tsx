@@ -7,6 +7,7 @@ import {quickCaptureCommand} from './quick-capture';
 import {milestoneTitleCommand} from './milestone-title';
 import {ProductivityMigrationPanel} from './ProductivityMigrationPanel';
 import './productivity.css';
+import {showToast} from '../../core/toast-store';
 import {PlannerDueField,PlannerCategoryField} from './PlannerFields';
 import {formatPlannerDeadline as localDue,formatPlannerStatus,formatPlannerPriority} from './planner-presentation';
 const empty=():FormData=>({title:'',due:null,priority:'normal',category:null});
@@ -46,7 +47,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  }
  async function recoverOriginal(){
   if(!original||!client.reconcile||mutationLock.current)return;const c=new AbortController();active.current=c;mutationLock.current=true;setBusy(true);
-  try{await client.reconcile(original,c.signal);if(!c.signal.aborted){setOriginal(null);setRecoveryMessage('Confirmed: your change was saved. The list is up to date.');setError('');reset();reload();refreshAdmission?.();}}
+  try{await client.reconcile(original,c.signal);if(!c.signal.aborted){setOriginal(null);setRecoveryMessage('');showToast('Confirmed: your change was saved. The list is up to date.');setError('');reset();reload();refreshAdmission?.();}}
   catch{if(!c.signal.aborted)setRecoveryMessage('We still can’t tell whether your change was saved. Nothing was sent again. Please check again before re-entering it.');}
   finally{if(active.current===c){active.current=null;mutationLock.current=false;setBusy(false);}}
  }

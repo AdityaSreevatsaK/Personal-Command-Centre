@@ -2,9 +2,19 @@
 // rules for combining days. Pure functions: no storage, network or logging.
 // The limits are technical bounds, not clinical ranges or advice.
 import {date,opaque,validValue} from './domain';
-export type WellnessMetric='weightG'|'steps';
-// Null means not recorded. A recorded zero stays zero.
-export type WellnessDay=Readonly<{date:string;weightG:number|null;steps:number|null}>;
+// Blood sugar (fasting and post prandial) is in mg/dL, blood pressure in mmHg.
+// Technical input limits that catch a slip or another unit; not clinical ranges.
+export const VITALS={fbs:{min:10,max:1000},pp:{min:10,max:1000},systolic:{min:40,max:300},diastolic:{min:20,max:200}} as const;
+export type Vital=keyof typeof VITALS;
+export const VITAL_KEYS=Object.freeze(Object.keys(VITALS)) as readonly Vital[];
+export type WellnessMetric='weightG'|'steps'|Vital;
+export const METRICS:readonly WellnessMetric[]=Object.freeze(['weightG','steps',...VITAL_KEYS]);
+// Null means not recorded. A recorded zero stays zero. A reading that was not taken
+// has no key at all, so days saved before readings existed are unchanged.
+export type WellnessDay=Readonly<{date:string;weightG:number|null;steps:number|null}>&Readonly<Partial<Record<Vital,number>>>;
+export const validReading=(metric:WellnessMetric,v:unknown):v is number=>metric==='weightG'||metric==='steps'?validValue(metric,v):typeof v==='number'&&Number.isSafeInteger(v)&&v>=VITALS[metric].min&&v<=VITALS[metric].max;
+// Blood pressure is one reading: both numbers or neither, the systolic one higher.
+export const validPressure=(systolic:unknown,diastolic:unknown)=>systolic===undefined?diastolic===undefined:typeof systolic==='number'&&typeof diastolic==='number'&&systolic>diastolic;
 // Height and targets are per profile and sealed together with its name. Null means not set.
 export type BodyTargets=Readonly<{heightMm:number|null;targetWeightG:number|null;targetSteps:number|null}>;
 export type WellnessProfile=Readonly<{id:string;slot:1|2;name:string;revision:number}>&BodyTargets;
@@ -60,9 +70,11 @@ export function decodeProfileContent(v:unknown):(Readonly<{name:string}>&BodyTar
 }
 export const encodeProfileContent=(name:string,{heightMm,targetWeightG,targetSteps}:BodyTargets)=>heightMm===null&&targetWeightG===null&&targetSteps===null?{name}:{name,heightMm,targetWeightG,targetSteps};
 export function decodeDay(v:unknown):WellnessDay|null{
- if(!exact(v,['date','weightG','steps'])||!date(v.date)||v.weightG===null&&v.steps===null)return null;
+ const taken=v&&typeof v==='object'?VITAL_KEYS.filter(key=>Object.hasOwn(v,key)):[];
+ if(!exact(v,['date','weightG','steps',...taken])||!date(v.date)||v.weightG===null&&v.steps===null&&taken.length===0)return null;
  if(v.weightG!==null&&!validValue('weightG',v.weightG)||v.steps!==null&&!validValue('steps',v.steps))return null;
- return Object.freeze({date:v.date,weightG:v.weightG as number|null,steps:v.steps as number|null});
+ if(taken.some(key=>!validReading(key,v[key]))||!validPressure(v.systolic,v.diastolic))return null;
+ return Object.freeze({date:v.date,weightG:v.weightG as number|null,steps:v.steps as number|null,...Object.fromEntries(taken.map(key=>[key,v[key] as number]))});
 }
 // The decrypted content of one stored month. An emptied month stays an empty list.
 export function decodeMonth(month:string,v:unknown):readonly WellnessDay[]|null{
@@ -75,14 +87,15 @@ const byDate=(a:WellnessDay,b:WellnessDay)=>a.date<b.date?-1:a.date>b.date?1:0;
 export const withoutDay=(days:readonly WellnessDay[],day:string)=>days.filter(x=>x.date!==day);
 export const withDay=(days:readonly WellnessDay[],day:WellnessDay)=>[...withoutDay(days,day.date),day].sort(byDate);
 export function decodeImportRow(v:unknown):ImportRow|null{
- if(!exact(v,['date','metric','value'])||!date(v.date)||v.metric!=='weightG'&&v.metric!=='steps'||!validValue(v.metric,v.value))return null;
- return Object.freeze({date:v.date,metric:v.metric,value:v.value as number});
+ if(!exact(v,['date','metric','value'])||!date(v.date))return null;
+ const metric=METRICS.find(x=>x===v.metric);
+ return metric&&validReading(metric,v.value)?Object.freeze({date:v.date,metric,value:v.value}):null;
 }
 // Fills only what is not recorded. A saved value is never replaced or added to.
 export function planImport(days:readonly WellnessDay[],rows:readonly ImportRow[]){
  const found=new Map(days.map(day=>[day.date,day])),add:ImportRow[]=[],conflicts:ImportConflict[]=[];let duplicates=0;
  for(const row of rows){
-  const day=found.get(row.date)??{date:row.date,weightG:null,steps:null},saved=day[row.metric];
+  const day=found.get(row.date)??{date:row.date,weightG:null,steps:null},saved=day[row.metric]??null;
   if(saved===row.value)duplicates++;
   else if(saved!==null)conflicts.push(Object.freeze({...row,saved}));
   else{found.set(row.date,Object.freeze({...day,[row.metric]:row.value}));add.push(row);}
@@ -112,6 +125,9 @@ export function decodeCommand(v:unknown,today:string):WellnessCommand|null{
   if(!exact(v,['command','profileId','rows'])||!opaque(v.profileId)||!Array.isArray(v.rows)||v.rows.length<1||v.rows.length>MAX_IMPORT_ROWS)return null;
   const rows:ImportRow[]=[],seen=new Set<string>(),months=new Set<string>();
   for(const raw of v.rows){const row=decodeImportRow(raw);if(!row||row.date>today||seen.has(row.date+row.metric))return null;seen.add(row.date+row.metric);months.add(monthOf(row.date));rows.push(row);}
+  // Half a blood pressure would leave a day that can no longer be read.
+  const pressure=(day:string,metric:'systolic'|'diastolic')=>rows.find(row=>row.date===day&&row.metric===metric)?.value;
+  if(rows.some(row=>(row.metric==='systolic'||row.metric==='diastolic')&&!validPressure(pressure(row.date,'systolic'),pressure(row.date,'diastolic'))))return null;
   return months.size<=MAX_IMPORT_MONTHS?{command,profileId:v.profileId,rows}:null;
  }
  if(command==='save-medical'){

@@ -12,6 +12,7 @@ import {HomeIcon,type HomeIconName} from './HomeIcon';
 import type {NewsRefresh,PublicNews} from './public-news';
 import {failureReason,type Reading} from './resilient-read';
 import {workspaceHref} from './workspace-navigation';
+import {showToast} from '../../core/toast-store';
 // Loading, failed and empty states share one quiet layout.
 export function Note({icon,busy=false,live=false,children}:{icon:HomeIconName;busy?:boolean;live?:boolean;children:React.ReactNode}){return <div className="home-note" data-busy={busy}><span className="home-note-icon"><HomeIcon name={icon}/></span><p role={live?'status':undefined}>{children}</p></div>;}
 // Same-origin pictures only. A missing or broken one leaves the text layout.
@@ -28,19 +29,18 @@ const dueChoices=[['today','Today'],['tomorrow','Tomorrow'],['pick','Pick a date
 export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSaved:()=>void}){
  const state=useSyncExternalStore(port.subscribe,port.getSnapshot),{phase,saved,last,checked}=state;
  const [title,setTitle]=useState(''),[choice,setChoice]=useState<QuickAddDue>('none'),[picked,setPicked]=useState('');
- const field=useRef<HTMLInputElement>(null),seen=useRef(saved),[added,setAdded]=useState(false);
+ const field=useRef<HTMLInputElement>(null),seen=useRef(saved);
  // The port outlives this view, so only a save made while it is open is announced.
- useEffect(()=>{if(seen.current===saved)return;seen.current=saved;setAdded(true);setTitle('');setChoice('none');setPicked('');onSaved();field.current?.focus();},[saved,onSaved]);
+ useEffect(()=>{if(seen.current===saved)return;seen.current=saved;if(last)showToast('Added “'+last.title+'”, '+(last.due?'due '+formatPlannerDeadline(last.due).replace(/ IST$/,''):'with no due date')+'.');setTitle('');setChoice('none');setPicked('');onSaved();field.current?.focus();},[saved,last,onSaved]);
  const locked=phase==='saving'||phase==='checking'||phase==='unconfirmed',command=quickAddCommand(title,choice,picked,now);
- const due=last?.due?'due '+formatPlannerDeadline(last.due).replace(/ IST$/,''):'with no due date';
  return <form className="home-quick" aria-label="Quick add task" onSubmit={event=>{event.preventDefault();if(locked)return;
   // The page clock can lag after sleep, so "today" is worked out again when it is sent.
-  const fresh=quickAddCommand(title,choice,picked,Date.now());if(fresh){setAdded(false);port.submit(fresh);}}}>
-  <div className="home-quick-row"><span className="home-quick-mark"><HomeIcon name="plus"/></span><input ref={field} aria-label="New task" placeholder="Add a task" maxLength={200} autoComplete="off" value={title} readOnly={locked} onChange={event=>{setTitle(event.target.value);setAdded(false);}}/><button type="submit" className="home-quick-add" disabled={!command||locked}>{phase==='saving'?'Adding…':'Add'}</button></div>
+  const fresh=quickAddCommand(title,choice,picked,Date.now());if(fresh)port.submit(fresh);}}>
+  <div className="home-quick-row"><span className="home-quick-mark"><HomeIcon name="plus"/></span><input ref={field} aria-label="New task" placeholder="Add a task" maxLength={200} autoComplete="off" value={title} readOnly={locked} onChange={event=>setTitle(event.target.value)}/><button type="submit" className="home-quick-add" disabled={!command||locked}>{phase==='saving'?'Adding…':'Add'}</button></div>
   <div className="home-quick-due" role="group" aria-label="Due date, optional">{dueChoices.map(([id,label])=><button key={id} type="button" aria-pressed={choice===id} disabled={locked} onClick={()=>setChoice(choice===id?'none':id)}>{label}</button>)}{choice==='pick'&&<input type="date" aria-label="Due date" min={plannerToday(now)} max="2099-12-31" value={picked} disabled={locked} onChange={event=>setPicked(event.target.value)}/>}</div>
   {phase==='unconfirmed'||phase==='checking'?<div className="home-quick-status" role="alert"><p>{checked&&phase!=='checking'?'Still not confirmed. Look for “'+last?.title+'” in your planner before adding it again. Reloading this page clears this message.':'“'+last?.title+'” was sent, but the planner hasn’t confirmed it. It won’t be sent twice.'}</p><button type="button" disabled={phase==='checking'} onClick={port.check}>{phase==='checking'?'Checking…':'Check if it was saved'}</button></div>
   :phase==='refused'?<p className="home-quick-status" role="alert">The planner isn’t accepting changes right now. Nothing was sent, so you can try again.</p>
-  :added&&last?<p className="home-quick-status" role="status">Added “{last.title}”, {due}.</p>:null}
+  :null}
  </form>;
 }
 

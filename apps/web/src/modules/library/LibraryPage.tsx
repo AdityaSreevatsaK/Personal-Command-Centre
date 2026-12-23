@@ -31,9 +31,8 @@ function message(write:LibraryWrite,kind:LibraryKind,drafting:boolean):string{
  const outcome=write.checked?'Checked: your change to '+name+' was not found. Either it was not saved, or it was saved and then changed elsewhere.':name+' was not changed.';
  return outcome+(drafting?' Your text is still here.':'')+' Try again.';
 }
-function WriteStatus({library,write,done,drafting}:{library:Library;write:LibraryWrite|null;done:'saved'|'deleted'|null;drafting:boolean}){
+function WriteStatus({library,write,drafting}:{library:Library;write:LibraryWrite|null;drafting:boolean}){
  return <div className="lib-status" role="status">
-  {done&&<p>{done==='saved'?'Saved.':'Deleted.'}</p>}
   {write&&<div className="lib-notice"><p>{message(write,library.kind,drafting)}</p>
    {write.phase==='unconfirmed'&&<button type="button" className="lib-primary" onClick={library.check}>Check now</button>}
    {write.phase==='changed'&&drafting&&<button type="button" className="lib-primary" onClick={library.saveAsNew}>Save as a new copy</button>}
@@ -73,12 +72,12 @@ function Detail({library,item,busy}:{library:Library;item:OpenItem;busy:boolean}
 }
 export function LibraryPage({library}:{library:Library}){
  const reading=useSyncExternalStore(library.reading.subscribe,library.reading.getSnapshot);
- const {openId,draft,write,done}=useSyncExternalStore(library.editing.subscribe,library.editing.getSnapshot);
+ const {openId,draft,write}=useSyncExternalStore(library.editing.subscribe,library.editing.getSnapshot);
  const [query,setQuery]=useState(''),[tag,setTag]=useState<string|null>(null);
  useEffect(()=>{library.reading.load();return library.reading.cancel;},[library]);
  const text=words[library.kind],{data,pending,failure}=reading;
  const busy=write!==null&&['sending','unconfirmed','checking'].includes(write.phase);
- const status=<WriteStatus library={library} write={write} done={done} drafting={draft!==null}/>;
+ const status=<WriteStatus library={library} write={write} drafting={draft!==null}/>;
  // Typed text outranks the list: it stays on screen whatever the last read said.
  if(draft)return <div className="lib">{status}<Editor key={draft.id} library={library} draft={draft} busy={busy} changed={write?.phase==='changed'}/></div>;
  if(!data)return <div className="lib">{status}<div className="lib-panel"><p role="status">{pending?(failure?'Still trying to load your '+text.many+'…':'Loading your '+text.many+'…'):'Your '+text.many+' couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</p>{!pending&&<button type="button" onClick={library.reading.load}>Try again</button>}</div></div>;
