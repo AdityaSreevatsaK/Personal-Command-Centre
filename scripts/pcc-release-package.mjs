@@ -46,10 +46,17 @@ export function seal(dir,source,tree,lock){
  fs.writeFileSync(path.join(dir,'manifest.json'),bytes,{flag:'wx',mode:0o600});
  return sha(bytes);
 }
+// One descriptor for the checks and the read, so the file cannot be swapped in between.
+function readManifest(file){
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+ try{
+  const s=fs.fstatSync(fd);if(!s.isFile()||fs.lstatSync(file).isSymbolicLink()||s.size>16384)fail();
+  return fs.readFileSync(fd);
+ }finally{fs.closeSync(fd);}
+}
 export function verify(dir,source,tree,lock,digest){
  if(!/^[a-f0-9]{64}$/.test(digest))fail();
- const p=path.join(dir,'manifest.json'),s=fs.lstatSync(p);if(!s.isFile()||s.isSymbolicLink()||s.size>16384)fail();
- const raw=fs.readFileSync(p);if(sha(raw)!==digest)fail();
+ const raw=readManifest(path.join(dir,'manifest.json'));if(sha(raw)!==digest)fail();
  const value=JSON.parse(raw.toString('utf8'));
  // Enumerate the exact full directory without moving the manifest or trusting
  // path names supplied by the manifest.
