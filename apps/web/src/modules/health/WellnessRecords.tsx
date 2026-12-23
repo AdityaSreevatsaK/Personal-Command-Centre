@@ -52,7 +52,7 @@ function EntryForm({client,write,data,today,day,onDone}:Omit<Props,'fresh'|'prof
 function BodyFigures({profile,days,busy,onEdit}:{profile:WellnessProfile;days:readonly WellnessDay[];busy:boolean;onEdit:()=>void}){
  const {heightMm,targetWeightG,targetSteps}=profile,weighed=days.filter(day=>day.weightG!==null).at(-1);
  const bmi=heightMm!==null&&weighed?bmiOf(weighed.weightG!,heightMm):null;
- return <section className="wellness-panel" aria-label="Height and targets"><div className="wellness-heading"><h3>Height and targets</h3><button type="button" disabled={busy} onClick={onEdit}>Edit height and targets</button></div>
+ return <section className="wellness-panel wellness-targets" aria-label="Height and targets"><div className="wellness-heading"><h3>Height and targets</h3><button type="button" disabled={busy} onClick={onEdit}>Edit height and targets</button></div>
   <dl className="wellness-figures">
    <Figure label="BMI" value={bmi===null?'Not available':bmi.toFixed(1)} rating={bmi===null?null:rateWeight(weighed!.weightG!,heightMm!)} detail={bmi!==null?'From the weight on '+formatDay(weighed!.date):heightMm===null?'Set your height to see BMI':'Add a weight to see BMI'}/>
    <Figure label="Height" value={heightMm===null?'Not set':heightMm/10+' cm'} detail={heightMm===null?'Set your height':'Used for BMI'}/>
@@ -61,7 +61,7 @@ function BodyFigures({profile,days,busy,onEdit}:{profile:WellnessProfile;days:re
   </dl></section>;
 }
 export function WellnessRecords({client,write,profile,data,today,fresh}:Props){
- const [range,setRange]=useState<WellnessRange>(30),[open,setOpen]=useState<Open>(null),[limit,setLimit]=useState(BATCH),[typed,setTarget]=useState<string|null>(null);
+ const [range,setRange]=useState<WellnessRange>('all'),[open,setOpen]=useState<Open>(null),[limit,setLimit]=useState(BATCH),[typed,setTarget]=useState<string|null>(null);
  // Until a value is picked, the steps highlight follows the profile's step target.
  const target=typed??String(profile.targetSteps??'');
  const {days}=data,sugar=days.some(hasSugar),pressure=days.some(hasPressure),columns=4+Number(sugar)+Number(pressure),busy=blocked(write)||!fresh,close=()=>setOpen(null),weight=summarise(days,'weightG',range,today),steps=summarise(days,'steps',range,today);
@@ -78,7 +78,7 @@ export function WellnessRecords({client,write,profile,data,today,fresh}:Props){
   {open?.kind==='add'&&<EntryForm client={client} write={write} data={data} today={today} day={null} onDone={close}/>}
   {open?.kind==='targets'&&<TargetsForm client={client} write={write} profile={profile} onDone={close}/>}
   {days.length===0?open===null&&<><div className="wellness-panel wellness-empty"><h3>No entries yet</h3><p>Add today’s weight, steps, blood sugar or blood pressure, or import your history from a CSV file.</p></div>{body}</>:<>
-   <dl className="wellness-figures"><Figure label="Latest weight" rating={latestRating} value={weight.latest?kilograms(weight.latest.value)+' kg':'Not recorded'} detail={weight.latest?formatDay(weight.latest.date):period}/><Figure label="Weight change" value={weight.change===null?'Not available':(weight.change>0?'+':weight.change<0?'−':'')+kilograms(Math.abs(weight.change))+' kg'} detail={weight.change===null?'Needs two records '+period:'First to latest record '+period}/><Figure label="Average steps" rating={averageRating} value={steps.average===null?'Not recorded':steps.average.toLocaleString('en-GB')} detail={steps.recorded?'Over '+steps.recorded+(steps.recorded===1?' recorded day':' recorded days'):period}/></dl>
+   <dl className="wellness-figures"><Figure label="Latest weight" rating={latestRating} value={weight.latest?kilograms(weight.latest.value)+' kg':'Not recorded'} detail={weight.latest?formatDay(weight.latest.date):period}/><Figure label="Weight change" value={weight.change===null?'Not available':(weight.change>0?'+':weight.change<0?'−':'')+kilograms(Math.abs(weight.change))+' kg'} detail={weight.change===null?(range==='all'?'Needs two records':'Needs two records '+period):(range==='all'?'First to latest record':'First to latest record '+period)}/><Figure label="Average steps" rating={averageRating} value={steps.average===null?'Not recorded':steps.average.toLocaleString('en-GB')} detail={steps.recorded?'Over '+steps.recorded+(steps.recorded===1?' recorded day':' recorded days'):period}/></dl>
    {body}
    <VitalFigures days={days} today={today}/>
    <VitalCharts days={days} range={range} today={today} period={period}/>
