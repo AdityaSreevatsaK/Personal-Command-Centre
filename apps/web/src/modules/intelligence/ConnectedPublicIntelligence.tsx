@@ -3,6 +3,7 @@ import './intelligence-editorial.css';
 import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {workspaceHref} from '../workspace/workspace-navigation';
+import {ViewLink} from '../workspace/ViewLink';
 import {NewsImage} from './NewsImage';
 import {LABELS,READER_SOURCE_LABELS,buildDailyPublicBrief,filterNews,homeTopStories,newsDay,type Category,type Headline} from './public-intelligence-model';
 import {newsNotice} from '../workspace/home-briefing';
@@ -24,8 +25,8 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
  // Arriving on a linked desk starts with an empty search, so nothing hides its stories.
  const arrivedOnDesk=useRef(desk!==null),[query,setQuery]=useState(()=>desk?'':savedSearch.get(news)??'');
  const shownCategory:Category|'all'=desk??'all',pageTop=useRef<HTMLElement>(null);
- const setCategory=(category:Category|'all')=>navigate(workspaceHref('intelligence',category==='all'?undefined:{view:'desk',desk:category})!);
- const clearFilters=()=>{setQuery('');setCategory('all')};
+ const deskHref=(category:Category|'all')=>workspaceHref('intelligence',category==='all'?undefined:{view:'desk',desk:category})!;
+ const clearFilters=()=>{setQuery('');navigate(deskHref('all'))};
  useEffect(()=>{if(arrivedOnDesk.current)pageTop.current?.scrollIntoView({block:'start'});},[!view]);
  useEffect(()=>{savedSearch.set(news,query);},[news,query]);
  useEffect(()=>{if(!active)return;if(page==='calendar')news.calendar.load();else news.open();return()=>source.cancel();},[news,page,source,active]);
@@ -48,12 +49,12 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
   {lagging&&<p role={pending?'status':'alert'} className="intel-notice">{lagging}{!pending&&<> <button type="button" onClick={source.load}>Try again</button></>}</p>}
   {notice&&brief?.data&&<p role="status" className="intel-caption">{notice}</p>}
   {!view?(!failure&&<p role="status" className="intel-notice">{page==='calendar'?'Loading festival dates…':'Loading saved headlines…'}</p>):page==='briefing'?<>
-   <div className="intel-filter"><div role="group" aria-label="Filter news categories"><button type="button" aria-pressed={shownCategory==='all'} onClick={()=>setCategory('all')}>All desks</button>{daily?.categories.filter(g=>g.entries.length).map(g=><button type="button" key={g.category} aria-pressed={shownCategory===g.category} onClick={()=>setCategory(g.category)}>{LABELS[g.category]} <span>{g.entries.length}</span></button>)}</div><label>Search headlines <input value={query} maxLength={120} onChange={e=>setQuery(e.target.value)} placeholder="Search title or publisher" /></label>{query||shownCategory!=='all'?<button type="button" onClick={clearFilters}>Clear filters</button>:null}</div>
+   <div className="intel-filter"><div role="group" aria-label="Filter news categories"><ViewLink href={deskHref('all')} selected={shownCategory==='all'}>All desks</ViewLink>{daily?.categories.filter(g=>g.entries.length).map(g=><ViewLink key={g.category} href={deskHref(g.category)} selected={shownCategory===g.category}>{LABELS[g.category]} <span>{g.entries.length}</span></ViewLink>)}</div><label>Search headlines <input value={query} maxLength={120} onChange={e=>setQuery(e.target.value)} placeholder="Search title or publisher" /></label>{query||shownCategory!=='all'?<button type="button" onClick={clearFilters}>Clear filters</button>:null}</div>
    {!brief?.data?<p role="status" className="intel-notice">{notice}</p>:count===0?<p role="status" className="intel-notice">{daily?.distinctCount?'No headlines match this search or category. '+daily.distinctCount+' saved under All desks.':'The saved headlines are more than a day old. Choose Refresh sources to update them.'}</p>:<>
     {lead?<article className="intel-lead">{lead.primary.image?<a className="intel-lead-image" href={lead.primary.url} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true"><NewsImage key={lead.primary.image} name={lead.primary.image}/></a>:null}<div className="intel-lead-text"><div className="intel-kicker">Top story · {LABELS[lead.primary.category]}</div><h3><a href={lead.primary.url} target="_blank" rel="noopener noreferrer">{lead.primary.title}</a></h3>{about(lead.primary)}<a className="intel-link" href={lead.primary.url} target="_blank" rel="noopener noreferrer">Read at {lead.primary.publisher}</a>{others(lead.alternatives)}</div></article>:null}
     <div className="intel-desks">{shown.map(g=>{const rest=g.entries.filter(e=>e!==lead);return rest.length?<section className="intel-desk" data-count={Math.min(rest.length,5)} key={g.category} aria-label={LABELS[g.category]}><div className="intel-desk-heading"><h3>{LABELS[g.category]}</h3><span>{g.entries.length===1?'1 story':g.entries.length+' stories'}{g.today?' · '+g.today+' today':''}</span></div><div className="intel-card-list">{rest.map(({primary:h,alternatives})=><article className="intel-story" key={h.id}>{h.image?<NewsImage key={h.image} name={h.image}/>:null}<div className="intel-story-text"><h4><a href={h.url} target="_blank" rel="noopener noreferrer">{h.title}</a></h4>{about(h)}{others(alternatives)}</div></article>)}</div></section>:null;})}</div>
    </>}
    {view.sources?<details className="intel-sources"><summary>Where this comes from · {available} available, {view.sources.filter(x=>x.status==='stale').length} older or stale, {view.sources.filter(x=>x.status==='unavailable').length} unavailable</summary><p className="intel-caption">At most one retrieval per feed every six hours. A cached read does not force a new retrieval.</p><div className="intel-source-grid">{view.sources.map(x=><article key={x.source} className="intel-source"><strong>{READER_SOURCE_LABELS[x.source]}</strong><span className="intel-chip" data-state={x.status}>{x.status==='stale'?'Older / stale':x.status}</span><small>Observed {x.observedAt===null?'not yet':ist(x.observedAt)+' IST'}</small><small>Next eligible {x.nextAttemptAt===null?'now':ist(x.nextAttemptAt)+' IST'}</small></article>)}</div></details>:null}
-  </>:!calendar?.data?<p role="status" className="intel-notice">Calendar unavailable.</p>:<FestivalYear key={date??''} rows={calendar.data} focusDate={date} filter={festivals} onFilter={filter=>navigate(workspaceHref('calendar',{view:'filter',filter})!)}/>} 
+  </>:!calendar?.data?<p role="status" className="intel-notice">Calendar unavailable.</p>:<FestivalYear key={date??''} rows={calendar.data} focusDate={date} filter={festivals} filterHref={filter=>workspaceHref('calendar',{view:'filter',filter})!}/>} 
  </section>;
 }

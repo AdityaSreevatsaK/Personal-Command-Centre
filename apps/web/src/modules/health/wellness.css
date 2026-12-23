@@ -10,14 +10,14 @@
 .wellness-empty{justify-items:center;text-align:center}.wellness-empty p{max-width:52ch;color:var(--subtext)}
 .wellness-mark{display:grid;place-items:center;width:52px;height:52px;border-radius:16px;background:var(--pale);color:var(--accent)}
 .wellness-loading{min-height:160px;place-items:center;color:var(--subtext)}
-.pcc-workspace .wellness button{min-height:36px;padding:7px 14px;border:1px solid var(--border);border-radius:11px;background:var(--bg);color:var(--text);font-size:13.5px}
+.pcc-workspace .wellness :is(button,:where(a.ws-view)){min-height:36px;padding:7px 14px;border:1px solid var(--border);border-radius:11px;background:var(--bg);color:var(--text);font-size:13.5px}
 .pcc-workspace .wellness button.wellness-primary{border-color:var(--accent);background:var(--accent);color:var(--accent-ink);font-weight:650}
 .pcc-workspace .wellness button.wellness-danger{border-color:currentColor;font-weight:650}
 .pcc-workspace .wellness button.wellness-quiet{background:transparent;border-color:transparent;color:var(--accent)}
 .wellness-actions,.wellness-profiles{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .wellness-segment{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
-.pcc-workspace .wellness .wellness-segment button{border-color:transparent;background:transparent;overflow-wrap:anywhere}
-.pcc-workspace .wellness .wellness-segment button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);font-weight:650}
+.pcc-workspace .wellness .wellness-segment :is(button,:where(a.ws-view)){border-color:transparent;background:transparent;overflow-wrap:anywhere}
+.pcc-workspace .wellness .wellness-segment :is(button,:where(a.ws-view)):is([aria-pressed=true],[aria-current=true]){border-color:var(--accent);background:var(--pale);font-weight:650}
 .wellness-notice{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 16px;border-radius:14px;background:var(--pale)}.wellness-notice[data-empty=true]{padding:0;background:transparent}.wellness-notice[data-phase=refused],.wellness-notice[data-phase=unconfirmed]{border:1px solid var(--accent)}
 .wellness-form{display:grid;gap:12px;min-width:0}
 .wellness-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}

@@ -6,6 +6,7 @@ import {StretchPanel,WellnessChart} from './WellnessChart';
 import {PacerImportPanel} from './PacerImportPanel';
 import {Figure,hasPressure,hasSugar,PressureCell,SugarCell,VitalCharts,VitalFigures,vitalsText} from './WellnessVitals';
 import {bmiOf} from '../../../../api/src/modules/health/domain';
+import {ViewLink} from '../workspace/ViewLink';
 import {blocked,ChangedNotice,ConfirmDelete,TargetsForm,useCheckedSave,useOpeningFocus} from './WellnessForms';
 type Props={client:WellnessClient;write:WellnessWrite;profile:WellnessProfile;data:WellnessDays;today:string;fresh:boolean};
 type Open=Readonly<{kind:'add'|'import'|'targets'}>|Readonly<{kind:'edit'|'delete';day:WellnessDay}>|null;
@@ -60,7 +61,7 @@ function BodyFigures({profile,days,busy,onEdit}:{profile:WellnessProfile;days:re
    <Figure label="Target steps" value={targetSteps===null?'Not set':targetSteps.toLocaleString('en-GB')} detail={targetSteps===null?'Set a step target':'Each day'}/>
   </dl></section>;
 }
-export function WellnessRecords({client,write,profile,data,today,fresh,range,onRange}:Props&{range:WellnessRange;onRange:(range:WellnessRange)=>void}){
+export function WellnessRecords({client,write,profile,data,today,fresh,range,rangeHref}:Props&{range:WellnessRange;rangeHref:(range:WellnessRange)=>string}){
  const [open,setOpen]=useState<Open>(null),[limit,setLimit]=useState(BATCH),[typed,setTarget]=useState<string|null>(null);
  // Until a value is picked, the steps highlight follows the profile's step target.
  const target=typed??String(profile.targetSteps??'');
@@ -74,7 +75,7 @@ export function WellnessRecords({client,write,profile,data,today,fresh,range,onR
  const latestRating=weight.latest&&profile.heightMm!==null?rateWeight(weight.latest.value,profile.heightMm):null;
  const averageRating=steps.average!==null&&profile.targetSteps!==null?rateSteps(steps.average,profile.targetSteps):null;
  return <>
-  <div className="wellness-toolbar"><div className="wellness-segment" role="group" aria-label="Period">{RANGES.map(({value,label})=><button key={label} type="button" aria-pressed={range===value} onClick={()=>onRange(value)}>{label}</button>)}</div><div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen({kind:'add'})}>Add entry</button><button type="button" disabled={busy} onClick={()=>setOpen({kind:'import'})}>Import a CSV file</button></div></div>
+  <div className="wellness-toolbar"><div className="wellness-segment" role="group" aria-label="Period">{RANGES.map(({value,label})=><ViewLink key={label} href={rangeHref(value)} selected={range===value}>{label}</ViewLink>)}</div><div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen({kind:'add'})}>Add entry</button><button type="button" disabled={busy} onClick={()=>setOpen({kind:'import'})}>Import a CSV file</button></div></div>
   {open?.kind==='add'&&<EntryForm client={client} write={write} data={data} today={today} day={null} onDone={close}/>}
   {open?.kind==='targets'&&<TargetsForm client={client} write={write} profile={profile} onDone={close}/>}
   {days.length===0?open===null&&<><div className="wellness-panel wellness-empty"><h3>No entries yet</h3><p>Add today’s weight, steps, blood sugar or blood pressure, or import your history from a CSV file.</p></div>{body}</>:<>
