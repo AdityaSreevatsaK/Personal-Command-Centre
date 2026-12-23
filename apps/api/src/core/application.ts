@@ -17,7 +17,7 @@ export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 // requires an aggregate independent-proof protocol, not sequential stale release.
 export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
-export interface PreferencesPort {read(context:ApplicationContext):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
+export interface PreferencesPort {read(context:ApplicationContext,report?:(reason:string)=>void):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
 export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',library:'notes',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],library:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
@@ -139,7 +139,10 @@ export function createApplication(ports:ApplicationPorts){
      const v=preferences(result.data);return v?ok(v,v.revision):fail('UNAVAILABLE',id);
     }
     if(request.method!=='GET')return method(ports.preferences.update?'GET, PATCH':'GET');
-    const v=preferences(await ports.preferences.read(ctx));return v&&await freshRelease(request,ctx)?ok(v,v.revision):fail('UNAVAILABLE',id);
+    let reason='RESULT_INVALID';
+    const v=preferences(await ports.preferences.read(ctx,code=>{reason=code;}));if(v){if(await freshRelease(request,ctx))return ok(v,v.revision);reason='SCOPE_CHANGED';}
+    // A fixed code for the signed-in owner's network log; the error body is unchanged.
+    const refused=fail('UNAVAILABLE',id);refused.headers.set('X-PCC-Reason',reason);return refused;
    }
    if(path===WEATHER_PATH&&ports.weather){
     if(url.search)return fail('INVALID_INPUT',id);if(request.method!=='GET')return method('GET');
