@@ -3,7 +3,7 @@ import React from 'react';
 import type {Vital,WellnessDay} from '../../../../api/src/modules/health/wellness';
 import {buildSeries,carriedIn,formatDay,formatPressure,formatValue,ratePressure,rateSugar,rangeStart,summarise,type Rating,type WellnessRange} from './wellness-series';
 import {WellnessChart} from './WellnessChart';
-const SUGAR=[{metric:'fbs',name:'FBS',title:'Fasting blood sugar (FBS)'},{metric:'pp',name:'PP',title:'Post prandial blood sugar (PP)'}] as const;
+const SUGAR=[{metric:'fbs',name:'FBS'},{metric:'pp',name:'PP'}] as const;
 export const hasSugar=(day:WellnessDay)=>day.fbs!==undefined||day.pp!==undefined;
 export const hasPressure=(day:WellnessDay)=>day.systolic!==undefined;
 export function Level({rating}:{rating:Rating}){return <span className="wellness-level" data-level={rating.level}>{rating.label}</span>;}
@@ -28,12 +28,11 @@ export function VitalFigures({days,today}:{days:readonly WellnessDay[];today:str
   </dl></section>;
 }
 export function VitalCharts({days,range,today,period}:{days:readonly WellnessDay[];range:WellnessRange;today:string;period:string}){
- const start=rangeStart(days,range,today),of=(metric:Vital)=>({series:buildSeries(days,metric,range,today),latest:summarise(days,metric,range,today).latest,enters:carriedIn(days,metric,start,today)});
- const sugar=SUGAR.filter(({metric})=>days.some(day=>day[metric]!==undefined)),pressure=days.some(hasPressure);
- if(!sugar.length&&!pressure)return null;
- const upper=pressure?of('systolic'):null,lower=pressure?of('diastolic'):null;
+ const start=rangeStart(days,range,today),of=(metric:Vital)=>({series:buildSeries(days,metric,range,today),summary:summarise(days,metric,range,today),enters:carriedIn(days,metric,start,today)});
+ const sugar=days.some(hasSugar),pressure=days.some(hasPressure),empty='No reading recorded '+period+'.';
+ if(!sugar&&!pressure)return null;
  return <div className="wellness-charts">
-  {sugar.map(({metric,title})=>{const {series,latest,enters}=of(metric);return <section key={metric} className="wellness-panel" aria-label={title+' graph'}><WellnessChart key={metric+range} series={series} metric={metric} title={title} latest={latest} enters={enters} empty={'No reading recorded '+period+'.'}/></section>;})}
-  {upper&&lower&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} series={upper.series} metric="systolic" title="Blood pressure" latest={upper.latest} enters={upper.enters} pair={lower.latest?{series:lower.series,latest:lower.latest.value,enters:lower.enters}:undefined} empty={'No reading recorded '+period+'.'}/></section>}
+  {sugar&&<section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...of('fbs')} metric="fbs" title="Blood sugar" name="Fasting (FBS)" second={{name:'Post meal (PP)',...of('pp')}} empty={empty}/></section>}
+  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...of('systolic')} metric="systolic" title="Blood pressure" name="Systolic (upper number)" second={{name:'Diastolic (lower number)',...of('diastolic')}} empty={empty}/></section>}
  </div>;
 }

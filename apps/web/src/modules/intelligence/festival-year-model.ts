@@ -24,7 +24,7 @@ const DETAILS:Readonly<Record<string,Detail>>={
   ],
   "ugadi-holiday": [
     "holiday",
-    "Notified leave date coincides with the Yugadi observance."
+    "Kannada lunar New Year."
   ],
   "ambedkar-jayanti": [
     "holiday",
@@ -64,7 +64,7 @@ const DETAILS:Readonly<Record<string,Detail>>={
   ],
   "deepavali": [
     "holiday",
-    "Notified Deepavali leave; Lakshmi Puja is shown separately on 29 October."
+    "Lakshmi Puja is on 29 October."
   ],
   "kannada-rajyotsava": [
     "holiday",
@@ -88,11 +88,11 @@ const DETAILS:Readonly<Record<string,Detail>>={
   ],
   "mahanavami": [
     "holiday",
-    "Government weekly-holiday note lists 9 October, while regional Navami is 8 October."
+    "Regional Navami is 8 October."
   ],
   "vijaya-dashami": [
     "holiday",
-    "Government weekly-holiday note lists 10 October, while regional Dasara is 9 October."
+    "Regional Dasara is 9 October."
   ],
   "christmas": [
     "other",
@@ -124,7 +124,7 @@ const DETAILS:Readonly<Record<string,Detail>>={
   ],
   "krishna-janmashtami": [
     "hindu",
-    "Krishna's birth. Drik Bengaluru gives 25 August; the state restricted holiday and other traditions give 24 August."
+    "Krishna's birth. Some traditions observe it on 24 August."
   ],
   "yugadi": [
     "hindu",
@@ -196,11 +196,11 @@ const DETAILS:Readonly<Record<string,Detail>>={
   ],
   "ayudha-observance": [
     "hindu",
-    "Honours tools, vehicles and instruments. Regional panchang gives 8 October; government note lists 9 October."
+    "Honours tools, vehicles and instruments."
   ],
   "dasara-observance": [
     "hindu",
-    "Victory of good over evil and auspicious learning. Official Mysuru procession date needs confirmation; government note lists 10 October."
+    "Victory of good over evil and auspicious learning. Official Mysuru procession date needs confirmation."
   ],
   "kaveri-sankramana": [
     "hindu",
@@ -208,7 +208,7 @@ const DETAILS:Readonly<Record<string,Detail>>={
   ],
   "deepavali-observance": [
     "hindu",
-    "Festival of lights and Lakshmi worship; notified leave is 30 October."
+    "Festival of lights and Lakshmi worship."
   ],
   "bali-padyami": [
     "hindu",
@@ -240,7 +240,7 @@ const DETAILS:Readonly<Record<string,Detail>>={
   ],
   "huttari": [
     "hindu",
-    "Kodagu harvest festival; the local general holiday does not extend to Bengaluru."
+    "Kodagu harvest festival."
   ],
   "independence-day": [
     "holiday",
@@ -256,7 +256,7 @@ const DETAILS:Readonly<Record<string,Detail>>={
   ],
   "christmas-eve": [
     "other",
-    "Christian preparation for Christmas; state restricted holiday."
+    "Christian preparation for Christmas."
   ],
   "champa-shashti-2026": [
     "hindu",
@@ -280,7 +280,7 @@ const DETAILS:Readonly<Record<string,Detail>>={
   ],
   "christmas-eve-2026": [
     "other",
-    "Christian preparation for Christmas; state restricted holiday."
+    "Christian preparation for Christmas."
   ],
   "christmas-2026": [
     "other",
@@ -308,7 +308,7 @@ const DETAILS:Readonly<Record<string,Detail>>={
   ],
   "shankaracharya-jayanti": [
     "hindu",
-    "Honours Adi Shankaracharya, teacher of Advaita. The state list gives 11 May; some panchangs give 10 May."
+    "Honours Adi Shankaracharya, teacher of Advaita. Some panchangs give 10 May."
   ],
   "bhimana-amavasya": [
     "hindu",
@@ -377,23 +377,32 @@ const MAJOR:ReadonlyMap<string,string>=new Map([
  ['christmas','Christmas']
 ]);
 export const isMajorFestival=(e:Pick<Festival,'id'>):boolean=>MAJOR.has(e.id);
-// The everyday name of a major festival; any other row keeps its reviewed title.
-export const festivalTitle=(e:Pick<Festival,'id'|'title'>):string=>MAJOR.get(e.id)??e.title;
+// Source titles carry notes such as "(notified date)" that are not part of the name.
+export const festivalName=(title:string):string=>title.replace(/ \(notified (?:date|holiday)\)$/,'');
+// The everyday name of a major festival; any other row keeps its reviewed name.
+export const festivalTitle=(e:Pick<Festival,'id'|'title'>):string=>MAJOR.get(e.id)??festivalName(e.title);
 const RESTRICTED=new Set(['madhva-navami','rama-navami','buddha-purnima','varalakshmi-vrat','gowri-habba','ananta-vrata','vishwakarma','kaveri-sankramana','huttari','monthi-fest','christmas-eve','christmas-eve-2026','new-years-day','jumat-ul-vida','ramanujacharya-jayanti','shankaracharya-jayanti','rig-upakarma','yajur-upakarma','narayana-guru-jayanti']);
 const WEEKLY=new Set(['mahavira-jayanti','basaveshwara-jayanti','eid-milad','mahanavami','vijaya-dashami','independence-day','guru-nanak-jayanti','shab-e-barat','onam','kamana-habba']);
 export function festivalDetail(e:Festival):Detail{return DETAILS[e.id]??['other','Consult the reviewed source for observance details.'];}
-export function festivalLeave(e:Festival):string|null{
- if(e.kind==='public_holiday')return 'Notified public holiday';
- if(e.id==='krishna-janmashtami')return 'Restricted holiday on 24 August; this calendar gives 25 August';
- if(e.id==='yugadi')return 'Notified public holiday on this date';
- if(e.id==='christmas')return 'Falls on a fourth Saturday, already a weekly holiday; no additional general holiday';
- if(e.id==='kailpodh')return 'Local holiday in Kodagu only';
- if(e.id==='kaveri-sankramana'||e.id==='huttari')return 'Restricted holiday; general holiday in Kodagu only';
- if(RESTRICTED.has(e.id))return 'Restricted holiday for state government employees';
- if(WEEKLY.has(e.id))return 'Government note; no additional general holiday';
+const GENERAL='General holiday';
+// An empty tag is a date on the government list with no leave of its own: it
+// stays under Government holidays without a tag.
+function leaveTag(e:Festival):string|null{
+ if(e.kind==='public_holiday'||e.id==='yugadi')return GENERAL;
+ if(e.id==='krishna-janmashtami')return 'Restricted holiday 24 Aug';
+ if(e.id==='christmas')return '';
+ if(e.id==='kailpodh')return 'Kodagu holiday';
+ if(e.id==='kaveri-sankramana'||e.id==='huttari')return 'Restricted holiday · general in Kodagu';
+ if(RESTRICTED.has(e.id))return 'Restricted holiday';
+ if(WEEKLY.has(e.id))return '';
  return null;
 }
-export function festivalMatches(e:Festival,filter:FestivalFilter):boolean{if(filter==='major')return isMajorFestival(e);const [kind]=festivalDetail(e);return filter==='all'||(filter==='holiday'?(kind==='holiday'||festivalLeave(e)!==null):kind===filter);}
+// The Government holidays list already says a date is a holiday, so only the other kinds are tagged there.
+export function festivalLeave(e:Festival,filter:FestivalFilter):string|null{
+ const tag=leaveTag(e);
+ return !tag||(filter==='holiday'&&tag===GENERAL)?null:tag;
+}
+export function festivalMatches(e:Festival,filter:FestivalFilter):boolean{if(filter==='major')return isMajorFestival(e);const [kind]=festivalDetail(e);return filter==='all'||(filter==='holiday'?(kind==='holiday'||leaveTag(e)!==null):kind===filter);}
 const MONTHS=['2026-12',...Array.from({length:12},(_,i)=>'2027-'+String(i+1).padStart(2,'0'))];
 const istDay=(now:number)=>new Date(now+330*60000).toISOString().slice(0,10);
 export type FestivalMonth=Readonly<{month:string;label:string;rows:readonly Festival[]}>;

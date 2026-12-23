@@ -159,7 +159,6 @@
 /* The device's contrast settings reach every theme: secondary text and boundaries take the strongest colours. */
 @media(prefers-contrast:more){.pcc-workspace[data-theme][data-density]{--subtext:var(--text);--border:var(--text);--line:var(--text);--weekend-line:var(--warm)}}
 @media(forced-colors:active){.home-week ol>li[data-today=true]{border-color:Highlight}}
-.ws-settings .ws-credits{margin:10px 0 0;font-size:12px}
 /* The greeting always takes one line: it shrinks to the width of its column. */
 .home-hello{flex:1 1 auto;align-self:stretch;container-type:inline-size}
 .pcc-workspace[data-density] .home-greeting h2{white-space:nowrap;font-size:min(clamp(2rem,3.4vw,3.2rem),calc(100cqi / var(--greeting-ems,12)))}

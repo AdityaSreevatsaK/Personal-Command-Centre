@@ -3,6 +3,7 @@ import {airQualityBand,daysAhead,hourLabel,hoursAhead,istDate,umbrellaAdvice,uvB
 import {formatPlannerTime} from '../productivity/planner-presentation';
 import {failureReason,staleNotice,type Reading} from '../workspace/resilient-read';
 import {createWeatherClient} from './weather-client';
+import {workspaceHref} from '../workspace/workspace-navigation';
 import './weather.css';
 const OLD=45*60000;
 const degrees=(value:number)=>Math.round(value)+'°';
@@ -25,8 +26,8 @@ function Extreme({name,value,at}:{name:'High'|'Low';value:number;at:string|undef
 function Today({day,dry}:{day:WeatherDay;dry:boolean}){
  return <p className="weather-today"><span>Today<span className="weather-hidden">’s high/low</span></span> <Extreme name="High" value={day.high} at={day.highAt}/> <Extreme name="Low" value={day.low} at={day.lowAt}/>{!dry&&day.rain!==null&&<> <span>Rain {percent(day.rain)}</span></>}</p>;
 }
-function Forecast({weather,now}:{weather:Weather;now:number}){
- const {current}=weather,hours=hoursAhead(weather,now,8),outlook=weatherOutlook(weather,now);
+function Forecast({weather,now,count=8}:{weather:Weather;now:number;count?:number}){
+ const {current}=weather,hours=hoursAhead(weather,now,count),outlook=weatherOutlook(weather,now);
  // Matched by date, so an older reading never passes another day off as today.
  const today=weather.days.find(d=>d.date===istDate(now));
  return <div className="weather-body">
@@ -38,7 +39,7 @@ function Forecast({weather,now}:{weather:Weather;now:number}){
 }
 const UMBRELLA:Readonly<Record<Umbrella,string>>={take:'Carry an umbrella',maybe:'An umbrella may help',no:'No umbrella needed',unknown:'Rain chances not available'};
 const OLD_AIR=3*3600000;
-// Not yet on the homepage. The credit travels with the readings it covers.
+// Shown on the weather page. The credit travels with the readings it covers.
 export function AirSummary({weather,now}:{weather:Weather;now:number}){
  const air=weather.air&&now-Date.parse(weather.air.observedAt)<OLD_AIR?weather.air:null,{uv}=weather.current;
  const today=daysAhead(weather,now)[0],peak=today?.date===new Date(now+330*60000).toISOString().slice(0,10)?today.uv:null;
@@ -49,25 +50,35 @@ export function AirSummary({weather,now}:{weather:Weather;now:number}){
   <small><a href="https://open-meteo.com/en/docs/air-quality-api" target="_blank" rel="noopener noreferrer">Air quality and UV by Open-Meteo.com, using Copernicus (CAMS) air data</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></small>
  </div>;
 }
-// Stateless view, so previews can show every state without a request.
-export function WeatherPanel({reading,now,retry}:{reading:Reading<Weather>;now:number;retry:()=>void}){
+const weekday=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'});
+// Every forecast day with its high and low, and the hour each is expected.
+function Days({weather,now}:{weather:Weather;now:number}){
+ const today=istDate(now);
+ return <ul className="weather-days" aria-label="Forecast by day">{daysAhead(weather,now).map(day=><li key={day.date}><strong>{day.date===today?'Today':weekday.format(new Date(day.date+'T00:00:00Z'))}</strong><span><WeatherIcon code={day.code} day/>{weatherCondition(day.code).text}</span><Extreme name="High" value={day.high} at={day.highAt}/><Extreme name="Low" value={day.low} at={day.lowAt}/><span>Rain {percent(day.rain)}</span></li>)}</ul>;
+}
+// Stateless view, so previews can show every state without a request. `detail` is the weather page.
+export function WeatherPanel({reading,now,retry,detail=false}:{reading:Reading<Weather>;now:number;retry:()=>void;detail?:boolean}){
  const {data,pending,failure}=reading,asOf=data?formatPlannerTime(data.observedAt):'';
  const old=data!==null&&now-Date.parse(data.observedAt)>=OLD;
  const status=!data?(pending?(failure?'Still trying to reach the weather service…':'Checking the weather…'):'The weather couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'):failure?staleNotice(reading,asOf):(old?'Older reading · ':'Updated ')+asOf;
- return <section className="weather-card" aria-label="Weather" data-weather={!data?(pending?'loading':'unavailable'):failure||old?'stale':'ready'}>
-  <header><h3>{data?data.label:'Weather'}</h3><small role="status">{status}</small></header>
-  {data?<Forecast weather={data} now={now}/>:pending&&<div className="weather-waiting" aria-hidden="true"/>}
+ const title=data?data.label:'Weather';
+ return <section className={'weather-card '+(detail?'weather-page':'home-hit-panel')} aria-label="Weather" data-weather={!data?(pending?'loading':'unavailable'):failure||old?'stale':'ready'}>
+  <header><h3>{detail?title:<a className="home-stretch" href={workspaceHref('weather')!}>{title}</a>}</h3><small role="status">{status}</small></header>
+  {data?<Forecast weather={data} now={now} count={detail?24:8}/>:pending&&<div className="weather-waiting" aria-hidden="true"/>}
+  {detail&&data&&<><Days weather={data} now={now}/><AirSummary weather={data} now={now}/></>}
   {!pending&&failure&&<button type="button" onClick={retry}>Try again</button>}
   <footer><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo.com</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>, rounded</footer>
  </section>;
 }
 // Self-contained: loads after the page has drawn and keeps its data only while mounted.
-export function WeatherCard(){
+function LiveWeather({detail}:{detail:boolean}){
  const [client]=useState(()=>createWeatherClient()),[now,setNow]=useState(Date.now),reading=useSyncExternalStore(client.subscribe,client.getSnapshot);
  useEffect(()=>{
   const tick=()=>{setNow(Date.now());if(document.visibilityState==='visible')client.open();};
   client.open();const timer=setInterval(tick,60000);document.addEventListener('visibilitychange',tick);
   return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick);client.close();};
  },[client]);
- return <WeatherPanel reading={reading} now={now} retry={client.load}/>;
+ return <WeatherPanel reading={reading} now={now} retry={client.load} detail={detail}/>;
 }
+export const WeatherCard=()=><LiveWeather detail={false}/>;
+export const WeatherPage=()=><LiveWeather detail/>;
