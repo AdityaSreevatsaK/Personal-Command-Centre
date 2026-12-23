@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave,stepStretches,rateBmi,rateSteps,rateSugar,ratePressure}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -115,9 +115,8 @@ test('step stretches ride over short breaks and end on frequent or long ones',()
  a.deepEqual(runs('hhhlhlhlhhh'),[[1,7,5],[9,11,3]],'a third break within seven days ends it');
  a.deepEqual(runs('hhllllhh'),[],'fewer than three days at or over are not a stretch');
 });
-test('BMI bands and the steps rule change exactly at their limits',()=>{
+test('BMI bands change exactly at their limits',()=>{
  a.deepEqual([18.4,18.5,22.9,23,24.9,25].map(x=>rateBmi(x).label),['Underweight','Healthy','Healthy','Overweight','Overweight','Obese']);
- a.deepEqual([8000,7999,6000,5999].map(x=>rateSteps(x,8000).level),['good','caution','caution','poor']);
 });
 test('height and targets are stored sealed and a rename keeps them',async t=>{
  const f=await fixture(t);await f.put(profile(1,'Synthetic One'));

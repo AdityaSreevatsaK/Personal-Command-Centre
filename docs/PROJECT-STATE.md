@@ -41,6 +41,8 @@ The material below is retained historical evidence, not the current activation o
 
 Success confirmations (saves and confirmed receipt checks) show as a green top-right toast that closes itself. Failed or unconfirmed writes stay on their page as before. Wellness no longer offers to rename a saved profile; the API is unchanged.
 
+On inner pages the Back arrow sits beside the page heading (in the left margin on wide screens) instead of taking its own row. Wellness summary tiles are compact, height and targets are edited from a pencil button, and only BMI, blood sugar and blood pressure carry a colour-coded level.
+
 ## Historical roadmap and checkpoints
 
 **Evidence snapshot: 20 December 2026.** Source master inspected at cac179a5efdce9ab3cfbedf03c440da901f993d45542b24a383389967f13a484; protected hosted release at 2750caa7ada5abc5e0698ef7090180d6e72176f256b9741e9d9ec6b3eeba99f3. Recheck live refs, PRs, code, CI and deployment before substantial work. This is not a runtime configuration or activation approval.
