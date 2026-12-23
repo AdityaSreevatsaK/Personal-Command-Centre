@@ -1,4 +1,4 @@
--- PROPOSED, not numbered and not applied. Tables for the encrypted Wellness page.
+-- Optional, applied only by the owner: tables for the encrypted Wellness page.
 -- Additive only: no existing table is read, changed or copied, and nothing is seeded.
 -- "sealed" holds ciphertext from apps/api/src/core/private-records.ts. Readable here:
 -- the owner id, random profile and record ids, the profile position, the record type,

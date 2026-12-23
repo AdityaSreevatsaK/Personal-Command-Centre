@@ -13,7 +13,4 @@ Owner-only private notes and reusable prompts, at `#/notes` and `#/prompts`. Sig
 
 ## Activation
 
-Until both steps are done the two pages say "Not set up yet" and nothing else changes. Each needs owner approval.
-
-1. Add the `PCC_PRIVATE_DATA_KEY` production secret ([format and backup](../operations/PAGES-PRODUCTION-CICD.md)).
-2. Back up D1, then apply `migrations/proposed/private_notes.sql`. First give it a number, move it into `migrations/hosted-pilot/` and extend the pins and stages in `scripts/pcc-production-schema-gate.mjs`: the gate admits no unexpected table, so applying the SQL without that release change blocks later releases.
+Until the owner adds the `PCC_PRIVATE_DATA_KEY` secret and applies `migrations/optional/0011_private_records.sql`, the two pages say "Not set up yet" and nothing else changes. Follow [switching on private records](../operations/PAGES-PRODUCTION-CICD.md#switching-on-private-records-notes-prompts-wellness); each production step needs owner approval.

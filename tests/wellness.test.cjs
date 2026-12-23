@@ -9,7 +9,7 @@ const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf
 // Synthetic owner, session and key only.
 async function fixture(t,{tables=true}={}){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec('PRAGMA foreign_keys=ON');
- for(const name of ['hosted-pilot/0001_auth.sql','hosted-pilot/0002_scope_preferences.sql',...(tables?['proposed/wellness.sql']:[])])db.exec(sql(name));
+ for(const name of ['hosted-pilot/0001_auth.sql','hosted-pilot/0002_scope_preferences.sql',...(tables?['optional/0012_wellness_records.sql']:[])])db.exec(sql(name));
  const now=Date.now()-2000,expires=now+60000;
  db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,1,1,1)').run('owner','issuer','subject');
  db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,1,?,?,?,0)').run('hash','session','owner','issuer','subject',expires-28800000,expires,'sealed');

@@ -1,4 +1,4 @@
--- PROPOSED, not numbered or applied: private notes and prompts, later task notes.
+-- Optional, applied only by the owner: private notes and prompts, later task notes.
 -- Title, body, tags and pin exist only inside sealed, as ciphertext. The key is
 -- a Worker secret and never reaches this database.
 -- A deleted record keeps its id, revision and times, never its content, so a

@@ -632,7 +632,7 @@ test('private notes: unavailable without key or table, sealed in D1, no silent o
  const send=(path,method,headers,body,e=env)=>f.req(path,method,{...w,...headers},e,body===undefined?undefined:JSON.stringify(body)),task=key=>f.req('/api/v1/tasks','POST',{...w,'Idempotency-Key':key},env,JSON.stringify({title:'Synthetic '+key,due:null,priority:'normal',category:null}));
  // No key, a malformed key, or no table: only notes are unavailable.
  for(const e of [f.env,{...env,PCC_PRIVATE_DATA_KEY:'AB'.repeat(32)},env]){a.deepEqual(await list(e),{available:false});a.equal((await send(notes,'POST',{'Idempotency-Key':'early'},{id,content:content('Early')},e)).status,503);a.equal((await f.req('/api/v1/tasks?limit=25','GET',h,e)).status,200);}
- f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/proposed/private_notes.sql'),'utf8'));a.deepEqual(await list(),{available:true,items:[],nextCursor:null});
+ f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0011_private_records.sql'),'utf8'));a.deepEqual(await list(),{available:true,items:[],nextCursor:null});
  const create={id,content:content('Synthetic title')};
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1','X-CSRF-Token':'x'.repeat(43)},create)).status,401);a.equal((await send(notes,'POST',{'Idempotency-Key':'n1',Origin:'https://foreign.invalid'},create)).status,403);a.equal((await send(notes,'POST',{},create)).status,400);
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1'},{id,content:content('Large','x'.repeat(32769))})).status,400);

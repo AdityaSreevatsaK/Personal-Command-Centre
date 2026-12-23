@@ -1,4 +1,4 @@
-import {DatabaseSync} from 'node:sqlite';import fs from 'node:fs';import test from 'node:test';import assert from 'node:assert/strict';import {prefix,schemaEqual,ready,gatewayReady,readReply,initialOnly,migrationPins,pinnedFiles,referenceSchema,verifyCompatibleSchema,retainedDiagnosticDDL,schemaSQL,diagnosticEmptySQL,readD1,policyNames,verifyRemote} from '../scripts/pcc-production-schema-gate.mjs';
+import {DatabaseSync} from 'node:sqlite';import fs from 'node:fs';import test from 'node:test';import assert from 'node:assert/strict';import {prefix,schemaEqual,ready,gatewayReady,readReply,initialOnly,migrationPins,pinnedFiles,referenceSchema,verifyCompatibleSchema,retainedDiagnosticDDL,schemaSQL,diagnosticEmptySQL,readD1,policyNames,verifyRemote,optionalMigrationPins,pinnedOptionalFiles,historySQL,readySQL,gatewaySQL} from '../scripts/pcc-production-schema-gate.mjs';
 test('exact P0/P1/P2 history and deny gap/extra/duplicate',()=>{const n=migrationPins.map(x=>x.name);for(const k of [7,8,9,10])assert.equal(prefix(n.slice(0,k),migrationPins),k);for(const x of [n.filter((_,i)=>i!==4),[n[0],n[0]],[...n,'0010.sql']])assert.throws(()=>prefix(x,migrationPins));});
 test('full locked migration schema construction with FK on',()=>{const f=pinnedFiles('migrations/hosted-pilot',fs.readdirSync('migrations/hosted-pilot').filter(n=>n.endsWith('.sql')).length);for(const n of [2,7,8,9,10].filter(n=>n<=f.length)){const s=referenceSchema(f,n);assert.equal(schemaEqual(s,s),true);assert.throws(()=>schemaEqual(s.slice(1),s));} });
 test('read-only, current authority, Gateway retention, initial emptiness',()=>{assert.equal(ready({authorities:1,current:1,open_attempts:0,guards:0}),true);assert.throws(()=>ready({authorities:1,current:1,open_attempts:1,guards:0}));assert.throws(()=>readReply({success:true,result:[{success:true,results:[],meta:{changed_db:true}}]}));assert.throws(()=>gatewayReady({gateway:1,retained:0}));assert.throws(()=>initialOnly({n:1}));});
@@ -22,4 +22,22 @@ for(const name of ['PCC_OWNER_PRESENTATION','PCC_WEATHER_LOCATION','PCC_PRIVATE_
  }
  await assert.rejects(gate(8,{[name]:secret}),/PCC_POLICY_DENIED/);
  await assert.rejects(gate(9,{PCC_PUBLIC_AI_POLICY:secret}),/PCC_POLICY_DENIED/);
+});
+test('stage 9 passes with no, either or both optional tables, and only when history matches the schema',async()=>{
+ const files=pinnedFiles('migrations/hosted-pilot',9),optional=pinnedOptionalFiles(),[records,wellness]=optional,db='01234567-0123-0123-0123-0123456789ab',secret={type:'secret_text'};
+ assert.deepEqual(optional.map(x=>x.name),optionalMigrationPins.map(x=>x.name));
+ const run=(applied,{history=applied.map(x=>x.name),key=false}={})=>{
+  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
+  files.forEach((f,i)=>{if(i===8)sql.exec("INSERT INTO tx_authority VALUES('schema-fixture','schema-recipient',NULL,NULL,1,1,1,0,0,0)");sql.exec(f.sql);});
+  for(const f of applied)sql.exec(f.sql);
+  const names=[...files.map(x=>x.name),...history],rows={[historySQL]:()=>names.map(name=>({name})),[schemaSQL]:()=>sql.prepare(schemaSQL).all(),[readySQL]:()=>[{authorities:1,current:1,open_attempts:0,guards:0}],[gatewaySQL]:()=>[{gateway:1,retained:1}]};
+  return verifyRemote({stage:9,files,db,
+   pagesRequest:async()=>({result:{name:'taiyou-home',subdomain:'taiyou-home.pages.dev',production_branch:'release-pilot-verified',deployment_configs:{production:{compatibility_date:'2025-12-01',compatibility_flags:['fetch_redirect_error'],fail_open:false,d1_databases:{DB:{id:db}},env_vars:Object.fromEntries([...policyNames(9),...(key?['PCC_PRIVATE_DATA_KEY']:[])].map(k=>[k,secret]))},preview:{}}}}),
+   d1Request:async(route,method,body)=>route.endsWith('/query')?{success:true,result:[{success:true,results:rows[body.sql](),meta:{changed_db:false}}]}:{result:{uuid:db,name:'pcc-hosted-synthetic-pilot-db'}}}).finally(()=>sql.close());
+ };
+ for(const applied of [[],[records],[wellness],optional])for(const key of [false,true])assert.equal(await run(applied,{key}),true);
+ await assert.rejects(run([records],{history:[]}),/PCC_SCHEMA_DRIFT/,'table applied outside the migration history');
+ await assert.rejects(run([],{history:[records.name]}),/PCC_SCHEMA_DRIFT/,'history without its table');
+ await assert.rejects(run([records],{history:[records.name,records.name]}),/PCC_HISTORY_DENIED/);
+ await assert.rejects(run([],{history:['0013_unknown.sql']}),/PCC_HISTORY_DENIED/);
 });
