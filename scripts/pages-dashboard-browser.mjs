@@ -8,9 +8,19 @@ import {spawn,spawnSync} from 'node:child_process';import {createServer} from 'n
 import {fileURLToPath} from 'node:url';
 import {festivalPaths} from './pcc-festival-assets.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function until(fn,ms=30000){const end=Date.now()+ms;while(Date.now()<end){const v=await fn();if(v)return v;await sleep(100);}throw Error('Browser dashboard deadline');}
+// The deadline error names what was unmet: the condition's source, or `describe`, which
+// must return only fixed state names, never page text or values.
+async function until(fn,describe){
+ const end=Date.now()+30000;while(Date.now()<end){const v=await fn();if(v)return v;await sleep(100);}
+ throw Error('Browser dashboard deadline: '+(describe?await Promise.resolve().then(describe).catch(()=>'state unreadable'):String(fn).slice(0,300)));
+}
 async function cdp(port,targetId){
- const page=await until(async()=>{const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(3000)})).json();return pages.find(x=>x.type==='page'&&(!targetId||x.id===targetId));});
+ // The DevTools endpoint can refuse or stall while Chromium is still starting, so retry.
+ let failure='none';
+ const page=await until(async()=>{
+  try{const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(3000)})).json();return pages.find(x=>x.type==='page'&&(!targetId||x.id===targetId));}
+  catch(error){failure=error.name;return false;}
+ },()=>'no DevTools page target, last request error: '+failure);
  const u=new URL(page.webSocketDebuggerUrl);
  assert.equal(u.hostname,'127.0.0.1');assert.equal(u.port,String(port));assert.equal(u.protocol,'ws:');
  const ws=new WebSocket(u.href);await new Promise((ok,no)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',no,{once:true});});
@@ -163,7 +173,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    return;
   }
   if(briefing){
-   await until(verified);await until(()=>b.run('document.querySelector(".home-overview")?.dataset.overview==="ready"&&document.querySelector(".home-news[data-briefing]")?.dataset.briefing==="ready"&&document.querySelector(".home-news .home-lead")?.textContent.startsWith("Synthetic ")&&["ready","unavailable"].includes(document.querySelector(".weather-card")?.dataset.weather)'));const overviewReads=apiReads.length;assert.ok(overviewReads<=13,'admitted Overview request budget, including one automatic refresh and one forecast');assert.equal(apiReads.filter(path=>path==='/api/v1/weather').length,1);assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,1);await sleep(1000);assert.equal(apiReads.length,overviewReads,'admitted Overview idle requests');console.log('PCC_BROWSER_ADMITTED_OVERVIEW_API_READS='+overviewReads);
+   const homeState=()=>b.run('(()=>{const q=s=>document.querySelector(s),lead=q(".home-news .home-lead");return {overview:q(".home-overview")?.dataset.overview??"absent",briefing:q(".home-news[data-briefing]")?.dataset.briefing??"absent",lead:!lead?"absent":lead.textContent.startsWith("Synthetic ")?"synthetic":"other",weather:q(".weather-card")?.dataset.weather??"absent"}})()');
+   await until(verified);await until(async()=>{const s=await homeState();return s.overview==='ready'&&s.briefing==='ready'&&s.lead==='synthetic'&&['ready','unavailable'].includes(s.weather);},async()=>JSON.stringify({...await homeState(),sourceCalls:sourceCalls()}));const overviewReads=apiReads.length;assert.ok(overviewReads<=13,'admitted Overview request budget, including one automatic refresh and one forecast');assert.equal(apiReads.filter(path=>path==='/api/v1/weather').length,1);assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,1);await sleep(1000);assert.equal(apiReads.length,overviewReads,'admitted Overview idle requests');console.log('PCC_BROWSER_ADMITTED_OVERVIEW_API_READS='+overviewReads);
    assert.equal(sourceCalls(),6,'an empty news cache is filled once from the homepage');assert.deepEqual(moduleReads,['/api/v1/intelligence/v2'],'one cached read supplies news and festivals');
    assert.equal(await b.run('(()=>{const g=document.querySelector(".home-greeting");return g?.dataset.sky==="living"&&["dawn","day","dusk","night"].includes(g.dataset.phase)&&(g.dataset.phase!=="night"||document.querySelector(".sky-body")?.style.left.endsWith("%"))&&document.querySelector(".sky-land img")?.getAttribute("src")==="/assets/pcc-scene-"+g.dataset.phase+".webp"&&!!document.querySelector(".home-news")&&/\\d:\\d\\d (am|pm)/.test(document.querySelector(".home-clock")?.textContent??"")})()'),true,'living sky renders under the production content policy');
    await until(()=>b.run('document.querySelector(".sky-land")?.dataset.loaded==="true"'));
