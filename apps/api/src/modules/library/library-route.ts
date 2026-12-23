@@ -64,8 +64,7 @@ export function createLibraryRoute(port:LibraryPort|null,current:(r:Request,c:Ap
    const write=await command(r,kind,target);if(typeof write==='string')return fail(write,id);
    if(!await current(r,c))return fail('UNAVAILABLE',id);
    const result=await store.write(c,write,deadline);
-   if(result.state==='changed')return fail('PRECONDITION_FAILED',id);
-   if(result.state==='full')return fail('CONFLICT',id);
+   if(result.state!=='saved')return fail(result.state==='changed'?'PRECONDITION_FAILED':'CONFLICT',id);
    return await current(r,c)?ok(result.stamp,write.op==='create'?201:200):fail('UNAVAILABLE',id);
   }catch(error){return fail(error instanceof BadInput?'INVALID_INPUT':'UNAVAILABLE',id);}
  };
