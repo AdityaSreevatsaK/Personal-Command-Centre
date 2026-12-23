@@ -39,8 +39,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   const gen=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore',timeout:30000});assert.equal(gen.status,0);
   const certificate=fs.readFileSync(cert),spki=createHash('sha256').update(new X509Certificate(certificate).publicKey.export({type:'spki',format:'der'})).digest('base64');
   const web=path.join(root,'dist/web');f.env.ASSETS={async fetch(r){
-   const p=new URL(r.url).pathname,relative=p==='/'?'index.html':p.slice(1);assert.ok(relative==='index.html'||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(relative)||["assets/taiyou-sun-dark.webp","assets/taiyou-sun-light.webp","assets/taiyou-favicon-transparent-dark.svg","assets/taiyou-favicon-transparent-light.svg","assets/pcc-scene-dawn.webp","assets/pcc-scene-day.webp","assets/pcc-scene-dusk.webp","assets/pcc-scene-night.webp","assets/pcc-scene-night-phone.webp","assets/pcc-moon.webp",...festivalPaths("assets/")].includes(relative));
-   return new Response(fs.readFileSync(path.join(web,relative)),{headers:{'Content-Type':relative.endsWith('.js')?'application/javascript':relative.endsWith('.css')?'text/css':relative.endsWith('.webp')?'image/webp':relative.endsWith('.svg')?'image/svg+xml':'text/html; charset=utf-8'}});
+   const p=new URL(r.url).pathname,relative=p==='/'?'index.html':p.slice(1);assert.ok(relative==='index.html'||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(relative)||["assets/taiyou-sun-dark.webp","assets/taiyou-sun-light.webp","assets/taiyou-favicon-transparent-dark.svg","assets/taiyou-favicon-transparent-light.svg","assets/pcc-scene-dawn.webp","assets/pcc-scene-day.webp","assets/pcc-scene-dusk.webp","assets/pcc-scene-night.webp","assets/pcc-scene-night-phone.webp","assets/pcc-moon.webp","assets/taiyou.webmanifest",...festivalPaths("assets/")].includes(relative));
+   return new Response(fs.readFileSync(path.join(web,relative)),{headers:{'Content-Type':relative.endsWith('.js')?'application/javascript':relative.endsWith('.css')?'text/css':relative.endsWith('.webp')?'image/webp':relative.endsWith('.svg')?'image/svg+xml':relative.endsWith('.webmanifest')?'application/manifest+json':'text/html; charset=utf-8'}});
   }};
   // Signed synthetic cookie via the existing in-process OIDC fixture; no live OAuth.
   const cb=await f.login(),session=cookie(cb,'__Host-pcc-session');assert.ok(session);
@@ -241,7 +241,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    }
    const visible=(name,status)=>b.run('(()=>{const item=[...('+section+'?.querySelectorAll("li")??[])].find(x=>x.querySelector("h3")?.textContent==='+lit(name)+');return !!item'+(status?'&&item.querySelector("p")?.textContent.startsWith('+lit(({open:'Open',complete:'Complete'})[status]+' ·')+')':'')+'})()');
    const task='Synthetic browser task',edited='Synthetic browser task edited',goal='Synthetic browser goal';
-   await nav();await title(task);await button('Capture task');await until(()=>visible(task,'open'));
+   await nav();await button('Add task');await title(task);await button('Capture task');await until(()=>visible(task,'open'));
    // Local presentation controls must not issue domain or session requests.
    const beforeFilter=apiReads.length,search=section+'?.querySelector("input[type=search]")';
    async function filter(value){await b.run('(()=>{const x='+search+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');}
@@ -254,7 +254,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    console.log('PCC_PRODUCTIVITY_LOCAL_FILTER_GETS=0 mobile_width=390');
    await button('Edit',task);await title(edited);await button('Save changes');await until(()=>visible(edited,'open'));
    await button('Complete',edited);await until(()=>visible(edited,'complete'));
-   await button('Goals');
+   await button('Goals');await button('Add goal');
    await until(()=>b.run('('+section+')?.querySelector("fieldset:not(:disabled) legend")?.textContent==="New goal"'));
    await title(goal);await button('Create item');await until(()=>visible(goal,'open'));
    await button('Add milestone',goal);
@@ -276,7 +276,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await b.run('window.confirm=()=>true;true');await button('Delete',goal);
    await until(async()=>!(await visible(goal))&&f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='goal' AND json_extract(payload,'$.deleted')=1").get().n===1);
    await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await button('Goals');await until(()=>b.run('('+section+')?.textContent.includes("No items on this page.")'));
-   const migration=await b.run('(()=>{const x='+section+';const d=[...x.querySelectorAll("details")].find(y=>y.querySelector("summary")?.textContent.includes("Import and export"));d.open=true;return d.textContent.includes("Import and rollback require verified write admission and durable recovery")&&!Array.from(d.querySelectorAll("button")).some(y=>/^Import [0-9]/.test(y.textContent)&&!y.disabled)})()');
+   const migration=await b.run('(()=>{const x='+section+';const d=[...x.querySelectorAll("details")].find(y=>y.querySelector("summary")?.textContent.includes("Import and export"));d.open=true;return d.textContent.includes("Import and rollback are not yet enabled for this workspace.")&&!Array.from(d.querySelectorAll("button")).some(y=>/^Import [0-9]/.test(y.textContent)&&!y.disabled)})()');
    assert.equal(migration,true);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,9);
    assert.equal(f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='task' AND json_extract(payload,'$.title')=? AND json_extract(payload,'$.status')='complete' AND revision=3").get(edited).n,1);
    // A separately bootstrapped signed tab must retain the route without Overview fetch.

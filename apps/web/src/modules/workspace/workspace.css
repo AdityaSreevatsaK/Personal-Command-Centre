@@ -61,4 +61,4 @@ html,body,#root{margin:0;min-height:100%;font-family:Inter,"Segoe UI",-apple-sys
 /* Native links match former button surfaces; action buttons remain buttons. */
 .pcc-workspace a.ws-brand,.pcc-workspace a.ws-icon-button{color:var(--text);text-decoration:none}
 .pcc-workspace .ws-header-start a.ws-brand:hover{background:var(--pale)}
-.pcc-workspace .ws-controls a.ws-icon-button{min-height:38px;border-radius:10px}
+.pcc-workspace .ws-controls a.ws-icon-button{min-height:44px;border-radius:10px}
