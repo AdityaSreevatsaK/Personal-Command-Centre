@@ -42,9 +42,9 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const absent=pending?(failure?'Still trying to reach your planner…':'Checking your planner…'):expired&&!failure?'Today has changed. Refresh to check current deadlines.':'Your planner summary couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.';
  const sky=skyAt(now),sentence=prioritySentence(data),next=data?[...data.today.items,...data.upcoming.items].find(item=>Date.parse(item.due)>now):undefined;
  const today=indiaDateKey(now),greeting=greetingAt(now)+(displayName?', '+displayName:'')+'.';
- // Seven dates cover the week strip; the card shows the first three.
+ // The card shows the first three.
  const festivals=useMemo(()=>news.data?upcomingFestivals(news.data,Date.parse(today+'T12:00:00+05:30'),7):[],[news.data,today]);
- const week=weekAhead(data,festivals.flatMap(({festival:{id,date},title,sameDay})=>[{id,title,date},...sameDay.map(other=>({id:id+':'+other,title:other,date}))]),now);
+ const week=weekAhead(data,news.data?.calendar.data??[],now);
  const showWeek=data!==null||festivals.length>0||port!==undefined&&pending;
  return <section className="home-overview" aria-label="Dashboard overview" data-overview={!port?'not-connected':pending?'loading':!data?'unavailable':failure?'stale':'ready'}>
   <div className="home-greeting" data-sky={style} data-phase={sky.phase}>{style==='living'&&<SkyScene sky={sky}/>}

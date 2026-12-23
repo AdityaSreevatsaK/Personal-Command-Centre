@@ -19,7 +19,8 @@ Successor integration after the annual calendar: private scoped display name, dy
 
 - Quick add for tasks, a week-ahead strip, application shortcuts and a photographic banner for dawn, day, dusk and night. An uncertain quick add is checked with its original key and never sent twice.
 - The banner photos are CC0 1.0 and the moon is credited NASA imagery; see [productivity](modules/productivity.md).
-- The festival card uses the Festivals page pictures and names. Its headline is today’s festival, or else the next one, from the whole reviewed calendar; the rows below it and the week strip add only later major festivals. The weather card is compact, and short news desks share a row.
+- The festival card uses the Festivals page pictures and names. Its headline is today’s festival, or else the next one, from the whole reviewed calendar; the rows below it add only later major festivals. The weather card is compact, and short news desks share a row.
+- The week-ahead strip tints Saturday and Sunday, outlines today, and lists every reviewed calendar date in its seven days, not only major festivals.
 
 ### 23 December 2026: news desks (source, not yet deployed)
 
