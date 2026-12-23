@@ -13,7 +13,12 @@ Successor integration after the annual calendar: private scoped display name, dy
 - Planner summary: database round trips cut from 29 to 8. Homepage reads retry a bounded number of times and keep the last good data in memory only, labelled as not current. The cause of the live failures is not proven.
 - News: refresh accepts the browser's empty POST body, and headlines are fetched automatically once per session when nothing is saved.
 - Homepage: the festival card leads with the date, and Entertainment opens in the same tab.
-- Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. The card is not on the homepage until it is integrated there.
+- Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. It sits beside today’s priorities.
+
+### 23 December 2026: homepage (source, not yet deployed)
+
+- Quick add for tasks, a week-ahead strip, application shortcuts and a photographic banner for dawn, day, dusk and night. An uncertain quick add is checked with its original key and never sent twice.
+- The licences of the dawn, day and dusk photos are unconfirmed; see [productivity](modules/productivity.md). Resolve them before release.
 
 ### 23 December 2026: news desks (source, not yet deployed)
 

@@ -31,7 +31,21 @@ Internal destinations are root-relative fragment links: /#/overview, /#/news, /#
 ## Homepage banner and briefing
 
 - The banner sky follows Bengaluru sunrise and sunset. `sky-model.ts` calculates it in the browser; it does not read the device location or call a service. The moon shows an approximate phase.
-- The view is one 2400 × 800 WebP per phase, `apps/web/public/assets/pcc-scene-{dawn,day,dusk,night}.webp`, transparent above the hills so the live sky shows through. Only the current phase loads, plus `pcc-moon.webp` at night; drawn hills are the fallback. To replace a file keep its name and size, then update its blob hash in `scripts/pcc-pages-package.mjs` and `scripts/pcc-release-package.mjs`.
+- Each phase is one opaque WebP photo with its own sky in `apps/web/public/assets/`: `pcc-scene-{dawn,day,dusk}.webp` (2600 × 1180) and `pcc-scene-night.webp` (3200 × 1100), with `pcc-scene-night-phone.webp` (1080 × 1500) at 900 px and below. Only the current phase loads, plus `pcc-moon.webp` at night, where the moon moves and passes behind the peak. Drawn hills are the fallback.
+- To replace a photo keep its name and size, strip all metadata, then update its blob hash in `scripts/pcc-pages-package.mjs`, `scripts/pcc-release-package.mjs` and `scripts/pcc-release-source.mjs`.
+
+| Asset | Source | Edits | Licence |
+| --- | --- | --- | --- |
+| Dawn | Photo of sunrise above the clouds at Haleakala | Mirrored, cropped, sky extended, toned | Unconfirmed: the original names no creator or licence |
+| Day | Photo of the Dolomites; the original names OLDSKOOL as creator and rights holder | Mirrored, cropped, toned | Unconfirmed: the original states no licence |
+| Dusk | The same Dolomites photo | As day, with the sky and light recoloured | Unconfirmed, as day |
+| Night, night-phone | Photo of Silverthorne credited to Nathan Anderson | Cropped, toned | Recorded earlier as CC0; not verifiable from the original file |
+| Moon | Credited to NASA's Scientific Visualization Studio | Cropped to the disc | Recorded earlier as NASA imagery; not verifiable from the original file |
+
+Confirm every unconfirmed licence before release.
+
 - **Living sky** or **Calm** is chosen in Appearance and stored on the device only.
-- One cached news read supplies both the news and festival cards. Opening the homepage never acquires news. Older coverage is labelled with the time it was last updated.
+- One cached news read supplies both the news and festival cards. Opening the homepage acquires news only when nothing is saved, once per session. Older coverage is labelled with the time it was last updated.
+- The news card shows at most five stories, each above the importance threshold and no more than two days old, with the publisher’s picture when there is one. A quiet day shows fewer or none; nothing is added as filler.
+- The weather card reads `/api/v1/weather` on its own. Its failure stays inside the card.
 - The next festival uses reviewed observances and leaves out leave-only rows.
