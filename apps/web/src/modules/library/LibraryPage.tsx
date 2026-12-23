@@ -1,0 +1,100 @@
+import React,{useEffect,useState,useSyncExternalStore} from 'react';
+import {bodyBytes,LIBRARY_LIMITS,type LibraryKind} from '../../../../../packages/shared-core/private-library';
+import {formatPlannerInstant} from '../productivity/planner-presentation';
+import {failureReason,staleNotice} from '../workspace/resilient-read';
+import {allTags,draftContent,draftDirty,findItems,isOpen,untitled,type Draft,type Library,type LibraryWrite,type OpenItem} from './library-client';
+import './library.css';
+const words:Readonly<Record<LibraryKind,Readonly<{one:string;many:string;add:string;body:string}>>>={
+ note:{one:'note',many:'notes',add:'New note',body:'Note'},
+ prompt:{one:'prompt',many:'prompts',add:'New prompt',body:'Prompt'}
+};
+function CopyButton({text,name}:{text:string;name:string}){
+ const [result,setResult]=useState<'Copied'|'Copy failed'|null>(null);
+ useEffect(()=>{if(!result)return;const timer=setTimeout(()=>setResult(null),2000);return()=>clearTimeout(timer);},[result]);
+ const copy=()=>{void navigator.clipboard.writeText(text).then(()=>setResult('Copied'),()=>setResult('Copy failed'));};
+ return <button type="button" aria-label={'Copy '+name} onClick={copy}><span aria-live="polite">{result??'Copy'}</span></button>;
+}
+function problem({fields}:Draft):string|null{
+ if(draftContent(fields))return null;
+ if(!fields.title.trim()&&!fields.body.trim())return 'Add a title or some text to save.';
+ if(bodyBytes(fields.body)>LIBRARY_LIMITS.bodyBytes)return 'The text is too long to save. The limit is 32 KB.';
+ return 'Use at most '+LIBRARY_LIMITS.tags+' tags of up to '+LIBRARY_LIMITS.tag+' characters each.';
+}
+function message(write:LibraryWrite,kind:LibraryKind,drafting:boolean):string{
+ const name='“'+write.title+'”';
+ if(write.phase==='sending')return (write.operation==='delete'?'Deleting ':'Saving ')+name+'…';
+ if(write.phase==='checking')return 'Checking what happened to '+name+'…';
+ if(write.phase==='unconfirmed')return 'No answer came back, so '+name+' may or may not have changed.'+(write.checked?' It is still not confirmed. Try the check again shortly.':'');
+ if(write.phase==='full')return 'You have reached the limit of '+LIBRARY_LIMITS.records+' '+words[kind].many+'. Delete one, then try again.';
+ if(write.phase==='changed')return name+' was changed or deleted elsewhere, so nothing was overwritten.'+(drafting?' Your text is still here: save it as a new copy, or cancel to see the newer version.':' The newer version is shown.');
+ return (write.checked?'Checked: ':'')+name+' was not changed.'+(drafting?' Your text is still here.':'')+' Try again.';
+}
+function WriteStatus({library,write,done,drafting}:{library:Library;write:LibraryWrite|null;done:'saved'|'deleted'|null;drafting:boolean}){
+ return <div className="lib-status" role="status">
+  {done&&<p>{done==='saved'?'Saved.':'Deleted.'}</p>}
+  {write&&<div className="lib-notice"><p>{message(write,library.kind,drafting)}</p>
+   {write.phase==='unconfirmed'&&<button type="button" className="lib-primary" onClick={library.check}>Check now</button>}
+   {write.phase==='changed'&&drafting&&<button type="button" className="lib-primary" onClick={library.saveAsNew}>Save as a new copy</button>}
+  </div>}
+ </div>;
+}
+function Editor({library,draft,busy,changed}:{library:Library;draft:Draft;busy:boolean;changed:boolean}){
+ const [discarding,setDiscarding]=useState(false);
+ const {fields}=draft,text=words[library.kind],dirty=draftDirty(draft),reason=problem(draft);
+ // A conflicting revision can only be kept as a copy, which has its own button.
+ const blocked=busy||changed||reason!==null||draft.revision!==null&&!dirty;
+ return <form className="lib-panel lib-editor" aria-label={(draft.revision===null?'New ':'Edit ')+text.one} onSubmit={event=>{event.preventDefault();if(!blocked)library.save();}}>
+  <h3>{(draft.revision===null?'New ':'Edit ')+text.one}</h3>
+  <fieldset disabled={busy}>
+   <label>Title<input value={fields.title} maxLength={LIBRARY_LIMITS.title} onChange={event=>library.change({title:event.target.value})}/></label>
+   <label>{text.body}<textarea value={fields.body} rows={14} onChange={event=>library.change({body:event.target.value})}/></label>
+   <label>Tags, separated by commas<input value={fields.tags} autoCapitalize="none" onChange={event=>library.change({tags:event.target.value})}/></label>
+   <label className="lib-check"><input type="checkbox" checked={fields.pinned} onChange={event=>library.change({pinned:event.target.checked})}/> Pin to the top</label>
+  </fieldset>
+  {dirty&&reason&&<p className="lib-muted" role="alert">{reason}</p>}
+  {discarding?<div className="lib-actions"><span>Discard what you typed?</span><button type="button" className="lib-danger" disabled={busy} onClick={library.discard}>Discard</button><button type="button" onClick={()=>setDiscarding(false)}>Keep editing</button></div>
+   :<div className="lib-actions"><button type="submit" className="lib-primary" disabled={blocked}>Save</button><button type="button" disabled={busy} onClick={()=>{if(dirty)setDiscarding(true);else library.discard();}}>Cancel</button></div>}
+ </form>;
+}
+function Detail({library,item,busy}:{library:Library;item:OpenItem;busy:boolean}){
+ const [deleting,setDeleting]=useState(false);
+ const {content}=item,name=content.title||untitled(library.kind);
+ return <article className="lib-panel lib-detail" aria-label={name}>
+  <button type="button" className="lib-back" onClick={()=>library.open(null)}>Back to all {words[library.kind].many}</button>
+  <h3>{name}</h3>
+  <p className="lib-muted">{content.pinned?'Pinned · ':''}Updated {formatPlannerInstant(item.updatedAt)}</p>
+  {content.tags.length>0&&<ul className="lib-tags" aria-label="Tags">{content.tags.map(tag=><li key={tag}>{tag}</li>)}</ul>}
+  <div className="lib-body">{content.body}</div>
+  {deleting?<div className="lib-actions"><span>Delete this {words[library.kind].one} for good?</span><button type="button" className="lib-danger" disabled={busy} onClick={()=>{setDeleting(false);library.remove(item);}}>Delete</button><button type="button" onClick={()=>setDeleting(false)}>Keep it</button></div>
+   :<div className="lib-actions"><button type="button" className="lib-primary" disabled={busy} onClick={()=>library.edit(item)}>Edit</button><CopyButton text={content.body} name={name}/><button type="button" disabled={busy} onClick={()=>library.pin(item)}>{content.pinned?'Unpin':'Pin'}</button><button type="button" disabled={busy} onClick={()=>setDeleting(true)}>Delete</button></div>}
+ </article>;
+}
+export function LibraryPage({library}:{library:Library}){
+ const reading=useSyncExternalStore(library.reading.subscribe,library.reading.getSnapshot);
+ const {openId,draft,write,done}=useSyncExternalStore(library.editing.subscribe,library.editing.getSnapshot);
+ const [query,setQuery]=useState(''),[tag,setTag]=useState<string|null>(null);
+ useEffect(()=>{library.reading.load();return library.reading.cancel;},[library]);
+ const text=words[library.kind],{data,pending,failure}=reading;
+ const busy=write!==null&&['sending','unconfirmed','checking'].includes(write.phase);
+ const status=<WriteStatus library={library} write={write} done={done} drafting={draft!==null}/>;
+ // Typed text outranks the list: it stays on screen whatever the last read said.
+ if(draft)return <div className="lib">{status}<Editor key={draft.id} library={library} draft={draft} busy={busy} changed={write?.phase==='changed'}/></div>;
+ if(!data)return <div className="lib">{status}<div className="lib-panel"><p role="status">{pending?(failure?'Still trying to load your '+text.many+'…':'Loading your '+text.many+'…'):'Your '+text.many+' couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</p>{!pending&&<button type="button" onClick={library.reading.load}>Try again</button>}</div></div>;
+ if(!data.available)return <div className="lib">{status}<div className="lib-panel"><h3>Not set up yet</h3><p className="lib-muted" role="status">Private {text.many} are not switched on for this site, so nothing is loaded or saved here. The rest of Taiyou Home works as usual.</p><button type="button" disabled={pending} onClick={library.reading.load}>Check again</button></div></div>;
+ const stale=staleNotice(reading,'earlier'),readable=data.items.filter(isOpen),unreadable=data.items.length-readable.length;
+ const open=readable.find(item=>item.id===openId);
+ const tags=allTags(data.items),activeTag=tag!==null&&tags.includes(tag)?tag:null,found=findItems(data.items,query,activeTag);
+ return <div className="lib">{status}
+  {stale&&<div className="lib-notice"><p>{stale}</p>{!pending&&<button type="button" onClick={library.reading.load}>Try again</button>}</div>}
+  {open?<Detail key={open.id} library={library} item={open} busy={busy}/>:<>
+   <div className="lib-tools"><input type="search" aria-label={'Search '+text.many} placeholder={'Search '+text.many} value={query} onChange={event=>setQuery(event.target.value)}/><button type="button" className="lib-primary" disabled={busy} onClick={library.create}>{text.add}</button></div>
+   {tags.length>0&&<div className="lib-filter" role="group" aria-label="Filter by tag">{tags.map(name=><button key={name} type="button" aria-pressed={activeTag===name} onClick={()=>setTag(activeTag===name?null:name)}>{name}</button>)}</div>}
+   {unreadable>0&&<p className="lib-notice" role="alert">{unreadable} saved {unreadable===1?text.one+' cannot':text.many+' cannot'} be opened with the current encryption key. Nothing has been deleted.</p>}
+   {found.length===0?(readable.length>0||unreadable===0)&&<div className="lib-panel"><p className="lib-muted">{readable.length===0?'No '+text.many+' yet.':'Nothing matches your search.'}</p></div>
+    :<ul className="lib-grid">{found.map(item=>{const name=item.content.title||untitled(library.kind);return <li key={item.id} className="lib-card" data-pinned={item.content.pinned}>
+      <button type="button" className="lib-open" onClick={()=>library.open(item.id)}><strong>{name}</strong><span className="lib-preview">{item.content.body.slice(0,280)}</span><span className="lib-muted">{item.content.pinned?'Pinned · ':''}{formatPlannerInstant(item.updatedAt)}{item.content.tags.length>0?' · '+item.content.tags.join(', '):''}</span></button>
+      {library.kind==='prompt'&&<CopyButton text={item.content.body} name={name}/>}
+     </li>;})}</ul>}
+  </>}
+ </div>;
+}

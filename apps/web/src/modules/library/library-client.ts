@@ -1,4 +1,4 @@
-import {decodeLibraryPage,decodeLibraryStamp,libraryContent,libraryPath,type LibraryContent,type LibraryItem,type LibraryKind,type LibraryStamp} from '../../../../../packages/shared-core/private-library';
+import {decodeLibraryPage,decodeLibraryStamp,libraryContent,libraryPath,type LibraryContent,type LibraryItem,type LibraryKind,type LibraryPage,type LibraryStamp} from '../../../../../packages/shared-core/private-library';
 import {ReadError} from '../../core/scoped-read';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createResilientRead,createStore,type ResilientRead,type Store} from '../workspace/resilient-read';
@@ -47,7 +47,7 @@ export function createLibrary(session:FeatureSession,instanceKey:string,kind:Lib
  const reading=createResilientRead<LibraryView>(async signal=>{
   const items:LibraryItem[]=[];let after:string|null=null;
   for(let n=0;n<MAX_PAGES;n++){
-   const page=decodeLibraryPage(await readData(read,path+(after===null?'':'?cursor='+after),signal),after);
+   const page:LibraryPage|null=decodeLibraryPage(await readData(read,path+(after===null?'':'?cursor='+after),signal),after);
    if(!page||signal.aborted||!current())throw new ReadError('failed');
    if(!page.available)return {available:false,items:[]};
    items.push(...page.items);after=page.nextCursor;if(after===null)return {available:true,items};
