@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import type {ProductivityClient,ReceiptLookup} from './client';
 import {parseMigration,prepareImport,exportMigration,executeImport,rollbackImport,attemptReference,type ImportPlan,type ImportResult} from './migration';
 import {recoverMigrationReference,type RecoveredAttempt} from './migration-recovery';
+import {showToast} from '../../core/toast-store';
 type Props={client:ProductivityClient;readOnly:boolean;recoveryReady?:boolean;busy:boolean;runMutation:(action:()=>Promise<void>)=>Promise<boolean>;onRecovered?:()=>void};
 function download(json:string,name:string){
  const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;
@@ -37,7 +38,7 @@ export function ProductivityMigrationPanel({client,readOnly,recoveryReady=false,
   const ref:ReceiptLookup={kind:recoveryKind,key:recoveryKey,method:recoveryMode==='create'?'POST':recoveryMode==='patch'?'PATCH':'DELETE',id:recoveryMode==='create'?null:recoveryId,expectedRevision:revision};
   setRecoveryMessage('');
   void perform(async signal=>{
-   try{const receipt=await client.reconcile!(ref,signal);if(!signal.aborted){setRecoveryMessage('Confirmed: that '+receipt.kind+' change was saved. Nothing was sent again.');onRecovered?.();}}
+   try{const receipt=await client.reconcile!(ref,signal);if(!signal.aborted){setRecoveryMessage('');showToast('Confirmed: that '+receipt.kind+' change was saved. Nothing was sent again.');onRecovered?.();}}
    catch{if(!signal.aborted)setRecoveryMessage('Original outcome remains unresolved. Do not replay or generate a replacement key.');}
   });
  }

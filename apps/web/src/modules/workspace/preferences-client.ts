@@ -1,5 +1,6 @@
 import {boundedJson,type SessionClient} from './session-client';
 import {workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
+import {showToast} from '../../core/toast-store';
 export type WorkspacePreferences=Readonly<{theme:'light'|'dark';density:'comfortable'|'compact';revision:number}>;
 export type PreferenceState=Readonly<{preferences:WorkspacePreferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 function decode(x:unknown,etag:string|null):WorkspacePreferences|null{
@@ -60,7 +61,7 @@ export function createPreferencesClient(session:SessionClient,instanceKey:string
    if(r.status!==200)throw Error('UNAVAILABLE');
    const saved=decode(await boundedJson(r),r.headers.get('ETag'));
    if(!saved||saved.theme!==next.theme||saved.density!==next.density||![expectedRevision,expectedRevision+1].includes(saved.revision)||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');
-   prefs=saved;notice='Preferences saved.';
+   prefs=saved;showToast('Preferences saved.');
   }catch{if(current(a)){prefs=null;notice='Save could not be confirmed. Refresh preferences before another change.';}}finally{finish(a);}
  }
  return Object.freeze({getSnapshot:()=>snapshot,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},refresh,change,dispose:()=>{retire();unsubscribe();listeners.clear();}});
