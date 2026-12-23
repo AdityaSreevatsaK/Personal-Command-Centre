@@ -4,6 +4,7 @@ import {resolveControllerRoute} from '../../../../packages/shared-core/controlle
 import {authorize,type Principal} from '../auth/context';
 import {workspaceOperations} from '../../../../packages/shared-core/daily-overview';
 import {HTTP_STATUS,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
+import {WEATHER_PATH} from '../../../../packages/shared-core/weather';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
 export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number;displayName?:string}>;
 export type ModuleHandler=(request:Request,context:ApplicationContext,correlationId:string)=>Promise<Response>;
@@ -14,7 +15,7 @@ export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
-export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
+export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -136,6 +137,10 @@ export function createApplication(ports:ApplicationPorts){
     }
     if(request.method!=='GET')return method(ports.preferences.update?'GET, PATCH':'GET');
     const v=preferences(await ports.preferences.read(ctx));return v&&await freshRelease(request,ctx)?ok(v,v.revision):fail('UNAVAILABLE',id);
+   }
+   if(path===WEATHER_PATH&&ports.weather){
+    if(url.search)return fail('INVALID_INPUT',id);if(request.method!=='GET')return method('GET');
+    const response=await ports.weather(request,ctx,id);return await freshRelease(request,ctx)?secure(response):fail('UNAVAILABLE',id);
    }
    if(path.startsWith('/api/')){
     const feature=featureFor(path),p=feature?features.get(feature):undefined;if(!p)return fail('NOT_FOUND',id);
