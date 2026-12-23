@@ -52,6 +52,7 @@ test('private records are refused for a revoked session, a paused scope or anoth
 });
 test('the page keeps typed text until a save is proven: a lost answer is only checked, and a conflict overwrites nothing',async()=>{
  const {createLibrary,SETTLED_MS}=require('../.build/apps/web/src/modules/library/library-client');
+ const {toastStore}=require('../.build/apps/web/src/core/toast-store'),toasts=()=>toastStore.getSnapshot().map(toast=>toast.message);
  const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},sent=[];
  let answer,now=1000;const data=x=>Response.json({ok:true,data:x}),stamp=(record,revision)=>({id:record,revision,createdAt:'2026-12-23T00:00:00.000Z',updatedAt:'2026-12-23T00:00:00.000Z'});
  const library=createLibrary(session,'instance','note',async(path,init)=>{sent.push(init.method+' '+path);return answer(path,init);},()=>now);
@@ -59,10 +60,11 @@ test('the page keeps typed text until a save is proven: a lost answer is only ch
  library.create();library.change({title:'Synthetic',body:'Typed text'});const record=state().draft.id;
  answer=()=>{throw Error('lost');};library.save();await settle();
  a.equal(state().write.phase,'unconfirmed');library.save();library.discard();await settle();
+ a.deepEqual(toasts(),[],'an unconfirmed write is never announced as a success');
  a.equal(state().draft.fields.body,'Typed text');a.equal(sent.length,1,'never sent a second time');
  answer=()=>data({saved:null});library.check();await settle();a.equal(state().write.phase,'unconfirmed','too soon to call it failed');
  answer=()=>data({saved:stamp(record,1)});library.check();await settle();
- a.equal(state().draft,null);a.equal(state().done,'saved');a.equal(sent.at(-1),'POST /api/v1/library/notes/reconcile');
+ a.equal(state().draft,null);a.deepEqual(toasts(),['Saved.']);a.equal(sent.at(-1),'POST /api/v1/library/notes/reconcile');
  library.edit({...stamp(record,1),content:{title:'Synthetic',body:'Typed text',tags:[],pinned:false}});library.change({body:'Second thoughts'});
  answer=()=>new Response(null,{status:412});library.save();await settle();
  a.equal(state().write.phase,'changed');a.equal(state().draft.fields.body,'Second thoughts');

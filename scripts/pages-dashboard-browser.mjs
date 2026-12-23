@@ -119,13 +119,19 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    }
    const heading=name=>b.run('[...('+section+'?.querySelectorAll("h3")??[])].some(x=>x.textContent==='+lit(name)+')');
    const link=name=>b.run('[...('+section+'?.querySelectorAll("a")??[])].some(x=>x.textContent.trim().startsWith('+lit(name)+'))');
+   // Management controls stay behind Manage until asked for; choosing again is harmless.
+   const manage=async()=>{const toggle='('+section+')?.querySelector("button[aria-expanded]")';await until(()=>b.run('!!('+toggle+')'));await b.run('(()=>{const x='+toggle+';if(x.getAttribute("aria-expanded")!=="true")x.click();return true})()');};
+   const choose=async(selector,value)=>{const find='('+section+')?.querySelector('+lit(selector)+')';await until(()=>b.run('!!('+find+')'));assert.equal(await b.run('(()=>{const x='+find+';Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("change",{bubbles:true}));return x.value==='+lit(value)+'})()'),true);};
    await open();
     await until(()=>b.run('!!('+section+')?.querySelector(".gw-header")'));
+    await manage();
     assert.equal(await b.run('('+section+')?.querySelectorAll(".gateway-forms form").length'),0);
     await button('Add category');await input('Add category','input:not([type=number])','Fixture Reference');dropGatewayAck=true;
     await button('Save category');
     const recover='[...document.querySelectorAll(\'section[aria-label="Gateway workspace"] button\')].find(x=>x.textContent==="Check previous attempt")';
-    await clickExpr(recover);await until(()=>heading('Fixture Reference'));
+    await clickExpr(recover);
+    // The confirmed attempt remounts the directory, which closes Manage now that it has a category.
+    await until(()=>b.run('('+section+')?.querySelector("button[aria-expanded]")?.getAttribute("aria-expanded")==="false"'));await manage();await until(()=>heading('Fixture Reference'));
     assert.equal(dropGatewayAck,false);assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/categories').length,1);
     assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/reconcile'&&x.status===200).length,1);
     await button('Edit category');await input('Edit category','input:not([type=number])','Fixture Renamed Category');await button('Save category');await until(()=>heading('Fixture Renamed Category'));
@@ -138,9 +144,9 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await until(()=>b.run('!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')?.disabled'));
    const callsBefore=gatewayRequests.length;
    await setSearch('nonmatching');await until(async()=>!(await link('Fixture Public Link')));await button('Clear search',true);await until(()=>link('Fixture Public Link'));
-   await button('Favourites');await until(()=>link('Fixture Public Link'));await button('All applications');await until(()=>link('Fixture Public Link'));
-   const categoryChip='[...('+section+'?.querySelectorAll(".gw-categories button")??[])].find(x=>x.textContent.startsWith("Fixture Renamed Category"))';
-   await clickExpr(categoryChip);await until(()=>b.run('('+categoryChip+')?.getAttribute("aria-pressed")==="true"'));await button('All categories');
+   await choose('select.gw-view','favourites');await until(()=>link('Fixture Public Link'));await choose('select.gw-view','all');await until(()=>link('Fixture Public Link'));
+   const renamed=await b.run('[...('+section+')?.querySelectorAll("select.gw-filter option")??[]].find(x=>x.textContent.startsWith("Fixture Renamed Category"))?.value');assert.ok(renamed);
+   await choose('select.gw-filter',renamed);await until(()=>link('Fixture Public Link'));await choose('select.gw-filter','');
    await sleep(200);assert.equal(gatewayRequests.length,callsBefore);
    console.log('PCC_GATEWAY_LOCAL_NAVIGATION_REQUESTS='+String(gatewayRequests.length-callsBefore));
    assert.equal(await b.run('('+section+')?.querySelectorAll(".gw-card").length'),1);
@@ -151,12 +157,13 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    // The reserved synthetic .invalid destination is DNS-blocked by the browser harness.
    // Native link activation still exercises the actual launch handler and stored recent list.
    const launch='[...('+section+'?.querySelectorAll(".gw-card-link")??[])].find(x=>x.textContent.startsWith("Fixture Public Link"))';
-   await clickExpr(launch);await button('Recently launched');await until(()=>link('Fixture Public Link'));
+   await clickExpr(launch);await choose('select.gw-view','recent');await until(()=>link('Fixture Public Link'));
    await b.call('Page.reload');await until(verified);await open();await until(()=>link('Fixture Public Link'));await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
-   await button('Recently launched');await until(()=>link('Fixture Public Link'));await button('Clear recent launches');await until(async()=>!(await link('Fixture Public Link')));
-   await button('All applications');await button('Remove favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Public Link"]\')'));
+   assert.equal(await b.run('('+section+')?.querySelectorAll(".gw-card-actions,.gw-manage").length'),0,'the directory opens without management controls');
+   await choose('select.gw-view','recent');await until(()=>link('Fixture Public Link'));await button('Clear recent launches');await until(async()=>!(await link('Fixture Public Link')));
+   await choose('select.gw-view','all');await button('Remove favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Public Link"]\')'));
    await button('Add favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
-   await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');await button('Save application');await until(()=>link('Fixture Edited Link'));
+   await manage();await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');await button('Save application');await until(()=>link('Fixture Edited Link'));
    // The saved directory is followed by a shortcut read, and the star stays disabled until it
    // ends. Counting requests before then would blame that read on the next action.
    await until(()=>b.run('(()=>{const x=('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Edited Link"]\');return !!x&&!x.disabled})()'));
@@ -178,7 +185,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     const confirm='document.querySelector(\'section[aria-label="Gateway migration"] input[aria-label="Confirm non-sensitive import"]\')';
     await clickExpr(confirm);await button('Import new records');await until(()=>link('Fixture Imported Link'));assert.equal(await heading('Fixture Duplicate Group'),false);assert.equal(await link('Fixture Alias'),false);
     await b.call('Page.reload');await until(verified);await open();await until(()=>link('Fixture Imported Link'));
-    await button('Import / export links');await clickExpr(skip);
+    await manage();await button('Import / export links');await clickExpr(skip);
     // A repeated import preview after real reload must not expose a commit action.
     await selectSeed();await until(()=>b.run('document.querySelector(\'section[aria-label="Gateway migration"]\')?.textContent.includes("All destinations already present. Nothing to import.")'));
     assert.equal(await b.run('[...document.querySelectorAll(\'section[aria-label="Gateway migration"] button\')].some(x=>x.textContent==="Import new records")'),false);

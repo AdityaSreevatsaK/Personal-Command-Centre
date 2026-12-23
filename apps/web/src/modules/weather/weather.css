@@ -17,12 +17,11 @@
 .weather-body{flex:1;display:flex;flex-direction:column;justify-content:space-between}
 .weather-now .weather-outlook{margin-top:3px;font-weight:600;color:var(--text)}
 .weather-hours{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 4px}.weather-card .weather-hours{margin-top:14px;padding:12px 0;border-block:1px solid var(--border)}
-.weather-days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.weather-card .weather-days{margin-top:12px}
-.weather-days li{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;align-items:center;gap:6px 10px;min-width:0;font-size:14px;line-height:1.35}.weather-days li>div{min-width:0}.weather-days li>div>:is(strong,small){display:block}
-.weather-range{grid-column:1/-1;display:grid;gap:2px;font-variant-numeric:tabular-nums}.weather-range>span{display:flex;align-items:baseline;gap:5px;white-space:nowrap;color:var(--subtext)}.weather-range strong{color:var(--text)}.weather-range time{font-size:12px}.weather-card .weather-times{display:block;margin-top:6px}
+/* Today's high and low hold the top right, beside the temperature. */
+.weather-card .weather-today{order:1;align-self:flex-start;display:grid;justify-items:end;gap:2px;margin-left:auto;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums;color:var(--subtext)}.weather-today>span{display:flex;align-items:baseline;gap:5px;white-space:nowrap}.weather-today>span:first-child{font-weight:600;color:var(--text)}.weather-today strong{color:var(--text)}.weather-today time{font-size:12px}
 .weather-hours li{display:grid;justify-items:center;gap:4px;font-size:12px;color:var(--subtext)}.weather-hours strong{font-size:15px;color:var(--text);font-variant-numeric:tabular-nums}
-.weather-card>button{align-self:flex-start;margin-top:12px}.weather-waiting{flex:1;min-height:230px;margin-top:16px;border-radius:12px;background:var(--pale)}
+.weather-card>button{align-self:flex-start;margin-top:12px}.weather-waiting{flex:1;min-height:190px;margin-top:16px;border-radius:12px;background:var(--pale)}
 .weather-card footer{margin-top:10px}.weather-card footer a{color:inherit;text-decoration:underline;text-underline-offset:2px}.weather-card footer a:hover{color:var(--accent)}
-/* Three columns are too narrow for a temperature and its time, so list the days. */
-@container (max-width:420px){.weather-days{grid-template-columns:minmax(0,1fr)}.weather-days li{grid-template-columns:auto minmax(0,1fr) auto}.weather-range{grid-column:auto}}
+/* A narrow card keeps them beside the temperature and drops the description below. */
+@container (max-width:520px){.weather-card .weather-today{order:0}.weather-now>div{flex-basis:100%}}
 @container (min-width:341px){.weather-hours{grid-template-columns:repeat(8,minmax(0,1fr))}}
