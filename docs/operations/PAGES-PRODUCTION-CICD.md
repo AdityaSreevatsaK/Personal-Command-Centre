@@ -10,6 +10,8 @@ Private descriptor keys: accountId, databaseId, ownerConfigFile, sourceDir, cont
 
 Subsequent verified code-only releases deploy automatically. Future DDL requires reviewed owner-local migration, live compatibility and attended fresh dispatch. AI is optional, not required for core; stage10 only after exact protected P3 migration and separately reviewed activation. Never transmit private data or use paid fallback. Stop on ambiguity or drift, disable publishing and reconcile.
 
+The publisher uploads only when `releaseParent` is the live commit, and a release merge always has the current release tip as its first parent. So deploy each merged release before preparing the next one. If Verify fails on a merged release tip, re-run that Verify run before master changes any pinned file, because the push run and the publisher compare the release with current master. A tip that cannot pass Verify blocks later releases until a reviewed control change.
+
 Package bounds: `scripts/pcc-pages-package.mjs` accepts at most 48 site files and 8 MiB; the download step accepts those plus the manifest (49 entries, 9 MiB). Raise them together. If deployment stops before upload for a control-only reason, merge the correction to master and dispatch `PCC Pages production deployment` on master once; re-running the failed run is refused. The Verify artifact is kept for one day.
 
 `PCC_OWNER_PRESENTATION` is an optional, production-only encrypted secret that the release gate accepts at stages 9 and 10; never add or remove it during a release.
