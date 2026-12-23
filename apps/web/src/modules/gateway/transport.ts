@@ -4,6 +4,8 @@ import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gatew
 import type {GatewayRead,GatewayReply} from '../../../../api/src/modules/gateway/storage';
 import {boundedJson} from '../workspace/session-client';
 import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
+import {ICON_PATH,type IconChange} from '../../../../../packages/shared-core/link-icons';
+import type {IconReply} from './link-icons';
 
 // Candidate wire contract for S01 route registration; no production mount here.
 // The scope comes from a verified host binding, NOT the browser's local instance key.
@@ -70,5 +72,12 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
   const unresolved=():GatewayReply=>({attemptKey,outcome:'unresolved'});
   try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor();return attemptReply(scope,attemptKey,await call('/api/v1/launcher/reconcile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptKey})},scope,signal))??unresolved();}catch{return unresolved();}
  }
- return Object.freeze({currentScope:()=>binding.currentScope(),subscribeScope:(listener:()=>void)=>binding.subscribeScope(listener),read,submit,reconcile});
+ // Icons are optional and apart from the directory: a failure only leaves initials.
+ async function iconCall(init:RequestInit,signal:AbortSignal):Promise<IconReply>{
+  const x=await call(ICON_PATH,init,scopeFor(),signal);
+  if(!object(x)||!exact(x,['available','icons'])||typeof x.available!=='boolean'||!Array.isArray(x.icons)||!x.icons.every(y=>object(y)&&exact(y,['linkId','icon'])&&opaque(y.linkId)&&typeof y.icon==='string'))throw Error('UNAVAILABLE');
+  return x as IconReply;
+ }
+ const icons=Object.freeze({read:(signal:AbortSignal)=>iconCall({method:'GET'},signal),save:(changes:readonly IconChange[],signal:AbortSignal)=>iconCall({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({icons:changes})},signal)});
+ return Object.freeze({icons,currentScope:()=>binding.currentScope(),subscribeScope:(listener:()=>void)=>binding.subscribeScope(listener),read,submit,reconcile});
 }

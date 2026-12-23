@@ -128,7 +128,9 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await open();
     await until(()=>b.run('!!('+section+')?.querySelector(".gw-header")'));
     // Opening the page takes one read for the whole page, not one for each part.
-    assert.deepEqual(gatewayRequests.filter(x=>x.path!=='/api/v1/launcher/getApplicationDirectory'),[{path:'/api/v1/launcher/getApplications',method:'GET',status:200}]);
+    // The icons are read afterwards, so only the first request is fixed.
+    const opening=gatewayRequests.filter(x=>x.path!=='/api/v1/launcher/getApplicationDirectory');
+    assert.deepEqual(opening[0],{path:'/api/v1/launcher/getApplications',method:'GET',status:200});assert.equal(opening.some(x=>/\/(shortcuts|getShortcuts)$/.test(x.path)),false);
     await manage();
     assert.equal(await b.run('('+section+')?.querySelectorAll(".gateway-forms form").length'),0);
     await button('Add category');await input('Add category','input:not([type=number])','Fixture Reference');dropGatewayAck=true;

@@ -1,0 +1,69 @@
+import React,{useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
+import type {Directory,Link} from '../../../../api/src/modules/gateway/domain';
+import {ICON_LIMITS} from '../../../../../packages/shared-core/link-icons';
+import {createLinkIconStore,parseIconFile,planIcons,shrinkIcon,shrinkIconUrl,ICON_FILE_LIMIT,type IconPlan,type IconPort,type LinkIconState,type LinkIconStore} from './link-icons';
+import {tileHue,tileInitials} from './tile-icon';
+import {showToast} from '../../core/toast-store';
+export type LinkIcons=LinkIconState&Readonly<{save:LinkIconStore['save']}>;
+export function useLinkIcons(port:IconPort|undefined):LinkIcons|undefined{
+ const [store,setStore]=useState<LinkIconStore|null>(null);
+ useEffect(()=>{if(!port)return;const next=createLinkIconStore(port);setStore(next);void next.load();return()=>next.dispose();},[port]);
+ const state=useSyncExternalStore(store?.subscribe??unsubscribed,store?.getSnapshot??absent,store?.getSnapshot??absent);
+ return store&&state?{...state,save:store.save}:undefined;
+}
+const unsubscribed=()=>()=>{},absent=()=>null;
+// The initials stay whenever there is no icon or the browser cannot draw it.
+export function TileIcon({name,src}:{name:string;src:string|undefined}){
+ const [broken,setBroken]=useState<string|null>(null),shown=src&&broken!==src?src:null;
+ return <span className={'gw-icon'+(shown?' gw-logo':'')} aria-hidden="true" style={{'--gw-hue':tileHue(name)} as React.CSSProperties}>{shown?<img src={shown} alt="" decoding="async" onError={()=>setBroken(shown)}/>:tileInitials(name)}</span>;
+}
+// Saves at once, apart from the link's own fields.
+export function LinkIconEditor({link,icons}:{link:Link;icons:LinkIcons}){
+ const [message,setMessage]=useState(''),current=icons.icons.get(link.id);
+ async function choose(file:File){
+  setMessage('');
+  const icon=file.size>ICON_LIMITS.source?null:await shrinkIcon(new Uint8Array(await file.arrayBuffer()));
+  if(!icon){setMessage('Choose a PNG, ICO or WebP image of at most 256 KB.');return;}
+  if(await icons.save([{linkId:link.id,icon}]))showToast('Icon saved.');else setMessage('The icon was not saved.');
+ }
+ return <div className="gw-icon-editor"><TileIcon name={link.label} src={current}/>
+  <label>Icon (saved at once) <input type="file" accept=".png,.ico,.webp,image/png,image/x-icon,image/webp" disabled={icons.busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void choose(file);}}/></label>
+  {current&&<button type="button" disabled={icons.busy} onClick={()=>{setMessage('');void icons.save([{linkId:link.id,icon:null}]).then(ok=>{if(!ok)setMessage('The icon was not removed.');});}}>Remove icon</button>}
+  {message&&<p role="status">{message}</p>}
+ </div>;
+}
+export function IconImport({directory,icons}:{directory:Directory;icons:LinkIcons}){
+ const [open,setOpen]=useState(false),[plan,setPlan]=useState<(IconPlan&{invalid:number})|null>(null),[message,setMessage]=useState('');
+ const ticket=useRef(0);
+ // A preview belongs to the directory it was made from.
+ useLayoutEffect(()=>{ticket.current++;setPlan(null);},[directory]);
+ async function inspect(file:File){
+  const mine=++ticket.current;setPlan(null);setMessage('');
+  if(file.size>ICON_FILE_LIMIT){setMessage('The file is larger than 4 MB.');return;}
+  let entries;try{entries=parseIconFile(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())));}catch{entries=null;}
+  if(mine!==ticket.current)return;
+  if(!entries){setMessage('This is not an icon file. Nothing changed.');return;}
+  const found=planIcons(directory,entries),matches:{link:Link;icon:string}[]=[];let invalid=0;
+  // Only icons for existing links are decoded.
+  for(const match of found.matches){const icon=await shrinkIconUrl(match.icon);if(icon)matches.push({link:match.link,icon});else invalid++;}
+  if(mine!==ticket.current)return;
+  setPlan({...found,matches,invalid});
+ }
+ async function attach(){
+  if(!plan)return;
+  setMessage('');
+  if(await icons.save(plan.matches.map(m=>({linkId:m.link.id,icon:m.icon})))){setPlan(null);showToast('Icons saved.');}
+  else setMessage('Not every icon was saved. At most '+ICON_LIMITS.links+' links can have one. Importing the file again is safe.');
+ }
+ if(!open)return <button type="button" onClick={()=>setOpen(true)}>Import icons</button>;
+ return <section aria-label="Icon import">
+  <h3>Import icons</h3><p>Choose a JSON list of {'{"url","icon"}'} pairs. Each url must equal the address of an existing application, and each icon is a PNG, ICO or WebP data URL. Nothing changes until you confirm.</p>
+  <label>Icon file <input type="file" accept=".json,application/json" disabled={icons.busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void inspect(file);}}/></label>
+  {plan&&<><p role="status">{plan.matches.length} to attach; {plan.unmatched.length} addresses without an application; {plan.invalid} unusable images; {plan.repeated} repeated addresses.</p>
+   {plan.matches.length>0&&<ul className="gw-icon-preview">{plan.matches.map(m=><li key={m.link.id}><TileIcon name={m.link.label} src={m.icon}/>{m.link.label}{icons.icons.has(m.link.id)&&<small> (replaces the current icon)</small>}</li>)}</ul>}
+   {plan.unmatched.length>0&&<details><summary>Unmatched addresses</summary><ul>{plan.unmatched.map(url=><li key={url}>{url}</li>)}</ul></details>}
+   <button type="button" disabled={icons.busy||!plan.matches.length} onClick={()=>void attach()}>Attach {plan.matches.length} icons</button></>}
+  <button type="button" disabled={icons.busy} onClick={()=>{ticket.current++;setPlan(null);setMessage('');setOpen(false);}}>Close</button>
+  {message&&<p role="status">{message}</p>}
+ </section>;
+}

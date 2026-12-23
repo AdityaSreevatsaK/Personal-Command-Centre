@@ -33,3 +33,18 @@ The page leads with applications: a compact header (search, category filter, vie
 The optional missing-destinations preview mode uses the existing portable schema, validates the whole file first and skips exact canonical destination URLs across all accepted categories, including renamed groups. Conflicting labels require explicit resolution; no existing row is overwritten, moved, re-created or re-ordered. Only groups with new links are proposed. The existing explicit confirmation, 20-new-record cap, revision-bound import, server URL/admission checks, receipt and latest unchanged undo remain mandatory. Re-preview each bounded batch against the latest accepted directory; never auto-replay. Owner-specific seed files remain private and are not bundled, logged or fetched on navigation. Default display preserves category order and sorts applications by name; saved order and most-recent launch ordering remain available.
 
 The owner seed preview explicitly distinguishes unavailable import, conflict and already-present no-op; only positive new-record previews expose confirmation. Review proposed links locally before submitting. The mounted synthetic regression reopens the same seed after reload and verifies that no second import action or request is generated. Initial production onboarding deliberately sets importEnabled:false. An existing reviewed activation of that specific policy is required; do not rerun the initialiser or replace credentials.
+
+### Application icons (optional)
+
+A link may carry one small picture; without one its tile keeps the initials. Pictures are the owner's private data. They live only in the owner's database, in `gateway_link_icon` ([optional migration 0015](../../migrations/optional/0015_gateway_link_icons.sql)), and are never fetched from another site. None belongs in source, tests or documentation.
+
+- Accepted: PNG, ICO or WebP, identified by content. No SVG and no remote address.
+- Limits: 8 KiB per stored icon, 150 stored icons, 40 per save (512 KiB request). A chosen image may be up to 256 KiB; the browser redraws it at 64 px or smaller. A bulk file may be up to 4 MiB and 300 entries.
+- One link: Manage, Edit, then Icon. Choosing or removing saves at once, apart from the other fields, so add a new link before giving it an icon.
+- Many links: Manage, Import icons. The file is a JSON list of exactly `url` and `icon`, where `icon` is a base64 data URL. Each `url` must equal an existing application's address; scheme and host case and an implied closing slash are normalised. The first entry for an address wins and every application with that address receives it. A preview comes first; nothing is created.
+
+```json
+[{"url":"https://example.invalid/","icon":"data:image/png;base64,<base64 bytes>"}]
+```
+
+`GET` and `PUT /api/v1/launcher/icons` are owner-only; `PUT` needs the same origin and CSRF token and takes `{"icons":[{"linkId":"...","icon":"data:..." or null}]}`. Icons do not change the directory revision, receipts or portable link export, and the last save wins. The content security policy allows `data:` images only for this. Until the table is applied the page says icons are not set up.

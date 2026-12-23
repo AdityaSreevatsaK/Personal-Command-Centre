@@ -11,6 +11,7 @@ import {WEATHER_PATH} from '../../../../packages/shared-core/weather';
 import {CALENDAR_PATH} from '../../../../packages/shared-core/calendar';
 import {isAppPath} from '../../../../packages/shared-core/app-paths';
 import {GITHUB_PATH} from '../../../../packages/shared-core/github-attention';
+import {ICON_PATH} from '../../../../packages/shared-core/link-icons';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
 export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number;displayName?:string}>;
 export type ModuleHandler=(request:Request,context:ApplicationContext,correlationId:string)=>Promise<Response>;
@@ -25,7 +26,7 @@ export interface PreferencesPort {read(context:ApplicationContext,report?:(reaso
 export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',library:'notes',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],library:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
-const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 function secure(r:Response,api=true):Response{
  const h=new Headers();for(const k of ['Content-Type','ETag','Allow','X-PCC-Reason']){const v=r.headers.get(k);if(v!==null)h.set(k,v);}
  h.set('Cache-Control','private, no-store');h.set('Content-Security-Policy',CSP);h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','no-referrer');h.set('Cross-Origin-Resource-Policy','same-origin');
@@ -37,11 +38,12 @@ const ok=(data:unknown,revision?:number)=>secure(Response.json({ok:true,data},{h
 const method=(allow:string)=>secure(new Response(null,{status:405,headers:{Allow:allow}}));
 const writeAllowed=(r:Request,ctx:ApplicationContext,origin:string)=>r.headers.get('Origin')===origin&&ctx.principal.csrf.length>=32&&r.headers.get('X-CSRF-Token')===ctx.principal.csrf;
 function current(ctx:ApplicationContext,now:number){return ctx.principal.kind==='owner'&&opaque(ctx.principal.ownerId)&&opaque(ctx.principal.sessionId)&&opaque(ctx.recipientScope)&&opaque(ctx.principal.csrf)&&ctx.principal.csrf.length>=32&&positive(ctx.authorityEpoch)&&positive(ctx.recoveryEpoch)&&positive(ctx.configRevision)&&Number.isSafeInteger(ctx.requestNowMs)&&ctx.requestNowMs>=0&&ctx.requestNowMs<=now&&positive(ctx.scopeExpiresAtMs)&&now<ctx.scopeExpiresAtMs&&ctx.scopeExpiresAtMs<=ctx.principal.expiresAtMs&&authorize(ctx.principal,{kind:'owner'},{ownerId:ctx.principal.ownerId},now)==='allow';}
-type LauncherRoute='directory'|'scope'|'collection'|'item'|'reconcile';
+type LauncherRoute='directory'|'scope'|'collection'|'item'|'reconcile'|'icons';
 function launcher(path:string):LauncherRoute|null{
  if(path==='/api/v1/launcher/directory')return 'directory';
  if(path==='/api/v1/launcher/scope')return 'scope';
  if(path==='/api/v1/launcher/reconcile')return 'reconcile';
+ if(path===ICON_PATH)return 'icons';
  if(path==='/api/v1/launcher/import'||path==='/api/v1/launcher/import/rollback')return 'collection';
  if(/^\/api\/v1\/launcher\/(categories|links)$/.test(path))return 'collection';
  if(/^\/api\/v1\/launcher\/(categories|links)\/[A-Za-z0-9_-]{1,128}$/.test(path))return 'item';
@@ -204,7 +206,8 @@ export function createApplication(ports:ApplicationPorts){
       if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
       const response=await p.reconcile(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
      }
-     const allowed=route==='collection'?['POST']:['PATCH','DELETE'];
+     if(route==='icons'&&request.method==='GET'){const response=await p.read(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);}
+     const allowed=route==='collection'?['POST']:route==='icons'?['PUT']:['PATCH','DELETE'];
      if(!allowed.includes(request.method))return method(allowed.join(', '));if(!p.mutate)return fail('UNAVAILABLE',id);
      if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
      const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);

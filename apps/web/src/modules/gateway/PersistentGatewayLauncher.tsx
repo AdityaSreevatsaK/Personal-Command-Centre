@@ -3,12 +3,13 @@ import {GatewayLauncher} from './GatewayLauncher';
 import type {PersistentShortcuts} from './persistent-shortcuts';
 import {shortcutsCover,type ShortcutLoad} from './gateway-host';
 import type {GatewayMutation} from './directory-controller';
+import type {LinkIcons} from './LinkIcons';
 import type {Directory,Failure} from '../../../../api/src/modules/gateway/domain';
-type Props={directory:Directory|null;status:'loading'|'ready'|'unavailable';writeBlocked:boolean;mutate:(command:GatewayMutation)=>Promise<{ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNAUTHENTICATED'}>;client:PersistentShortcuts;editorKey:number;directoryBusy:boolean;importReady?:boolean|undefined;rollbackKey?:string|null|undefined;tools?:React.ReactNode};
+type Props={directory:Directory|null;status:'loading'|'ready'|'unavailable';writeBlocked:boolean;mutate:(command:GatewayMutation)=>Promise<{ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNAUTHENTICATED'}>;client:PersistentShortcuts;editorKey:number;directoryBusy:boolean;importReady?:boolean|undefined;rollbackKey?:string|null|undefined;icons?:LinkIcons|undefined;tools?:React.ReactNode};
 // Mount only for an explicitly enabled, current, reviewed scope/route. Never
 // substitute session-only metadata if the persistent reader is unavailable.
 // The caller creates the client and starts its first read alongside the directory.
-export function PersistentGatewayLauncher({client,editorKey,directory,status,writeBlocked,directoryBusy,mutate,importReady,rollbackKey,tools}:Props){
+export function PersistentGatewayLauncher({client,editorKey,directory,status,writeBlocked,directoryBusy,mutate,importReady,rollbackKey,icons,tools}:Props){
  const state=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot);
  const ready=status==='ready'&&directory!==null;
  // One verified shortcut refresh per accepted directory snapshot. A directory
@@ -20,7 +21,7 @@ export function PersistentGatewayLauncher({client,editorKey,directory,status,wri
  const idle=!state.busy&&!needsRefresh&&!directoryBusy;
  const stale=idle&&(!state.preferences||state.blocked||!!state.notice);
  const refresh=<button type="button" disabled={!idle} onClick={()=>void client.refresh()}>Refresh saved shortcuts</button>;
- const launcher=<GatewayLauncher key={editorKey} directory={directory} status={status} writeBlocked={!ready||writeBlocked||state.busy} mutate={mutate} importReady={importReady} rollbackKey={rollbackKey} tools={ready&&!stale?<>{tools}{refresh}</>:tools} persistent={{state:{...state,blocked:state.blocked||needsRefresh||directoryBusy},submit:client.submit}}/>;
+ const launcher=<GatewayLauncher key={editorKey} directory={directory} status={status} writeBlocked={!ready||writeBlocked||state.busy} mutate={mutate} importReady={importReady} rollbackKey={rollbackKey} icons={icons} tools={ready&&!stale?<>{tools}{refresh}</>:tools} persistent={{state:{...state,blocked:state.blocked||needsRefresh||directoryBusy},submit:client.submit}}/>;
  if(!ready)return launcher;
  const receipt=idle&&state.canReconcile;
  return <>{(stale||receipt)&&<div className="gateway-actions">{stale&&refresh}{receipt&&<button type="button" onClick={()=>void client.reconcile()}>Check shortcut save receipt</button>}</div>}{state.notice&&<p role="status">{state.notice}</p>}{launcher}</>;

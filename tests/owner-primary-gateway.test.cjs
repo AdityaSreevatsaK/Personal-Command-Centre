@@ -86,3 +86,33 @@ test('the combined Applications read equals its parts from one query, and releas
  f.revoke();await denied();
 });
 test('policy denies mismatched origin or generation and absent policy never enables primary Gateway',()=>{const c=JSON.parse(cfg);a.equal(parseOwnerPrimaryGatewayPolicy(undefined,c),null);a.equal(parseOwnerPrimaryGatewayPolicy(JSON.stringify({mode:'owner-primary-gateway-v1',origin:'https://other.pages.dev',ownerId:owner,recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,importEnabled:true}),c),null);});
+test('link icons: optional table, owner-only writes, image bytes only, exact-address bulk matching',async t=>{
+ const f=await fixture(t),{ICON_PATH,ICON_LIMITS,parseIcon}=require('../.build/packages/shared-core/link-icons'),{parseIconFile,planIcons}=require('../.build/apps/web/src/modules/gateway/link-icons');
+ const call=async(...args)=>{const r=await f.call(...args);a.equal(r.status,200,JSON.stringify(r.body));return r.body.data;};
+ const uri=(media,bytes)=>'data:'+media+';base64,'+Buffer.from(bytes).toString('base64');
+ const png=(size=64)=>{const b=Buffer.alloc(size);b.set([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);return uri('image/png',b);},good=png();
+ a.equal(ICON_PATH,'/api/v1/launcher/icons');
+ for(const bad of [uri('image/svg+xml','<svg xmlns="http://www.w3.org/2000/svg"/>'),uri('image/png','<svg xmlns="http://www.w3.org/2000/svg"/>'),good.replace('image/png','image/webp'),'https://example.invalid/favicon.ico',png(ICON_LIMITS.bytes+1),good+'"',null])a.equal(parseIcon(bad),null,String(bad).slice(0,60));
+ a.ok(parseIcon(png(ICON_LIMITS.bytes)));
+ const first=(await call('categories','POST',{label:'Reference',order:0},'cat1').then(()=>call('directory'))).projection.categories[0];
+ const link=(await call('links','POST',{label:'Example',url:'https://example.invalid/',order:0,categoryId:first.id},'link1')).snapshot.projection.links[0];
+ // Before the owner applies the table nothing else changes.
+ a.deepEqual(await call('icons'),{available:false,icons:[]});
+ a.equal((await f.call('icons','PUT',{icons:[{linkId:link.id,icon:good}]})).status,503);
+ f.db().exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0015_gateway_link_icons.sql'),'utf8'));
+ const saved={available:true,icons:[{linkId:link.id,icon:good}]};
+ a.deepEqual(await call('icons','PUT',{icons:[{linkId:link.id,icon:good},{linkId:'no-such-link',icon:good}]}),saved);
+ a.deepEqual(await call('icons'),saved);
+ a.equal((await f.call('icons','PUT',{icons:[{linkId:link.id,icon:uri('image/png','<svg/>')}]})).status,400);
+ a.equal((await call('directory')).writeAdmission,'clear');
+ a.deepEqual(await call('icons','PUT',{icons:[{linkId:link.id,icon:null}]}),{available:true,icons:[]});
+ await call('icons','PUT',{icons:[{linkId:link.id,icon:good}]});
+ await call('links/'+link.id,'DELETE',undefined,'delete-link',1);
+ a.deepEqual(await call('icons'),{available:true,icons:[]});
+ f.revoke();a.equal((await f.call('icons')).status,503);a.equal((await f.call('icons','PUT',{icons:[{linkId:link.id,icon:null}]})).status,503);
+ // The bulk file attaches to existing links by exact address only.
+ const d={categories:[],links:[{id:'l',url:'https://example.invalid/'},{id:'m',url:'https://example.invalid/b'}]};
+ a.equal(parseIconFile([{url:'https://example.invalid/',icon:good,label:'x'}]),null);a.equal(parseIconFile({}),null);
+ const plan=planIcons(d,parseIconFile([{url:'https://example.invalid',icon:good},{url:'https://example.invalid/',icon:good},{url:'https://example.invalid/B',icon:good}]));
+ a.deepEqual([plan.matches.map(x=>x.link.id),plan.unmatched,plan.repeated],[['l'],['https://example.invalid/B'],1]);
+});
