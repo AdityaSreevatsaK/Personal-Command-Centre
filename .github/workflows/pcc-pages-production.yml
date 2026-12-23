@@ -66,7 +66,8 @@ jobs:
           root = pathlib.Path(os.environ['RUNNER_TEMP'])
           with zipfile.ZipFile(root/'pcc-pages.zip') as z:
               entries = z.infolist()
-              assert 4 <= len(entries) <= 36 and sum(x.file_size for x in entries) <= 9*1024*1024
+              # 49 = the packager's 48 site files plus manifest.json; keep in step with pcc-pages-package.mjs.
+              assert 4 <= len(entries) <= 49 and sum(x.file_size for x in entries) <= 9*1024*1024
               assert len({x.filename for x in entries}) == len(entries)
               for x in entries:
                   p = pathlib.PurePosixPath(x.filename)
