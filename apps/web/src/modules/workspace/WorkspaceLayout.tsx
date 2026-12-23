@@ -19,11 +19,14 @@ export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;add
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 export interface PreferencesPort {subscribe(listener:()=>void):()=>void;getSnapshot():PreferenceState;change(next:Readonly<Omit<Preferences,'revision'>>,expectedRevision:number):void;}
 const presentation=Object.freeze({theme:'dark' as const,density:'comfortable' as const});
-const themes=['light','sepia','dark','midnight','ocean','plum','night','sage'] as const;
+const themes=['light','sepia','midnight','ocean','plum','night'] as const;
 type Palette=typeof themes[number];type Density=Preferences['density'];
 const paletteKey='pcc.appearance.palette.v1';
-const baseTheme=(theme:Palette):'light'|'dark'=>['light','sepia','ocean','sage'].includes(theme)?'light':'dark';
-function storedPalette():Palette|null{try{const value=localStorage.getItem(paletteKey);return themes.find(theme=>theme===value)??null;}catch{return null;}}
+const baseTheme=(theme:Palette):'light'|'dark'=>['light','sepia','ocean'].includes(theme)?'light':'dark';
+// The synced value is only a light or dark base, so each base needs a palette of its own.
+const defaultPalette=(base:'light'|'dark'):Palette=>base==='dark'?'midnight':'light';
+// Devices may still hold the removed Dark or Sage theme; each maps to its closest remaining palette.
+function storedPalette():Palette|null{try{const value=localStorage.getItem(paletteKey);if(value==='dark')return 'midnight';if(value==='sage')return 'sepia';return themes.find(theme=>theme===value)??null;}catch{return null;}}
 function rememberPalette(value:Palette){try{localStorage.setItem(paletteKey,value);}catch{/* appearance only */}}
 const skyKey='pcc.appearance.sky.v1';
 function storedSky():SkyStyle{try{return skyStyle(localStorage.getItem(skyKey));}catch{return 'living';}}
@@ -68,7 +71,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const [sky,setSky]=useState<SkyStyle>(storedSky);
  const [palette,setPalette]=useState<Palette|null>(storedPalette),[preview,setPreview]=useState<{palette:Palette;density:Density}|null>(null),[requested,setRequested]=useState<{palette:Palette;density:Density;revision:number}|null>(null);
  // The palette is a device choice, so it still applies when saved preferences cannot be read.
- const committedPalette=palette&&(!saved||baseTheme(palette)===visual.theme)?palette:visual.theme;
+ const committedPalette=palette&&(!saved||baseTheme(palette)===visual.theme)?palette:defaultPalette(visual.theme);
  const appearance=preview?.palette??requested?.palette??committedPalette,density=preview?.density??requested?.density??visual.density;
  const commitLocal=(next:Palette)=>{setPalette(next);rememberPalette(next);};
  useEffect(()=>{if(requested&&!state.pending){if(saved&&saved.theme===baseTheme(requested.palette)&&saved.density===requested.density&&(saved.revision===requested.revision||saved.revision===requested.revision+1))commitLocal(requested.palette);setRequested(null);setPreview(null);}},[requested,saved,state.pending]);
