@@ -1,5 +1,5 @@
 import React,{useEffect,useState,useSyncExternalStore} from 'react';
-import {airQualityBand,daysAhead,hourLabel,hoursAhead,umbrellaAdvice,uvBand,weatherCondition,weatherOutlook,type Umbrella,type Weather,type WeatherDay} from '../../../../../packages/shared-core/weather';
+import {airQualityBand,daysAhead,hourLabel,hoursAhead,istDate,umbrellaAdvice,uvBand,weatherCondition,weatherOutlook,type Umbrella,type Weather,type WeatherDay} from '../../../../../packages/shared-core/weather';
 import {formatPlannerTime} from '../productivity/planner-presentation';
 import {failureReason,staleNotice,type Reading} from '../workspace/resilient-read';
 import {createWeatherClient} from './weather-client';
@@ -7,7 +7,6 @@ import './weather.css';
 const OLD=45*60000;
 const degrees=(value:number)=>Math.round(value)+'°';
 const percent=(value:number|null)=>value===null?'–':Math.round(value)+'%';
-const weekday=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'long'});
 const CLOUD='M15 38a8 8 0 0 1 1-15.9a11 11 0 0 1 21-1.6a8.8 8.8 0 0 1-1 17.5Z';
 const DROPS={drizzle:'M20 42v2M27 42v2M34 42v2',rain:'M19 41l-2 5M27 41l-2 5M35 41l-2 5',thunder:'M28 36l-5 6h6l-4 6',snow:'M19 43h.01M27 45h.01M35 43h.01',fog:'M14 42h24M18 46h16'} as const;
 // Decorative: the condition is always written beside the icon or for readers.
@@ -22,18 +21,19 @@ function WeatherIcon({code,day}:{code:number;day:boolean}){
 function Extreme({name,value,at}:{name:'High'|'Low';value:number;at:string|undefined}){
  return <span><span>{name}</span> <strong>{degrees(value)}</strong>{at&&<> <time dateTime={at}><span className="weather-hidden">at </span>{hourLabel(at)}</time></>}</span>;
 }
-function Day({day,index}:{day:WeatherDay;index:number}){
- return <li><WeatherIcon code={day.code} day/><div><strong>{index===0?'Today':index===1?'Tomorrow':weekday.format(new Date(day.date+'T00:00:00Z'))}</strong><span className="weather-hidden">{weatherCondition(day.code).text}, </span><small>Rain {percent(day.rain)}</small></div>
-  <p className="weather-range"><Extreme name="High" value={day.high} at={day.highAt}/> <Extreme name="Low" value={day.low} at={day.lowAt}/></p></li>;
+// The day's own rain chance is left out when the sentence already says none is expected.
+function Today({day,dry}:{day:WeatherDay;dry:boolean}){
+ return <p className="weather-today"><span>Today<span className="weather-hidden">’s high/low</span></span> <Extreme name="High" value={day.high} at={day.highAt}/> <Extreme name="Low" value={day.low} at={day.lowAt}/>{!dry&&day.rain!==null&&<> <span>Rain {percent(day.rain)}</span></>}</p>;
 }
 function Forecast({weather,now}:{weather:Weather;now:number}){
- const {current}=weather,hours=hoursAhead(weather,now,8),days=daysAhead(weather,now);
+ const {current}=weather,hours=hoursAhead(weather,now,8),outlook=weatherOutlook(weather,now);
+ // Matched by date, so an older reading never passes another day off as today.
+ const today=weather.days.find(d=>d.date===istDate(now));
  return <div className="weather-body">
   <div className="weather-now"><WeatherIcon code={current.code} day={current.day}/><p className="weather-temperature">{degrees(current.temperature)}<span className="weather-hidden"> Celsius</span></p>
-   <div><p className="weather-condition">{weatherCondition(current.code).text}</p><p>Feels like {degrees(current.feelsLike)} · Humidity {percent(current.humidity)} · Wind {Math.round(current.wind)} km/h</p><p className="weather-outlook">{weatherOutlook(weather,now)}</p></div></div>
+   {today&&<Today day={today} dry={outlook.startsWith('No rain expected')}/>}
+   <div><p className="weather-condition">{weatherCondition(current.code).text}</p><p>Feels like {degrees(current.feelsLike)} · Humidity {percent(current.humidity)} · Wind {Math.round(current.wind)} km/h</p><p className="weather-outlook">{outlook}</p></div></div>
   {hours.length>0&&<ol className="weather-hours" aria-label="Next hours">{hours.map((h,i)=><li key={h.at}><span>{i===0?'Now':hourLabel(h.at)}</span><WeatherIcon code={h.code} day={h.day}/><span className="weather-hidden">{weatherCondition(h.code).text}, </span><strong>{degrees(h.temperature)}</strong><small><span className="weather-hidden">rain </span>{percent(h.rain)}</small></li>)}</ol>}
-  {days.length>0&&<ul className="weather-days" aria-label="Three-day outlook">{days.map((d,i)=><Day key={d.date} day={d} index={i}/>)}</ul>}
-  {days.some(d=>d.highAt)&&<small className="weather-times">High and low are for the whole day, with their expected hours in IST.</small>}
  </div>;
 }
 const UMBRELLA:Readonly<Record<Umbrella,string>>={take:'Carry an umbrella',maybe:'An umbrella may help',no:'No umbrella needed',unknown:'Rain chances not available'};

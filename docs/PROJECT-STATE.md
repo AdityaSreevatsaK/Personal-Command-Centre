@@ -13,7 +13,7 @@ Successor integration after the annual calendar: private scoped display name, dy
 - Planner summary: database round trips cut from 29 to 8. Homepage reads retry a bounded number of times and keep the last good data in memory only, labelled as not current. The cause of the live failures is not proven.
 - News: refresh accepts the browser's empty POST body, and headlines are fetched automatically once per session when nothing is saved (replaced below).
 - Homepage: the festival card leads with the date, and Entertainment opens in the same tab.
-- Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. It sits beside today’s priorities. Each of its three days shows the high and low with the IST hour of each, taken from that day’s hourly forecast (earliest hour when equal); the Worker adds the hours only for a page that asks with `X-PCC-Weather-Times: 1`, so an already open earlier page keeps working.
+- Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. It sits beside today’s priorities. Beside the current conditions it shows today’s high and low with the IST hour of each, taken from that day’s hourly forecast (earliest hour when equal), and today’s rain chance unless the card already says no rain is expected; later days are not shown, though the response still carries them. The Worker adds the hours only for a page that asks with `X-PCC-Weather-Times: 1`, so an already open earlier page keeps working.
 
 ### 23 December 2026: homepage (source, not yet deployed)
 
