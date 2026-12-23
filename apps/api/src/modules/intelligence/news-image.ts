@@ -3,7 +3,7 @@
 // request upstream is anonymous: no cookies, referrer, identity or story id.
 const MAX_BYTES=700*1024,DECLARED=/^\s*image\/(?:jpeg|jpg|png|webp|avif)\s*(?:;|$)/i;
 export const NEWS_IMAGE_TIMEOUT=6000;
-const ORIGINS:ReadonlySet<string>=new Set(['https://www.hindustantimes.com']);
+const ORIGINS:ReadonlySet<string>=new Set(['https://www.hindustantimes.com','https://th-i.thgim.com']);
 const TYPES:ReadonlySet<string>=new Set(['image/jpeg','image/png','image/webp','image/avif']);
 const text=(b:Uint8Array,from:number,to:number)=>String.fromCharCode(...b.subarray(from,to));
 // The bytes decide the type we send. Publishers mislabel JPEG files as WebP.

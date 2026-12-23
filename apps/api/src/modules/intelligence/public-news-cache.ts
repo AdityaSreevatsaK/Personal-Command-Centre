@@ -5,7 +5,7 @@ import type {ApplicationContext,ModuleHandler} from '../../core/application';
 import type {AuthDatabase} from '../../auth/auth-storage';
 import {emptyBody} from '../../core/empty-body';
 import {canonicalIssuedAt,canonicalProductivityGuard} from '../../core/productivity-canonical-guard';
-import {fetchFeed,importReaderSnapshot,projectReader,readerBatchStale,readerHeadlineLink,readerSnapshot,READER_SNAPSHOT_BYTES,type ReaderHeadline,type SourcePolicy,type SourceBatch} from './upstream/public-feeds';
+import {fetchReaderGroup,importReaderSnapshot,projectReader,readerBatchStale,readerHeadlineLink,readerSnapshot,READER_SNAPSHOT_BYTES,type ReaderHeadline,type SourcePolicy,type SourceBatch} from './upstream/public-feeds';
 import type {V2Projection,V2View} from './upstream/v2-projection';
 import {fetchNewsImage,NEWS_IMAGE_TIMEOUT} from './news-image';
 import {isNewsImageKey,newsImageKey,NEWS_IMAGE_PATH} from '../../../../../packages/shared-core/news-image';
@@ -103,8 +103,9 @@ export async function refreshPublicNewsCache(port:Readonly<{db:AuthDatabase;poli
    await fresh();
    const outcomes=await Promise.allSettled(accepted.map(async({s,attempted})=>{
     const started=now(),signal=AbortSignal.any([requestSignal,AbortSignal.timeout(Math.min(5000,deadline-started))]);
-    const batch=await fetchFeed(s,policy(p,s),new Date(started).toISOString(),signal,port.fetcher,url=>publicReaderLink(s,url));
-    if(signal.aborted||!batch)return null;
+    // The timeout may drop a slow feed while the group's other feeds still count.
+    const batch=await fetchReaderGroup(s,policy(p,s),new Date(started).toISOString(),signal,port.fetcher,url=>publicReaderLink(s,url));
+    if(requestSignal.aborted||!batch)return null;
     const bytes=readerSnapshot(batch);
     return cached(s,{attempted_ms:attempted,snapshot_json:bytes},policy(p,s),now())?{s,attempted,bytes}:null;
    }));

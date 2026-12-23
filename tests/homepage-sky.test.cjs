@@ -45,7 +45,7 @@ test('an empty news cache is fetched once, never in a loop, and is never called 
  assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,result:{ok:true,claimed:3,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
 });
 const {homeTopStories}=require('../.build/apps/web/src/modules/intelligence/public-intelligence-model.js');
-const {importFeed,importReaderSnapshot,readerSnapshot}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds.js');
+const {importFeed,importReaderSnapshot,readerSnapshot,readerFeedUrls,fetchReaderGroup,readerHeadlineLink,readerImage}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds.js');
 const story=(id,category,title,date='2027-01-10')=>({id,category,title,date});
 test('the homepage features real news and never buying advice',()=>{
  const guides=['My work-from-home desk needs a second screen, and these 27-inch monitors fit the budget','Waterproof CCTV cameras with night vision: 8 options for round-the-clock outdoor security and surveillance coverage','No watch face, no notifications, just health tracking: Is Google Fitbit Air the wearable you need?','5 Smart air purifiers under ₹15,000 with real-time AQI displays built for severe North India winter smog','Horoscope today: what the stars say about the budget'].map((t,i)=>story('g'+i,'technology',t));
@@ -63,6 +63,19 @@ test('a full feed is trimmed to the saved size limit, keeps every desk and drops
  assert.ok(Buffer.byteLength(saved)<=8192);assert.deepEqual(importReaderSnapshot('ht-india',saved,policy,observedAt),batch);
  const kept=batch.items.map(x=>x.title);assert.equal(kept.filter(t=>t.startsWith('Karnataka')).length,1);assert.ok(kept.includes('RBI imposes penalty on lender'));assert.ok(kept.some(t=>t.startsWith('India clinch')));assert.equal(kept.filter(t=>t.startsWith('Court')).length,8);
  assert.equal(importReaderSnapshot('ht-india',saved.replace('hindustantimes.com','example.com'),policy,observedAt),null);
+});
+test('a reader group merges its feeds, survives a failed one and accepts only its own sections',async()=>{
+ const observedAt=new Date(now).toISOString(),policy={source:'ht-technology',revision:1,validUntil:new Date(now+86400000).toISOString(),display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false};
+ const [ht,business,sport]=readerFeedUrls('ht-technology'),picture='https://th-i.thgim.com/public/incoming/a1/article71800001.ece/alternates/LANDSCAPE_1200/A%20photo.jpg';
+ const item=(title,link)=>'<item><title>'+title+'</title><link>'+link+'</link><pubDate>Sun, 10 Jan 2027 08:00:00 +0530</pubDate><media:content medium="image" url="'+picture+'"/></item>';
+ const rss=(...items)=>'<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel>'+items.join('')+'</channel></rss>';
+ const feeds={[ht]:rss(item('Chip plant approved','https://www.hindustantimes.com/technology/chip-plant-101797829934001.html')),[business]:rss(item('Lender posts figures','https://www.thehindu.com/business/Industry/lender/article71800001.ece'),item('Out of section','https://www.thehindu.com/news/national/other/article71800002.ece'),item('Lookalike host','https://www.thehindu.com.evil.example/business/x/article71800003.ece'))};
+ const read=answers=>fetchReaderGroup('ht-technology',policy,observedAt,new AbortController().signal,async url=>{const r=answers[url]?new Response(answers[url],{headers:{'Content-Type':'application/xml'}}):new Response(null,{status:503});Object.defineProperty(r,'url',{value:url});return r;},url=>readerHeadlineLink('ht-technology',url)?.url===url);
+ assert.ok(sport);const batch=await read(feeds);
+ assert.deepEqual(batch.items.map(x=>[x.id,x.publisher]).sort(),[['ht:101797829934001','Hindustan Times'],['th:71800001','The Hindu']]);
+ assert.equal(batch.items.find(x=>x.id==='th:71800001').image,picture.replace('1200','615'));
+ assert.deepEqual(importReaderSnapshot('ht-technology',readerSnapshot(batch),policy,observedAt),batch);
+ assert.equal(await read({}),null);assert.equal(readerImage('ht-technology',picture.replace('th-i.thgim.com','th-i.thgim.com.evil.example')),null);
 });
 const {quickAddCommand,createQuickAdd}=require('../.build/apps/web/src/modules/productivity/quick-add.js');
 const {weekAhead}=require('../.build/apps/web/src/modules/workspace/home-week.js');

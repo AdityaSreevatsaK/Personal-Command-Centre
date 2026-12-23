@@ -8,7 +8,7 @@ export type Category=typeof CATEGORIES[number];
 export const LABELS:Record<Category,string>={karnataka:'Karnataka',national:'India',international:'International',politics:'Politics',economy:'Business',technology:'Technology',ai_ml:'AI & ML',sport:'Sport'};
 export type ReaderSource='ht-india'|'ht-world'|'ht-technology';
 type Source=ReaderSource|'pib'|'un-geneva'|'arxiv-ai'|'arxiv-se'|'nist-it';
-export const READER_SOURCE_LABELS:Record<ReaderSource,string>={'ht-india':'Hindustan Times – India','ht-world':'Hindustan Times – World','ht-technology':'Hindustan Times – Technology'};
+export const READER_SOURCE_LABELS:Record<ReaderSource,string>={'ht-india':'India and Karnataka – Hindustan Times, The Hindu','ht-world':'World – Hindustan Times','ht-technology':'Technology, Business and Sport – Hindustan Times, The Hindu'};
 export type SourceRefresh=Readonly<{source:ReaderSource;status:'fresh'|'stale'|'unavailable';observedAt:string|null;nextAttemptAt:string|null}>;
 const PUBLISHERS:Record<Source,string>={pib:'Press Information Bureau','un-geneva':'UN Geneva','arxiv-ai':'arXiv','arxiv-se':'arXiv','nist-it':'National Institute of Standards and Technology (NIST)','ht-india':'Hindustan Times','ht-world':'Hindustan Times','ht-technology':'Hindustan Times'};
 export type Headline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint'|'publisher_headline';observedAt:string;acquisition:'recorded_public'|'feed';image?:string}>;
@@ -23,7 +23,15 @@ const civil=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.
 const category=(v:unknown):v is Category=>typeof v==='string'&&(CATEGORIES as readonly string[]).includes(v);
 const readerSource=(v:unknown):v is ReaderSource=>typeof v==='string'&&Object.hasOwn(READER_SOURCE_LABELS,v);
 const source=(v:unknown):v is Source=>typeof v==='string'&&Object.hasOwn(PUBLISHERS,v);
+// The Hindu sections each reader group accepts; the server keeps its own copy.
+const HINDU_SECTIONS:Partial<Record<ReaderSource,string>>={'ht-india':'news/(?:national/karnataka|cities/(?:bangalore|Mangalore|mangalore|mysuru))','ht-technology':'(?:business|sport)'};
+const publisher=(s:Source,id:string)=>readerSource(s)&&id.startsWith('th:')?'The Hindu':PUBLISHERS[s];
 function link(s:Source,url:string,id:string):boolean{
+ if(readerSource(s)&&id.startsWith('th:')){
+  if(!HINDU_SECTIONS[s])return false;
+  const m=new RegExp('^https://www\\.thehindu\\.com/'+HINDU_SECTIONS[s]+'/(?:[A-Za-z0-9-]{1,240}/){0,5}article(\\d{5,12})\\.ece$').exec(url);
+  return !!m&&id==='th:'+m[1];
+ }
  if(s==='ht-india'||s==='ht-world'||s==='ht-technology'){
   const section=s==='ht-india'?'india-news':s==='ht-world'?'world-news':'technology';
   const m=/^https:\/\/www\.hindustantimes\.com\/(india-news|world-news|technology)\/(?:[a-z0-9-]{1,60}\/)?[a-z0-9][a-z0-9-]{0,240}-(\d{12,18})\.html$/.exec(url);
@@ -68,10 +76,10 @@ const MAX_CALENDAR_ROWS=96,CALENDAR_MONTH=/^(?:2026-12|2027-(?:0[1-9]|1[0-2]))$/
 const reviewedAddition=(r:Record<string,unknown>):boolean=>REVIEWED_ADDITIONS.some(([id,title,date,kind,sources])=>id===r.id&&title===r.title&&date===r.date&&kind===r.kind&&JSON.stringify(sources)===JSON.stringify(r.sources));
 function decodeNews(v:unknown,now:number):Headline|null{
  if(!object(v))return null;const {image,...rest}=v;v=rest;
- if(!exact(v,['id','source','title','category','date','dateKind','publisher','url','kind','observedAt','acquisition'])||!source(v.source)||!plain(v.id,512)||!plain(v.title,300)||!category(v.category)||!civil(v.date)||!plain(v.url,512)||!link(v.source,v.url,v.id)||v.publisher!==PUBLISHERS[v.source]||!instant(v.observedAt)||Date.parse(v.observedAt)>now||v.date>new Date(Date.parse(v.observedAt)+330*60000).toISOString().slice(0,10)||(v.acquisition!=='recorded_public'&&v.acquisition!=='feed'))return null;
+ if(!exact(v,['id','source','title','category','date','dateKind','publisher','url','kind','observedAt','acquisition'])||!source(v.source)||!plain(v.id,512)||!plain(v.title,300)||!category(v.category)||!civil(v.date)||!plain(v.url,512)||!link(v.source,v.url,v.id)||v.publisher!==publisher(v.source,v.id)||!instant(v.observedAt)||Date.parse(v.observedAt)>now||v.date>new Date(Date.parse(v.observedAt)+330*60000).toISOString().slice(0,10)||(v.acquisition!=='recorded_public'&&v.acquisition!=='feed'))return null;
  if(image!==undefined&&(!readerSource(v.source)||image!==newsImageKey(v.id)))return null;
  const research=v.source.startsWith('arxiv'),ht=v.source.startsWith('ht-'),kind=research?'research_preprint':ht?'publisher_headline':'official_release';if(v.kind!==kind||(ht&&v.acquisition!=='feed')||(ht&&!(NEWS_DESKS as readonly string[]).includes(v.category))||v.dateKind!==(research?'first_submitted':'published')||(v.source==='arxiv-ai'&&v.category!=='ai_ml')||(v.source==='arxiv-se'&&v.category!=='technology')||(v.source==='un-geneva'&&v.category!=='international')||(v.source==='nist-it'&&(v.category!==(/\b(?:artificial intelligence|machine learning|super intelligence|agentic ai|generative ai|ai)\b/i.test(v.title)?'ai_ml':'technology')||new URL(v.url).pathname.slice(18,25).replace('/','-')!==v.date.slice(0,7))))return null;
- return {id:v.id,source:v.source,title:v.title,category:v.category,date:v.date,dateKind:research?'first_submitted':'published',publisher:PUBLISHERS[v.source],url:v.url,kind,observedAt:v.observedAt,acquisition:v.acquisition,...(typeof image==='string'?{image}:{})};
+ return {id:v.id,source:v.source,title:v.title,category:v.category,date:v.date,dateKind:research?'first_submitted':'published',publisher:publisher(v.source,v.id),url:v.url,kind,observedAt:v.observedAt,acquisition:v.acquisition,...(typeof image==='string'?{image}:{})};
 }
 function decodeFestival(v:unknown):Festival|null{
  if(!exact(v,['id','title','date','region','kind','sources','confirmed'])||!plain(v.id,80)||!/^[a-z0-9-]+$/.test(v.id)||!plain(v.title,100)||!civil(v.date)||v.region!=='Bengaluru, Karnataka'||(v.kind!=='observance'&&v.kind!=='public_holiday')||v.confirmed!==false||!Array.isArray(v.sources)||v.sources.length<1||v.sources.length>3||(!reviewedAddition(v)&&(!v.date.startsWith('2027-')||!v.sources.every((s:unknown)=>typeof s==='string'&&(FESTIVAL_LINKS.has(s)||(s===REVIEWED_KANNADA_SOURCE&&v.kind==='observance'&&Array.isArray(v.sources)&&v.sources.length===1&&REVIEWED_KANNADA_FACTS.some(([id,title,date])=>id===v.id&&title===v.title&&date===v.date))||(REVIEWED_ANNUAL_FACTS.some(([id,title,date,url])=>id===v.id&&title===v.title&&date===v.date&&url===s)&&v.kind==='observance'&&Array.isArray(v.sources)&&v.sources.length===1)||(s===MANUAL_UGADI_SOURCE&&v.id==='yugadi'&&v.title==='Yugadi (Kannada New Year)'&&v.date==='2027-04-07'&&v.kind==='observance'&&Array.isArray(v.sources)&&v.sources.length===2&&v.sources.includes(UGADI_CORROBORATION))))))||new Set(v.sources).size!==v.sources.length)return null;
