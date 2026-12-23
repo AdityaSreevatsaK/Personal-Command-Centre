@@ -1,3 +1,4 @@
+import {earliestDbTime} from './clock-tolerance';
 import {admissionStatements,type ExecutionAdmission} from './productivity-admission-batch';
 // Inactive synthetic D1 transaction boundary. Only a trusted decoder/planner may call it.
 // A D1 batch is the transaction: a CHECK failure aborts the entire batch, unlike zero-row CAS.
@@ -31,7 +32,7 @@ const combine=(parts:readonly Predicate[]):Predicate=>({sql:parts.map(x=>`(${x.s
 const dbNow="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 function timeGuard(notBefore:number,expires:number,due:number|null):Predicate {
  if(!Number.isSafeInteger(notBefore)||!Number.isSafeInteger(expires)||notBefore<0||expires<=notBefore||(due!==null&&!Number.isSafeInteger(due)))throw Error('clock');
- return {sql:`${dbNow}>=? AND ${dbNow}<?${due===null?'':` AND ${dbNow}<=?`}`,args:due===null?[notBefore,expires]:[notBefore,expires,due]};
+ return {sql:`${dbNow}>=? AND ${dbNow}<?${due===null?'':` AND ${dbNow}<=?`}`,args:due===null?[earliestDbTime(notBefore),expires]:[earliestDbTime(notBefore),expires,due]};
 }
 export type Scope=Readonly<{owner:string;recipient:string;receiptKey:string;sourceKey:string;recoveryEpoch:number;canonical?:Predicate}>;
 export type Rows=Readonly<{authority:Row;retention:Row|null;receipt:Row|null;source:Row|null;latest:Row|null;active:Row|null}>;

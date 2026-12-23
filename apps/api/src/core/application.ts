@@ -9,6 +9,7 @@ import {workspaceOperations} from '../../../../packages/shared-core/daily-overvi
 import {HTTP_STATUS,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import {WEATHER_PATH} from '../../../../packages/shared-core/weather';
 import {CALENDAR_PATH} from '../../../../packages/shared-core/calendar';
+import {isAppPath} from '../../../../packages/shared-core/app-paths';
 import {GITHUB_PATH} from '../../../../packages/shared-core/github-attention';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
 export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number;displayName?:string}>;
@@ -25,7 +26,7 @@ const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intellig
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],library:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 function secure(r:Response,api=true):Response{
- const h=new Headers();for(const k of ['Content-Type','ETag','Allow']){const v=r.headers.get(k);if(v!==null)h.set(k,v);}
+ const h=new Headers();for(const k of ['Content-Type','ETag','Allow','X-PCC-Reason']){const v=r.headers.get(k);if(v!==null)h.set(k,v);}
  h.set('Cache-Control','private, no-store');h.set('Content-Security-Policy',CSP);h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','no-referrer');h.set('Cross-Origin-Resource-Policy','same-origin');
  if(api&&((r.status>=300&&r.status<400)||(r.body!==null&&!/^application\/json(?:;|$)/i.test(h.get('Content-Type')??''))))throw Error('invalid module response');
  return new Response(r.body,{status:r.status,headers:h});
@@ -151,7 +152,7 @@ export function createApplication(ports:ApplicationPorts){
    if(outside){
     if(url.search)return fail('INVALID_INPUT',id);if(request.method!=='GET')return method('GET');
     const response=await outside(request,ctx,id);if(!await freshRelease(request,ctx))return fail('UNAVAILABLE',id);
-    const released=secure(response),reason=response.headers.get('X-PCC-Reason');if(reason!==null)released.headers.set('X-PCC-Reason',reason);return released;
+    return secure(response);
    }
    if(path.startsWith('/api/')){
     const feature=featureFor(path),p=feature?features.get(feature):undefined;if(!p)return fail('NOT_FOUND',id);
@@ -220,8 +221,9 @@ export function createApplication(ports:ApplicationPorts){
     if(!p.mutate||!allowed.includes(request.method))return method(['GET',...allowed].join(', '));
     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
    }
-   if(request.method!=='GET'||url.search||!(path==='/'||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp","/assets/taiyou.webmanifest"].includes(path)||isFestivalAsset(path)))return fail('NOT_FOUND',id);
-   const response=await ports.assets(request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}return secure(response,false);
+   if(request.method!=='GET'||url.search||!(isAppPath(path)||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp","/assets/taiyou.webmanifest"].includes(path)||isFestivalAsset(path)))return fail('NOT_FOUND',id);
+   // Every app page is the same document; the browser chooses the view from the address.
+   const response=await ports.assets(path!=='/'&&isAppPath(path)?new Request(ports.origin+'/',request):request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}return secure(response,false);
   }catch{return fail('INTERNAL',id);}
  }};
 }

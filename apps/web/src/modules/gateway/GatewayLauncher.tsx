@@ -2,6 +2,8 @@ import React,{useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {httpsUrl,searchDirectory,LIMITS,type Category,type Link,type Command,type Directory,type Failure} from '../../../../api/src/modules/gateway/domain';
 import {VIEWS,emptyShortcuts,changeShortcuts,pruneShortcuts,isFavourite,shortcutView,filterShortcutCategory,type ShortcutView} from './shortcuts';
 import {tileHue,tileInitials} from './tile-icon';
+import {navigate,useRouteFocus} from '../workspace/route-focus';
+import {workspaceHref} from '../workspace/workspace-navigation';
 import type {Snapshot as PersistentSnapshot,Command as PersistentCommand} from './persistent-shortcuts';
 import {GatewayMigration} from './GatewayMigration';
 import type {GatewayMutation} from './directory-controller';
@@ -32,8 +34,9 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const resetLink=()=>{setEditingLink(null);setLink(emptyLink);setEditor(null)};
  const addCategory=()=>{setEditingLink(null);setEditingCategory(null);setCategory(emptyCategory);setEditor('category')};
  const addLink=(categoryId:string)=>{setEditingCategory(null);setEditingLink(null);setLink({...emptyLink,categoryId});setEditor('link')};
- const [view,setView]=useState<ShortcutView>('all');
- const [categoryFilter,setCategoryFilter]=useState('');
+ // The chosen view and category come from the address, so they survive reload and Back.
+ const {focus}=useRouteFocus(),linked=focus?.view==='apps'?focus:null,view:ShortcutView=linked?.tab??'all',categoryFilter=linked?.category??'';
+ const select=(tab:ShortcutView,category:string)=>navigate(workspaceHref('gateway',tab==='all'&&!category?undefined:{view:'apps',tab,category:category||null})??workspaceHref('gateway')!);
  // An empty directory has nothing to launch, so it opens ready for the first category.
  const [managing,setManaging]=useState(()=>!directory.categories.length);
  const [local,setShortcuts]=useState(emptyShortcuts);
@@ -51,7 +54,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const visibleLinks=useMemo(()=>{const groups=new Map<string,Link[]>();for(const l of visible.links){const group=groups.get(l.categoryId);if(group)group.push(l);else groups.set(l.categoryId,[l]);}return groups;},[visible]);
  const categoryNames=useMemo(()=>new Map(directory.categories.map(c=>[c.id,c.label])),[directory]);
  const categoryCounts=useMemo(()=>{const counts=new Map<string,number>();for(const l of directory.links)counts.set(l.categoryId,(counts.get(l.categoryId)??0)+1);return counts;},[directory]);
- const chooseView=(v:ShortcutView)=>{setView(v);setCategoryFilter('')};
+ const chooseView=(v:ShortcutView)=>select(v,'');
  const toggleManaging=()=>{if(managing){resetCategory();resetLink()}setManaging(!managing)};
  function recordLaunch(l:Link){if(persistent)save({kind:'launch',link:{id:l.id,revision:l.revision}});else setShortcuts(s=>changeShortcuts(directory,s,{type:'launch',link:l}));}
  function renderLink(l:Link,showCategory=false){
@@ -69,7 +72,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  return <section className={'gateway gw-library'+(managing?' gw-managing':'')} aria-label="Application directory">
  <header className="gw-header"><h2>Applications <span className="gw-count">{directory.links.length}</span></h2>
  <label className="gw-search"><span className="gw-sr-only">Search applications</span><input type="search" placeholder="Search applications…" maxLength={120} value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button type="button" aria-label="Clear search" onClick={()=>setQuery('')}>Clear</button>}</label>
- {categorySelectable&&<label><span className="gw-sr-only">Filter by category</span><select className="gw-filter" value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">All categories</option>{categoryFilter&&!categoryNames.has(categoryFilter)&&<option value={categoryFilter}>Unavailable category</option>}{directory.categories.map(c=><option key={c.id} value={c.id}>{c.label} ({categoryCounts.get(c.id)??0})</option>)}</select></label>}
+ {categorySelectable&&<label><span className="gw-sr-only">Filter by category</span><select className="gw-filter" value={categoryFilter} onChange={e=>select(view,e.target.value)}><option value="">All categories</option>{categoryFilter&&!categoryNames.has(categoryFilter)&&<option value={categoryFilter}>Unavailable category</option>}{directory.categories.map(c=><option key={c.id} value={c.id}>{c.label} ({categoryCounts.get(c.id)??0})</option>)}</select></label>}
  <label><span className="gw-sr-only">Application view</span><select className="gw-view" value={view} onChange={e=>chooseView(VIEWS.find(v=>v.id===e.target.value)?.id??'all')}>{VIEWS.map(v=><option key={v.id} value={v.id}>{v.label}</option>)}</select></label>
  {view==='recent'&&<button type="button" disabled={blocked||!shortcuts.recent.length} onClick={()=>persistent?save({kind:'clear-recent'}):setShortcuts(s=>changeShortcuts(directory,s,{type:'clear-recent'}))}>Clear recent launches</button>}
  <button type="button" aria-expanded={managing} disabled={pending} onClick={toggleManaging}>{managing?'Done':'Manage'}</button>

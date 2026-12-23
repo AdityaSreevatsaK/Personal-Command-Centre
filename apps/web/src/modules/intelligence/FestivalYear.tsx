@@ -2,14 +2,15 @@ import './festival-year.css';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import type {Festival} from './public-intelligence-model';
 import {FESTIVAL_CREDITS,festivalImage} from './festival-images';
+import {ViewLink} from '../workspace/ViewLink';
 import {FESTIVAL_RANGE_END,festivalContextLinks,festivalDateParts,festivalDaysAway,festivalDetail,festivalLeave,festivalPast,festivalSourceLabel,festivalTitle,groupFestivalYear,type FestivalFilter,type FestivalMonth} from './festival-year-model';
 const FILTERS=[['major','Major festivals'],['hindu','Hindu festivals'],['other','Other religious festivals'],['holiday','Government holidays'],['all','All dates']] as const;
 type Size='lead'|'card'|'line';
 // Stands in, at the same size, for a date without a verified picture.
 const FestivalMotif=()=><svg className="festival-motif" viewBox="0 0 120 120" aria-hidden="true">{[0,45,90,135,180,225,270,315].map(turn=><path key={turn} d="M60 56C48 44 50 26 60 14C70 26 72 44 60 56Z" transform={'rotate('+turn+' 60 60)'}/>)}<circle cx="60" cy="60" r="5"/><circle cx="60" cy="60" r="52"/></svg>;
 // A linked date opens on every row, so that date is always among them.
-export function FestivalYear({rows,focusDate=null}:{rows:readonly Festival[];focusDate?:string|null}){
- const [filter,setFilter]=useState<FestivalFilter>(focusDate?'all':'major'),[showEarlier,setShowEarlier]=useState(()=>focusDate!==null&&festivalPast(focusDate,Date.now())),earlierId=useId(),now=Date.now(),{earlier,upcoming,nextId}=groupFestivalYear(rows,filter,now);
+export function FestivalYear({rows,focusDate=null,filter,filterHref}:{rows:readonly Festival[];focusDate?:string|null;filter:FestivalFilter;filterHref:(filter:FestivalFilter)=>string}){
+ const [showEarlier,setShowEarlier]=useState(()=>focusDate!==null&&festivalPast(focusDate,Date.now())),earlierId=useId(),now=Date.now(),{earlier,upcoming,nextId}=groupFestivalYear(rows,filter,now);
  const page=useRef<HTMLElement>(null),listed=focusDate!==null&&rows.some(e=>e.date===focusDate);
  useEffect(()=>{if(focusDate===null)return;const first=page.current?.querySelector<HTMLElement>('.festival-item[data-focus]');(first??page.current)?.scrollIntoView({block:first?'center':'start'});first?.focus({preventScroll:true});},[focusDate]);
  // Past the reviewed range there is nothing ahead, so the earlier dates are the page.
@@ -27,7 +28,7 @@ export function FestivalYear({rows,focusDate=null}:{rows:readonly Festival[];foc
  return <section ref={page} className="festival-year" aria-label="Festival calendar">
   {focusDate!==null&&!listed&&<p role="status" className="intel-notice">No reviewed festival is listed on {festivalDateParts(focusDate).day} {festivalDateParts(focusDate).month} {focusDate.slice(0,4)}.</p>}
   <header className="festival-year-head"><div><h3>{ended?'Earlier dates':'Coming up'}</h3><p>Bengaluru and Karnataka</p></div>{earlier.length>0&&!ended?<button type="button" className="festival-earlier" aria-expanded={open} aria-controls={earlierId} onClick={()=>setShowEarlier(x=>!x)}>{open?'Hide earlier dates':'Earlier dates'}</button>:null}</header>
-  <div className="festival-filters" role="group" aria-label="Festival categories">{FILTERS.map(([key,label])=><button type="button" key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}</button>)}</div>
+  <div className="festival-filters" role="group" aria-label="Festival categories">{FILTERS.map(([key,label])=><ViewLink key={key} href={filterHref(key)} selected={filter===key}>{label}</ViewLink>)}</div>
   {earlier.length>0?<div className="festival-year-months" id={earlierId} hidden={!open}>{open?earlier.map(month):null}</div>:null}
   <div className="festival-year-months festival-upcoming">{upcoming.map(month)}</div>
   <p className="intel-caption">{nextId===null?'Nothing further in this list. ':''}Reviewed dates run to {FESTIVAL_RANGE_END}. Regional observances and government leave can differ, and lunar dates and local processions may need confirmation.</p>
