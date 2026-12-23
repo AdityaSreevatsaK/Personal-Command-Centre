@@ -5,6 +5,7 @@ import {NewsImage} from './NewsImage';
 import {LABELS,READER_SOURCE_LABELS,buildDailyPublicBrief,filterNews,homeTopStories,newsDay,type Category,type Headline} from './public-intelligence-model';
 import {newsNotice} from '../workspace/home-briefing';
 import type {PublicNews} from '../workspace/public-news';
+import {useNewsRefresh} from '../workspace/use-news-refresh';
 import {failureReason} from '../workspace/resilient-read';
 // Reads come from the verified workspace via the scoped same-origin transport.
 // Never calls publisher URLs, storage, or a mock fallback.
@@ -14,7 +15,7 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
  const source=page==='calendar'?news.calendar:news.briefing,{data:view,pending,failure}=useSyncExternalStore(source.subscribe,source.getSnapshot),refreshing=useSyncExternalStore(news.refreshing.subscribe,news.refreshing.getSnapshot);
  const [category,setCategory]=useState<Category|'all'>('all'),[query,setQuery]=useState('');
  useEffect(()=>{if(!active)return;if(page==='calendar')news.calendar.load();else news.open();return()=>source.cancel();},[news,page,source,active]);
- useEffect(()=>{if(active&&page==='briefing'&&!pending)news.refreshIfEmpty();},[news,page,active,pending]);
+ useNewsRefresh(news,active&&page==='briefing',pending);
  if(!active)return <section aria-label="Intelligence"><p role="status">{page==='calendar'?'Festivals':'News'} unavailable.</p></section>;
  const subject=page==='calendar'?'Festival dates':'News',brief=view?.briefing,calendar=view?.calendar,daily=view?buildDailyPublicBrief(view):null;
  const lagging=!failure?null:pending?(view?'Still trying to update…':'Still trying to load '+(page==='calendar'?'festival dates':'news')+'…'):view?'Couldn’t update: '+failureReason(failure)+'. Showing what was loaded earlier.':subject+' couldn’t be loaded: '+failureReason(failure)+'.';

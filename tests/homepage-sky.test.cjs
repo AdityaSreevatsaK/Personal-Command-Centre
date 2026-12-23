@@ -34,15 +34,25 @@ test('a failed summary retries within its budget and keeps the last good value l
  answer=async()=>{current=false;throw new ReadError('ended');};calls=0;read.load();await settled(read);assert.equal(calls,1,'an ended session is never retried');
  current=true;answer=async()=>{throw new ReadError('declined');};calls=0;read.load();await settled(read,x=>x.failure!==null);read.cancel();await new Promise(done=>setTimeout(done,20));assert.equal(calls,1,'leaving the page cancels the retry');
 });
-test('an empty news cache is fetched once, never in a loop, and is never called retained',async()=>{
+test('due news is fetched once per window, never in a loop, and is never called retained',async()=>{
  const sources=['ht-india','ht-world','ht-technology'],none={freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null};
  const empty=nextAttemptAt=>({version:2,briefing:none,calendar:none,sources:sources.map(source=>({source,status:'unavailable',observedAt:null,nextAttemptAt}))});
  let posts=0,saved=empty(null);const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'csrf',subscribe:()=>()=>{}};
  const news=createPublicNews(session,'instance',async(_path,init)=>{if(init.method==='POST'){posts++;assert.equal(init.headers['X-CSRF-Token'],'csrf');return new Response(null,{status:503});}return Response.json({ok:true,data:saved});});
- news.open();await settled(news.briefing);news.refreshIfEmpty();news.refreshIfEmpty();assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Fetching them now/);
- await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.open();await settled(news.briefing);news.refreshIfEmpty();assert.equal(posts,1);
- const {result}=news.refreshing.getSnapshot(),view=news.briefing.getSnapshot().data;assert.deepEqual(result,{ok:false,failure:'declined'});assert.equal(newsNotice(view,{running:false,result},Date.now()),'Couldn’t fetch headlines: the server declined the request. Nothing is saved yet.');
- assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,result:{ok:true,claimed:3,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
+ news.open();await settled(news.briefing);news.refreshIfDue();news.refreshIfDue();assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Fetching them now/);
+ await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.open();await settled(news.briefing);news.refreshIfDue();news.resume();assert.equal(news.briefing.getSnapshot().pending,false);assert.equal(posts,1);
+ const {result}=news.refreshing.getSnapshot(),view=news.briefing.getSnapshot().data;assert.deepEqual(result,{ok:false,failure:'declined'});assert.equal(newsNotice(view,{running:false,automatic:true,result},Date.now()),'Couldn’t fetch headlines: the server declined the request. Nothing is saved yet.');
+ assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,automatic:true,result:{ok:true,claimed:3,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
+ // Saved but older than the interval: refreshed once in the background and silent on failure.
+ const observedAt=new Date(Date.now()-10*3600000).toISOString(),title='Synthetic court orders survey',date=new Date(Date.parse(observedAt)+19800000).toISOString().slice(0,10);
+ const older=nextAttemptAt=>({...empty(null),sources:sources.map(source=>({source,status:'stale',observedAt,nextAttemptAt})),briefing:{freshness:{status:'stale',observedAt},coverage:'partial',data:{categories:Object.fromEntries(['karnataka','national','international','economy','technology','ai_ml','sport'].map(d=>[d,d==='national'?'partial':'unknown'])),items:[{id:'ht:101797829934101',source:'ht-india',title,category:'national',date,dateKind:'published',publisher:'Hindustan Times',url:'https://www.hindustantimes.com/india-news/story-101797829934101.html',kind:'publisher_headline',observedAt,acquisition:'feed'}]}}});
+ saved=older(new Date(Date.now()-3600000).toISOString());news.resume();assert.equal(news.briefing.getSnapshot().pending,false,'nothing new is known yet');
+ news.open();await settled(news.briefing);news.refreshIfDue();assert.equal(news.briefing.getSnapshot().data.briefing.data.items[0].title,title,'saved stories stay on screen');
+ await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.refreshIfDue();news.resume();assert.equal(posts,2);assert.equal(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),null);
+ // A recorded attempt opens a new window; one still closed starts nothing.
+ saved=older(new Date(Date.now()+3600000).toISOString());news.open();await settled(news.briefing);news.refreshIfDue();assert.equal(posts,2);
+ saved=older(new Date(Date.now()-1000).toISOString());news.open();await settled(news.briefing);news.refreshIfDue();await settled(news.refreshing,x=>!x.running);assert.equal(posts,3);
+ news.refresh();assert.equal(news.refreshing.getSnapshot().running,true,'manual refresh always works');await settled(news.refreshing,x=>!x.running);assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Couldn’t refresh/);
 });
 const {homeTopStories}=require('../.build/apps/web/src/modules/intelligence/public-intelligence-model.js');
 const {importFeed,importReaderSnapshot,readerSnapshot}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds.js');
