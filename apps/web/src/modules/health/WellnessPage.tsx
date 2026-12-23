@@ -50,6 +50,6 @@ export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
    {naming&&<div className="wellness-panel"><ProfileForm key={naming.slot+':'+naming.load} slot={naming.slot} name={naming.name} busy={busy} onSave={name=>saveName(naming.slot,name,naming.base)} onCancel={()=>setNaming(null)}
     changed={newer&&<ChangedNotice saved={newer.name} onLoad={()=>setNaming({...naming,name:newer.name,base:newer.revision,load:naming.load+1})} onKeep={()=>setNaming({...naming,base:newer.revision})}/>}/></div>}
    {reading.failure&&<Failed reason={reading.failure} retry={retry}/>}
-   {page==='records'?days.data?<WellnessRecords key={selected.id} client={client} write={write} data={days.data} today={today} fresh={days.fresh}/>:!days.failure&&<Loading/>:medical.data?<WellnessMedicalPanel key={selected.id} client={client} write={write} data={medical.data} fresh={medical.fresh}/>:!medical.failure&&<Loading/>}</>}
+   {page==='records'?days.data?<WellnessRecords key={selected.id} client={client} write={write} profile={selected} data={days.data} today={today} fresh={days.fresh}/>:!days.failure&&<Loading/>:medical.data?<WellnessMedicalPanel key={selected.id} client={client} write={write} data={medical.data} fresh={medical.fresh}/>:!medical.failure&&<Loading/>}</>}
  </div>;
 }
