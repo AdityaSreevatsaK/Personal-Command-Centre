@@ -18,7 +18,8 @@ Successor integration after the annual calendar: private scoped display name, dy
 ### 23 December 2026: homepage (source, not yet deployed)
 
 - Quick add for tasks, a week-ahead strip, application shortcuts and a photographic banner for dawn, day, dusk and night. An uncertain quick add is checked with its original key and never sent twice.
-- The licences of the dawn, day and dusk photos are unconfirmed; see [productivity](modules/productivity.md). Resolve them before release.
+- The banner photos are CC0 1.0 and the moon is credited NASA imagery; see [productivity](modules/productivity.md).
+- The festival card uses the Festivals page pictures, names and major-festival list. The weather card is compact, and short news desks share a row.
 
 ### 23 December 2026: news desks (source, not yet deployed)
 
