@@ -1,0 +1,14 @@
+import {indiaDateKey,type DailyPriorities,type DeadlinePriority} from '../../../../../packages/shared-core/daily-overview';
+// Seven IST days from today, built from the summary and calendar already on the page.
+const DAY=86400000;
+export type WeekFestival=Readonly<{id:string;title:string;date:string}>;
+export type WeekDay=Readonly<{date:string;items:readonly DeadlinePriority[];festivals:readonly WeekFestival[]}>;
+// The summary lists only the first few deadlines, so whatever the strip cannot
+// place on a day is counted as beyond, never silently dropped.
+export type Week=Readonly<{days:readonly WeekDay[];beyond:number;empty:boolean}>;
+export function weekAhead(data:Pick<DailyPriorities,'today'|'upcoming'>|null,festivals:readonly WeekFestival[],now:number):Week{
+ const known=data?[...data.today.items,...data.upcoming.items]:[],total=data?data.today.total+data.upcoming.total:0;
+ const days=Array.from({length:7},(_,offset):WeekDay=>{const date=indiaDateKey(now+offset*DAY);return {date,items:known.filter(item=>indiaDateKey(Date.parse(item.due))===date),festivals:festivals.filter(festival=>festival.date===date)};});
+ const placed=days.reduce((sum,day)=>sum+day.items.length,0);
+ return {days,beyond:total-placed,empty:total===0&&days.every(day=>day.festivals.length===0)};
+}

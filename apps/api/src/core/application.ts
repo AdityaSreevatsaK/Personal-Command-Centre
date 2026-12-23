@@ -1,9 +1,13 @@
 import {ownerDisplayName} from '../../../../packages/shared-core/owner-presentation';
+import {isFestivalAsset} from '../../../../packages/shared-core/festival-assets';
 import {resolveControllerRoute} from '../../../../packages/shared-core/controller-routes';
+import {NEWS_IMAGE_PATH} from '../../../../packages/shared-core/news-image';
+import {secureNewsImage} from '../modules/intelligence/news-image';
 // Real application composition. No default verifier, persistence, module or fixture mount.
 import {authorize,type Principal} from '../auth/context';
 import {workspaceOperations} from '../../../../packages/shared-core/daily-overview';
 import {HTTP_STATUS,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
+import {WEATHER_PATH} from '../../../../packages/shared-core/weather';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
 export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number;displayName?:string}>;
 export type ModuleHandler=(request:Request,context:ApplicationContext,correlationId:string)=>Promise<Response>;
@@ -14,7 +18,7 @@ export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
-export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
+export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -45,7 +49,7 @@ export function featureFor(path:string):FeatureId|null{
  if(['/api/v1/launcher/shortcuts','/api/v1/launcher/shortcuts/write-status','/api/v1/launcher/shortcuts/reconcile'].includes(path))return 'gateway-shortcuts';
  if(launcher(path))return 'gateway';
  if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';
- if(path==='/api/v1/intelligence/v2'||path==='/api/v1/intelligence/calendar')return 'intelligence';
+ if(path==='/api/v1/intelligence/v2'||path==='/api/v1/intelligence/calendar'||path.startsWith(NEWS_IMAGE_PATH))return 'intelligence';
  if(path==='/api/v1/productivity/write-status'||path==='/api/v1/productivity/reconcile')return 'productivity';
  const m=/^\/api\/v1\/([a-z]+)(?:\/[A-Za-z0-9_-]{1,128}){0,4}$/.exec(path);
  if(path==='/api/v1/health/ingest'||path.startsWith('/api/v1/health/ingest/'))return null;
@@ -137,6 +141,10 @@ export function createApplication(ports:ApplicationPorts){
     if(request.method!=='GET')return method(ports.preferences.update?'GET, PATCH':'GET');
     const v=preferences(await ports.preferences.read(ctx));return v&&await freshRelease(request,ctx)?ok(v,v.revision):fail('UNAVAILABLE',id);
    }
+   if(path===WEATHER_PATH&&ports.weather){
+    if(url.search)return fail('INVALID_INPUT',id);if(request.method!=='GET')return method('GET');
+    const response=await ports.weather(request,ctx,id);return await freshRelease(request,ctx)?secure(response):fail('UNAVAILABLE',id);
+   }
    if(path.startsWith('/api/')){
     const feature=featureFor(path),p=feature?features.get(feature):undefined;if(!p)return fail('NOT_FOUND',id);
     if(url.search.length>2048)return fail('INVALID_INPUT',id);
@@ -198,12 +206,13 @@ export function createApplication(ports:ApplicationPorts){
      if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
      const response=await p.reconcile(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
     }
+    if(path.startsWith(NEWS_IMAGE_PATH)){if(request.method!=='GET')return method('GET');const response=await p.read(request,ctx,id);return !current(ctx,clock())?fail('UNAVAILABLE',id):response.status===200?secureNewsImage(response):secure(response);}
     if(request.method==='GET'){const response=await p.read(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);}
     const root=path.split('/')[3]!,allowed=path==='/api/v1/intelligence/v2'&&p.mutate?['POST']:p.mutate&&Object.hasOwn(writes,root)?writes[root]!:[];
     if(!p.mutate||!allowed.includes(request.method))return method(['GET',...allowed].join(', '));
     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
    }
-   if(request.method!=='GET'||url.search||!(path==='/'||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg"].includes(path)))return fail('NOT_FOUND',id);
+   if(request.method!=='GET'||url.search||!(path==='/'||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp"].includes(path)||isFestivalAsset(path)))return fail('NOT_FOUND',id);
    const response=await ports.assets(request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}return secure(response,false);
   }catch{return fail('INTERNAL',id);}
  }};
