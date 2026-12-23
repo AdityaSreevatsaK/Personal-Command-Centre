@@ -321,10 +321,12 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   await b.call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});await until(()=>b.run('innerWidth===390'));assert.equal(await b.run('document.documentElement.scrollWidth<=document.documentElement.clientWidth+1'),true);await b.call('Emulation.clearDeviceMetricsOverride');
   // Actual persisted data changed in the isolated test database, not in a mocked API.
   f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=3").run();mode='missing';await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal((await view()).density,'compact');await until(()=>branded('light'));
-  f.db.prepare("DELETE FROM app_preferences").run();mode='normal';await click();
+  f.db.prepare("ALTER TABLE app_preferences RENAME TO app_preferences_outage").run();mode='normal';await click();
   await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="unavailable"&&document.querySelector(".ws-notice")?.textContent.includes("Preferences unavailable")'));
   assert.ok(seen.includes(503));assert.equal(await b.run('document.querySelector(\'[aria-label="Choose sepia"]\').matches(":disabled")'),false,'theme stays selectable without saved preferences');assert.deepEqual(await view(),{theme:'light',density:'comfortable',display:'block',cards:4,heading:'Overview',nav:['Overview','Notes','Prompt Library','Wellness'],signout:true,separateApply:false});
-  f.db.prepare("INSERT INTO app_preferences VALUES(?,?,?,?)").run(f.config.ownerId,'light','compact',4);await click();await until(verified);assert.equal((await view()).theme,'light');
+  f.db.prepare("ALTER TABLE app_preferences_outage RENAME TO app_preferences").run();f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=4").run();await click();await until(verified);assert.equal((await view()).theme,'light');
+  // An owner with nothing saved gets the defaults, not an outage.
+  f.db.prepare("DELETE FROM app_preferences").run();await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="midnight"'));assert.equal((await view()).density,'comfortable');
   f.db.prepare("UPDATE auth_owner_authority SET active=0").run();await click();await until(()=>b.run('!document.querySelector(".pcc-workspace")&&!!document.querySelector("main[aria-label=\'Workspace access\']")'));
   assert.equal(bridgeError,false);console.log('PCC_BROWSER_DASHBOARD_OK persistent preference read, weak/missing ETag, styled outage, refresh recovery and revocation');
  }finally{

@@ -1,5 +1,7 @@
 // Persistent preferences adapter for authenticated core composition. No default
-// owner, provisioning, authority resolver or production migration is provided.
+// owner, authority resolver or production migration is provided. Nothing seeds a
+// preference row: an admitted owner without one reads the defaults, and the first
+// save creates it.
 type Value=string|number|null;
 type Row=Record<string,unknown>;
 interface Statement {bind(...values:Value[]):Statement}
@@ -7,6 +9,10 @@ export interface PreferencesDatabase {prepare(sql:string):Statement;batch(stmts:
 export type PreferenceBinding=Readonly<{principal:Readonly<{kind:'owner';ownerId:string;sessionId:string;issuer:string;subject:string;expiresAtMs:number;revoked:boolean}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number}>;
 export type PreferenceValues=Readonly<{theme:'light'|'dark';density:'compact'|'comfortable'}>;
 export type StoredPreferences=Readonly<PreferenceValues&{revision:number}>;
+// Fixed, non-sensitive codes naming which check refused a read.
+export type PreferenceReadFailure='BINDING_REJECTED'|'NOT_ADMITTED'|'RESULT_INVALID'|'CLOCK_UNVERIFIED'|'STORAGE_ERROR';
+type Report=(reason:PreferenceReadFailure)=>void;
+const UNSAVED:StoredPreferences=Object.freeze({theme:'dark',density:'comfortable',revision:1});
 const dbNow="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 const identity=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=512&&!/[\u0000-\u0020\u007f-\u009f]/u.test(x);
@@ -35,20 +41,26 @@ export function createPreferencesStorage(db:PreferencesDatabase,clock:()=>number
   if(out.length!==1||r?.success!==true||!Array.isArray(r.results)||r.results.length>1)throw Error('invalid response');
   if(r.results.length===0)return null;if(!row(r.results[0]))throw Error('invalid row');return r.results[0];
  }
- async function readAt(ctx:PreferenceBinding,now:number):Promise<StoredPreferences|null>{
-  const args=argumentsFor(ctx,now);if(!args)return null;
-  const r=project(await one(`SELECT theme,density,revision FROM app_preferences WHERE owner=? AND ${gate}`,[ctx.principal.ownerId,...args]));
-  const end=clock();return r&&integer(end,0)&&end>=now&&end<ctx.scopeExpiresAtMs?r:null;
+ async function readAt(ctx:PreferenceBinding,now:number,report?:Report):Promise<StoredPreferences|null>{
+  const refuse=(reason:PreferenceReadFailure)=>{report?.(reason);return null;};
+  const args=argumentsFor(ctx,now);if(!args)return refuse('BINDING_REJECTED');
+  // No row back means the gate refused; a null owner means admitted with nothing saved.
+  const found=await one(`SELECT p.owner,p.theme,p.density,p.revision FROM (SELECT 1) LEFT JOIN app_preferences p ON p.owner=? WHERE ${gate}`,[ctx.principal.ownerId,...args]);
+  if(!found)return refuse('NOT_ADMITTED');
+  const r=found.owner===null?UNSAVED:project(found);if(!r)return refuse('RESULT_INVALID');
+  const end=clock();return integer(end,0)&&end>=now&&end<ctx.scopeExpiresAtMs?r:refuse('CLOCK_UNVERIFIED');
  }
  return Object.freeze({
-  async read(input:PreferenceBinding):Promise<StoredPreferences|null>{try{return await readAt(structuredClone(input),clock());}catch{return null;}},
+  async read(input:PreferenceBinding,report?:Report):Promise<StoredPreferences|null>{try{return await readAt(structuredClone(input),clock(),report);}catch{report?.('STORAGE_ERROR');return null;}},
   async update(input:PreferenceBinding,expected:number,requested:PreferenceValues):Promise<{ok:true;data:StoredPreferences}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>{
    try{
     const ctx=structuredClone(input),v=structuredClone(requested),now=clock(),args=argumentsFor(ctx,now);
     if(!args)return {ok:false,code:'UNAVAILABLE'};
     if(!integer(expected)||!values(v)||Object.keys(v).length!==2)return {ok:false,code:'INVALID_INPUT'};
     // No-op save returns the current revision; changed values increment it once.
-    const changedRow=await one(`UPDATE app_preferences SET theme=?,density=?,revision=revision+CASE WHEN theme IS NOT ? OR density IS NOT ? THEN 1 ELSE 0 END WHERE owner=? AND revision=? AND revision<9007199254740991 AND ${gate} RETURNING theme,density,revision`,[v.theme,v.density,v.theme,v.density,ctx.principal.ownerId,expected,...args]);
+    let changedRow=await one(`UPDATE app_preferences SET theme=?,density=?,revision=revision+CASE WHEN theme IS NOT ? OR density IS NOT ? THEN 1 ELSE 0 END WHERE owner=? AND revision=? AND revision<9007199254740991 AND ${gate} RETURNING theme,density,revision`,[v.theme,v.density,v.theme,v.density,ctx.principal.ownerId,expected,...args]);
+    // An owner with nothing saved holds revision 1: create the row under the same gate.
+    if(changedRow===null&&expected===UNSAVED.revision)changedRow=await one(`INSERT INTO app_preferences(owner,theme,density,revision) SELECT ?,?,?,? WHERE ${gate} ON CONFLICT(owner) DO NOTHING RETURNING theme,density,revision`,[ctx.principal.ownerId,v.theme,v.density,v.theme===UNSAVED.theme&&v.density===UNSAVED.density?expected:expected+1,...args]);
     const changed=project(changedRow);if(changedRow!==null&&(!changed||changed.theme!==v.theme||changed.density!==v.density||(changed.revision!==expected&&changed.revision!==expected+1)))return {ok:false,code:'UNAVAILABLE'};
     const end=clock();if(!integer(end,0)||end<now||end>=ctx.scopeExpiresAtMs)return {ok:false,code:'UNAVAILABLE'};
     if(changed)return {ok:true,data:changed};
