@@ -1,7 +1,7 @@
 // Browser side of the owner-only Wellness records. Values live in memory only:
 // never in storage, a URL, a log or the homepage.
 import {opaque,revision} from '../../../../api/src/modules/health/domain';
-import {decodeDay,decodeMedical,exact,validName,MAX_COMMAND_BYTES,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile,type WellnessReceipt} from '../../../../api/src/modules/health/wellness';
+import {decodeDay,decodeMedical,decodeProfileContent,exact,MAX_COMMAND_BYTES,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile,type WellnessReceipt} from '../../../../api/src/modules/health/wellness';
 import {boundedJson} from '../workspace/session-client';
 import {featureTransport,readData,type FeatureSession} from '../workspace/feature-read';
 import {createStore,type Store} from '../workspace/resilient-read';
@@ -19,7 +19,7 @@ const array=(v:unknown,max:number):readonly unknown[]=>{if(!Array.isArray(v)||v.
 export function decodeOverview(v:unknown):WellnessOverview{
  if(exact(v,['state'])&&v.state==='unavailable')return {state:'unavailable'};
  if(!exact(v,['state','profiles'])||v.state!=='ready')throw invalid();
- const profiles=array(v.profiles,2).map((p):WellnessProfile=>{if(!exact(p,['id','slot','name','revision'])||!opaque(p.id)||p.slot!==1&&p.slot!==2||!validName(p.name)||!revision(p.revision))throw invalid();return {id:p.id,slot:p.slot,name:p.name,revision:p.revision};});
+ const profiles=array(v.profiles,2).map((p):WellnessProfile=>{if(!exact(p,['id','slot','name','revision','heightMm','targetWeightG','targetSteps'])||!opaque(p.id)||p.slot!==1&&p.slot!==2||!revision(p.revision))throw invalid();const content=decodeProfileContent({name:p.name,heightMm:p.heightMm,targetWeightG:p.targetWeightG,targetSteps:p.targetSteps});if(!content)throw invalid();return {id:p.id,slot:p.slot,revision:p.revision,...content};});
  if(new Set(profiles.map(p=>p.slot)).size!==profiles.length)throw invalid();
  return {state:'ready',profiles};
 }

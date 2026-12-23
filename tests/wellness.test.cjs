@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSteps}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -105,4 +105,26 @@ test('Pacer CSV: a damaged file says what is wrong and where, without repeating 
  for(const [text,message] of [['',/empty/],['just one column\n1\n',/No heading row/],['Date,Steps\r\n',/^Line 1: there are no rows/],['Date,Steps\n\n2026-01-01,"SECRET',/^Line 3: a quote is opened/],['Date,Steps\n2026-01-01,"1"SECRET\n',/^Line 2: there is text straight after/],['Date,Steps\nSECRET\0,2',/^Line 2: the file is not plain text/]])
   a.throws(()=>read(text),error=>message.test(error.message)&&!error.message.includes('SECRET'),JSON.stringify(text));
  a.throws(()=>readCsv(Uint8Array.from([...bytes('Date,Steps\n'),0xff,10])),{message:/^Line 2: the text is not UTF-8/});
+});
+
+test('step stretches ride over short breaks and end on frequent or long ones',()=>{
+ // h is at or over 10,000, l is below it and a dot is a day with no record.
+ const runs=pattern=>stepStretches([...pattern].flatMap((mark,i)=>mark==='.'?[]:[{date:'2026-03-'+String(i+1).padStart(2,'0'),weightG:null,steps:mark==='h'?10000:9999}]),10000,'2026-03-01','2026-03-31').map(run=>[Number(run.from.slice(8)),Number(run.to.slice(8)),run.over]);
+ a.deepEqual(runs('lhhhl.hhhh'),[[2,10,7]],'two breaks, one not recorded, stay inside one stretch');
+ a.deepEqual(runs('hhhh...hhhh'),[[1,4,4],[8,11,4]],'three days in a row end it');
+ a.deepEqual(runs('hhhlhlhlhhh'),[[1,7,5],[9,11,3]],'a third break within seven days ends it');
+ a.deepEqual(runs('hhllllhh'),[],'fewer than three days at or over are not a stretch');
+});
+test('BMI bands and the steps rule change exactly at their limits',()=>{
+ a.deepEqual([18.4,18.5,22.9,23,24.9,25].map(x=>rateBmi(x).label),['Underweight','Healthy','Healthy','Overweight','Overweight','Obese']);
+ a.deepEqual([8000,7999,6000,5999].map(x=>rateSteps(x,8000).level),['good','caution','caution','poor']);
+});
+test('height and targets are stored sealed and a rename keeps them',async t=>{
+ const f=await fixture(t);await f.put(profile(1,'Synthetic One'));
+ const load=async()=>(await f.get('')).data.profiles[0],{id}=await load(),targets={heightMm:1723,targetWeightG:68250,targetSteps:8765};
+ a.equal((await f.put({command:'save-targets',profileId:id,targets,expected:1})).data.saved,true);
+ a.equal((await f.put({command:'save-targets',profileId:id,targets:{...targets,targetSteps:1},expected:1})).status,412);
+ await f.put({command:'save-profile',profileId:id,slot:1,name:'Synthetic Renamed',expected:2});
+ a.deepEqual(await load(),{id,slot:1,revision:3,name:'Synthetic Renamed',...targets});
+ a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_profile').all()),/Synthetic|1723|68250|8765/);
 });
