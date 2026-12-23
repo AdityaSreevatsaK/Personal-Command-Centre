@@ -39,3 +39,9 @@ test('scope cohort cancellation is per subscriber, and revocation denies every o
  h.cap(['health']);const v=await Promise.all([s.verifyCurrent(key,two.signal),s.verifyFeature(key,'gateway',two.signal)]);a.deepEqual(v,[false,false]);a.equal(s.getSnapshot().instanceKey,null);
  }finally{s.dispose();}
 });
+
+test('a stalled first session check ends retryable and admits nothing',async()=>{
+ const stalled=(_path,init)=>new Promise((_resolve,reject)=>init.signal.addEventListener('abort',()=>reject(init.signal.reason)));
+ const s=createSessionClient(stalled,()=>now,()=>'instance-1',10),keepAlive=setTimeout(()=>{},1000);
+ try{await s.verify();const state=s.getSnapshot();a.equal(state.status,'unavailable');a.equal(state.instanceKey,null);a.deepEqual(state.capabilities,[]);}finally{clearTimeout(keepAlive);s.dispose();}
+});
