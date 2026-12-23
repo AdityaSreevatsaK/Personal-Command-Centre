@@ -4,12 +4,12 @@
 // the date order, the weight unit and how several step rows for a day combine.
 // Error messages give a line number and never repeat anything from the file.
 import {date,validValue} from '../../../../api/src/modules/health/domain';
-import {MAX_IMPORT_MONTHS,monthOf,type ImportRow,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
+import {MAX_IMPORT_MONTHS,MAX_IMPORT_ROWS,monthOf,validPressure,validReading,type ImportRow,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type DateFormat='ISO'|'DMY'|'MDY';
 export type WeightUnit='kg'|'lb'|'g';
 export type StepsRule='SUM'|'MAX';
-export type PacerMapping=Readonly<{dateColumn:number;stepsColumn:number|null;weightColumn:number|null;dateFormat:DateFormat;weightUnit:WeightUnit;today:string;stepsRule?:StepsRule|null}>;
-export type PacerIssue=Readonly<{line:number;code:'INVALID_DATE'|'FUTURE_DATE'|'INVALID_STEPS'|'INVALID_WEIGHT'|'EMPTY'|'REPEATED'|'CONFLICT'|'UNEVEN'|'DAY_LEFT_OUT'|'TOTAL_TOO_HIGH'}>;
+export type PacerMapping=Readonly<{dateColumn:number;stepsColumn:number|null;weightColumn:number|null;fbsColumn?:number|null;ppColumn?:number|null;systolicColumn?:number|null;diastolicColumn?:number|null;dateFormat:DateFormat;weightUnit:WeightUnit;today:string;stepsRule?:StepsRule|null}>;
+export type PacerIssue=Readonly<{line:number;code:'INVALID_DATE'|'FUTURE_DATE'|'INVALID_STEPS'|'INVALID_WEIGHT'|'INVALID_FBS'|'INVALID_PP'|'INVALID_PRESSURE'|'EMPTY'|'REPEATED'|'CONFLICT'|'UNEVEN'|'DAY_LEFT_OUT'|'TOTAL_TOO_HIGH'}>;
 export type CsvRecord=Readonly<{line:number;cells:readonly string[]}>;
 // Heading is the position in records of the row that looks like the column names.
 export type CsvFile=Readonly<{records:readonly CsvRecord[];heading:number}>;
@@ -118,6 +118,8 @@ function readDate(raw:string,format:DateFormat):string|null{
  return date(result)?result:null;
 }
 function readValue(raw:string,metric:WellnessMetric,unit:WeightUnit):number|null{
+ // Sugar and pressure are whole numbers, which a spreadsheet may write as 92.0.
+ if(metric!=='weightG'&&metric!=='steps'){const whole=/^(\d{1,4})(?:\.0+)?$/.exec(raw);return whole&&validReading(metric,Number(whole[1]))?Number(whole[1]):null;}
  // A comma before one or two digits can only be a decimal comma.
  const text=metric==='steps'?raw:raw.replace(/^(\d+),(\d{1,2})$/,'$1.$2');
  if(!(metric==='steps'?/^\d{1,7}$/:/^\d{1,7}(?:\.\d{1,6})?$/).test(text))return null;
@@ -135,11 +137,22 @@ export function repeatedStepDays(table:CsvTable,o:Pick<PacerMapping,'dateColumn'
  return [...days.values()].filter(rows=>rows.size>1).length;
 }
 export function normalisePacer(table:CsvTable,o:PacerMapping):Readonly<{rows:readonly ImportRow[];issues:readonly PacerIssue[];combinedDays:number}>{
- const columns=[o.dateColumn,o.stepsColumn,o.weightColumn].filter((x):x is number=>x!==null);
+ const fbs=o.fbsColumn??null,pp=o.ppColumn??null,systolic=o.systolicColumn??null,diastolic=o.diastolicColumn??null;
+ const columns=[o.dateColumn,o.stepsColumn,o.weightColumn,fbs,pp,systolic,diastolic].filter((x):x is number=>x!==null);
+ if((systolic===null)!==(diastolic===null))throw new CsvError('Choose both blood pressure columns, or neither.');
  if(!date(o.today)||columns.length<2||new Set(columns).size!==columns.length||columns.some(c=>!Number.isInteger(c)||c<0||c>=table.header.length))throw new CsvError('Choose a day column and a different column for each value.');
  const rule=o.stepsColumn===null?null:o.stepsRule??null;
- const found=new Map<string,{entry:ImportRow;line:number}>(),clashes=new Set<string>(),issues:PacerIssue[]=[],issue=(code:PacerIssue['code'],line:number)=>{issues.push(Object.freeze({line,code}));};
+ // An entry is what must be kept or dropped together: blood pressure is two rows.
+ const found=new Map<string,{entries:readonly ImportRow[];line:number}>(),clashes=new Set<string>(),issues:PacerIssue[]=[],issue=(code:PacerIssue['code'],line:number)=>{issues.push(Object.freeze({line,code}));};
  const steps=new Map<string,{value:number;rows:number;line:number}>(),incomplete=new Set<string>(),seen=new Set<string>();
+ const keep=(key:string,entries:readonly ImportRow[],line:number)=>{
+  const first=found.get(key);
+  if(clashes.has(key))issue('CONFLICT',line);
+  else if(!first)found.set(key,{entries,line});
+  else if(first.entries.every((entry,i)=>entry.value===entries[i]!.value))issue('REPEATED',line);
+  // Which of two different values is right is not ours to guess, so neither is used.
+  else{found.delete(key);clashes.add(key);issue('CONFLICT',first.line);issue('CONFLICT',line);}
+ };
  for(const {line,cells,uneven} of table.rows){
   const day=readDate(cells[o.dateColumn]!.trim(),o.dateFormat);
   // A day with an unreadable row would get a total that is too low.
@@ -148,17 +161,20 @@ export function normalisePacer(table:CsvTable,o:PacerMapping):Readonly<{rows:rea
   // An identical row is taken to be the same record exported twice, never a second walk.
   if(rule){const same=JSON.stringify(cells);if(seen.has(same)){issue('REPEATED',line);continue;}seen.add(same);}
   let empty=true;
-  for(const [column,metric] of [[o.stepsColumn,'steps'],[o.weightColumn,'weightG']] as const){
-   const raw=column===null?'':cells[column]!.trim();if(!raw)continue;empty=false;
-   const value=readValue(raw,metric,o.weightUnit),key=day+metric;
-   if(value===null){issue(metric==='steps'?'INVALID_STEPS':'INVALID_WEIGHT',line);if(metric==='steps'&&rule)incomplete.add(day);continue;}
+  const cell=(column:number|null)=>column===null?'':cells[column]!.trim();
+  for(const [column,metric,invalid] of [[o.stepsColumn,'steps','INVALID_STEPS'],[o.weightColumn,'weightG','INVALID_WEIGHT'],[fbs,'fbs','INVALID_FBS'],[pp,'pp','INVALID_PP']] as const){
+   const raw=cell(column);if(!raw)continue;empty=false;
+   const value=readValue(raw,metric,o.weightUnit);
+   if(value===null){issue(invalid,line);if(metric==='steps'&&rule)incomplete.add(day);continue;}
    if(metric==='steps'&&rule){const total=steps.get(day);if(!total)steps.set(day,{value,rows:1,line});else{total.value=rule==='SUM'?total.value+value:Math.max(total.value,value);total.rows++;}continue;}
-   const first=found.get(key);
-   if(clashes.has(key))issue('CONFLICT',line);
-   else if(!first)found.set(key,{entry:Object.freeze({date:day,metric,value}),line});
-   else if(first.entry.value===value)issue('REPEATED',line);
-   // Which of two different values is right is not ours to guess, so neither is used.
-   else{found.delete(key);clashes.add(key);issue('CONFLICT',first.line);issue('CONFLICT',line);}
+   keep(day+metric,[Object.freeze({date:day,metric,value})],line);
+  }
+  const upper=cell(systolic),lower=cell(diastolic);
+  if(upper||lower){
+   empty=false;
+   const high=readValue(upper,'systolic',o.weightUnit),low=readValue(lower,'diastolic',o.weightUnit);
+   if(high===null||low===null||!validPressure(high,low))issue('INVALID_PRESSURE',line);
+   else keep(day+'pressure',[Object.freeze({date:day,metric:'diastolic',value:low}),Object.freeze({date:day,metric:'systolic',value:high})],line);
   }
   if(empty)issue('EMPTY',line);
  }
@@ -166,15 +182,20 @@ export function normalisePacer(table:CsvTable,o:PacerMapping):Readonly<{rows:rea
  for(const [day,total] of steps){
   if(incomplete.has(day))issue('DAY_LEFT_OUT',total.line);
   else if(!validValue('steps',total.value))issue('TOTAL_TOO_HIGH',total.line);
-  else{found.set(day+'steps',{entry:Object.freeze({date:day,metric:'steps',value:total.value}),line:total.line});if(total.rows>1)combinedDays++;}
+  else{found.set(day+'steps',{entries:[Object.freeze({date:day,metric:'steps',value:total.value})],line:total.line});if(total.rows>1)combinedDays++;}
  }
- const rows=[...found.values()].map(x=>x.entry).sort((a,b)=>a.date+a.metric<b.date+b.metric?-1:1);
+ const rows=[...found.values()].flatMap(x=>x.entries).sort((a,b)=>a.date+a.metric<b.date+b.metric?-1:1);
  return Object.freeze({rows:Object.freeze(rows),issues:Object.freeze(issues.sort((a,b)=>a.line-b.line)),combinedDays});
 }
 // Whole months per request, so a month is changed once and the server work stays small.
 export function importBatches(rows:readonly ImportRow[]):readonly (readonly ImportRow[])[]{
  const months=new Map<string,ImportRow[]>();for(const row of rows){const month=monthOf(row.date);months.set(month,[...(months.get(month)??[]),row]);}
- const groups=[...months.values()],batches:ImportRow[][]=[];
- for(let i=0;i<groups.length;i+=MAX_IMPORT_MONTHS)batches.push(groups.slice(i,i+MAX_IMPORT_MONTHS).flat());
- return batches;
+ // The row limit also keeps a request within its size limit when a day has many values.
+ const batches:{rows:ImportRow[];months:number}[]=[];
+ for(const group of months.values()){
+  const last=batches.at(-1);
+  if(last&&last.months<MAX_IMPORT_MONTHS&&last.rows.length+group.length<=MAX_IMPORT_ROWS){last.rows.push(...group);last.months++;}
+  else batches.push({rows:[...group],months:1});
+ }
+ return batches.map(batch=>batch.rows);
 }

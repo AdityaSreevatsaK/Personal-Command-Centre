@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave,stepStretches,rateBmi,rateSteps}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSteps,rateSugar,ratePressure}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -127,4 +127,32 @@ test('height and targets are stored sealed and a rename keeps them',async t=>{
  await f.put({command:'save-profile',profileId:id,slot:1,name:'Synthetic Renamed',expected:2});
  a.deepEqual(await load(),{id,slot:1,revision:3,name:'Synthetic Renamed',...targets});
  a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_profile').all()),/Synthetic|1723|68250|8765/);
+});
+test('sugar and blood pressure ranges change exactly at their limits',()=>{
+ a.deepEqual([69,70,99,100,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
+ a.deepEqual([69,70,139,140,199,200].map(x=>rateSugar(x,'pp').label),['Low','Normal','Normal','Above range','Above range','High']);
+ const pressures=[[89,70],[100,59],[90,60],[119,79],[120,70],[110,80],[139,89],[140,70],[110,90],[150,55]];
+ a.deepEqual(pressures.map(([s,d])=>ratePressure(s,d).label),['Low','Low','Normal','Normal','Above range','Above range','Above range','High','High','High']);
+});
+test('readings are stored sealed beside older days, and half a blood pressure is never saved',async t=>{
+ const f=await fixture(t);await f.put(profile(1,'Synthetic One'));
+ const [{id}]=(await f.get('')).data.profiles,load=async()=>(await f.get('/'+id+'/days')).data.days;
+ const old={date:'2026-01-30',weightG:71234,steps:null},day={date:'2026-01-31',weightG:null,steps:null,fbs:103,pp:187,systolic:131,diastolic:83};
+ await f.put({command:'save-day',profileId:id,day:old,expected:0});
+ a.equal((await f.put({command:'save-day',profileId:id,day,expected:1})).data.saved,true);
+ a.deepEqual(await load(),[old,day]);
+ a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_record').all()),/fbs|systolic|187|131/);
+ const row=(metric,value)=>({date:'2026-01-30',metric,value}),send=rows=>f.put({command:'import-days',profileId:id,rows});
+ a.equal((await send([row('systolic',120)])).status,400);
+ a.equal((await send([row('systolic',80),row('diastolic',120)])).status,400);
+ a.equal((await f.put({command:'save-day',profileId:id,day:{...old,diastolic:80},expected:2})).status,400);
+ // An import fills the readings an older day lacks and leaves saved ones alone.
+ a.deepEqual((await send([row('fbs',91),row('systolic',118),row('diastolic',76),{...row('pp',150),date:day.date}])).data.imported,{added:3,duplicates:0,conflicts:1});
+ a.deepEqual(await load(),[{...old,fbs:91,systolic:118,diastolic:76},day]);
+});
+test('CSV: sugar and blood pressure columns are optional and pressure stays paired',()=>{
+ const table=read('Date,FBS,PP,Sys,Dia\n2026-01-02,95,140.0,120,80\n2026-01-03,5.4,,120,\n2026-01-04,,,130,85\n2026-01-04,,,130,90\n');
+ const result=normalisePacer(table,{...mapped,stepsColumn:null,weightColumn:null,fbsColumn:1,ppColumn:2,systolicColumn:3,diastolicColumn:4});
+ a.deepEqual(result.rows.map(x=>[x.date,x.metric,x.value]),[['2026-01-02','diastolic',80],['2026-01-02','fbs',95],['2026-01-02','pp',140],['2026-01-02','systolic',120]]);
+ a.deepEqual(result.issues.map(x=>[x.line,x.code]),[[3,'INVALID_FBS'],[3,'INVALID_PRESSURE'],[4,'CONFLICT'],[5,'CONFLICT']]);
 });
