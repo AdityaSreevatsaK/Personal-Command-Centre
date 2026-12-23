@@ -13,6 +13,9 @@ const identity=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.leng
 const integer=(x:unknown,min=1):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min;
 const row=(x:unknown):x is Row=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const values=(x:unknown):x is PreferenceValues=>row(x)&&(x.theme==='light'||x.theme==='dark')&&(x.density==='compact'||x.density==='comfortable');
+// The database and the caller keep separate clocks. Without this margin a database
+// even a millisecond behind refuses every read. Expiry is still checked on both.
+const CLOCK_TOLERANCE_MS=1000;
 // Exact live auth row, current owner authority and local scope mirror checked in
 // the same statement as the preference read/CAS. The caller must supply current
 // independently verified recovery/config/recipient scope, never browser claims.
@@ -20,7 +23,7 @@ const gate=`EXISTS(SELECT 1 FROM auth_session s JOIN auth_owner_authority a ON a
 function argumentsFor(ctx:PreferenceBinding,now:number):Value[]|null{
  const p=ctx.principal;
  if(p.kind!=='owner'||p.revoked!==false||!opaque(p.ownerId)||!opaque(p.sessionId)||!identity(p.issuer)||!identity(p.subject)||!opaque(ctx.recipientScope)||!integer(ctx.authorityEpoch)||!integer(ctx.recoveryEpoch)||!integer(ctx.configRevision)||!integer(now,0)||!integer(ctx.requestNowMs,0)||ctx.requestNowMs>now||!integer(p.expiresAtMs)||p.expiresAtMs<=now||!integer(ctx.scopeExpiresAtMs)||ctx.scopeExpiresAtMs<=now||ctx.scopeExpiresAtMs>p.expiresAtMs)return null;
- return [p.ownerId,p.sessionId,p.issuer,p.subject,ctx.authorityEpoch,p.expiresAtMs,now,ctx.scopeExpiresAtMs,ctx.recipientScope,ctx.recoveryEpoch,ctx.configRevision];
+ return [p.ownerId,p.sessionId,p.issuer,p.subject,ctx.authorityEpoch,p.expiresAtMs,Math.max(0,now-CLOCK_TOLERANCE_MS),ctx.scopeExpiresAtMs,ctx.recipientScope,ctx.recoveryEpoch,ctx.configRevision];
 }
 function project(r:unknown):StoredPreferences|null{
  if(!row(r)||!integer(r.revision)||!values(r))return null;

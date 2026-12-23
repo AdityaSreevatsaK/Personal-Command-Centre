@@ -6,7 +6,7 @@ import type {PrivateRecordBox,PrivateRecordKind} from './private-records';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {HTTP_STATUS,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import {opaque} from '../modules/health/domain';
-import {decodeCommand,decodeMedical,decodeMonth,exact,monthOf,planImport,validName,wellnessToday,withDay,withoutDay,MAX_COMMAND_BYTES,MAX_MEDICAL_RECORDS,MAX_MONTHS,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessProfile} from '../modules/health/wellness';
+import {decodeCommand,decodeMedical,decodeMonth,decodeProfileContent,encodeProfileContent,monthOf,planImport,NO_TARGETS,wellnessToday,withDay,withoutDay,MAX_COMMAND_BYTES,MAX_MEDICAL_RECORDS,MAX_MONTHS,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessProfile} from '../modules/health/wellness';
 type Value=string|number|null;
 type Part=Readonly<{sql:string;args:readonly Value[]}>;
 type RecordKind='health-day'|MedicalKind;
@@ -40,9 +40,9 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
  const recordScope=(c:ApplicationContext,profile:string,kind:RecordKind,id:string,rev:number)=>scope(c,kind,profile+'_'+id,rev);
  async function openProfile(c:ApplicationContext,row:Row):Promise<WellnessProfile>{
   const {id,slot,sealed}=row;if(!opaque(id)||slot!==1&&slot!==2||!revision(row.revision)||typeof sealed!=='string')throw unavailable();
-  const value=await box.open(scope(c,'health-profile',id,row.revision),sealed);
-  if(!exact(value,['name'])||!validName(value.name))throw unavailable();
-  return {id,slot,name:value.name,revision:row.revision};
+  const content=decodeProfileContent(await box.open(scope(c,'health-profile',id,row.revision),sealed));
+  if(!content)throw unavailable();
+  return {id,slot,revision:row.revision,...content};
  }
  async function openRecord(c:ApplicationContext,profile:string,kind:RecordKind,row:Row):Promise<{id:string;revision:number;value:unknown}>{
   if(typeof row.id!=='string'||!revision(row.revision)||typeof row.sealed!=='string')throw unavailable();
@@ -89,13 +89,18 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
  // checked again inside the write transaction, in case something changed in between.
  async function plan(c:ApplicationContext,x:WellnessCommand):Promise<Plan|Refusal>{
   const owner=c.principal.ownerId;
-  if(x.command==='save-profile'){
-   const id=x.profileId??crypto.randomUUID(),next=x.expected+1,[rows]=await select(c,[{sql:'SELECT id,slot,revision FROM wellness_profile WHERE owner=?',args:[owner]}]);
+  if(x.command==='save-profile'||x.command==='save-targets'){
+   const id=x.profileId??crypto.randomUUID(),next=x.expected+1,[rows]=await select(c,[{sql:'SELECT id,slot,revision,sealed FROM wellness_profile WHERE owner=?',args:[owner]}]);
    const current=rows!.find(row=>row.id===id);
-   if(x.profileId===null?rows!.some(row=>row.slot===x.slot):!current||current.slot!==x.slot||current.revision!==x.expected)return {refused:'PRECONDITION_FAILED'};
-   const sealed=await box.seal(scope(c,'health-profile',id,next),{name:x.name});
+   if(x.command==='save-targets'&&!current)return {refused:'NOT_FOUND'};
+   if(x.command==='save-profile'&&x.profileId===null?rows!.some(row=>row.slot===x.slot):!current||current.revision!==x.expected||x.command==='save-profile'&&current.slot!==x.slot)return {refused:'PRECONDITION_FAILED'};
+   // A rename keeps the saved targets, and saving targets keeps the name and position.
+   const saved=current?await openProfile(c,current):null;
+   const slot=x.command==='save-profile'?x.slot:saved!.slot;
+   const content=x.command==='save-profile'?encodeProfileContent(x.name,saved??NO_TARGETS):encodeProfileContent(saved!.name,x.targets);
+   const sealed=await box.seal(scope(c,'health-profile',id,next),content);
    return {checks:[{sql:'COALESCE((SELECT revision FROM wellness_profile WHERE owner=? AND id=?),0)=?',args:[owner,id,x.expected]}],
-    changes:[{sql:'INSERT INTO wellness_profile(owner,id,slot,revision,sealed) VALUES(?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET revision=excluded.revision,sealed=excluded.sealed',args:[owner,id,x.slot,next,sealed]}]};
+    changes:[{sql:'INSERT INTO wellness_profile(owner,id,slot,revision,sealed) VALUES(?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET revision=excluded.revision,sealed=excluded.sealed',args:[owner,id,slot,next,sealed]}]};
   }
   const profile=x.profileId;
   const unchanged=(kind:RecordKind,id:string,expected:number):Part=>({sql:'COALESCE((SELECT revision FROM wellness_record WHERE owner=? AND profile=? AND kind=? AND id=?),0)=?',args:[owner,profile,kind,id,expected]});

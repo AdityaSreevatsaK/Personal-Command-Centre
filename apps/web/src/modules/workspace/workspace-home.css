@@ -24,23 +24,27 @@
 .home-greeting p{margin:0;font-size:15px}
 .pcc-workspace .home-greeting h2{font:500 clamp(2.4rem,4.6vw,4.4rem)/1.06 Georgia,serif;letter-spacing:-.03em;margin:10px 0 14px;overflow-wrap:anywhere;text-wrap:balance}
 .home-greeting .home-sentence{font-size:clamp(16px,1.35vw,19px)}
-.home-greeting .home-next{display:inline-block;max-width:100%;margin-top:20px;padding:10px 16px;border-radius:12px;font-size:14px;overflow-wrap:anywhere}.home-next strong{margin-right:5px}
+.home-greeting .home-next{max-width:100%;padding:10px 16px;border-radius:12px;font-size:14px;overflow-wrap:anywhere}.home-next strong{margin-right:5px}
 .home-hello{min-width:0;max-width:min(100%,700px)}.home-clock strong{display:block;font:400 clamp(2rem,2.9vw,2.9rem)/1 Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap}.home-clock span{display:block;font-size:13px;margin-top:7px}
-.home-greeting[data-sky=calm]{min-height:0;align-items:center;padding-bottom:clamp(24px,3vw,48px);border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow)}.home-greeting[data-sky=calm] p,.home-greeting[data-sky=calm] .home-clock span{color:var(--subtext)}.home-greeting[data-sky=calm] .home-next{background:var(--pale);color:var(--text)}.home-greeting[data-sky=calm] .home-clock{flex:none;text-align:right}
+.home-greeting[data-sky=calm]{min-height:0;align-items:center;padding-bottom:clamp(24px,3vw,48px);border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow)}.home-greeting[data-sky=calm] p,.home-greeting[data-sky=calm] .home-clock span{color:var(--subtext)}.home-greeting[data-sky=calm] .home-next{background:var(--pale);color:var(--text)}.home-greeting[data-sky=calm] .home-clock{text-align:right}
+/* The next task and the clock share the top right corner, clear of the path of the sun and moon. */
+.home-aside{display:flex;flex:0 1 auto;justify-content:flex-end;align-items:flex-start;gap:10px;min-width:0;max-width:42%}
 .home-greeting[data-sky=living]{color:#fff;background:linear-gradient(180deg,var(--sky-top),var(--sky-middle) 36%,var(--sky-low) 62%);box-shadow:var(--shadow)}
 .home-greeting[data-phase=dawn]{--sky-top:#3f4f86;--sky-middle:#8d6f8c;--sky-low:#e8954f;--hill-far:#8a5a3a;--hill-near:#3f2a1e;--veil:#1b1c3a}
 .home-greeting[data-phase=day]{--sky-top:#1d5fae;--sky-middle:#4c8fd0;--sky-low:#a9cbe6;--hill-far:#6f8296;--hill-near:#3a424d;--veil:#0b2a52}
 .home-greeting[data-phase=dusk]{--sky-top:#242654;--sky-middle:#9e5670;--sky-low:#f0a068;--hill-far:#6d4355;--hill-near:#35243a;--veil:#1a1836}
 .home-greeting[data-phase=night]{--sky-top:#0a0618;--sky-middle:#24103f;--sky-low:#5b2a5e;--hill-far:#2a1645;--hill-near:#0b0712;--veil:#07030f}
 .home-greeting[data-sky=living] .home-hello{text-shadow:0 1px 14px var(--veil)}.home-greeting[data-sky=living] :is(.home-next,.home-clock){background:#0b1226b3;border:1px solid #ffffff24;text-shadow:none}.home-greeting[data-sky=living] .home-next strong{color:#ffd59a}
-.home-greeting[data-sky=living] .home-clock{align-self:flex-end;flex:none;padding:13px 20px;border-radius:16px;text-align:right}
+.home-greeting[data-sky=living] .home-clock{flex:none;padding:13px 20px;border-radius:16px;text-align:right}
 /* Quiet veil behind the greeting only: the view stays clear on the right. */
 .home-greeting[data-sky=living]::after{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(95deg,var(--veil) 12%,transparent 52%);opacity:.6}
 .home-greeting[data-phase=night]::after{opacity:.58}.home-greeting[data-phase=day]::after{opacity:.72}
 @media(min-width:901px){.home-greeting[data-sky=living] .home-hello{max-width:46%}}
 .sky-scene,.sky-stars,.sky-arc,.sky-land,.sky-land>svg,.sky-land>svg *,.sky-land>img,.sky-photo{position:absolute;inset:0;width:100%;height:100%}.sky-scene{z-index:-1;pointer-events:none}
 .sky-stars{fill:#fff;opacity:.95;animation:sky-twinkle 11s ease-in-out infinite alternate}.sky-stars[data-group="0"]{animation:none}.sky-stars[data-group="2"]{fill:#ffe9cf;animation-duration:7s;animation-delay:-4s}@keyframes sky-twinkle{to{opacity:.45}}
-.sky-track{position:absolute;top:26px;right:19%;bottom:27%;width:35%}.sky-arc{overflow:visible}
+/* A 45 degree arc from edge to edge: its height is a fixed share of its width, so it stays as
+   flat at every banner size. Each phase sets only the horizon, to suit its photo and the greeting. */
+.sky-track{position:absolute;left:4%;right:4%;bottom:18%;height:11.26cqw}.sky-arc{overflow:visible}
 .sky-arc path{fill:none;stroke:#fff;stroke-opacity:.14;stroke-dasharray:2 8;stroke-linecap:round}
 .sky-body{position:absolute;width:112px;height:112px;margin:-56px;animation:sky-rise 1.6s cubic-bezier(.2,.7,.2,1)}@keyframes sky-rise{from{transform:translateY(60px);opacity:0}}
 .sky-body::before{content:'';position:absolute;inset:-230%;border-radius:50%;background:radial-gradient(closest-side,var(--halo-near) 7%,var(--halo) 17%,var(--halo-mid) 36%,var(--halo-far) 66%,transparent)}
@@ -135,15 +139,16 @@
 /* Entrance: opacity and transform only, so nothing on the page moves out of place. */
 .home-overview>:is(.home-row,.home-week,.home-apps){animation:home-enter .55s cubic-bezier(.2,.7,.2,1) backwards}.home-overview>.home-week{animation-delay:.07s}.home-overview>:is(.home-row~.home-row,.home-apps){animation-delay:.14s}@keyframes home-enter{from{opacity:0;transform:translateY(14px)}}
 
-.pcc-workspace[data-density=compact] .home-greeting{min-height:300px;padding:22px var(--home-padding) 62px}.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;padding-bottom:22px}.pcc-workspace[data-density=compact] .home-greeting h2{font-size:clamp(2rem,3.4vw,3.2rem)}.pcc-workspace[data-density=compact] .home-greeting .home-next{margin-top:12px}.pcc-workspace[data-density=compact] a.home-destination{padding-block:6px}.pcc-workspace[data-density=compact] .home-panel{border-radius:16px}.pcc-workspace[data-density=compact] .home-note{padding:12px}
+.pcc-workspace[data-density=compact] .home-greeting{min-height:300px;padding:22px var(--home-padding) 62px}.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;padding-bottom:22px}.pcc-workspace[data-density=compact] .home-greeting h2{font-size:clamp(2rem,3.4vw,3.2rem)}.pcc-workspace[data-density=compact] a.home-destination{padding-block:6px}.pcc-workspace[data-density=compact] .home-panel{border-radius:16px}.pcc-workspace[data-density=compact] .home-note{padding:12px}
 @media(max-width:1100px){.home-rangoli{right:-110px;opacity:.22}.home-destinations{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.pcc-workspace a.home-destination{font-size:12.5px}}
 @media(max-width:900px){.home-row>*{flex-basis:100%;min-width:0}
  .home-panel ol{grid-template-columns:minmax(0,1fr)}.home-week ol>li{display:grid;grid-template-columns:74px minmax(0,1fr);gap:14px;min-height:0;padding:13px 12px;border-left:0;border-top:1px solid var(--border)}.home-week ol>li:first-child{border-top:0}.home-week ol>li[data-empty=true]:not([data-today=true]){display:none}.home-week .home-week-day{margin:0;justify-content:flex-start}.home-week li[data-today=true]+li{border-top-color:transparent}.home-week ol>li[data-weekend=true]{border-top-color:transparent}.home-week-name{min-width:38px}
  .home-greeting,.pcc-workspace[data-density=compact] .home-greeting{flex-direction:column;justify-content:flex-start;gap:16px;min-height:600px;padding-bottom:300px}.home-greeting[data-sky=calm],.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;align-items:flex-start;padding-bottom:clamp(24px,3vw,48px)}.home-greeting[data-sky=calm] .home-clock{text-align:left}
+ .home-greeting .home-hello{flex:none}.home-aside{flex:none;flex-direction:column;align-items:flex-start;max-width:100%}
  .home-greeting[data-sky=living] .home-clock{position:absolute;left:16px;bottom:62px;padding:10px 15px;text-align:left}.home-greeting[data-sky=living] .home-clock strong{font-size:1.7rem}.home-greeting[data-sky=living] .home-clock span{font-size:12px;margin-top:4px}
  .home-greeting[data-sky=living]{background:linear-gradient(180deg,var(--sky-top),var(--sky-middle) 46%,var(--sky-low) 72%)}.home-greeting[data-sky=living]::after{background:linear-gradient(180deg,var(--veil) 22%,transparent 58%)}
  .sky-photo img{--ratio:1080/1500}.sky-front img{clip-path:polygon(0% 83%,14.4% 81.6%,16.7% 81.8%,18.9% 81%,22.2% 81.9%,33.3% 81.2%,40% 79%,43.3% 78.9%,46.7% 78.1%,48.9% 78.5%,64.4% 73.7%,73.3% 76.9%,81.1% 80.5%,83.3% 80.5%,92.2% 85.5%,93.3% 86.6%,96.7% 87.6%,100% 87.7%,100% 100%,0 100%)}
- .sky-track{top:auto;bottom:178px;left:14%;right:14%;width:auto;height:112px}.sky-body{width:78px;height:78px;margin:-39px}}
+ .sky-track{left:6%;right:6%;bottom:max(178px,.16*max(138.9cqw,100cqh))}.sky-body{width:78px;height:78px;margin:-39px}}
 @media(max-width:600px){.home-greeting[data-sky=living]+.home-destinations{margin-inline:10px}.home-destinations{grid-template-columns:repeat(3,minmax(0,1fr))}.home-panel{border-radius:18px}.home-panel.home-apps ul{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pcc-workspace a.home-app{gap:9px;padding:7px;font-size:13.5px}.home-app-mark{width:36px;height:36px;font-size:18px}.home-stories li .news-image{width:96px}}
 /* Lowers the rising sun clear of the greeting; the sky colour fills in above. */
 @media(max-width:600px){[data-phase=dawn] .sky-land img{mask-image:linear-gradient(transparent,#000 24%)}}
@@ -156,15 +161,14 @@
 .pcc-workspace[data-density] .home-greeting h2{white-space:nowrap;font-size:min(clamp(2rem,3.4vw,3.2rem),calc(100cqi / var(--greeting-ems,12)))}
 @media(min-width:901px){.home-greeting[data-sky=living] .home-hello{max-width:58%}}
 /* The sun: pale when high, orange near the horizon, behind the same ridge the photo shows. */
-/* It stops short of the clock, and at dawn its horizon follows the photo's ridge. */
-.home-greeting:not([data-phase=night]) .sky-track{left:56%;right:max(16%,250px);width:auto}
+/* At dawn its horizon follows the photo's ridge. */
 .sky-scene{container-type:size}
-@media(min-width:901px){[data-phase=dawn] .sky-track{bottom:calc(.21 * max(45.385cqw,100cqh))}}
+@media(min-width:901px){[data-phase=dawn] .sky-track{bottom:calc(.17 * max(45.385cqw,100cqh))}}
 /* The day peaks stand high, so that photo sits lower to leave the sun its sky: its main ridge
    (42% up the image) is kept at --horizon down the banner, whatever the banner's height. */
-:is([data-phase=day],[data-phase=dusk]) .sky-day img{--horizon:.62;bottom:min(0px,calc((1 - var(--horizon)) * 100cqh - .42 * max(45.385cqw,100cqh)))}
+:is([data-phase=day],[data-phase=dusk]) .sky-day img{--horizon:.72;bottom:min(0px,calc((1 - var(--horizon)) * 100cqh - .42 * max(45.385cqw,100cqh)))}
 :is([data-phase=day],[data-phase=dusk]) .sky-land img{mask-image:linear-gradient(transparent,#000 30%)}
-:is([data-phase=day],[data-phase=dusk]) .sky-track{bottom:32%}
+:is([data-phase=day],[data-phase=dusk]) .sky-track{bottom:22%}
 .home-greeting:not([data-phase=night]) .sky-body{--warm:color-mix(in srgb,#fff4cf var(--noon),#ff8f3c);--halo-near:color-mix(in srgb,var(--warm) 85%,transparent);--halo:color-mix(in srgb,var(--warm) 42%,transparent);--halo-mid:color-mix(in srgb,var(--warm) 17%,transparent);--halo-far:color-mix(in srgb,var(--warm) 6%,transparent)}
 .sky-sun{position:absolute;inset:16%;border-radius:50%;background:radial-gradient(circle closest-side,#fffef7 45%,color-mix(in srgb,#fffbe6 var(--noon),#ffd070) 76%,color-mix(in srgb,#ffefb4 var(--noon),#ff8a30) 94%,transparent)}
 .sky-day{--x:50%}.sky-photo.sky-day img{--ratio:2600/1180;left:var(--x);transform:translateX(calc(-1 * var(--x)))}
@@ -172,6 +176,6 @@
 :is([data-phase=day],[data-phase=dusk]) .sky-front img{clip-path:polygon(0% 67.2%,1.1% 67%,3.4% 63.1%,5.8% 63.9%,6.1% 65.9%,7% 64.1%,8.2% 63.7%,9% 66.1%,12.2% 68.1%,14% 67.4%,16.5% 63.3%,18% 59.5%,21.5% 57.8%,22.5% 60.4%,25.2% 62.3%,30.2% 62.6%,31.5% 62.8%,32.5% 65%,33.4% 62.8%,36.8% 62.4%,37.1% 63.9%,39.2% 62.2%,39.5% 60%,42% 58.9%,43.8% 56.2%,46.5% 57.5%,48.8% 60%,49.5% 57.5%,51.2% 52.6%,52% 55.6%,54.2% 52.9%,55.5% 49.6%,56.4% 50.1%,56.8% 52.6%,57.5% 52.1%,59.5% 53.1%,60.6% 55.6%,61.2% 51.8%,63% 47.9%,64.4% 46%,65.5% 49%,67% 44.1%,67.9% 44.1%,68.9% 45.5%,69.8% 49%,72.2% 46.3%,73.9% 50.1%,75% 55.6%,76% 63.7%,77.2% 64.4%,79.5% 70.5%,82% 68.8%,84.8% 61.9%,87.1% 56.7%,88.8% 60%,90% 65%,91.5% 66.1%,91.9% 68.1%,92.4% 65.9%,95.2% 63.9%,97.1% 67.2%,97.6% 64.4%,98.5% 66.6%,100% 60.6%,100% 100%,0 100%)}
 @media(max-width:900px){.sky-day{--x:74%}[data-phase=dawn] .sky-day{--x:86%}
  :is([data-phase=day],[data-phase=dusk]) .sky-day img{--horizon:.82}
- .home-greeting:not([data-phase=night]) .sky-track{top:44%;bottom:27%;left:14%;right:14%;width:auto;height:auto}
+ :is([data-phase=day],[data-phase=dusk]) .sky-track{bottom:32%}
  .home-greeting[data-sky=living]:not([data-phase=night])::after{background:linear-gradient(180deg,var(--veil) 22%,transparent 46%)}}
 @media(max-width:600px){[data-phase=dawn] .sky-day{top:13%;bottom:-13%}}
