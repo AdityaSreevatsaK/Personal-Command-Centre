@@ -8,3 +8,5 @@ Existing endpoint paths retained; shared typed operation names and getDailyPrior
 
 
 Follow-on: optional validated owner-scoped presentation configuration supplied through the existing signed session-scope response only. No public identity or new GET, no local persistent name cache. Missing/malformed/foreign scope remains neutral. Production binding must be permitted by exact reviewed release control before provisioning. Footer uses the IST year. Calendar sources are deduplicated by exact URL with per-row numbered references.
+
+Other signed-in screens (Planner, News, Festivals, Applications, Notifications, Finance and navigation) reuse the homepage tokens through `workspace-screens.css` and their module stylesheets: one heading style, shared panel radius per density, no card-inside-card page wrapper, and panel-style loading, empty and failure states. The generic `.pcc-workspace button` rule outranks single-class module button styles, so primary and selected states need the `.pcc-workspace` prefix.

@@ -11,7 +11,7 @@ Successor integration after the annual calendar: private scoped display name, dy
 ### 23 December 2026: live app fixes (source, not yet deployed)
 
 - Planner summary: database round trips cut from 29 to 8. Homepage reads retry a bounded number of times and keep the last good data in memory only, labelled as not current. The cause of the live failures is not proven.
-- News: refresh accepts the browser's empty POST body, and headlines are fetched automatically once per session when nothing is saved.
+- News: refresh accepts the browser's empty POST body, and headlines are fetched automatically once per session when nothing is saved (replaced below).
 - Homepage: the festival card leads with the date, and Entertainment opens in the same tab.
 - Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. It sits beside today’s priorities.
 
@@ -25,6 +25,14 @@ Successor integration after the annual calendar: private scoped display name, dy
 
 - News is filed under seven desks and ranked by importance. Empty desks are hidden, and buying guides never lead or reach the homepage list. arXiv and UN Geneva are retired from the reader. No schema change.
 - Stories carry the publisher's own picture, relayed to the signed-in owner by story key. The News page leads with one large story, then picture cards by desk with everyday dates; feed details sit at the bottom.
+
+### 23 December 2026: news freshness (source, not yet deployed)
+
+- Opening the homepage or News page, or returning to its tab, refreshes news in the background when a feed is due. One automatic attempt per waiting period, silent on failure, no migration or setting.
+
+### 23 December 2026: four-hour news schedule (source, not activated)
+
+- A token-only route and a GitHub Actions workflow can refresh public headlines every four hours with the app closed. It stays off until the [activation steps](operations/PAGES-PRODUCTION-CICD.md#four-hour-news-schedule-not-activated) are approved and completed: optional migration 0013 (`migrations/optional/`), scheduler token and an explicit flag.
 
 The material below is retained historical evidence, not the current activation or deployment procedure. Use [Pages production CI/CD](operations/PAGES-PRODUCTION-CICD.md) for current releases.
 

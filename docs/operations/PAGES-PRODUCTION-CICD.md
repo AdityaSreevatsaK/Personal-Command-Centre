@@ -10,6 +10,8 @@ Private descriptor keys: accountId, databaseId, ownerConfigFile, sourceDir, cont
 
 Subsequent verified code-only releases deploy automatically. Future DDL requires reviewed owner-local migration, live compatibility and attended fresh dispatch. AI is optional, not required for core; stage10 only after exact protected P3 migration and separately reviewed activation. Never transmit private data or use paid fallback. Stop on ambiguity or drift, disable publishing and reconcile.
 
+Package bounds: `scripts/pcc-pages-package.mjs` accepts at most 48 site files and 8 MiB; the download step accepts those plus the manifest (49 entries, 9 MiB). Raise them together. If deployment stops before upload for a control-only reason, merge the correction to master and dispatch `PCC Pages production deployment` on master once; re-running the failed run is refused. The Verify artifact is kept for one day.
+
 `PCC_OWNER_PRESENTATION` is an optional, production-only encrypted secret that the release gate accepts at stages 9 and 10; never add or remove it during a release.
 
 `PCC_WEATHER_LOCATION` is optional in the same way. Its exact JSON keys are `mode` (`weather-location-v1`), `label` (1 to 40 characters), `latitude` and `longitude` (numbers, at most three decimals; rounded to two before use). A missing or malformed value shows the public Bengaluru city-centre forecast. The Worker sends only those rounded coordinates to Open-Meteo, whose terms allow non-commercial use with a visible credit and whose server logs may contain coordinates. Never put the real value in source, tests, documentation or previews.
@@ -18,7 +20,7 @@ Subsequent verified code-only releases deploy automatically. Future DDL requires
 
 ## Switching on private records (Notes, Prompts, Wellness)
 
-[0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, so they do not change the release stage (9). The read-only gate accepts production with none, either or both, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.
+[0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.
 
 The owner runs these steps, or approves each one. Stop on any unexpected output; never retry a command whose result is unknown.
 
@@ -41,13 +43,14 @@ $private = '<owner-only folder>'
 $wrangler = '<wrangler root>\node_modules\wrangler\bin\wrangler.js'
 $config = "$private\wrangler.json"
 
-# 1. Stage only the two optional files and check their pins. Expect PINS_OK.
+# 1. Check the pins of this checkout's optional files (expect PINS_OK), then stage
+# only the two private record files. Never copy the whole folder: apply runs every file in it.
+node --input-type=module -e "const g=await import('./scripts/pcc-production-schema-gate.mjs');g.pinnedOptionalFiles();console.log('PINS_OK')"
 New-Item -ItemType Directory "$private\migrations"
-Copy-Item migrations\optional\*.sql "$private\migrations\"
-node --input-type=module -e "const g=await import('./scripts/pcc-production-schema-gate.mjs');g.pinnedOptionalFiles(process.argv[1]);console.log('PINS_OK')" "$private\migrations"
+Copy-Item migrations\optional\0011_private_records.sql,migrations\optional\0012_wellness_records.sql "$private\migrations\"
 
 # 2. Back up (the database may not answer while it exports), then load the copy offline.
-# Expect: ok 0, then the applied names, 0001 to 0009 only.
+# Expect: ok 0, then the applied names: 0001 to 0009, and 0013 if the news schedule is already on.
 node $wrangler d1 export DB --remote --config $config --output "$private\before-private-records.sql"
 node --input-type=module -e "import {DatabaseSync} from 'node:sqlite';import fs from 'node:fs';const d=new DatabaseSync(':memory:',{enableForeignKeyConstraints:false});d.exec(fs.readFileSync(process.argv[1],'utf8'));console.log(d.prepare('PRAGMA integrity_check').get().integrity_check,d.prepare('PRAGMA foreign_key_check').all().length,d.prepare('SELECT name FROM d1_migrations ORDER BY id').all().map(x=>x.name).join())" "$private\before-private-records.sql"
 
@@ -55,7 +58,7 @@ node --input-type=module -e "import {DatabaseSync} from 'node:sqlite';import fs 
 node $wrangler d1 migrations list DB --remote --config $config
 node $wrangler d1 migrations apply DB --remote --config $config
 
-# 4. Expect 0001 to 0009, 0011, 0012, then four table names.
+# 4. Expect 0001 to 0009, 0011, 0012 (and 0013 if already applied), then four table names.
 node $wrangler d1 execute DB --remote --config $config --command "SELECT name FROM d1_migrations ORDER BY id"
 node $wrangler d1 execute DB --remote --config $config --command "SELECT name FROM sqlite_schema WHERE type='table' AND name IN('private_record','wellness_profile','wellness_record','wellness_receipt') ORDER BY name"
 ```
@@ -89,3 +92,20 @@ S07 provider contract audit additionally requires a harmless existing-owner-bear
 
 ## PR68 incident-specific forward recovery (not authorised yet)
 The failed deployment's first exception was discarded. Never infer the root cause from rollback alone. Existing same-status/body probes now classify the first failing stage without logging raw provider responses or credentials. The recovery field is deliberately absent from the active policy. A future protected control change requires independent S02 clearance, actual S07 read-only provider reconciliation, proof of the failed assertion and a corrected new release tree; pin exact restored and failed commit hashes, hashed deployment identities, latest role, complete stable history digest, evidence and clearance commit. No repeated upload of the failed SHA, generic predecessor exception, schema change, or unknown-cause authorisation. The new protected release must descend from the failed Git parent while retaining the restored schema; normal immutable artifact, complete history, provider checks and code-only rollback remain mandatory. No active configuration or production operation in this review.
+
+## Four-hour news schedule (not activated)
+
+[pcc-public-news-schedule.yml](../../.github/workflows/pcc-public-news-schedule.yml) calls `POST /api/v1/scheduler/news` at minute 17 of every fourth hour (UTC). Without the flag the job is skipped, and without the token or the table the route answers 404. Signed-in refreshes keep the six-hour table until both exist; from then on they share the four-hour table with the schedule, so a feed is never fetched twice for one period. A claimed feed that fails waits for its next period. Because GitHub starts scheduled runs late by varying amounts, the scheduled run may claim a feed up to 30 minutes early.
+
+Activate in this order. Each production step needs the owner's approval.
+
+1. Release the code. Nothing changes.
+2. Confirm that release is on protected master and verified in production. Its gate pins [0013_news_schedule_cache.sql](../../migrations/optional/0013_news_schedule_cache.sql) as optional, at the same release stage (9). An older gate stops every release once the table exists.
+3. Back up D1, then apply only that file, using the steps for [private records](#switching-on-private-records-notes-prompts-wellness) with a new folder: check the pins, copy only `0013_news_schedule_cache.sql` into its `migrations`, export and check the backup, expect only 0013 as pending, apply, then expect 0013 in `d1_migrations` and the `pcc_public_news_cache_4h` table. Run the release gate as in step 5 there.
+4. Generate a token of 64 lowercase hexadecimal characters (32 random bytes) on the owner's machine. Save it as the Pages production secret `PCC_NEWS_SCHEDULER_TOKEN` and deploy, so that it takes effect. `PCC_PUBLIC_NEWS_POLICY` must be valid; it expires after at most 90 days, and the schedule stops with it.
+5. Save the same token as the repository Actions secret `PCC_NEWS_SCHEDULER_TOKEN`.
+6. Set the repository variable `PCC_NEWS_SCHEDULE_ENABLED` to `true`, run the workflow once by hand and expect `PCC_NEWS_SCHEDULE claimed=... published=...`, then check the News page.
+
+To stop, set the variable to anything else. Removing the Pages secret and redeploying returns reads to the six-hour table; leave the new table in place. To change the token, replace both secrets and redeploy.
+
+Cost: six runs a day, about 186 a month, each billed as one minute if billing applied. Standard runners are free for this public repository, and skipped runs use nothing. GitHub can disable schedules in a public repository after 60 days without repository activity. A run fails when every due feed fails, so that GitHub notifies the owner.

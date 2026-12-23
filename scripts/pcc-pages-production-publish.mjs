@@ -61,8 +61,8 @@ export function initialCatchup(prior,parent,event,stage){return prior!==parent&&
 export const postflightCodes=Object.freeze(['PCC_POSTFLIGHT_SCHEMA','PCC_POSTFLIGHT_ROOT','PCC_POSTFLIGHT_CIMD','PCC_POSTFLIGHT_SESSION','PCC_POSTFLIGHT_ME','PCC_POSTFLIGHT_ASSET','PCC_POSTFLIGHT_WORKER']);
 async function probe(code,work){try{if(await work()!==true)throw Error();}catch{throw Error(code);}}
 export async function smokeProduction(origin,assetPaths=[],transport=fetch){
- const opts={redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)};
- const get=path=>transport(origin+path,opts);
+ // Each probe has its own time limit: one shared limit would have to cover every asset in turn.
+ const get=path=>transport(origin+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
  const status=async(path,allowed)=>{const r=await get(path);const valid=allowed.includes(r.status);if(r.body)await r.body.cancel();return valid;};
  await probe('PCC_POSTFLIGHT_ROOT',async()=>{const r=await get('/');return r.status===200&&(await r.text()).includes('Sign in');});
  await probe('PCC_POSTFLIGHT_CIMD',async()=>{const r=await get('/.well-known/oauth-cimd');if(r.status!==200)return false;const j=await r.json();return j.client_id===origin+'/.well-known/oauth-cimd'&&JSON.stringify(j.redirect_uris)===JSON.stringify([origin+'/api/v1/auth/callback'])&&j.token_endpoint_auth_method==='none';});

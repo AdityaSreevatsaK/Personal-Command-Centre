@@ -71,11 +71,12 @@ export const migrationPins=Object.freeze([
     "blob": "fdbdc7508d9f204a1c91a2da745f71f50ca657ba56a91a627cc31543e3ea3e14"
   }
 ]);
-// Additive tables the owner applies when ready. Production may hold none, either or
-// both, so the same release passes before and after. 0010 stays with the public AI.
+// Additive tables the owner applies when ready. Production may hold none, some or all
+// of them, so the same release passes before and after. 0010 stays with the public AI.
 export const optionalMigrationPins=Object.freeze([
  {name:'0011_private_records.sql',blob:'d26fc0d817b71d878048c7009eaadf57a860bbb1469f1240fae345734d40dcc6'},
- {name:'0012_wellness_records.sql',blob:'b9f58620048e979d512650e8352eb287f817ce061d5648acdf4cf1072aedf73e'}
+ {name:'0012_wellness_records.sql',blob:'b9f58620048e979d512650e8352eb287f817ce061d5648acdf4cf1072aedf73e'},
+ {name:'0013_news_schedule_cache.sql',blob:'7180d5ee2691232f0072d4fd996a53cadfaa4af90b8e1a38f2f6982f95d95ac6'}
 ]);
 export const schemaSQL="SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name,1,7)<>'sqlite_' AND name NOT IN('_cf_KV','d1_migrations') ORDER BY name";
 export const historySQL="SELECT name FROM d1_migrations ORDER BY id";
@@ -84,9 +85,9 @@ export const gatewaySQL="SELECT (SELECT COUNT(*) FROM tx_source WHERE kind='gate
 export const basePolicies=['PCC_AUTH_KEY_HEX','PCC_PILOT_CONFIG'];
 export const policyNames=stage=>[...basePolicies,'PCC_OWNER_PRIMARY_TASKS_POLICY','PCC_PUBLIC_NEWS_POLICY',...(stage>=9?['PCC_OWNER_PRIMARY_GATEWAY_POLICY']:[])];
 export const optionalAI=stage=>stage>=10?['PCC_PUBLIC_AI_POLICY','PCC_PUBLIC_AI_GROQ_KEY','PCC_PUBLIC_AI_CF_KEY','PCC_PUBLIC_AI_CF_ACCOUNT']:[];
-// Greeting name, weather area and private record key: a release must work with or without them.
+// Greeting name, weather area, private record key and news scheduler token: a release must work with or without them.
 // Listed here so target() still requires secret_text and denies it in preview.
-export const optionalPolicies=stage=>[...(stage>=9?['PCC_OWNER_PRESENTATION','PCC_WEATHER_LOCATION','PCC_PRIVATE_DATA_KEY']:[]),...optionalAI(stage)];
+export const optionalPolicies=stage=>[...(stage>=9?['PCC_OWNER_PRESENTATION','PCC_WEATHER_LOCATION','PCC_PRIVATE_DATA_KEY','PCC_NEWS_SCHEDULER_TOKEN']:[]),...optionalAI(stage)];
 export function pinnedFiles(dir,stage){
  check([7,8,9,10].includes(stage),'PCC_STAGE_DENIED');
  const expected=migrationPins.slice(0,stage),names=fs.readdirSync(dir).filter(n=>n.endsWith('.sql')).sort();

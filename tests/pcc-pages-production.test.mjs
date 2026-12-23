@@ -1,4 +1,5 @@
 import {test} from 'node:test';import a from 'node:assert/strict';
+import fs from 'node:fs';
 import {eligibleRun,exactPromotion,selectArtifact,migrationFingerprint,completeArtifactList} from '../scripts/pcc-pages-production.mjs';
 const repo='AdityaSreevatsaK/Personal-Command-Centre',branch='release-pilot-verified',source='a'.repeat(64),control='b'.repeat(64),parent='c'.repeat(64),reviewed='d'.repeat(64),tree='e'.repeat(64),lock='f'.repeat(64),db='12345678-1234-1234-1234-123456789abc';
 const run={id:10,repository:{full_name:repo},head_repository:{full_name:repo},head_sha:source,head_branch:branch,event:'push',path:'.github/workflows/pcc-verify-release.yml',status:'completed',conclusion:'success'};
@@ -10,3 +11,14 @@ test('immutable artefact must belong to exact Verify run and be unique and unexp
 test('migration fingerprint is exact and ordered, fails on gaps and changes',()=>{const entries=[{name:'0001_auth.sql',sha256:lock},{name:'0002_scope_preferences.sql',sha256:tree}];a.equal(migrationFingerprint(entries),migrationFingerprint([...entries].reverse()));a.notEqual(migrationFingerprint(entries),migrationFingerprint([{...entries[0],sha256:source},entries[1]]));a.throws(()=>migrationFingerprint([entries[0],{...entries[1],name:'0003_gap.sql'}]));});
 
 test('artifact inventory must prove completeness before exact unique selection',()=>{a.deepEqual(completeArtifactList({total_count:1,artifacts:[art]}),[art]);a.equal(completeArtifactList({total_count:2,artifacts:[art]}),null);a.equal(completeArtifactList({total_count:101,artifacts:[art]}),null);});
+
+// The downloader must accept everything the packager can produce, otherwise a
+// package passes Verify and then fails only at deployment.
+test('deployment download bounds cover the largest package the packager accepts',()=>{
+ const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
+ const packager=read('../scripts/pcc-pages-package.mjs'),workflow=read('../.github/workflows/pcc-pages-production.yml');
+ const [,files]=packager.match(/files\.length>(\d+)\|\|/),[,siteMiB]=packager.match(/>(\d+)\*1024\*1024\|\|!\['_worker\.js'/),[,manifestBytes]=packager.match(/s\.size>(\d+)\)fail\(\);\s*const raw/);
+ const [,entries,zipMiB]=workflow.match(/len\(entries\) <= (\d+) and sum\(x\.file_size for x in entries\) <= (\d+)\*1024\*1024/);
+ a.ok(Number(entries)>=Number(files)+1);
+ a.ok(Number(zipMiB)*1024*1024>=Number(siteMiB)*1024*1024+Number(manifestBytes));
+});

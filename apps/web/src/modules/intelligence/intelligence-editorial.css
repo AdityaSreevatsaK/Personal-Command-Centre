@@ -23,3 +23,7 @@
 @container (min-width:1250px){.intel-desk[data-count="2"] .intel-story{display:flex;align-items:center;gap:20px}.intel-desk[data-count="2"] .news-image{flex:0 0 240px;margin:0}}
 @container (max-width:899px){.intel-desk[data-count="4"] .intel-card-list{grid-template-columns:repeat(2,minmax(0,1fr))}}}
 @media(max-width:760px){.intel-desks{display:grid;grid-template-columns:minmax(0,1fr)}.intel-lead,.intel-lead-image{display:block}.intel-lead-image .news-image{aspect-ratio:16/9;min-height:0}.intel-card-list{grid-template-columns:minmax(0,1fr);gap:0}.intel-story{display:flex;flex-direction:row-reverse;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--border)}.intel-story:last-child{border-bottom:0}.intel-story-text{flex:1 1 0}.intel-story .news-image{flex:0 0 112px;align-self:flex-start;margin:2px 0 0}}
+/* Homepage surfaces. */
+.pcc-workspace .intel-toolbar h2{margin-inline-end:auto}
+.intel-lead,.intel-sources,.intel-notice{border-radius:var(--panel-radius,18px)}
+.intel-lead h3,.intel-desk-heading h3{font-weight:500}

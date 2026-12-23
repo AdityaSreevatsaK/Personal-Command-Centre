@@ -12,6 +12,7 @@ import {createAssembledApplication,type ReadPorts} from './core/assembled-applic
 import {createWeatherRead} from './modules/weather/weather-route';
 import {createPrivateRecordBox} from './core/private-records';
 import {readPublicNewsPolicy} from './modules/intelligence/public-news-cache';
+import {handleNewsSchedule,newsSchedulerToken,NEWS_SCHEDULE_PATH} from './modules/intelligence/news-scheduler';
 import type {V2PrimaryDatabase} from './modules/intelligence/v2-primary-read';
 import {createRs256OidcVerifier,type VerifierFailure} from './auth/oidc-rs256';
 import type {AuthDatabase} from './auth/auth-storage';
@@ -24,7 +25,7 @@ const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.free
  claims_clock:'CLAIMS_CLOCK',claims_issuer:'CLAIMS_ISSUER',claims_subject:'CLAIMS_SUBJECT',claims_audience:'CLAIMS_AUDIENCE',
  claims_nonce:'CLAIMS_NONCE',claims_time:'CLAIMS_TIME',claims_hash:'TOKEN_HASH',final_clock:'TOKEN_TIME'
 });
-export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_OWNER_PRIMARY_GATEWAY_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string;PCC_OWNER_PRESENTATION?:string;PCC_WEATHER_LOCATION?:string;PCC_PRIVATE_DATA_KEY?:string}>;
+export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_OWNER_PRIMARY_GATEWAY_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string;PCC_OWNER_PRESENTATION?:string;PCC_WEATHER_LOCATION?:string;PCC_PRIVATE_DATA_KEY?:string;PCC_NEWS_SCHEDULER_TOKEN?:string}>;
 const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/authorize',tokenEndpoint=issuer+'/oauth/token',jwksUri=issuer+'/oauth/jwks';
 async function readinessStatus(db:DB,c:Config,clock:()=>number):Promise<InitStage>{
  const start=clock();if(!configCurrent(c,start))return 'D1_CLOCK_UNVERIFIED';
@@ -67,6 +68,9 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
   if(probe||request.method!=='GET'||request.url!==c.origin+CIMD_PATH||c.clientId!==c.origin+CIMD_PATH||!configCurrent(c,clock()))return pilotDenied(request,404);
   return Response.json({client_id:c.clientId,client_name:'Personal Command Centre',redirect_uris:[c.origin+PILOT_CALLBACK_PATH],token_endpoint_auth_method:'none',client_uri:c.origin},{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'",'Referrer-Policy':'no-referrer'}});
  }
+ // Token-only route for the unattended refresh. It never reaches sessions or assets.
+ const schedulerToken=newsSchedulerToken(env.PCC_NEWS_SCHEDULER_TOKEN);
+ if(u.pathname===NEWS_SCHEDULE_PATH){const policy=readPublicNewsPolicy(env.PCC_PUBLIC_NEWS_POLICY,c,clock());return probe?pilotDenied(request,404):handleNewsSchedule(request,{origin:c.origin,token:schedulerToken,port:policy?{db:env.DB,policy,fetcher:transport}:null,clock});}
  if(root||u.pathname==='/api/v1/auth/start'&&request.method==='POST'||u.pathname===PILOT_CALLBACK_PATH&&request.method==='GET'){stage=await readinessStatus(env.DB,c,clock);if(stage!=='ROOT_READY')return deny(stage);}
  stage='COMPOSITION_UNAVAILABLE';
  const oidc={issuer,clientId:c.clientId,authorizationEndpoint,redirectUri:c.origin+PILOT_CALLBACK_PATH,...(c.clientId===c.origin+CIMD_PATH?{scope:'openid profile' as const}:{}),owner:{ownerId:c.ownerId,issuer,subject:c.subject}};
@@ -91,7 +95,7 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
   return structuredClone(a);
  }}}}:{};
  // Separate optional policy, never part of the working auth config. Invalid/absent policy leaves base login intact.
- const readPorts:ReadPorts={...recordedPorts,...(newsPolicy?{publicNewsCache:{db:env.DB,policy:newsPolicy,fetcher:transport}}:{})};
+ const readPorts:ReadPorts={...recordedPorts,...(newsPolicy?{publicNewsCache:{db:env.DB,policy:newsPolicy,fetcher:transport,scheduled:schedulerToken!==null}}:{})};
  const primaryPolicy=parseOwnerPrimaryPolicy(env.PCC_OWNER_PRIMARY_TASKS_POLICY,c);
  // Failure of the optional domain key cannot break the verified base login.
  const primary=primaryPolicy?await ownerPrimaryCursorKey(primaryPolicy).then(cursorKey=>({db:env.DB,policy:primaryPolicy,cursorKey}),()=>undefined):undefined;
