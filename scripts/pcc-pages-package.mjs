@@ -29,13 +29,20 @@ function scan(dir,rel=''){
 function manifest(dir,source,tree,lock){
  if(!hex(source)||!hex(tree)||!/^[a-f0-9]{64}$/.test(lock))fail();
  const site=path.join(dir,'site'),files=scan(site);
- if(files.length<4||files.length>48||files.reduce((n,e)=>n+e.size,0)>8*1024*1024||!['_worker.js','_routes.json','index.html'].every(p=>files.some(f=>f.path===p))||!files.some(f=>/^assets\/.+\.js$/.test(f.path))||fs.readFileSync(path.join(site,'_routes.json'),'utf8')!==routes)fail();
+ if(files.length<4||files.length>96||files.reduce((n,e)=>n+e.size,0)>8*1024*1024||!['_worker.js','_routes.json','index.html'].every(p=>files.some(f=>f.path===p))||!files.some(f=>/^assets\/.+\.js$/.test(f.path))||fs.readFileSync(path.join(site,'_routes.json'),'utf8')!==routes)fail();
  return JSON.stringify({version:1,target:'pages',source,tree,lock,files});
+}
+// One descriptor for the checks and the read, so the file cannot be swapped in between.
+function readManifest(file){
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+ try{
+  const s=fs.fstatSync(fd);if(!s.isFile()||fs.lstatSync(file).isSymbolicLink()||s.size>16384)fail();
+  return fs.readFileSync(fd);
+ }finally{fs.closeSync(fd);}
 }
 export function verify(dir,source,tree,lock,digest){
  if(!/^[a-f0-9]{64}$/.test(digest)||JSON.stringify(fs.readdirSync(dir).sort())!=='["manifest.json","site"]')fail();
- const f=path.join(dir,'manifest.json'),s=fs.lstatSync(f);if(!s.isFile()||s.isSymbolicLink()||s.size>8192)fail();
- const raw=fs.readFileSync(f,'utf8');if(sha(raw)!==digest||raw!==manifest(dir,source,tree,lock))fail();
+ const raw=readManifest(path.join(dir,'manifest.json')).toString('utf8');if(sha(raw)!==digest||raw!==manifest(dir,source,tree,lock))fail();
  return true;
 }
 // Reconstruct the earlier manifest using only its known metadata header and
