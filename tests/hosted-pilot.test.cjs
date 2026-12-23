@@ -449,12 +449,14 @@ test('ordinary Pages milestone removal is revision-bound, preserves other milest
 });
 
 if(process.env.PCC_REVIEWED_CHROMIUM)test('built React daily briefing refreshes admitted deadlines and respects the public source cache',{timeout:120000},async t=>{
- const {FEEDS}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
+ const {FEEDS,readerFeedUrls}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds');
  const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
- let calls=0,failedSource=null;const f=await fixture(t,true,true,true,async(url,init)=>{
-  calls++;a.equal(init.method,'GET');a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.equal(init.cache,'no-store');
+ const fetched=[];let failedSource=null;const f=await fixture(t,true,true,true,async(url,init)=>{
+  fetched.push(url);a.equal(init.method,'GET');a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.equal(init.cache,'no-store');
   a.equal(new Headers(init.headers).has('Cookie'),false);a.equal(new Headers(init.headers).has('Authorization'),false);
   const now=new Date();let xml,type;
+  // Further publishers' feeds are unavailable here, so only the three primary feeds give headlines.
+  if(url.startsWith('https://www.thehindu.com/'))return new Response(null,{status:503});
   {
    const source=['ht-india','ht-world','ht-technology'].find(s=>FEEDS[s].url===url);a.ok(source);
    if(source===failedSource)return new Response(null,{status:503});
@@ -472,7 +474,8 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React daily briefing refreshes 
  for(const n of ['0007_mvp_public_news_cache','0008_mvp_public_news_expansion'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
  const {origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision}=f.config;
  f.env.PCC_PUBLIC_NEWS_POLICY=JSON.stringify({mode:'public-metadata-cache-v1',origin,ownerId,recipient,authorityEpoch,recoveryEpoch,configRevision,revision:1,validUntil:new Date(Date.now()+86400000).toISOString()});
- await browserDashboard(f,cookie,{briefing:true,sourceCalls:()=>calls});
+ await browserDashboard(f,cookie,{briefing:true,sourceCalls:()=>fetched.length});
+ a.deepEqual(fetched.sort(),Object.keys(FEEDS).filter(s=>s.startsWith('ht-')).flatMap(s=>readerFeedUrls(s)).sort(),'each reader feed is fetched exactly once');
 });
 
 if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway category, application and shortcut persistence across reload',{timeout:120000},async t=>{
