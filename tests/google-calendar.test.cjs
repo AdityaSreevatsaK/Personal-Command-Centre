@@ -9,10 +9,10 @@ const read=(...events)=>readCalendarFeed(file(...events),today,14);
 const starts=result=>result.events.map(e=>e.title+' '+e.start);
 
 test('only a Google secret iCal address is ever fetched',()=>{
- const good='https://calendar.google.com/calendar/ical/sample%40example.invalid/private-'+'0a'.repeat(16)+'/basic.ics';
+ const at=calendar=>'https://calendar.google.com/calendar/ical/'+calendar+'/private-'+'0a'.repeat(16)+'/basic.ics',good=at('sample%40example.invalid'),[,rest]=good.split('//calendar.google.com');
  assert.equal(calendarAddress(good),good);
- for(const bad of [undefined,'','{}',good.replace('https','http'),good.replace('calendar.google.com','calendar.google.com.invalid'),good.replace('calendar.google.com','user@calendar.google.com'),good.replace('calendar.google.com','calendar.google.com:8443'),good.replace('calendar.google.com','127.0.0.1'),
-  good.replace('private-','public-'),good.replace('/basic.ics','/basic.ics?next=https://example.invalid'),good+'#x',good+'\n',good.replace('sample%40example.invalid','%2e%2e'),good.replace('sample%40example.invalid','a/../b'),'webcal'+good.slice(5)])assert.equal(calendarAddress(bad),null,String(bad));
+ for(const bad of [undefined,'','{}','http://calendar.google.com'+rest,'webcal://calendar.google.com'+rest,...['calendar.google.com.invalid','user@calendar.google.com','calendar.google.com:8443','127.0.0.1'].map(host=>'https://'+host+rest),
+  at('%2e%2e'),at('a/../b'),good.split('private-').join('public-'),good+'?next=https://example.invalid',good+'#x',good+'\n'])assert.equal(calendarAddress(bad),null,String(bad));
 });
 
 test('text, folding, all-day, UTC and named zones are read in India time order, without guests or descriptions',()=>{
