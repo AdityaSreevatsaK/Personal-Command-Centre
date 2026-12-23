@@ -31,12 +31,32 @@ test('a failed summary retries within its budget and keeps the last good value l
  current=true;answer=async()=>{throw new ReadError('declined');};calls=0;read.load();await settled(read,x=>x.failure!==null);read.cancel();await new Promise(done=>setTimeout(done,20));assert.equal(calls,1,'leaving the page cancels the retry');
 });
 test('an empty news cache is fetched once, never in a loop, and is never called retained',async()=>{
- const sources=['un-geneva','arxiv-ai','ht-india','ht-world','ht-technology'],none={freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null};
+ const sources=['ht-india','ht-world','ht-technology'],none={freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null};
  const empty=nextAttemptAt=>({version:2,briefing:none,calendar:none,sources:sources.map(source=>({source,status:'unavailable',observedAt:null,nextAttemptAt}))});
  let posts=0,saved=empty(null);const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'csrf',subscribe:()=>()=>{}};
  const news=createPublicNews(session,'instance',async(_path,init)=>{if(init.method==='POST'){posts++;assert.equal(init.headers['X-CSRF-Token'],'csrf');return new Response(null,{status:503});}return Response.json({ok:true,data:saved});});
  news.open();await settled(news.briefing);news.refreshIfEmpty();news.refreshIfEmpty();assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Fetching them now/);
  await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.open();await settled(news.briefing);news.refreshIfEmpty();assert.equal(posts,1);
  const {result}=news.refreshing.getSnapshot(),view=news.briefing.getSnapshot().data;assert.deepEqual(result,{ok:false,failure:'declined'});assert.equal(newsNotice(view,{running:false,result},Date.now()),'Couldn’t fetch headlines: the server declined the request. Nothing is saved yet.');
- assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,result:{ok:true,claimed:5,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
+ assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,result:{ok:true,claimed:3,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
+});
+const {homeTopStories}=require('../.build/apps/web/src/modules/intelligence/public-intelligence-model.js');
+const {importFeed,importReaderSnapshot,readerSnapshot}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds.js');
+const story=(id,category,title,date='2027-01-10')=>({id,category,title,date});
+test('the homepage features real news and never buying advice',()=>{
+ const guides=['My work-from-home desk needs a second screen, and these 27-inch monitors fit the budget','Waterproof CCTV cameras with night vision: 8 options for round-the-clock outdoor security and surveillance coverage','No watch face, no notifications, just health tracking: Is Google Fitbit Air the wearable you need?','5 Smart air purifiers under ₹15,000 with real-time AQI displays built for severe North India winter smog','Horoscope today: what the stars say about the budget'].map((t,i)=>story('g'+i,'technology',t));
+ assert.deepEqual(homeTopStories(view(guides),now),[]);
+ const real=[['international','Argentine court convicts six in Maradona homicide trial, doctor gets 10 years'],['national','Delhi court allows Congress leader P Chidambaram to travel abroad'],['international','Bangladesh bars ministers from making unapproved foreign policy remarks'],['karnataka','Karnataka assembly rejects delimitation-linked Constitution Amendment Bill'],['ai_ml','OpenAI launches GPT-6.2 Cyber, beats Google and Anthropic models in cybersecurity benchmark']].map(([c,t],i)=>story('r'+i,c,t));
+ assert.deepEqual(homeTopStories(view([...guides,...real]),now).map(x=>x.id).sort(),['r0','r1','r2','r3','r4']);
+ const top=homeTopStories(view([...real,story('dup','international','Bangladesh bars officials from making unapproved foreign policy remarks'),story('i3','international','Iraq drone strike kills 3, government declares emergency'),story('old','economy','RBI raises interest rates, rupee gains','2027-01-06')]),now);
+ assert.equal(top.length,5);assert.equal(top.filter(x=>/^Bangladesh bars/.test(x.title)).length,1);assert.ok(top.filter(x=>x.category==='international').length<=2);assert.ok(!top.some(x=>x.id==='old'));
+});
+test('a full feed is trimmed to the saved size limit, keeps every desk and drops repeats',()=>{
+ const observedAt=new Date(now).toISOString(),policy={source:'ht-india',revision:1,validUntil:new Date(now+86400000).toISOString(),display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false};
+ const titles=[...Array.from({length:90},(_,i)=>'Court orders subject'+i+' region'+i+' matter'+i),'Karnataka cabinet approves dam survey','Karnataka cabinet approves dam survey project','RBI imposes penalty on lender','India clinch series in Colombo ODI: captain shines'];
+ const xml='<rss version="2.0"><channel>'+titles.map((t,i)=>'<item><title>'+t+'</title><link>https://www.hindustantimes.com/india-news/'+'long-slug-'.repeat(12)+'-1017978299'+String(1000+i)+'.html</link><pubDate>Sun, 10 Jan 2027 08:00:00 +0530</pubDate></item>').join('')+'</channel></rss>';
+ const batch=importFeed('ht-india',xml,policy,observedAt,observedAt,()=>true),saved=readerSnapshot(batch);
+ assert.ok(Buffer.byteLength(saved)<=8192);assert.deepEqual(importReaderSnapshot('ht-india',saved,policy,observedAt),batch);
+ const kept=batch.items.map(x=>x.title);assert.equal(kept.filter(t=>t.startsWith('Karnataka')).length,1);assert.ok(kept.includes('RBI imposes penalty on lender'));assert.ok(kept.some(t=>t.startsWith('India clinch')));assert.equal(kept.filter(t=>t.startsWith('Court')).length,8);
+ assert.equal(importReaderSnapshot('ht-india',saved.replace('hindustantimes.com','example.com'),policy,observedAt),null);
 });

@@ -1,0 +1,3 @@
+/* Fixed 16:9 frame, tinted from the theme until (or unless) the picture loads. */
+.news-image{position:relative;display:block;min-width:0;aspect-ratio:16/9;overflow:hidden;border-radius:10px;background:linear-gradient(135deg,var(--surface-2),var(--accent-soft))}
+.news-image img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}

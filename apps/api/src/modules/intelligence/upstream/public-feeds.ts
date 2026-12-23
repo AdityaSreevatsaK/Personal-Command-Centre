@@ -1,4 +1,5 @@
 import {CATEGORIES,type Category} from './fixture-adapter.ts';
+import {distinctNews,firstTelling,lowImportance,newsDesk,rankNews,NEWS_DESKS,type NewsDesk} from '../../../../../../packages/shared-core/news-importance.ts';
 export const FEEDS = Object.freeze({
  pib:{url:'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=1',publisher:'Press Information Bureau',terms:'https://www.pib.gov.in/ContentPage.aspx?lang=2&menuid=754&reg=48',kind:'official_release',format:'rss'},
  'un-geneva':{url:'https://www.ungeneva.org/news-media/press-releases-list/rss.xml',publisher:'UN Geneva',terms:'https://www.ungeneva.org/en/news-media/rss',kind:'official_release',format:'rss'},
@@ -10,7 +11,9 @@ export const FEEDS = Object.freeze({
  'ht-technology':{url:'https://www.hindustantimes.com/feeds/rss/technology/rssfeed.xml',publisher:'Hindustan Times',terms:'https://www.hindustantimes.com/rss',kind:'publisher_headline',format:'rss'},
 } as const);
 export type Source=keyof typeof FEEDS;
-export type PublicHeadline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint'|'publisher_headline';observedAt:string}>;
+export type PublicHeadline=Readonly<{id:string;source:Source;title:string;category:Category;date:string;dateKind:'published'|'first_submitted';publisher:string;url:string;kind:'official_release'|'research_preprint'|'publisher_headline';observedAt:string;image?:string}>;
+// The private reader files each story under a desk; the V2 category is unchanged.
+export type ReaderHeadline=Omit<PublicHeadline,'category'>&Readonly<{category:NewsDesk}>;
 export type SourcePolicy=Readonly<{source:Source;revision:number;validUntil:string;display:true;store:true;firstPartyMetadataOnly:true;allowFetch:boolean;allowAI:false}>;
 export type SourceBatch=Readonly<{policy:SourcePolicy;observedAt:string;items:readonly PublicHeadline[]}>;
 export const MAX_FEED_BYTES=128*1024, MAX_ITEMS=32;
@@ -39,6 +42,19 @@ export function readerHeadlineLink(s:Source,raw:string):{id:string;url:string}|n
   return {id:'ht:'+match[1],url:u.origin+u.pathname};
  }catch{return null;}
 }
+// The feed's own picture, as the smaller copy the publisher serves on its pages:
+// the feed links a 1600x900 original of one to two megabytes. Exact host, no query.
+export function readerImage(s:Source,raw:unknown):string|null{
+ if(typeof raw!=='string'||raw.length>400)return null;
+ try{
+  const u=new URL(raw);if(u.username||u.password||u.port||u.search||u.hash)return null;
+  if(s.startsWith('ht-')&&u.origin==='https://www.hindustantimes.com'){
+   const m=/^\/ht-img\/img\/(\d{4}\/\d{2}\/\d{2})\/\d{2,4}x\d{2,4}\/(?:logo\/)?([A-Za-z0-9_-]{1,240}\.(?:jpe?g|jfif|png|webp))$/i.exec(u.pathname);
+   return m?u.origin+'/ht-img/img/'+m[1]+'/550x309/'+m[2]:null;
+  }
+  return null;
+ }catch{return null;}
+}
 function canonical(s:Source,raw:string):{id:string;url:string}|null{
  if(s.startsWith('ht-'))return readerHeadlineLink(s,raw);
  try{const u=new URL(raw);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.port||u.hash)return null;
@@ -51,34 +67,52 @@ function canonical(s:Source,raw:string):{id:string;url:string}|null{
 }
 // Editorial category is a deterministic heuristic, not political viewpoint classification.
 function classify(s:Source,title:string):Category {if(s==='ht-india')return 'national';if(s==='ht-world')return 'international';if(s==='ht-technology')return 'technology';if(s==='arxiv-ai')return 'ai_ml';if(s==='arxiv-se')return 'technology';if(s==='un-geneva')return 'international';if(s==='nist-it')return /\b(?:artificial intelligence|machine learning|super intelligence|agentic ai|generative ai|ai)\b/i.test(title)?'ai_ml':'technology';const t=title.toLowerCase();if(/\b(?:trade|economy|economic|exports?|inflation|banking|investment|gdp)\b/.test(t))return 'economy';if(/\b(?:delimitation|parliament|election|diplomacy|bilateral|geopolitics|foreign affairs)\b/.test(t))return 'politics';if(/\b(?:artificial intelligence|machine learning)\b/.test(t))return 'ai_ml';if(/\b(?:software|digital|technology|cyber|telecom)\b/.test(t))return 'technology';return 'national';}
-// Neutral subject relevance, never viewpoint, party or candidate preference.
-// Unmodified titles and original links; commerce/lifestyle is de-emphasised,
-// not treated as false or deleted from a source because of its viewpoint.
-export function readerRank(h:Pick<PublicHeadline,'source'|'title'|'date'>):number{
- const t=h.title.toLowerCase();
- const shopping=/\b(?:best\s+\d+|top\s+\d+|best\s+(?:phones?|laptops?|gadgets?)|buy(?:ing)? guide|deals?|discounts?|sale|shopping|price\s+(?:drop|cut)|under\s+(?:rs\.?\s*|₹|\$)|must.have gadgets|gift guide|offers? on|hands.on review|vs\.?\s+iphone)\b/.test(t);
- const celebrity=/\b(?:celebrity|celebrities|royal family|royal wedding|dating rumours|red carpet|viral video|reality show|box office)\b/.test(t);
- const technology=/\b(?:software|cyber(?:security|attack|crime)?|data breach|semiconductor|chip(?:s|makers?)?|cloud computing|open.source|developer|operating system|quantum|robotics|infrastructure|data centre|data center|space technology|research|artificial intelligence|machine learning|generative ai|ai models?|ai agents?|llms?|openai|anthropic|gemini|deepmind)\b/.test(t);
- const publicAffairs=/\b(?:government|parliament|court|policy|regulation|regulators?|elections?|diplomacy|diplomatic|summit|treaty|ceasefire|sanctions?|trade|tariffs?|economy|inflation|central bank|interest rates?|gdp|budget|markets?|industry|infrastructure|climate|health|security|humanitarian|united nations|conflict|peace talks|disaster|research|science)\b/.test(t);
- if(shopping||celebrity)return -4;
- return technology||publicAffairs?2:0;
+// Compact reader snapshot. Everything else is derived again from these fields,
+// so a stored row can never carry an unreviewed publisher, link or category.
+export const READER_SNAPSHOT_BYTES=8192;
+const MAX_READER_ITEMS=24,READER_DESK_ITEMS=8,READER_LOW_ITEMS=2,READER_DAYS=3;
+type ReaderRow=readonly [title:string,url:string,date:string,image?:string];
+const readerRow=(h:PublicHeadline):ReaderRow=>h.image===undefined?[h.title,h.url,h.date]:[h.title,h.url,h.date,h.image];
+export function readerSnapshot(b:SourceBatch):string{
+ return JSON.stringify({version:2,revision:b.policy.revision,validUntil:b.policy.validUntil,observedAt:b.observedAt,rows:b.items.map(readerRow)});
 }
-export function readerCategory(h:Pick<PublicHeadline,'source'|'title'|'category'>):Category{
- // The raw persisted category is unchanged, so prior cache bytes remain valid.
- if((h.source==='ht-india'||h.source==='ht-world')&&/\b(?:parliament|elections?|electoral|legislature|legislative|cabinet|political|diplomacy|diplomatic|geopolitics|foreign policy|bilateral talks|ceasefire|sanctions?|treaty)\b/i.test(h.title))return 'politics';
- if((h.source==='ht-india'||h.source==='ht-world')&&/\b(?:inflation|central bank|interest rates?|gross domestic product|gdp|economic growth|fiscal policy|budget deficit|trade deficit|stock market|financial markets|banking|monetary policy)\b/i.test(h.title))return 'economy';
- if((h.source==='ht-technology')&&readerRank({...h,date:''})>=0&&/\b(?:artificial intelligence|machine learning|generative ai|ai (?:models?|agents?|assistants?|systems?|research|inference|chips?)|llms?|openai|anthropic|deepmind|gemini)\b/i.test(h.title))return 'ai_ml';
- return h.category;
+// Both the compact form and the earlier four-item form are accepted, so headlines
+// saved by the previous release stay readable until their next refresh is due.
+export function importReaderSnapshot(s:Source,json:string,p:SourcePolicy,now:string):SourceBatch|null{
+ try{
+  const raw:unknown=JSON.parse(json);let rows:readonly unknown[],observedAt:unknown,earlier=false;
+  if(exact(raw,['version','revision','validUntil','observedAt','rows'])){
+   if(raw.version!==2||raw.revision!==p.revision||raw.validUntil!==p.validUntil||!Array.isArray(raw.rows))return null;
+   rows=raw.rows;observedAt=raw.observedAt;
+  }else if(exact(raw,['policy','observedAt','items'])){
+   if(JSON.stringify(raw.policy)!==JSON.stringify(p)||!Array.isArray(raw.items)||raw.items.length>4)return null;
+   earlier=true;rows=raw.items.map((x:unknown)=>object(x)?[x.title,x.url,x.date]:null);observedAt=raw.observedAt;
+  }else return null;
+  if(!source(s)||!policy(p,s,now)||!instant(observedAt)||observedAt>now||rows.length<1||rows.length>MAX_READER_ITEMS)return null;
+  const items:PublicHeadline[]=[];
+  for(const row of rows){
+   if(!Array.isArray(row)||row.length!==3&&(row.length!==4||typeof row[3]!=='string'||readerImage(s,row[3])!==row[3]))return null;
+   const h=normalize(s,row[0],row[1],row[2],observedAt);if(!h||items.some(x=>x.id===h.id))return null;items.push(row.length===4?{...h,image:row[3]}:h);
+  }
+  const batch:SourceBatch={policy:{...p},observedAt,items};
+  return (earlier?JSON.stringify(batch):readerSnapshot(batch))===json?batch:null;
+ }catch{return null;}
 }
-function readerCompare(a:PublicHeadline,b:PublicHeadline):number{
- const score=(h:PublicHeadline)=>{const days=(Date.parse(localDay(h.observedAt))-Date.parse(h.date))/86400000;return (days<=2?6:days<=7?3:0)+readerRank(h);};
- return score(b)-score(a)||b.date.localeCompare(a.date)||a.id.localeCompare(b.id);
-}
-function selectReaderBatch(items:PublicHeadline[]):PublicHeadline[]{
- const sorted=items.sort(readerCompare),chosen:PublicHeadline[]=[],desks=new Set<Category>();
- for(const h of sorted){const d=readerCategory(h);if(!desks.has(d)&&chosen.length<4){desks.add(d);chosen.push(h);}}
- for(const h of sorted){if(chosen.length===4)break;if(!chosen.some(x=>x.id===h.id))chosen.push(h);}
- return chosen.sort(readerCompare);
+// Most important distinct stories first, spread across desks, within the byte
+// limit. Buying advice fills in only when a feed offers little else.
+function selectReaderBatch(items:readonly PublicHeadline[],p:SourcePolicy,observedAt:string):PublicHeadline[]{
+ const today=localDay(observedAt),oldest=localDay(new Date(Date.parse(observedAt)-READER_DAYS*86400000).toISOString());
+ const recent=items.filter(h=>h.date>=oldest),chosen:PublicHeadline[]=[],desks=new Map<NewsDesk|null,number>(),first=firstTelling();
+ let bytes=enc.encode(readerSnapshot({policy:p,observedAt,items:[]})).length,low=0;
+ for(const h of rankNews(recent.length?recent:items,today)){
+  if(chosen.length===MAX_READER_ITEMS)break;
+  const desk=newsDesk(h.source,h.title),used=desks.get(desk)??0,poor=lowImportance(h.title);
+  if(used>=READER_DESK_ITEMS||poor&&low>=READER_LOW_ITEMS)continue;
+  const size=enc.encode(JSON.stringify(readerRow(h))).length+1;
+  if(bytes+size>READER_SNAPSHOT_BYTES||!first(h.title))continue;
+  chosen.push(h);desks.set(desk,used+1);bytes+=size;if(poor)low++;
+ }
+ return chosen;
 }
 function normalize(s:Source,title:unknown,url:unknown,date:unknown,observedAt:string):PublicHeadline|null{
  if(!plain(title,300)||!plain(url,512)||!civil(date)||date>localDay(observedAt))return null;
@@ -87,14 +121,16 @@ function normalize(s:Source,title:unknown,url:unknown,date:unknown,observedAt:st
 // Bounded XML subset: reject DTD/entities/PIs except initial XML declaration, require
 // balanced tags, unique attributes, no unknown entities, bounded depth/nodes. No DOM or external parser.
 type X={name:string;attrs:Record<string,string>;children:X[];text:string};
-function entities(s:string):string{const out=s.replace(/&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g,m=>{const x=m.slice(1,-1);if(x==='amp')return '\u0001';if(x==='lt')return '<';if(x==='gt')return '>';if(x==='quot')return '"';if(x==='apos')return "'";const n=x.startsWith('#x')?parseInt(x.slice(2),16):Number(x.slice(1));if(!Number.isInteger(n)||n<32||n>0x10ffff||(n>=0xd800&&n<=0xdfff)||n===0x7f)throw Error('entity');return String.fromCodePoint(n);});if(out.includes('&'))throw Error('entity');return out.replace(/\u0001/g,'&');}
+function entities(s:string):string{if(!s.includes('&'))return s;const out=s.replace(/&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-fA-F]{1,6});/g,m=>{const x=m.slice(1,-1);if(x==='amp')return '\u0001';if(x==='lt')return '<';if(x==='gt')return '>';if(x==='quot')return '"';if(x==='apos')return "'";const n=x.startsWith('#x')?parseInt(x.slice(2),16):Number(x.slice(1));if(!Number.isInteger(n)||n<32||n>0x10ffff||(n>=0xd800&&n<=0xdfff)||n===0x7f)throw Error('entity');return String.fromCodePoint(n);});if(out.includes('&'))throw Error('entity');return out.replace(/\u0001/g,'&');}
+// Sticky, so each tag is matched in place instead of copying the rest of the feed.
+const TAG=/<(\/)?([A-Za-z_][A-Za-z0-9_.:-]*)([^<>]*?)>/y;
 function xml(raw:string):X{
  if(typeof raw!=='string'||raw.length>MAX_FEED_BYTES||enc.encode(raw).length>MAX_FEED_BYTES||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\p{Cs}]/u.test(raw)||/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('xml bounds');
  let input=raw.replace(/^\uFEFF?<\?xml\s+[^?]*\?>/,'').replace(/^\uFEFF/,'');const top:X={name:'#root',attrs:{},children:[],text:''};const stack=[top];let n=0,pos=0;
  while(pos<input.length){const cur=stack.at(-1)!;if(input[pos]!=='<'){const end=input.indexOf('<',pos),text=input.slice(pos,end<0?input.length:end);cur.text+=entities(text);pos=end<0?input.length:end;continue;}
  if(input.startsWith('<!--',pos)){const end=input.indexOf('-->',pos+4);if(end<0||input.slice(pos+4,end).includes('--'))throw Error('comment');pos=end+3;continue;}
  if(input.startsWith('<![CDATA[',pos)){const end=input.indexOf(']]>',pos+9);if(end<0)throw Error('cdata');cur.text+=input.slice(pos+9,end);pos=end+3;continue;}
- const m=/^<(\/)?([A-Za-z_][A-Za-z0-9_.:-]*)([^<>]*?)>/.exec(input.slice(pos));if(!m)throw Error('tag');pos+=m[0].length;const name=m[2]!,tail=m[3]!;if(m[1]){if(tail.trim()||stack.length===1||stack.pop()!.name!==name)throw Error('close');continue;}
+ TAG.lastIndex=pos;const m=TAG.exec(input);if(!m)throw Error('tag');pos+=m[0].length;const name=m[2]!,tail=m[3]!;if(m[1]){if(tail.trim()||stack.length===1||stack.pop()!.name!==name)throw Error('close');continue;}
  const self=tail.endsWith('/'),attrs:Record<string,string>=Object.create(null);let rest=self?tail.slice(0,-1):tail;while(rest.trim()){const a=/^\s+([A-Za-z_][A-Za-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(rest);if(!a||Object.hasOwn(attrs,a[1]!)||Object.keys(attrs).length>=24)throw Error('attr');attrs[a[1]!]=entities(a[2]??a[3]!);rest=rest.slice(a[0].length);}
  if(++n>4096||stack.length>20)throw Error('structure');const node:X={name,attrs,children:[],text:''};cur.children.push(node);if(!self)stack.push(node);
  }
@@ -103,6 +139,10 @@ function xml(raw:string):X{
 const local=(x:X)=>x.name.split(':').at(-1);
 function one(x:X,k:string):X{const a=x.children.filter(y=>local(y)===k);if(a.length!==1)throw Error('field');return a[0]!;}
 function leaf(x:X,k:string):string {const a=one(x,k);if(a.children.length)throw Error('markup');return a.text.replace(/\s+/g,' ').trim();}
+// First image the publisher attached to the entry itself.
+function feedImage(e:X):string|undefined{
+ return e.children.find(x=>x.name==='media:content'&&(x.attrs.medium==='image'||x.attrs.type?.startsWith('image/'))||x.name==='media:thumbnail'||x.name==='enclosure'&&x.attrs.type?.startsWith('image/'))?.attrs.url;
+}
 function dateFrom(s:string,atom:boolean):string|null{if(atom){if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(s)||!civil(s.slice(0,10))||!Number.isFinite(Date.parse(s)))return null;return s.slice(0,10);}if(!/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} (?:GMT|UTC|[+-]\d{4})$/.test(s)||!Number.isFinite(Date.parse(s)))return null;const parts=s.split(' ');const month=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(parts[2]!)+1;const d=`${parts[3]}-${String(month).padStart(2,'0')}-${parts[1]!.padStart(2,'0')}`;return civil(d)&&new Date(d+'T00:00:00Z').toUTCString().startsWith(parts[0]!)?d:null;}
 // Optional bounded diagnostics report only fixed outcomes and aggregate counts, never XML, URLs or exception text.
 export type FeedDiagnostic=Readonly<{stage:'transport';outcome:'policy_or_abort'|'unexpected_response'|'rate_limited'|'declared_cap'|'stream_cap'|'body_complete'|'transport_failure'|'stream_failure'|'utf8_failure';decodedBytes:number}>|Readonly<{stage:'parse';outcome:'policy_denied'|'xml_structure'|'root_format'|'channel_fields'|'entry_cap'|'item_fields'|'provenance_failure'|'duplicate_conflict'|'no_eligible_items'|'accepted';entries:number;invalidMetadata:number;provenanceDenied:number;eligible:number}>;
@@ -115,8 +155,8 @@ export function importFeed(s:Source,raw:string,p:SourcePolicy,observedAt:string,
  const finish=(outcome:Outcome,batch:SourceBatch|null=null)=>{observeFeed(observer,{stage:'parse',outcome,entries,invalidMetadata,provenanceDenied,eligible});return batch;};
  if(!source(s)||!policy(p,s,now)||!instant(observedAt)||observedAt>now)return finish('policy_denied');
  try{const root=xml(raw),atom=FEEDS[s].format==='atom';if(atom?(root.name!=='feed'||root.attrs.xmlns!=='http://www.w3.org/2005/Atom'):(root.name!=='rss'||root.attrs.version!=='2.0'))return finish('root_format');phase='channel_fields';const records=(atom?root:one(root,'channel')).children.filter(x=>local(x)===(atom?'entry':'item'));entries=records.length;if(entries>(s==='nist-it'?MAX_NIST_ITEMS:s==='ht-india'||s==='ht-world'?MAX_HT_NEWS_ITEMS:MAX_ITEMS))return finish('entry_cap');const items:PublicHeadline[]=[];
- for(const e of records){phase='item_fields';const title=leaf(e,'title'),url=leaf(e,atom?'id':'link'),date=dateFrom(leaf(e,atom?'published':'pubDate'),atom);const item=normalize(s,title,url,date,observedAt);if(!item){invalidMetadata++;continue;}phase='provenance_failure';if(!verifiedFirstParty(item.url)){provenanceDenied++;continue;}if(atom){const required=s==='arxiv-ai'?'cs.AI':'cs.SE';if(!e.children.some(x=>local(x)==='category'&&x.attrs.term===required)){invalidMetadata++;continue;}}const prior=items.find(x=>x.id===item.id);if(prior&&JSON.stringify(prior)!==JSON.stringify(item))return finish('duplicate_conflict');if(!prior){items.push(item);eligible=items.length;}}
- if(!items.length)return finish('no_eligible_items');return finish('accepted',{policy:{...p},observedAt,items:s.startsWith('ht-')?selectReaderBatch(items):items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,4)});
+ for(const e of records){phase='item_fields';const title=leaf(e,'title'),url=leaf(e,atom?'id':'link'),date=dateFrom(leaf(e,atom?'published':'pubDate'),atom);const item=normalize(s,title,url,date,observedAt);if(!item){invalidMetadata++;continue;}phase='provenance_failure';if(!verifiedFirstParty(item.url)){provenanceDenied++;continue;}if(atom){const required=s==='arxiv-ai'?'cs.AI':'cs.SE';if(!e.children.some(x=>local(x)==='category'&&x.attrs.term===required)){invalidMetadata++;continue;}}const prior=items.find(x=>x.id===item.id);if(prior&&(prior.title!==item.title||prior.url!==item.url||prior.date!==item.date))return finish('duplicate_conflict');if(!prior){const image=readerImage(s,feedImage(e));items.push(image===null?item:{...item,image});eligible=items.length;}}
+ if(!items.length)return finish('no_eligible_items');return finish('accepted',{policy:{...p},observedAt,items:s.startsWith('ht-')?selectReaderBatch(items,p,observedAt):items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,4)});
  }catch{return finish(phase);}
 }
 // One bounded request; caller is the authorised scheduler, not user supplied URL.
@@ -133,32 +173,27 @@ export async function fetchFeed(s:Source,p:SourcePolicy,now:string,signal:AbortS
 export function importRecordedPublic(s:Source,rows:unknown,p:SourcePolicy,observedAt:string,now:string):SourceBatch|null{
  if(!source(s)||!policy(p,s,now)||!instant(observedAt)||observedAt>now||!Array.isArray(rows)||rows.length<1||rows.length>4)return null;const items:PublicHeadline[]=[];for(const r of rows){if(!exact(r,['title','url','date']))return null;const x=normalize(s,r.title,r.url,r.date,observedAt);if(!x||items.some(y=>y.id===x.id))return null;items.push(x);}return {policy:{...p},observedAt,items};
 }
-function projectBounded(batches:readonly SourceBatch[],current:readonly SourcePolicy[],now:string,runFailed:boolean,maxSources:4|5,perCategory:1|3){
+// Exact original independent V2 cardinality: four sources, one item per category.
+export function projectPublic(batches:readonly SourceBatch[],current:readonly SourcePolicy[],now:string,runFailed=false){
  const categories=Object.fromEntries(CATEGORIES.map(x=>[x,'unknown'])) as Record<Category,'partial'|'unknown'>;const items:PublicHeadline[]=[];let stale=false;let observedAt:string|null=null;
- if(!instant(now)||batches.length>maxSources||current.length>maxSources)return {items,categories,freshness:'unavailable' as const,observedAt};
- const ordered=batches;
- for(const b of ordered){const s=b.policy.source,ps=current.filter(p=>p.source===s);if(!source(s)||ps.length!==1||batches.filter(x=>x.policy.source===s).length!==1||!policy(ps[0],s,now)||JSON.stringify(ps[0])!==JSON.stringify(b.policy)||!instant(b.observedAt)||b.observedAt>now||b.items.length>4)continue;const valid=b.items.map(x=>normalize(s,x.title,x.url,x.date,b.observedAt));if(valid.some((x,i)=>!x||JSON.stringify(x)!==JSON.stringify(b.items[i])))continue;for(const x of valid){if(!x||items.some(y=>y.id===x.id))continue;items.push(x);categories[x.category]='partial';if(x.date<localDay(new Date(Date.parse(now)-48*3600000).toISOString()))stale=true;}
+ if(!instant(now)||batches.length>4||current.length>4)return {items,categories,freshness:'unavailable' as const,observedAt};
+ for(const b of batches){const s=b.policy.source,ps=current.filter(p=>p.source===s);if(!source(s)||ps.length!==1||batches.filter(x=>x.policy.source===s).length!==1||!policy(ps[0],s,now)||JSON.stringify(ps[0])!==JSON.stringify(b.policy)||!instant(b.observedAt)||b.observedAt>now||b.items.length>4)continue;const valid=b.items.map(x=>normalize(s,x.title,x.url,x.date,b.observedAt));if(valid.some((x,i)=>!x||JSON.stringify(x)!==JSON.stringify(b.items[i])))continue;for(const x of valid){if(!x||items.some(y=>y.id===x.id))continue;items.push(x);categories[x.category]='partial';if(x.date<localDay(new Date(Date.parse(now)-48*3600000).toISOString()))stale=true;}
  if(b.observedAt< (observedAt??'9999'))observedAt=b.observedAt;if(localDay(b.observedAt)!==localDay(now))stale=true;}
  // Preserve category coverage by selecting the newest item per category first.
- const reader=maxSources===5;
- // Only the private reader applies subject relevance. Preserve the independent V2 projection.
- const sorted=reader?items.map(h=>({...h,category:readerCategory(h)})).sort(readerCompare):items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
- const selected=CATEGORIES.flatMap(c=>{
-  const candidates=sorted.filter(i=>i.category===c);
-  if(!reader||c!=='ai_ml')return candidates.slice(0,perCategory);
-  // Distinguish research from current AI industry reporting. Preserve up to
-  // two research slots for the separately authorised ranking path and one
-  // publisher headline if available, filling unused slots deterministically.
-  const research=candidates.filter(x=>x.source==='arxiv-ai'),news=candidates.filter(x=>x.source!=='arxiv-ai'),chosen=[...news.slice(0,1),...research.slice(0,2)];
-  return [...chosen,...candidates.filter(h=>!chosen.some(x=>x.id===h.id))].slice(0,perCategory);
- });
- if(reader)for(const c of CATEGORIES)categories[c]=selected.some(h=>h.category===c)?'partial':'unknown';
+ const sorted=items.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)),selected=CATEGORIES.flatMap(c=>sorted.filter(i=>i.category===c).slice(0,1));
  return {items:selected,categories,freshness:selected.length?(stale||runFailed?'stale' as const:'fresh' as const):'unavailable' as const,observedAt:selected.length?observedAt:null};
 }
-// Preserve the exact original independent V2 cardinality. Only the private
-// reconstructible reader uses broader five-source/three-per-category coverage.
-export function projectPublic(batches:readonly SourceBatch[],current:readonly SourcePolicy[],now:string,runFailed=false){return projectBounded(batches,current,now,runFailed,4,1);}
-export function projectPublicReader(batches:readonly SourceBatch[],current:readonly SourcePolicy[],now:string,runFailed=false){return projectBounded(batches,current,now,runFailed,5,3);}
+// Private reader: desks from batches already revalidated by importReaderSnapshot.
+export const readerBatchStale=(b:SourceBatch,now:string)=>localDay(b.observedAt)!==localDay(now);
+export function projectReader(batches:readonly SourceBatch[],now:string,runFailed=false){
+ const seen=new Set<string>(),filed:ReaderHeadline[]=[];
+ for(const h of batches.flatMap(b=>b.items)){const category=newsDesk(h.source,h.title);if(category&&!seen.has(h.id)){seen.add(h.id);filed.push({...h,category});}}
+ const ranked=distinctNews(rankNews(filed,localDay(now)));
+ const items=NEWS_DESKS.flatMap(desk=>{let low=0;return ranked.filter(h=>h.category===desk&&(!lowImportance(h.title)||++low<=READER_LOW_ITEMS)).slice(0,READER_DESK_ITEMS);});
+ const categories=Object.fromEntries(NEWS_DESKS.map(desk=>[desk,items.some(h=>h.category===desk)?'partial':'unknown'])) as Record<NewsDesk,'partial'|'unknown'>;
+ const observedAt=batches.map(b=>b.observedAt).sort()[0]??null;
+ return {items,categories,freshness:!items.length?'unavailable' as const:runFailed||batches.some(b=>readerBatchStale(b,now))?'stale' as const:'fresh' as const,observedAt:items.length?observedAt:null};
+}
 export type FestivalRow=Readonly<{id:string;title:string;date:string;region:'Bengaluru, Karnataka';kind:'observance'|'public_holiday';sources:readonly string[];confirmed:boolean}>;
 const CALENDAR_SOURCES=new Set(['https://www.gopuja.com/hindu-calendar-2027','https://www.drikpanchang.com/festivals/yugadi/yugadi-newyear-date.html?geoname-id=1277333&year=2027','https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/474f5044-9924-438b-b0d0-6dc1e1e4aaf5-NMWBeAvKollYkhm47B8nyd9Pf78LQ1.pdf','https://www.stutimandir.com/hindu-calendar-2027']);
 const REVIEWED_KANNADA_SOURCE="https://www.drikpanchang.com/kannada/calendar/kannada-calendar.html?geoname-id=1277333&year=2027";
