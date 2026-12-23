@@ -1,11 +1,12 @@
 import React,{useState,type FormEvent,type UIEvent} from 'react';
 import {monthOf,VITAL_KEYS,type Vital,type WellnessDay,type WellnessDays,type WellnessProfile} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
-import {buildSeries,carriedIn,formatDay,formatValue,kilograms,parseReading,parseSteps,parseWeight,planDaySave,rangeStart,rateSteps,rateWeight,sameDay,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
+import {buildSeries,carriedIn,formatDay,formatValue,kilograms,parseReading,parseSteps,parseWeight,planDaySave,rangeStart,rateWeight,sameDay,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
 import {StretchPanel,WellnessChart} from './WellnessChart';
 import {PacerImportPanel} from './PacerImportPanel';
 import {Figure,hasPressure,hasSugar,PressureCell,SugarCell,VitalCharts,VitalFigures,vitalsText} from './WellnessVitals';
 import {bmiOf} from '../../../../api/src/modules/health/domain';
+import {HomeIcon} from '../workspace/HomeIcon';
 import {blocked,ChangedNotice,ConfirmDelete,TargetsForm,useCheckedSave,useOpeningFocus} from './WellnessForms';
 type Props={client:WellnessClient;write:WellnessWrite;profile:WellnessProfile;data:WellnessDays;today:string;fresh:boolean};
 type Open=Readonly<{kind:'add'|'import'|'targets'}>|Readonly<{kind:'edit'|'delete';day:WellnessDay}>|null;
@@ -52,12 +53,12 @@ function EntryForm({client,write,data,today,day,onDone}:Omit<Props,'fresh'|'prof
 function BodyFigures({profile,days,busy,onEdit}:{profile:WellnessProfile;days:readonly WellnessDay[];busy:boolean;onEdit:()=>void}){
  const {heightMm,targetWeightG,targetSteps}=profile,weighed=days.filter(day=>day.weightG!==null).at(-1);
  const bmi=heightMm!==null&&weighed?bmiOf(weighed.weightG!,heightMm):null;
- return <section className="wellness-panel wellness-targets" aria-label="Height and targets"><div className="wellness-heading"><h3>Height and targets</h3><button type="button" disabled={busy} onClick={onEdit}>Edit height and targets</button></div>
+ return <section className="wellness-panel wellness-targets" aria-label="Height and targets"><div className="wellness-heading"><h3>Height and targets</h3><button type="button" className="wellness-edit" aria-label="Edit height and targets" title="Edit height and targets" disabled={busy} onClick={onEdit}><HomeIcon name="edit"/></button></div>
   <dl className="wellness-figures">
    <Figure label="BMI" value={bmi===null?'Not available':bmi.toFixed(1)} rating={bmi===null?null:rateWeight(weighed!.weightG!,heightMm!)} detail={bmi!==null?'From the weight on '+formatDay(weighed!.date):heightMm===null?'Set your height to see BMI':'Add a weight to see BMI'}/>
-   <Figure label="Height" value={heightMm===null?'Not set':heightMm/10+' cm'} detail={heightMm===null?'Set your height':'Used for BMI'}/>
-   <Figure label="Target weight" value={targetWeightG===null?'Not set':kilograms(targetWeightG)+' kg'} detail={targetWeightG===null?'Set a target weight':'Your goal'}/>
-   <Figure label="Target steps" value={targetSteps===null?'Not set':targetSteps.toLocaleString('en-GB')} detail={targetSteps===null?'Set a step target':'Each day'}/>
+   <Figure label="Height" value={heightMm===null?'Not set':heightMm/10+' cm'} detail={heightMm===null?'Set your height':undefined}/>
+   <Figure label="Target weight" value={targetWeightG===null?'Not set':kilograms(targetWeightG)+' kg'} detail={targetWeightG===null?'Set a target weight':undefined}/>
+   <Figure label="Target steps" value={targetSteps===null?'Not set':targetSteps.toLocaleString('en-GB')} detail={targetSteps===null?'Set a step target':undefined}/>
   </dl></section>;
 }
 export function WellnessRecords({client,write,profile,data,today,fresh}:Props){
@@ -71,14 +72,12 @@ export function WellnessRecords({client,write,profile,data,today,fresh}:Props){
  const stretches=threshold===null?[]:stepStretches(days,threshold,rangeStart(days,range,today),today);
  if(open?.kind==='import')return <PacerImportPanel client={client} write={write} data={data} today={today} onClose={close}/>;
  const body=<BodyFigures profile={profile} days={days} busy={blocked(write)} onEdit={()=>setOpen({kind:'targets'})}/>;
- const latestRating=weight.latest&&profile.heightMm!==null?rateWeight(weight.latest.value,profile.heightMm):null;
- const averageRating=steps.average!==null&&profile.targetSteps!==null?rateSteps(steps.average,profile.targetSteps):null;
  return <>
   <div className="wellness-toolbar"><div className="wellness-segment" role="group" aria-label="Period">{RANGES.map(({value,label})=><button key={label} type="button" aria-pressed={range===value} onClick={()=>setRange(value)}>{label}</button>)}</div><div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen({kind:'add'})}>Add entry</button><button type="button" disabled={busy} onClick={()=>setOpen({kind:'import'})}>Import a CSV file</button></div></div>
   {open?.kind==='add'&&<EntryForm client={client} write={write} data={data} today={today} day={null} onDone={close}/>}
   {open?.kind==='targets'&&<TargetsForm client={client} write={write} profile={profile} onDone={close}/>}
   {days.length===0?open===null&&<><div className="wellness-panel wellness-empty"><h3>No entries yet</h3><p>Add today’s weight, steps, blood sugar or blood pressure, or import your history from a CSV file.</p></div>{body}</>:<>
-   <dl className="wellness-figures"><Figure label="Latest weight" rating={latestRating} value={weight.latest?kilograms(weight.latest.value)+' kg':'Not recorded'} detail={weight.latest?formatDay(weight.latest.date):period}/><Figure label="Weight change" value={weight.change===null?'Not available':(weight.change>0?'+':weight.change<0?'−':'')+kilograms(Math.abs(weight.change))+' kg'} detail={weight.change===null?(range==='all'?'Needs two records':'Needs two records '+period):(range==='all'?'First to latest record':'First to latest record '+period)}/><Figure label="Average steps" rating={averageRating} value={steps.average===null?'Not recorded':steps.average.toLocaleString('en-GB')} detail={steps.recorded?'Over '+steps.recorded+(steps.recorded===1?' recorded day':' recorded days'):period}/></dl>
+   <dl className="wellness-figures"><Figure label="Latest weight" value={weight.latest?kilograms(weight.latest.value)+' kg':'Not recorded'} detail={weight.latest?formatDay(weight.latest.date):period}/><Figure label="Weight change" value={weight.change===null?'Not available':(weight.change>0?'+':weight.change<0?'−':'')+kilograms(Math.abs(weight.change))+' kg'} detail={weight.change===null?(range==='all'?'Needs two records':'Needs two records '+period):(range==='all'?'First to latest record':'First to latest record '+period)}/><Figure label="Average steps" value={steps.average===null?'Not recorded':steps.average.toLocaleString('en-GB')} detail={steps.recorded?'Over '+steps.recorded+(steps.recorded===1?' recorded day':' recorded days'):period}/></dl>
    {body}
    <VitalFigures days={days} today={today}/>
    <VitalCharts days={days} range={range} today={today} period={period}/>

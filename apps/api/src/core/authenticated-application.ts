@@ -13,7 +13,7 @@ export type ScopeGrant=Readonly<{ownerId:string;sessionId:string;authorityEpoch:
 // This must be backed by independent current authority/restore reconciliation,
 // not by untrusted request claims or solely the same restored SQL database.
 export interface ScopeAuthority {resolve(principal:OwnerPrincipal,authorityEpoch:number,now:number):Promise<ScopeGrant|null>}
-export type CompositionOptions=Readonly<{origin:string;oidc:OidcConfig;db:AuthDatabase&PreferencesDatabase;authKey:CryptoKey;verifier:OidcVerifier|null;scopeAuthority:ScopeAuthority;features:FeatureRegistry;featureFactory?:(resolve:(request:Request)=>Promise<ApplicationContext|null>)=>FeatureRegistry;assets:(r:Request)=>Promise<Response>;clock?:()=>number;callbackMark?:CallbackMark;allowPreferenceWrites?:boolean;weather?:ModuleHandler;calendar?:ModuleHandler}>;
+export type CompositionOptions=Readonly<{origin:string;oidc:OidcConfig;db:AuthDatabase&PreferencesDatabase;authKey:CryptoKey;verifier:OidcVerifier|null;scopeAuthority:ScopeAuthority;features:FeatureRegistry;featureFactory?:(resolve:(request:Request)=>Promise<ApplicationContext|null>)=>FeatureRegistry;assets:(r:Request)=>Promise<Response>;clock?:()=>number;callbackMark?:CallbackMark;allowPreferenceWrites?:boolean;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler}>;
 const callback='/api/v1/auth/callback';
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 const integer=(x:unknown,min=1):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min;
@@ -33,6 +33,6 @@ export function createAuthenticatedApplication(options:CompositionOptions){
    }catch{return null;}
  }
  const preferences=createPreferencesStorage(options.db,clock);
- const app=createApplication({origin:options.origin,preferences:{read:preferences.read,...(options.allowPreferenceWrites===true?{update:preferences.update}:{})},features:options.featureFactory?options.featureFactory(resolve):options.features,...(options.weather?{weather:options.weather}:{}),...(options.calendar?{calendar:options.calendar}:{}),assets:options.assets,clock,verify:resolve});
+ const app=createApplication({origin:options.origin,preferences:{read:preferences.read,...(options.allowPreferenceWrites===true?{update:preferences.update}:{})},features:options.featureFactory?options.featureFactory(resolve):options.features,...(options.weather?{weather:options.weather}:{}),...(options.calendar?{calendar:options.calendar}:{}),...(options.github?{github:options.github}:{}),assets:options.assets,clock,verify:resolve});
  return createApplicationEntry({origin:options.origin,allowSignIn:options.verifier!==null,authorizationEndpoint:options.oidc.authorizationEndpoint,auth:auth.handle,resolve,app:app.fetch,clock});
 }

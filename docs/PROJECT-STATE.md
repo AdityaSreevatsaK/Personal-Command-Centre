@@ -15,6 +15,7 @@ Successor integration after the annual calendar: private scoped display name, dy
 - Homepage: the festival card leads with the date, and Entertainment opens in the same tab.
 - Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. It sits beside today’s priorities. Beside the current conditions it shows today’s high and low with the IST hour of each, taken from that day’s hourly forecast (earliest hour when equal), and today’s rain chance unless the card already says no rain is expected; later days are not shown, though the response still carries them. The Worker adds the hours only for a page that asks with `X-PCC-Weather-Times: 1`, so an already open earlier page keeps working.
 - Google Calendar (source only until released and the optional secret is saved): an owner-only `/api/v1/google-calendar` read of one secret iCal address. Events show in today's priorities, Week ahead and on the Festivals page. Read only, nothing stored, no notifications. Setup and limits are in [Pages production](operations/PAGES-PRODUCTION-CICD.md#google-calendar-read-only).
+- GitHub page (source only until released): a menu page, with no homepage tile, listing the repository owner's open public pull requests, review requests and assignments. An owner-only `/api/v1/github-attention` read makes at most three unauthenticated GitHub search requests, with no token or setting. Successful lists are reused for five minutes in one Worker's memory; after a failure an earlier list is shown with its time for up to an hour, and an unread list is never reported as empty. Worker addresses are shared, so GitHub may rate limit the read. Private repositories, review decisions and check results are not shown.
 
 ### 23 December 2026: homepage (source, not yet deployed)
 
@@ -41,6 +42,8 @@ The material below is retained historical evidence, not the current activation o
 ### 23 December 2026: success toasts (source, not yet deployed)
 
 Success confirmations (saves and confirmed receipt checks) show as a green top-right toast that closes itself. Failed or unconfirmed writes stay on their page as before. Wellness no longer offers to rename a saved profile; the API is unchanged.
+
+On inner pages the Back arrow sits beside the page heading (in the left margin on wide screens) instead of taking its own row. Wellness summary tiles are compact, height and targets are edited from a pencil button, and only BMI, blood sugar and blood pressure carry a colour-coded level.
 
 ## Historical roadmap and checkpoints
 
