@@ -94,8 +94,19 @@ export function pinnedFiles(dir,stage){
  check(JSON.stringify(names)===JSON.stringify(expected.map(x=>x.name)),'PCC_FILES_DENIED');
  return expected.map(p=>readPinned(dir,p));
 }
+// Opens once and checks and reads that descriptor, so a swapped file cannot slip in between.
+// Windows has no O_NOFOLLOW, so the name must also still be that same file and not a link.
+// O_NONBLOCK keeps a FIFO from stalling the open before it is refused.
+function readRegular(f){
+ const {O_RDONLY,O_NOFOLLOW=0,O_NONBLOCK=0}=fs.constants,fd=fs.openSync(f,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+ try{
+  const opened=fs.fstatSync(fd,{bigint:true}),named=fs.lstatSync(f,{bigint:true});
+  check(opened.isFile()&&!named.isSymbolicLink()&&named.ino===opened.ino&&opened.size<=200000n);
+  return fs.readFileSync(fd);
+ }finally{fs.closeSync(fd);}
+}
 function readPinned(dir,p){
- const f=path.join(dir,p.name),st=fs.lstatSync(f);check(st.isFile()&&!st.isSymbolicLink()&&st.size<=200000);const b=fs.readFileSync(f);check(!b.includes(Buffer.from('\r\n')),'PCC_LF_CHECKOUT_REQUIRED');check(createHash('sha256').update('blob '+b.length+'\0').update(b).digest('hex')===p.blob,'PCC_PIN_DENIED');return {name:p.name,sql:b.toString('utf8')};
+ const b=readRegular(path.join(dir,p.name));check(!b.includes(Buffer.from('\r\n')),'PCC_LF_CHECKOUT_REQUIRED');check(createHash('sha256').update('blob '+b.length+'\0').update(b).digest('hex')===p.blob,'PCC_PIN_DENIED');return {name:p.name,sql:b.toString('utf8')};
 }
 // Read from the trusted control checkout that runs this gate.
 export function pinnedOptionalFiles(dir=fileURLToPath(new URL('../migrations/optional',import.meta.url))){
