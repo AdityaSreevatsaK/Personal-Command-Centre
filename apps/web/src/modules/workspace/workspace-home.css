@@ -153,7 +153,10 @@
 .pcc-workspace[data-density] .home-greeting h2{white-space:nowrap;font-size:min(clamp(2rem,3.4vw,3.2rem),calc(100cqi / var(--greeting-ems,12)))}
 @media(min-width:901px){.home-greeting[data-sky=living] .home-hello{max-width:58%}}
 /* The sun: pale when high, orange near the horizon, behind the same ridge the photo shows. */
-.home-greeting:not([data-phase=night]) .sky-track{right:8%;width:32%}
+/* It stops short of the clock, and at dawn its horizon follows the photo's ridge. */
+.home-greeting:not([data-phase=night]) .sky-track{right:max(16%,250px);width:30%}
+.sky-scene{container-type:size}
+@media(min-width:901px){[data-phase=dawn] .sky-track{bottom:calc(.21 * max(45.385cqw,100cqh))}}
 /* The day peaks stand high, so that photo sits lower to leave the sun its sky: its main ridge
    (42% up the image) is kept at --horizon down the banner, whatever the banner's height. */
 :is([data-phase=day],[data-phase=dusk]) .sky-day img{--horizon:.62;bottom:min(0px,calc((1 - var(--horizon)) * 100cqh - .42 * max(45.385cqw,100cqh)))}
