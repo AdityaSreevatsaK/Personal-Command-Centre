@@ -32,9 +32,13 @@ const paletteKey='pcc.appearance.palette.v1';
 const baseTheme=(theme:Palette):'light'|'dark'=>['light','sepia','ocean'].includes(theme)?'light':'dark';
 // The synced value is only a light or dark base, so each base needs a palette of its own.
 const defaultPalette=(base:'light'|'dark'):Palette=>base==='dark'?'midnight':'light';
+// The palette last on screen, so the next load starts in it before preferences have been read.
+const shownKey='pcc.appearance.shown.v1';
 // Devices may still hold the removed Dark or Sage theme; each maps to its closest remaining palette.
-function storedPalette():Palette|null{try{const value=localStorage.getItem(paletteKey);if(value==='dark')return 'midnight';if(value==='sage')return 'sepia';return themes.find(theme=>theme===value)??null;}catch{return null;}}
-function rememberPalette(value:Palette){try{localStorage.setItem(paletteKey,value);}catch{/* appearance only */}}
+function readPalette(key:string):Palette|null{try{const value=localStorage.getItem(key);if(value==='dark')return 'midnight';if(value==='sage')return 'sepia';return themes.find(theme=>theme===value)??null;}catch{return null;}}
+function rememberPalette(value:Palette,key=paletteKey){try{localStorage.setItem(key,value);}catch{/* appearance only */}}
+const storedPalette=()=>readPalette(paletteKey);
+export const startingPalette=()=>readPalette(shownKey)??storedPalette();
 const skyKey='pcc.appearance.sky.v1';
 function storedSky():SkyStyle{try{return skyStyle(localStorage.getItem(skyKey));}catch{return 'living';}}
 function rememberSky(value:SkyStyle){try{localStorage.setItem(skyKey,value);}catch{/* appearance only */}}
@@ -96,9 +100,10 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const [sky,setSky]=useState<SkyStyle>(storedSky),[calendar]=useState(()=>createCalendarClient());
  const [palette,setPalette]=useState<Palette|null>(storedPalette),[preview,setPreview]=useState<{palette:Palette;density:Density}|null>(null),[requested,setRequested]=useState<{palette:Palette;density:Density;revision:number}|null>(null);
  // The palette is a device choice, so it still applies when saved preferences cannot be read.
- const committedPalette=palette&&(!saved||baseTheme(palette)===visual.theme)?palette:defaultPalette(visual.theme);
+ const committedPalette=!saved?startingPalette()??palette??defaultPalette(visual.theme):palette&&baseTheme(palette)===visual.theme?palette:defaultPalette(visual.theme);
  const appearance=preview?.palette??requested?.palette??committedPalette,density=preview?.density??requested?.density??visual.density;
- const commitLocal=(next:Palette)=>{setPalette(next);rememberPalette(next);};
+ const commitLocal=(next:Palette)=>{setPalette(next);rememberPalette(next);rememberPalette(next,shownKey);};
+ useEffect(()=>{if(saved)rememberPalette(committedPalette,shownKey);},[saved,committedPalette]);
  useEffect(()=>{if(requested&&!state.pending){if(saved&&saved.theme===baseTheme(requested.palette)&&saved.density===requested.density&&(saved.revision===requested.revision||saved.revision===requested.revision+1))commitLocal(requested.palette);setRequested(null);setPreview(null);}},[requested,saved,state.pending]);
  const showSettings=()=>{if(settings.current?.open){settings.current.close();return;}if(settings.current){setPreview(null);settings.current.show();setSettingsOpen(true);}};
  const choose=(next:{palette:Palette;density:Density})=>{if(state.pending)return;if(!saved){commitLocal(next.palette);setPreview(null);settings.current?.close();return;}if(blocked||requested)return;setPreview(null);if(baseTheme(next.palette)===saved.theme&&next.density===saved.density){commitLocal(next.palette);settings.current?.close();return;}setRequested({...next,revision:saved.revision});preferences.change({theme:baseTheme(next.palette),density:next.density},saved.revision);settings.current?.close();};

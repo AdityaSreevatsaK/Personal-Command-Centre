@@ -39,7 +39,7 @@ Internal destinations are real paths; the full list is in [homepage design](../e
 ## Homepage banner and briefing
 
 - The banner sky follows Bengaluru sunrise and sunset. `sky-model.ts` calculates it in the browser; it does not read the device location or call a service. The moon shows an approximate phase.
-- Each phase is one opaque WebP photo with its own sky in `apps/web/public/assets/`: `pcc-scene-{dawn,day,dusk}.webp` (2600 × 1180) and `pcc-scene-night.webp` (3200 × 1100), with `pcc-scene-night-phone.webp` (1080 × 1500) at 900 px and below. Only the current phase loads, plus `pcc-moon.webp` at night. The sun (by day) or the moon (at night) moves along an arc and passes behind the ridge. The dawn photo has its painted sun retouched out. Drawn hills are the fallback.
+- Each phase is one opaque WebP photo with its own sky in `apps/web/public/assets/`: `pcc-scene-{dawn,day,dusk}.webp` (2600 × 1180) and `pcc-scene-night.webp` (3200 × 1100), with `pcc-scene-night-phone.webp` (1080 × 1500) at 900 px and below. Only the current phase loads, plus `pcc-moon.webp` at night. The sun (by day) or the moon (at night) moves along an arc and passes behind the ridge. The dawn photo has its painted sun retouched out. Until the current pictures have loaded the banner is one flat colour, then the whole scene fades in; drawn hills appear only if the photo cannot be loaded. The loading screen and the page start in the palette last shown on the device.
 - To replace a photo keep its name and size, strip all metadata, then update its blob hash in `scripts/pcc-pages-package.mjs`, `scripts/pcc-release-package.mjs` and `scripts/pcc-release-source.mjs`.
 
 | Asset | Source | Edits | Licence |
