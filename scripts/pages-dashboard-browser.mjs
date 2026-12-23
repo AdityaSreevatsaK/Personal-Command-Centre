@@ -41,7 +41,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
  const {controllerLegacyClientPath}=require('../.build/packages/shared-core/controller-routes');
  const chrome=process.env.PCC_REVIEWED_CHROMIUM;assert.ok(chrome&&path.isAbsolute(chrome),'installed Chromium required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pcc-dashboard-browser-')),key=path.join(dir,'key.pem'),cert=path.join(dir,'cert.pem'),profile=path.join(dir,'profile');
- let child,server,b,local='',mode='weak',running=false,seen=[],moduleReads=[],apiReads=[],bridgeError=false,gatewayRequests=[],dropGatewayAck=false,failPriorities=0;
+ let child,server,b,local='',mode='weak',running=false,seen=[],moduleReads=[],apiReads=[],bridgeError=false,gatewayRequests=[],writes=[],dropGatewayAck=false,failPriorities=0;
  try{
   const gen=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore',timeout:30000});assert.equal(gen.status,0);
   const certificate=fs.readFileSync(cert),spki=createHash('sha256').update(new X509Certificate(certificate).publicKey.export({type:'spki',format:'der'})).digest('base64');
@@ -54,6 +54,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   server=createServer({key:fs.readFileSync(key),cert:certificate},async(req,res)=>{
    try{
     const url=new URL(req.url,local),method=req.method??'GET',canonicalPath=controllerLegacyClientPath(url.pathname,method);if(method==='GET'&&url.pathname.startsWith('/api/v1/'))apiReads.push(url.pathname);
+    // Recorded on arrival, so a write still awaiting its response or refused here is counted.
+    if(method!=='GET')writes.push(method+' '+canonicalPath);
     const taskMutation=productivity&&/^(POST|PATCH|DELETE)$/.test(method)&&/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128})?$/.test(canonicalPath)&&!url.search&&req.headers.origin===local;
     const gatewayMutation=gateway&&/^(POST|PATCH|DELETE|PUT)$/.test(method)&&/^\/api\/v1\/launcher\/(?:(?:categories|links)(?:\/[A-Za-z0-9_-]{1,128})?|shortcuts(?:\/reconcile)?|reconcile|import(?:\/rollback)?)$/.test(canonicalPath)&&!url.search&&req.headers.origin===local;
     const newsRefresh=briefing&&method==='POST'&&canonicalPath==='/api/v1/intelligence/v2'&&!url.search&&req.headers.origin===local;
@@ -155,14 +157,18 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await button('All applications');await button('Remove favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Public Link"]\')'));
    await button('Add favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
    await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');await button('Save application');await until(()=>link('Fixture Edited Link'));
-   await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Edited Link"]\')'));
+   // The saved directory is followed by a shortcut read, and the star stays disabled until it
+   // ends. Counting requests before then would blame that read on the next action.
+   await until(()=>b.run('(()=>{const x=('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Edited Link"]\');return !!x&&!x.disabled})()'));
    const deleteLink=async accept=>{
     const dialog=await b.answerDialog(accept,()=>button('Delete Fixture Edited Link',true));
     assert.deepEqual([dialog?.type,dialog?.message],['confirm','Delete Fixture Edited Link from your applications?']);
    };
-   const beforeDelete=gatewayRequests.length;await deleteLink(false);await sleep(200);
+   const beforeDelete=gatewayRequests.length,writesBeforeDelete=writes.length;await deleteLink(false);await sleep(200);
+   assert.deepEqual(writes.slice(writesBeforeDelete),[],'cancelled delete sent a write');
    assert.equal(gatewayRequests.length,beforeDelete,'cancelled delete sent a request');assert.equal(await link('Fixture Edited Link'),true,'cancelled delete removed the link');
    await deleteLink(true);await until(async()=>!(await link('Fixture Edited Link')));
+   assert.match(writes.slice(writesBeforeDelete).join(),/^DELETE \/api\/v1\/launcher\/links\/[A-Za-z0-9_-]+$/,'confirmed delete sends exactly one write');
    await button('Delete empty category');await until(async()=>!(await heading('Fixture Renamed Category')));
     await button('Import / export links');
     const skip='document.querySelector(\'section[aria-label="Gateway migration"] input[aria-label="Skip existing destinations"]\')';

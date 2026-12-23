@@ -47,6 +47,14 @@ export function skyAt(now:number):Sky{
 export function clockLabel(minute:number):string{return ((Math.floor(minute/60)+11)%12+1)+':'+String(minute%60).padStart(2,'0')+(minute<720?' am':' pm');}
 // IST clock: the small hours belong to the evening before, not to the morning.
 export function greetingAt(now:number):string{const hour=new Date(now+IST).getUTCHours();return hour>=5&&hour<12?'Good morning':hour>=12&&hour<17?'Good afternoon':'Good evening';}
+// Width of the greeting in ems of its serif face, rounded up, so CSS can size it to one line.
+export function greetingEms(text:string):number{
+ let ems=0;
+ for(const c of text)ems+=/[MWm@%]/.test(c)?1:/[A-Z]/.test(c)?0.75:/[ijlft.,'’ :;!]/.test(c)?0.36:c<'\u0080'?0.58:1;
+ return Math.ceil(ems*10)/10;
+}
+// How high the sun stands on the drawn arc: 0 at the horizon, 100 at the top. It sets the colour.
+export function sunHeight(top:number):number{return Math.round(Math.min(1,Math.max(0,(100-top)/85))*100);}
 export type SkyStyle='living'|'calm';
 export function skyStyle(value:unknown):SkyStyle{return value==='calm'?'calm':'living';}
 // Instant of lunation k (whole: new moon, half: full moon) from the main terms of
