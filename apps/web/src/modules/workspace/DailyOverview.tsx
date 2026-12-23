@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useMemo,useState,useSyncExternalStore} from 'react';
+import React,{useCallback,useEffect,useMemo,useState,useSyncExternalStore,type CSSProperties} from 'react';
 import {formatPlannerDeadline,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
 import type {QuickAdd} from '../productivity/quick-add';
 import type {Festival,View} from '../intelligence/public-intelligence-model';
