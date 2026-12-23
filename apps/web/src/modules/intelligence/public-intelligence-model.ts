@@ -5,7 +5,7 @@ import {NEWS_DESKS,topNews} from '../../../../../packages/shared-core/news-impor
 const V2_CATEGORIES=['national','international','politics','ai_ml','technology','economy'] as const;
 export const CATEGORIES=['karnataka','national','international','politics','economy','technology','ai_ml','sport'] as const;
 export type Category=typeof CATEGORIES[number];
-export const LABELS:Record<Category,string>={karnataka:'Karnataka',national:'India',international:'International & geopolitics',politics:'Politics',economy:'Business & economy',technology:'Technology',ai_ml:'AI & ML',sport:'Sport'};
+export const LABELS:Record<Category,string>={karnataka:'Karnataka',national:'India',international:'International',politics:'Politics',economy:'Business',technology:'Technology',ai_ml:'AI & ML',sport:'Sport'};
 export type ReaderSource='ht-india'|'ht-world'|'ht-technology';
 type Source=ReaderSource|'pib'|'un-geneva'|'arxiv-ai'|'arxiv-se'|'nist-it';
 export const READER_SOURCE_LABELS:Record<ReaderSource,string>={'ht-india':'Hindustan Times – India','ht-world':'Hindustan Times – World','ht-technology':'Hindustan Times – Technology'};

@@ -174,7 +174,7 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
  a.equal(await (await f.req('/','GET',h)).text(),'synthetic pilot asset');
  a.equal((await f.req('/api/v1/auth/session','GET',h)).status,200);const me=await f.req('/api/v1/me','GET',h);a.equal(me.status,200);a.deepEqual((await me.json()).data.capabilities,[]);
  a.equal((await f.req('/assets/main.js','GET',h)).status,200);
- for(const asset of ["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-moon.webp"]){a.equal((await f.req(asset)).status,401);a.equal((await f.req(asset,'GET',h)).status,200);a.equal((await f.req(asset+'?x=1','GET',h)).status,404);}
+ for(const asset of ["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp"]){a.equal((await f.req(asset)).status,401);a.equal((await f.req(asset,'GET',h)).status,200);a.equal((await f.req(asset+'?x=1','GET',h)).status,404);}
  a.equal((await f.req('/assets/unreviewed.svg','GET',h)).status,404);
  a.equal((await f.req('/_worker.js','GET',h)).status,404);a.equal((await f.req('/_routes.json','GET',h)).status,404);
  a.equal((await f.req('https://branch.fixture-pcc.pages.dev/','GET',h)).status,403);
@@ -323,7 +323,7 @@ test('news images are relayed by saved story key only, to the owner only, and an
  a.equal((await get(key,{})).status,401);a.equal((await get(key,{...h,'Sec-Fetch-Site':'cross-site'})).status,403);a.notEqual((await get(key,h,'POST')).status,200);
  for(const k of ['ht_101797829934102','ht_999999999999999','https:%2F%2Fevil.example%2Fa.jpg',key+'?url=https://evil.example/a.jpg'])a.ok([400,404].includes((await get(k)).status),k);
  a.equal(calls,0,'no refused key reaches a publisher');
- const ok=await get(key);a.equal(ok.status,200);a.equal(ok.headers.get('Content-Type'),'image/jpeg','the bytes decide, not the label');a.equal(ok.headers.get('X-Content-Type-Options'),'nosniff');a.equal(ok.headers.get('Cache-Control'),'private, max-age=86400');a.equal((await ok.arrayBuffer()).byteLength,64);
+ const ok=await get(key);a.equal(ok.status,200);a.equal(ok.headers.get('Content-Type'),'image/jpeg','the bytes decide, not the label');a.equal(ok.headers.get('X-Content-Type-Options'),'nosniff');a.equal(ok.headers.get('Cache-Control'),'private, no-store');a.equal((await ok.arrayBuffer()).byteLength,64);
  const page=new TextEncoder().encode('<html><script>1</script></html>');
  for(const bad of [()=>new Response(page,{headers:{'Content-Type':'image/jpeg'}}),()=>new Response(jpeg,{headers:{'Content-Type':'text/html'}}),()=>new Response(jpeg,{status:500,headers:{'Content-Type':'image/jpeg'}}),()=>{const big=new Uint8Array(700*1024+1);big.set(jpeg);return new Response(big,{headers:{'Content-Type':'image/jpeg'}});},()=>{throw Error('redirected');}]){answer=bad;a.equal((await get(key)).status,404);}
  answer=()=>new Response(jpeg,{headers:{'Content-Type':'image/jpeg'}});finalUrl='https://evil.example/a.jpg';a.equal((await get(key)).status,404);

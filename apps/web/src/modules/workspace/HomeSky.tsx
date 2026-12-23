@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import {moonLimb,moonPath,stars,type Sky} from './sky-model';
-// One scenery file per phase. The drawn hills stay until it has loaded, or if it never does.
+// One photograph per phase, with its own sky. The drawn hills stay until it has loaded, or if it never does.
 function Scenery({phase}:{phase:Exclude<Sky['phase'],'night'>}){
  const [loaded,setLoaded]=useState(false);
  return <div className="sky-land" data-loaded={loaded}><Hills/><img src={'/assets/pcc-scene-'+phase+'.webp'} alt="" decoding="async" onLoad={()=>setLoaded(true)} onError={()=>setLoaded(false)}/></div>;
@@ -26,5 +26,5 @@ function NightScene({sky}:{sky:Sky}){
 }
 // Decorative only: the greeting, clock and sun time are ordinary text beside it.
 export function SkyScene({sky}:{sky:Sky}){
- return <div className="sky-scene" aria-hidden="true">{sky.phase==='night'?<NightScene sky={sky}/>:<>{sky.phase!=='day'&&<Stars/>}<Track sky={sky}><div className="sky-sun"/></Track><Scenery key={sky.phase} phase={sky.phase}/></>}</div>;
+ return <div className="sky-scene" aria-hidden="true">{sky.phase==='night'?<NightScene sky={sky}/>:<Scenery key={sky.phase} phase={sky.phase}/>}</div>;
 }

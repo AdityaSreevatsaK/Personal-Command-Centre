@@ -1,11 +1,11 @@
 /* Homepage weather card. Theme tokens only, apart from the sun and moon. Sized
    by its own width, so it fits a full row, a column or a 320 px phone. */
-.weather-card{--weather-sun:#c9780f;--weather-moon:#7783a8;container-type:inline-size;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius,16px);padding:var(--home-padding,20px);box-shadow:var(--shadow)}
+.weather-card{--weather-sun:#c9780f;--weather-moon:#7783a8;container-type:inline-size;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding,20px);box-shadow:var(--shadow)}
 .pcc-workspace:is([data-theme=dark],[data-theme=midnight],[data-theme=plum],[data-theme=night]) .weather-card{--weather-sun:#ffc76b;--weather-moon:#d9def0}
 .weather-card :is(p,dl,dd,ol,ul){margin:0;padding:0;list-style:none}
 .weather-card :is(small,dt,footer){color:var(--subtext);font-size:12px}
 .weather-card header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
-.weather-card h3{font:500 21px/1.2 Georgia,serif;margin:0;overflow-wrap:anywhere}
+.weather-card h3{font:500 25px/1.2 Georgia,serif;letter-spacing:-.02em;margin:0;overflow-wrap:anywhere}
 .weather-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .weather-icon{flex:none;width:30px;height:31px;overflow:visible;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .weather-sun{stroke:var(--weather-sun)}.weather-sun circle{fill:var(--weather-sun);stroke:none}.weather-moon{fill:var(--weather-moon)}

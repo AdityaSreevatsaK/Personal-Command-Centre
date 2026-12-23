@@ -30,5 +30,5 @@ export async function fetchNewsImage(url:string,fetcher:typeof fetch,signal:Abor
 // Final headers for the one API route that does not answer with JSON.
 export function secureNewsImage(r:Response):Response{
  const type=r.headers.get('Content-Type')??'';if(r.status!==200||!TYPES.has(type))throw Error('invalid image response');
- return new Response(r.body,{status:200,headers:{'Content-Type':type,'Cache-Control':'private, max-age=86400','Content-Security-Policy':"default-src 'none'; sandbox; frame-ancestors 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin'}});
+ return new Response(r.body,{status:200,headers:{'Content-Type':type,'Cache-Control':'private, no-store','Content-Security-Policy':"default-src 'none'; sandbox; frame-ancestors 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin'}});
 }

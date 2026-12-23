@@ -3,6 +3,7 @@ import {formatPlannerDeadline,formatPlannerInstant,formatPlannerTime,isDateOnlyD
 import {plannerToday} from '../productivity/planner-fields';
 import {quickAddCommand,type QuickAdd,type QuickAddDue} from '../productivity/quick-add';
 import {festivalDetail} from '../intelligence/festival-year-model';
+import {NewsImage} from '../intelligence/NewsImage';
 import {LABELS,type Festival,type Headline,type View} from '../intelligence/public-intelligence-model';
 import {countdown,festivalDay,hasEligibleFeed,homeHeadlines,newsNotice,type UpcomingFestival} from './home-briefing';
 import {firstShortcuts,type HomeShortcuts} from './home-shortcuts';
@@ -32,7 +33,9 @@ export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSave
  useEffect(()=>{if(seen.current===saved)return;seen.current=saved;setAdded(true);setTitle('');setChoice('none');setPicked('');onSaved();field.current?.focus();},[saved,onSaved]);
  const locked=phase==='saving'||phase==='checking'||phase==='unconfirmed',command=quickAddCommand(title,choice,picked,now);
  const due=last?.due?'due '+formatPlannerDeadline(last.due).replace(/ IST$/,''):'with no due date';
- return <form className="home-quick" aria-label="Quick add task" onSubmit={event=>{event.preventDefault();if(command&&!locked){setAdded(false);port.submit(command);}}}>
+ return <form className="home-quick" aria-label="Quick add task" onSubmit={event=>{event.preventDefault();if(locked)return;
+  // The page clock can lag after sleep, so "today" is worked out again when it is sent.
+  const fresh=quickAddCommand(title,choice,picked,Date.now());if(fresh){setAdded(false);port.submit(fresh);}}}>
   <div className="home-quick-row"><span className="home-quick-mark"><HomeIcon name="plus"/></span><input ref={field} aria-label="New task" placeholder="Add a task" maxLength={200} autoComplete="off" value={title} readOnly={locked} onChange={event=>{setTitle(event.target.value);setAdded(false);}}/><button type="submit" className="home-quick-add" disabled={!command||locked}>{phase==='saving'?'Adding…':'Add'}</button></div>
   <div className="home-quick-due" role="group" aria-label="Due date, optional">{dueChoices.map(([id,label])=><button key={id} type="button" aria-pressed={choice===id} disabled={locked} onClick={()=>setChoice(choice===id?'none':id)}>{label}</button>)}{choice==='pick'&&<input type="date" aria-label="Due date" min={plannerToday(now)} max="2099-12-31" value={picked} disabled={locked} onChange={event=>setPicked(event.target.value)}/>}</div>
   {phase==='unconfirmed'||phase==='checking'?<div className="home-quick-status" role="alert"><p>{checked&&phase!=='checking'?'Still not confirmed. Look for “'+last?.title+'” in your planner before adding it again. Reloading this page clears this message.':'“'+last?.title+'” was sent, but the planner hasn’t confirmed it. It won’t be sent twice.'}</p><button type="button" disabled={phase==='checking'} onClick={port.check}>{phase==='checking'?'Checking…':'Check if it was saved'}</button></div>
@@ -50,9 +53,8 @@ export function WeekAhead({week,known,pending,now}:{week:Week;known:boolean;pend
   </li>)}</ol>}</section>;
 }
 
-type Pictured<T>=((item:T)=>string|null)|undefined;
 // The first festival leads with its picture, or with the drawn rangoli without one.
-export function Festivals({festivals,now,image,pending}:{festivals:readonly UpcomingFestival[];now:number;image?:Pictured<Festival>;pending:boolean}){
+export function Festivals({festivals,now,image,pending}:{festivals:readonly UpcomingFestival[];now:number;image?:((festival:Festival)=>string|null)|undefined;pending:boolean}){
  const next=festivals[0];
  if(!next)return pending?<div className="home-panel home-festivals home-festivals-wait" aria-hidden="true"/>:null;
  const picture=image?.(next.festival)??null;
@@ -62,16 +64,17 @@ export function Festivals({festivals,now,image,pending}:{festivals:readonly Upco
   <p className="home-festival-foot"><small>Regional dates can vary</small><a href={workspaceHref('calendar')!}>All festivals</a></p></section>;
 }
 
-export function NewsBriefing({port,reading,refreshing,now,image}:{port:PublicNews;reading:Reading<View>;refreshing:NewsRefresh;now:number;image?:Pictured<Headline>}){
+export function NewsBriefing({port,reading,refreshing,now}:{port:PublicNews;reading:Reading<View>;refreshing:NewsRefresh;now:number}){
  const {data:view,pending,failure}=reading,news=view?homeHeadlines(view,now):null;
  const lagging=view&&failure?(pending?'Still trying to update…':'Couldn’t update: '+failureReason(failure)+'. Showing what was loaded earlier.'):null;
  const link=(h:Headline)=><a href={h.url} target="_blank" rel="noopener noreferrer">{h.title}</a>;
- return <section className="home-panel home-news" aria-label="News briefing" data-briefing={pending?'loading':failure?'unavailable':'ready'}><div className="home-card-heading"><h3>News briefing</h3>{news&&<small>{news.state==='current'?'Updated ':'Older stories · updated '}{formatPlannerInstant(news.observedAt)}</small>}</div>
+ return <section className="home-panel home-news" aria-label="News briefing" data-briefing={pending?'loading':failure?'unavailable':'ready'}><div className="home-card-heading"><h3>News briefing</h3>{news&&<small>{news.state==='current'?'Updated ':'Older stories · updated '}{formatPlannerInstant(news.observedAt)} · <a href={workspaceHref('intelligence')!}>All news</a></small>}</div>
   {!view?<Note icon="news" busy={pending} live>{pending?(failure?'Still trying to load news and festivals…':'Loading saved headlines…'):'News and festivals couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</Note>:lagging&&<p className="home-stale" role="status">{lagging}</p>}
   {!pending&&failure&&<button type="button" onClick={port.briefing.load}>Try again</button>}
   {view&&!news&&<><Note icon="news" busy={refreshing.running} live>{newsNotice(view,refreshing,now)}</Note>{!pending&&!failure&&!refreshing.running&&hasEligibleFeed(view,now)&&<button type="button" onClick={port.refresh}>Fetch headlines</button>}</>}
-  {news&&<div className="home-stories" data-more={news.more.length>0}><article className="home-lead-story"><Picture className="home-lead-picture" src={image?.(news.lead)}/><p className="home-desk">{LABELS[news.lead.category]}</p><p className="home-lead">{link(news.lead)}</p><small>{news.lead.publisher} · {festivalDay(news.lead.date,now)}</small></article>
-   {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id}><span><small className="home-desk">{LABELS[h.category]}</small>{link(h)}<small>{h.publisher}</small></span><Picture className="home-story-picture" src={image?.(h)}/></li>)}</ul>}</div>}</section>;
+  {news&&!news.lead&&<Note icon="news">No major stories in the saved headlines. Everything else is on the News page.</Note>}
+  {news?.lead&&<div className="home-stories" data-more={news.more.length>0}><article className="home-lead-story">{news.lead.image?<NewsImage key={news.lead.image} name={news.lead.image}/>:null}<p className="home-desk">{LABELS[news.lead.category]}</p><p className="home-lead">{link(news.lead)}</p><small>{news.lead.publisher} · {festivalDay(news.lead.date,now)}</small></article>
+   {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id}><span><small className="home-desk">{LABELS[h.category]}</small>{link(h)}<small>{h.publisher}</small></span>{h.image?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}</section>;
 }
 
 // Waits for the planner summary, so the two never compete.

@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle,greetingAt}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
-const {homeHeadlines,nextFestival,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
+const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
 const {createPublicNews}=require('../.build/apps/web/src/modules/workspace/public-news.js');
 const {ReadError}=require('../.build/apps/web/src/core/scoped-read.js');
@@ -16,9 +16,9 @@ test('banner sentence never assumes totals',()=>{const s=(o,t)=>prioritySentence
 test('the greeting changes at 5 am, noon and 5 pm IST',()=>{for(const [time,greeting] of [['00:35','Good evening'],['04:59','Good evening'],['05:00','Good morning'],['11:59','Good morning'],['12:00','Good afternoon'],['16:59','Good afternoon'],['17:00','Good evening']])assert.equal(greetingAt(ist('2026-12-23',time)),greeting,time);});
 const now=ist('2027-01-10','09:00'),headline=(id,category,date,kind='publisher_headline')=>({id,title:'Title '+id,category,date,kind}),festival=(id,date)=>({id,title:id,date,kind:'observance'});
 const view=(items,status='fresh',calendar=[])=>({version:2,briefing:items?{freshness:{status,observedAt:new Date(now-3600000).toISOString()},coverage:'partial',data:{items}}:{freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null},calendar:{data:calendar}});
-test('headlines prefer recent news over research and vary desks',()=>{const r=homeHeadlines(view([headline('r','ai_ml','2027-01-10','research_preprint'),headline('a','national','2027-01-09'),headline('b','national','2027-01-08'),headline('c','economy','2027-01-07')]),now);assert.equal(r.state,'current');assert.equal(r.lead.id,'a');assert.deepEqual(r.more.map(x=>x.id),['c','r','b']);});
+test('a quiet day has no lead instead of filler',()=>{const r=homeHeadlines(view([headline('a','national','2027-01-10')]),now);assert.equal(r.state,'current');assert.equal(r.lead,null);assert.deepEqual(r.more,[]);});
 test('old or missing coverage is labelled, never hidden as current',()=>{assert.equal(homeHeadlines(view(null),now),null);assert.equal(homeHeadlines(view([headline('a','national','2027-01-09')],'stale'),now).state,'older');assert.equal(homeHeadlines(view([headline('a','national','2027-01-09')]),now+2*86400000).state,'older');});
-test('next festival counts IST days and skips past and leave-only rows',()=>{const rows=[festival('republic-day','2027-01-12'),festival('makara-sankranti','2027-01-15'),festival('christmas','2027-12-25')];let r=nextFestival(view(null,'fresh',rows),now);assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.days,5);r=nextFestival(view(null,'fresh',rows),ist('2027-01-15','00:01'));assert.equal(r.days,0);assert.equal(nextFestival(view(null,'fresh',rows),ist('2027-01-16','00:01')).festival.id,'christmas');assert.equal(nextFestival(view(null,'fresh',rows),ist('2027-12-26','08:00')),null);});
+test('next festival counts IST days and skips past and leave-only rows',()=>{const rows=[festival('republic-day','2027-01-12'),festival('makara-sankranti','2027-01-15'),festival('christmas','2027-12-25')];let r=upcomingFestivals(view(null,'fresh',rows),now)[0];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.days,5);r=upcomingFestivals(view(null,'fresh',rows),ist('2027-01-15','00:01'))[0];assert.equal(r.days,0);assert.equal(upcomingFestivals(view(null,'fresh',rows),ist('2027-01-16','00:01'))[0].festival.id,'christmas');assert.equal(upcomingFestivals(view(null,'fresh',rows),ist('2027-12-26','08:00')).length,0);});
 test('the festival card names the full date and adds only a different year',()=>{assert.equal(festivalDay('2027-01-15',now),'Friday, 15 January');assert.equal(festivalDay('2027-01-15',ist('2026-12-23','08:00')),'Friday, 15 January 2027');assert.deepEqual([0,1,23].map(countdown),['Today','Tomorrow','in 23 days']);});
 const settled=async(store,done=x=>!x.pending)=>{while(!done(store.getSnapshot()))await new Promise(next=>{const stop=store.subscribe(()=>{stop();next();});});return store.getSnapshot();};
 test('a failed summary retries within its budget and keeps the last good value labelled',async()=>{
@@ -59,4 +59,25 @@ test('a full feed is trimmed to the saved size limit, keeps every desk and drops
  assert.ok(Buffer.byteLength(saved)<=8192);assert.deepEqual(importReaderSnapshot('ht-india',saved,policy,observedAt),batch);
  const kept=batch.items.map(x=>x.title);assert.equal(kept.filter(t=>t.startsWith('Karnataka')).length,1);assert.ok(kept.includes('RBI imposes penalty on lender'));assert.ok(kept.some(t=>t.startsWith('India clinch')));assert.equal(kept.filter(t=>t.startsWith('Court')).length,8);
  assert.equal(importReaderSnapshot('ht-india',saved.replace('hindustantimes.com','example.com'),policy,observedAt),null);
+});
+const {quickAddCommand,createQuickAdd}=require('../.build/apps/web/src/modules/productivity/quick-add.js');
+const {weekAhead}=require('../.build/apps/web/src/modules/workspace/home-week.js');
+test('quick add dates are whole IST days and never in the past',()=>{
+ const late=ist('2027-01-10','23:59'),due=(choice,picked,at=late)=>quickAddCommand(' Water plants ',choice,picked??'',at)?.due;
+ assert.equal(due('today'),'2027-01-10T18:29:59.999Z');assert.equal(due('today','',late+60000),'2027-01-11T18:29:59.999Z');assert.equal(due('tomorrow'),'2027-01-11T18:29:59.999Z');
+ assert.equal(due('none'),null);assert.equal(quickAddCommand('x','pick','2027-01-09',late),null);assert.equal(quickAddCommand('x','pick','',late),null);assert.equal(quickAddCommand('  ','today','',late),null);
+});
+test('an uncertain quick add is only ever checked with its original key, never sent again',async()=>{
+ const keys=[],checks=[];let fail='before',found=false;const form=quickAddCommand('Water plants','none','',now);
+ const quick=createQuickAdd(onSend=>({create:async(_kind,_form,{key})=>{keys.push(key);if(fail==='before')throw Error('gate');onSend();if(fail)throw Error('lost');return {id:'t',kind:'task',revision:1};},reconcile:async original=>{checks.push(original.key);if(!found)throw Error('unknown');return {id:'t',kind:'task',revision:1};}}),()=>'key-'+keys.length);
+ const run=async action=>{action();await new Promise(done=>setImmediate(done));return quick.getSnapshot();};
+ assert.equal((await run(()=>quick.submit(form))).phase,'refused');fail='after';assert.equal((await run(()=>quick.submit(form))).phase,'unconfirmed');
+ await run(()=>quick.submit(form));assert.deepEqual(keys,['key-0','key-1']);
+ const unsure=await run(quick.check);assert.equal(unsure.phase,'unconfirmed');assert.equal(unsure.checked,true);assert.equal(unsure.saved,0);
+ found=true;const done=await run(quick.check);assert.equal(done.phase,'idle');assert.equal(done.saved,1);assert.deepEqual(checks,['key-1','key-1']);
+ fail='';quick.submit(form);quick.submit(form);await run(()=>{});assert.equal(keys.length,3,'a double click sends one task');
+});
+test('the week strip counts every deadline it cannot place',()=>{
+ const item=(id,due)=>({kind:'task',id,title:id,due,priority:'normal'}),data={today:{total:1,items:[item('a','2027-01-10T18:29:59.999Z')]},upcoming:{total:9,items:[item('b','2027-01-10T18:30:00.000Z'),item('c','2027-02-01T10:00:00.000Z')]}};
+ const week=weekAhead(data,[{id:'f',title:'F',date:'2027-01-15'}],now);assert.equal(week.days.length,7);assert.equal(week.days[0].items[0].id,'a');assert.equal(week.days[1].items[0].id,'b');assert.equal(week.days[5].festivals.length,1);assert.equal(week.beyond,8);assert.equal(week.empty,false);
 });

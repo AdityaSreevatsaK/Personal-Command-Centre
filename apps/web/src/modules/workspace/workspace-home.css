@@ -18,8 +18,8 @@
 .pcc-workspace .ws-settings{position:fixed;inset:66px clamp(12px,3vw,40px) auto auto;margin:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 78px);overflow:auto;z-index:20;padding:18px}.ws-settings fieldset{margin:12px 0}.ws-settings .ws-settings-actions{justify-content:flex-end}.ws-settings-heading h2{font-size:22px}.ws-settings-heading button{display:grid;place-items:center}
 
 /* Homepage banner. Sky colours are fixed scenery; calm mode uses theme tokens.
-   Dawn, day and dusk files are transparent above the hills, so sky, sun and stars stay live.
-   The night photo brings its own sky; only the moon and a few twinkling stars are live. */
+   Each phase is one photograph with its own sky. The day sun, the moon and a few
+   twinkling stars are live; the colours below show only until the photo has loaded. */
 .home-greeting{position:relative;isolation:isolate;overflow:hidden;display:flex;justify-content:space-between;gap:24px;min-height:clamp(400px,54vh,540px);padding:clamp(24px,3vw,48px) clamp(22px,3.2vw,52px) 76px;border-radius:26px}
 .home-greeting p{margin:0;font-size:15px}
 .pcc-workspace .home-greeting h2{font:500 clamp(2.4rem,4.6vw,4.4rem)/1.06 Georgia,serif;letter-spacing:-.03em;margin:10px 0 14px;overflow-wrap:anywhere;text-wrap:balance}
@@ -28,9 +28,9 @@
 .home-hello{min-width:0;max-width:min(100%,700px)}.home-clock strong{display:block;font:400 clamp(2rem,2.9vw,2.9rem)/1 Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap}.home-clock span{display:block;font-size:13px;margin-top:7px}
 .home-greeting[data-sky=calm]{min-height:0;align-items:center;padding-bottom:clamp(24px,3vw,48px);border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow)}.home-greeting[data-sky=calm] p,.home-greeting[data-sky=calm] .home-clock span{color:var(--subtext)}.home-greeting[data-sky=calm] .home-next{background:var(--pale);color:var(--text)}.home-greeting[data-sky=calm] .home-clock{flex:none;text-align:right}
 .home-greeting[data-sky=living]{color:#fff;background:linear-gradient(180deg,var(--sky-top),var(--sky-middle) 36%,var(--sky-low) 62%);box-shadow:var(--shadow)}
-.home-greeting[data-phase=dawn]{--sky-top:#2b4274;--sky-middle:#8a5f80;--sky-low:#f3b987;--hill-far:#a98088;--hill-near:#4f4c63;--veil:#1c2445}
-.home-greeting[data-phase=day]{--sky-top:#1b5794;--sky-middle:#3f80b8;--sky-low:#bcd6e4;--hill-far:#7fa6bd;--hill-near:#47735f;--veil:#0d2f55}
-.home-greeting[data-phase=dusk]{--sky-top:#232a56;--sky-middle:#7d4668;--sky-low:#f0955a;--hill-far:#90504f;--hill-near:#3f3140;--veil:#1a1836}
+.home-greeting[data-phase=dawn]{--sky-top:#3f4f86;--sky-middle:#8d6f8c;--sky-low:#e8954f;--hill-far:#8a5a3a;--hill-near:#3f2a1e;--veil:#1b1c3a}
+.home-greeting[data-phase=day]{--sky-top:#1d5fae;--sky-middle:#4c8fd0;--sky-low:#a9cbe6;--hill-far:#6f8296;--hill-near:#3a424d;--veil:#0b2a52}
+.home-greeting[data-phase=dusk]{--sky-top:#242654;--sky-middle:#9e5670;--sky-low:#f0a068;--hill-far:#6d4355;--hill-near:#35243a;--veil:#1a1836}
 .home-greeting[data-phase=night]{--sky-top:#0a0618;--sky-middle:#24103f;--sky-low:#5b2a5e;--hill-far:#2a1645;--hill-near:#0b0712;--veil:#07030f}
 .home-greeting[data-sky=living] .home-hello{text-shadow:0 1px 14px var(--veil)}.home-greeting[data-sky=living] :is(.home-next,.home-clock){background:#0b1226b3;border:1px solid #ffffff24;text-shadow:none}.home-greeting[data-sky=living] .home-next strong{color:#ffd59a}
 .home-greeting[data-sky=living] .home-clock{align-self:flex-end;flex:none;padding:13px 20px;border-radius:16px;text-align:right}
@@ -40,12 +40,11 @@
 @media(min-width:901px){.home-greeting[data-sky=living] .home-hello{max-width:46%}}
 .sky-scene,.sky-stars,.sky-arc,.sky-land,.sky-land>svg,.sky-land>svg *,.sky-land>img,.sky-photo{position:absolute;inset:0;width:100%;height:100%}.sky-scene{z-index:-1;pointer-events:none}
 .sky-stars{fill:#fff;opacity:.95;animation:sky-twinkle 11s ease-in-out infinite alternate}.sky-stars[data-group="0"]{animation:none}.sky-stars[data-group="2"]{fill:#ffe9cf;animation-duration:7s;animation-delay:-4s}@keyframes sky-twinkle{to{opacity:.45}}
-:is([data-phase=dusk],[data-phase=dawn]) .sky-stars{opacity:.22;animation:none}
-.sky-track{position:absolute;top:26px;right:19%;bottom:27%;width:35%}.sky-arc{overflow:visible}.sky-arc path{fill:none;stroke:#fff;stroke-opacity:.14;stroke-dasharray:2 8;stroke-linecap:round}
+.sky-track{position:absolute;top:26px;right:19%;bottom:27%;width:35%}.sky-arc{overflow:visible}
+.sky-arc path{fill:none;stroke:#fff;stroke-opacity:.14;stroke-dasharray:2 8;stroke-linecap:round}
 .sky-body{position:absolute;width:112px;height:112px;margin:-56px;animation:sky-rise 1.6s cubic-bezier(.2,.7,.2,1)}@keyframes sky-rise{from{transform:translateY(60px);opacity:0}}
 .sky-body::before{content:'';position:absolute;inset:-230%;border-radius:50%;background:radial-gradient(closest-side,var(--halo-near) 7%,var(--halo) 17%,var(--halo-mid) 36%,var(--halo-far) 66%,transparent)}
-[data-phase=night] .sky-body{--halo-near:#fff6e8d9;--halo:#fbe6ee6b;--halo-mid:#e6c4f02e;--halo-far:#cfa8ea0f}[data-phase=day] .sky-body{--halo-near:#ffffffd9;--halo:#fffbf052;--halo-mid:#fffbf024;--halo-far:#fffbf00a}[data-phase=dawn] .sky-body{--halo-near:#fff0cee6;--halo:#ffdfae66;--halo-mid:#ffd59a2e;--halo-far:#ffd59a0d}[data-phase=dusk] .sky-body{--halo-near:#ffe6b8e6;--halo:#ffbd7a66;--halo-mid:#ffae662e;--halo-far:#ffae660d}
-.sky-sun{position:absolute;inset:26px;border-radius:50%;background:radial-gradient(closest-side,#fff 62%,#fffbef 82%,#fffbef00)}[data-phase=dusk] .sky-sun{background:radial-gradient(closest-side,#fffdf6 50%,#fff0cc 82%,#ffe9b800)}
+[data-phase=night] .sky-body{--halo-near:#fff6e8d9;--halo:#fbe6ee6b;--halo-mid:#e6c4f02e;--halo-far:#cfa8ea0f}
 .sky-moon{position:relative;display:block;width:100%;height:100%}.sky-moon-dark{fill:#150a26}.sky-moon-plain{fill:#d6d1c8}.sky-earthshine{opacity:.14}
 .sky-land path{fill:var(--hill-far)}.sky-land path+path{fill:var(--hill-near)}.sky-land svg{inset:auto 0 0;height:46%;transition:opacity .5s}
 .sky-land>img{object-fit:cover;object-position:50% 100%}.sky-land :is(img,picture){opacity:0;transition:opacity .6s}.sky-land[data-loaded=true] :is(img,picture){opacity:1}.sky-land[data-loaded=true] svg{opacity:0}
@@ -62,7 +61,7 @@
 
 /* Cards share one surface, one heading style and one row rhythm. */
 .pcc-workspace{--warm:#97402a;--warm-soft:#97402a17}.pcc-workspace:is([data-theme=dark],[data-theme=midnight],[data-theme=plum],[data-theme=night]){--warm:#f4b59c;--warm-soft:#f4b59c1f}
-.home-row{display:flex;flex-wrap:wrap;gap:var(--home-gap)}.home-row>*{flex:1 1 340px}.home-main{flex:7 1 560px}.home-side{flex:5 1 400px}.home-news{flex:9 1 620px}.home-apps{flex:3 1 280px}
+.home-row{display:flex;flex-wrap:wrap;gap:var(--home-gap)}.home-row>*{flex:1 1 340px}.home-main{flex:7 1 560px}.home-side{flex:5 1 400px}.home-news{flex:9 1 620px}.home-news+.home-side{flex:4 1 340px}
 .home-column{display:flex;flex-direction:column;gap:var(--home-gap);min-width:0}.home-column>:first-child{flex-grow:1}
 .home-panel{min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding);box-shadow:var(--shadow)}
 .home-card-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap}
@@ -98,15 +97,15 @@
 .home-week ul{display:grid;gap:7px;margin:0}.home-week ul li{padding-left:10px;border-left:3px solid var(--accent);font-size:13.5px;font-weight:550;line-height:1.38;overflow-wrap:anywhere}.home-week ul li[data-priority=high]{border-color:var(--warm)}.home-week ul time{display:block;color:var(--subtext);font-size:12px;font-weight:400}
 .home-week ul .home-week-festival{padding:4px 9px;border:0;border-radius:8px;background:var(--warm-soft);color:var(--warm);font-size:13px}
 
-/* News: a lead with room to breathe, then up to four more. Pictures are optional in each. */
+/* News: a lead with room to breathe, then up to four more. The frame shape comes from news-image.css. */
 .pcc-workspace .home-news a{color:var(--text);text-decoration:none}.pcc-workspace .home-news a:hover{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .home-stories{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(20px,2.4vw,40px);margin-top:20px}.home-lead-story{min-width:0}
-.home-lead-picture{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:16px;margin-bottom:18px;background:var(--pale)}
+.home-lead-story .news-image{border-radius:16px;margin-bottom:18px}
 .home-panel .home-desk{display:block;margin:0 0 6px;color:var(--accent);font-size:12.5px;font-weight:600}
 .home-news .home-lead{font:500 clamp(25px,2.1vw,34px)/1.22 Georgia,serif;letter-spacing:-.018em;color:var(--text);margin:0 0 12px;overflow-wrap:anywhere;text-wrap:pretty}
 .home-stories ul{margin:0}.home-stories li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 0;border-top:1px solid var(--border);font-size:16px;font-weight:550;line-height:1.4;overflow-wrap:anywhere}.home-stories li:first-child{border-top:0;padding-top:0}.home-stories li:last-child{padding-bottom:0}
-.home-stories li span{min-width:0}.home-stories li small{display:block;margin-top:4px;font-weight:400}.home-stories li .home-desk{margin:0 0 3px;font-weight:600}.home-story-picture{flex:none;width:104px;height:78px;border-radius:12px;object-fit:cover;background:var(--pale)}
-.home-news .home-lead-story:not(:has(img)) .home-lead{font-size:clamp(27px,2.7vw,44px);line-height:1.14}
+.home-stories li span{min-width:0}.home-stories li small{display:block;margin-top:4px;font-weight:400}.home-stories li .home-desk{margin:0 0 3px;font-weight:600}.home-stories li .news-image{flex:none;width:112px}
+.home-news .home-lead-story:not(:has(.news-image)) .home-lead{font-size:clamp(27px,2.7vw,44px);line-height:1.14}
 @media(min-width:760px){.home-stories[data-more=true]{grid-template-columns:minmax(0,11fr) minmax(0,10fr)}}
 
 /* Festivals: the next one as a poster, the two after it as rows. */
@@ -123,13 +122,13 @@
 .home-date-tile{position:relative;overflow:hidden;display:grid;justify-items:center;align-content:center;height:52px;border-radius:13px;background:var(--warm-soft);color:var(--warm);font-size:12px;line-height:1.25}.home-date-tile b{font:500 20px/1.05 Georgia,serif}.home-date-picture{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .home-panel .home-festival-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:10px var(--home-padding) 18px}
 
-.home-apps{display:flex;flex-direction:column}.home-panel.home-apps ul{flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));grid-auto-rows:minmax(60px,92px);gap:10px;margin-top:20px}
+.home-panel.home-apps ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:20px}
 .pcc-workspace a.home-app{display:flex;align-items:center;gap:12px;height:100%;padding:8px 12px 8px 9px;border-radius:16px;background:var(--pale);color:var(--text);font-size:14px;font-weight:600;line-height:1.3;text-decoration:none;transition:background .18s}.pcc-workspace a.home-app:hover{background:var(--surface-soft)}
 .home-app-mark{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;background:var(--surface);color:var(--accent);font:500 20px/1 Georgia,serif;transition:background .18s,color .18s}.home-app:is(:hover,:focus-visible) .home-app-mark{background:var(--accent);color:var(--accent-ink)}.home-app-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-width:0;overflow-wrap:anywhere}
 .home-invite{display:grid;justify-items:start;gap:12px;margin-top:18px}.home-invite .home-note-icon{background:var(--pale)}.home-panel .home-invite p{margin:0;font-size:15px}.pcc-workspace .home-invite a{padding:9px 16px;border-radius:11px;background:var(--pale);color:var(--text);font-size:14px;font-weight:600;text-decoration:none}.pcc-workspace .home-invite a:hover{background:var(--surface-soft)}
 
 /* Entrance: opacity and transform only, so nothing on the page moves out of place. */
-.home-overview>:is(.home-row,.home-week){animation:home-enter .55s cubic-bezier(.2,.7,.2,1) backwards}.home-overview>.home-week{animation-delay:.07s}.home-overview>.home-row~.home-row{animation-delay:.14s}@keyframes home-enter{from{opacity:0;transform:translateY(14px)}}
+.home-overview>:is(.home-row,.home-week,.home-apps){animation:home-enter .55s cubic-bezier(.2,.7,.2,1) backwards}.home-overview>.home-week{animation-delay:.07s}.home-overview>:is(.home-row~.home-row,.home-apps){animation-delay:.14s}@keyframes home-enter{from{opacity:0;transform:translateY(14px)}}
 
 .pcc-workspace[data-density=compact] .home-greeting{min-height:300px;padding:22px var(--home-padding) 62px}.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;padding-bottom:22px}.pcc-workspace[data-density=compact] .home-greeting h2{font-size:clamp(2rem,3.4vw,3.2rem)}.pcc-workspace[data-density=compact] .home-greeting .home-next{margin-top:12px}.pcc-workspace[data-density=compact] a.home-destination{min-height:44px;padding:4px 8px}.pcc-workspace[data-density=compact] .home-panel{border-radius:16px}.pcc-workspace[data-density=compact] .home-note{padding:12px}
 @media(max-width:1100px){.home-rangoli{right:-110px;opacity:.22}.home-destinations{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.pcc-workspace a.home-destination,.pcc-workspace[data-density=compact] a.home-destination{flex-direction:column;gap:6px;padding:10px 4px;font-size:12.5px;text-align:center}.home-destination strong{overflow-wrap:anywhere}}
@@ -138,9 +137,9 @@
  .home-greeting,.pcc-workspace[data-density=compact] .home-greeting{flex-direction:column;justify-content:flex-start;gap:16px;min-height:600px;padding-bottom:300px}.home-greeting[data-sky=calm],.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;align-items:flex-start;padding-bottom:clamp(24px,3vw,48px)}.home-greeting[data-sky=calm] .home-clock{text-align:left}
  .home-greeting[data-sky=living] .home-clock{position:absolute;left:16px;bottom:62px;padding:10px 15px;text-align:left}.home-greeting[data-sky=living] .home-clock strong{font-size:1.7rem}.home-greeting[data-sky=living] .home-clock span{font-size:12px;margin-top:4px}
  .home-greeting[data-sky=living]{background:linear-gradient(180deg,var(--sky-top),var(--sky-middle) 46%,var(--sky-low) 72%)}.home-greeting[data-sky=living]::after{background:linear-gradient(180deg,var(--veil) 22%,transparent 58%)}
- .sky-land>img{inset:auto 0 0;height:400px;object-position:68% 100%}.sky-photo img{--ratio:1080/1500}.sky-front img{clip-path:polygon(0% 83%,14.4% 81.6%,16.7% 81.8%,18.9% 81%,22.2% 81.9%,33.3% 81.2%,40% 79%,43.3% 78.9%,46.7% 78.1%,48.9% 78.5%,64.4% 73.7%,73.3% 76.9%,81.1% 80.5%,83.3% 80.5%,92.2% 85.5%,93.3% 86.6%,96.7% 87.6%,100% 87.7%,100% 100%,0 100%)}
- .sky-track{top:auto;bottom:178px;left:14%;right:14%;width:auto;height:112px}.sky-body{width:78px;height:78px;margin:-39px}.sky-sun{inset:20px}}
-@media(max-width:600px){.home-greeting[data-sky=living]+.home-destinations{margin-inline:10px}.home-destinations{grid-template-columns:repeat(3,minmax(0,1fr))}.home-panel{border-radius:18px}.home-panel.home-apps ul{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(58px,auto);gap:8px}.pcc-workspace a.home-app{gap:9px;padding:7px;font-size:13.5px}.home-app-mark{width:36px;height:36px;font-size:18px}.home-story-picture{width:88px;height:66px}}
+ .sky-land>img{object-position:74% 100%}[data-phase=dawn] .sky-land>img{object-position:86% 100%}.sky-photo img{--ratio:1080/1500}.sky-front img{clip-path:polygon(0% 83%,14.4% 81.6%,16.7% 81.8%,18.9% 81%,22.2% 81.9%,33.3% 81.2%,40% 79%,43.3% 78.9%,46.7% 78.1%,48.9% 78.5%,64.4% 73.7%,73.3% 76.9%,81.1% 80.5%,83.3% 80.5%,92.2% 85.5%,93.3% 86.6%,96.7% 87.6%,100% 87.7%,100% 100%,0 100%)}
+ .sky-track{top:auto;bottom:178px;left:14%;right:14%;width:auto;height:112px}.sky-body{width:78px;height:78px;margin:-39px}}
+@media(max-width:600px){.home-greeting[data-sky=living]+.home-destinations{margin-inline:10px}.home-destinations{grid-template-columns:repeat(3,minmax(0,1fr))}.home-panel{border-radius:18px}.home-panel.home-apps ul{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pcc-workspace a.home-app{gap:9px;padding:7px;font-size:13.5px}.home-app-mark{width:36px;height:36px;font-size:18px}.home-stories li .news-image{width:96px}}
 @media(max-width:360px){.pcc-workspace a.home-destination{padding-inline:0;font-size:11.5px;letter-spacing:-.02em}}
 @media(max-width:430px){.home-priority-row time{grid-column:2;text-align:left;max-width:none}}
 @media(prefers-contrast:more){.sky-arc,.sky-stars{display:none}.home-greeting[data-sky=living]::after{opacity:.9}.home-greeting[data-sky=living] :is(.home-next,.home-clock){background:#0b1226}}
