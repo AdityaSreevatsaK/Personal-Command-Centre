@@ -6,7 +6,8 @@ export function useNewsRefresh(news:PublicNews|undefined,ready:boolean,pending:b
  useEffect(()=>{if(news&&ready&&!pending)news.refreshIfDue();},[news,ready,pending]);
  useEffect(()=>{
   if(!news||!ready)return;
-  const shown=()=>{if(document.visibilityState==='visible')news.resume();};
+  // Not while offline: a read whose session check cannot be made closes the workspace.
+  const shown=()=>{if(document.visibilityState==='visible'&&navigator.onLine)news.resume();};
   document.addEventListener('visibilitychange',shown);return()=>document.removeEventListener('visibilitychange',shown);
  },[news,ready]);
 }

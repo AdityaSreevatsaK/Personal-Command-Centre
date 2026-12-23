@@ -45,7 +45,7 @@ Internal destinations are root-relative fragment links: /#/overview, /#/news, /#
 The photo originals match these public records on pixel dimensions and file size. The CC0 photos need no credit, but the appearance panel names their creators.
 
 - **Living sky** or **Calm** is chosen in Appearance and stored on the device only.
-- One cached news read supplies both the news and festival cards. Saved stories always show first. When the homepage or News page opens, or its tab is shown again, and a feed's waiting time is over, the saved news is refreshed in the background. Each waiting period allows one automatic attempt per session, so a failure never repeats by itself; it stays silent, and older coverage keeps the time it was last updated. The refresh button always works.
+- One cached news read supplies both the news and festival cards. Saved stories always show first. When the homepage or News page opens, or its tab is shown again while online, and a feed's waiting time is over, the saved news is refreshed in the background. Each waiting period allows one automatic attempt per session, so a failure never repeats by itself; it stays silent, and older coverage keeps the time it was last updated. The refresh button always works.
 - The news card shows at most five stories, each above the importance threshold and no more than two days old, with the publisher’s picture when there is one. A quiet day shows fewer or none; nothing is added as filler.
 - The weather card reads `/api/v1/weather` on its own. Its failure stays inside the card.
 - The festival card and the week strip show major festivals only, with the same everyday names as the Festivals page. The next festival's picture stands beside its text, never under it.
