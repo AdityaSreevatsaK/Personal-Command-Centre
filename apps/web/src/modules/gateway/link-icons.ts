@@ -85,8 +85,8 @@ export function createLinkIconStore(session:FeatureSession,instanceKey:string,tr
   }catch{/* Initials remain. */}
   if(loading!==mine||!current())return;
   loading=null;readAt=reply?clock():null;
-  const kept=moved?null:store.getSnapshot();
-  store.set({available:false,icons:new Map(),busy:false,...kept,scope,...(reply?usable(reply):{failed:true})});
+  const kept:LinkIconState=(moved?null:store.getSnapshot())??{available:false,icons:new Map(),busy:false,failed:true};
+  store.set({...kept,scope,...(reply?usable(reply):{failed:true})});
  }
  // Saving is idempotent, so after a failure the same choice can simply be made again.
  async function save(scope:ViewScope,changes:readonly IconChange[],write:IconWrite):Promise<boolean>{
