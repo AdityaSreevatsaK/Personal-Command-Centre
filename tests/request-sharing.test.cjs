@@ -1,0 +1,67 @@
+// Request sharing on the Applications page: synthetic transport, no browser, React or server.
+const {test}=require('node:test');const a=require('node:assert/strict');
+const {createSessionClient}=require('../.build/apps/web/src/modules/workspace/session-client');
+const {createGatewayHost,openGatewayViews,shortcutsCover}=require('../.build/apps/web/src/modules/gateway/gateway-host');
+const {createGatewayTransport}=require('../.build/apps/web/src/modules/gateway/transport');
+const {shareQueued}=require('../.build/apps/web/src/core/share-queued');
+const {createCalendarClient}=require('../.build/apps/web/src/modules/calendar/calendar-client');
+const scope={ownerId:'synthetic-owner',viewKey:'synthetic-view',authorityEpoch:1,visibility:'approved'};
+const SESSION='/api/v1/session/getSessionScope',SCOPE='/api/v1/launcher/getApplicationScope',DIRECTORY='/api/v1/launcher/getApplicationDirectory',SHORTCUTS='/api/v1/launcher/shortcuts';
+const settle=async done=>{for(let i=0;i<200&&!done();i++)await new Promise(r=>setImmediate(r));a.ok(done(),'timed out');};
+async function open(t,override={}){
+ const csrf='A'.repeat(43),expiresAtMs=Date.now()+600000,log=[];
+ const bodies={[SCOPE]:()=>scope,[DIRECTORY]:()=>({scope,projection:{scope,complete:true,categories:[],links:[]},writeAdmission:'clear'}),
+  [SHORTCUTS]:()=>({preferences:{revision:1,favourites:[],recent:[]},admission:'clear'}),
+  [SESSION]:()=>({csrf,expiresAtMs,capabilities:['gateway','gateway-shortcuts']}),...override};
+ const transport=async path=>{
+  const entry={path,sent:log.length,answered:null};log.push(entry);
+  await new Promise(r=>setImmediate(r));entry.answered=log.length;
+  if(path==='/api/v1/auth/session')return Response.json({authenticated:true,csrf,expiresAtMs});
+  return Response.json({ok:true,data:bodies[path]()});
+ };
+ const session=createSessionClient(transport);t.after(()=>session.dispose());await session.verify();
+ const key=session.getSnapshot().instanceKey;log.length=0;
+ const host=createGatewayHost(session,key,transport),bound=host.bind(await host.current(new AbortController().signal));
+ const views=openGatewayViews(createGatewayTransport(bound.directory,transport),bound.shortcuts,transport);t.after(views.dispose);
+ return {session,views,log,count:path=>log.filter(x=>x.path===path).length};
+}
+test('opening Applications shares the pre-read checks, reads both lists together and rechecks each answer',async t=>{
+ const f=await open(t),{controller,shortcuts}=f.views;
+ await settle(()=>controller.getSnapshot().status==='ready'&&shortcuts.getSnapshot().preferences);
+ a.equal(f.count(DIRECTORY),1);a.equal(f.count(SHORTCUTS),1);
+ // Initial lookup, one shared pre-read lookup, then one per answered list (previously five).
+ a.ok(f.count(SCOPE)<=4,'scope reads: '+f.count(SCOPE));a.ok(f.log.length<=14,'requests: '+f.log.length);
+ const [directory,saved]=[DIRECTORY,SHORTCUTS].map(path=>f.log.find(x=>x.path===path));
+ a.ok(saved.sent<directory.answered&&directory.sent<saved.answered,'the two lists overlap');
+ // Sharing never removes a check: each list is bracketed by a session and scope check.
+ for(const read of [directory,saved])for(const path of [SESSION,SCOPE]){
+  a.ok(f.log.some(x=>x.path===path&&x.answered<=read.sent),path+' before '+read.path);
+  a.ok(f.log.some(x=>x.path===path&&x.sent>=read.answered),path+' after '+read.path);
+ }
+});
+test('a scope that changes while the lists are loading releases neither and ends the session',async t=>{
+ let changed=false;
+ const f=await open(t,{[SCOPE]:()=>changed?{...scope,authorityEpoch:2}:scope,
+  [DIRECTORY]:()=>{changed=true;return {scope,projection:{scope,complete:true,categories:[],links:[]},writeAdmission:'clear'};},
+  [SHORTCUTS]:()=>{changed=true;return {preferences:{revision:1,favourites:[],recent:[]},admission:'clear'};}});
+ await settle(()=>f.session.getSnapshot().status!=='ready');
+ a.equal(f.views.controller.getSnapshot().directory,null);a.equal(f.views.shortcuts.getSnapshot().preferences,null);
+});
+test('a shared read is never joined after dispatch and stops only when every caller has left',async()=>{
+ const runs=[],read=shareQueued(signal=>new Promise(resolve=>runs.push({signal,resolve})));
+ const one=new AbortController(),two=new AbortController(),first=read(one.signal),second=read(two.signal);
+ await Promise.resolve();a.equal(runs.length,1);
+ const late=read(new AbortController().signal);await Promise.resolve();a.equal(runs.length,2);
+ one.abort();await a.rejects(first);a.equal(runs[0].signal.aborted,false);
+ two.abort();await a.rejects(second);a.equal(runs[0].signal.aborted,true);
+ runs[1].resolve('new');a.equal(await late,'new');
+});
+test('the read made on opening covers the first directory only, and a finished calendar read is not repeated on return',async()=>{
+ const client={},directory={};
+ a.equal(shortcutsCover({client,directory:null},client,directory),true);
+ a.equal(shortcutsCover({client,directory:{}},client,directory),false);
+ a.equal(shortcutsCover(null,client,directory),false);
+ let reads=0;
+ const calendar=createCalendarClient(async()=>{reads++;return Response.json({ok:true,data:{connected:false}});});
+ calendar.open();await settle(()=>!calendar.getSnapshot().pending);calendar.close();calendar.open();a.equal(reads,1);
+});

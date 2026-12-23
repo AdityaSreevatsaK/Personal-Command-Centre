@@ -3,6 +3,7 @@ import type {Failure} from '../../../../api/src/modules/gateway/domain';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import type {GatewayRead,GatewayReply} from '../../../../api/src/modules/gateway/storage';
 import {boundedJson} from '../workspace/session-client';
+import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
 
 // Candidate wire contract for S01 route registration; no production mount here.
 // The scope comes from a verified host binding, NOT the browser's local instance key.
@@ -58,7 +59,7 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
   return result.data;
  }
  const scopeFor=()=>{const s=binding.currentScope();if(!s||!projectDirectory(s,{scope:s,complete:true,categories:[],links:[]}))throw Error('UNAVAILABLE');return Object.freeze({...s});};
- async function read(signal:AbortSignal):Promise<GatewayRead>{const scope=scopeFor(),r=readReply(scope,await call('/api/v1/launcher/directory',{method:'GET'},scope,signal));if(!r)throw Error('UNAVAILABLE');return r;}
+ async function read(signal:AbortSignal):Promise<GatewayRead>{const scope=scopeFor(),r=readReply(scope,await call(controllerPath('getApplicationDirectory'),{method:'GET'},scope,signal));if(!r)throw Error('UNAVAILABLE');return r;}
  async function submit(attemptKey:string,command:Readonly<GatewayMutation>,signal:AbortSignal):Promise<GatewayReply>{
   const unresolved=():GatewayReply=>({attemptKey,outcome:'unresolved'});
   try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor(),r=commandRequest(Object.freeze({...command}));const headers=new Headers({'Idempotency-Key':attemptKey});if(r.revision!==null)headers.set('If-Match',`"${r.revision}"`);if(r.body)headers.set('Content-Type','application/json');

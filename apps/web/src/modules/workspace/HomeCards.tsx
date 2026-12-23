@@ -82,11 +82,9 @@ export function NewsBriefing({port,reading,refreshing,now}:{port:PublicNews;read
    {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id} className="home-hit"><span><small className="home-desk">{desk(h.category)}</small>{link(h)}<small>{h.publisher}</small></span>{h.image?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}</section>;
 }
 
-// Waits for the planner summary, so the two never compete.
-export function Shortcuts({port,settled}:{port:HomeShortcuts;settled:boolean}){
- const {data:directory,pending,failure}=useSyncExternalStore(port.subscribe,port.getSnapshot),[ready,setReady]=useState(settled);
- useEffect(()=>{if(settled)setReady(true)},[settled]);
- useEffect(()=>{if(!ready)return;port.load();return()=>port.cancel()},[port,ready]);
+export function Shortcuts({port}:{port:HomeShortcuts}){
+ const {data:directory,pending,failure}=useSyncExternalStore(port.subscribe,port.getSnapshot);
+ useEffect(()=>{port.load();return()=>port.cancel()},[port]);
  const links=directory?firstShortcuts(directory):[],more=directory?directory.links.length-links.length:0,all=workspaceHref('gateway')!;
  return <section className="home-panel home-apps home-hit-panel" aria-label="Application shortcuts"><div className="home-card-heading"><h3><a className="home-stretch" href={all}>Your apps</a></h3>{links.length>0&&<a href={all}>{more>0?more+' more':'Manage'}</a>}</div>
   {!directory?<><Note icon="applications" busy={pending}>{pending?'Loading your applications…':'Applications couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</Note>{!pending&&<button type="button" onClick={port.load}>Try again</button>}</>
