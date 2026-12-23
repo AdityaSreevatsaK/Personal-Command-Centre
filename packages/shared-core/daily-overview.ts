@@ -2,15 +2,16 @@
 // Existing REST paths remain supported. No alias adds new authority.
 import {isUtcInstant} from './contracts';
 import {CONTROLLER_OPERATIONS} from './controller-routes';
+import {parseSeries} from './recurrence';
 export const workspaceOperations=CONTROLLER_OPERATIONS;
 
-type Item=Readonly<{id:string;kind:'task'|'goal';title:string;due:string|null;priority:'low'|'normal'|'high';status:'open'|'complete';deleted:boolean;milestones:readonly Readonly<{id:string;title:string;done:boolean}>[]}>;
+type Item=Readonly<{id:string;kind:'task'|'goal';title:string;due:string|null;priority:'low'|'normal'|'high';status:'open'|'complete';deleted:boolean;milestones:readonly Readonly<{id:string;title:string;done:boolean}>[];repeat?:string}>;
 export const DAILY_PRIORITIES_PATH=workspaceOperations.getDailyPriorities.path;
 export const DAILY_PRIORITIES_LIMIT=4;
 export const DAILY_PRIORITIES_HORIZON=7;
 const DAY=86400000,IST=330*60000;
-type PriorityRecord=Pick<Item,'id'|'kind'|'title'|'due'|'priority'|'status'|'deleted'|'milestones'>;
-export type DeadlinePriority=Readonly<{id:string;kind:'task'|'goal';title:string;due:string;priority:Item['priority']}>;
+type PriorityRecord=Pick<Item,'id'|'kind'|'title'|'due'|'priority'|'status'|'deleted'|'milestones'|'repeat'>;
+export type DeadlinePriority=Readonly<{id:string;kind:'task'|'goal';title:string;due:string;priority:Item['priority'];repeat?:string}>;
 export type MilestonePriority=Readonly<{goalId:string;goalTitle:string;goalDue:string;milestoneId:string;title:string;remaining:number}>;
 export type PriorityGroup<T>=Readonly<{total:number;items:readonly T[]}>;
 export type DailyPriorities=Readonly<{mode:'daily-priorities-v1';observedAt:string;horizonDays:7;overdue:PriorityGroup<DeadlinePriority>;today:PriorityGroup<DeadlinePriority>;upcoming:PriorityGroup<DeadlinePriority>;milestones:PriorityGroup<MilestonePriority>}>;
@@ -34,7 +35,7 @@ export function projectDailyPriorities(items:readonly PriorityRecord[],now:numbe
  for(const item of items){
   if(item.deleted||item.status!=='open'||item.due===null)continue;
   if(!Number.isFinite(Date.parse(item.due)))throw Error('UNAVAILABLE');
-  const bucket=classifyDeadline(item.due,now),record={id:item.id,kind:item.kind,title:item.title,due:item.due,priority:item.priority};
+  const bucket=classifyDeadline(item.due,now),record={id:item.id,kind:item.kind,title:item.title,due:item.due,priority:item.priority,...(item.repeat?{repeat:item.repeat}:{})};
   if(bucket==='overdue')overdue.push(record);else if(bucket==='today')today.push(record);else if(bucket==='upcoming')upcoming.push(record);
   // Milestones have no own dates: choose the first unfinished milestone
   // in stored order for each goal due within the next seven IST days,
@@ -57,7 +58,7 @@ function isPriorityGroup<T>(x:unknown,max:number,valid:(row:unknown)=>row is T):
 export function decodeDailyPriorities(x:unknown):DailyPriorities|null{
  if(!record(x)||!keys(x,['mode','observedAt','horizonDays','overdue','today','upcoming','milestones'])||x.mode!=='daily-priorities-v1'||!isUtcInstant(x.observedAt)||x.horizonDays!==DAILY_PRIORITIES_HORIZON)return null;
  const now=Date.parse(x.observedAt);
- const deadline=(bucket:'overdue'|'today'|'upcoming')=>(row:unknown):row is DeadlinePriority=>record(row)&&keys(row,['id','kind','title','due','priority'])&&opaque(row.id)&&(row.kind==='task'||row.kind==='goal')&&title(row.title)&&isUtcInstant(row.due)&&classifyDeadline(row.due,now)===bucket&&(row.priority==='high'||row.priority==='normal'||row.priority==='low');
+ const deadline=(bucket:'overdue'|'today'|'upcoming')=>(row:unknown):row is DeadlinePriority=>record(row)&&keys(row,['id','kind','title','due','priority',...(Object.hasOwn(row,'repeat')?['repeat']:[])])&&(!Object.hasOwn(row,'repeat')||row.kind==='task'&&parseSeries(row.repeat)!==null)&&opaque(row.id)&&(row.kind==='task'||row.kind==='goal')&&title(row.title)&&isUtcInstant(row.due)&&classifyDeadline(row.due,now)===bucket&&(row.priority==='high'||row.priority==='normal'||row.priority==='low');
  const milestone=(row:unknown):row is MilestonePriority=>record(row)&&keys(row,['goalId','goalTitle','goalDue','milestoneId','title','remaining'])&&opaque(row.goalId)&&title(row.goalTitle)&&isUtcInstant(row.goalDue)&&classifyDeadline(row.goalDue,now)!=='later'&&opaque(row.milestoneId)&&title(row.title)&&count(row.remaining,50)&&row.remaining>0;
  if(!isPriorityGroup(x.overdue,400,deadline('overdue'))||!isPriorityGroup(x.today,400,deadline('today'))||!isPriorityGroup(x.upcoming,400,deadline('upcoming'))||!isPriorityGroup(x.milestones,200,milestone))return null;
  const entries=[...x.overdue.items,...x.today.items,...x.upcoming.items],identities=entries.map(r=>r.kind+':'+r.id);

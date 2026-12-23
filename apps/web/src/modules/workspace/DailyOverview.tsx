@@ -22,7 +22,7 @@ export type FestivalPicture=(festival:Festival)=>string|null;
 const dateFormatter=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:'long',day:'numeric',month:'long',year:'numeric'});
 function PriorityRow({item,observedAt}:{item:DeadlinePriority;observedAt:string}){
  const overdue=item.due!==null&&Date.parse(item.due)<Date.parse(observedAt);
- return <li className="home-priority-row"><span className="home-priority-mark" data-priority={item.priority}/><span><strong>{item.title}</strong><small>{item.kind==='task'?'Task':'Goal'}{item.priority==='high'?' · High priority':''}</small></span><time data-overdue={overdue}>{item.due===null?'No deadline':overdue?'Overdue · '+formatPlannerDeadline(item.due):formatPlannerDeadline(item.due)}</time></li>;
+ return <li className="home-priority-row"><span className="home-priority-mark" data-priority={item.priority}/><span><strong>{item.title}</strong><small>{item.kind==='task'?'Task':'Goal'}{item.priority==='high'?' · High priority':''}{item.repeat?' · Repeats':''}</small></span><time data-overdue={overdue}>{item.due===null?'No deadline':overdue?'Overdue · '+formatPlannerDeadline(item.due):formatPlannerDeadline(item.due)}</time></li>;
 }
 const notConnected:Reading<DailyOverviewData>=Object.freeze({data:null,pending:false,failure:null}),noBriefing:Reading<View>=Object.freeze({data:null,pending:false,failure:null}),notRefreshing:NewsRefresh=Object.freeze({running:false,automatic:false,result:null});
 const idle=()=>()=>{};

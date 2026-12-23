@@ -6,7 +6,7 @@ import {isUtcInstant, occurrenceKey, type ErrorCode} from '../../../../packages/
 import {authorize, type Principal} from '../auth/context';
 import {deriveOwnerPrincipal} from '../security/session-guard';
 import {createNotification, reissueNotification, revalidateNotification, type Guard, type Notification, type Policy} from '../jobs/transitions';
-import type {Item, Occurrence, Plan, Result} from '../modules/productivity/domain';
+import {validRepeat, type Item, type Occurrence, type Plan, type Result} from '../modules/productivity/domain';
 import type {CommitInput, Receipt} from '../modules/productivity/handler';
 
 type Owner = Extract<Principal,{kind:'owner'}>;
@@ -53,7 +53,8 @@ const digestOk=(v:unknown):v is string=>typeof v==='string'&&v.length===64&&!/[^
 const boundedText=(v:unknown,max:number):v is string=>typeof v==='string'&&v.length<=max&&v.trim().length>0&&v===v.trim()&&!/[\x00-\x1f\x7f]/.test(v);
 const exact=(v:object,fields:readonly string[])=>Object.keys(v).length===fields.length&&fields.every(k=>Object.hasOwn(v,k));
 function validItem(r:Item):boolean {
-  return exact(r,['ownerScope','id','kind','title','due','priority','category','status','deleted','revision','createdAt','updatedAt','generation','milestones'])
+  const {repeat:_repeat,...row}=r;
+  return validRepeat(r)&&exact(row,['ownerScope','id','kind','title','due','priority','category','status','deleted','revision','createdAt','updatedAt','generation','milestones'])
     &&opaque(r.ownerScope)&&opaque(r.id)&&['task','goal'].includes(r.kind)&&boundedText(r.title,200)
     &&(r.due===null||isUtcInstant(r.due))&&['low','normal','high'].includes(r.priority)
     &&(r.category===null||boundedText(r.category,64))&&['open','complete'].includes(r.status)

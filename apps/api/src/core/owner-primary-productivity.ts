@@ -106,7 +106,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(!await current(r,c))return fail('UNAVAILABLE',id);
   const kind=m[1]==='tasks'?'task' as const:'goal' as const,scope={ownerScope:p.ownerId,kind};
   const storage=createPersistentProductivityRead(db,c,cursorKey,clock);
-  const project=(x:import('../modules/productivity/domain').Item)=>({id:x.id,kind:x.kind,title:x.title,due:x.due,priority:x.priority,category:x.category,status:x.status,revision:x.revision,milestones:x.milestones.map(y=>({id:y.id,title:y.title,done:y.done}))});
+  const project=(x:import('../modules/productivity/domain').Item)=>({id:x.id,kind:x.kind,title:x.title,due:x.due,priority:x.priority,category:x.category,status:x.status,revision:x.revision,milestones:x.milestones.map(y=>({id:y.id,title:y.title,done:y.done})),...(x.repeat?{repeat:x.repeat}:{})});
   if(target!==null){const first=await storage.read(scope,target),second=await storage.read(scope,target);if(!first.ok||!second.ok||JSON.stringify(first)!==JSON.stringify(second)||!await current(r,c))return fail('UNAVAILABLE',id);return second.data?ok(project(second.data),200,second.data.revision):fail('NOT_FOUND',id);}
   const first=await storage.list(scope,limit,cursor),second=await storage.list(scope,limit,cursor);if(!first.ok)return fail(first.code,id);if(!second.ok||JSON.stringify(first)!==JSON.stringify(second)||!await current(r,c))return fail('UNAVAILABLE',id);
   return ok({items:second.data.items.map(project),nextCursor:second.data.nextCursor});
