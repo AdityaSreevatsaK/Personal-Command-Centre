@@ -16,3 +16,11 @@ export function resolveWorkspaceRoute(hash:string,admitted:readonly string[]):Wo
 export function plainWorkspaceClick(event:Readonly<{button:number;ctrlKey:boolean;metaKey:boolean;shiftKey:boolean;altKey:boolean;defaultPrevented:boolean}>):boolean{
  return event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&!event.defaultPrevented;
 }
+export type HistoryMark=Readonly<{depth:number;hash:string}>;
+// An entry keeps its number. A new entry counts one on, unless it replaced the same address.
+export function historyDepth(state:unknown,previous:HistoryMark|null,hash:string):number{
+ const saved=(state as {pccDepth?:unknown}|null)?.pccDepth;
+ if(typeof saved==='number'&&Number.isSafeInteger(saved)&&saved>=0)return saved;
+ if(!previous)return 0;
+ return previous.hash===hash?previous.depth:previous.depth+1;
+}
