@@ -76,6 +76,7 @@
 .pcc-productivity .pd-calendar button[aria-current=date]:not([aria-pressed=true]){border-color:var(--accent)}
 .pcc-productivity .pd-time{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .pcc-productivity .pd-time select{padding-inline:5px}
+.pcc-productivity select:disabled{opacity:.55;cursor:not-allowed}
 .pcc-productivity .pd-category-options{display:grid;gap:3px;max-height:180px;overflow:auto}
 .pcc-productivity .pd-category-options button{text-align:start;overflow-wrap:anywhere}
 @media(max-width:640px){.pcc-productivity .pd-picker-body{position:static;width:100%;max-width:100%;margin-top:5px}}
