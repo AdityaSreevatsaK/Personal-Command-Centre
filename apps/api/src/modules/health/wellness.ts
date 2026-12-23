@@ -5,7 +5,9 @@ import {date,opaque,validValue} from './domain';
 export type WellnessMetric='weightG'|'steps';
 // Null means not recorded. A recorded zero stays zero.
 export type WellnessDay=Readonly<{date:string;weightG:number|null;steps:number|null}>;
-export type WellnessProfile=Readonly<{id:string;slot:1|2;name:string;revision:number}>;
+// Height and targets are per profile and sealed together with its name. Null means not set.
+export type BodyTargets=Readonly<{heightMm:number|null;targetWeightG:number|null;targetSteps:number|null}>;
+export type WellnessProfile=Readonly<{id:string;slot:1|2;name:string;revision:number}>&BodyTargets;
 export type WellnessOverview=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profiles:readonly WellnessProfile[]}>;
 // Days are stored one calendar month to a record, so each month has one revision.
 export type WellnessDays=Readonly<{profileId:string;revisions:Readonly<Record<string,number>>;days:readonly WellnessDay[]}>;
@@ -20,6 +22,7 @@ export type ImportConflict=Readonly<{date:string;metric:WellnessMetric;saved:num
 // Expected is the revision the browser last read, or zero for a new record.
 export type WellnessCommand=
  |Readonly<{command:'save-profile';profileId:string|null;slot:1|2;name:string;expected:number}>
+ |Readonly<{command:'save-targets';profileId:string;targets:BodyTargets;expected:number}>
  |Readonly<{command:'save-day';profileId:string;day:WellnessDay;expected:number}>
  |Readonly<{command:'delete-day';profileId:string;date:string;expected:number}>
  |Readonly<{command:'import-days';profileId:string;rows:readonly ImportRow[]}>
@@ -33,10 +36,29 @@ export const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown
 const text=(v:unknown,min:number,max:number,lines=false):v is string=>typeof v==='string'&&v.trim()===v&&v.length>=min&&v.length<=max&&!(lines?/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u:/[\u0000-\u001f\u007f-\u009f]/u).test(v);
 const expectedRevision=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<Number.MAX_SAFE_INTEGER;
 const optionalDate=(v:unknown):v is string|null=>v===null||date(v);
+export const NO_TARGETS:BodyTargets=Object.freeze({heightMm:null,targetWeightG:null,targetSteps:null});
+// Technical input limits that catch a wrong unit; not clinical ranges.
+export const HEIGHT_MM={min:500,max:3000} as const;
 export const monthOf=(day:string)=>day.slice(0,7);
 // The day currently in progress in India, which is where the owner's days are counted.
 export const wellnessToday=(now:number)=>new Date(now+19800000).toISOString().slice(0,10);
 export const validName=(v:unknown):v is string=>text(v,1,60);
+export function decodeTargets(v:unknown):BodyTargets|null{
+ if(!exact(v,['heightMm','targetWeightG','targetSteps']))return null;
+ const {heightMm,targetWeightG,targetSteps}=v;
+ if(heightMm!==null&&!(typeof heightMm==='number'&&Number.isSafeInteger(heightMm)&&heightMm>=HEIGHT_MM.min&&heightMm<=HEIGHT_MM.max))return null;
+ if(targetWeightG!==null&&!validValue('weightG',targetWeightG)||targetSteps!==null&&!(validValue('steps',targetSteps)&&targetSteps!==0))return null;
+ return Object.freeze({heightMm:heightMm as number|null,targetWeightG:targetWeightG as number|null,targetSteps:targetSteps as number|null});
+}
+// The decrypted content of a stored profile. Profiles saved before targets hold only
+// a name, and a profile without any target is still written that way.
+export function decodeProfileContent(v:unknown):(Readonly<{name:string}>&BodyTargets)|null{
+ if(exact(v,['name']))return validName(v.name)?{name:v.name,...NO_TARGETS}:null;
+ if(!exact(v,['name','heightMm','targetWeightG','targetSteps'])||!validName(v.name))return null;
+ const targets=decodeTargets({heightMm:v.heightMm,targetWeightG:v.targetWeightG,targetSteps:v.targetSteps});
+ return targets?{name:v.name,...targets}:null;
+}
+export const encodeProfileContent=(name:string,{heightMm,targetWeightG,targetSteps}:BodyTargets)=>heightMm===null&&targetWeightG===null&&targetSteps===null?{name}:{name,heightMm,targetWeightG,targetSteps};
 export function decodeDay(v:unknown):WellnessDay|null{
  if(!exact(v,['date','weightG','steps'])||!date(v.date)||v.weightG===null&&v.steps===null)return null;
  if(v.weightG!==null&&!validValue('weightG',v.weightG)||v.steps!==null&&!validValue('steps',v.steps))return null;
@@ -77,6 +99,10 @@ export function decodeCommand(v:unknown,today:string):WellnessCommand|null{
  if(!v||typeof v!=='object'||Array.isArray(v))return null;
  const command=(v as Record<string,unknown>).command;
  if(command==='save-profile')return exact(v,['command','profileId','slot','name','expected'])&&(v.slot===1||v.slot===2)&&validName(v.name)&&expectedRevision(v.expected)&&(v.profileId===null?v.expected===0:opaque(v.profileId)&&v.expected>0)?{command,profileId:v.profileId as string|null,slot:v.slot,name:v.name,expected:v.expected}:null;
+ if(command==='save-targets'){
+  if(!exact(v,['command','profileId','targets','expected'])||!opaque(v.profileId)||!expectedRevision(v.expected)||v.expected===0)return null;
+  const targets=decodeTargets(v.targets);return targets?{command,profileId:v.profileId,targets,expected:v.expected}:null;
+ }
  if(command==='save-day'){
   if(!exact(v,['command','profileId','day','expected'])||!opaque(v.profileId)||!expectedRevision(v.expected))return null;
   const day=decodeDay(v.day);return day&&day.date<=today?{command,profileId:v.profileId,day,expected:v.expected}:null;
