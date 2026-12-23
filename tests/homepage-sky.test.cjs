@@ -1,4 +1,8 @@
-const {test}=require('node:test');const assert=require('node:assert/strict');
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
+const {groupFestivalYear,isMajorFestival}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
+const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
+const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
+const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
 const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle,greetingAt}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
 const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
@@ -81,3 +85,12 @@ test('the week strip counts every deadline it cannot place',()=>{
  const item=(id,due)=>({kind:'task',id,title:id,due,priority:'normal'}),data={today:{total:1,items:[item('a','2027-01-10T18:29:59.999Z')]},upcoming:{total:9,items:[item('b','2027-01-10T18:30:00.000Z'),item('c','2027-02-01T10:00:00.000Z')]}};
  const week=weekAhead(data,[{id:'f',title:'F',date:'2027-01-15'}],now);assert.equal(week.days.length,7);assert.equal(week.days[0].items[0].id,'a');assert.equal(week.days[1].items[0].id,'b');assert.equal(week.days[5].festivals.length,1);assert.equal(week.beyond,8);assert.equal(week.empty,false);
 });
+test('major festivals start at the current IST month and keep earlier dates apart',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),ids=months=>months.flatMap(m=>m.rows.map(e=>e.id));
+ let y=groupFestivalYear(rows,'major',ist('2027-01-01','00:30'));assert.deepEqual(ids(y.earlier),['vaikuntha-ekadashi-2026','hanumad-vrata-2026','christmas-2026']);assert.equal(y.upcoming[0].month,'2027-01');assert.equal(y.nextId,'makara-sankranti');
+ for(const id of ['ramzan-holiday','good-friday','eid-milad','christmas'])assert.ok(ids(y.upcoming).includes(id),id);for(const id of ['republic-day','ugadi-holiday','ratha-saptami'])assert.ok(!ids(y.upcoming).includes(id),id);
+ y=groupFestivalYear(rows,'major',ist('2027-03-22','08:00'));assert.deepEqual(y.upcoming[0].rows.map(e=>e.id),['holi-colours','good-friday']);assert.equal(ids(y.earlier).at(-1),'ramzan-holiday');
+ y=groupFestivalYear(rows,'major',ist('2028-01-02','09:00'));assert.equal(y.upcoming.length,0);assert.equal(y.nextId,null);});
+test('every major festival has a shipped picture that matches its pinned digest',async()=>{const {festivalAssets}=await import('../scripts/pcc-festival-assets.mjs'),dir=path.join(__dirname,'../apps/web/public'),names=FESTIVAL_PICTURE_NAMES.map(festivalAssetPath);
+ assert.deepEqual(Object.keys(festivalAssets).map(n=>'/assets/'+n).sort(),[...names].sort());assert.deepEqual(fs.readdirSync(path.join(dir,'assets')).filter(n=>n.startsWith('festival-')).sort(),Object.keys(festivalAssets).sort());
+ for(const [name,digest] of Object.entries(festivalAssets))assert.equal(createHash('sha256').update(fs.readFileSync(path.join(dir,'assets',name))).digest('hex'),digest,name);
+ for(const e of reviewedKarnatakaCalendar(ist('2027-01-01','00:30')).filter(isMajorFestival))assert.ok(names.includes(festivalImage(e.id)?.src),e.id);assert.equal(festivalImage('republic-day'),null);});

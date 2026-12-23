@@ -2,11 +2,14 @@
 // Produce a single Pages advanced-mode module and the existing React output.
 // Manifest is outside the deployable site; all files are enumerated and hashed.
 import fs from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';import {fileURLToPath} from 'node:url';
+import {festivalAssets} from './pcc-festival-assets.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex'),hex=x=>typeof x==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(x);
 const fail=()=>{throw Error('PCC_PAGES_PACKAGE_DENIED');};
 const routes=JSON.stringify({version:1,include:['/*'],exclude:[]});
 const taiyouAssets=Object.freeze({"assets/taiyou-sun-dark.webp":"565156eb5da784cdf1c4117a5d300b05dae71d35","assets/taiyou-sun-light.webp":"d292f5b3f8306925b93f1db4b7bee77324072a01","assets/taiyou-favicon-transparent-dark.svg":"42e095d41b8249e68c65dcf6b6301b254c99aa26","assets/taiyou-favicon-transparent-light.svg":"d707389b385d6322824b3e4e3ac5f4b96dd47df4","assets/pcc-scene-dawn.webp":"08ff633f90e2ee25cb95dba30484280fbede8d2d","assets/pcc-scene-day.webp":"f47dee5746886198eeb111942bd5b84b60449b0d","assets/pcc-scene-dusk.webp":"49de402427e5289fc1b891c98f6b9a718610d9a9","assets/pcc-scene-night.webp":"3230cf65c78c2a6abde529e6cca6b185f28313a5","assets/pcc-scene-night-phone.webp":"a593e64ec50e81290f0215bac249872f82eb60fd","assets/pcc-moon.webp":"8e099eb483780a9dd25ca11cb098b272d286ae08"});
-const allowed=p=>['_worker.js','_routes.json','index.html'].includes(p)||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p)||Object.hasOwn(taiyouAssets,p);
+const allowed=p=>['_worker.js','_routes.json','index.html'].includes(p)||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p)||Object.hasOwn(taiyouAssets,p)||festivalDigest(p)!==undefined;
+// The digest pinned for a festival picture, or undefined for any other path.
+function festivalDigest(p){const name=p.startsWith('assets/')?p.slice(7):'';return Object.hasOwn(festivalAssets,name)?festivalAssets[name]:undefined;}
 function scan(dir,rel=''){
  const root=fs.lstatSync(dir);if(!root.isDirectory()||root.isSymbolicLink())fail();
  const out=[];
@@ -16,6 +19,7 @@ function scan(dir,rel=''){
   if(s.isDirectory()){if(p!=='assets')fail();out.push(...scan(absolute,p));}
   else {if(!s.isFile()||!allowed(p)||s.size<1||s.size>4*1024*1024)fail();const bytes=fs.readFileSync(absolute),str=bytes.toString('utf8');
    if(Object.hasOwn(taiyouAssets,p)&&createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')!==taiyouAssets[p])fail();
+   const pinned=festivalDigest(p);if(pinned!==undefined&&sha(bytes)!==pinned)fail();
    if(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|hf_[A-Za-z0-9]{24,}|__fixture_authorize|Lock synthetic notes device|Synthetic secret text|sourceMappingURL=/.test(str))fail();
    out.push({path:p,size:s.size,sha256:sha(bytes)});
   }
@@ -25,7 +29,7 @@ function scan(dir,rel=''){
 function manifest(dir,source,tree,lock){
  if(!hex(source)||!hex(tree)||!/^[a-f0-9]{64}$/.test(lock))fail();
  const site=path.join(dir,'site'),files=scan(site);
- if(files.length<4||files.length>32||files.reduce((n,e)=>n+e.size,0)>8*1024*1024||!['_worker.js','_routes.json','index.html'].every(p=>files.some(f=>f.path===p))||!files.some(f=>/^assets\/.+\.js$/.test(f.path))||fs.readFileSync(path.join(site,'_routes.json'),'utf8')!==routes)fail();
+ if(files.length<4||files.length>48||files.reduce((n,e)=>n+e.size,0)>8*1024*1024||!['_worker.js','_routes.json','index.html'].every(p=>files.some(f=>f.path===p))||!files.some(f=>/^assets\/.+\.js$/.test(f.path))||fs.readFileSync(path.join(site,'_routes.json'),'utf8')!==routes)fail();
  return JSON.stringify({version:1,target:'pages',source,tree,lock,files});
 }
 export function verify(dir,source,tree,lock,digest){
