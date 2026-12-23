@@ -56,7 +56,7 @@ export async function prepareImport(client:ProductivityClient,rows:readonly Migr
 }
 export function attemptReference(plan:ImportPlan):string{return JSON.stringify({format:'pcc-productivity-attempt-reference-v1',attempts:plan.attempts},null,2);}
 function exportRows(existing:readonly Detail[]):ExportData{
- const records=existing.filter(d=>d.status==='open'&&d.milestones.length===0).map(projection);
+ const records=existing.filter(d=>d.status==='open'&&d.milestones.length===0&&!d.repeat).map(projection);
  if(records.length>maxRows)deny();const json=JSON.stringify({format:'pcc-productivity-v1',records},null,2);parseMigration(json);return {json,included:records.length,excluded:existing.length-records.length};
 }
 export async function exportMigration(client:ProductivityClient,signal:AbortSignal):Promise<ExportData>{return exportRows(await inventory(client,signal))}

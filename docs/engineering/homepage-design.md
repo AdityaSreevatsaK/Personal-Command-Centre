@@ -6,6 +6,8 @@ Neutral time-aware greeting until the authenticated contract explicitly carries 
 
 Existing endpoint paths retained; shared typed operation names and getDailyPriorities added. Broader compatible aliases and read-clock diagnostic/witness remain separate reviewed changes. Existing reminder scan, release policy, DB and OAuth unchanged. Actual production signed read acceptance and responsive browser verification required.
 
+Homepage items open their own view. Each card or row has one real link stretched over it, with any other link or control kept above it. Addresses are root fragments carrying only record ids, IST dates and desk names, parsed strictly by `workspace-navigation.ts`: `#/planner/today`, `#/planner/day/<date>`, `#/planner/task/<id>`, `#/planner/goal/<id>`, `#/festivals/day/<date>` and `#/news/desk/<desk>`. A focused planner view reads every task and goal page, so it costs more reads than the ordinary planner page. Calendar events open the Festivals page, where the Google Calendar list is at the top. Headlines and application tiles still open their own sites. Weather and the sunrise time have no view of their own and are not links.
+
 Inner pages: the header shows only the Taiyou Home link. A Back link above the page content returns to the previous in-app page, or to the homepage when the page was opened directly. The page name remains a level-one heading, visually hidden where the page already shows its own.
 
 
