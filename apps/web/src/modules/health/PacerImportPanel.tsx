@@ -28,7 +28,7 @@ export function PacerImportPanel({client,write,data,today,onClose}:{client:Welln
  const column=(value:string)=>value===''?null:Number(value),dateColumn=column(mapping.date),stepsColumn=column(mapping.steps),weightColumn=column(mapping.weight),chosen=[dateColumn,stepsColumn,weightColumn].filter(x=>x!==null);
  const ready=dateColumn!==null&&chosen.length>1&&new Set(chosen).size===chosen.length&&mapping.format!==''&&(weightColumn===null||mapping.unit!=='');
  function prepare(){
-  if(!table||!ready||dateColumn===null||mapping.format==='')return;
+  if(!table||!ready||dateColumn===null)return;
   try{const {rows,issues}=normalisePacer(table,{dateColumn,stepsColumn,weightColumn,dateFormat:mapping.format,weightUnit:mapping.unit||'kg',today});setPreview({plan:planImport(data.days,rows),issues});setError('');}catch{setError('These columns could not be read. Check the choices above.');}
  }
  async function send(rows:Preview['plan']){
