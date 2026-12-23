@@ -1,0 +1,45 @@
+// Turns recorded days into chart points. A point without a record is null, never
+// zero, and a line is never drawn across it.
+import {date,validValue} from '../../../../api/src/modules/health/domain';
+import type {WellnessDay,WellnessMetric} from '../../../../api/src/modules/health/wellness';
+export type WellnessRange=7|30|90|'all';
+export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
+export type Series=Readonly<{unit:'day'|'week'|'month';points:readonly SeriesPoint[];recorded:number;total:number}>;
+export type Summary=Readonly<{latest:Readonly<{date:string;value:number}>|null;change:number|null;average:number|null;recorded:number}>;
+export function addDays(day:string,offset:number):string{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);}
+const between=(a:string,b:string)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);
+const mean=(values:readonly number[])=>Math.round(values.reduce((a,b)=>a+b,0)/values.length);
+export const rangeStart=(days:readonly WellnessDay[],range:WellnessRange,today:string)=>range==='all'?days[0]?.date??today:addDays(today,1-range);
+const inRange=(days:readonly WellnessDay[],metric:WellnessMetric,from:string,to:string)=>days.flatMap(day=>{const value=day[metric];return value!==null&&day.date>=from&&day.date<=to?[{date:day.date,value}]:[];});
+// Long histories are averaged by week or month so each point stays readable.
+export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Series{
+ const start=rangeStart(days,range,today),total=between(start,today)+1,unit=total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
+ let next=0;
+ for(let from=start;from<=today;){
+  const last=unit==='day'?from:unit==='week'?addDays(from,(7-new Date(from+'T00:00:00Z').getUTCDay())%7):addDays(new Date(Date.UTC(Number(from.slice(0,4)),Number(from.slice(5,7)),1)).toISOString().slice(0,10),-1);
+  const to=last>today?today:last,inside:number[]=[];
+  while(next<values.length&&values[next]!.date<=to)inside.push(values[next++]!.value);
+  points.push(Object.freeze({from,to,value:inside.length?mean(inside):null,recorded:inside.length}));from=addDays(to,1);
+ }
+ return Object.freeze({unit,points:Object.freeze(points),recorded:values.length,total});
+}
+// Plain arithmetic over recorded days only.
+export function summarise(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Summary{
+ const values=inRange(days,metric,rangeStart(days,range,today),today),latest=values.at(-1)??null;
+ return Object.freeze({latest,change:values.length>1?latest!.value-values[0]!.value:null,average:values.length?mean(values.map(x=>x.value)):null,recorded:values.length});
+}
+// Even, round axis marks. Steps start at zero; weight frames the recorded values.
+export function axisTicks(points:readonly SeriesPoint[],metric:WellnessMetric):readonly number[]{
+ const values=points.flatMap(p=>p.value===null?[]:[p.value]);if(!values.length)return [];
+ const low=metric==='steps'?0:Math.min(...values),high=Math.max(...values,metric==='steps'?100:0),rough=Math.max((high-low)/3,metric==='steps'?25:200),power=10**Math.floor(Math.log10(rough)),step=[1,2,2.5,5,10].map(n=>n*power).find(n=>n>=rough)!;
+ const ticks:number[]=[];for(let at=Math.floor(low/step)*step;;at+=step){ticks.push(at);if(at>=high)break;}
+ return ticks.length>1?ticks:[...ticks,ticks[0]!+step];
+}
+// The dates written under a chart: first, last and a few evenly between them.
+export function dateMarks(count:number):readonly number[]{const marks=Math.min(count,5);return marks<2?[0]:[...new Set(Array.from({length:marks},(_,i)=>Math.round(i*(count-1)/(marks-1))))];}
+export function parseWeight(text:string):number|null{const s=text.trim();if(!/^\d{1,3}(?:\.\d{1,3})?$/.test(s))return null;const grams=Math.round(Number(s)*1000);return validValue('weightG',grams)?grams:null;}
+export function parseSteps(text:string):number|null{const s=text.trim();if(!/^\d{1,7}$/.test(s))return null;const steps=Number(s);return validValue('steps',steps)?steps:null;}
+export const kilograms=(grams:number)=>(grams/1000).toLocaleString('en-GB',{maximumFractionDigits:2});
+export const formatValue=(value:number,metric:WellnessMetric)=>metric==='weightG'?kilograms(value)+' kg':value.toLocaleString('en-GB')+(value===1?' step':' steps');
+export const formatDay=(day:string,year=true)=>date(day)?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',...(year?{year:'numeric' as const}:{}),timeZone:'UTC'}).format(new Date(day+'T00:00:00Z')):'';
+export const formatPoint=(point:SeriesPoint,unit:Series['unit'])=>unit==='month'?new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(point.from+'T00:00:00Z')):unit==='week'&&point.from!==point.to?formatDay(point.from,false)+' to '+formatDay(point.to):formatDay(point.from);
