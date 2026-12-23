@@ -17,6 +17,11 @@ Successor integration after the annual calendar: private scoped display name, dy
 - Google Calendar (source only until released and the optional secret is saved): an owner-only `/api/v1/google-calendar` read of one secret iCal address. Events show in today's priorities, Week ahead and on the Festivals page. Read only, nothing stored, no notifications. Setup and limits are in [Pages production](operations/PAGES-PRODUCTION-CICD.md#google-calendar-read-only).
 - GitHub page (source only until released): a menu page, with no homepage tile, listing the repository owner's open public pull requests, review requests and assignments. An owner-only `/api/v1/github-attention` read makes at most three unauthenticated GitHub search requests, with no token or setting. Successful lists are reused for five minutes in one Worker's memory; after a failure an earlier list is shown with its time for up to an hour, and an unread list is never reported as empty. Worker addresses are shared, so GitHub may rate limit the read. Private repositories, review decisions and check results are not shown.
 
+### 23 December 2026: application icons (source, not yet deployed)
+
+- The Applications tiles can show a private icon per link, added in the Edit dialog or in bulk. It stays off until the owner applies [optional migration 0015](operations/PAGES-PRODUCTION-CICD.md#switching-on-application-icons). The homepage shortcuts still show a letter.
+- Section icons are flat muted tiles with one white glyph, the same on every theme.
+
 ### 23 December 2026: homepage (source, not yet deployed)
 
 - Quick add for tasks, a week-ahead strip, application shortcuts and a photographic banner for dawn, day, dusk and night. An uncertain quick add is checked with its original key and never sent twice.
