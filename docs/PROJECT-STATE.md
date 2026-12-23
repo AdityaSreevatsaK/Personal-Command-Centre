@@ -14,6 +14,7 @@ Successor integration after the annual calendar: private scoped display name, dy
 - News: refresh accepts the browser's empty POST body, and headlines are fetched automatically once per session when nothing is saved (replaced below).
 - Homepage: the festival card leads with the date, and Entertainment opens in the same tab.
 - Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. It sits beside today’s priorities. Beside the current conditions it shows today’s high and low with the IST hour of each, taken from that day’s hourly forecast (earliest hour when equal), and today’s rain chance unless the card already says no rain is expected; later days are not shown, though the response still carries them. The Worker adds the hours only for a page that asks with `X-PCC-Weather-Times: 1`, so an already open earlier page keeps working.
+- Google Calendar (source only until released and the optional secret is saved): an owner-only `/api/v1/google-calendar` read of one secret iCal address. Events show in today's priorities, Week ahead and on the Festivals page. Read only, nothing stored, no notifications. Setup and limits are in [Pages production](operations/PAGES-PRODUCTION-CICD.md#google-calendar-read-only).
 
 ### 23 December 2026: homepage (source, not yet deployed)
 
