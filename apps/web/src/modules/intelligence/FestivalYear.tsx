@@ -4,6 +4,7 @@ import type {Festival} from './public-intelligence-model';
 import {FESTIVAL_CREDITS,festivalImage} from './festival-images';
 import {ViewLink} from '../workspace/ViewLink';
 import {FESTIVAL_RANGE_END,festivalContextLinks,festivalDateParts,festivalDaysAway,festivalDetail,festivalLeave,festivalPast,festivalSourceLabel,festivalTitle,groupFestivalYear,type FestivalFilter,type FestivalMonth} from './festival-year-model';
+import {festivalName} from './festival-year-model';
 const FILTERS=[['major','Major festivals'],['hindu','Hindu festivals'],['other','Other religious festivals'],['holiday','Government holidays'],['all','All dates']] as const;
 type Size='lead'|'card'|'line';
 // Stands in, at the same size, for a date without a verified picture.
@@ -18,11 +19,11 @@ export function FestivalYear({rows,focusDate=null,filter,filterHref}:{rows:reado
  const sources=[...new Map(rows.flatMap(e=>[...e.sources.map(url=>({url,label:festivalSourceLabel(url)})),...festivalContextLinks(e)]).map(s=>[s.url,s] as const)).values()];
  const references=(e:Festival)=>[...new Set([...e.sources,...festivalContextLinks(e).map(x=>x.url)])].map(url=>sources.findIndex(s=>s.url===url)+1).join(', ');
  const item=(e:Festival)=>{
-  const linked=e.date===focusDate,size:Size=linked?'card':festivalPast(e.date,now)||filter!=='major'?'line':e.id===nextId?'lead':'card',image=festivalImage(e.id),when=festivalDateParts(e.date),leave=festivalLeave(e);
+  const linked=e.date===focusDate,size:Size=linked?'card':festivalPast(e.date,now)||filter!=='major'?'line':e.id===nextId?'lead':'card',image=festivalImage(e.id),when=festivalDateParts(e.date),leave=festivalLeave(e,filter);
   return <li key={e.id} className="festival-item" {...(linked?{'data-focus':true,tabIndex:-1}:{})} data-size={size} data-past={festivalPast(e.date,now)}>
    <div className="festival-art">{image?<img src={image.src} alt={image.alt} width="512" height="640" loading="lazy" decoding="async"/>:<FestivalMotif/>}</div>
    <time dateTime={e.date} className="festival-when"><strong>{when.day}</strong><span>{when.month}</span></time>
-   <div className="festival-copy"><p className="festival-away">{when.weekday} · {festivalDaysAway(e.date,now)}</p><h4>{filter==='all'?e.title:festivalTitle(e)}</h4><p>{festivalDetail(e)[1]}</p>{leave?<p className="festival-leave">{leave}</p>:null}<p className="festival-refs">Source {references(e)}</p></div>
+   <div className="festival-copy"><p className="festival-away">{when.weekday} · {festivalDaysAway(e.date,now)}</p><h4>{filter==='all'?festivalName(e.title):festivalTitle(e)}</h4><p>{festivalDetail(e)[1]}</p>{leave?<p className="festival-leave">{leave}</p>:null}<p className="festival-refs">Source {references(e)}</p></div>
   </li>;};
  const month=(m:FestivalMonth)=><section className="festival-month" data-count={m.rows.length} key={m.month} aria-label={m.label}><h3>{m.label}</h3><ul className="festival-grid">{m.rows.map(item)}</ul></section>;
  return <section ref={page} className="festival-year" aria-label="Festival calendar">
