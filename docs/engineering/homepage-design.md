@@ -11,6 +11,8 @@ Follow-on: optional validated owner-scoped presentation configuration supplied t
 
 Other signed-in screens (Planner, News, Festivals, Applications, Notifications, Finance and navigation) reuse the homepage tokens through `workspace-screens.css` and their module stylesheets: one heading style, shared panel radius per density, no card-inside-card page wrapper, and panel-style loading, empty and failure states. The generic `.pcc-workspace button` rule outranks single-class module button styles, so primary and selected states need the `.pcc-workspace` prefix.
 
+The greeting stays on one line at every width: its size follows the width of its column and an estimate of the text length, so a very long name gets small type rather than a second line. From sunrise to sunset the sun follows the same arc as the moon, pale when high and orange near the horizon, and passes behind a copy of the scenery clipped to its ridge. The dawn photo was retouched to remove its painted sun, so only the live one shows.
+
 ## Today Board (23 December 2026, source only)
 
 The homepage is a twelve-column grid under a shorter sky banner: today's tasks (largest), day timeline, air quality / UV / rain, goals, countdowns, long weekends, news, festival, forecast, sun / moon / year, week ahead and applications. One column on phones, with a bottom bar. Ctrl+K searches what is already loaded and adds a task due today. All eight themes use the existing tokens.

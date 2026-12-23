@@ -4,7 +4,7 @@ import type {QuickAdd} from '../productivity/quick-add';
 import type {Festival,View} from '../intelligence/public-intelligence-model';
 import {workspaceHref} from './workspace-navigation';
 import {prioritySentence} from './home-priorities';
-import {clockLabel,greetingAt,skyAt,type SkyStyle} from './sky-model';
+import {clockLabel,greetingAt,greetingEms,skyAt,type SkyStyle} from './sky-model';
 import {upcomingFestivals} from './home-briefing';
 import type {HomeShortcuts} from './home-shortcuts';
 import {weekAhead} from './home-week';
@@ -42,7 +42,7 @@ export function DailyOverview({port,briefing,quickAdd,taskActions,shortcuts,weat
  const stale=data?staleNotice(reading,formatPlannerTime(data.observedAt)):null;
  const absent=pending?(failure?'Still trying to reach your planner…':'Checking your planner…'):expired&&!failure?'Today has changed. Refresh to check current deadlines.':'Your planner summary couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.';
  const sky=skyAt(now),sentence=prioritySentence(data),next=data?[...data.today.items,...data.upcoming.items].find(item=>Date.parse(item.due)>now):undefined;
- const today=indiaDateKey(now);
+ const today=indiaDateKey(now),greeting=greetingAt(now)+(displayName?', '+displayName:'')+'.';
  // Seven dates cover the week strip; the card shows the first three.
  const festivals=useMemo(()=>news.data?upcomingFestivals(news.data,Date.parse(today+'T12:00:00+05:30'),7):[],[news.data,today]);
  const week=weekAhead(data,festivals.flatMap(({festival:{id,date},title,sameDay})=>[{id,title,date},...sameDay.map(other=>({id:id+':'+other,title:other,date}))]),now);
@@ -51,7 +51,7 @@ export function DailyOverview({port,briefing,quickAdd,taskActions,shortcuts,weat
  const conditions=forecast?.reading.data&&forecast.now-Date.parse(forecast.reading.data.observedAt)<45*60000?forecast.reading.data:null;
  return <section className="home-overview" aria-label="Dashboard overview" data-overview={!port?'not-connected':pending?'loading':!data?'unavailable':failure?'stale':'ready'}>
   <div className="home-greeting" data-sky={style} data-phase={sky.phase}>{style==='living'&&<SkyScene sky={sky}/>}
-   <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2>{greetingAt(now)}{displayName?', '+displayName:''}.</h2>{port&&<p className="home-sentence">{sentence===null?absent:data&&stale?sentence+' (as of '+formatPlannerTime(data.observedAt)+')':sentence}</p>}{next&&<p className="home-next"><strong>Next</strong> {next.title}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</p>}</div>
+   <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2 style={{'--greeting-ems':greetingEms(greeting)} as CSSProperties}>{greeting}</h2>{port&&<p className="home-sentence">{sentence===null?absent:data&&stale?sentence+' (as of '+formatPlannerTime(data.observedAt)+')':sentence}</p>}{next&&<p className="home-next"><strong>Next</strong> {next.title}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</p>}</div>
    <div className="home-clock"><strong>{clockLabel(sky.minute)}</strong><span>{sky.next.kind} in Bengaluru at {clockLabel(sky.next.minute)}</span>{conditions&&<span>{Math.round(conditions.current.temperature)}° · {weatherCondition(conditions.current.code).text}</span>}</div>
   </div>
   <nav className="home-destinations" aria-label="Your destinations">{destinations.filter(item=>item.id!=='automation').map(item=>{const href=workspaceHref(item.id);return href?<a key={item.id} className="home-destination" href={href} title={item.description}><span><HomeIcon name={item.icon}/></span><strong>{item.title}</strong></a>:null;})}<a className="home-destination home-entertainment" href="https://taiyous-shared-core.pages.dev/" rel="noreferrer" referrerPolicy="no-referrer"><span><HomeIcon name="entertainment"/></span><strong>Entertainment</strong></a></nav>
