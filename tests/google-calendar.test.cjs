@@ -50,6 +50,19 @@ test('repeating events honour their rule, exceptions, moved and cancelled occurr
  assert.deepEqual([odd.events.length,odd.skipped],[0,1]);
 });
 
+test('hostile repeating invitations cannot hide real ones or multiply work',()=>{
+ const event=(uid,start,rrule)=>['UID:'+uid,'DTSTART;VALUE=DATE:'+start,'SUMMARY:'+uid,'RRULE:'+rrule];
+ const hostile=Array.from({length:60},(_,i)=>event('h'+i,'19000101','FREQ=DAILY;BYDAY=MO;COUNT=5000'));
+ const result=read(...hostile,event('huge','19000101','FREQ=DAILY;COUNT=999999'),event('old','19000101','FREQ=DAILY;COUNT=5000'),
+  event('daily','20150105','FREQ=DAILY;COUNT=4385'),event('weekly','20150107','FREQ=WEEKLY;BYDAY=MO,WE;COUNT=1253'),event('monthly','20200115','FREQ=MONTHLY;COUNT=100'));
+ // COUNT still ends each series on the right day after the earlier years are skipped.
+ assert.deepEqual(starts(result),['daily 2027-01-04','weekly 2027-01-04','daily 2027-01-05','daily 2027-01-06','weekly 2027-01-06','monthly 2027-01-15']);
+ assert.equal(result.skipped,61);
+ const repeated=read(event('r','20270105','FREQ=YEARLY;BYMONTH=1,1,1;BYMONTHDAY=5,5'),event('w','20270106','FREQ=WEEKLY;BYDAY=WE,WE;COUNT=2'));
+ assert.deepEqual(starts(repeated),['r 2027-01-05','w 2027-01-06','w 2027-01-13']);
+ for(const rrule of ['FREQ=MONTHLY;BYDAY=99MO','FREQ=MONTHLY;BYDAY=0MO','FREQ=MONTHLY;BYDAY=-6FR','FREQ=YEARLY;BYMONTH=13'])assert.equal(read(event('x','20270105',rrule)).skipped,1,rrule);
+});
+
 test('a cut-off or foreign file is refused, never read as an empty calendar, and output is bounded',()=>{
  const whole=file(['UID:a','DTSTART:20270105T000000Z']);
  for(const bad of ['','<html></html>',whole.slice(0,-20),whole.replace('END:VEVENT\r\n','')])assert.throws(()=>readCalendarFeed(bad,today,14),/CALENDAR_CONTENT/);

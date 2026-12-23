@@ -16,13 +16,31 @@
  .pcc-workspace{--panel-radius:18px}
  .pcc-workspace .ws-main :is(.pcc-productivity,.gateway,.pcc-automation-live,.intel-editorial,.finance-feature) :is(button,select){min-height:40px}
 }
-/* Inner pages: Back sits above the page's own heading, on the same measure as its content. */
-.pcc-workspace .ws-page-bar{display:flex;align-items:center;gap:12px;max-width:1600px;margin:0 auto 10px}
+/* Inner pages: Back takes no row of its own. It sits beside the page's heading, on the same measure as its content. */
+.pcc-workspace .ws-page-bar{position:relative;display:flex;align-items:center;gap:12px;min-height:44px;max-width:1600px;margin:0 auto 10px}
 .pcc-workspace .ws-page-bar:is([data-page=productivity],[data-page=automation],[data-page=health],[data-page=health-medical]){max-width:1200px}
 .pcc-workspace .ws-page-bar[data-page=finance]{max-width:1100px}
-.pcc-workspace .ws-page-bar a.ws-back{display:grid;place-items:center;flex:none;width:44px;height:44px;border:1px solid var(--border);border-radius:11px;background:var(--surface);color:var(--text)}
+.pcc-workspace .ws-page-bar a.ws-back{z-index:1;display:grid;place-items:center;flex:none;width:44px;height:44px;border:1px solid var(--border);border-radius:11px;background:var(--surface);color:var(--text)}
 .pcc-workspace .ws-page-bar a.ws-back:hover{background:var(--pale)}
 .pcc-workspace .ws-back svg{transform:scaleX(-1)}
 .pcc-workspace .ws-page-title{margin:0;font:500 clamp(1.75rem,3vw,2.4rem)/1.12 Georgia,serif;letter-spacing:-.03em}
 /* Where the page shows its own heading, the page name stays for assistive technology only. */
 .pcc-workspace .ws-main:has(>section:not([hidden]) :is(h1,h2)) .ws-page-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* These headings come first on their page, so the bar collapses and Back overlaps the page's top. */
+.pcc-workspace .ws-main:has(>section:not([hidden]) :is(.wellness-head,.wellness-empty>h2,.pd-heading,.gw-header,.gw-empty>h2,.pa-head,.intel-toolbar>h2)) .ws-page-bar{align-items:flex-start;height:0;min-height:0;margin-bottom:0}
+/* Headings below a small label, or inside a padded panel, sit lower than the page's top. */
+.pcc-workspace .ws-main:has(>section:not([hidden]) .pd-heading) .ws-page-bar a.ws-back{margin-top:14px}
+.pcc-workspace .ws-main:has(>section:not([hidden]) .pa-head) .ws-page-bar a.ws-back{margin-top:calc(var(--home-padding) + 10px)}
+.pcc-workspace .ws-main:has(>section:not([hidden]) :is(.wellness-empty>h2,.gw-empty>h2)) .ws-page-bar a.ws-back{margin-top:12px}
+/* Wide screens: Back stands in the left margin, clear of the content. */
+@media(min-width:900px){
+ .pcc-workspace .ws-main:has(>.ws-page-bar){padding-inline:68px}
+ .pcc-workspace .ws-page-bar a.ws-back{position:absolute;top:0;right:calc(100% + 12px)}
+}
+/* Narrow screens: the heading makes room for Back on its own line. */
+@media(max-width:899.98px){
+ .pcc-workspace .ws-main:has(>.ws-page-bar) :is(.wellness-head>div:first-child,.pd-heading>div:first-child,.gw-header>h2,.intel-toolbar>h2){align-content:center;min-height:44px;padding-left:56px}
+ .pcc-workspace .ws-main:has(>.ws-page-bar) .pa-head>div{padding-left:56px}
+ .pcc-workspace .ws-main:has(>section:not([hidden]) .pa-head) .ws-page-bar a.ws-back{margin-left:calc(var(--home-padding) + 1px)}
+ .pcc-workspace .ws-main:has(>section:not([hidden]) :is(.wellness-empty>h2,.gw-empty>h2)) .ws-page-bar a.ws-back{margin-left:12px}
+}

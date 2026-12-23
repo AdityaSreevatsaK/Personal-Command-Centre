@@ -1,0 +1,31 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');
+const {createGitHubRead,readSearch}=require('../.build/apps/api/src/modules/github/github-route.js');
+const {decodeGitHubAttention}=require('../.build/packages/shared-core/github-attention.js');
+// Made-up data only. GitHub is never called.
+const row=(extra={})=>({number:7,title:'Sample <b>title</b>\u202e',html_url:'https://github.com/sample-org/sample.repo/pull/7',created_at:'2027-01-01T00:00:00Z',draft:true,body:'dropped',...extra});
+const found=(...items)=>({total_count:items.length,incomplete_results:false,items});
+const reply=(body,status=200,headers={})=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8',...headers}});
+
+test('only github.com issue and pull request rows are accepted, and one bad row refuses the list',()=>{
+ assert.deepEqual(readSearch(found(row())).items,[{repo:'sample-org/sample.repo',number:7,kind:'pr',title:'Sample <b>title</b>',url:'https://github.com/sample-org/sample.repo/pull/7',createdAt:'2027-01-01T00:00:00Z',draft:true}]);
+ for(const html_url of ['javascript:alert(1)','http://github.com/a/b/pull/7','https://github.com.invalid/a/b/pull/7','https://user@github.com/a/b/pull/7','https://github.com/a/../pull/7','https://github.com/a/b/pull/7?x=1','https://github.com/a/b/pull/8'])assert.equal(readSearch(found(row(),row({html_url}))),null,html_url);
+ for(const bad of [null,{},{message:'no'},found(row({created_at:'yesterday'})),found(row({title:5})),{...found(),items:Array(31).fill(row())}])assert.equal(readSearch(bad),null);
+});
+
+test('a failed or rate limited read is marked, never reported as nothing open, and GitHub is left alone',async()=>{
+ let now=Date.parse('2027-01-10T00:00:00Z'),answer=()=>reply({message:'slow down'},403,{'X-RateLimit-Remaining':'0','Retry-After':'120'});
+ const calls=[],read=createGitHubRead(async(url,init)=>{calls.push([url,init]);return answer();},()=>now);
+ const groups=async()=>{const body=await(await read(new Request('https://example.invalid/x'))).json();assert.deepEqual(decodeGitHubAttention(body.data),body.data);return body.data.groups;};
+ const state=rows=>rows.map(g=>[g.observedAt!==null,g.failure,g.items.length]);
+ assert.deepEqual(state(await groups()),Array(3).fill([false,'rate_limited',0]));
+ assert.equal(calls.length,1);
+ assert.equal(new URL(calls[0][0]).origin,'https://api.github.com');assert.equal('Authorization' in calls[0][1].headers,false);
+ now+=60000;await groups();assert.equal(calls.length,1);
+ now+=120000;answer=()=>reply(found(row()));
+ assert.deepEqual(state(await groups()),Array(3).fill([true,null,1]));assert.equal(calls.length,4);
+ await groups();assert.equal(calls.length,4);
+ now+=300000;answer=()=>reply({message:'down'},500);
+ assert.deepEqual(state(await groups()),Array(3).fill([true,'unavailable',1]));
+ now+=3600000;
+ assert.deepEqual(state(await groups()),Array(3).fill([false,'unavailable',0]));
+});
