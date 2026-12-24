@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -181,6 +181,21 @@ test('a stored random sugar range is read, kept by other saves and never half ac
  await f.put({command:'save-targets',profileId:id,targets:cleared,expected:3});
  a.deepEqual(await stored(),{name:'Synthetic Renamed',...cleared,rbsRange},'removing every target keeps the range');
  for(const bad of [{low:90},{low:90,high:null},{low:120,high:120},{low:120,high:90},{low:69,high:120},{low:90,high:200},{low:90.5,high:120},null])a.equal(decodeProfileContent({name:'Synthetic',...targets,rbsRange:bad}),null,JSON.stringify(bad));
+});
+test('a random sugar range is saved sealed, kept by an older page, removed on request and refused by halves',async t=>{
+ const f=await fixture(t);await f.put(profile(1,'Synthetic One'));
+ const load=async()=>(await f.get('')).data.profiles[0],{id}=await load(),targets={heightMm:1723,targetWeightG:null,targetSteps:null},rbsRange={low:105,high:130};
+ const save=(expected,range)=>f.put({command:'save-targets',profileId:id,targets,expected,...range});
+ a.equal((await save(1,{rbsRange})).data.saved,true);
+ a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_profile').all()),/rbsRange|105|130/);
+ await save(2);a.deepEqual((await load()).rbsRange,rbsRange,'a page that does not know the range keeps it');
+ for(const bad of [{low:105},{low:105,high:null},{low:130,high:105},{low:60,high:130},'105-130'])a.equal((await save(3,{rbsRange:bad})).status,400,JSON.stringify(bad));
+ await save(3,{rbsRange:null});a.deepEqual(await load(),{id,slot:1,revision:4,name:'Synthetic One',...targets});
+});
+test('the range form takes both ends or neither and says what is wrong',()=>{
+ a.deepEqual(parseSugarRange(' 90','120 '),{range:{low:90,high:120},error:''});
+ a.deepEqual(parseSugarRange('',' '),{range:null,error:''});
+ for(const [low,high,error] of [['90','',/both/],['','120',/both/],['69','120',/from 70 to 199/],['90','200',/from 70 to 199/],['90.5','120',/whole numbers/],['120','120',/lower than/]]){const result=parseSugarRange(low,high);a.equal(result.range,null);a.match(result.error,error);}
 });
 test('readings are stored sealed beside older days, and half a blood pressure is never saved',async t=>{
  const f=await fixture(t);await f.put(profile(1,'Synthetic One'));

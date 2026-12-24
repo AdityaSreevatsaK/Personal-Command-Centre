@@ -1,7 +1,7 @@
 import React,{useState,type FormEvent,type UIEvent} from 'react';
 import {monthOf,VITAL_KEYS,type Vital,type WellnessDay,type WellnessDays,type WellnessProfile} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
-import {buildSeries,carriedIn,formatDay,formatValue,kilograms,parseReading,parseSteps,parseWeight,planDaySave,rangeStart,rateWeight,sameDay,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
+import {buildSeries,carriedIn,formatDay,formatRange,formatValue,kilograms,parseReading,parseSteps,parseWeight,planDaySave,rangeStart,rateWeight,sameDay,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
 import {StretchPanel,WellnessChart} from './WellnessChart';
 import {PacerImportPanel} from './PacerImportPanel';
 import {StepStreaks} from './StepStreaks';
@@ -53,7 +53,7 @@ function EntryForm({client,write,data,today,day,onDone}:Omit<Props,'fresh'|'prof
 }
 // BMI, height and targets for one profile. Without what a colour needs, it says what to set.
 function BodyFigures({profile,days,busy,onEdit}:{profile:WellnessProfile;days:readonly WellnessDay[];busy:boolean;onEdit:()=>void}){
- const {heightMm,targetWeightG,targetSteps}=profile,weighed=days.filter(day=>day.weightG!==null).at(-1);
+ const {heightMm,targetWeightG,targetSteps,rbsRange}=profile,weighed=days.filter(day=>day.weightG!==null).at(-1);
  const bmi=heightMm!==null&&weighed?bmiOf(weighed.weightG!,heightMm):null;
  return <section className="wellness-panel wellness-targets" aria-label="Height and targets"><div className="wellness-heading"><h3>Height and targets</h3><button type="button" className="wellness-edit" aria-label="Edit height and targets" title="Edit height and targets" disabled={busy} onClick={onEdit}><HomeIcon name="edit"/></button></div>
   <dl className="wellness-figures">
@@ -61,6 +61,7 @@ function BodyFigures({profile,days,busy,onEdit}:{profile:WellnessProfile;days:re
    <Figure label="Height" value={heightMm===null?'Not set':heightMm/10+' cm'} detail={heightMm===null?'Set your height':undefined}/>
    <Figure label="Target weight" value={targetWeightG===null?'Not set':kilograms(targetWeightG)+' kg'} detail={targetWeightG===null?'Set a target weight':undefined}/>
    <Figure label="Target steps" value={targetSteps===null?'Not set':targetSteps.toLocaleString('en-GB')} detail={targetSteps===null?'Set a step target':undefined}/>
+   <Figure label="Good RBS range" value={rbsRange?formatRange(rbsRange):'Not set'} detail={rbsRange?undefined:'Set your own range'}/>
   </dl></section>;
 }
 export function WellnessRecords({client,write,profile,data,today,fresh,range,rangeHref}:Props&{range:WellnessRange;rangeHref:(range:WellnessRange)=>string}){
