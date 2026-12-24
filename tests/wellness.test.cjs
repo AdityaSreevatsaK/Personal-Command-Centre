@@ -420,19 +420,18 @@ test('sugar and pressure points are real readings over any period, never weekly 
  for(const [metric,value] of [['fbs',x=>x[1]-20],['systolic',x=>x[1]],['diastolic',x=>x[2]]])a.deepEqual(buildSeries(days,metric,'all',today).points.filter(point=>point.value!==null).map(point=>[point.from,point.to,point.value]),read.map(x=>[x[0],x[0],value(x)]),metric);
  a.deepEqual(headline(summarise(days,'systolic','all',today),'systolic'),{value:122,note:'29 Jun 2026',average:125});
 });
-test('the weekly recap counts logged days, compares only with enough of them and never averages weight',()=>{
- const day=(date,values)=>({date,weightG:null,steps:null,...values}),text=(days,to='2026-12-24')=>weekRecap(days,to).sentences.join(' ');
- a.equal(text([]),'You logged something on 0 of 7 days, so there is nothing to sum up.');
+test('the weekly recap has a block only for what was logged, compares steps only with enough days and never averages weight',()=>{
+ const day=(date,values)=>({date,weightG:null,steps:null,...values}),blocks=(days,to='2026-12-24')=>weekRecap(days,to).blocks.map(({name,label,value,change,notes})=>[name,label,value,change,...notes]);
  // The day before the seven days does not count.
- a.match(text([day('2026-12-17',{steps:9000})]),/^You logged something on 0 of 7 days/);
- a.equal(text([day('2026-12-20',{weightG:62000,steps:8000})]),'You logged something on 1 of 7 days: steps on 1 and weight on 1. Steps were 8,000 on 20 Dec. There are too few logged days to compare with the 7 days before. The latest weight was 62 kg on 20 Dec. There is no earlier weight to compare it with.');
- const steps=(from,count,value)=>Array.from({length:count},(_,i)=>day('2026-12-'+String(from+i).padStart(2,'0'),{steps:value}));
- a.match(text([...steps(11,4,7000),...steps(18,3,8000)]),/averaged 8,000 a day over 3 logged days\. There are too few/);
- a.match(text([...steps(11,4,7000),...steps(18,4,8000)]),/over 4 logged days, 1,000 more than in the 7 days before\./);
+ a.deepEqual(blocks([day('2026-12-17',{steps:9000})]),[]);
+ a.deepEqual(blocks([day('2026-12-20',{weightG:62000,steps:8000})]),[['Steps','20 Dec','8,000','Too few days logged to compare','1 of 7 days logged'],['Weight','20 Dec','62 kg','No earlier weight to compare']]);
+ const steps=(from,count,value)=>Array.from({length:count},(_,i)=>day('2026-12-'+String(from+i).padStart(2,'0'),{steps:value})),change=(before,now)=>blocks([...steps(11,before,7000),...steps(18,now,8000)])[0].slice(3);
+ a.deepEqual([change(4,3),change(3,7),change(4,4)],[['Too few days logged to compare','3 of 7 days logged'],['Too few days logged the week before to compare'],['1,000 more a day than the week before','4 of 7 days logged']]);
  // Averaged, these weights would give 61 kg. The change is from the last reading before the week.
  const weights=[['2025-12-30',64000],['2026-12-19',60000],['2026-12-22',62000]].map(([date,weightG])=>day(date,{weightG}));
- a.match(text(weights),/The latest weight was 62 kg on 22 Dec, 2 kg less than on 30 Dec 2025\.$/);
- a.match(text([day('2026-12-19',{fbs:104,systolic:130,diastolic:84}),day('2026-12-23',{pp:141,systolic:124,diastolic:80})]),/pressure was 124\/80 mmHg on 23 Dec; the average over 2 logged days was 127\/82 mmHg\. The latest blood sugar was fasting \(FBS\) 104 mg\/dL on 19 Dec and post meal \(PP\) 141 mg\/dL on 23 Dec\.$/);
+ a.deepEqual(blocks(weights),[['Weight','22 Dec','62 kg','2 kg less than on 30 Dec 2025']]);
+ // The newest kind of sugar leads, and is compared only with its own kind.
+ a.deepEqual(blocks([day('2026-12-10',{fbs:110,systolic:128,diastolic:86}),day('2026-12-19',{fbs:104,systolic:130,diastolic:84}),day('2026-12-23',{pp:141,systolic:124,diastolic:80})]),[['Blood pressure','23 Dec','124/80 mmHg','Was 128/86 on 10 Dec','Average 127/82 over 2 logged days'],['Blood sugar','Post meal (PP), 23 Dec','141 mg/dL','No earlier post meal reading to compare','Fasting (FBS) 104 on 19 Dec']]);
 });
 test('the doctor sheet lists every reading in the chosen dates, both ends included, and nothing outside them',()=>{
  const start=Date.parse('2026-01-01'),days=Array.from({length:400},(_,i)=>({date:new Date(start+i*86400000).toISOString().slice(0,10),weightG:i%2?60000+i:null,steps:i%5?null:i,...(i%3?{}:{fbs:100+i}),...(i%4?{}:{systolic:120,diastolic:40+i%100})}));
@@ -467,10 +466,10 @@ test('each reading is counted and named by its own range on the recap and the do
  // The same number is outside two of the ranges and inside the third.
  a.deepEqual(['fbs','pp','rbs'].map(metric=>rateSugar(120,metric,own).label),['Above your range','Good','Below your range']);
  const days=[{date:'2026-12-20',weightG:null,steps:null,fbs:120,pp:120,rbs:120},{date:'2026-12-23',weightG:null,steps:null,fbs:95,systolic:129,diastolic:82,log:[{at:'07:00',tags:[],fbs:112},{at:'08:00',tags:[],fbs:95,bp:[[132,84],[126,80]]}]}];
- const said=own=>weekRecap(days,'2026-12-24',own).sentences.filter(text=>text.includes('outside'));
- a.deepEqual(said({}),[]);
- a.deepEqual(said({ranges:{fbs:own.ranges.fbs}}),['2 of 3 fasting readings were outside your range.']);
- a.deepEqual(said(own),['2 of 3 fasting, 0 of 1 post meal, 1 of 1 random and 0 of 1 blood pressure readings were outside your ranges.']);
+ const said=own=>weekRecap(days,'2026-12-24',own).blocks.map(({name,notes})=>[name,notes.find(note=>note.includes('outside'))]);
+ a.deepEqual(said({}),[['Blood pressure',undefined],['Blood sugar',undefined]]);
+ a.deepEqual(said({ranges:{fbs:own.ranges.fbs}})[1],['Blood sugar','2 of 3 fasting readings outside your range']);
+ a.deepEqual(said(own),[['Blood pressure','0 of 1 reading outside your range'],['Blood sugar','2 of 3 fasting, 0 of 1 post meal and 1 of 1 random readings outside your ranges']]);
  a.equal(ownRangesLine(own,new Set(['sugar','pressure'])),'Own ranges, set by the person: FBS 80 to 110, PP 100 to 130, RBS 125 to 140 mg/dL; BP 100/65 to 130/84 mmHg.');
  a.deepEqual([ownRangesLine(own,new Set(['weight'])),ownRangesLine({},new Set(['sugar']))],['','']);
 });
