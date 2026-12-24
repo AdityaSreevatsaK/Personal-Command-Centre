@@ -73,3 +73,43 @@ test('the page keeps typed text until a save is proven: a lost answer is only ch
  now+=SETTLED_MS;answer=()=>data({saved:null});library.check();await settle();
  a.equal(state().write.phase,'refused');a.equal(state().draft.fields.body,'Never arrived');
 });
+test('a task note is sealed, stays with its own task, is never overwritten by a stale edit and cannot be deleted',async t=>{
+ const {db,c,D1}=await fixture(t),{createLibraryRoute}=require('../.build/apps/api/src/modules/library/library-route');
+ const route=createLibraryRoute({db:D1,box:await createPrivateRecordBox('ab'.repeat(32))},async()=>true);
+ const call=async(method,suffix,{key,match,body}={})=>{const r=await route(new Request('https://fixture.invalid/api/v1/library/task-notes'+suffix,{method,headers:{...(key?{'Idempotency-Key':key}:{}),...(match?{'If-Match':match}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),c,'fixture-correlation');return {status:r.status,data:(await r.json()).data};};
+ a.deepEqual((await call('GET','/'+id(1))).data,{available:true,note:null});
+ a.equal((await call('POST','',{key:'k1',body:{id:id(1),content:{body:'Synthetic note\nsecond line'}}})).status,201);
+ a.doesNotMatch(db.prepare("SELECT sealed FROM private_record WHERE kind='task-note'").get().sealed,/Synthetic/);
+ a.equal((await call('GET','/'+id(1))).data.note.content.body,'Synthetic note\nsecond line');
+ a.deepEqual((await call('GET','/'+id(2))).data,{available:true,note:null});
+ a.equal((await call('PATCH','/'+id(1),{key:'k2',match:'"1"',body:{content:{body:''}}})).status,200);
+ a.equal((await call('PATCH','/'+id(1),{key:'k3',match:'"1"',body:{content:{body:'stale'}}})).status,412);
+ a.equal((await call('POST','',{key:'k4',body:{id:id(2),content:{body:'x'.repeat(8193)}}})).status,400);
+ a.equal((await call('DELETE','/'+id(1),{key:'k5',match:'"2"'})).status,404);
+ a.equal((await call('GET','/'+id(1))).data.note.content.body,'');
+ a.equal((await call('POST','',{key:'k6',body:{id:id(2),content:{body:'x'}}})).status,201);
+ a.deepEqual((await call('GET','')).data,{available:true,noted:[id(2)]},'a cleared note is not marked, the shortest one is');
+ db.exec('DROP TABLE private_record');a.deepEqual((await call('GET','/'+id(1))).data,{available:false});
+});
+test('typed task note text survives a lost answer, a conflict and leaving the planner, and replaces a newer note only when asked',async()=>{
+ const {createTaskNotes}=require('../.build/apps/web/src/modules/productivity/task-note-client');
+ const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},sent=[];
+ let stored=null,drop=false;const reply=(data,status=200)=>Response.json({ok:true,data},{status}),times={createdAt:'2026-12-24T00:00:00.000Z',updatedAt:'2026-12-24T00:00:00.000Z'};
+ const notes=createTaskNotes(session,'instance',async(path,{method,headers,body})=>{
+  if(method==='GET')return reply({available:true,note:stored&&{id:id(1),revision:stored.revision,...times,content:{body:stored.body}}});
+  const match=new Headers(headers).get('If-Match'),text=JSON.parse(body).content.body;sent.push(text);
+  if(match!==(stored?'"'+stored.revision+'"':null))return new Response(null,{status:412});
+  stored={revision:(stored?.revision??0)+1,body:text};if(drop){drop=false;throw Error('lost');}return reply({id:id(1),revision:stored.revision,...times});
+ });
+ const note=()=>notes.getSnapshot().open.get(id(1)),settle=()=>new Promise(done=>setTimeout(done,20));
+ notes.open(id(1),'Sample task');await settle();notes.change(id(1),'First');drop=true;notes.save(id(1));await settle();
+ a.equal(note().save,'unconfirmed');a.equal(note().body,'First');
+ notes.change(id(1),'First, longer');notes.save(id(1));await settle();
+ a.equal(note().save,null);a.deepEqual(stored,{revision:2,body:'First, longer'},'our own lost save is recognised, not reported as a conflict');
+ notes.change(id(1),'Mine');stored={revision:3,body:'Theirs'};notes.retire();a.equal(note().body,'Mine','unsaved text is kept when the planner is left');
+ notes.save(id(1));await settle();
+ a.equal(stored.body,'Theirs');a.equal(note().body,'Mine');a.deepEqual(note().newer,{revision:3,body:'Theirs'});
+ const before=sent.length;notes.save(id(1));await settle();a.equal(sent.length,before,'nothing is sent until one is chosen');
+ notes.keepMine(id(1));await settle();a.deepEqual(stored,{revision:4,body:'Mine'});a.equal(note().save,null);
+ notes.retire();a.equal(note(),undefined);
+});
