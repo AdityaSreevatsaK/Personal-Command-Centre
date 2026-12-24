@@ -18,9 +18,9 @@
  /* The lead story has no edge or padding of its own, so its frame is drawn around it. */
  .home-lead-story{border-radius:8px;background:var(--surface);--lift-frame:0 0 0 6px var(--surface),0 0 0 7px var(--accent),0 13px 25px -7px var(--lift-shade)}
  /* Homepage cards. The festival card clips its content, so its still column takes the pointer for it. */
- .pcc-workspace :is(.home-hit-panel,.home-side>.home-festivals:not(.home-festivals-wait)){
+ .pcc-workspace :is(.home-hit-panel,.home-festival-column>.home-festivals:not(.home-festivals-wait)){
   transition:translate .2s ease,box-shadow .2s ease,border-color .2s ease;
-  &:is(.home-hit-panel:hover,.home-side:hover>*){--lift:3px;--card-lift:3px;translate:0 -3px;box-shadow:var(--shadow),0 14px 26px -16px var(--lift-shade)}
+  &:is(.home-hit-panel:hover,.home-festival-column:hover>*){--lift:3px;--card-lift:3px;translate:0 -3px;box-shadow:var(--shadow),0 14px 26px -16px var(--lift-shade)}
   &:has(.home-stretch:active){translate:0 -1px}
  }
  /* Buttons, and the links that look like them */

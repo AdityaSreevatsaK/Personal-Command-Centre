@@ -1,6 +1,6 @@
 /* Homepage weather card. Theme tokens only, apart from the sun and moon. Sized
-   by its own width, so it fits a full row, a column or a 320 px phone. Its
-   parts spread out when the card beside it is taller. */
+   by its own width, so it fits a full row, a column or a 320 px phone, and only
+   as tall as its content, however long the column beside it is. */
 .weather-card{display:flex;flex-direction:column;--weather-sun:#c9780f;--weather-moon:#7783a8;container-type:inline-size;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding,20px);box-shadow:var(--shadow)}
 .pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .weather-card{--weather-sun:#ffc76b;--weather-moon:#d9def0}
 .weather-card :is(p,ol,ul){margin:0;padding:0;list-style:none}
