@@ -1,7 +1,7 @@
 // Browser side of the owner-only Wellness records. Values live in memory only:
 // never in storage, a URL, a log or the homepage.
 import {opaque,revision} from '../../../../api/src/modules/health/domain';
-import {decodeDay,decodeMedical,decodeProfileContent,exact,rangeKey,MAX_COMMAND_BYTES,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile,type WellnessReceipt} from '../../../../api/src/modules/health/wellness';
+import {decodeDay,decodeMedical,decodeProfileContent,exact,rangeKeys,MAX_COMMAND_BYTES,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile,type WellnessReceipt} from '../../../../api/src/modules/health/wellness';
 import {boundedJson} from '../workspace/session-client';
 import {showToast} from '../../core/toast-store';
 import {featureTransport,readData,type FeatureSession} from '../workspace/feature-read';
@@ -20,7 +20,7 @@ const array=(v:unknown,max:number):readonly unknown[]=>{if(!Array.isArray(v)||v.
 export function decodeOverview(v:unknown):WellnessOverview{
  if(exact(v,['state'])&&v.state==='unavailable')return {state:'unavailable'};
  if(!exact(v,['state','profiles'])||v.state!=='ready')throw invalid();
- const profiles=array(v.profiles,2).map((p):WellnessProfile=>{if(!exact(p,['id','slot','name','revision','heightMm','targetWeightG','targetSteps',...rangeKey(p)]))throw invalid();const {id,slot,revision:saved,...rest}=p,content=decodeProfileContent(rest);if(!opaque(id)||slot!==1&&slot!==2||!revision(saved)||!content)throw invalid();return {id,slot,revision:saved,...content};});
+ const profiles=array(v.profiles,2).map((p):WellnessProfile=>{if(!exact(p,['id','slot','name','revision','heightMm','targetWeightG','targetSteps',...rangeKeys(p)]))throw invalid();const {id,slot,revision:saved,...rest}=p,content=decodeProfileContent(rest);if(!opaque(id)||slot!==1&&slot!==2||!revision(saved)||!content)throw invalid();return {id,slot,revision:saved,...content};});
  if(new Set(profiles.map(p=>p.slot)).size!==profiles.length)throw invalid();
  return {state:'ready',profiles};
 }
@@ -44,7 +44,7 @@ function decodeReceipt(v:unknown):WellnessReceipt{
  if(!exact(counts,['added','duplicates','conflicts'])||Object.values(counts).some(n=>typeof n!=='number'||!Number.isSafeInteger(n)||n<0))throw invalid();
  return {saved:true,imported:counts as ImportCounts};
 }
-const refusals:Readonly<Record<number,string>>={400:'Not saved. Check the values and try again.',404:'Not saved. That record no longer exists, so this page has been refreshed.',412:'Not saved. The record had changed since this page read it, so the page has been refreshed.'};
+const refusals:Readonly<Record<number,string>>={400:'Not saved. Check the values and try again.',404:'Not saved. That record no longer exists, so this page has been refreshed.',409:'Not saved. This month is full: there is no room for more readings in it. Nothing was changed.',412:'Not saved. The record had changed since this page read it, so the page has been refreshed.'};
 export function createWellnessClient(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch,newKey:()=>string=()=>crypto.randomUUID()):WellnessClient{
  const store=createStore<WellnessState>({profileId:null,version:0,write:{phase:'idle',notice:''}});let original:string|null=null;
  const set=(change:Partial<WellnessState>)=>store.set({...store.getSnapshot(),...change}),settle=(write:WellnessWrite,changed:boolean)=>{const {version}=store.getSnapshot();set({write,version:changed?version+1:version});if(write.phase==='idle'&&write.notice)showToast(write.notice);};

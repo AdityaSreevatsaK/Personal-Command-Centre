@@ -11,7 +11,16 @@ export type WellnessMetric='weightG'|'steps'|Vital;
 export const METRICS:readonly WellnessMetric[]=Object.freeze(['weightG','steps',...VITAL_KEYS]);
 // Null means not recorded. A recorded zero stays zero. A reading that was not taken
 // has no key at all, so days saved before readings existed are unchanged.
-export type WellnessDay=Readonly<{date:string;weightG:number|null;steps:number|null}>&Readonly<Partial<Record<Vital,number>>>;
+export type WellnessDay=Readonly<{date:string;weightG:number|null;steps:number|null;log?:readonly Sitting[]}>&Readonly<Partial<Record<Vital,number>>>;
+export const TAGS=['fasting','after-meal','poor-sleep','medicine','unwell','exercise'] as const;
+export type Tag=typeof TAGS[number];
+export type Pressure=readonly [systolic:number,diastolic:number];
+// One moment of measuring: a time in India, or null when it is not known, any tags, and
+// what was read. Blood pressure may be read twice. A day's own fields stay filled beside
+// its log, so graphs and imports never need the log. A release that cannot write a log can
+// change those fields, so the two may differ and that is not an error.
+export type Sitting=Readonly<{at:string|null;tags:readonly Tag[];weightG?:number;fbs?:number;pp?:number;rbs?:number;bp?:readonly Pressure[]}>;
+export const MAX_SITTINGS=12;
 export const validReading=(metric:WellnessMetric,v:unknown):v is number=>metric==='weightG'||metric==='steps'?validValue(metric,v):typeof v==='number'&&Number.isSafeInteger(v)&&v>=VITALS[metric].min&&v<=VITALS[metric].max;
 // Blood pressure is one reading: both numbers or neither, the systolic one higher.
 export const validPressure=(systolic:unknown,diastolic:unknown)=>systolic===undefined?diastolic===undefined:typeof systolic==='number'&&typeof diastolic==='number'&&systolic>diastolic;
@@ -20,7 +29,11 @@ export type BodyTargets=Readonly<{heightMm:number|null;targetWeightG:number|null
 // The person's own good range for random sugar, in mg/dL, both ends included. A profile
 // without one has no such key at all, so profiles saved before it are unchanged.
 export type SugarRange=Readonly<{low:number;high:number}>;
-export type ProfileContent=Readonly<{name:string;rbsRange?:SugarRange}>&BodyTargets;
+// The person's own ranges for the other readings, both ends included. Blood pressure needs
+// all four numbers. Only the ones that were set have a key.
+export type PressureRange=Readonly<{systolic:SugarRange;diastolic:SugarRange}>;
+export type OwnRanges=Readonly<{fbs?:SugarRange;pp?:SugarRange;bp?:PressureRange}>;
+export type ProfileContent=Readonly<{name:string;rbsRange?:SugarRange;ranges?:OwnRanges}>&BodyTargets;
 export type WellnessProfile=Readonly<{id:string;slot:1|2;revision:number}>&ProfileContent;
 export type WellnessOverview=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profiles:readonly WellnessProfile[]}>;
 // Days are stored one calendar month to a record, so each month has one revision.
@@ -48,6 +61,8 @@ export type WellnessReceipt=Readonly<{saved:true;imported?:ImportCounts}>;
 export const WELLNESS_PATH='/api/v1/health/wellness';
 export const MAX_COMMAND_BYTES=65536,MAX_IMPORT_MONTHS=12,MAX_IMPORT_ROWS=MAX_IMPORT_MONTHS*31*2,MAX_MEDICAL_RECORDS=100,MAX_MONTHS=1200;
 export const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+// The optional keys a value has, for the exact shape checks.
+const present=(v:unknown,keys:readonly string[]):readonly string[]=>v&&typeof v==='object'?keys.filter(key=>Object.hasOwn(v,key)):[];
 const text=(v:unknown,min:number,max:number,lines=false):v is string=>typeof v==='string'&&v.trim()===v&&v.length>=min&&v.length<=max&&!(lines?/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u:/[\u0000-\u001f\u007f-\u009f]/u).test(v);
 const expectedRevision=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<Number.MAX_SAFE_INTEGER;
 const optionalDate=(v:unknown):v is string|null=>v===null||date(v);
@@ -73,32 +88,66 @@ export function decodeSugarRange(v:unknown):SugarRange|null{
  const {low,high}=v,inside=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=RBS_RANGE.min&&x<=RBS_RANGE.max;
  return inside(low)&&inside(high)&&low<high?Object.freeze({low,high}):null;
 }
-// Names the range key only when it is present, for the exact shape checks.
-export const rangeKey=(v:unknown):readonly string[]=>v&&typeof v==='object'&&Object.hasOwn(v,'rbsRange')?['rbsRange']:[];
+// Ranges are read within the technical limits of each reading, wider than a form may allow.
+export function decodeOwnRanges(v:unknown):OwnRanges|null{
+ const set=present(v,['fbs','pp','bp']);if(!set.length||!exact(v,set))return null;
+ const range=(x:unknown,vital:Vital):SugarRange|null=>exact(x,['low','high'])&&validReading(vital,x.low)&&validReading(vital,x.high)&&x.low<x.high?Object.freeze({low:x.low,high:x.high}):null;
+ const ranges:{fbs?:SugarRange;pp?:SugarRange;bp?:PressureRange}={};
+ for(const key of ['fbs','pp'] as const)if(set.includes(key)){const own=range(v[key],key);if(!own)return null;ranges[key]=own;}
+ if(set.includes('bp')){
+  if(!exact(v.bp,['systolic','diastolic']))return null;
+  const systolic=range(v.bp.systolic,'systolic'),diastolic=range(v.bp.diastolic,'diastolic');
+  if(!systolic||!diastolic)return null;
+  ranges.bp=Object.freeze({systolic,diastolic});
+ }
+ return Object.freeze(ranges);
+}
+export const rangeKeys=(v:unknown)=>present(v,['rbsRange','ranges']);
 // The decrypted content of a stored profile. Profiles saved before targets hold only
 // a name, and a profile without any target or range is still written that way.
 export function decodeProfileContent(v:unknown):ProfileContent|null{
  if(exact(v,['name']))return validName(v.name)?{name:v.name,...NO_TARGETS}:null;
- const ranged=rangeKey(v);
+ const ranged=rangeKeys(v);
  if(!exact(v,['name','heightMm','targetWeightG','targetSteps',...ranged])||!validName(v.name))return null;
  const targets=decodeTargets({heightMm:v.heightMm,targetWeightG:v.targetWeightG,targetSteps:v.targetSteps});
  if(!targets)return null;
- if(!ranged.length)return {name:v.name,...targets};
- const rbsRange=decodeSugarRange(v.rbsRange);return rbsRange?{name:v.name,...targets,rbsRange}:null;
+ const rbsRange=decodeSugarRange(v.rbsRange),ranges=decodeOwnRanges(v.ranges);
+ if(ranged.includes('rbsRange')&&!rbsRange||ranged.includes('ranges')&&!ranges)return null;
+ return {name:v.name,...targets,...(rbsRange?{rbsRange}:{}),...(ranges?{ranges}:{})};
 }
-export function encodeProfileContent({name,heightMm,targetWeightG,targetSteps,rbsRange}:ProfileContent){
- if(rbsRange)return {name,heightMm,targetWeightG,targetSteps,rbsRange};
+export function encodeProfileContent({name,heightMm,targetWeightG,targetSteps,rbsRange,ranges}:ProfileContent){
+ if(rbsRange||ranges)return {name,heightMm,targetWeightG,targetSteps,...(rbsRange?{rbsRange}:{}),...(ranges?{ranges}:{})};
  return heightMm===null&&targetWeightG===null&&targetSteps===null?{name}:{name,heightMm,targetWeightG,targetSteps};
 }
 export function withTargets({rbsRange:saved,...profile}:ProfileContent,{targets,rbsRange=saved}:Readonly<{targets:BodyTargets;rbsRange?:SugarRange|null}>):ProfileContent{
  return {...profile,...targets,...(rbsRange?{rbsRange}:{})};
 }
+function decodeSitting(v:unknown):Sitting|null{
+ const read=present(v,['weightG','fbs','pp','rbs','bp']);
+ if(!read.length||!exact(v,['at','tags',...read])||v.at!==null&&!(typeof v.at==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v.at)))return null;
+ if(!Array.isArray(v.tags)||new Set(v.tags).size!==v.tags.length||v.tags.some(tag=>!TAGS.includes(tag)))return null;
+ const values:{weightG?:number;fbs?:number;pp?:number;rbs?:number;bp?:readonly Pressure[]}={};
+ for(const key of ['weightG','fbs','pp','rbs'] as const)if(read.includes(key)){const value=v[key];if(!validReading(key,value))return null;values[key]=value;}
+ if(read.includes('bp')){
+  if(!Array.isArray(v.bp)||v.bp.length<1||v.bp.length>2||v.bp.some(pair=>!Array.isArray(pair)||pair.length!==2||!validReading('systolic',pair[0])||!validReading('diastolic',pair[1])||!validPressure(pair[0],pair[1])))return null;
+  values.bp=Object.freeze(v.bp.map((pair):Pressure=>Object.freeze([pair[0],pair[1]] as const)));
+ }
+ return Object.freeze({at:v.at as string|null,tags:Object.freeze([...v.tags]) as readonly Tag[],...values});
+}
+// In order of time, those without one first, so the newest is always last.
+export function decodeLog(v:unknown):readonly Sitting[]|null{
+ if(!Array.isArray(v)||v.length<1||v.length>MAX_SITTINGS)return null;
+ const log:Sitting[]=[];
+ for(const raw of v){const sitting=decodeSitting(raw),last=log.at(-1);if(!sitting||last&&(last.at??'')>(sitting.at??''))return null;log.push(sitting);}
+ return Object.freeze(log);
+}
 export function decodeDay(v:unknown):WellnessDay|null{
- const taken=v&&typeof v==='object'?VITAL_KEYS.filter(key=>Object.hasOwn(v,key)):[];
- if(!exact(v,['date','weightG','steps',...taken])||!date(v.date)||v.weightG===null&&v.steps===null&&taken.length===0)return null;
+ const taken=VITAL_KEYS.filter(key=>present(v,[key]).length),logged=present(v,['log']);
+ if(!exact(v,['date','weightG','steps',...taken,...logged])||!date(v.date)||v.weightG===null&&v.steps===null&&taken.length===0)return null;
  if(v.weightG!==null&&!validValue('weightG',v.weightG)||v.steps!==null&&!validValue('steps',v.steps))return null;
  if(taken.some(key=>!validReading(key,v[key]))||!validPressure(v.systolic,v.diastolic))return null;
- return Object.freeze({date:v.date,weightG:v.weightG as number|null,steps:v.steps as number|null,...Object.fromEntries(taken.map(key=>[key,v[key] as number]))});
+ const log=logged.length?decodeLog(v.log):undefined;if(log===null)return null;
+ return Object.freeze({date:v.date,weightG:v.weightG as number|null,steps:v.steps as number|null,...Object.fromEntries(taken.map(key=>[key,v[key] as number])),...(log?{log}:{})});
 }
 // The decrypted content of one stored month. An emptied month stays an empty list.
 export function decodeMonth(month:string,v:unknown):readonly WellnessDay[]|null{
@@ -109,7 +158,11 @@ export function decodeMonth(month:string,v:unknown):readonly WellnessDay[]|null{
 }
 const byDate=(a:WellnessDay,b:WellnessDay)=>a.date<b.date?-1:a.date>b.date?1:0;
 export const withoutDay=(days:readonly WellnessDay[],day:string)=>days.filter(x=>x.date!==day);
-export const withDay=(days:readonly WellnessDay[],day:WellnessDay)=>[...withoutDay(days,day.date),day].sort(byDate);
+// Replaces a day's own fields and keeps the log it already has.
+export function withDay(days:readonly WellnessDay[],day:WellnessDay):readonly WellnessDay[]{
+ const log=days.find(x=>x.date===day.date)?.log;
+ return [...withoutDay(days,day.date),{...day,...(log?{log}:{})}].sort(byDate);
+}
 export function decodeImportRow(v:unknown):ImportRow|null{
  if(!exact(v,['date','metric','value'])||!date(v.date))return null;
  const metric=METRICS.find(x=>x===v.metric);
@@ -137,7 +190,7 @@ export function decodeCommand(v:unknown,today:string):WellnessCommand|null{
  const command=(v as Record<string,unknown>).command;
  if(command==='save-profile')return exact(v,['command','profileId','slot','name','expected'])&&(v.slot===1||v.slot===2)&&validName(v.name)&&expectedRevision(v.expected)&&(v.profileId===null?v.expected===0:opaque(v.profileId)&&v.expected>0)?{command,profileId:v.profileId as string|null,slot:v.slot,name:v.name,expected:v.expected}:null;
  if(command==='save-targets'){
-  const ranged=rangeKey(v);
+  const ranged=present(v,['rbsRange']);
   if(!exact(v,['command','profileId','targets','expected',...ranged])||!opaque(v.profileId)||!expectedRevision(v.expected)||v.expected===0)return null;
   const targets=decodeTargets(v.targets),rbsRange=decodeSugarRange(v.rbsRange);
   if(!targets||ranged.length&&v.rbsRange!==null&&!rbsRange)return null;
@@ -145,7 +198,7 @@ export function decodeCommand(v:unknown,today:string):WellnessCommand|null{
  }
  if(command==='save-day'){
   if(!exact(v,['command','profileId','day','expected'])||!opaque(v.profileId)||!expectedRevision(v.expected))return null;
-  const day=decodeDay(v.day);return day&&day.date<=today?{command,profileId:v.profileId,day,expected:v.expected}:null;
+  const day=decodeDay(v.day);return day&&!day.log&&day.date<=today?{command,profileId:v.profileId,day,expected:v.expected}:null;
  }
  if(command==='delete-day')return exact(v,['command','profileId','date','expected'])&&opaque(v.profileId)&&date(v.date)&&expectedRevision(v.expected)&&v.expected>0?{command,profileId:v.profileId,date:v.date,expected:v.expected}:null;
  if(command==='import-days'){

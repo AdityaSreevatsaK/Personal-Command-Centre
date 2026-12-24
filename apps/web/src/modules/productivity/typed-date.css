@@ -1,0 +1,6 @@
+/* The date read from a typed task, beside the box it was typed in. A dashed one is only a suggestion. */
+.pcc-workspace[data-theme] button.typed-date{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:3px 12px;border:1px solid var(--accent);border-radius:99px;background-color:var(--pale);color:var(--text);font-size:13px;font-weight:600;line-height:1.3}
+.typed-date span{font-size:17px;line-height:1}
+.pcc-workspace[data-theme] button.typed-date[data-offer]{border-style:dashed;background-color:transparent}
+.typed-preview{align-self:center;min-width:0;color:var(--subtext);font-size:13px;overflow-wrap:anywhere}
+@media(pointer:coarse){.pcc-workspace[data-theme] button.typed-date{min-height:44px}}

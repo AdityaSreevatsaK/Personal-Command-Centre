@@ -14,6 +14,8 @@ type Row=Record<string,unknown>;
 type Plan=Readonly<{checks:readonly Part[];changes:readonly Part[];imported?:ImportCounts}>;
 type Refusal=Readonly<{refused:ErrorCode}>;
 const RECEIPT_DAYS=30;
+// The table's own limit on one sealed record (migration 0012).
+export const MAX_SEALED_RECORD=16384;
 // Fixed, non-sensitive codes for the signed-in owner's network log.
 type ReadRefusal='NOT_SET_UP'|'NOT_ADMITTED'|'RECORD_UNREADABLE'|'STORAGE_ERROR';
 class Refused extends Error{
@@ -104,7 +106,7 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
    const current=rows!.find(row=>row.id===id);
    if(x.command==='save-targets'&&!current)return {refused:'NOT_FOUND'};
    if(x.command==='save-profile'&&x.profileId===null?rows!.some(row=>row.slot===x.slot):!current||current.revision!==x.expected||x.command==='save-profile'&&current.slot!==x.slot)return {refused:'PRECONDITION_FAILED'};
-   // A rename keeps the saved targets and range; saving targets keeps the name and position.
+   // A rename keeps the saved targets and ranges; saving targets keeps the name and position.
    const saved=current?await openProfile(c,current):null;
    const slot=x.command==='save-profile'?x.slot:saved!.slot;
    const content=encodeProfileContent(x.command==='save-profile'?{...(saved??NO_TARGETS),name:x.name}:withTargets(saved!,x));
@@ -114,7 +116,8 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
   }
   const profile=x.profileId;
   const unchanged=(kind:RecordKind,id:string,expected:number):Part=>({sql:'COALESCE((SELECT revision FROM wellness_record WHERE owner=? AND profile=? AND kind=? AND id=?),0)=?',args:[owner,profile,kind,id,expected]});
-  const upsert=async(kind:RecordKind,id:string,next:number,value:unknown):Promise<Part>=>({sql:'INSERT INTO wellness_record(owner,profile,kind,id,revision,sealed) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,profile,kind,id) DO UPDATE SET revision=excluded.revision,sealed=excluded.sealed',args:[owner,profile,kind,id,next,await box.seal(recordScope(c,profile,kind,id,next),value)]});
+  const store=(kind:RecordKind,id:string,next:number,sealed:string):Part=>({sql:'INSERT INTO wellness_record(owner,profile,kind,id,revision,sealed) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,profile,kind,id) DO UPDATE SET revision=excluded.revision,sealed=excluded.sealed',args:[owner,profile,kind,id,next,sealed]});
+  const seal=(kind:RecordKind,id:string,next:number,value:unknown)=>box.seal(recordScope(c,profile,kind,id,next),value);
   if(x.command==='save-medical'||x.command==='delete-medical'){
    const id=x.id??crypto.randomUUID(),[owned,rows]=await select(c,[profileRow(c,profile),recordRow(c,profile,x.kind,id)]);
    if(owned!.length!==1)return {refused:'NOT_FOUND'};
@@ -122,7 +125,7 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
    const checks=[unchanged(x.kind,id,x.expected)];
    if(x.command==='delete-medical')return {checks,changes:[{sql:'DELETE FROM wellness_record WHERE owner=? AND profile=? AND kind=? AND id=?',args:[owner,profile,x.kind,id]}]};
    if(x.expected===0)checks.push({sql:'(SELECT COUNT(*) FROM wellness_record WHERE owner=? AND profile=? AND kind=?)<?',args:[owner,profile,x.kind,MAX_MEDICAL_RECORDS]});
-   return {checks,changes:[await upsert(x.kind,id,x.expected+1,x.data)]};
+   return {checks,changes:[store(x.kind,id,x.expected+1,await seal(x.kind,id,x.expected+1,x.data))]};
   }
   const wanted=x.command==='import-days'?[...new Set(x.rows.map(row=>monthOf(row.date)))]:[monthOf(x.command==='save-day'?x.day.date:x.date)];
   const [owned,...found]=await select(c,[profileRow(c,profile),...wanted.map(month=>recordRow(c,profile,'health-day',month))]);
@@ -140,7 +143,10 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
     if(x.command==='delete-day'&&!saved.days.some(day=>day.date===x.date))return {refused:'NOT_FOUND'};
     days=x.command==='save-day'?withDay(saved.days,x.day):withoutDay(saved.days,x.date);
    }
-   checks.push(unchanged('health-day',month,saved.revision));changes.push(await upsert('health-day',month,saved.revision+1,{days}));
+   const next=saved.revision+1,sealed=await seal('health-day',month,next,{days});
+   // A full month is refused by name. A delete always fits.
+   if(sealed.length>MAX_SEALED_RECORD)return {refused:'CONFLICT'};
+   checks.push(unchanged('health-day',month,saved.revision));changes.push(store('health-day',month,next,sealed));
   }
   return {checks,changes,...(x.command==='import-days'?{imported:counts}:{})};
  }
