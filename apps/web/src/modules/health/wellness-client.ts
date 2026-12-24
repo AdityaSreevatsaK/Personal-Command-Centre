@@ -1,7 +1,7 @@
 // Browser side of the owner-only Wellness records. Values live in memory only:
 // never in storage, a URL, a log or the homepage.
 import {opaque,revision} from '../../../../api/src/modules/health/domain';
-import {decodeDay,decodeMedical,decodeProfileContent,exact,MAX_COMMAND_BYTES,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile,type WellnessReceipt} from '../../../../api/src/modules/health/wellness';
+import {decodeDay,decodeMedical,decodeProfileContent,exact,rangeKey,MAX_COMMAND_BYTES,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile,type WellnessReceipt} from '../../../../api/src/modules/health/wellness';
 import {boundedJson} from '../workspace/session-client';
 import {showToast} from '../../core/toast-store';
 import {featureTransport,readData,type FeatureSession} from '../workspace/feature-read';
@@ -20,7 +20,7 @@ const array=(v:unknown,max:number):readonly unknown[]=>{if(!Array.isArray(v)||v.
 export function decodeOverview(v:unknown):WellnessOverview{
  if(exact(v,['state'])&&v.state==='unavailable')return {state:'unavailable'};
  if(!exact(v,['state','profiles'])||v.state!=='ready')throw invalid();
- const profiles=array(v.profiles,2).map((p):WellnessProfile=>{if(!exact(p,['id','slot','name','revision','heightMm','targetWeightG','targetSteps'])||!opaque(p.id)||p.slot!==1&&p.slot!==2||!revision(p.revision))throw invalid();const content=decodeProfileContent({name:p.name,heightMm:p.heightMm,targetWeightG:p.targetWeightG,targetSteps:p.targetSteps});if(!content)throw invalid();return {id:p.id,slot:p.slot,revision:p.revision,...content};});
+ const profiles=array(v.profiles,2).map((p):WellnessProfile=>{if(!exact(p,['id','slot','name','revision','heightMm','targetWeightG','targetSteps',...rangeKey(p)]))throw invalid();const {id,slot,revision:saved,...rest}=p,content=decodeProfileContent(rest);if(!opaque(id)||slot!==1&&slot!==2||!revision(saved)||!content)throw invalid();return {id,slot,revision:saved,...content};});
  if(new Set(profiles.map(p=>p.slot)).size!==profiles.length)throw invalid();
  return {state:'ready',profiles};
 }
