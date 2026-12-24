@@ -115,4 +115,4 @@ The owner has approved bounded ordinary non-sensitive D1 authoritative task/goal
 
 ## Links, Wellness graphs and planner form (source only until released)
 
-Views, tabs and pills are real links with their own addresses, plus weather and credits pages. Wellness graphs show period averages with aligned dates and one blood sugar graph. Private reads tolerate D1 clock lag and Wellness reads retry. Quick capture shows every field, a due time can always be chosen, and pickers close on an outside click or Escape.
+Views, tabs and pills are real links with their own addresses, plus weather and credits pages. Wellness graphs show period averages with aligned dates and one blood sugar graph. Private reads tolerate D1 clock lag and Wellness reads retry. Quick capture shows every field, a due time can always be chosen, and pickers close on an outside click or Escape. Wellness also shows the current and longest step streak.
