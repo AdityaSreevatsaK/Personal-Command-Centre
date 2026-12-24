@@ -1,5 +1,6 @@
 // Turns recorded days into chart points. A point without a record is null, never zero.
 import {bmiOf,date,validValue} from '../../../../api/src/modules/health/domain';
+import {everyReading} from '../../../../api/src/modules/health/wellness-log';
 import {HEIGHT_MM,METRICS,monthOf,RANGE_LIMITS,RBS_RANGE,validReading,type OwnRanges,type PressureRange,type SugarRange,type Tag,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type WellnessRange=7|30|90|'all';
 export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
@@ -120,7 +121,7 @@ export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,
 export const SUGAR_LIMITS={fbs:{low:70,above:111,high:126},pp:{low:70,above:140,high:200}} as const;
 export type Sugar=keyof typeof SUGAR_LIMITS|'rbs';
 // Blood pressure in mmHg. Low is under either number; the other bands start at either.
-export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},above:{systolic:120,diastolic:80},high:{systolic:140,diastolic:90}} as const;
+export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},raised:{systolic:130,diastolic:85},slight:{systolic:140,diastolic:90},high:{systolic:160,diastolic:100},veryHigh:{systolic:180,diastolic:110}} as const;
 // The profile's own ranges, by the names it stores them under.
 export type Own=Readonly<{rbsRange?:SugarRange;ranges?:OwnRanges}>;
 // A raised number outweighs a low one.
@@ -138,15 +139,31 @@ export function rateSugar(value:number,metric:Sugar,own:Own={}):Rating|null{
  return range?rateOwn(value>=limit.high,value<limit.low,value>range.high,value<range.low):band(value>=limit.high,value>=limit.above,value<limit.low);
 }
 // Against the person's own range. The general High and Low come first, whatever it is.
-function rateOwn(high:boolean,low:boolean,above:boolean,below:boolean):Rating{
- if(high||low)return band(high,false,low);
+const rateOwn=(high:boolean,low:boolean,above:boolean,below:boolean):Rating=>high||low?band(high,false,low):rateInside(above,below);
+function rateInside(above:boolean,below:boolean):Rating{
  if(above)return {level:'caution',label:'Above your range'};
  return below?{level:'caution',label:'Below your range'}:{level:'good',label:'Good'};
 }
+const VERY_HIGH:Rating={level:'poor',label:'Very high'};
+// The higher band of the two numbers counts, and a raised number outweighs a low one. An own
+// range takes the place of only "A little raised" and "Normal".
 export function ratePressure(systolic:number,diastolic:number,own:Own={}):Rating{
- const {low,above,high}=PRESSURE_LIMITS,range=own.ranges?.bp;
- if(range)return rateOwn(systolic>=high.systolic||diastolic>=high.diastolic,systolic<low.systolic||diastolic<low.diastolic,systolic>range.systolic.high||diastolic>range.diastolic.high,systolic<range.systolic.low||diastolic<range.diastolic.low);
- return band(systolic>=high.systolic||diastolic>=high.diastolic,systolic>=above.systolic||diastolic>=above.diastolic,systolic<low.systolic||diastolic<low.diastolic);
+ const {low,raised,slight,high,veryHigh}=PRESSURE_LIMITS,range=own.ranges?.bp,from=(limit:Readonly<{systolic:number;diastolic:number}>)=>systolic>=limit.systolic||diastolic>=limit.diastolic;
+ if(from(veryHigh))return VERY_HIGH;
+ if(from(high))return {level:'poor',label:'High'};
+ if(from(slight))return {level:'caution',label:'Slightly high'};
+ if(!range&&from(raised))return {level:'caution',label:'A little raised'};
+ if(systolic<low.systolic||diastolic<low.diastolic)return {level:'caution',label:'Low'};
+ return range?rateInside(systolic>range.systolic.high||diastolic>range.diastolic.high,systolic<range.systolic.low||diastolic<range.diastolic.low):{level:'good',label:'Normal'};
+}
+// The newest pressure, whatever its age. `alone`: it is outside the good band and nothing else
+// was read in the 7 days ending on its date; two readings taken together are not alone.
+// `again`: it is very high and from today or yesterday, so measuring again is still useful.
+export type LatestPressure=Readonly<{date:string;systolic:number;diastolic:number;rating:Rating;alone:boolean;again:boolean}>;
+export function latestPressure(days:readonly WellnessDay[],today:string,own:Own={}):LatestPressure|null{
+ const day=days.filter(({systolic})=>systolic!==undefined).at(-1);if(!day)return null;
+ const {date,systolic,diastolic}=day,rating=ratePressure(systolic!,diastolic!,own),read=days.filter(x=>x.date>=addDays(date,-6)&&x.date<=date).flatMap(everyReading).flatMap(({bp})=>bp??[]).length;
+ return Object.freeze({date,systolic:systolic!,diastolic:diastolic!,rating,alone:rating.level!=='good'&&rating!==VERY_HIGH&&read===1,again:rating===VERY_HIGH&&date>=addDays(today,-1)});
 }
 // Centimetres with at most one decimal, stored as millimetres.
 export function parseHeight(text:string):number|null{const s=text.trim();if(!/^\d{2,3}(?:\.\d)?$/.test(s))return null;const mm=Math.round(Number(s)*10);return mm>=HEIGHT_MM.min&&mm<=HEIGHT_MM.max?mm:null;}
