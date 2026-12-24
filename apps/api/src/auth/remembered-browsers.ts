@@ -67,8 +67,9 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
  return Object.freeze({
   // False until the owner has applied the table.
   async ready():Promise<boolean>{const [r]=await run([stmt("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name=?",['auth_remembered_browser'])]);return rows(r)[0]?.n===1;},
+  // Computers with access come first: they are few, and the limit must never hide one.
   async list():Promise<readonly Computer[]>{
-   const [r]=await run([stmt(`SELECT b.*,CASE WHEN b.cancelled_at IS NOT NULL THEN b.cancel_reason WHEN b.link_hash IS NOT NULL AND b.link_expires_at<=${DB_NOW} THEN 'unused' WHEN b.expires_at<=${DB_NOW} OR NOT ${authority('b.epoch')} THEN 'expired' END AS reason FROM auth_remembered_browser b WHERE b.owner=? AND COALESCE(b.cancelled_at,b.expires_at,b.link_expires_at)>${DB_NOW}-${KEEP_ENDED_MS} ORDER BY b.created_at DESC,b.id LIMIT ${MAX_LISTED}`,[...authorityArgs,owner])]);
+   const [r]=await run([stmt(`SELECT b.*,CASE WHEN b.cancelled_at IS NOT NULL THEN b.cancel_reason WHEN b.link_hash IS NOT NULL AND b.link_expires_at<=${DB_NOW} THEN 'unused' WHEN b.expires_at<=${DB_NOW} OR NOT ${authority('b.epoch')} THEN 'expired' END AS reason FROM auth_remembered_browser b WHERE b.owner=? AND COALESCE(b.cancelled_at,b.expires_at,b.link_expires_at)>${DB_NOW}-${KEEP_ENDED_MS} ORDER BY reason IS NOT NULL,b.created_at DESC,b.id LIMIT ${MAX_LISTED}`,[...authorityArgs,owner])]);
    return Promise.all(rows(r).map(async row=>{
     const end=row.expires_at??row.link_expires_at;
     if(!computerId(row.id)||!instant(row.created_at)||!instant(end)||(row.last_used_at!==null&&!instant(row.last_used_at)))throw Error('UNAVAILABLE');
