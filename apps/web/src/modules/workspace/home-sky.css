@@ -56,9 +56,20 @@
 .sky-haze{position:absolute;inset:0;background:linear-gradient(transparent 24%,color-mix(in srgb,var(--haze) 14%,transparent) 36%,color-mix(in srgb,var(--haze) 44%,transparent) 48%,color-mix(in srgb,var(--haze) 78%,transparent) 60%,var(--haze) 74%)}
 .sky-haze-mid{background:linear-gradient(transparent 38%,color-mix(in srgb,var(--haze) 55%,transparent) 56%,var(--haze) 80%)}
 .sky-haze-near{background:linear-gradient(transparent 52%,color-mix(in srgb,var(--haze) 60%,transparent) 74%,var(--haze) 96%)}
+/* The handle follows the sun or moon, under the words, so their links stay in reach. Sideways moves it; up and down scrolls the page. */
+.sky-handle{position:absolute;width:84px;height:84px;margin:-42px;border-radius:50%;cursor:grab;touch-action:pan-y pinch-zoom;-webkit-user-select:none;user-select:none}.home-greeting[data-preview=true] .sky-handle{cursor:grabbing}
+.sky-handle::after{content:'';position:absolute;inset:6px;border-radius:50%;border:1.5px solid #fff;opacity:0;transition:opacity .2s}
+@media(hover:hover){.sky-handle:hover::after{opacity:.5}}.sky-handle[data-held=true]::after{opacity:.65}
+.pcc-workspace .sky-handle:focus-visible{outline:none}.sky-handle:focus-visible::after{opacity:1;outline:3px solid #0b1226;border-width:3px}
+.home-greeting[data-sky=living] .home-hello{pointer-events:none}.home-greeting[data-sky=living] .home-hello>*{pointer-events:auto}.home-greeting[data-sky=living] :is(.home-next,.home-clock){z-index:1}
+.home-greeting[data-preview=true] .sky-arc{stroke-opacity:.4}
+.home-greeting[data-sky=living] .home-clock[data-preview=true]{box-sizing:border-box;background:#2b1d0ce0;border-color:#ffd59a;color:#ffd59a}
+.home-clock[data-preview=true] strong{display:flex;justify-content:flex-end}.home-clock[data-preview=true] span{white-space:nowrap}
+@media(max-width:900px){.home-clock[data-preview=true] strong{justify-content:flex-start}}
 /* The words keep a shade of their own above the sun. It only darkens what is brighter than itself,
    so it shows where the sun, its glow or the moon passes behind them and is lost in the sky elsewhere. */
 .home-greeting[data-sky=living] .home-hello{text-shadow:0 0 2px var(--veil),0 0 5px var(--veil),0 1px 14px var(--veil)}
 .home-greeting[data-sky=living] .home-hello>*{position:relative;width:fit-content;max-width:100%}
 .home-greeting[data-sky=living] .home-hello>*::before{content:'';position:absolute;inset:-6px -26px;z-index:-1;border-radius:14px;background:var(--shade);filter:blur(14px);opacity:var(--shade-strength,1);mix-blend-mode:darken}
+@media(prefers-reduced-motion:reduce){.sky-handle::after{transition:none}}
 @media(prefers-contrast:more){.sky-arc{display:none}.sky-veil{opacity:.9}.home-greeting[data-sky=living] .home-hello>*::before{background:var(--veil);opacity:1;mix-blend-mode:normal}}

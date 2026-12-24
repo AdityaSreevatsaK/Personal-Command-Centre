@@ -2,10 +2,13 @@
 // one arc, and weather laid between the ridges. Cloud, mist and rain are painted once and then only slid along.
 // With a clear sky, out of sight, in another tab, in Still or with reduced motion, nothing runs.
 import type {BannerWeather} from '../../../../../packages/shared-core/weather';
-import {moonLimb,moonPath,moonPhase,skyAt,sunHeight,type SkyPhase} from './sky-model';
+import {sunHandle,wrapDay} from './sky-drag';
+import {clockLabel,moonLimb,moonPath,moonPhase,skyAt,sunHeight,type SkyPhase} from './sky-model';
 import {RAIN_LIGHT,rainShafts,rainSheets} from './sky-rain';
 import {LOOK_NAMES,PHASES,TONE,TONE_NAMES,WEATHER,type Colour,type Look,type ToneName} from './sky-tones';
-export type SceneOptions=Readonly<{banner:HTMLElement;host:HTMLElement;now:number;weather:BannerWeather;still:boolean}>;
+export type SceneOptions=Readonly<{banner:HTMLElement;host:HTMLElement;handle:HTMLElement;now:number;weather:BannerWeather;still:boolean;
+ // The minute being previewed, or null for the real time.
+ onPreview:(minute:number|null)=>void}>;
 export type BannerScene=Readonly<{
  time:(now:number)=>void;
  // `gently` may change the sky in view. Any other change waits until the banner is out of sight.
@@ -41,7 +44,7 @@ const wait=(ms:number)=>new Promise<void>(done=>{setTimeout(done,ms);});
 const hazy=(look:Look)=>look.hazeFar>0||look.mistFar>0;
 // True once a picture can be drawn, false if it cannot be fetched.
 const settled=(image:HTMLImageElement)=>new Promise<boolean>(done=>{const good=()=>done(true);image.onload=()=>{image.decode().then(good,good);};image.onerror=()=>done(false);});
-export function createSkyScene({banner,host,now,weather:first,still:startStill}:SceneOptions):BannerScene{
+export function createSkyScene({banner,host,handle,now,weather:first,still:startStill,onPreview}:SceneOptions):BannerScene{
  function box(name:string,parent:HTMLElement=host){const element=document.createElement('div');element.className=name;parent.append(element);return element;}
  const plane=(name='')=>box(('sky-plane '+name).trim());
  function strip(name:string,parent:HTMLElement,texture:Texture,scale:number,pace:number,tone:ToneName):Strip{
@@ -66,10 +69,12 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
  const handheld=matchMedia('(max-width:900px),(pointer:coarse)');
  let still=startStill,clock=now,sky=skyAt(now),minute=sky.minute;
  let wanted=first,to:Look=WEATHER[first],look:Look={...to},from:Look|null=null,begun=0,held=false;
- let ready=false,dead=false,seen=true,layered=hazy(to),frame=0,timer=0,last=0,repaintAt=0,stale=false,moonDrawn='';
+ let ready=false,dead=false,seen=true,layered=hazy(to),frame=0,timer=0,last=0,repaintAt=0,stale=false,moved=false,moonDrawn='';
+ // While previewing, `minute` is not the time now. `glide` is the way back.
+ let previewing=false,glide:{start:number;by:number;span:number;began:number}|null=null,arc={left:0,top:0,width:0,height:0};
  const weights:Shares={dawn:0,day:0,dusk:0,night:0};
  const visible=()=>seen&&!document.hidden,stopped=()=>still||reduce.matches,moving=()=>!stopped()&&!(look.rain>0&&handheld.matches);
- // ---- Pictures. Only the present one is fetched.
+ // ---- Pictures. Only the present one is fetched, until the sun or moon is first dragged.
  const shots=new Map<SkyPhase,Shot>(),textures=new Map<Texture,{image:TextureImage|null;wait:Promise<void>}>();
  function photo(phase:SkyPhase,land:Land):HTMLImageElement{
   const picture=document.createElement('picture'),image=new Image();picture.className='sky-photo';picture.dataset.phase=phase;image.alt='';image.decoding='async';
@@ -91,7 +96,7 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
   if(name==='shafts'){textures.set(name,{image:rainShafts(),wait:Promise.resolve()});return Promise.resolve();}
   const image=new Image();image.decoding='async';image.src=TEXTURES[name];
   // Without its texture a layer simply stays empty.
-  const entry={image:null as TextureImage|null,wait:settled(image).then(good=>{if(good){entry.image=image;if(ready&&!dead){paint();wake();}}})};
+  const entry:{image:TextureImage|null;wait:Promise<void>}={image:null,wait:settled(image).then(good=>{if(good){entry.image=image;if(ready&&!dead){paint();wake();}}})};
   textures.set(name,entry);return entry.wait;
  }
  function prepare(next:Look):Promise<unknown>{
@@ -119,7 +124,7 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
   return out;
  }
  function paint(){
-  const tone=tones(),lost=shots.get(sky.phase)?.failed===true,layers=hazy(look);host.dataset.lost=String(lost);
+  moved=false;const tone=tones(),lost=shots.get(sky.phase)?.failed===true,layers=hazy(look);host.dataset.lost=String(lost);put(handle,'display',ready&&!lost?'':'none');
   const brightness=look.brightness*(1+look.lift*weights.night),grade=look.saturation===1&&look.contrast===1&&brightness===1?'none':`saturate(${look.saturation.toFixed(3)}) contrast(${look.contrast.toFixed(3)}) brightness(${brightness.toFixed(3)})`;
   // Each picture's share of all those below it, so that overlapping ones make an exact average and never dip.
   let below=0;
@@ -178,16 +183,26 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
   const sunShare=smooth((minute-sunrise+14)/14)*(1-smooth((minute-sunset)/14)),moonShare=up?0:smooth((sinceSunset-12)/28)*smooth((night-sinceSunset-12)/28);
   const position=(element:HTMLElement,t:number)=>{const {left,top}=onArc(t);put(element,'left',left.toFixed(2)+'%');put(element,'top',top.toFixed(2)+'%');return top;};
   put(sun,'--noon',sunHeight(position(sun,clamp(day,-.03,1.03)))+'%');position(moon,clamp(dark,0,1));show(sun,sunShare*look.disc);show(moon,moonShare*look.disc);
-  for(const element of [patch,ghost])position(element,clamp(up?day:dark,.03,.97));
+  const spot=clamp(up?day:dark,.03,.97),{left,top}=onArc(spot);for(const element of [patch,ghost])position(element,spot);
+  put(handle,'left',(arc.left+arc.width*left/100).toFixed(1)+'px');put(handle,'top',(arc.top+arc.height*top/100).toFixed(1)+'px');
   show(patch,look.patch*(up?sunShare:moonShare*.7));show(ghost,look.ghost*(up?sunShare:moonShare*.8));put(ghost,'scale',up?'1':'.52');
  }
  // ---- One loop for everything, which ends as soon as nothing moves or nobody can see it
+ // While previewing, neighbouring pictures blend across each change of light, as far as they have arrived.
+ function previewShares():Shares{
+  const {sunrise,sunset}=sky,dawn=smooth((minute-sunrise+66)/44),day=smooth((minute-sunrise-28)/48),dusk=smooth((minute-sunset+80)/52),night=smooth((minute-sunset-16)/44);
+  const out:Shares={dawn:dawn*(1-day),day:day*(1-dusk),dusk:dusk*(1-night),night:minute<sunset?1-dawn:night};let sum=0;
+  for(const phase of PHASES){if(!shots.get(phase)?.ready)out[phase]=0;sum+=out[phase];}
+  if(!sum)return {...weights};
+  for(const phase of PHASES)out[phase]/=sum;return out;
+ }
  function shares():Shares{
+  if(previewing)return previewShares();
   const shot=shots.get(sky.phase);if(!shot?.ready&&!shot?.failed)return {...weights};
   const out:Shares={dawn:0,day:0,dusk:0,night:0};out[sky.phase]=1;return out;
  }
- const arrived=()=>{const target=shares();return PHASES.every(phase=>Math.abs(target[phase]-weights[phase])<.002);};
- const changing=()=>from!==null||stale||!arrived();
+ const arrived=()=>{const target=shares();return PHASES.every(phase=>target[phase]===weights[phase]);};
+ const changing=()=>from!==null||glide!==null||moved||stale||hand.running()||!arrived();
  const shown=(item:Strip)=>item.tile>0&&item.canvas.style.display!=='none',drifting=()=>strips.some(shown);
  const raining=()=>look.rain>0;
  const alive=()=>ready&&!dead&&visible()&&(changing()||moving()&&(drifting()||raining()));
@@ -200,23 +215,44 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
    if(share<1)for(const name of LOOK_NAMES)next[name]=mix(start[name],to[name],share);else from=null;
    look=next;
   }
-  if(busy){const target=shares(),share=1-Math.exp(-seconds/.6);for(const phase of PHASES)weights[phase]=Math.abs(target[phase]-weights[phase])<.002?target[phase]:mix(weights[phase],target[phase],share);paint();}
+  if(glide){
+   glide.began||=time;const t=clamp((time-glide.began)/glide.span,0,1),eased=t<.5?4*t**3:1-(2-2*t)**3/2;
+   minute=wrapDay(glide.start+glide.by*eased);if(t===1)arrive();else tell();
+  }else hand.step(seconds);
+  if(busy){const target=shares(),share=1-Math.exp(-seconds/(previewing?.11:.6));for(const phase of PHASES)weights[phase]=Math.abs(target[phase]-weights[phase])<.002?target[phase]:mix(weights[phase],target[phase],share);paint();}
   if(moving()){
    for(const item of strips)if(shown(item)){item.at+=look.drift*item.pace*seconds/item.tile;place(item);}
    for(const sheet of sheets)if(sheet.painted())sheet.slide(seconds);
   }
   if(!alive()){last=0;return;}
+  if(frame||timer)return; // a step of the drag has already asked for the next frame
   // Rain runs at the screen's own rate; slow drift needs only about 30 frames a second.
   if(changing()||raining())frame=requestAnimationFrame(tick);else timer=window.setTimeout(()=>{timer=0;frame=requestAnimationFrame(tick);},24);
  }
+ // ---- Previewing another time of day
+ function tell(){
+  const at=Math.floor(minute);onPreview(previewing?at:null);
+  handle.setAttribute('aria-valuenow',String(at));handle.setAttribute('aria-valuetext',clockLabel(at)+(previewing?', preview':', now'));
+ }
+ function arrive(){glide=null;previewing=false;minute=sky.minute;delete banner.dataset.preview;tell();}
+ const hand=sunHandle(handle,{minute:()=>minute,sky:()=>sky,arc:()=>track.getBoundingClientRect(),
+  begin(){glide=null;previewing=true;banner.dataset.preview='true';for(const phase of PHASES)void need(phase).then(()=>{if(!dead)settle();});},
+  move(next:number){minute=next;moved=true;tell();if(stopped())settle();else wake();},
+  finish(){
+   if(stopped()||!visible()){arrive();settle();return;}
+   const by=wrapDay(sky.minute-minute+720)-720;glide={start:minute,by,span:clamp(700+Math.abs(by)*2,800,2400),began:0};wake();
+  }
+ });
  // In view the sky changes over a moment. Out of sight, or when the scene is still, it is simply redrawn.
  function settle(){if(!visible()||stopped()){Object.assign(weights,shares());from=null;look={...to};}paint();wake();}
  async function change(){
   held=false;const name=wanted,next=WEATHER[name];await prepare(next);if(dead||name!==wanted)return;
   to=next;from=visible()&&!stopped()?{...look}:null;begun=0;settle();
  }
- function sighted(){if(visible()){wake();return;}rest();if(held)void change();else if(ready)settle();}
- function measure(){for(const item of strips)item.tile=0;for(const sheet of sheets)if(sheet.painted())sheet.clear();paint();}
+ function sighted(){if(visible()){wake();return;}rest();hand.release();if(previewing)arrive();if(held)void change();else if(ready)settle();}
+ function measure(){
+  arc={left:track.offsetLeft,top:track.offsetTop,width:track.offsetWidth,height:track.offsetHeight};
+ for(const item of strips)item.tile=0;for(const sheet of sheets)if(sheet.painted())sheet.clear();paint();}
  let width=0,height=0,sizing=0;
  const sight=new IntersectionObserver(entries=>{seen=entries.at(-1)?.isIntersecting??true;sighted();}),size=new ResizeObserver(()=>{
   if(!ready||host.clientWidth===width&&host.clientHeight===height)return;width=host.clientWidth;height=host.clientHeight;cancelAnimationFrame(sizing);sizing=requestAnimationFrame(measure);
@@ -230,19 +266,20 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
   await Promise.all([need(sky.phase),sky.phase==='night'?Promise.race([settled(moonImage),late]):null]);
   // A first reading may arrive meanwhile, and is then simply the weather the page opens with.
   let name:BannerWeather;do{name=wanted;await Promise.race([prepare(WEATHER[name]),late]);if(dead)return;}while(name!==wanted);
+  tell();
   to=WEATHER[name];look={...to};Object.assign(weights,shares());ready=true;width=host.clientWidth;height=host.clientHeight;measure();host.dataset.ready='true';wake();
  }
  host.dataset.ready='false';host.dataset.still=String(still);void open();
  return Object.freeze({
-  time(next:number){clock=next;sky=skyAt(next);minute=sky.minute;if(!ready)return;drawMoon();void need(sky.phase).then(()=>{if(!dead)settle();});},
+  time(next:number){clock=next;sky=skyAt(next);if(!previewing)minute=sky.minute;if(!ready)return;if(!previewing)tell();drawMoon();void need(sky.phase).then(()=>{if(!dead)settle();});},
   weather(name:BannerWeather,gently:boolean){
    if(name===wanted)return;wanted=name;if(!ready)return;
    if(gently||!visible())void change();else held=true;
   },
   still(on:boolean){still=on;host.dataset.still=String(on);if(ready){if(on)rest();settle();}},
   destroy(){
-   dead=true;rest();cancelAnimationFrame(sizing);sight.disconnect();size.disconnect();document.removeEventListener('visibilitychange',sighted);reduce.removeEventListener('change',calmer);handheld.removeEventListener('change',calmer);
-   host.replaceChildren();for(const name of ['--veil','--shade','--shade-strength'])banner.style.removeProperty(name);
+   dead=true;hand.destroy();rest();cancelAnimationFrame(sizing);sight.disconnect();size.disconnect();document.removeEventListener('visibilitychange',sighted);reduce.removeEventListener('change',calmer);handheld.removeEventListener('change',calmer);
+   host.replaceChildren();delete banner.dataset.preview;onPreview(null);for(const name of ['--veil','--shade','--shade-strength'])banner.style.removeProperty(name);
   }
  });
 }

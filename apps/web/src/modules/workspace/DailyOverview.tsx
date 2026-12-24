@@ -4,7 +4,7 @@ import type {QuickAdd} from '../productivity/quick-add';
 import type {Festival,View} from '../intelligence/public-intelligence-model';
 import {workspaceHref} from './workspace-navigation';
 import {plannerLines,todayPrioritySummary} from './home-priorities';
-import {clockLabel,greetingAt,greetingEms,skyAt,type SkyStyle} from './sky-model';
+import {greetingAt,greetingEms,skyAt,type SkyStyle} from './sky-model';
 import {upcomingFestivals} from './home-briefing';
 import type {HomeShortcuts} from './home-shortcuts';
 import {QUIET_MS,useSteadyHeight,useTroubled} from './home-loading';
@@ -12,12 +12,12 @@ import {weekAhead,weekLine} from './home-week';
 import {calendarNotice,TodayEvents} from '../calendar/CalendarViews';
 import {useCalendar,type CalendarClient} from '../calendar/calendar-client';
 import {HomeIcon,type HomeIconName} from './HomeIcon';
-import {SkyScene,type SkyWeather} from './HomeSky';
+import {HomeClock,SkyScene,type SkyWeather} from './HomeSky';
 import {Festivals,NewsBriefing,Note,Placeholder,QuickAddTask,Shortcuts,WeekAhead} from './HomeCards';
 import type {NewsRefresh,PublicNews} from './public-news';
 import {useNewsRefresh} from './use-news-refresh';
 import {useWorthSaying} from '../../core/use-worth-saying';
-import type {Reading,ResilientRead} from './resilient-read';
+import {createStore,type Reading,type ResilientRead} from './resilient-read';
 import {indiaDateKey,type DailyPriorities as DailyOverviewData,type DeadlinePriority} from '../../../../../packages/shared-core/daily-overview';
 export type DailyOverviewPort=ResilientRead<DailyOverviewData>;
 export type Destination={id:string;title:string;description:string;icon:HomeIconName};
@@ -32,7 +32,7 @@ function PriorityRow({item,observedAt}:{item:DeadlinePriority;observedAt:string}
 const notConnected:Reading<DailyOverviewData>=Object.freeze({data:null,pending:false,failure:null}),noBriefing:Reading<View>=Object.freeze({data:null,pending:false,failure:null}),notRefreshing:NewsRefresh=Object.freeze({running:false,automatic:false,result:null});
 const idle=()=>()=>{};
 export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,skyWeather,festivalImage,sky:style='living',destinations,displayName,calendar}:{calendar?:CalendarClient|undefined;displayName?:string|undefined;port?:DailyOverviewPort|undefined;briefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;weather?:ReactNode;skyWeather?:SkyWeather|undefined;festivalImage?:FestivalPicture|undefined;sky?:SkyStyle;destinations:readonly Destination[]}){
- const [now,setNow]=useState(Date.now),reading=useSyncExternalStore(port?.subscribe??idle,port?.getSnapshot??(()=>notConnected));
+ const [now,setNow]=useState(Date.now),[preview]=useState(()=>createStore<number|null>(null)),reading=useSyncExternalStore(port?.subscribe??idle,port?.getSnapshot??(()=>notConnected));
  const news=useSyncExternalStore(briefing?.briefing.subscribe??idle,briefing?.briefing.getSnapshot??(()=>noBriefing)),refreshing=useSyncExternalStore(briefing?.refreshing.subscribe??idle,briefing?.refreshing.getSnapshot??(()=>notRefreshing));
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),60000);return()=>clearInterval(timer)},[]);
  useEffect(()=>{if(!port)return;port.load();return()=>port.cancel()},[port]);
@@ -65,9 +65,9 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,skyWeath
  const holding=data===null||events.state==='loading',finished=!holding&&!pending&&!failure;
  const column=useSteadyHeight<HTMLDivElement>('planner',holding,finished),card=useSteadyHeight('today',holding,finished);
  return <section className="home-overview" aria-label="Dashboard overview" data-overview={!port?'not-connected':pending?'loading':!data?'unavailable':failure?'stale':'ready'}>
-  <div className="home-greeting" data-sky={style==='calm'?'calm':'living'} data-phase={sky.phase}>{style!=='calm'&&<SkyScene now={now} still={style==='still'} weather={skyWeather}/>}
+  <div className="home-greeting" data-sky={style==='calm'?'calm':'living'} data-phase={sky.phase}>{style!=='calm'&&<SkyScene now={now} still={style==='still'} weather={skyWeather} onPreview={preview.set}/>}
    <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2 style={{'--greeting-ems':greetingEms(greeting)} as CSSProperties}>{greeting}</h2>{port&&<p className="home-sentence">{data?<a href={todayHref}>{lines.banner}</a>:lines.banner||'\u00a0'}</p>}</div>
-   <div className="home-aside">{next&&<a className="home-next" href={workspaceHref('productivity',{view:next.kind,id:next.id})!}><strong>Next</strong> {next.title}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</a>}<div className="home-clock"><strong>{clockLabel(sky.minute)}</strong><span>{sky.next.kind} in Bengaluru at {clockLabel(sky.next.minute)}</span></div></div>
+   <div className="home-aside">{next&&<a className="home-next" href={workspaceHref('productivity',{view:next.kind,id:next.id})!}><strong>Next</strong> {next.title}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</a>}<HomeClock sky={sky} preview={preview}/></div>
   </div>
   <nav className="home-destinations" aria-label="Your destinations">{destinations.filter(item=>item.id!=='automation').map(item=>{const href=workspaceHref(item.id);return href?<a key={item.id} className="home-destination" href={href} title={item.description}><span><HomeIcon name={item.icon}/></span><strong>{item.title}</strong></a>:null;})}<a className="home-destination home-entertainment" href="https://taiyous-shared-core.pages.dev/" rel="noreferrer" referrerPolicy="no-referrer"><span><HomeIcon name="entertainment"/></span><strong>Entertainment</strong></a></nav>
   {(port||weather)&&<div className="home-row">{port&&<div ref={column.ref} {...column.hold} className="home-column home-main"><section ref={card.ref} {...card.hold} className="home-panel home-today home-hit-panel" aria-label="Today's priorities" aria-busy={checking&&!asked}><div className="home-card-heading"><h3><a className="home-stretch" href={todayHref}>Today's priorities</a></h3>{priorities&&<p className="home-priority-counts"><span data-attention={priorities.overdue>0}><strong>{priorities.overdue}</strong> overdue</span><span><strong>{priorities.today}</strong> due today</span></p>}</div>{!data||!priorities?pending?<Placeholder shape="today">{(lines.card||asked)&&<Note icon="planner" live>{lines.card||'Checking your planner…'}</Note>}</Placeholder>:<><Note icon="planner" live>{lines.card}</Note><button type="button" onClick={()=>{setAsked(true);port.load();}}>{failure?'Try again':'Refresh'}</button></>:<><small className={lines.stale?'home-stale':undefined} role="status">{lines.card}</small>{priorities.items.length>0?<><ul>{priorities.items.map(item=><PriorityRow key={item.kind+':'+item.id} item={item} observedAt={data.observedAt}/>)}</ul>{priorities.hidden>0&&<p>{priorities.hidden} more {priorities.hidden===1?'deadline':'deadlines'} in your planner.</p>}</>:<Note icon="sun">No overdue or due-today open items.</Note>}{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}</>}<TodayEvents view={events} now={now} href={workspaceHref('google-calendar')!}/>{quickAdd&&<QuickAddTask port={quickAdd} now={now} onSaved={reload}/>}</section>
