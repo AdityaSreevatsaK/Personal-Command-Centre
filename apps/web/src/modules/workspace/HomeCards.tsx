@@ -1,7 +1,10 @@
 import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
-import {formatPlannerDeadline,formatPlannerInstant,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
+import {formatPlannerInstant,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
 import {plannerToday} from '../productivity/planner-fields';
 import {quickAddCommand,type QuickAdd,type QuickAddDue} from '../productivity/quick-add';
+import {typedTaskCommand} from '../productivity/typed-task';
+import {QuickAddStatus} from '../productivity/QuickAddStatus';
+import {LAPSED,TypedDate,useTypedTask} from '../productivity/TypedDate';
 import {festivalDetail} from '../intelligence/festival-year-model';
 import {NewsImage} from '../intelligence/NewsImage';
 import {LABELS,type Category,type Festival,type Headline,type View} from '../intelligence/public-intelligence-model';
@@ -15,7 +18,6 @@ import {HomeIcon,type HomeIconName} from './HomeIcon';
 import type {NewsRefresh,PublicNews} from './public-news';
 import {failureReason,type Reading} from './resilient-read';
 import {workspaceHref} from './workspace-navigation';
-import {showToast} from '../../core/toast-store';
 import {useWorthSaying} from '../../core/use-worth-saying';
 import './home-loading.css';
 // Failed, slow and empty states share one quiet layout.
@@ -35,20 +37,22 @@ const weekday=dayPart({weekday:'short'}),dayNumber=dayPart({day:'numeric'}),mont
 
 const dueChoices=[['today','Today'],['tomorrow','Tomorrow'],['pick','Pick a date']] as const;
 export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSaved:()=>void}){
- const state=useSyncExternalStore(port.subscribe,port.getSnapshot),{phase,saved,last,checked}=state;
- const [title,setTitle]=useState(''),[choice,setChoice]=useState<QuickAddDue>('none'),[picked,setPicked]=useState('');
- const field=useRef<HTMLInputElement>(null),seen=useRef(saved);
- // The port outlives this view, so only a save made while it is open is announced.
- useEffect(()=>{if(seen.current===saved)return;seen.current=saved;if(last)showToast('Added “'+last.title+'”, '+(last.due?'due '+formatPlannerDeadline(last.due).replace(/ IST$/,''):'with no due date')+'.');setTitle('');setChoice('none');setPicked('');onSaved();field.current?.focus();},[saved,last,onSaved]);
- const locked=phase==='saving'||phase==='checking'||phase==='unconfirmed',command=quickAddCommand(title,choice,picked,now);
+ const state=useSyncExternalStore(port.subscribe,port.getSnapshot),{phase,saved}=state;
+ const typed=useTypedTask(),{text:title,task}=typed,[choice,setChoice]=useState<QuickAddDue>('none'),[picked,setPicked]=useState('');
+ const field=useRef<HTMLInputElement>(null),seen=useRef(saved),sent=useRef(false);
+ // The search box saves through the same port, so only what was sent from here is cleared.
+ useEffect(()=>{if(phase==='refused')sent.current=false;},[phase]);
+ useEffect(()=>{if(seen.current===saved)return;seen.current=saved;onSaved();if(!sent.current)return;sent.current=false;typed.type('');setChoice('none');setPicked('');field.current?.focus();},[saved,onSaved,typed.type]);
+ const locked=phase==='saving'||phase==='checking'||phase==='unconfirmed';
+ const command=(at:number)=>task.when?typedTaskCommand(task,at):quickAddCommand(title,choice,picked,at),ready=task.when?task.title!=='':command(now)!==null;
  return <form className="home-quick" aria-label="Quick add task" onSubmit={event=>{event.preventDefault();if(locked)return;
   // The page clock can lag after sleep, so "today" is worked out again when it is sent.
-  const fresh=quickAddCommand(title,choice,picked,Date.now());if(fresh)port.submit(fresh);}}>
-  <div className="home-quick-row"><span className="home-quick-mark"><HomeIcon name="plus"/></span><input ref={field} aria-label="New task" placeholder="Add a task" maxLength={200} autoComplete="off" value={title} readOnly={locked} onChange={event=>setTitle(event.target.value)}/><button type="submit" className="home-quick-add" disabled={!command||locked}>{phase==='saving'?'Adding…':'Add'}</button></div>
-  <div className="home-quick-due" role="group" aria-label="Due date, optional">{dueChoices.map(([id,label])=><button key={id} type="button" aria-pressed={choice===id} disabled={locked} onClick={()=>setChoice(choice===id?'none':id)}>{label}</button>)}{choice==='pick'&&<input type="date" aria-label="Due date" min={plannerToday(now)} max="2099-12-31" value={picked} disabled={locked} onChange={event=>setPicked(event.target.value)}/>}</div>
-  {phase==='unconfirmed'||phase==='checking'?<div className="home-quick-status" role="alert"><p>{checked&&phase!=='checking'?'Still not confirmed. Look for “'+last?.title+'” in your planner before adding it again. Reloading this page clears this message.':'“'+last?.title+'” was sent, but the planner hasn’t confirmed it. It won’t be sent twice.'}</p><button type="button" disabled={phase==='checking'} onClick={port.check}>{phase==='checking'?'Checking…':'Check if it was saved'}</button></div>
-  :phase==='refused'?<p className="home-quick-status" role="alert">The planner isn’t accepting changes right now. Nothing was sent, so you can try again.</p>
-  :null}
+  const at=Date.now(),fresh=command(at);if(fresh){sent.current=true;port.submit(fresh);}
+  else if(task.when)typed.readAgain();}}>
+  <div className="home-quick-row"><span className="home-quick-mark"><HomeIcon name="plus"/></span><input ref={field} aria-label="New task" placeholder="Add a task" maxLength={200} autoComplete="off" value={title} readOnly={locked} onChange={event=>typed.type(event.target.value)}/><button type="submit" className="home-quick-add" disabled={!ready||locked}>{phase==='saving'?'Adding…':'Add'}</button></div>
+  <div className="home-quick-due" role="group" aria-label="Due date, optional"><TypedDate typed={typed} locked={locked} chosen={()=>field.current?.focus()}/>{task.when?<span className="typed-preview">{task.title?<>Adds “{task.title}”.</>:'Add a few words to name the task.'}{task.note?' '+task.note:''}</span>:<>{dueChoices.map(([id,label])=><button key={id} type="button" aria-pressed={choice===id} disabled={locked} onClick={()=>setChoice(choice===id?'none':id)}>{label}</button>)}{choice==='pick'&&<input type="date" aria-label="Due date" min={plannerToday(now)} max="2099-12-31" value={picked} disabled={locked} onChange={event=>setPicked(event.target.value)}/>}{task.note&&<span className="typed-preview">{task.note}</span>}</>}</div>
+  {typed.lapsed&&<p className="home-quick-status" role="alert">{LAPSED}</p>}
+  <QuickAddStatus port={port}/>
  </form>;
 }
 
