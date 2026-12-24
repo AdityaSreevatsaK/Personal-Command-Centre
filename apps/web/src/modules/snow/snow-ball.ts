@@ -4,10 +4,10 @@ export const BALL_BOX=88;
 export type Crumb={x:number;y:number;vx:number;vy:number;size:number;age:number};
 export type Ball={
  x:number;y:number;speed:number;fall:number;radius:number;mass:number;turn:number;
- state:'held'|'free'|'falling'|'tipping';age:number;pushed:number;side:number;readonly most:number;readonly seed:number;crumbs:Crumb[];
+ state:'held'|'free'|'falling'|'tipping';age:number;pushed:number;side:number;readonly most:number;readonly seed:number;readonly drops:boolean;crumbs:Crumb[];
 };
-const START=2.4,PACKED=.4,CRUMB_LIFE=.45;
-export const newBall=(x:number,side:number,most:number,seed:number):Ball=>({x,y:0,speed:side*40,fall:0,radius:START,mass:START*START,turn:0,state:'held',age:0,pushed:x,side,most,seed,crumbs:[]});
+const START=2.4,PACKED=.4,CRUMB_LIFE=.45,FALL_LIFE=.38;
+export const newBall=(x:number,side:number,most:number,seed:number,drops:boolean):Ball=>({x,y:0,speed:side*40,fall:0,radius:Math.min(START,most),mass:START*START,turn:0,state:'held',age:0,pushed:x,side,most,seed,drops,crumbs:[]});
 // Takes the snow the ball has just rolled over, all but a few thin traces, and packs it on.
 function gather(ball:Ball,bank:Bank,before:number){
  const {now}=bank,ahead=ball.side*ball.radius*.35,a=Math.max(0,Math.floor(Math.min(before,ball.x)+Math.min(0,ahead))),b=Math.min(bank.width-1,Math.ceil(Math.max(before,ball.x)+Math.max(0,ahead)));
@@ -22,10 +22,11 @@ function gather(ball:Ball,bank:Bank,before:number){
 export function stepBall(ball:Ball,bank:Bank,dt:number,random:()=>number):boolean{
  ball.age+=dt;
  for(const crumb of ball.crumbs){crumb.age+=dt;crumb.vy+=620*dt;crumb.x+=crumb.vx*dt;crumb.y+=crumb.vy*dt;}
- ball.crumbs=ball.crumbs.filter(crumb=>crumb.age<CRUMB_LIFE);
+ // They are gone before they reach the text or icon under the edge, and never fly higher than the ball may be.
+ ball.crumbs=ball.crumbs.filter(crumb=>crumb.age<CRUMB_LIFE&&crumb.y<9&&crumb.y>-ball.most*2);
  if(ball.state==='falling'||ball.state==='tipping'){
-  ball.fall+=(ball.state==='falling'?1250:300)*dt;ball.y+=ball.fall*dt;ball.x+=ball.speed*dt;ball.turn+=ball.speed*dt/ball.radius;
-  return ball.age<(ball.state==='falling'?.55:.3);
+  ball.fall+=(ball.state==='falling'?1250:100)*dt;ball.y+=ball.fall*dt;ball.x+=ball.speed*dt;ball.turn+=ball.speed*dt/ball.radius;
+  return ball.age<(ball.state==='falling'?FALL_LIFE:.3);
  }
  const before=ball.x;
  if(ball.state==='held'){
@@ -40,13 +41,15 @@ export function stepBall(ball:Ball,bank:Bank,dt:number,random:()=>number):boolea
  ball.radius+=(wanted-ball.radius)*Math.min(1,dt*16);
  ball.y=edgeDrop(bank,clamp(ball.x,0,bank.width))-ball.radius+.8;
  if(taken>1.5&&ball.crumbs.length<9&&random()<.5)ball.crumbs.push({x:ball.x-Math.sign(ball.speed)*ball.radius*.8,y:ball.y+ball.radius*.3,vx:-ball.speed*.08+(random()-.5)*50,vy:-30-random()*75,size:.6+random()*.9,age:0});
- // Past the straight part of the edge there is nothing left to roll on.
+ // Past the straight part of the edge there is nothing left to roll on. A ball drops off a card, close by
+ // and soon gone. On a button it crumbles where it is, because the next control's label is right beside.
  const rim=bank.radius*.32;
- if(ball.x<rim||ball.x>bank.width-rim){const out=ball.x<rim?-1:1;ball.state='falling';ball.age=0;ball.fall=10;ball.speed=out*clamp(Math.abs(ball.speed)*.6,45,240);}
+ if(!ball.drops&&(ball.x<rim||ball.x>bank.width-rim)){ball.x=clamp(ball.x,rim,bank.width-rim);ball.state='tipping';ball.age=0;ball.fall=0;ball.speed=0;}
+ else if(ball.x<rim||ball.x>bank.width-rim){const out=ball.x<rim?-1:1;ball.state='falling';ball.age=0;ball.fall=10;ball.speed=out*clamp(Math.abs(ball.speed)*.3,25,80);}
  else if(ball.state==='free'&&Math.abs(ball.speed)<14){ball.state='tipping';ball.age=0;ball.fall=0;}
  return true;
 }
-export const ballAlpha=(ball:Ball)=>ball.state==='falling'?1-(ball.age/.55)**2:ball.state==='tipping'?1-ball.age/.3:Math.min(1,ball.age/.05);
+export const ballAlpha=(ball:Ball)=>ball.state==='falling'?1-(ball.age/FALL_LIFE)**2:ball.state==='tipping'?1-ball.age/.3:Math.min(1,ball.age/.05);
 // A lumpy sphere. The light stays put while the lumps and the seam of the rolled-up layer turn.
 export function paintBall(context:CanvasRenderingContext2D,ball:Ball,scale:number,tone:Tone){
  const middle=BALL_BOX/2,{radius,seed}=ball,reach=Math.ceil((radius*1.1+1.5)*scale),size=reach*2,centre=Math.round(middle*scale),{deep,body,lit,shadow}=tone;

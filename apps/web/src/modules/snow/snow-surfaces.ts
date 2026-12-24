@@ -30,15 +30,30 @@ export function hasSteadyEdge(element:HTMLElement,root:HTMLElement,kind:SurfaceK
  return true;
 }
 // Whether a point just above an edge is bare: no text, picture or control that snow would cover.
-// "unknown" means something is lying over the page there, or the point is off the screen.
+// Settings, the phone bar and messages float over the page, so they are looked through.
+// "unknown" means the point is off the screen, or an open dialog has put the page out of reach.
 export function pointAbove(host:HTMLElement,x:number,y:number,edge:number):'bare'|'taken'|'unknown'{
  // A link stretched over its card answers for the whole card, so what lies beneath it is looked at instead.
- const found=document.elementsFromPoint(x,y).find(element=>{const box=element.getBoundingClientRect();return x>=box.left&&x<=box.right&&y>=box.top&&y<=box.bottom;});
- if(!found||!found.closest('.ws-body')||found.closest('dialog'))return 'unknown';
+ const found=document.elementsFromPoint(x,y).find(element=>{if(!element.closest('.ws-body')||element.closest('dialog'))return false;const box=element.getBoundingClientRect();return x>=box.left&&x<=box.right&&y>=box.top&&y<=box.bottom;});
+ if(!found)return 'unknown';
  if(found!==host&&!found.contains(host)){
   // A neighbour may be touched only when the surface already lies over it, as the tiles do over the banner.
   if(found.closest(CONTROL)||found.getBoundingClientRect().bottom<=edge+2||/^(?:img|svg|canvas|video|picture)$/i.test(found.tagName))return 'taken';
  }
  for(const child of found.childNodes)if(child.nodeType===Node.TEXT_NODE&&child.nodeValue?.trim())return 'taken';
  return 'bare';
+}
+// How much room there is above an edge before the nearest line of text or icon, up to `most`.
+// Read once as a ball starts, so that however far it rolls it never reaches a label.
+export function clearAbove(root:HTMLElement,left:number,right:number,edge:number,most:number):number{
+ let room=most;
+ const inStrip=(box:DOMRect)=>box.width>2&&box.left<right&&box.right>left&&box.top<edge&&box.bottom>edge-most;
+ const near=(box:DOMRect)=>{if(inStrip(box)&&box.bottom<=edge+2)room=Math.min(room,Math.max(0,edge-box.bottom));};
+ // Whatever lies wholly outside the strip is skipped with everything in it, so a long page costs no more.
+ const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,node=>node instanceof Element&&(node.matches('dialog,[hidden]')||!inStrip(node.getBoundingClientRect()))?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT),range=document.createRange();
+ for(let node=walker.nextNode();node;node=walker.nextNode()){
+  if(node instanceof Element){if(node.matches('svg,img,input,select,textarea'))near(node.getBoundingClientRect());}
+  else if(node.nodeValue?.trim()){range.selectNodeContents(node);for(const line of range.getClientRects())near(line);}
+ }
+ return room;
 }
