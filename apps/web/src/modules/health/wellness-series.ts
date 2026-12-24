@@ -12,8 +12,9 @@ export function planDaySave(data:WellnessDays,seen:WellnessDay|null,typed:Wellne
  const current=data.days.find(x=>x.date===typed.date)??null;
  if(!sameDay(seen,current))return null;
  // Adding to a recorded day fills or replaces only the values that were typed.
- const kept=adding?current:null;
- return {day:{...kept,...typed,weightG:typed.weightG??kept?.weightG??null,steps:typed.steps??kept?.steps??null},expected:data.revisions[monthOf(typed.date)]??0};
+ // The day's log is never sent: the server keeps it.
+ const {log:_log,...kept}:Partial<WellnessDay>=(adding?current:null)??{};
+ return {day:{...kept,...typed,weightG:typed.weightG??kept.weightG??null,steps:typed.steps??kept.steps??null},expected:data.revisions[monthOf(typed.date)]??0};
 }
 export function addDays(day:string,offset:number):string{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);}
 const between=(a:string,b:string)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);
