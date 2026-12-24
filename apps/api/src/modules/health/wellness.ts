@@ -36,7 +36,8 @@ export type ImportConflict=Readonly<{date:string;metric:WellnessMetric;saved:num
 // Expected is the revision the browser last read, or zero for a new record.
 export type WellnessCommand=
  |Readonly<{command:'save-profile';profileId:string|null;slot:1|2;name:string;expected:number}>
- |Readonly<{command:'save-targets';profileId:string;targets:BodyTargets;expected:number}>
+ // Without rbsRange, as from a page opened before the range existed, the saved one stays. Null removes it.
+ |Readonly<{command:'save-targets';profileId:string;targets:BodyTargets;rbsRange?:SugarRange|null;expected:number}>
  |Readonly<{command:'save-day';profileId:string;day:WellnessDay;expected:number}>
  |Readonly<{command:'delete-day';profileId:string;date:string;expected:number}>
  |Readonly<{command:'import-days';profileId:string;rows:readonly ImportRow[]}>
@@ -89,6 +90,9 @@ export function encodeProfileContent({name,heightMm,targetWeightG,targetSteps,rb
  if(rbsRange)return {name,heightMm,targetWeightG,targetSteps,rbsRange};
  return heightMm===null&&targetWeightG===null&&targetSteps===null?{name}:{name,heightMm,targetWeightG,targetSteps};
 }
+export function withTargets({rbsRange:saved,...profile}:ProfileContent,{targets,rbsRange=saved}:Readonly<{targets:BodyTargets;rbsRange?:SugarRange|null}>):ProfileContent{
+ return {...profile,...targets,...(rbsRange?{rbsRange}:{})};
+}
 export function decodeDay(v:unknown):WellnessDay|null{
  const taken=v&&typeof v==='object'?VITAL_KEYS.filter(key=>Object.hasOwn(v,key)):[];
  if(!exact(v,['date','weightG','steps',...taken])||!date(v.date)||v.weightG===null&&v.steps===null&&taken.length===0)return null;
@@ -133,8 +137,11 @@ export function decodeCommand(v:unknown,today:string):WellnessCommand|null{
  const command=(v as Record<string,unknown>).command;
  if(command==='save-profile')return exact(v,['command','profileId','slot','name','expected'])&&(v.slot===1||v.slot===2)&&validName(v.name)&&expectedRevision(v.expected)&&(v.profileId===null?v.expected===0:opaque(v.profileId)&&v.expected>0)?{command,profileId:v.profileId as string|null,slot:v.slot,name:v.name,expected:v.expected}:null;
  if(command==='save-targets'){
-  if(!exact(v,['command','profileId','targets','expected'])||!opaque(v.profileId)||!expectedRevision(v.expected)||v.expected===0)return null;
-  const targets=decodeTargets(v.targets);return targets?{command,profileId:v.profileId,targets,expected:v.expected}:null;
+  const ranged=rangeKey(v);
+  if(!exact(v,['command','profileId','targets','expected',...ranged])||!opaque(v.profileId)||!expectedRevision(v.expected)||v.expected===0)return null;
+  const targets=decodeTargets(v.targets),rbsRange=decodeSugarRange(v.rbsRange);
+  if(!targets||ranged.length&&v.rbsRange!==null&&!rbsRange)return null;
+  return {command,profileId:v.profileId,targets,...(ranged.length?{rbsRange}:{}),expected:v.expected};
  }
  if(command==='save-day'){
   if(!exact(v,['command','profileId','day','expected'])||!opaque(v.profileId)||!expectedRevision(v.expected))return null;

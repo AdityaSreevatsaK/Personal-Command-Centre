@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import type {WellnessCommand,WellnessProfile} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
-import {kilograms,parseHeight,parseSteps,parseWeight} from './wellness-series';
+import {formatRange,kilograms,parseHeight,parseSteps,parseSugarRange,parseWeight} from './wellness-series';
 // Moves focus to a form or question when it opens, so keyboard users land in it.
 export function useOpeningFocus<T extends HTMLElement>(){const target=useRef<T>(null);useEffect(()=>{target.current?.focus();},[]);return target;}
 export const blocked=(write:WellnessWrite)=>write.phase!=='idle'&&write.phase!=='refused';
@@ -32,7 +32,7 @@ export function ProfileForm({slot,busy,onSave,onCancel}:{slot:1|2;busy:boolean;o
  return <form className="wellness-form wellness-profile-form" onSubmit={submit}><label>Name for profile {slot}<input ref={field} value={value} maxLength={60} required placeholder={'Profile '+slot} autoComplete="off" onChange={event=>setValue(event.target.value)}/></label><div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={busy||!value.trim()}>Save name</button>{onCancel&&<button type="button" onClick={onCancel}>Cancel</button>}</div></form>;
 }
 export function TargetsForm({client,write,profile,onDone}:{client:WellnessClient;write:WellnessWrite;profile:WellnessProfile;onDone:()=>void}){
- const typedFrom=(p:WellnessProfile)=>({height:p.heightMm===null?'':String(p.heightMm/10),weight:p.targetWeightG===null?'':String(p.targetWeightG/1000),steps:p.targetSteps===null?'':String(p.targetSteps)});
+ const typedFrom=(p:WellnessProfile)=>({height:p.heightMm===null?'':String(p.heightMm/10),weight:p.targetWeightG===null?'':String(p.targetWeightG/1000),steps:p.targetSteps===null?'':String(p.targetSteps),rbsLow:String(p.rbsRange?.low??''),rbsHigh:String(p.rbsRange?.high??'')});
  const [values,setValues]=useState(()=>typedFrom(profile)),[base,setBase]=useState(profile.revision),[error,setError]=useState('');
  const first=useOpeningFocus<HTMLInputElement>(),save=useCheckedSave(client,write,onDone),changed=base!==profile.revision;
  const type=(key:keyof typeof values)=>(event:{target:{value:string}})=>setValues({...values,[key]:event.target.value});
@@ -42,12 +42,16 @@ export function TargetsForm({client,write,profile,onDone}:{client:WellnessClient
   if(values.height.trim()&&heightMm===null){setError('Enter the height in centimetres, for example 172.');return;}
   if(values.weight.trim()&&targetWeightG===null){setError('Enter the target weight in kilograms, for example 68.');return;}
   if(values.steps.trim()&&!targetSteps){setError('Enter the target steps as a whole number above zero, for example 8000.');return;}
+  const {range,error:wrongRange}=parseSugarRange(values.rbsLow,values.rbsHigh);
+  if(wrongRange){setError(wrongRange);return;}
   setError('');
-  void save({command:'save-targets',profileId:profile.id,targets:{heightMm,targetWeightG,targetSteps},expected:base});
+  void save({command:'save-targets',profileId:profile.id,targets:{heightMm,targetWeightG,targetSteps},rbsRange:range,expected:base});
  }
- const saved='Height: '+(profile.heightMm===null?'not set':profile.heightMm/10+' cm')+'. Target weight: '+(profile.targetWeightG===null?'not set':kilograms(profile.targetWeightG)+' kg')+'. Target steps: '+(profile.targetSteps===null?'not set':profile.targetSteps.toLocaleString('en-GB'))+'.';
+ const saved='Height: '+(profile.heightMm===null?'not set':profile.heightMm/10+' cm')+'. Target weight: '+(profile.targetWeightG===null?'not set':kilograms(profile.targetWeightG)+' kg')+'. Target steps: '+(profile.targetSteps===null?'not set':profile.targetSteps.toLocaleString('en-GB'))+'. Good RBS range: '+(profile.rbsRange?formatRange(profile.rbsRange):'not set')+'.';
  return <form className="wellness-panel wellness-form" onSubmit={submit} noValidate><h3>Height and targets for {profile.name}</h3>
   <div className="wellness-fields"><label>Height in cm<input ref={first} inputMode="decimal" autoComplete="off" maxLength={5} value={values.height} placeholder="Optional" onChange={type('height')}/></label><label>Target weight in kg<input inputMode="decimal" autoComplete="off" maxLength={7} value={values.weight} placeholder="Optional" onChange={type('weight')}/></label><label>Target steps a day<input inputMode="numeric" autoComplete="off" maxLength={7} value={values.steps} placeholder="Optional" onChange={type('steps')}/></label></div>
+  <div className="wellness-fields"><label>Lowest good RBS, mg/dL<input inputMode="numeric" autoComplete="off" maxLength={4} value={values.rbsLow} placeholder="Optional" onChange={type('rbsLow')}/></label><label>Highest good RBS, mg/dL<input inputMode="numeric" autoComplete="off" maxLength={4} value={values.rbsHigh} placeholder="Optional" onChange={type('rbsHigh')}/></label></div>
+  <p className="wellness-hint">Random sugar (RBS) readings are labelled against this range. Fill in both numbers, or neither.</p>
   <p className="wellness-hint">Leave a box empty to remove that value.</p>
   {changed&&<ChangedNotice saved={saved} onLoad={()=>{setValues(typedFrom(profile));setBase(profile.revision);setError('');}} onKeep={()=>setBase(profile.revision)}/>}
   <p className="wellness-error" role="alert">{error}</p><div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={blocked(write)||changed}>Save height and targets</button><button type="button" onClick={onDone}>Cancel</button></div></form>;
