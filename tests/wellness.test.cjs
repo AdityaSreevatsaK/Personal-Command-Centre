@@ -164,9 +164,31 @@ test('height and targets are stored sealed and a rename keeps them',async t=>{
 test('sugar and blood pressure ranges change exactly at their limits',()=>{
  a.deepEqual([69,70,110,111,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
  a.deepEqual([69,70,139,140,199,200].map(x=>rateSugar(x,'pp').label),['Low','Normal','Normal','Above range','Above range','High']);
- a.deepEqual([69,70,139,140,199,200].map(x=>rateSugar(x,'rbs').label),['Low','Normal','Normal','Above range','Above range','High']);
  const pressures=[[89,70],[100,59],[90,60],[119,79],[120,70],[110,80],[139,89],[140,70],[110,90],[150,55]];
  a.deepEqual(pressures.map(([s,d])=>ratePressure(s,d).label),['Low','Low','Normal','Normal','Above range','Above range','Above range','High','High','High']);
+});
+test('random sugar is rated only against the person’s own range, inside the general low and high limits',()=>{
+ const labels=(low,high)=>[69,70,low-1,low,high,high+1,199,200].map(x=>rateSugar(x,'rbs',{low,high}).label);
+ a.deepEqual(labels(90,120),['Low','Below your range','Below your range','Good','Good','Above your range','Above your range','High']);
+ a.deepEqual(labels(70,199),['Low','Good','Low','Good','Good','High','Good','High'],'the widest range never hides Low or High');
+ a.deepEqual([45,110,250].map(x=>rateSugar(x,'rbs')),[null,null,null],'without a range there is no label');
+});
+test('a stored random sugar range is read, kept by other saves and never half accepted',async t=>{
+ const {decodeProfileContent}=require('../.build/apps/api/src/modules/health/wellness'),{decodeOverview}=require('../.build/apps/web/src/modules/health/wellness-client');
+ const f=await fixture(t),box=await createPrivateRecordBox('ab'.repeat(32));await f.put(profile(1,'Synthetic One'));
+ const load=async()=>{const {data}=await f.get('');a.deepEqual(decodeOverview(data),data,'the browser accepts what the server sends');return data.profiles[0];},{id}=await load();
+ const scope=revision=>({owner:'owner',kind:'health-profile',id,revision}),stored=async()=>{const {revision,sealed}=f.db.prepare('SELECT revision,sealed FROM wellness_profile').get();return box.open(scope(revision),sealed);};
+ const targets={heightMm:1723,targetWeightG:null,targetSteps:8765},rbsRange={low:90,high:120};
+ a.deepEqual(await stored(),{name:'Synthetic One'});
+ await f.put({command:'save-targets',profileId:id,targets,expected:1});
+ a.deepEqual(await stored(),{name:'Synthetic One',...targets},'without a range a profile is written as before');
+ f.db.prepare('UPDATE wellness_profile SET sealed=?').run(await box.seal(scope(2),{name:'Synthetic One',...targets,rbsRange}));
+ await f.put({command:'save-profile',profileId:id,slot:1,name:'Synthetic Renamed',expected:2});
+ a.deepEqual(await load(),{id,slot:1,revision:3,name:'Synthetic Renamed',...targets,rbsRange});
+ const cleared={heightMm:null,targetWeightG:null,targetSteps:null};
+ await f.put({command:'save-targets',profileId:id,targets:cleared,expected:3});
+ a.deepEqual(await stored(),{name:'Synthetic Renamed',...cleared,rbsRange},'removing every target keeps the range');
+ for(const bad of [{low:90},{low:90,high:null},{low:120,high:120},{low:120,high:90},{low:69,high:120},{low:90,high:200},{low:90.5,high:120},null])a.equal(decodeProfileContent({name:'Synthetic',...targets,rbsRange:bad}),null,JSON.stringify(bad));
 });
 test('readings are stored sealed beside older days, and half a blood pressure is never saved',async t=>{
  const f=await fixture(t);await f.put(profile(1,'Synthetic One'));
