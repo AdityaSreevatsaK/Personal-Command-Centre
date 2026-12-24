@@ -14,7 +14,7 @@ Addresses are real paths, changed with the History API and parsed strictly by `w
 | --- | --- |
 | `/` | Overview |
 | `/news`, `/news/<desk>` | All desks or one desk (`karnataka`, `national`, `international`, `politics`, `economy`, `technology`, `ai-ml`, `sport`) |
-| `/festivals`, `/festivals/<list>`, `/festivals/day/<date>` | Festival list (`major`, `hindu`, `other`, `holidays`, `all`) or one date |
+| `/festivals`, `/festivals/<list>`, `/festivals/day/<date>` | Festival list (`hindu`, `major`, `other`, `holidays`, `all`) or one date. Without a list, `hindu` |
 | `/calendar` | The owner's Google Calendar events, read only |
 | `/planner`, `/planner/tasks`, `/planner/goals`, each optionally `/open` or `/complete` | Planner list |
 | `/planner/today`, `/planner/day/<date>`, `/planner/task/<id>`, `/planner/goal/<id>` | Focused planner view |

@@ -77,6 +77,8 @@ export function workspaceHref(id:string,focus?:RouteFocus):string|null{
  // Both Wellness pages of one profile live under the same address.
  return (id==='health-medical'?'/wellness':page)+'/'+segments.join('/');
 }
+// The festival list an address opens. A linked day lists every date, so its festival is always there.
+export const festivalList=(focus:RouteFocus|null|undefined):FestivalFilter=>focus?.view==='filter'?focus.filter:focus?.view==='day'?'all':'hindu';
 export type WorkspaceRoute=Readonly<{id:string;href:string;replace:boolean;focus?:RouteFocus}>;
 const overview=(replace:boolean):WorkspaceRoute=>({id:'',href:'/',replace});
 // `#/…` addresses from before real paths are still followed, then rewritten.

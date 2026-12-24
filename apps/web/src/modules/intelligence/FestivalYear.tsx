@@ -5,7 +5,7 @@ import {FESTIVAL_CREDITS,festivalImage} from './festival-images';
 import {ViewLink} from '../workspace/ViewLink';
 import {FESTIVAL_RANGE_END,festivalContextLinks,festivalDateParts,festivalDaysAway,festivalDetail,festivalLeave,festivalPast,festivalSourceLabel,festivalTitle,groupFestivalYear,type FestivalFilter,type FestivalMonth} from './festival-year-model';
 import {festivalName} from './festival-year-model';
-const FILTERS=[['major','Major festivals'],['hindu','Hindu festivals'],['other','Other religious festivals'],['holiday','Government holidays'],['all','All dates']] as const;
+const FILTERS=[['hindu','Hindu festivals'],['major','Major festivals'],['other','Other religious festivals'],['holiday','Government holidays'],['all','All dates']] as const;
 type Size='lead'|'card'|'line';
 // Stands in, at the same size, for a date without a verified picture.
 const FestivalMotif=()=><svg className="festival-motif" viewBox="0 0 120 120" aria-hidden="true">{[0,45,90,135,180,225,270,315].map(turn=><path key={turn} d="M60 56C48 44 50 26 60 14C70 26 72 44 60 56Z" transform={'rotate('+turn+' 60 60)'}/>)}<circle cx="60" cy="60" r="5"/><circle cx="60" cy="60" r="52"/></svg>;
