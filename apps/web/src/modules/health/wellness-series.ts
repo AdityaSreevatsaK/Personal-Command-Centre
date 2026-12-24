@@ -121,43 +121,38 @@ export function rateBmi(bmi:number):Rating{
 export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,heightMm));
 // Blood sugar in mg/dL: the value each band starts at. PP is two hours after a meal.
 // Fasting allows 10% over the 100 mg/dL guide: up to 110 is normal.
-export const SUGAR_LIMITS={fbs:{low:70,above:111,high:126},pp:{low:70,above:140,high:200}} as const;
+export const SUGAR_LIMITS={fbs:{low:70,raised:111,slight:126,high:180,veryHigh:250},pp:{low:70,raised:140,slight:200,high:250,veryHigh:300}} as const;
 export type Sugar=keyof typeof SUGAR_LIMITS|'rbs';
 // Blood pressure in mmHg. Low is under either number; the other bands start at either.
 export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},raised:{systolic:130,diastolic:85},slight:{systolic:140,diastolic:90},high:{systolic:160,diastolic:100},veryHigh:{systolic:180,diastolic:110}} as const;
 // The profile's own ranges, by the names it stores them under.
 export type Own=Readonly<{rbsRange?:SugarRange;ranges?:OwnRanges}>;
-// A raised number outweighs a low one.
-function band(high:boolean,above:boolean,low:boolean):Rating{
- if(high)return {level:'poor',label:'High'};
- if(above)return {level:'caution',label:'Above range'};
- return low?{level:'caution',label:'Low'}:{level:'good',label:'Normal'};
+const LOW:Rating={level:'caution',label:'Low'},HIGH:Rating={level:'poor',label:'High'},VERY_HIGH:Rating={level:'poor',label:'Very high'};
+// The general words, highest first, so a raised number outweighs a low one. `inside` is the
+// word against an own range: it takes the place of only "A little raised" and "Normal".
+function grade(from:(band:'raised'|'slight'|'high'|'veryHigh')=>boolean,low:boolean,inside:Rating|null):Rating{
+ if(from('veryHigh'))return VERY_HIGH;
+ if(from('high'))return HIGH;
+ if(from('slight'))return {level:'caution',label:'Slightly high'};
+ if(!inside&&from('raised'))return {level:'caution',label:'A little raised'};
+ return low?LOW:inside??{level:'good',label:'Normal'};
 }
-// RBS is taken at any time, whatever was eaten, so it is rated only against the person's
-// own range and has no label without one.
-export function rateSugar(value:number,metric:Sugar,own:Own={}):Rating|null{
- const range=metric==='rbs'?own.rbsRange:own.ranges?.[metric];
- if(metric==='rbs')return range?rateOwn(value>RBS_RANGE.max,value<RBS_RANGE.min,value>range.high,value<range.low):null;
- const limit=SUGAR_LIMITS[metric];
- return range?rateOwn(value>=limit.high,value<limit.low,value>range.high,value<range.low):band(value>=limit.high,value>=limit.above,value<limit.low);
-}
-// Against the person's own range. The general High and Low come first, whatever it is.
-const rateOwn=(high:boolean,low:boolean,above:boolean,below:boolean):Rating=>high||low?band(high,false,low):rateInside(above,below);
 function rateInside(above:boolean,below:boolean):Rating{
  if(above)return {level:'caution',label:'Above your range'};
  return below?{level:'caution',label:'Below your range'}:{level:'good',label:'Good'};
 }
-const VERY_HIGH:Rating={level:'poor',label:'Very high'};
-// The higher band of the two numbers counts, and a raised number outweighs a low one. An own
-// range takes the place of only "A little raised" and "Normal".
+// RBS is taken at any time, whatever was eaten, so it is rated only against the person's
+// own range and has no label without one. Its Low and High lie outside any range it can have.
+export function rateSugar(value:number,metric:Sugar,own:Own={}):Rating|null{
+ const range=metric==='rbs'?own.rbsRange:own.ranges?.[metric],inside=range?rateInside(value>range.high,value<range.low):null;
+ if(metric==='rbs')return inside&&(value>RBS_RANGE.max?HIGH:value<RBS_RANGE.min?LOW:inside);
+ const limit=SUGAR_LIMITS[metric];
+ return grade(band=>value>=limit[band],value<limit.low,inside);
+}
+// The higher band of the two numbers counts.
 export function ratePressure(systolic:number,diastolic:number,own:Own={}):Rating{
- const {low,raised,slight,high,veryHigh}=PRESSURE_LIMITS,range=own.ranges?.bp,from=(limit:Readonly<{systolic:number;diastolic:number}>)=>systolic>=limit.systolic||diastolic>=limit.diastolic;
- if(from(veryHigh))return VERY_HIGH;
- if(from(high))return {level:'poor',label:'High'};
- if(from(slight))return {level:'caution',label:'Slightly high'};
- if(!range&&from(raised))return {level:'caution',label:'A little raised'};
- if(systolic<low.systolic||diastolic<low.diastolic)return {level:'caution',label:'Low'};
- return range?rateInside(systolic>range.systolic.high||diastolic>range.diastolic.high,systolic<range.systolic.low||diastolic<range.diastolic.low):{level:'good',label:'Normal'};
+ const limits=PRESSURE_LIMITS,range=own.ranges?.bp,inside=range?rateInside(systolic>range.systolic.high||diastolic>range.diastolic.high,systolic<range.systolic.low||diastolic<range.diastolic.low):null;
+ return grade(band=>systolic>=limits[band].systolic||diastolic>=limits[band].diastolic,systolic<limits.low.systolic||diastolic<limits.low.diastolic,inside);
 }
 // The newest pressure, whatever its age. `alone`: it is outside the good band and nothing else
 // was read in the 7 days ending on its date; two readings taken together are not alone.

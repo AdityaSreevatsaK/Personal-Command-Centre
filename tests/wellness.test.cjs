@@ -277,11 +277,11 @@ test('own ranges are saved, kept by an older page, removed on request and refuse
 test('own ranges rate sugar and pressure inside the general limits, which stay the same without them',()=>{
  const {RANGE_LIMITS}=require('../.build/apps/api/src/modules/health/wellness'),{parsePressureRange}=require('../.build/apps/web/src/modules/health/wellness-series');
  const range=(low,high)=>({low,high}),own={ranges:{fbs:range(80,115),pp:range(90,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}};
- a.deepEqual([69,70,80,115,116,126].map(x=>rateSugar(x,'fbs',own).label),['Low','Below your range','Good','Good','Above your range','High']);
- a.deepEqual([89,130,131,200].map(x=>rateSugar(x,'pp',own).label),['Below your range','Good','Above your range','High']);
+ a.deepEqual([69,70,80,115,116,125,126,180,250].map(x=>rateSugar(x,'fbs',own).label),['Low','Below your range','Good','Good','Above your range','Above your range','Slightly high','High','Very high']);
+ a.deepEqual([69,89,130,131,199,200,250,300].map(x=>rateSugar(x,'pp',own).label),['Low','Below your range','Good','Above your range','Above your range','Slightly high','High','Very high']);
  a.deepEqual([[100,65],[130,84],[131,70],[99,70],[125,59],[135,59],[140,70],[150,55],[160,70],[120,110]].map(([s,d])=>ratePressure(s,d,own).label),['Good','Good','Above your range','Below your range','Low','Low','Slightly high','Slightly high','High','Very high']);
- // The widest allowed range ends exactly where the general Low and High, or Slightly high, begin.
- for(const key of ['fbs','pp']){const {min,max}=RANGE_LIMITS[key];a.deepEqual([min-1,min,max,max+1].map(x=>rateSugar(x,key).label==='Low'||rateSugar(x,key).label==='High'),[true,false,false,true],key);}
+ // The widest allowed range ends exactly where the general Low and Slightly high begin.
+ for(const key of ['fbs','pp']){const {min,max}=RANGE_LIMITS[key];a.deepEqual([min-1,min,max,max+1].map(x=>rateSugar(x,key).label),['Low','Normal','A little raised','Slightly high'],key);}
  const {systolic:s,diastolic:d}=RANGE_LIMITS;
  a.deepEqual([ratePressure(s.min-1,70),ratePressure(s.max+1,70),ratePressure(110,d.min-1),ratePressure(110,d.max+1)].map(x=>x.label),['Low','Slightly high','Low','Slightly high']);
  a.deepEqual([ratePressure(s.min,d.min),ratePressure(s.max,d.max)].map(x=>x.label),['Normal','A little raised']);
@@ -300,11 +300,11 @@ test('own ranges are read, kept by a rename and by saving targets, and never hal
  for(const bad of [{},null,{fbs:{low:80}},{fbs:range(80,null)},{fbs:range(115,115)},{fbs:range(9,115)},{bp:{systolic:range(100,130)}},{bp:{systolic:range(100,130),diastolic:{high:84}}},{rbs:range(90,120)}])a.equal(decodeProfileContent({name:'Synthetic',...targets,ranges:bad}),null,JSON.stringify(bad));
 });
 test('sugar and blood pressure ranges change exactly at their limits',()=>{
- a.deepEqual([69,70,110,111,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
- a.deepEqual([69,70,139,140,199,200].map(x=>rateSugar(x,'pp').label),['Low','Normal','Normal','Above range','Above range','High']);
+ const levels={Normal:'good',High:'poor','Very high':'poor'},rated=label=>({level:levels[label]??'caution',label});
+ const sugars={fbs:{Low:[20,69],Normal:[70,110],'A little raised':[111,125],'Slightly high':[126,179],High:[180,249],'Very high':[250,600]},pp:{Low:[20,69],Normal:[70,139],'A little raised':[140,199],'Slightly high':[200,249],High:[250,299],'Very high':[300,600]}};
+ for(const [metric,words] of Object.entries(sugars))for(const [label,ends] of Object.entries(words))for(const x of ends)a.deepEqual(rateSugar(x,metric),rated(label),metric+' '+x);
  const bands={Low:[[89,70],[100,59]],Normal:[[90,60],[129,84]],'A little raised':[[130,70],[110,85],[139,89],[135,55]],'Slightly high':[[140,70],[110,90],[159,99],[150,55]],High:[[160,70],[110,100],[179,109]],'Very high':[[180,70],[120,110]]};
- const levels={Normal:'good',High:'poor','Very high':'poor'};
- for(const [label,pressures] of Object.entries(bands))for(const [s,d] of pressures)a.deepEqual(ratePressure(s,d),{level:levels[label]??'caution',label},s+'/'+d);
+ for(const [label,pressures] of Object.entries(bands))for(const [s,d] of pressures)a.deepEqual(ratePressure(s,d),rated(label),s+'/'+d);
 });
 test('a lone raised pressure and a recent very high one are marked, and nothing else is',()=>{
  const day=(date,systolic,diastolic,log)=>({date,weightG:null,steps:null,systolic,diastolic,...(log?{log}:{})}),marks=(days,own)=>{const {alone,again}=latestPressure(days,'2026-02-10',own);return [alone,again];};
