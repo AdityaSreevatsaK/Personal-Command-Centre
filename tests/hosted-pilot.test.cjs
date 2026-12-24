@@ -689,6 +689,11 @@ test('private notes: unavailable without key or table, sealed in D1, no silent o
  // No key, a malformed key, or no table: only notes are unavailable.
  for(const e of [f.env,{...env,PCC_PRIVATE_DATA_KEY:'AB'.repeat(32)},env]){a.deepEqual(await list(e),{available:false});a.equal((await send(notes,'POST',{'Idempotency-Key':'early'},{id,content:content('Early')},e)).status,503);a.equal((await f.req('/api/v1/tasks?limit=25','GET',h,e)).status,200);}
  f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0011_private_records.sql'),'utf8'));a.deepEqual(await list(),{available:true,items:[],nextCursor:null});
+ // Bills share the key and the mount but wait for their own table.
+ const bills='/api/v1/library/bills',none={bills:[],checkup:{on:true,due:'2027-03-24'}};a.deepEqual(await list(env,bills),{available:false});a.deepEqual(await list(env,bills+'/summary'),{available:false});
+ f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0016_bill_records.sql'),'utf8'));
+ a.equal((await send(bills,'POST',{'Idempotency-Key':'b1',Origin:'https://foreign.invalid'},{content:none})).status,403);a.equal((await send(bills,'POST',{'Idempotency-Key':'b1'},{content:none})).status,201);
+ a.equal((await send(bills,'PATCH',{'Idempotency-Key':'b2','If-Match':'"1"'},{content:none})).status,200);a.deepEqual(await list(env,bills+'/summary'),{week:0,late:0,decide:0});
  const create={id,content:content('Synthetic title')};
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1','X-CSRF-Token':'x'.repeat(43)},create)).status,401);a.equal((await send(notes,'POST',{'Idempotency-Key':'n1',Origin:'https://foreign.invalid'},create)).status,403);a.equal((await send(notes,'POST',{},create)).status,400);
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1'},{id,content:content('Large','x'.repeat(32769))})).status,400);
