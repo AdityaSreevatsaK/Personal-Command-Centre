@@ -17,9 +17,10 @@ A change or deletion names the revision it was based on. If the item has moved o
 
 ## A save that was cut off
 
-A save first records an open attempt, then writes everything in one transaction. While an attempt is open, no other planner or Applications write is accepted and no release passes its gate. If the session ends in between, by cancelling, signing out or expiry, nobody could finish it. The next planner write check, homepage summary, reminder list or Applications request of a signed-in person therefore closes it (`settleEndedAttempt`):
+A save first records an open attempt, then writes everything in one transaction. While an attempt is open, no other planner or Applications write is accepted and no release passes its gate. If the session ends in between, by cancelling, signing out, expiry or a raised authority epoch, nobody could finish it. The next planner write check, homepage summary, reminder list or Applications request of a signed-in person therefore closes it (`settleEndedAttempt`):
 
-- Only for tasks and goals, and only when the capture digest proves which session made the save and that session is revoked or expired. A save of a live session, or of one that cannot be identified among the 100 newest ended sessions, is left alone.
+- Only for tasks and goals, and only when the capture digest proves which session made the save and that session is revoked, expired or of an earlier authority epoch. The write transaction requires the current epoch, so a save of an earlier one can no longer be written. A save of a live session, or of one that cannot be identified among the 50 newest ended sessions of its epoch, is left alone. At most 45 sessions are live at once.
+- The digest also covers the configuration revision, which is not stored beside it. A save left open when that revision changes can no longer be matched to its session, so [settle it first](../operations/PAGES-PRODUCTION-CICD.md#switching-on-a-second-computer).
 - Never executed: it becomes `no_effect`. That update and the write transaction both require an open, unused attempt, so only one of them can happen, and a write that arrives late changes nothing. The idempotency key stays spent.
 - Already executed: the ordinary receipt check records it as `committed`. Nothing is written a second time.
 

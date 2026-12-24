@@ -25,11 +25,12 @@ async function fixture(t,{table=true,planner=false}={}){
  const clock=()=>Date.now()-20+ahead,policy={mode:'owner-primary-tasks-v1',origin,ownerId:'fixture-owner',recipient:'fixture-recipient',authorityEpoch:1,recoveryEpoch:1,configRevision:1,cursorKeyHex:'12'.repeat(32)};
  const port={prepare:text=>({bind:(...args)=>({text,args})}),async batch(list){if(hold&&list.some(s=>hold.sql.test(s.text))){const {reached,go}=hold;hold=null;reached();await go;}if(fail&&list.some(s=>fail.test(s.text)))throw Error('failed');db.exec('BEGIN IMMEDIATE');let out;try{out=list.map(({text,args})=>{const q=db.prepare(text);return /^\s*SELECT/i.test(text)||/\bRETURNING\b/.test(text)?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}};});db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}if(lose&&list.some(s=>lose.test(s.text)))throw Error('lost');return out;}};
  const authKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
- const app=createAssembledApplication({origin,db:port,clock,...(planner?{ownerPrimaryProductivity:{db:port,policy,cursorKey:await ownerPrimaryCursorKey(policy)}}:{}),authKey,allowPreferenceWrites:true,readPorts:{},privateRecords:{db:port,box:await createPrivateRecordBox('ab'.repeat(32))},
+ const build=async policy=>createAssembledApplication({origin,db:port,clock,...(planner?{ownerPrimaryProductivity:{db:port,policy,cursorKey:await ownerPrimaryCursorKey(policy)}}:{}),authKey,allowPreferenceWrites:true,readPorts:{},privateRecords:{db:port,box:await createPrivateRecordBox('ab'.repeat(32))},
   oidc:{issuer,clientId:'fixture-client',authorizationEndpoint:issuer+'/authorize',redirectUri:origin+'/api/v1/auth/callback',owner:{ownerId:'fixture-owner',issuer,subject:'fixture-subject'}},
   verifier:{async exchangeVerified(x){const s=Math.floor(Date.now()/1000);return {iss:x.issuer,sub:'fixture-subject',aud:x.clientId,nonce:x.nonce,iat:s-2000,exp:s+300};}},
   scopeAuthority:{async resolve(p,epoch){return granted&&{ownerId:p.ownerId,sessionId:p.sessionId,authorityEpoch:epoch,recipientScope:'fixture-recipient',recoveryEpoch:1,configRevision:1,expiresAtMs:p.expiresAtMs,displayName:'Sample Owner'};}},
   assets:async()=>new Response('app',{headers:{'Content-Type':'text/html'}})});
+ let app=await build(policy);
  // One browser: it keeps cookies as a real one would.
  const browser=(jar=new Map())=>{
   const self={jar,copy:()=>browser(new Map(jar)),forgetSession(){jar.delete('__Host-pcc-session');return self;},
@@ -56,7 +57,9 @@ async function fixture(t,{table=true,planner=false}={}){
  const settle=()=>db.exec('UPDATE auth_remembered_browser SET rotated_at=rotated_at-61000,expires_at=expires_at-61000 WHERE rotated_at IS NOT NULL');
  // An owner session of a given age, issued by the real storage.
  const aged=async ms=>{const now=Date.now()-ms,token=randomSecret(),who={ownerId:'fixture-owner',issuer,subject:'fixture-subject',authorityEpoch:1};a.ok(await createAuthStorage(port,authKey).session.create(await hashSecret(token),{...who,sessionId:randomSecret(),issuedAtMs:now,expiresAtMs:now+8*HOUR,csrf:randomSecret(),revoked:false},{...who,active:true},now,5));return browser(new Map([['__Host-pcc-session',token]]));};
- return {db,aged,browser,row,settle,grant:x=>granted=x,lose:x=>lose=x,fail:x=>fail=x,behind:ms=>ahead=ms,
+ // As the owner would: the database and the deployed configuration move on together.
+ const raise=async epoch=>{db.exec(`UPDATE auth_owner_authority SET epoch=${epoch};UPDATE app_owner_scope SET authority_epoch=${epoch};UPDATE tx_authority SET authority_epoch=${epoch}`);app=await build({...policy,authorityEpoch:epoch});};
+ return {db,aged,browser,row,settle,raise,grant:x=>granted=x,lose:x=>lose=x,fail:x=>fail=x,behind:ms=>ahead=ms,
   // Stops the next batch that holds this statement, until it is let go.
   hold(sql){let reached,go;const stopped=new Promise(r=>reached=r),wait=new Promise(r=>go=r);hold={sql,reached,go:wait};return {stopped,go};},
   attempts:()=>db.prepare('SELECT state,execution_used AS used FROM tx_attempt ORDER BY rowid').all().map(x=>x.state+x.used),
@@ -207,6 +210,16 @@ test('cancelling during a planner save ends it without effect or keeps its one r
  // A session that simply ran out, with a save whose admission was never acknowledged.
  const old=await f.aged(8*HOUR-3000);f.lose(/INSERT INTO tx_attempt/);a.equal((await old.save(id,{op:'reopen'},4)).status,503);f.lose(null);
  a.equal(await owner.writable(),false);await new Promise(r=>setTimeout(r,3100));a.equal(await owner.writable(),true);a.equal(f.attempts().at(-1),'no_effect0');
+});
+test('raising the authority epoch settles a save it cut off, though its session is neither revoked nor expired',async t=>{
+ const f=await fixture(t,{planner:true}),owner=f.browser();await owner.signIn();const b=await f.browser().setUp(await owner.link());
+ const body={title:'Synthetic task',due:null,priority:'normal',category:null},{id}=(await owner.save(null,body)).data;
+ const stop=f.hold(/execution_used=1 WHERE/),saving=b.save(id,{op:'complete'},1);await stop.stopped;
+ await f.raise(2);const before=f.planner();
+ // The epoch alone stops the late batch: its session is still live and its attempt still open.
+ stop.go();a.notEqual((await saving).status,200);a.equal(f.planner(),before);a.deepEqual(f.attempts(),['committed1','open0']);a.equal(f.sessions(),1);
+ await owner.forgetSession().signIn();a.equal(await owner.writable(),true);a.deepEqual(f.attempts(),['committed1','no_effect0']);
+ a.equal(f.planner(),before);a.equal((await owner.save(id,{op:'complete'},1)).status,200);
 });
 test('of two planner edits of one version the later is refused as a clash and leaves nothing open',async t=>{
  const f=await fixture(t,{planner:true}),owner=f.browser();await owner.signIn();const b=await f.browser().setUp(await owner.link());
