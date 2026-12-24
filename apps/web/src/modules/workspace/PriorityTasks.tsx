@@ -48,7 +48,7 @@ export function DayCounts({totals:{carried,open,done,cleared}}:{totals:DayTotals
 const Tick=()=><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>;
 // `tasks` is absent when this page cannot tick: an older reply carries no revisions.
 export function PriorityList({rows,tasks,state,now}:{rows:readonly DayRow[];tasks:TaskActions|undefined;state:TaskActionState;now:number}){
- const busy=state.phase!=='idle'&&state.phase!=='refused';
+ const busy=!['idle','refused','changed'].includes(state.phase);
  return <ul>{rows.map(({doneAt,next,first,revision,...item})=>{
   const done=doneAt!==null,task=item.kind==='task'&&revision!==undefined?{...item,revision}:null,offered=tasks!==undefined&&task!==null&&(done||canTick(item,now));
   const change=()=>{if(tasks&&task&&!busy)void (done?tasks.undo(task):tasks.tick(task));};
@@ -66,5 +66,5 @@ export function TaskNotice({tasks,state:{phase,title,last,unknown},cleared}:{tas
  const spoken=phase!=='idle'||!last||last.state==='gone'?'':last.state==='open'?'Back on the list: '+last.task.title+'.':'Done: '+last.task.title+'.'+(cleared?' Everything on today’s list is done.':'');
  return <><p className="home-hidden" role="status">{spoken}</p>
   {unsure?<div className="home-task-notice" role="alert"><p>“{title}” was sent, but the planner hasn’t confirmed it. It won’t be sent twice.</p><button type="button" disabled={phase==='checking'} onClick={()=>void tasks.check()}>{phase==='checking'?'Checking…':'Check if it was saved'}</button></div>
-  :phase==='refused'||unknown?<div className="home-task-notice" role="alert"><p>{unknown?'“'+title+'” couldn’t be confirmed. Your list now shows what the planner has.':'“'+title+'” wasn’t changed, and nothing was sent. Try again, or open it in your planner.'}</p><button type="button" onClick={tasks.dismiss}>Dismiss</button></div>:null}</>;
+  :phase==='refused'||phase==='changed'||unknown?<div className="home-task-notice" role="alert"><p>{phase==='changed'?'“'+title+'” was changed or deleted in another tab or device, so nothing was overwritten. Your list now shows what the planner has.':unknown?'“'+title+'” couldn’t be confirmed. Your list now shows what the planner has.':'“'+title+'” wasn’t changed, and nothing was sent. Try again, or open it in your planner.'}</p><button type="button" onClick={tasks.dismiss}>Dismiss</button></div>:null}</>;
 }
