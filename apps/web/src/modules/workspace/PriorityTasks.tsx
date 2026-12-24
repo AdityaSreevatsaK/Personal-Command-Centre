@@ -1,9 +1,10 @@
-import React,{useEffect,useRef,useSyncExternalStore} from 'react';
-import {beforeToday,type DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
+import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {beforeToday,indiaDateKey,type DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
 import {formatPlannerDeadline,formatPlannerTime} from '../productivity/planner-presentation';
-import type {TaskActions,TaskActionState} from '../productivity/task-actions';
+import type {TaskActions,TaskActionState,TaskResult} from '../productivity/task-actions';
 import {canTick} from '../productivity/task-moves';
 import type {DayRow,DayTotals} from './home-day';
+import {HomeIcon} from './HomeIcon';
 import type {Reading} from './resilient-read';
 import {workspaceHref} from './workspace-navigation';
 import './home-tasks.css';
@@ -16,8 +17,20 @@ export function useTaskActions(tasks:TaskActions|undefined,{data,pending,failure
  useEffect(()=>{if(data&&!pending&&!failure)tasks?.reread();},[tasks,data]);
  return state;
 }
+// One warm light a day, when the last task is ticked here. Only the date is kept, on this device.
+const lightKey='pcc.home.light.v1';
+export function useClearedLight(cleared:boolean,last:TaskResult|null):boolean{
+ const [lit,setLit]=useState(false);
+ useEffect(()=>{
+  if(!cleared){setLit(false);return;}
+  const today=indiaDateKey(Date.now());if(last?.state!=='done'||indiaDateKey(last.at)!==today)return;
+  // Without storage the day cannot be remembered, so the light is left out rather than repeated.
+  try{if(localStorage.getItem(lightKey)===today)return;localStorage.setItem(lightKey,today);setLit(true);}catch{/* decoration only */}
+ },[cleared,last]);
+ return lit;
+}
 export function DayCounts({totals:{carried,open,done,cleared}}:{totals:DayTotals}){
- return <p className="home-priority-counts">{carried>0&&<span><strong>{carried}</strong> carried over</span>}{cleared?<span className="home-all-done"><strong>All done</strong></span>:done>0?<span><strong>{done} of {done+open}</strong> done</span>:<span><strong>{open-carried}</strong> due today</span>}</p>;
+ return <p className="home-priority-counts">{carried>0&&<span><strong>{carried}</strong> carried over</span>}{cleared?<span className="home-all-done"><HomeIcon name="sun"/><strong>All done</strong></span>:done>0?<span><strong>{done} of {done+open}</strong> done</span>:<span><strong>{open-carried}</strong> due today</span>}</p>;
 }
 const Tick=()=><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>;
 // `tasks` is absent when this page cannot tick: an older reply carries no revisions.

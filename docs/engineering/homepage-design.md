@@ -63,3 +63,4 @@ Today's priorities can tick a task off, with Undo. The change is the planner's o
 - The reply has two forms. The page asks for the second, with revisions and the tasks finished today, through the `X-PCC-Daily-Priorities` header. Without the header the first form is sent unchanged, so a tab left open across the release keeps working; an older server ignores the header, and the page then shows its list without ticks. Neither case is an error.
 - "All done" needs a reply with nothing open in its totals, which count goals and the tasks the list leaves out.
 - "Carried over" is said on the homepage for what the planner calls overdue, and only for an earlier day. An item due earlier today is still today's.
+- When the last task of the day is ticked here, the card shows one warm light for a few seconds: behind the words, once a day, still with reduced motion. Only the date it was last shown is kept, on the device (`pcc.home.light.v1`).

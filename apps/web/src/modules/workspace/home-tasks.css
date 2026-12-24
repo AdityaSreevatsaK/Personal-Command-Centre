@@ -18,6 +18,13 @@
 .home-task-notice{margin-top:14px;padding:14px 16px;border-radius:14px;background:var(--pale)}
 .home-panel .home-task-notice p{margin:0 0 10px;color:var(--text)}
 .home-week ul li[data-done=true]{color:var(--subtext);font-weight:400}.home-week ul li[data-done=true]>span:first-child{text-decoration:line-through;text-decoration-thickness:1px}
+.home-priority-counts .home-all-done{display:inline-flex;align-items:center;gap:6px;background:var(--warm-soft)}.home-all-done svg{width:16px;height:16px;color:var(--warm)}
+/* The cleared-day light: behind the words, on the card alone, and gone after a few seconds.
+   With reduced motion it is a still glow. */
+.home-today[data-light=true]{isolation:isolate}
+.home-today[data-light=true]::before{content:'';position:absolute;z-index:-1;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(ellipse 75% 210px at 72% 0,var(--day-light),transparent)}
+.pcc-workspace{--day-light:#ffb15c5c}.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]){--day-light:#ffb15c38}
+@media(prefers-reduced-motion:no-preference){.home-today[data-light=true]::before{animation:home-day-light 5.5s ease-in-out both}@keyframes home-day-light{0%,100%{opacity:0}35%,60%{opacity:1}}}
 @media(max-width:600px){
  .home-priority-row.home-task{grid-template-columns:36px minmax(0,1fr);align-content:center;min-height:88px;padding:8px 0}
  .home-task>:is(.home-tick,.home-priority-mark){grid-row:1/3}
