@@ -252,7 +252,8 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
  function sighted(){if(visible()){wake();return;}rest();hand.release();if(previewing)arrive();if(held)void change();else if(ready)settle();}
  function measure(){
   arc={left:track.offsetLeft,top:track.offsetTop,width:track.offsetWidth,height:track.offsetHeight};
- for(const item of strips)item.tile=0;for(const sheet of sheets)if(sheet.painted())sheet.clear();paint();}
+  for(const item of strips)item.tile=0;for(const sheet of sheets)if(sheet.painted())sheet.clear();paint();
+ }
  let width=0,height=0,sizing=0;
  const sight=new IntersectionObserver(entries=>{seen=entries.at(-1)?.isIntersecting??true;sighted();}),size=new ResizeObserver(()=>{
   if(!ready||host.clientWidth===width&&host.clientHeight===height)return;width=host.clientWidth;height=host.clientHeight;cancelAnimationFrame(sizing);sizing=requestAnimationFrame(measure);

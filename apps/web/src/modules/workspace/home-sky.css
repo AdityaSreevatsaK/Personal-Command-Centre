@@ -63,9 +63,10 @@
 .pcc-workspace .sky-handle:focus-visible{outline:none}.sky-handle:focus-visible::after{opacity:1;outline:3px solid #0b1226;border-width:3px}
 .home-greeting[data-sky=living] .home-hello{pointer-events:none}.home-greeting[data-sky=living] .home-hello>*{pointer-events:auto}.home-greeting[data-sky=living] :is(.home-next,.home-clock){z-index:1}
 .home-greeting[data-preview=true] .sky-arc{stroke-opacity:.4}
-.home-greeting[data-sky=living] .home-clock[data-preview=true]{box-sizing:border-box;background:#2b1d0ce0;border-color:#ffd59a;color:#ffd59a}
-.home-clock[data-preview=true] strong{display:flex;justify-content:flex-end}.home-clock[data-preview=true] span{white-space:nowrap}
-@media(max-width:900px){.home-clock[data-preview=true] strong{justify-content:flex-start}}
+/* The longest time, unseen and without height, keeps the box one width at every hour. */
+.home-clock strong::before{content:'10:00 pm';display:block;height:0;overflow:hidden;visibility:hidden}
+.home-clock span{position:relative;white-space:nowrap}.home-clock span i{font-style:normal;visibility:hidden}.home-clock span b{position:absolute;inset:0;font-weight:inherit}
+.home-greeting[data-sky=living] .home-clock[data-preview=true]{background:#2b1d0ce0;border-color:#ffd59a;color:#ffd59a}
 /* The words keep a shade of their own above the sun. It only darkens what is brighter than itself,
    so it shows where the sun, its glow or the moon passes behind them and is lost in the sky elsewhere. */
 .home-greeting[data-sky=living] .home-hello{text-shadow:0 0 2px var(--veil),0 0 5px var(--veil),0 1px 14px var(--veil)}
