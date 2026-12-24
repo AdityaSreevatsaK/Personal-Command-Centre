@@ -10,6 +10,6 @@ The opt-in `public-news-cache-v1` design (configuration mode `public-metadata-ca
 
 ## Festivals page
 
-The default list shows major festivals only and starts at the current IST month; dates before today sit behind the "Earlier dates" button. Every reviewed calendar date has a picture; a date without one would show a neutral motif, and a test rejects that for the reviewed calendar.
+The Festivals page opens on the Hindu festivals; major festivals and the other lists are one click away. A linked date opens among all dates. Each list starts at the current IST month; dates before today sit behind the "Earlier dates" button. Every reviewed calendar date has a picture; a date without one would show a neutral motif, and a test rejects that for the reviewed calendar.
 
 Pictures are public domain, CC0, CC BY or CC BY-SA works, shipped as 512x640 WebP without metadata. `festival-images.ts` holds the alt text and credits, which the page lists under "Picture credits". Credits for CC BY and CC BY-SA works link the licence and say the picture was cropped. To add or change one, check the licence on the work's own record, then update that file, the name list in `packages/shared-core/festival-assets.ts` and the SHA-256 map in `scripts/pcc-festival-assets.mjs`. The API and the package check accept only those exact names. A package may hold at most 96 files and 8 MB.
