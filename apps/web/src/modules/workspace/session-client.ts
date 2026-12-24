@@ -86,12 +86,15 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
    scopeBatches.delete(batch);
   }
  }
- async function logout(){
-  const key=credential?.instanceKey;if(!key||!current(key))return;
+ // True only when the server confirmed it. On a remembered computer an expired session cannot
+ // sign out, and opening a page would sign it in again, so that must not look like success.
+ async function logout():Promise<boolean>{
+  const key=credential?.instanceKey,remembered=credential?.remembered===true;if(!key)return false;
+  if(!current(key)){if(!closed&&remembered)emit('anonymous','Your session had already ended, so this computer is not signed out yet. Open Taiyou Home again, then sign out.');return false;}
   const csrf=credential!.csrf;operation?.abort();clear();const abort=new AbortController();operation=abort;emit('signing-out');
-  try{const r=await call('/api/v1/auth/logout',{method:'POST',headers:{'X-CSRF-Token':csrf},signal:abort.signal});if(closed||operation!==abort)return;
-   if(r.status!==204)throw Error('UNAVAILABLE');retire('anonymous','Signed out.');
-  }catch{if(!closed&&operation===abort)retire('unavailable','Sign-out could not be confirmed. Verify session again.');}
+  try{const r=await call('/api/v1/auth/logout',{method:'POST',headers:{'X-CSRF-Token':csrf},signal:abort.signal});if(closed||operation!==abort)return r.status===204;
+   if(r.status!==204)throw Error('UNAVAILABLE');retire('anonymous','Signed out.');return true;
+  }catch{if(!closed&&operation===abort)retire('unavailable','Sign-out could not be confirmed. Verify session again.');return false;}
  }
  return Object.freeze({getSnapshot:()=>snapshot,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},verify,verifyCurrent,logout,current,canAccess:(key:string,id:FeatureId)=>current(key)&&credential!.capabilities.includes(id),verifyFeature:async(key:string,id:FeatureId,signal:AbortSignal)=>current(key)&&credential!.capabilities.includes(id)&&await verifyCurrent(key,signal)&&current(key),canWritePreferences:(key:string)=>current(key)&&credential!.preferencesWritable,csrfFor:(key:string)=>current(key)?credential!.csrf:null,invalidate:(key:string)=>{if(current(key))retire('unavailable','Access ended or could not be verified.');},dispose:()=>{if(!closed){closed=true;retire('unavailable','Session closed.');listeners.clear();}}});
 }
