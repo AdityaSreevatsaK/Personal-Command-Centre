@@ -146,7 +146,7 @@ test('week strip colours stay readable in every theme',()=>{
  }
 });
 test('graph colours stand out from the panel and from each other, also with colour blindness',()=>{
- const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8'),roles=['data','second','average','target','highlight'];
+ const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8'),roles=['data','second','third','average','target','highlight'];
  const linear=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).map(x=>{const v=parseInt(x,16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
  const times=(m,v)=>m.map(row=>row.reduce((sum,x,i)=>sum+x*v[i],0)),lum=c=>times([[.2126,.7152,.0722]],c)[0];
  const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);

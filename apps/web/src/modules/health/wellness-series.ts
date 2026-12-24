@@ -32,11 +32,17 @@ export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,ra
  }
  return Object.freeze({unit,points:Object.freeze(points),recorded:values.length,total});
 }
+// Readings more than this many days apart are joined by a fainter line: little is known in between.
+export const LONG_GAP_DAYS=7;
+export const longGap=(from:string,to:string)=>between(from,to)>LONG_GAP_DAYS;
+// The only point a series draws, which no line can show, or null.
+export function lonePoint({points}:Series):number|null{const drawn=points.flatMap((p,i)=>p.value===null?[]:[i]);return drawn.length===1?drawn[0]!:null;}
 // Where the line from the last reading before the period crosses the period's first day.
-export function carriedIn(days:readonly WellnessDay[],metric:WellnessMetric,start:string,today:string):number|null{
+export type Entry=Readonly<{value:number;long:boolean}>;
+export function carriedIn(days:readonly WellnessDay[],metric:WellnessMetric,start:string,today:string):Entry|null{
  const before=days.filter(day=>day.date<start&&(day[metric]??null)!==null).at(-1),first=inRange(days,metric,start,today)[0];
  if(!before||!first)return null;
- const from=before[metric]!;return Math.round(from+(first.value-from)*between(before.date,start)/between(before.date,first.date));
+ const from=before[metric]!;return {value:Math.round(from+(first.value-from)*between(before.date,start)/between(before.date,first.date)),long:longGap(before.date,first.date)};
 }
 // Days each trend value averages, ending on its point, for daily, weekly and monthly charts.
 export const TREND_DAYS={day:7,week:28,month:91} as const;
@@ -73,8 +79,10 @@ export function rateBmi(bmi:number):Rating{
 }
 export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,heightMm));
 // Blood sugar in mg/dL: the value each band starts at. PP is two hours after a meal.
-// Fasting allows 10% over the 100 mg/dL guide: up to 110 is normal.
-export const SUGAR_LIMITS={fbs:{low:70,above:111,high:126},pp:{low:70,above:140,high:200}} as const;
+// Fasting allows 10% over the 100 mg/dL guide: up to 110 is normal. RBS is taken at any
+// time, whatever was eaten, so it uses the same general guide as PP.
+export const SUGAR_LIMITS={fbs:{low:70,above:111,high:126},pp:{low:70,above:140,high:200},rbs:{low:70,above:140,high:200}} as const;
+export type Sugar=keyof typeof SUGAR_LIMITS;
 // Blood pressure in mmHg. Low is under either number; the other bands start at either.
 export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},above:{systolic:120,diastolic:80},high:{systolic:140,diastolic:90}} as const;
 // A raised number outweighs a low one.
@@ -83,7 +91,7 @@ function band(high:boolean,above:boolean,low:boolean):Rating{
  if(above)return {level:'caution',label:'Above range'};
  return low?{level:'caution',label:'Low'}:{level:'good',label:'Normal'};
 }
-export function rateSugar(value:number,metric:'fbs'|'pp'):Rating{const limit=SUGAR_LIMITS[metric];return band(value>=limit.high,value>=limit.above,value<limit.low);}
+export function rateSugar(value:number,metric:Sugar):Rating{const limit=SUGAR_LIMITS[metric];return band(value>=limit.high,value>=limit.above,value<limit.low);}
 export function ratePressure(systolic:number,diastolic:number):Rating{
  const {low,above,high}=PRESSURE_LIMITS;
  return band(systolic>=high.systolic||diastolic>=high.diastolic,systolic>=above.systolic||diastolic>=above.diastolic,systolic<low.systolic||diastolic<low.diastolic);
@@ -123,7 +131,7 @@ export function parseWeight(text:string):number|null{const s=text.trim();if(!/^\
 export function parseSteps(text:string):number|null{const s=text.trim();if(!/^\d{1,7}$/.test(s))return null;const steps=Number(s);return validValue('steps',steps)?steps:null;}
 export const kilograms=(grams:number)=>(grams/1000).toLocaleString('en-GB',{maximumFractionDigits:2});
 export function parseReading(text:string,metric:Vital):number|null{const s=text.trim();if(!/^\d{1,4}$/.test(s))return null;const value=Number(s);return validReading(metric,value)?value:null;}
-const UNITS_OF:Readonly<Record<Vital,string>>={fbs:'mg/dL',pp:'mg/dL',systolic:'mmHg',diastolic:'mmHg'};
+const UNITS_OF:Readonly<Record<Vital,string>>={fbs:'mg/dL',pp:'mg/dL',rbs:'mg/dL',systolic:'mmHg',diastolic:'mmHg'};
 export const formatValue=(value:number,metric:WellnessMetric)=>metric==='weightG'?kilograms(value)+' kg':metric==='steps'?value.toLocaleString('en-GB')+(value===1?' step':' steps'):value.toLocaleString('en-GB')+' '+UNITS_OF[metric];
 export const formatPressure=(systolic:number,diastolic:number)=>systolic+'/'+diastolic+' mmHg';
 export const formatDay=(day:string,year=true)=>date(day)?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',...(year?{year:'numeric' as const}:{}),timeZone:'UTC'}).format(new Date(day+'T00:00:00Z')):'';

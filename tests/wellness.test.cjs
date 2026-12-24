@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -141,6 +141,7 @@ test('height and targets are stored sealed and a rename keeps them',async t=>{
 test('sugar and blood pressure ranges change exactly at their limits',()=>{
  a.deepEqual([69,70,110,111,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
  a.deepEqual([69,70,139,140,199,200].map(x=>rateSugar(x,'pp').label),['Low','Normal','Normal','Above range','Above range','High']);
+ a.deepEqual([69,70,139,140,199,200].map(x=>rateSugar(x,'rbs').label),['Low','Normal','Normal','Above range','Above range','High']);
  const pressures=[[89,70],[100,59],[90,60],[119,79],[120,70],[110,80],[139,89],[140,70],[110,90],[150,55]];
  a.deepEqual(pressures.map(([s,d])=>ratePressure(s,d).label),['Low','Low','Normal','Normal','Above range','Above range','Above range','High','High','High']);
 });
@@ -160,10 +161,31 @@ test('readings are stored sealed beside older days, and half a blood pressure is
  a.deepEqual((await send([row('fbs',91),row('systolic',118),row('diastolic',76),{...row('pp',150),date:day.date}])).data.imported,{added:3,duplicates:0,conflicts:1});
  a.deepEqual(await load(),[{...old,fbs:91,systolic:118,diastolic:76},day]);
 });
+test('a day saved before RBS existed still reads, and RBS is added beside its other values',async t=>{
+ const f=await fixture(t);await f.put(profile(1,'Synthetic One'));
+ const [{id}]=(await f.get('')).data.profiles,load=async()=>(await f.get('/'+id+'/days')).data.days,old={date:'2026-01-30',weightG:null,steps:null,fbs:97,pp:151};
+ await f.put({command:'save-day',profileId:id,day:old,expected:0});a.deepEqual(await load(),[old]);
+ const row=(date,value)=>({date,metric:'rbs',value});
+ a.deepEqual((await f.put({command:'import-days',profileId:id,rows:[row('2026-01-30',133),row('2026-01-31',142)]})).data.imported,{added:2,duplicates:0,conflicts:0});
+ a.deepEqual(await load(),[{...old,rbs:133},{date:'2026-01-31',weightG:null,steps:null,rbs:142}]);
+ a.equal((await f.put({command:'save-day',profileId:id,day:{...old,rbs:9},expected:2})).status,400);
+});
+test('FBS, PP and RBS are averaged apart, a single reading is found, and only long gaps are faint',()=>{
+ const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-01-31';
+ const days=[day('2026-01-01',{fbs:90}),day('2026-01-10',{fbs:100,pp:150}),day('2026-01-12',{rbs:190}),day('2026-01-20',{fbs:110,pp:170})];
+ a.deepEqual(['fbs','pp','rbs'].map(metric=>summarise(days,metric,'all',today).average),[100,160,190]);
+ a.deepEqual(['fbs','pp','rbs'].map(metric=>lonePoint(buildSeries(days,metric,'all',today))),[null,null,11]);
+ a.deepEqual([longGap('2026-01-01','2026-01-08'),longGap('2026-01-01','2026-01-09')],[false,true]);
+ a.deepEqual(carriedIn(days,'fbs','2026-01-15',today),{value:105,long:true});
+ a.equal(carriedIn(days,'rbs','2026-01-15',today),null);
+});
 test('CSV: sugar and blood pressure columns are optional and pressure stays paired',()=>{
  const table=read('Date,FBS,PP,Sys,Dia\n2026-01-02,95,140.0,120,80\n2026-01-03,5.4,,120,\n2026-01-04,,,130,85\n2026-01-04,,,130,90\n');
  const result=normalisePacer(table,{...mapped,stepsColumn:null,weightColumn:null,fbsColumn:1,ppColumn:2,systolicColumn:3,diastolicColumn:4});
  a.deepEqual(result.rows.map(x=>[x.date,x.metric,x.value]),[['2026-01-02','diastolic',80],['2026-01-02','fbs',95],['2026-01-02','pp',140],['2026-01-02','systolic',120]]);
+ // The same file with an RBS column chosen adds only RBS rows; without one, nothing above changes.
+ const random=normalisePacer(read('Date,FBS,RBS\n2026-01-02,95,133\n2026-01-03,,7.4\n'),{...mapped,stepsColumn:null,weightColumn:null,fbsColumn:1,rbsColumn:2});
+ a.deepEqual([random.rows.map(x=>[x.metric,x.value]),random.issues.map(x=>[x.line,x.code])],[[['fbs',95],['rbs',133]],[[3,'INVALID_RBS']]]);
  a.deepEqual(result.issues.map(x=>[x.line,x.code]),[[3,'INVALID_FBS'],[3,'INVALID_PRESSURE'],[4,'CONFLICT'],[5,'CONFLICT']]);
 });
 test('the figure above a graph averages the recorded days of the period, and a lone reading is not an average',()=>{

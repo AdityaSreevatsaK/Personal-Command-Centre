@@ -3,8 +3,8 @@ import React from 'react';
 import type {Vital,WellnessDay} from '../../../../api/src/modules/health/wellness';
 import {buildSeries,carriedIn,formatDay,formatPressure,formatValue,ratePressure,rateSugar,rangeStart,summarise,type Rating,type WellnessRange} from './wellness-series';
 import {WellnessChart} from './WellnessChart';
-const SUGAR=[{metric:'fbs',name:'FBS'},{metric:'pp',name:'PP'}] as const;
-export const hasSugar=(day:WellnessDay)=>day.fbs!==undefined||day.pp!==undefined;
+const SUGAR=[{metric:'fbs',name:'FBS',full:'Fasting (FBS)'},{metric:'pp',name:'PP',full:'Post meal (PP)'},{metric:'rbs',name:'RBS',full:'Random (RBS)'}] as const;
+export const hasSugar=(day:WellnessDay)=>SUGAR.some(({metric})=>day[metric]!==undefined);
 export const hasPressure=(day:WellnessDay)=>day.systolic!==undefined;
 export function Level({rating}:{rating:Rating}){return <span className="wellness-level" data-level={rating.level}>{rating.label}</span>;}
 export function Figure({label,value,detail,rating=null}:{label:string;value:string;detail?:string|undefined;rating?:Rating|null}){return <div className="wellness-figure"><dt>{label}</dt><dd>{value}{rating&&<Level rating={rating}/>}{detail&&<small>{detail}</small>}</dd></div>;}
@@ -31,8 +31,9 @@ export function VitalCharts({days,range,today,period}:{days:readonly WellnessDay
  const start=rangeStart(days,range,today),of=(metric:Vital)=>({series:buildSeries(days,metric,range,today),summary:summarise(days,metric,range,today),enters:carriedIn(days,metric,start,today)});
  const sugar=days.some(hasSugar),pressure=days.some(hasPressure),empty='No reading recorded '+period+'.';
  if(!sugar&&!pressure)return null;
+ const sugars=SUGAR.map(({metric,name,full})=>({name:full,short:name,...of(metric)}));
  return <div className="wellness-charts">
-  {sugar&&<section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...of('fbs')} metric="fbs" title="Blood sugar" name="Fasting (FBS)" second={{name:'Post meal (PP)',...of('pp')}} empty={empty}/></section>}
-  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...of('systolic')} metric="systolic" title="Blood pressure" name="Systolic (upper)" second={{name:'Diastolic (lower)',...of('diastolic')}} empty={empty}/></section>}
+  {sugar&&<section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...sugars[0]!} others={sugars.slice(1)} metric="fbs" title="Blood sugar" empty={empty}/></section>}
+  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...of('systolic')} metric="systolic" title="Blood pressure" name="Systolic (upper)" others={[{name:'Diastolic (lower)',...of('diastolic')}]} empty={empty}/></section>}
  </div>;
 }

@@ -14,7 +14,7 @@ type Open=Readonly<{kind:'add'|'import'|'targets'}>|Readonly<{kind:'edit'|'delet
 const RANGES:readonly Readonly<{value:WellnessRange;label:string}>[]=[{value:7,label:'7 days'},{value:30,label:'30 days'},{value:90,label:'90 days'},{value:'all',label:'All time'}],BATCH=30;
 const amount=(day:WellnessDay,metric:'weightG'|'steps')=>day[metric]===null?'Not recorded':formatValue(day[metric],metric);
 const typedVitals=(day:WellnessDay|null)=>Object.fromEntries(VITAL_KEYS.map(key=>[key,day?.[key]===undefined?'':String(day[key])])) as Record<Vital,string>;
-const READINGS:readonly Readonly<{key:Vital;label:string}>[]=[{key:'fbs',label:'Fasting sugar (FBS), mg/dL'},{key:'pp',label:'After-meal sugar (PP), mg/dL'},{key:'systolic',label:'BP systolic (upper)'},{key:'diastolic',label:'BP diastolic (lower)'}];
+const READINGS:readonly Readonly<{key:Vital;label:string}>[]=[{key:'fbs',label:'Fasting sugar (FBS), mg/dL'},{key:'pp',label:'After-meal sugar (PP), mg/dL'},{key:'rbs',label:'Random sugar (RBS), mg/dL'},{key:'systolic',label:'BP systolic (upper)'},{key:'diastolic',label:'BP diastolic (lower)'}];
 function EntryForm({client,write,data,today,day,onDone}:Omit<Props,'fresh'|'profile'>&{day:WellnessDay|null;onDone:()=>void}){
  const [date,setDate]=useState(day?.date??today),[weight,setWeight]=useState(day?.weightG==null?'':String(day.weightG/1000)),[steps,setSteps]=useState(day?.steps==null?'':String(day.steps)),[error,setError]=useState(''),[vitals,setVitals]=useState(()=>typedVitals(day));
  const first=useOpeningFocus<HTMLInputElement>(),save=useCheckedSave(client,write,onDone),current=data.days.find(x=>x.date===date)??null,saved=day?null:current;

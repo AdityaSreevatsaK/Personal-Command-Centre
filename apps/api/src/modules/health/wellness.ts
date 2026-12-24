@@ -2,9 +2,9 @@
 // rules for combining days. Pure functions: no storage, network or logging.
 // The limits are technical bounds, not clinical ranges or advice.
 import {date,opaque,validValue} from './domain';
-// Blood sugar (fasting and post prandial) is in mg/dL, blood pressure in mmHg.
+// Blood sugar (fasting, post prandial and random) is in mg/dL, blood pressure in mmHg.
 // Technical input limits that catch a slip or another unit; not clinical ranges.
-export const VITALS={fbs:{min:10,max:1000},pp:{min:10,max:1000},systolic:{min:40,max:300},diastolic:{min:20,max:200}} as const;
+export const VITALS={fbs:{min:10,max:1000},pp:{min:10,max:1000},rbs:{min:10,max:1000},systolic:{min:40,max:300},diastolic:{min:20,max:200}} as const;
 export type Vital=keyof typeof VITALS;
 export const VITAL_KEYS=Object.freeze(Object.keys(VITALS)) as readonly Vital[];
 export type WellnessMetric='weightG'|'steps'|Vital;
