@@ -1,0 +1,83 @@
+// A snowball pushed along an edge by the pointer. Lengths in CSS pixels, time in seconds.
+import {clamp,noise,type Bank,type Tone,edgeDrop,slump,touch} from './snow-drift';
+export const BALL_BOX=88;
+export type Crumb={x:number;y:number;vx:number;vy:number;size:number;age:number};
+export type Ball={
+ x:number;y:number;speed:number;fall:number;radius:number;mass:number;turn:number;
+ state:'held'|'free'|'falling'|'tipping';age:number;pushed:number;side:number;readonly most:number;readonly seed:number;crumbs:Crumb[];
+};
+const START=2.4,PACKED=.4,CRUMB_LIFE=.45;
+export const newBall=(x:number,side:number,most:number,seed:number):Ball=>({x,y:0,speed:side*40,fall:0,radius:START,mass:START*START,turn:0,state:'held',age:0,pushed:x,side,most,seed,crumbs:[]});
+// Takes the snow the ball has just rolled over, all but a few thin traces, and packs it on.
+function gather(ball:Ball,bank:Bank,before:number){
+ const {now}=bank,ahead=ball.side*ball.radius*.35,a=Math.max(0,Math.floor(Math.min(before,ball.x)+Math.min(0,ahead))),b=Math.min(bank.width-1,Math.ceil(Math.max(before,ball.x)+Math.max(0,ahead)));
+ let taken=0;
+ for(let x=a;x<=b;x++){const film=Math.max(0,noise(x*.23+bank.seed,11)*2.4-1.35),here=now[x]!;if(here>film){taken+=here-film;now[x]=film;touch(bank,x);}}
+ if(taken<=0)return 0;
+ ball.mass+=taken*PACKED/Math.PI*2;
+ slump(bank,a-22,b+22);
+ return taken;
+}
+// Moves the ball on by `dt`. Returns false once it has gone.
+export function stepBall(ball:Ball,bank:Bank,dt:number,random:()=>number):boolean{
+ ball.age+=dt;
+ for(const crumb of ball.crumbs){crumb.age+=dt;crumb.vy+=620*dt;crumb.x+=crumb.vx*dt;crumb.y+=crumb.vy*dt;}
+ ball.crumbs=ball.crumbs.filter(crumb=>crumb.age<CRUMB_LIFE);
+ if(ball.state==='falling'||ball.state==='tipping'){
+  ball.fall+=(ball.state==='falling'?1250:300)*dt;ball.y+=ball.fall*dt;ball.x+=ball.speed*dt;ball.turn+=ball.speed*dt/ball.radius;
+  return ball.age<(ball.state==='falling'?.55:.3);
+ }
+ const before=ball.x;
+ if(ball.state==='held'){
+  // The pointer pushes from behind, so the ball runs just ahead of it. Critically damped: no wobble.
+  const goal=clamp(ball.pushed+ball.side*(ball.radius*.8+1),-4,bank.width+4);
+  for(let left=dt;left>0;left-=.004){const t=Math.min(left,.004);ball.speed+=(420*(goal-ball.x)-41*ball.speed)*t;ball.speed=clamp(ball.speed,-1900,1900);ball.x+=ball.speed*t;}
+ }else{
+  ball.speed-=Math.sign(ball.speed)*Math.min(Math.abs(ball.speed),(120+Math.abs(ball.speed)*1.1)*dt);ball.x+=ball.speed*dt;
+ }
+ ball.turn+=(ball.x-before)/ball.radius;
+ const taken=gather(ball,bank,before),wanted=ball.most*Math.tanh(Math.sqrt(ball.mass)/ball.most);
+ ball.radius+=(wanted-ball.radius)*Math.min(1,dt*16);
+ ball.y=edgeDrop(bank,clamp(ball.x,0,bank.width))-ball.radius+.8;
+ if(taken>1.5&&ball.crumbs.length<9&&random()<.5)ball.crumbs.push({x:ball.x-Math.sign(ball.speed)*ball.radius*.8,y:ball.y+ball.radius*.3,vx:-ball.speed*.08+(random()-.5)*50,vy:-30-random()*75,size:.6+random()*.9,age:0});
+ // Past the straight part of the edge there is nothing left to roll on.
+ const rim=bank.radius*.32;
+ if(ball.x<rim||ball.x>bank.width-rim){const out=ball.x<rim?-1:1;ball.state='falling';ball.age=0;ball.fall=10;ball.speed=out*clamp(Math.abs(ball.speed)*.6,45,240);}
+ else if(ball.state==='free'&&Math.abs(ball.speed)<14){ball.state='tipping';ball.age=0;ball.fall=0;}
+ return true;
+}
+export const ballAlpha=(ball:Ball)=>ball.state==='falling'?1-(ball.age/.55)**2:ball.state==='tipping'?1-ball.age/.3:Math.min(1,ball.age/.05);
+// A lumpy sphere. The light stays put while the lumps and the seam of the rolled-up layer turn.
+export function paintBall(context:CanvasRenderingContext2D,ball:Ball,scale:number,tone:Tone){
+ const middle=BALL_BOX/2,{radius,seed}=ball,reach=Math.ceil((radius*1.1+1.5)*scale),size=reach*2,centre=Math.round(middle*scale),{deep,body,lit,shadow}=tone;
+ context.setTransform(1,0,0,1,0,0);context.clearRect(0,0,context.canvas.width,context.canvas.height);
+ const image=context.createImageData(size,size),{data}=image,cos=Math.cos(ball.turn),sin=Math.sin(ball.turn);
+ for(let row=0,k=0;row<size;row++)for(let column=0;column<size;column++,k+=4){
+  const dx=(column+.5-reach)/scale,dy=(row+.5-reach)/scale,far=Math.hypot(dx,dy);
+  if(far>radius*1.1+1)continue;
+  // Position on the ball itself, which turns.
+  const u=dx*cos+dy*sin,v=dy*cos-dx*sin,reachHere=far>0?1/far:0;
+  // Only the outline is uneven, so the inside is spared that work.
+  const edge=far<radius*.8?radius*.99:radius*(.87+.2*noise(u*reachHere*2.1+seed,v*reachHere*2.1+seed)+.05*noise(u*reachHere*7+seed,v*reachHere*7)),cover=clamp((edge-far)*scale+.5,0,1),rim=(1-cover)*tone.rim*.5*Math.exp(-Math.max(0,far-edge)/.75);
+  const alpha=cover+rim;if(alpha<.004)continue;
+  const nx=dx/edge,ny=dy/edge,nz=Math.sqrt(Math.max(0,1-nx*nx-ny*ny));
+  let value=.44+.56*(-.42*nx-.72*ny+.3*nz);
+  value+=(noise(u*.42+seed,v*.42+seed)-.5)*.46+(noise(u*1.15+seed,v*1.15)-.5)*.26;
+  if(radius>4){const spiral=((Math.atan2(v,u)/(2*Math.PI)+far/(radius*.62))%1+1)%1;value-=.16*Math.max(0,1-Math.abs(spiral-.5)*7)*clamp(far/radius*2-.3,0,1);}
+  value=clamp(value,0,1);
+  const half=value<.5?value*2:value*2-1,low=value<.5?deep:body,up=value<.5?body:lit;
+  for(let c=0;c<3;c++){const snow=low[c]!+(up[c]!-low[c]!)*half;data[k+c]=(snow*cover+shadow[c]!*rim)/alpha;}
+  data[k+3]=alpha*255;
+ }
+ context.putImageData(image,centre-reach,centre-reach);
+ context.setTransform(scale,0,0,scale,0,0);
+ if(ball.state==='held'||ball.state==='free'){
+  // The shadow it casts on the edge, drawn behind it.
+  context.globalCompositeOperation='destination-over';context.fillStyle='rgba('+shadow.join()+','+tone.shade*.9+')';
+  context.beginPath();context.ellipse(middle+radius*.15,middle+radius-.3,radius*.8,1.5,0,0,Math.PI*2);context.fill();context.globalCompositeOperation='source-over';
+ }
+ for(const crumb of ball.crumbs){
+  context.fillStyle='rgba('+body.join()+','+(1-crumb.age/CRUMB_LIFE)+')';
+  context.beginPath();context.arc(middle+crumb.x-ball.x,middle+crumb.y-ball.y,crumb.size,0,Math.PI*2);context.fill();
+ }
+}

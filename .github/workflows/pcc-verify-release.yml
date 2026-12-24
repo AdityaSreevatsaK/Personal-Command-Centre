@@ -67,6 +67,7 @@ jobs:
           node --test tests/homepage-sky.test.cjs
           node --test tests/google-calendar.test.cjs
           node --test tests/recurrence.test.cjs
+          node --test tests/snow-season.test.cjs
           node --test tests/github-attention.test.cjs
           node --test tests/request-sharing.test.cjs
           node --test tests/wellness.test.cjs
