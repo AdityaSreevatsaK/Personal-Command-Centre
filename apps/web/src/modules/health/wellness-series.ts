@@ -1,6 +1,6 @@
 // Turns recorded days into chart points. A point without a record is null, never zero.
 import {bmiOf,date,validValue} from '../../../../api/src/modules/health/domain';
-import {HEIGHT_MM,METRICS,monthOf,validReading,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
+import {HEIGHT_MM,METRICS,monthOf,RBS_RANGE,validReading,type SugarRange,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type WellnessRange=7|30|90|'all';
 export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
 export type Series=Readonly<{unit:'day'|'week'|'month';points:readonly SeriesPoint[];recorded:number;total:number}>;
@@ -95,10 +95,9 @@ export function rateBmi(bmi:number):Rating{
 }
 export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,heightMm));
 // Blood sugar in mg/dL: the value each band starts at. PP is two hours after a meal.
-// Fasting allows 10% over the 100 mg/dL guide: up to 110 is normal. RBS is taken at any
-// time, whatever was eaten, so it uses the same general guide as PP.
-export const SUGAR_LIMITS={fbs:{low:70,above:111,high:126},pp:{low:70,above:140,high:200},rbs:{low:70,above:140,high:200}} as const;
-export type Sugar=keyof typeof SUGAR_LIMITS;
+// Fasting allows 10% over the 100 mg/dL guide: up to 110 is normal.
+export const SUGAR_LIMITS={fbs:{low:70,above:111,high:126},pp:{low:70,above:140,high:200}} as const;
+export type Sugar=keyof typeof SUGAR_LIMITS|'rbs';
 // Blood pressure in mmHg. Low is under either number; the other bands start at either.
 export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},above:{systolic:120,diastolic:80},high:{systolic:140,diastolic:90}} as const;
 // A raised number outweighs a low one.
@@ -107,7 +106,17 @@ function band(high:boolean,above:boolean,low:boolean):Rating{
  if(above)return {level:'caution',label:'Above range'};
  return low?{level:'caution',label:'Low'}:{level:'good',label:'Normal'};
 }
-export function rateSugar(value:number,metric:Sugar):Rating{const limit=SUGAR_LIMITS[metric];return band(value>=limit.high,value>=limit.above,value<limit.low);}
+export function rateSugar(value:number,metric:Sugar,own?:SugarRange):Rating|null{
+ if(metric==='rbs')return own?rateRandom(value,own):null;
+ const limit=SUGAR_LIMITS[metric];return band(value>=limit.high,value>=limit.above,value<limit.low);
+}
+// RBS is taken at any time, whatever was eaten, so it is rated only against the person's
+// own range. The general Low and High limits come first, whatever that range is.
+function rateRandom(value:number,own:SugarRange):Rating{
+ if(value<RBS_RANGE.min||value>RBS_RANGE.max)return band(value>RBS_RANGE.max,false,true);
+ if(value>own.high)return {level:'caution',label:'Above your range'};
+ return value<own.low?{level:'caution',label:'Below your range'}:{level:'good',label:'Good'};
+}
 export function ratePressure(systolic:number,diastolic:number):Rating{
  const {low,above,high}=PRESSURE_LIMITS;
  return band(systolic>=high.systolic||diastolic>=high.diastolic,systolic>=above.systolic||diastolic>=above.diastolic,systolic<low.systolic||diastolic<low.diastolic);

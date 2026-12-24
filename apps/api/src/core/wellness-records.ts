@@ -104,10 +104,10 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
    const current=rows!.find(row=>row.id===id);
    if(x.command==='save-targets'&&!current)return {refused:'NOT_FOUND'};
    if(x.command==='save-profile'&&x.profileId===null?rows!.some(row=>row.slot===x.slot):!current||current.revision!==x.expected||x.command==='save-profile'&&current.slot!==x.slot)return {refused:'PRECONDITION_FAILED'};
-   // A rename keeps the saved targets, and saving targets keeps the name and position.
+   // A rename keeps the saved targets and range; saving targets keeps the name, range and position.
    const saved=current?await openProfile(c,current):null;
    const slot=x.command==='save-profile'?x.slot:saved!.slot;
-   const content=x.command==='save-profile'?encodeProfileContent(x.name,saved??NO_TARGETS):encodeProfileContent(saved!.name,x.targets);
+   const content=encodeProfileContent(x.command==='save-profile'?{...(saved??NO_TARGETS),name:x.name}:{...saved!,...x.targets});
    const sealed=await box.seal(scope(c,'health-profile',id,next),content);
    return {checks:[{sql:'COALESCE((SELECT revision FROM wellness_profile WHERE owner=? AND id=?),0)=?',args:[owner,id,x.expected]}],
     changes:[{sql:'INSERT INTO wellness_profile(owner,id,slot,revision,sealed) VALUES(?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET revision=excluded.revision,sealed=excluded.sealed',args:[owner,id,slot,next,sealed]}]};
