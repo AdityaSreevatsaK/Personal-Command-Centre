@@ -18,7 +18,7 @@
 }
 /* Inner pages: Back takes no row of its own. It sits beside the page's heading, on the same measure as its content. */
 .pcc-workspace .ws-page-bar{position:relative;display:flex;align-items:center;gap:12px;min-height:44px;max-width:1600px;margin:0 auto 10px}
-.pcc-workspace .ws-page-bar:is([data-page=productivity],[data-page=automation],[data-page=health],[data-page=health-medical]){max-width:1200px}
+.pcc-workspace .ws-page-bar:is([data-page=productivity],[data-page=automation],[data-page=health],[data-page=health-medical],[data-page=google-calendar]){max-width:1200px}
 .pcc-workspace .ws-page-bar[data-page=finance]{max-width:1100px}
 .pcc-workspace .ws-page-bar a.ws-back{z-index:1;display:grid;place-items:center;flex:none;width:44px;height:44px;border:1px solid var(--border);border-radius:11px;background:var(--surface);color:var(--text)}
 .pcc-workspace .ws-page-bar a.ws-back:hover{background:var(--pale)}
