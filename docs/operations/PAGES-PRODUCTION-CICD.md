@@ -77,6 +77,13 @@ Once the table exists, a gate that does not list 0017 stops every release with a
 
 Rolling back the application code needs one step first: **cancel every computer in Settings**, before the older release goes live. Older code ignores the table, but it would keep honouring that computer's open sessions for up to eight hours, could not cancel them, and would count them towards the owner's five. If Settings cannot be used, raising the authority epoch ends every session and every remembered computer; the owner then signs in again. That changes production configuration and data and needs separate approval. Keep the table and its gate entry. Removing the table ends all remembered access and needs separate approval.
 
+Two operations need a step of their own while the table exists:
+
+- **After restoring D1**, by Time Travel or from a backup, treat every remembered computer as live again: the older copy can hold access that was cancelled since, and secrets that were replaced since. Before anyone else uses the app, cancel every computer in Settings and make new links, or raise the authority epoch as above.
+- **Changing `PCC_AUTH_KEY_HEX`** ends every session but not the remembered computers, which then sign in again by themselves; only their names can no longer be read. If the key was changed because it may have leaked, also cancel every computer or raise the authority epoch.
+
+If the release gate refuses because of an open attempt after a cancelled or expired session, open the homepage once while signed in: that [closes it](../modules/productivity.md#a-save-that-was-cut-off).
+
 ## Switching on private records (Notes, Prompts, Wellness)
 
 [0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.

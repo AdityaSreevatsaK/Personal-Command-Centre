@@ -10,6 +10,20 @@ Task and goal domain, bounded agenda/workload, milestone editing, explicit assem
 - Ordinary source correction cancels obsolete pending work or invalidates/revalidates a claim; explicit reissue creates a new immutable generation only after settlement/reconciliation. A claimed occurrence conflicts; accepted/uncertain history remains. Due date clearance does not mutate stored scheduled instant. Structural eligibility differs from dispatch-time eligibility. No automatic resend, email or live scheduler enabled.
 - Goals use bounded milestones (50) and equal-count methodology; no milestones means percentage unavailable. Workload due windows describe current state, not historical performance. Broader reporting and recovery UI are separate increments.
 
+## An edit of an old version
+
+A change or deletion names the revision it was based on. If the item has moved on, the server answers **412** with the code `PRECONDITION_FAILED`, and nothing was or will be saved for that request. The revision is checked again in the statement that opens the attempt, so two edits of one version cannot leave an attempt open. 412 is used only when nothing is recorded for the request's idempotency key. Every other failure is still 503 `UNAVAILABLE` and needs the receipt check, including a repeat of a request that was already saved and a save refused because another one is in progress.
+
+## A save that was cut off
+
+A save first records an open attempt, then writes everything in one transaction. While an attempt is open, no other planner or Applications write is accepted and no release passes its gate. If the session ends in between, by cancelling, signing out or expiry, nobody could finish it. The next planner write check, homepage summary, reminder list or Applications request of a signed-in person therefore closes it (`settleEndedAttempt`):
+
+- Only for tasks and goals, and only when the capture digest proves which session made the save and that session is revoked or expired. A save of a live session, or of one that cannot be identified among the 100 newest ended sessions, is left alone.
+- Never executed: it becomes `no_effect`. That update and the write transaction both require an open, unused attempt, so only one of them can happen, and a write that arrives late changes nothing. The idempotency key stays spent.
+- Already executed: the ordinary receipt check records it as `committed`. Nothing is written a second time.
+
+This uses the columns that exist, marked `ended-session-…`. It is not the signed evidence of `productivity-finality.ts` and proves nothing about a restored database.
+
 ## Repeating tasks
 
 - A task with a due date can repeat daily, on chosen weekdays, monthly or yearly, every 1 to 99 periods, with an optional end date. Goals do not repeat. `packages/shared-core/recurrence.ts` does the calendar arithmetic on IST dates and keeps the time of day.
