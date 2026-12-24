@@ -1,0 +1,39 @@
+/* Closing the day: a quiet offer in the page from 8 pm, and the steps in a dialog the owner opens. */
+.home-panel.evening-panel{position:relative;overflow:hidden;border-color:transparent;color:#f1eaf7;background:radial-gradient(ellipse 60% 120% at 88% 0,#5b3a78,transparent),linear-gradient(120deg,#1b1838,#2c2150)}
+.pcc-workspace .evening-panel:focus{outline:none}.pcc-workspace .evening-panel:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.evening-panel>svg{position:absolute;top:20px;right:24px;width:38px;height:38px;fill:#ffe2b0}
+.home-panel.evening-panel h3{padding-right:60px;color:#fff}.home-panel.evening-panel p{max-width:60ch;margin-top:8px;color:#f1eaf7}
+.evening-panel p:last-child{display:flex;flex-wrap:wrap;gap:8px}.home-panel.evening-panel p:last-child{margin-top:16px}
+.pcc-workspace[data-theme] .evening-panel button{min-height:44px;padding:8px 18px;border-color:#ffffff80;border-radius:11px;background-color:#1b1838;color:#fff;font-size:14px}
+.pcc-workspace[data-theme] .evening-panel button.evening-primary{border-color:#fff;background-color:#fff;color:#1b1838;font-weight:650}
+.pcc-workspace .evening-panel button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.evening-close[open]{display:flex;flex-direction:column;box-sizing:border-box;width:min(640px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));max-width:none;max-height:none;margin:auto;padding:22px 26px 18px;overflow:hidden;border:1px solid var(--border);border-radius:24px;background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.evening-close::backdrop{background:#0b1226a6}
+.evening-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.evening-head h2{margin:0;font:500 27px/1.2 Georgia,serif;letter-spacing:-.02em}.pcc-workspace .evening-head h2:focus{outline:none}
+.evening-close small{color:var(--subtext);font-size:13px}.evening-close p{margin:0 0 12px;color:var(--subtext);font-size:14px;line-height:1.5}
+.pcc-workspace[data-theme] .evening-close button{min-height:44px;border-radius:11px;font-size:14px}
+.pcc-workspace[data-theme] .evening-head .evening-x{display:grid;flex:none;place-items:center;width:44px;padding:0;border:0;background-color:transparent}
+.evening-progress{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:14px 0 6px}.evening-progress i{height:4px;border-radius:9px;background:var(--surface-soft)}.evening-progress i[data-on=true]{background:var(--accent)}
+.evening-body{flex:1;min-height:0;margin:0 -8px;padding:10px 8px 12px;overflow:auto;overscroll-behavior:contain}
+.evening-body ul{margin:0;padding:0;list-style:none}.evening-body h3{margin:20px 0 4px;font-family:inherit;font-size:14px;font-weight:600;color:var(--subtext)}
+.evening-body strong{display:block;color:var(--text);font-size:15.5px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.evening-left{padding:14px 0;border-top:1px solid var(--border)}.evening-left:first-child{border:0;padding-top:4px}.evening-left p{margin-bottom:8px}.evening-left small{display:block}.evening-left .evening-outcome{margin-top:8px}
+.evening-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.evening-days{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.pcc-workspace .evening-days input{min-height:44px;border-color:var(--line);font-size:14px}
+.pcc-workspace[data-theme] :is(.evening-options,.evening-days) button{padding:6px 8px;border-color:var(--line)}
+.pcc-workspace[data-theme] .evening-close :is(button.evening-primary,.evening-options button[aria-pressed=true],.evening-days button[aria-pressed=true]){border-color:var(--accent);background-color:var(--accent);color:var(--accent-ink);font-weight:650}
+/* Waiting on the planner: what was chosen stays readable, what cannot be pressed looks it. */
+.pcc-workspace[data-theme] .evening-close button[aria-pressed=true]:disabled{opacity:1}.evening-foot button[aria-disabled=true]{opacity:.5;cursor:default}
+.evening-done li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 12px;align-items:center;min-height:52px;padding:6px 0;border-top:1px solid var(--border);font-size:15px;overflow-wrap:anywhere}.evening-done li:first-child{border:0}.evening-done small{max-width:300px;text-align:right}
+.evening-firsts{display:grid;gap:8px}.evening-firsts label{display:grid;grid-template-columns:22px minmax(0,1fr);gap:12px;align-items:center;min-height:58px;padding:8px 14px;border:1px solid var(--line);border-radius:14px;cursor:pointer}
+.evening-firsts label:has(:checked){border-color:var(--accent);background:var(--pale);box-shadow:inset 0 0 0 1px var(--accent)}.evening-firsts label:has(:focus-visible){outline:3px solid var(--accent);outline-offset:2px}.evening-firsts input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.evening-close .evening-tomorrow{color:var(--text);font:500 20px/1.3 Georgia,serif}
+.evening-problem{margin:4px 0 12px;padding:12px 16px;border-radius:14px;background:var(--pale)}.evening-problem p{color:var(--text)}.evening-problem p:last-child{margin:0}
+.evening-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:14px;border-top:1px solid var(--border)}.evening-foot>span{flex:1}.pcc-workspace[data-theme] .evening-foot button{min-width:88px;padding:8px 16px}
+.pcc-workspace[data-theme] .evening-foot .evening-link{min-width:0;border-color:transparent;background-color:transparent;color:var(--accent);font-weight:600}
+@media(max-width:600px){
+ .evening-close[open]{width:100vw;height:100dvh;margin:0;padding:16px 16px calc(14px + env(safe-area-inset-bottom));border:0;border-radius:0}
+ .evening-done li{grid-template-columns:minmax(0,1fr) auto}.evening-done li small{grid-column:1;max-width:none;text-align:left}.evening-done li button{grid-area:1/2/3/3}
+ .pcc-workspace[data-theme] .evening-foot button{min-width:0;padding-inline:14px}
+}
+@media(max-width:360px){.evening-options{grid-template-columns:repeat(2,minmax(0,1fr))}}

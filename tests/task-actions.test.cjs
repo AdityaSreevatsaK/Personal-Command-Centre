@@ -46,7 +46,7 @@ test('the homepage reply has two forms, and "All done" counts goals and hidden t
  assert.deepEqual(dayTotals(second,[],now),{carried:1,open:8,done:1,cleared:false});assert.equal(dayTotals(first,[],now).cleared,false);
  const cleared=extra=>dayTotals(projectDailyPriorities([finished('done'),...extra],now,true),[],now).cleared;
  assert.equal(cleared([]),true);assert.equal(cleared([row('goal',{kind:'goal'})]),false,'a goal due today is still open');assert.equal(cleared([row('next',{due:endOf('2027-01-11')})]),true);
- const week=weekAhead(second,[],now);assert.deepEqual(week.days.map(d=>d.items.filter(x=>x.done).map(x=>x.id)),[['done'],[],['later'],[],[],[],[]]);assert.equal(week.beyond,2,'finished tasks are not counted as missing');
+ const week=weekAhead(second,[],now,[],second.done.items);assert.deepEqual(week.days.map(d=>d.items.filter(x=>x.done).map(x=>x.id)),[['done'],[],['later'],[],[],[],[]]);assert.equal(week.beyond,2,'finished tasks are not counted as missing');
  // A change shows in its place before the summary is read again.
  const task={id:'b',title:'b',due:endOf('2027-01-10'),priority:'normal',revision:3},result=state=>[{task,state,at:now,next:null,settled:false}];
  assert.deepEqual(dayRows(second,result('done'),now).map(x=>x.id),dayRows(second,[],now).map(x=>x.id));assert.ok(!dayRows(second,result('gone'),now).some(x=>x.id==='b'));

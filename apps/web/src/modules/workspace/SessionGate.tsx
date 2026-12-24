@@ -10,6 +10,7 @@ import {featureTransport,readData} from './feature-read';
 import {createResilientRead} from './resilient-read';
 import {decodeDailyPriorities,DAILY_PRIORITIES_FORM,workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
 import type {DailyOverviewPort} from './DailyOverview';
+import {createEveningClose} from './evening-close';
 import {withWellnessPage} from '../health/WellnessPage';
 import {withGitHubPage} from '../github/GitHubPage';
 import {withCalendarPage} from '../calendar/CalendarViews';
@@ -45,7 +46,7 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
   return createResilientRead(async signal=>{const summary=decodeDailyPriorities(await readData(read,path,signal));if(!summary||signal.aborted||!current())throw new ReadError('failed');return summary;},current);
  },[session,instanceKey,capabilities]);
  // Carried by the summary they change, so the layout between them need not know of them.
- const tasks=modules.find(module=>module.tasks)?.tasks,overview=useMemo(()=>dailyOverview&&tasks?{...dailyOverview,tasks}:dailyOverview,[dailyOverview,tasks]);
+ const tasks=modules.find(module=>module.tasks)?.tasks,overview=useMemo(()=>dailyOverview&&tasks?{...dailyOverview,tasks,evening:createEveningClose(tasks)}:dailyOverview,[dailyOverview,tasks]);
  const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;

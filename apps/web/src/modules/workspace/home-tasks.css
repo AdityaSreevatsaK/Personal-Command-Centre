@@ -23,7 +23,7 @@
    With reduced motion it is a still glow. */
 .home-today[data-light=true]{isolation:isolate}
 .home-today[data-light=true]::before{content:'';position:absolute;z-index:-1;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(ellipse 75% 210px at 72% 0,var(--day-light),transparent)}
-.pcc-workspace{--day-light:#ffb15c5c}.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]){--day-light:#ffb15c38}
+.pcc-workspace{--day-light:#ffb15c47}.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]){--day-light:#ffb15c38}
 @media(prefers-reduced-motion:no-preference){.home-today[data-light=true]::before{animation:home-day-light 5.5s ease-in-out both}@keyframes home-day-light{0%,100%{opacity:0}35%,60%{opacity:1}}}
 @media(max-width:600px){
  .home-priority-row.home-task{grid-template-columns:36px minmax(0,1fr);align-content:center;min-height:88px;padding:8px 0}
