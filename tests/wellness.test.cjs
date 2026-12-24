@@ -4,6 +4,7 @@ const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-reco
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
 const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {weekRecap}=require('../.build/apps/web/src/modules/health/wellness-recap');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -285,6 +286,20 @@ test('sugar and pressure points are real readings over any period, never weekly 
  a.equal(buildSeries(days,'steps','all',today).unit,'month');
  for(const [metric,value] of [['fbs',x=>x[1]-20],['systolic',x=>x[1]],['diastolic',x=>x[2]]])a.deepEqual(buildSeries(days,metric,'all',today).points.filter(point=>point.value!==null).map(point=>[point.from,point.to,point.value]),read.map(x=>[x[0],x[0],value(x)]),metric);
  a.deepEqual(headline(summarise(days,'systolic','all',today),'systolic'),{value:122,note:'29 Jun 2026',average:125});
+});
+test('the weekly recap counts logged days, compares only with enough of them and never averages weight',()=>{
+ const day=(date,values)=>({date,weightG:null,steps:null,...values}),text=(days,to='2026-12-24')=>weekRecap(days,to).sentences.join(' ');
+ a.equal(text([]),'You logged something on 0 of 7 days, so there is nothing to sum up.');
+ // The day before the seven days does not count.
+ a.match(text([day('2026-12-17',{steps:9000})]),/^You logged something on 0 of 7 days/);
+ a.equal(text([day('2026-12-20',{weightG:62000,steps:8000})]),'You logged something on 1 of 7 days: steps on 1 and weight on 1. Steps were 8,000 on 20 Dec. There are too few logged days to compare with the 7 days before. The latest weight was 62 kg on 20 Dec. There is no earlier weight to compare it with.');
+ const steps=(from,count,value)=>Array.from({length:count},(_,i)=>day('2026-12-'+String(from+i).padStart(2,'0'),{steps:value}));
+ a.match(text([...steps(11,4,7000),...steps(18,3,8000)]),/averaged 8,000 a day over 3 logged days\. There are too few/);
+ a.match(text([...steps(11,4,7000),...steps(18,4,8000)]),/over 4 logged days, 1,000 more than in the 7 days before\./);
+ // Averaged, these weights would give 61 kg. The change is from the last reading before the week.
+ const weights=[['2025-12-30',64000],['2026-12-19',60000],['2026-12-22',62000]].map(([date,weightG])=>day(date,{weightG}));
+ a.match(text(weights),/The latest weight was 62 kg on 22 Dec, 2 kg less than on 30 Dec 2025\.$/);
+ a.match(text([day('2026-12-19',{fbs:104,systolic:130,diastolic:84}),day('2026-12-23',{pp:141,systolic:124,diastolic:80})]),/pressure was 124\/80 mmHg on 23 Dec; the average over 2 logged days was 127\/82 mmHg\. The latest blood sugar was fasting \(FBS\) 104 mg\/dL on 19 Dec and post meal \(PP\) 141 mg\/dL on 23 Dec\.$/);
 });
 test('a week names every day, longer views name both ends, and every bar stays inside the graph',()=>{
  a.deepEqual(dateMarks(7),[0,1,2,3,4,5,6]);
