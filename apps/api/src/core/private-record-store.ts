@@ -47,6 +47,22 @@ export function createPrivateRecordStore(db:AdmissionDatabase,box:PrivateRecordB
    }));
    return {items,nextCursor:items.length<found?items[items.length-1]!.id:null};
   },
+  async get(c:ApplicationContext,kind:StoredKind,id:string,deadline:number):Promise<(RecordStamp&Readonly<{value:unknown|null}>)|null>{
+   const owner=c.principal.ownerId,g=canonicalProductivityGuard(c,deadline);
+   const [r]=await run([db.prepare(`SELECT CASE WHEN ${g.sql} THEN 1 ELSE 0 END AS current,r.id,r.revision,r.created_at,r.updated_at,r.sealed FROM (SELECT 1) one LEFT JOIN private_record r ON r.owner=? AND r.kind=? AND r.id=? AND r.deleted=0`).bind(...g.args,owner,kind,id)]);
+   const row=single(r!.results);if(row.id===null)return null;
+   if(row.id!==id||typeof row.sealed!=='string')throw unavailable();
+   const s=stamp(id,row);return {...s,value:await box.open({owner,kind,id,revision:s.revision},row.sealed)};
+  },
+  // Ids only, of records sealed to more than this many characters. Nothing is opened.
+  async longer(c:ApplicationContext,kind:StoredKind,sealed:number,deadline:number):Promise<readonly string[]>{
+   const g=canonicalProductivityGuard(c,deadline);
+   const [r]=await run([db.prepare(`SELECT CASE WHEN ${g.sql} THEN 1 ELSE 0 END AS current,r.id FROM (SELECT 1) one LEFT JOIN private_record r ON r.owner=? AND r.kind=? AND r.deleted=0 AND length(r.sealed)>? ORDER BY r.id LIMIT ?`).bind(...g.args,c.principal.ownerId,kind,sealed,limits.records)]);
+   const rows=(r!.results??[]) as Row[];if(rows.length<1)throw unavailable();
+   for(const row of rows)single([row]);
+   if(rows[0]!.id===null)return [];
+   return rows.map(({id})=>{if(typeof id!=='string')throw unavailable();return id;});
+  },
   async write(c:ApplicationContext,command:RecordWrite,deadline:number):Promise<WriteResult>{
    const {kind,id,key,op}=command,owner=c.principal.ownerId,g=canonicalProductivityGuard(c,deadline),now=clock();
    const revision=op==='create'?1:command.expected+1,sealed=op==='delete'?null:await box.seal({owner,kind,id,revision},command.value);

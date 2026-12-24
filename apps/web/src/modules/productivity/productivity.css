@@ -97,3 +97,9 @@
 @media(max-width:640px){.pcc-productivity .pd-card,.pcc-productivity .pd-secondary>details{padding:14px}}
 .pcc-productivity [hidden]{display:none}
 .pcc-productivity .pd-item[data-focus]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.pcc-productivity .pd-note{display:grid;gap:10px;min-width:0}
+.pcc-productivity .pd-note textarea{width:100%;min-height:7.5em;max-height:60vh;field-sizing:content;resize:vertical;padding:8px 10px;border-radius:9px;font-size:.92rem;font-weight:400;line-height:1.55}
+.pcc-productivity .pd-note-newer{background:var(--pd-soft);border-radius:10px;padding:10px 12px;font-size:.85rem}
+.pcc-productivity .pd-note-newer p{white-space:pre-wrap;margin-top:4px}
+/* Below 16px a phone browser zooms in when the field is focused. */
+@media(max-width:640px){.pcc-productivity .pd-note textarea{font-size:1rem}}
