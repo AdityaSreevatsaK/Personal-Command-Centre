@@ -98,8 +98,8 @@ test('undoing a homepage tick puts a repeating task back exactly, or does nothin
  const ticked=f.actions.getSnapshot().last;a.equal(ticked.next,endOf(tomorrow));
  a.equal(await f.actions.undo(ticked.task),'saved');
  const {revision,updatedAt,...restored}=f.stored()[0],{revision:_r,updatedAt:_u,...before}=row;a.equal(revision,3);a.deepEqual(restored,before,'date, rule, category and priority are all as they were');
- // Changed elsewhere after the tick: the undo sends nothing.
+ // Changed elsewhere after the tick: the undo sends nothing and says so.
  await f.actions.tick({...target,revision:3});const later=f.actions.getSnapshot().last.task;
  a.equal((await f.call('PATCH','tasks/'+id,{match:4,body:{op:'edit',title:'Renamed elsewhere',due:endOf(tomorrow),priority:'high',category:'Home'}})).status,200);
- a.equal(await f.actions.undo(later),'refused');a.deepEqual([f.stored()[0].revision,f.stored()[0].title],[5,'Renamed elsewhere']);
+ a.equal(await f.actions.undo(later),'changed');a.deepEqual([f.stored()[0].revision,f.stored()[0].title],[5,'Renamed elsewhere']);
 });
