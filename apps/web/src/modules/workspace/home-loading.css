@@ -1,0 +1,16 @@
+/* Still stand-ins for waiting cards: no movement, and no words until a wait is worth
+   explaining. The sizes here are for a first visit; later ones reuse the last real height. */
+.home-panel[data-hold]{display:flex;flex-direction:column}
+.home-panel[data-hold]:not(.home-today)>button{align-self:flex-start}
+.home-wait{position:relative;flex:1;margin-top:20px;border-radius:16px;background:var(--pale)}
+.home-wait>.home-note{margin:0}
+.home-wait[data-shape=today]{min-height:190px}.home-wait[data-shape=news]{min-height:460px}.home-wait[data-shape=apps]{min-height:126px}
+.home-panel.home-festivals-wait{min-height:540px}
+@media(max-width:759px){.home-wait[data-shape=news]{min-height:820px}}
+@media(max-width:600px){.home-wait[data-shape=apps]{min-height:224px}}
+[data-hold=kept] .home-wait[data-shape]{min-height:0}
+/* The room kept for milestones stays below this card, so its lower half does not move up when they arrive. */
+.home-column[data-hold=kept]>.home-today[data-hold=kept]{flex-grow:0}
+@media(min-width:901px){.home-week[data-hold]>ol{flex:1}}
+/* The planner's status line keeps its place when it turns into a warning. */
+.pcc-workspace .home-today>small.home-stale{margin:3px 0 -3px;padding:3px 10px;font-size:12.5px}

@@ -68,6 +68,22 @@ export function stepStretches(days:readonly WellnessDay[],threshold:number,from:
  }
  close();return Object.freeze(found);
 }
+// A streak is a run of days in a row whose logged steps reach the target; unlike a stretch,
+// any other day ends it. Today is still open, so it is left out until it is met. Steps often
+// arrive in batches, so the current streak is read at `asOf`, the newest day that counts.
+export type Streak=Readonly<{from:string;to:string;days:number}>;
+export type Streaks=Readonly<{current:Streak|null;longest:Streak|null;asOf:string}>;
+export function stepStreaks(days:readonly WellnessDay[],target:number,today:string):Streaks{
+ const logged=inRange(days,'steps',rangeStart(days,'all',today),today).filter(({date:day,value})=>day<today||value>=target),asOf=logged.at(-1)?.date??addDays(today,-1);
+ let last:Streak|null=null,longest:Streak|null=null;
+ for(const {date:day,value} of logged){
+  if(value<target)continue;
+  last=last!==null&&addDays(last.to,1)===day?{from:last.from,to:day,days:last.days+1}:{from:day,to:day,days:1};
+  // The newer of two equal streaks is kept.
+  if(longest===null||last.days>=longest.days)longest=last;
+ }
+ return Object.freeze({current:last?.to===asOf?last:null,longest,asOf});
+}
 // Colour coding: a general guide, not medical advice. The cut-offs are kept only
 // here. BMI uses the Indian and Asian cut-offs.
 export const BMI_LIMITS={healthy:18.5,overweight:23,obese:25} as const;

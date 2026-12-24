@@ -4,6 +4,7 @@ import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {buildSeries,carriedIn,formatDay,formatValue,kilograms,parseReading,parseSteps,parseWeight,planDaySave,rangeStart,rateWeight,sameDay,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
 import {StretchPanel,WellnessChart} from './WellnessChart';
 import {PacerImportPanel} from './PacerImportPanel';
+import {StepStreaks} from './StepStreaks';
 import {Figure,hasPressure,hasSugar,PressureCell,SugarCell,VitalCharts,VitalFigures,vitalsText} from './WellnessVitals';
 import {bmiOf} from '../../../../api/src/modules/health/domain';
 import {ViewLink} from '../workspace/ViewLink';
@@ -80,6 +81,7 @@ export function WellnessRecords({client,write,profile,data,today,fresh,range,ran
   {days.length===0?open===null&&<><div className="wellness-panel wellness-empty"><h3>No entries yet</h3><p>Add today’s weight, steps, blood sugar or blood pressure, or import your history from a CSV file.</p></div>{body}</>:<>
    <dl className="wellness-figures"><Figure label="Latest weight" value={weight.latest?kilograms(weight.latest.value)+' kg':'Not recorded'} detail={weight.latest?formatDay(weight.latest.date):period}/><Figure label="Weight change" value={weight.change===null?'Not available':(weight.change>0?'+':weight.change<0?'−':'')+kilograms(Math.abs(weight.change))+' kg'} detail={weight.change===null?(range==='all'?'Needs two records':'Needs two records '+period):(range==='all'?'First to latest record':'First to latest record '+period)}/><Figure label={steps.recorded===1?'Steps':'Average steps'} value={steps.average===null?'Not recorded':steps.average.toLocaleString('en-GB')} detail={steps.recorded===1?formatDay(steps.latest!.date):steps.recorded?'Over '+steps.recorded+' recorded days':period}/></dl>
    {body}
+   <StepStreaks days={days} target={profile.targetSteps} today={today}/>
    <VitalFigures days={days} today={today}/>
    <VitalCharts days={days} range={range} today={today} period={period}/>
    <div className="wellness-charts"><section className="wellness-panel" aria-label="Weight graph"><WellnessChart key={'w'+range} series={weightSeries} metric="weightG" name="Weight" title="Weight" goal={profile.targetWeightG} summary={weight} enters={carriedIn(days,'weightG',rangeStart(days,range,today),today)} empty={'No weight recorded '+period+'.'}/></section><section className="wellness-panel" aria-label="Steps graph"><WellnessChart key={'s'+range} series={stepSeries} metric="steps" name="Steps" title="Daily steps" goal={profile.targetSteps} summary={steps} empty={'No steps recorded '+period+'.'} trend={trendLine(days,'steps',stepSeries)} threshold={threshold} stretches={stretches} onThreshold={value=>setTarget(value===threshold?'':String(value))}/>{stepSeries.recorded>0&&<StretchPanel goal={profile.targetSteps} target={target} threshold={threshold} stretches={stretches} onTarget={setTarget}/>}</section></div>

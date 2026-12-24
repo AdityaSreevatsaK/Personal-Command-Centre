@@ -1,11 +1,14 @@
 import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {airQualityBand,daysAhead,hourLabel,hoursAhead,istDate,umbrellaAdvice,uvBand,weatherCondition,weatherOutlook,type Umbrella,type Weather,type WeatherDay} from '../../../../../packages/shared-core/weather';
 import {formatPlannerTime} from '../productivity/planner-presentation';
-import {failureReason,staleNotice,type Reading} from '../workspace/resilient-read';
-import {createWeatherClient} from './weather-client';
+import type {Reading} from '../workspace/resilient-read';
+import {useWorthSaying} from '../../core/use-worth-saying';
+import {weatherStatus,type WeatherClient} from './weather-client';
 import {workspaceHref} from '../workspace/workspace-navigation';
 import './weather.css';
 const OLD=45*60000;
+// How long a first load, or a retry after a failure, may stay unmentioned.
+const QUIET_LOAD_MS=5000,QUIET_RETRY_MS=3000;
 const degrees=(value:number)=>Math.round(value)+'°';
 const percent=(value:number|null)=>value===null?'–':Math.round(value)+'%';
 const CLOUD='M15 38a8 8 0 0 1 1-15.9a11 11 0 0 1 21-1.6a8.8 8.8 0 0 1-1 17.5Z';
@@ -57,28 +60,34 @@ function Days({weather,now}:{weather:Weather;now:number}){
  return <ul className="weather-days" aria-label="Forecast by day">{daysAhead(weather,now).map(day=><li key={day.date}><strong>{day.date===today?'Today':weekday.format(new Date(day.date+'T00:00:00Z'))}</strong><span><WeatherIcon code={day.code} day/>{weatherCondition(day.code).text}</span><Extreme name="High" value={day.high} at={day.highAt}/><Extreme name="Low" value={day.low} at={day.lowAt}/><span>Rain {percent(day.rain)}</span></li>)}</ul>;
 }
 // Stateless view, so previews can show every state without a request. `detail` is the weather page.
-export function WeatherPanel({reading,now,retry,detail=false}:{reading:Reading<Weather>;now:number;retry:()=>void;detail?:boolean}){
+// `troubled` puts a problem into words; `lost` means loading gave up with nothing to show.
+export function WeatherPanel({reading,now,retry,troubled,lost,detail=false}:{reading:Reading<Weather>;now:number;retry:()=>void;troubled:boolean;lost:boolean;detail?:boolean}){
  const {data,pending,failure}=reading,asOf=data?formatPlannerTime(data.observedAt):'';
  const old=data!==null&&now-Date.parse(data.observedAt)>=OLD;
- const status=!data?(pending?(failure?'Still trying to reach the weather service…':'Checking the weather…'):'The weather couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'):failure?staleNotice(reading,asOf):(old?'Older reading · ':'Updated ')+asOf;
- const title=data?data.label:'Weather';
- return <section className={'weather-card '+(detail?'weather-page':'home-hit-panel')} aria-label="Weather" data-weather={!data?(pending?'loading':'unavailable'):failure||old?'stale':'ready'}>
-  <header><h3>{detail?title:<a className="home-stretch" href={workspaceHref('weather')!}>{title}</a>}</h3><small role="status">{status}</small></header>
-  {data?<Forecast weather={data} now={now} count={detail?24:8}/>:pending&&<div className="weather-waiting" aria-hidden="true"/>}
+ const again=!pending&&failure&&<button type="button" onClick={retry}>Try again</button>;
+ // Blank on screen until the place is known, but the link always has a name.
+ const title=data?data.label:troubled?'Weather':<><span className="weather-hidden">Weather</span>{'\u00a0'}</>;
+ return <section className={'weather-card '+(detail?'weather-page':'home-hit-panel')} aria-label="Weather" data-weather={!data?(lost?'unavailable':'loading'):troubled||old?'stale':'ready'}>
+  <header><h3>{detail?title:<a className="home-stretch" href={workspaceHref('weather')!}>{title}</a>}</h3><small role="status">{weatherStatus(reading,{troubled,old,asOf})}</small></header>
+  {data?<Forecast weather={data} now={now} count={detail?24:8}/>:<div className="weather-waiting">{again}</div>}
   {detail&&data&&<><Days weather={data} now={now}/><AirSummary weather={data} now={now}/></>}
-  {!pending&&failure&&<button type="button" onClick={retry}>Try again</button>}
+  {data&&again}
   <footer><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo.com</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>, rounded</footer>
  </section>;
 }
-// Self-contained: loads after the page has drawn and keeps its data only while mounted.
-function LiveWeather({detail}:{detail:boolean}){
- const [client]=useState(()=>createWeatherClient()),[now,setNow]=useState(Date.now),reading=useSyncExternalStore(client.subscribe,client.getSnapshot);
+// Loads after the page has drawn. The workspace owns the client, so the last good
+// reading survives page changes and is dropped with the session. It is never stored.
+function LiveWeather({client,detail}:{client:WeatherClient;detail:boolean}){
+ const [now,setNow]=useState(Date.now),reading=useSyncExternalStore(client.subscribe,client.getSnapshot);
  useEffect(()=>{
   const tick=()=>{setNow(Date.now());if(document.visibilityState==='visible')client.open();};
   client.open();const timer=setInterval(tick,60000);document.addEventListener('visibilitychange',tick);
   return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick);client.close();};
  },[client]);
- return <WeatherPanel reading={reading} now={now} retry={client.load} detail={detail}/>;
+ const {data,pending,failure}=reading,failed=!pending&&failure!==null;
+ const troubled=useWorthSaying(!pending&&!failure,failed,failure===null?(data?null:QUIET_LOAD_MS):failure==='timeout'?0:QUIET_RETRY_MS);
+ const lost=useWorthSaying(data!==null,failed,null);
+ return <WeatherPanel reading={reading} now={now} retry={client.load} troubled={troubled} lost={lost} detail={detail}/>;
 }
-export const WeatherCard=()=><LiveWeather detail={false}/>;
-export const WeatherPage=()=><LiveWeather detail/>;
+export const WeatherCard=({client}:{client:WeatherClient})=><LiveWeather client={client} detail={false}/>;
+export const WeatherPage=({client}:{client:WeatherClient})=><LiveWeather client={client} detail/>;
