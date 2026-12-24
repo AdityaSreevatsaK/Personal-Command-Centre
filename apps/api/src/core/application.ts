@@ -1,6 +1,6 @@
 import {ownerDisplayName} from '../../../../packages/shared-core/owner-presentation';
 import {isFestivalAsset} from '../../../../packages/shared-core/festival-assets';
-import {resolveControllerRoute} from '../../../../packages/shared-core/controller-routes';
+import {CONTROLLER_OPERATIONS,resolveControllerRoute} from '../../../../packages/shared-core/controller-routes';
 import {NEWS_IMAGE_PATH} from '../../../../packages/shared-core/news-image';
 import {secureNewsImage} from '../modules/intelligence/news-image';
 // Real application composition. No default verifier, persistence, module or fixture mount.
@@ -19,7 +19,8 @@ export type ModuleHandler=(request:Request,context:ApplicationContext,correlatio
 export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 // Only the intelligence slot accepts a late finalizer. Adding other finalizers
 // requires an aggregate independent-proof protocol, not sequential stale release.
-export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
+// `combined` is one read of this feature and gateway-shortcuts from a single snapshot.
+export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;combined?:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext,report?:(reason:string)=>void):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
 export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
@@ -31,6 +32,22 @@ function secure(r:Response,api=true):Response{
  h.set('Cache-Control','private, no-store');h.set('Content-Security-Policy',CSP);h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','no-referrer');h.set('Cross-Origin-Resource-Policy','same-origin');
  if(api&&((r.status>=300&&r.status<400)||(r.body!==null&&!/^application\/json(?:;|$)/i.test(h.get('Content-Type')??''))))throw Error('invalid module response');
  return new Response(r.body,{status:r.status,headers:h});
+}
+// Exact public files whose names stay the same when a release changes their content.
+const FIXED_ASSETS:ReadonlySet<string>=new Set(["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp","/assets/taiyou.webmanifest"]);
+const isFixedAsset=(path:string)=>FIXED_ASSETS.has(path)||isFestivalAsset(path);
+const ASSET_TYPES:Readonly<Record<string,RegExp>>=Object.freeze({js:/^(?:application|text)\/javascript(?:;|$)/i,css:/^text\/css(?:;|$)/i,webp:/^image\/webp(?:;|$)/i,svg:/^image\/svg\+xml(?:;|$)/i,webmanifest:/^application\/manifest\+json(?:;|$)/i});
+// How long the owner's browser may keep a public app file. Null keeps no-store.
+// Always private: these files sit behind sign-in, so no shared cache may hold them.
+function assetCache(path:string,request:Request,response:Response):string|null{
+ // The build puts an eight-character content hash in script and style names.
+ const policy=/^\/assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.(?:js|css)$/.test(path)?'private, max-age=31536000, immutable':isFixedAsset(path)?'private, max-age=3600, stale-while-revalidate=604800':null;
+ if(policy===null)return null;
+ if(response.status===304)return request.headers.has('If-None-Match')?policy:null;
+ // Pages answers a missing file with the app page and status 200. Storing that
+ // under a script or picture name would break the app, so the type must match.
+ const type=ASSET_TYPES[path.slice(path.lastIndexOf('.')+1)];
+ return response.status===200&&type?.test(response.headers.get('Content-Type')??'')?policy:null;
 }
 const fail=(code:ErrorCode,id:string)=>secure(Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]}));
 const ok=(data:unknown,revision?:number)=>secure(Response.json({ok:true,data},{headers:revision===undefined?{}:{ETag:revisionHeader(revision)}}));
@@ -52,7 +69,7 @@ function launcher(path:string):LauncherRoute|null{
 export function featureFor(path:string):FeatureId|null{
  if(path===workspaceOperations.getDailyPriorities.path)return 'productivity';
  if(['/api/v1/launcher/shortcuts','/api/v1/launcher/shortcuts/write-status','/api/v1/launcher/shortcuts/reconcile'].includes(path))return 'gateway-shortcuts';
- if(launcher(path))return 'gateway';
+ if(path===CONTROLLER_OPERATIONS.getApplications.path||launcher(path))return 'gateway';
  if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';
  if(path==='/api/v1/intelligence/v2'||path==='/api/v1/intelligence/calendar'||path.startsWith(NEWS_IMAGE_PATH))return 'intelligence';
  if(path==='/api/v1/productivity/write-status'||path==='/api/v1/productivity/reconcile')return 'productivity';
@@ -189,6 +206,13 @@ export function createApplication(ports:ApplicationPorts){
      const response=await handler(request,ctx,id);
      return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
     }
+    if(path===CONTROLLER_OPERATIONS.getApplications.path){
+     if(url.search)return fail('INVALID_INPUT',id);
+     // Absent unless one mount can answer for both capabilities; the browser then reads each part separately.
+     if(!p.combined||!features.has('gateway-shortcuts'))return fail('NOT_FOUND',id);
+     const response=await p.combined(request,ctx,id);
+     return current(ctx,clock())&&!request.signal.aborted?secure(response):fail('UNAVAILABLE',id);
+    }
     const route=launcher(path);
     if(route){
      if(url.search)return fail('INVALID_INPUT',id);
@@ -224,9 +248,10 @@ export function createApplication(ports:ApplicationPorts){
     if(!p.mutate||!allowed.includes(request.method))return method(['GET',...allowed].join(', '));
     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
    }
-   if(request.method!=='GET'||url.search||!(isAppPath(path)||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp","/assets/taiyou.webmanifest"].includes(path)||isFestivalAsset(path)))return fail('NOT_FOUND',id);
+   if(request.method!=='GET'||url.search||!(isAppPath(path)||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||isFixedAsset(path)))return fail('NOT_FOUND',id);
    // Every app page is the same document; the browser chooses the view from the address.
-   const response=await ports.assets(path!=='/'&&isAppPath(path)?new Request(ports.origin+'/',request):request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}return secure(response,false);
+   const response=await ports.assets(path!=='/'&&isAppPath(path)?new Request(ports.origin+'/',request):request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}
+   const sent=secure(response,false),cache=assetCache(path,request,response);if(cache!==null)sent.headers.set('Cache-Control',cache);return sent;
   }catch{return fail('INTERNAL',id);}
  }};
 }

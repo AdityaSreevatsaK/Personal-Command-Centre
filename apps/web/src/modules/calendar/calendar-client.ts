@@ -14,7 +14,8 @@ export function createCalendarClient(transport:typeof fetch=fetch,clock:()=>numb
  const load=()=>{started=clock();reading.load();};
  return Object.freeze({getSnapshot:reading.getSnapshot,subscribe:reading.subscribe,load,
   open(){if(started===null||clock()-started>=REFRESH)load();},
-  close(){started=null;reading.cancel();}
+  // A finished read stays fresh, so reopening a page within the interval does not repeat it.
+  close(){const {pending,failure}=reading.getSnapshot();if(pending||failure)started=null;if(pending)reading.cancel();}
  });
 }
 export type CalendarView=Readonly<{state:'none'|'loading'|'unavailable'|'stale'|'ready';data:Extract<CalendarData,{connected:true}>|null}>;

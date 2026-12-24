@@ -186,6 +186,31 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
  f.db.prepare('UPDATE auth_owner_authority SET active=0').run();
  a.equal((await f.req('/assets/main.js','GET',h)).status,401);a.equal((await f.req('/api/v1/auth/session','GET',h)).status,401);
 });
+test('only exact signed-in public files may be stored by the browser; pages, API, auth and errors stay no-store',async t=>{
+ const f=await fixture(t,true,true,true);delete f.env.PCC_OIDC_CLIENT_SECRET;
+ const types={js:'application/javascript',css:'text/css; charset=utf-8',webp:'image/webp',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
+ // Like Pages: a missing file is the app page with status 200, and a 304 carries no ETag.
+ let status=200;const missing=new Set(['/assets/index-0ldBu1ld.js','/assets/pcc-moon.webp']);
+ const ASSETS={async fetch(r){const p=new URL(r.url).pathname;if(status!==200)return new Response('failed',{status,headers:{'Content-Type':types[p.split('.').pop()]}});
+  if(p==='/'||missing.has(p))return new Response('page',{headers:{'Content-Type':'text/html; charset=utf-8',ETag:'"page"','Cache-Control':'public, max-age=0'}});
+  if(r.headers.get('If-None-Match')==='"file"')return new Response(null,{status:304});
+  return new Response('file',{headers:{'Content-Type':types[p.split('.').pop()],ETag:'"file"'}});}};
+ const env={...f.env,ASSETS},none='private, no-store',hashed='private, max-age=31536000, immutable',fixed='private, max-age=3600, stale-while-revalidate=604800';
+ const files={'/assets/index-DiwrgTda.js':hashed,'/assets/index-B_x-9aZ0.css':hashed,'/assets/main.js':none,'/assets/pcc-scene-day.webp':fixed,'/assets/taiyou-sun-dark.webp':fixed,'/assets/taiyou-favicon-transparent-dark.svg':fixed,'/assets/taiyou.webmanifest':fixed,'/assets/festival-ugadi.webp':fixed};
+ const check=async(path,code,cache,headers={},method='GET')=>{const r=await f.req(path,method,headers,env);a.equal(r.status,code,path);a.equal(r.headers.get('Cache-Control'),cache,path);return r;};
+ for(const path of Object.keys(files))await check(path,401,none);
+ await check('/',200,none);
+ const started=await f.req('/api/v1/auth/start','POST',{Origin:f.config.origin},env);a.equal(started.status,303);a.match(started.headers.get('Cache-Control'),/no-store/);
+ const login=await f.login();a.match(login.headers.get('Cache-Control'),/no-store/);const h={Cookie:cookie(login,'__Host-pcc-session')};
+ for(const [path,cache] of Object.entries(files)){
+  const r=await check(path,200,cache,h);a.equal(r.headers.get('ETag'),'"file"');a.match(r.headers.get('Content-Security-Policy'),/default-src 'none'/);a.equal(r.headers.get('X-Content-Type-Options'),'nosniff');a.equal(r.headers.get('Cross-Origin-Resource-Policy'),'same-origin');
+  a.equal(await (await check(path,304,cache,{...h,'If-None-Match':'"file"'})).text(),'');
+  await check(path,401,none,{'If-None-Match':'"file"'});
+ }
+ for(const path of ['/','/planner','/api/v1/me','/api/v1/auth/session',...missing])await check(path,200,none,h);
+ for(const path of ['/assets/unreviewed.webp','/assets/index-DiwrgTda.js?x=1','/api/v1/unknown'])await check(path,404,none,h);
+ for(status of [404,503])for(const path of ['/assets/index-DiwrgTda.js','/assets/pcc-scene-day.webp'])await check(path,status,none,h);
+});
 
 // Actual browser regression uses the existing signed Pages-equivalent fixture,
 // real built assets and an installed Chromium. No remote service or real login.
