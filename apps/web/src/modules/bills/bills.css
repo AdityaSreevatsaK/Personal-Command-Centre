@@ -21,6 +21,6 @@
  .bill-row{grid-template-columns:52px minmax(0,1fr)}.bill-row>.bill-tile{align-self:start}.wellness .bill-row p.bill-amount{grid-column:2;text-align:left}.bill-row .bill-actions{grid-column:2}
  .bill-row.bill-still{grid-template-columns:minmax(0,1fr)}.bill-still .bill-actions{grid-column:auto}
  .pcc-workspace .bills :is(button:not(.bill-dismiss),select){min-height:44px}
- /* Clear of a bar along the bottom edge. */
- .bill-notice{left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));max-width:none}
+ /* Clear of the phone bar, whose height is unset where there is no bar. */
+ .bill-notice{left:16px;right:16px;bottom:calc(9px + var(--phone-bar,env(safe-area-inset-bottom)));max-width:none}
 }

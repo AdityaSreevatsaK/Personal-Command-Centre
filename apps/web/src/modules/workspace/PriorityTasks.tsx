@@ -31,14 +31,16 @@ export function useClearedLight(cleared:boolean,last:TaskResult|null):boolean{
 }
 // Reads the chosen task only when the reply cannot tell whether it is still due.
 export function useFirstTask(id:string|undefined,tasks:TaskActions|undefined,data:DailyPriorities|null):FirstTask|null{
- const [found,setFound]=useState<FirstTask['item']>(null),known=id&&data?firstInReply(data,id):null,ask=known===undefined;
+ const [answer,setAnswer]=useState<FirstTask|null>(null),known=id&&data?firstInReply(data,id):null,ask=known===undefined;
  useEffect(()=>{
   if(!ask||!id||!tasks)return;
   const reading=new AbortController();
-  void tasks.read(id,reading.signal).then(({due,status,title,priority,revision,repeat})=>{if(!reading.signal.aborted)setFound(status!=='open'||due===null||indiaDateKey(Date.parse(due))>indiaDateKey(Date.now())?null:{id,kind:'task',title,due,priority,revision,...(repeat?{repeat}:{})});}).catch(()=>{/* the list stands without it */});
+  void tasks.read(id,reading.signal).then(({due,status,title,priority,revision,repeat})=>{if(!reading.signal.aborted)setAnswer({id,item:status!=='open'||due===null||indiaDateKey(Date.parse(due))>indiaDateKey(Date.now())?null:{id,kind:'task',title,due,priority,revision,...(repeat?{repeat}:{})}});}).catch(()=>{/* the list stands without it */if(!reading.signal.aborted)setAnswer(kept=>kept?.id===id?kept:{id,item:null});});
   return()=>reading.abort();
  },[id,tasks,data,ask]);
- return id?{id,item:known===undefined?found?.id===id?found:null:known}:null;
+ if(!id)return null;
+ if(known!==undefined)return {id,item:known};
+ return answer?.id===id?answer:tasks?{id,item:null,asking:true}:{id,item:null};
 }
 export function DayCounts({totals:{carried,open,done,cleared}}:{totals:DayTotals}){
  return <p className="home-priority-counts">{carried>0&&<span><strong>{carried}</strong> carried over</span>}{cleared?<span className="home-all-done"><HomeIcon name="sun"/><strong>All done</strong></span>:done>0?<span><strong>{done} of {done+open}</strong> done</span>:<span><strong>{open-carried}</strong> due today</span>}</p>;

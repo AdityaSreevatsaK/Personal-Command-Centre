@@ -27,9 +27,11 @@ test('missing parts are left out, late and failed ones say so, and none hides an
 });
 
 test('the day starts with last night’s choice while it is on today’s list, else the first priority',()=>{
- const items=[task('old',endOf('2027-01-08')),task('chosen',iso(day,'11:30')),task('later',endOf('2027-01-12'))],data=projectDailyPriorities(items,now),start=id=>brief.startFact(done(data),data,id,now);
+ const items=[task('old',endOf('2027-01-08')),task('chosen',iso(day,'11:30')),task('later',endOf('2027-01-12'))],data=projectDailyPriorities(items,now),start=(id,rest)=>brief.startFact(done(data),data,id&&{id,item:null,...rest},now);
  assert.deepEqual(start('chosen'),{title:'Start with: Task chosen',note:'Chosen last night · Due at 11:30 am',item:{kind:'task',id:'chosen'}});
  for(const id of [null,'finished','later'])assert.deepEqual(start(id),{title:'Start with: Task old',note:'Carried over from Fri 8 Jan',item:{kind:'task',id:'old'}});
+ // One the summary leaves out is used as the lookup returned it, and no other task is named before that.
+ assert.equal(start('hidden',{asking:true}),'waiting');assert.deepEqual(start('hidden',{item:data.today.items[0]}).item,{kind:'task',id:data.today.items[0].id});
  const midnight=ist(day,'00:01'),fresh=projectDailyPriorities([task('today',endOf(day))],midnight);
  assert.equal(brief.startFact(done(fresh),fresh,null,midnight).note,'Due today');
  assert.equal(brief.startFact(done(data),null,null,now),'failed','a summary from another day is not used');

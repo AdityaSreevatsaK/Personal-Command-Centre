@@ -5,7 +5,8 @@ import {todayPrioritySummary} from './home-priorities';
 // `next` is the date a ticked repeating task has already moved to.
 export type DayRow=DeadlinePriority&Readonly<{doneAt:string|null;next:string|null;first?:true}>;
 // The task chosen last night to lead today. `item` is it, when the list would leave it out.
-export type FirstTask=Readonly<{id:string;item:DeadlinePriority|null}>;
+// `asking` is set until the planner has said whether it is still due.
+export type FirstTask=Readonly<{id:string;item:DeadlinePriority|null;asking?:true}>;
 export type DayTotals=Readonly<{carried:number;open:number;done:number;cleared:boolean}>;
 type Summary=Pick<DailyPriorities,'overdue'|'today'|'done'|'carried'>;
 const dayOf=(due:string)=>indiaDateKey(Date.parse(due)),keyOf=(item:Readonly<{kind:string;id:string}>)=>item.kind+':'+item.id;
