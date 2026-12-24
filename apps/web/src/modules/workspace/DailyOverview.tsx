@@ -61,6 +61,6 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
    {weather&&<div className="home-column home-side">{weather}</div>}</div>}
   {showWeek&&<WeekAhead week={week} known={data!==null} pending={pending} now={now} planner={port!==undefined} calendar={briefing!==undefined} notice={calendarNotice(events)}/>}
   {briefing&&<div className="home-row"><NewsBriefing port={briefing} reading={news} refreshing={refreshing} now={now}/>{(festivals.length>0||news.pending)&&<div className="home-column home-side"><Festivals festivals={festivals.slice(0,3)} now={now} image={festivalImage} pending={news.pending}/></div>}</div>}
-  {shortcuts&&<Shortcuts port={shortcuts} settled={settled}/>}
+  {shortcuts&&<Shortcuts port={shortcuts} quiet={settled&&!news.pending}/>}
  </section>;
 }

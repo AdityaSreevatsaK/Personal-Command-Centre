@@ -1,0 +1,141 @@
+// Request sharing on the homepage and the Applications page: synthetic transport, no browser, React or server.
+const {test}=require('node:test');const a=require('node:assert/strict');
+const {createSessionClient}=require('../.build/apps/web/src/modules/workspace/session-client');
+const {createGatewayHost,openGatewayViews,shortcutsCover}=require('../.build/apps/web/src/modules/gateway/gateway-host');
+const {createGatewayTransport}=require('../.build/apps/web/src/modules/gateway/transport');
+const {createLinkIconStore,iconsIn,ICONS_FRESH_MS}=require('../.build/apps/web/src/modules/gateway/link-icons');
+const {createHomeShortcuts}=require('../.build/apps/web/src/modules/workspace/home-shortcuts');
+const {shareQueued}=require('../.build/apps/web/src/core/share-queued');
+const {createCalendarClient}=require('../.build/apps/web/src/modules/calendar/calendar-client');
+const scope={ownerId:'synthetic-owner',viewKey:'synthetic-view',authorityEpoch:1,visibility:'approved'};
+const SESSION='/api/v1/session/getSessionScope',ALL='/api/v1/launcher/getApplications',SCOPE='/api/v1/launcher/getApplicationScope',DIRECTORY='/api/v1/launcher/getApplicationDirectory',SHORTCUTS='/api/v1/launcher/shortcuts',ICONS='/api/v1/launcher/icons';
+const icon='data:image/png;base64,'+Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),Buffer.alloc(56)]).toString('base64');
+const settle=async done=>{for(let i=0;i<200&&!done();i++)await new Promise(r=>setImmediate(r));a.ok(done(),'timed out');};
+async function connect(t,override={}){
+ const csrf='A'.repeat(43),expiresAtMs=Date.now()+600000,log=[];
+ const base={[SCOPE]:()=>scope,[DIRECTORY]:()=>({scope,projection:{scope,complete:true,categories:[],links:[]},writeAdmission:'clear'}),
+  [SHORTCUTS]:()=>({preferences:{revision:1,favourites:[],recent:[]},admission:'clear'}),
+  [ICONS]:()=>({scope,available:true,icons:[{linkId:'link-1',icon}]}),
+  [SESSION]:()=>({csrf,expiresAtMs,capabilities:['gateway','gateway-shortcuts']})},bodies={...base,...override};
+ const transport=async path=>{
+  const entry={path,sent:log.length,answered:null};log.push(entry);
+  await new Promise(r=>setImmediate(r));entry.answered=log.length;
+  if(!bodies[path]&&path===ALL)return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:'fixture'}},{status:404});
+  if(path==='/api/v1/auth/session')return Response.json({authenticated:true,csrf,expiresAtMs});
+  const data=bodies[path](base[path]);return data instanceof Response?data:Response.json({ok:true,data});
+ };
+ const session=createSessionClient(transport);t.after(()=>session.dispose());await session.verify();
+ const key=session.getSnapshot().instanceKey;log.length=0;
+ return {session,key,transport,log,count:path=>log.filter(x=>x.path===path).length};
+}
+async function open(t,override={}){
+ const {session,key,transport,log,count}=await connect(t,override),host=createGatewayHost(session,key,transport);
+ let opening;try{opening=await host.open(new AbortController().signal);}catch{return {session,views:null,log,count};}
+ const bound=host.bind(opening.scope);
+ const views=openGatewayViews(createGatewayTransport(bound.directory,transport),bound.shortcuts,opening.first,transport);t.after(views.dispose);
+ return {session,views,log,count};
+}
+const answer=()=>({directory:{scope,projection:{scope,complete:true,categories:[],links:[]},writeAdmission:'clear'},shortcuts:{preferences:{revision:1,favourites:[],recent:[]},admission:'clear'}});
+test('opening Applications shows both lists from one read, checked before and after',async t=>{
+ const f=await open(t,{[ALL]:()=>answer()}),{controller,shortcuts}=f.views;
+ a.equal(controller.getSnapshot().status,'ready');a.equal(controller.getSnapshot().writeBlocked,false);a.equal(shortcuts.getSnapshot().preferences.revision,1);
+ a.deepEqual(f.log.map(x=>x.path),[SESSION,ALL,SESSION]);
+ // Only the first showing uses that answer: the next refresh makes its own checks and read.
+ await controller.refresh();a.equal(f.count(DIRECTORY),1);a.ok(f.count(SCOPE)>=2);
+});
+test('a session that ends, or a refusal, during the combined read shows nothing and asks no other route',async t=>{
+ let ended=false;
+ const revoked=await open(t,{[ALL]:()=>{ended=true;return answer();},[SESSION]:usual=>ended?Response.json({ok:false},{status:401}):usual()});
+ a.equal(revoked.views,null);a.notEqual(revoked.session.getSnapshot().status,'ready');
+ for(const status of [403,503]){
+  const f=await open(t,{[ALL]:()=>Response.json({ok:false},{status})});
+  a.equal(f.views,null);a.equal(f.count(SCOPE)+f.count(DIRECTORY)+f.count(SHORTCUTS),0);a.equal(f.session.getSnapshot().status==='ready',status===503);
+ }
+});
+test('a directory for another scope is refused, and unusable shortcuts do not hide the directory',async t=>{
+ const mixed=answer();mixed.directory.projection.scope={...scope,ownerId:'another-owner'};
+ a.equal((await open(t,{[ALL]:()=>mixed})).views,null);
+ const f=await open(t,{[ALL]:()=>({...answer(),shortcuts:{preferences:null,admission:'clear'}})});
+ a.equal(f.views.controller.getSnapshot().status,'ready');a.equal(f.views.shortcuts.getSnapshot().preferences,null);a.equal(f.views.shortcuts.getSnapshot().blocked,true);
+});
+test('without the combined route, opening shares the pre-read checks, reads both lists together and rechecks each answer',async t=>{
+ const f=await open(t),{controller,shortcuts}=f.views;
+ await settle(()=>controller.getSnapshot().status==='ready'&&shortcuts.getSnapshot().preferences);
+ a.equal(f.count(DIRECTORY),1);a.equal(f.count(SHORTCUTS),1);
+ // Initial lookup, one shared pre-read lookup, then one per answered list (previously five).
+ a.ok(f.count(SCOPE)<=4,'scope reads: '+f.count(SCOPE));a.ok(f.log.length<=16,'requests: '+f.log.length); // Two of these are the absent combined read and its check.
+ const [directory,saved]=[DIRECTORY,SHORTCUTS].map(path=>f.log.find(x=>x.path===path));
+ a.ok(saved.sent<directory.answered&&directory.sent<saved.answered,'the two lists overlap');
+ // Sharing never removes a check: each list is bracketed by a session and scope check.
+ for(const read of [directory,saved])for(const path of [SESSION,SCOPE]){
+  a.ok(f.log.some(x=>x.path===path&&x.answered<=read.sent),path+' before '+read.path);
+  a.ok(f.log.some(x=>x.path===path&&x.sent>=read.answered),path+' after '+read.path);
+ }
+});
+test('a scope that changes while the lists are loading releases neither and ends the session',async t=>{
+ let changed=false;
+ const f=await open(t,{[SCOPE]:()=>changed?{...scope,authorityEpoch:2}:scope,
+  [DIRECTORY]:()=>{changed=true;return {scope,projection:{scope,complete:true,categories:[],links:[]},writeAdmission:'clear'};},
+  [SHORTCUTS]:()=>{changed=true;return {preferences:{revision:1,favourites:[],recent:[]},admission:'clear'};}});
+ await settle(()=>f.session.getSnapshot().status!=='ready');
+ a.equal(f.views.controller.getSnapshot().directory,null);a.equal(f.views.shortcuts.getSnapshot().preferences,null);
+});
+test('a shared read is never joined after dispatch and stops only when every caller has left',async()=>{
+ const runs=[],read=shareQueued(signal=>new Promise(resolve=>runs.push({signal,resolve})));
+ const one=new AbortController(),two=new AbortController(),first=read(one.signal),second=read(two.signal);
+ await Promise.resolve();a.equal(runs.length,1);
+ const late=read(new AbortController().signal);await Promise.resolve();a.equal(runs.length,2);
+ one.abort();await a.rejects(first);a.equal(runs[0].signal.aborted,false);
+ two.abort();await a.rejects(second);a.equal(runs[0].signal.aborted,true);
+ runs[1].resolve('new');a.equal(await late,'new');
+});
+test('the read made on opening covers the first directory only, and a finished calendar read is not repeated on return',async()=>{
+ const client={},directory={};
+ a.equal(shortcutsCover({client,directory:null},client,directory),true);
+ a.equal(shortcutsCover({client,directory:{}},client,directory),false);
+ a.equal(shortcutsCover(null,client,directory),false);
+ let reads=0;
+ const calendar=createCalendarClient(async()=>{reads++;return Response.json({ok:true,data:{connected:false}});});
+ calendar.open();await settle(()=>!calendar.getSnapshot().pending);calendar.close();calendar.open();a.equal(reads,1);
+});
+test('the homepage and Applications share one icon read, made after the names, until it is no longer fresh',async t=>{
+ let now=1000;
+ const f=await connect(t,{[ALL]:()=>answer()}),icons=createLinkIconStore(f.session,f.key,f.transport,()=>now),apps=createHomeShortcuts(f.session,f.key,icons,f.transport);
+ apps.load();await settle(()=>!apps.getSnapshot().pending);
+ const listed=apps.getSnapshot().data.scope;
+ a.deepEqual(f.log.map(x=>x.path),[SESSION,DIRECTORY,SESSION]);a.equal(iconsIn(icons.getSnapshot(),listed),undefined);
+ // Both pages may ask while the read is still running.
+ await Promise.all([icons.load(listed),icons.load({...scope})]);await settle(()=>icons.getSnapshot());
+ a.deepEqual(f.log.slice(3).map(x=>x.path),[SESSION,ICONS,SESSION]);a.equal(iconsIn(icons.getSnapshot(),listed).icons.get('link-1'),icon);
+ const opening=await createGatewayHost(f.session,f.key,f.transport).open(new AbortController().signal);
+ await icons.load(opening.scope);a.equal(f.count(ICONS),1);a.ok(iconsIn(icons.getSnapshot(),opening.scope));
+ now+=ICONS_FRESH_MS;await icons.load(opening.scope);a.equal(f.count(ICONS),2);
+ // They are held only for the session that read them.
+ f.session.invalidate(f.key);a.equal(icons.getSnapshot(),null);
+});
+test('icons are dropped when the scope or session changes while they load, and the list stays',async t=>{
+ let answered=scope,ended=false;
+ const f=await connect(t,{[ICONS]:()=>({scope:answered,available:true,icons:[{linkId:'link-1',icon}]}),[SESSION]:usual=>ended?Response.json({ok:false},{status:401}):usual()});
+ const icons=createLinkIconStore(f.session,f.key,f.transport,()=>0),apps=createHomeShortcuts(f.session,f.key,icons,f.transport);
+ apps.load();await settle(()=>!apps.getSnapshot().pending);
+ // The authority epoch is unchanged, so only the scope in the answer can show this.
+ answered={...scope,viewKey:'another-view'};await icons.load(scope);
+ a.equal(iconsIn(icons.getSnapshot(),scope).icons.size,0);a.equal(iconsIn(icons.getSnapshot(),scope).failed,true);
+ a.ok(apps.getSnapshot().data);a.equal(f.session.getSnapshot().status,'ready');
+ // A list read under the new scope gets its own icons, and a view of the old one gets none.
+ await icons.load(answered);a.equal(iconsIn(icons.getSnapshot(),answered).icons.size,1);a.equal(iconsIn(icons.getSnapshot(),scope),undefined);
+ const late=icons.load(scope);ended=true;await late;
+ a.equal(icons.getSnapshot(),null);a.notEqual(f.session.getSnapshot().status,'ready');
+});
+test('without the icon table or an answer the list keeps its initials, and a save is not undone by an older read',async t=>{
+ const f=await connect(t,{[ICONS]:()=>({scope,available:false,icons:[]})}),missing=createLinkIconStore(f.session,f.key,f.transport);
+ await missing.load(scope);await missing.load(scope);
+ const state=iconsIn(missing.getSnapshot(),scope);a.deepEqual([state.available,state.failed,state.icons.size,f.count(ICONS)],[false,false,0,1]);
+ const g=await connect(t,{[ICONS]:()=>Response.json({ok:false},{status:503})}),failing=createLinkIconStore(g.session,g.key,g.transport);
+ await failing.load(scope);a.equal(iconsIn(failing.getSnapshot(),scope).failed,true);a.equal(g.session.getSnapshot().status,'ready');
+ let now=0;
+ const h=await connect(t),icons=createLinkIconStore(h.session,h.key,h.transport,()=>now);await icons.load(scope);
+ now=ICONS_FRESH_MS;const older=icons.load(scope);
+ a.equal(await icons.save(scope,[{linkId:'link-1',icon:null}],async()=>({available:true,icons:[]})),true);await older;
+ a.equal(iconsIn(icons.getSnapshot(),scope).icons.size,0);a.equal(iconsIn(icons.getSnapshot(),scope).busy,false);
+});
