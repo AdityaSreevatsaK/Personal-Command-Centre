@@ -3,6 +3,7 @@ import type {ApiResult,Page} from '../../../../../packages/shared-core/contracts
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
 import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
 import {ReadError} from '../../core/scoped-read';
+import {SaveClash} from '../../core/scoped-write';
 export type FormData = {title:string;due:string|null;priority:Priority;category:string|null;repeat?:string|null};
 export type Action = ({op:'edit'}&FormData)|{op:'complete'|'reopen'|'restore'}|{op:'arm';confirmDuplicateRisk:boolean}|{op:'milestone';id:string;title:string;done:boolean}|{op:'milestone-remove';id:string};
 // Migration captures the attempt key before dispatch. This is not permission to replay.
@@ -44,9 +45,8 @@ export function createProductivityClient(csrf:()=>string,transport:typeof fetch=
 
 // Someone else changed the item first. `newer` is what the planner holds now, or null once it is deleted.
 export type Clash=Readonly<{newer:Detail|null}>;
-// The server answers a save based on an old version just as it answers one it cannot confirm,
-// so the item is read before anything is sent: a clash found here is certain. When the read
-// fails the save goes ahead, and the server still refuses to write over a newer version.
+// The item is read before anything is sent, so most clashes cost no save. When the read fails
+// the save goes ahead, and the server refuses an old version by name (SaveClash).
 export async function findClash(client:ProductivityClient,item:Pick<Detail,'id'|'kind'|'revision'>,signal:AbortSignal,restoring=false):Promise<Clash|null>{
  if(!client.get)return null;
  try{const newer=await client.get(item.kind,item.id,signal);return newer.id===item.id&&newer.kind===item.kind&&newer.revision>item.revision?{newer}:null;}
@@ -80,6 +80,7 @@ export function createProductivityDispatch(options:DispatchOptions,batch=false):
   if(signal.aborted||!status?.writable||!options.current().enabled){options.deny();throw Error('UNAVAILABLE');}
   if(!status.migration)options.loseMigration();
   if(batch&&(!status.migration||!options.current().migration))throw Error('UNAVAILABLE');
-  try{return await options.write(input,init);}catch(e){options.deny();throw e;}
+  // A clash says nothing against the next change. An import stops at any failure.
+  try{return await options.write(input,init);}catch(e){if(batch||!(e instanceof SaveClash))options.deny();throw e;}
  };
 }

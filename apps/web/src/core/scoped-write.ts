@@ -1,6 +1,10 @@
 import {controllerLegacyClientPath} from '../../../../packages/shared-core/controller-routes';
 // Same-origin task/goal write transport; never retries an uncertain mutation.
 export interface WriteGate { verify(signal:AbortSignal):Promise<boolean>; csrf():string|null; invalidate():void }
+// The item had moved on, so nothing was saved and nothing will be for this key. Any other
+// failure leaves it unknown whether the change was saved.
+export class SaveClash extends Error{constructor(){super('PRECONDITION_FAILED');}}
+const namesClash=(x:unknown)=>{const r=x as {ok?:unknown;error?:{code?:unknown}|null}|null;return r?.ok===false&&r.error?.code==='PRECONDITION_FAILED';};
 export function createScopedProductivityWrite(gate:WriteGate,transport:typeof fetch=fetch):typeof fetch {
  return async(input,init)=>{
   if(typeof input!=='string')throw Error('UNAVAILABLE');
@@ -19,12 +23,14 @@ export function createScopedProductivityWrite(gate:WriteGate,transport:typeof fe
   const safe=new Headers({'Idempotency-Key':key,'X-CSRF-Token':csrf});if(rev!==null)safe.set('If-Match',rev);if(recovery&&operation!==null)safe.set('X-PCC-Productivity-Operation',operation);else if(method!=='DELETE')safe.set('Content-Type','application/json');
   const r=await transport(input,{method,headers:safe,...(recovery||method==='DELETE'?{}:{body:init!.body as string}),credentials:'same-origin',cache:'no-store',redirect:'error',signal});
   if(r.status===401||r.status===403)gate.invalidate();
-  if(!r.ok||!r.body||r.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'||signal.aborted)throw Error('UNAVAILABLE');
+  const refused=r.status===412&&rev!==null;
+  if(!r.ok&&!refused||!r.body||r.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'||signal.aborted)throw Error('UNAVAILABLE');
   const reader=r.body.getReader(),chunks:Uint8Array[]=[];let size=0;
   try{for(;;){const x=await reader.read();if(x.done)break;size+=x.value.length;if(size>4096||signal.aborted){await reader.cancel();throw Error('UNAVAILABLE');}chunks.push(x.value);}}finally{reader.releaseLock();}
   const bytes=new Uint8Array(size);let at=0;for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}
   const body:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   if(signal.aborted||!await gate.verify(signal)||signal.aborted||gate.csrf()!==csrf)throw Error('UNAVAILABLE');
+  if(refused)throw namesClash(body)?new SaveClash():Error('UNAVAILABLE');
   return Response.json(body,{status:r.status});
  };
 }
