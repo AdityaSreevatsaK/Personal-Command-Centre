@@ -69,6 +69,7 @@ jobs:
           node --test tests/morning-brief.test.cjs
           node --test tests/task-actions.test.cjs
           node --test tests/evening-close.test.cjs
+          node --test tests/planner-clash.test.cjs
           node --test tests/bills.test.cjs
           node --test tests/remembered-browsers.test.cjs
           node --test tests/google-calendar.test.cjs
