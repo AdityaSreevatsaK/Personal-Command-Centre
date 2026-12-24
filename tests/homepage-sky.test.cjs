@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-const {groupFestivalYear,isMajorFestival}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
+const {groupFestivalYear,festivalLeave,festivalTitle}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
 const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
 const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
 const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
@@ -17,13 +17,14 @@ test('the next sun event rolls over to tomorrow after sunset',()=>{assert.equal(
 test('moon phase matches known new and full moons',()=>{const p=moonPhase(Date.parse('2024-04-08T18:21:00Z'));assert.ok(Math.min(p,1-p)<0.03);assert.ok(Math.abs(moonPhase(Date.parse('2024-09-18T02:34:00Z'))-0.5)<0.03);for(const x of [0,0.1,0.3,0.6,0.9])assert.match(moonPath(x),/^M0 -30A30 30 0 0 [01] 0 30A[\d.]+ 30 0 0 [01] 0 -30Z$/);});
 test('clock labels and stored banner choice fail safe',()=>{assert.equal(clockLabel(0),'12:00 am');assert.equal(clockLabel(720),'12:00 pm');assert.equal(clockLabel(1061),'5:41 pm');for(const x of [null,'','x'])assert.equal(skyStyle(x),'living');assert.equal(skyStyle('calm'),'calm');});
 test('banner sentence never assumes totals',()=>{const s=(o,t)=>prioritySentence({overdue:{total:o},today:{total:t}});assert.equal(prioritySentence(null),null);assert.equal(s(0,0),'Nothing due today.');assert.equal(s(1,2),'2 due today and 1 overdue.');assert.equal(s(0,2),'2 due today.');assert.equal(s(3,0),'3 overdue, nothing else due today.');});
-test('the greeting changes at 5 am, noon and 5 pm IST',()=>{for(const [time,greeting] of [['00:35','Good evening'],['04:59','Good evening'],['05:00','Good morning'],['11:59','Good morning'],['12:00','Good afternoon'],['16:59','Good afternoon'],['17:00','Good evening']])assert.equal(greetingAt(ist('2026-12-23',time)),greeting,time);});
+test('the greeting changes at midnight, 5 am, noon and 5 pm IST',()=>{for(const [time,greeting] of [['00:00','Good night'],['04:59','Good night'],['05:00','Good morning'],['11:59','Good morning'],['12:00','Good afternoon'],['16:59','Good afternoon'],['17:00','Good evening'],['23:59','Good evening']])assert.equal(greetingAt(ist('2026-12-23',time)),greeting,time);});
 test('a longer greeting is sized smaller and the sun warms towards the horizon',()=>{assert.ok(greetingEms('Good afternoon, Aditya.')>greetingEms('Good evening, Aditya.'));assert.ok(greetingEms('Good morning, WWWW.')>greetingEms('Good morning, iiii.'));assert.equal(sunHeight(15),100);assert.ok(sunHeight(skyAt(ist('2026-12-22','07:00')).top)<sunHeight(skyAt(ist('2026-12-22','09:00')).top));assert.equal(sunHeight(100),0);});
 const now=ist('2027-01-10','09:00'),headline=(id,category,date,kind='publisher_headline')=>({id,title:'Title '+id,category,date,kind}),festival=(id,date)=>({id,title:id,date,kind:'observance'});
 const view=(items,status='fresh',calendar=[])=>({version:2,briefing:items?{freshness:{status,observedAt:new Date(now-3600000).toISOString()},coverage:'partial',data:{items}}:{freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null},calendar:{data:calendar}});
 test('a quiet day has no lead instead of filler',()=>{const r=homeHeadlines(view([headline('a','national','2027-01-10')]),now);assert.equal(r.state,'current');assert.equal(r.lead,null);assert.deepEqual(r.more,[]);});
 test('old or missing coverage is labelled, never hidden as current',()=>{assert.equal(homeHeadlines(view(null),now),null);assert.equal(homeHeadlines(view([headline('a','national','2027-01-09')],'stale'),now).state,'older');assert.equal(homeHeadlines(view([headline('a','national','2027-01-09')]),now+2*86400000).state,'older');});
-test('next festival counts IST days and skips past and minor rows',()=>{const rows=[festival('republic-day','2027-01-12'),festival('ratha-saptami','2027-01-13'),festival('makara-sankranti','2027-01-15'),festival('christmas','2027-12-25')];let r=upcomingFestivals(view(null,'fresh',rows),now)[0];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.title,'Makara Sankranti');assert.equal(r.days,5);r=upcomingFestivals(view(null,'fresh',rows),ist('2027-01-15','00:01'))[0];assert.equal(r.days,0);assert.equal(upcomingFestivals(view(null,'fresh',rows),ist('2027-01-16','00:01'))[0].festival.id,'christmas');assert.equal(upcomingFestivals(view(null,'fresh',rows),ist('2027-12-26','08:00')).length,0);});
+test('the headline festival is any reviewed one today or next, and only major ones follow',()=>{const rows=[festival('christmas-2026','2026-12-25'),festival('christmas-eve-2026','2026-12-24'),festival('datta-jayanti-2026','2026-12-23'),festival('ellu-amavasya','2027-01-07'),festival('makara-sankranti','2027-01-15')],ids=at=>upcomingFestivals(view(null,'fresh',rows),at).map(f=>f.festival.id+':'+f.days);assert.deepEqual(ids(ist('2026-12-23','23:59')),['datta-jayanti-2026:0','christmas-2026:2','makara-sankranti:23']);assert.deepEqual(ids(ist('2026-12-24','00:00')),['christmas-eve-2026:0','christmas-2026:1','makara-sankranti:22']);const shared=upcomingFestivals(view(null,'fresh',[festival('ugadi-holiday','2027-04-07'),festival('huttari','2027-04-07'),festival('yugadi','2027-04-07')]),now)[0];assert.equal(shared.festival.id,'yugadi');assert.deepEqual(shared.sameDay,['huttari']);});
+test('next festival counts IST days and skips past rows',()=>{const rows=[festival('republic-day','2027-01-12'),festival('ratha-saptami','2027-01-13'),festival('makara-sankranti','2027-01-15'),festival('christmas','2027-12-25')];let r=upcomingFestivals(view(null,'fresh',rows),now)[0];assert.equal(r.festival.id,'republic-day');assert.equal(r.days,2);r=upcomingFestivals(view(null,'fresh',rows),now)[1];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.title,'Makara Sankranti');assert.equal(r.days,5);r=upcomingFestivals(view(null,'fresh',rows),ist('2027-01-15','00:01'))[0];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.days,0);assert.equal(upcomingFestivals(view(null,'fresh',rows),ist('2027-01-16','00:01'))[0].festival.id,'christmas');assert.equal(upcomingFestivals(view(null,'fresh',rows),ist('2027-12-26','08:00')).length,0);});
 test('the festival card names the full date and adds only a different year',()=>{assert.equal(festivalDay('2027-01-15',now),'Friday, 15 January');assert.equal(festivalDay('2027-01-15',ist('2026-12-23','08:00')),'Friday, 15 January 2027');assert.deepEqual([0,1,23].map(countdown),['Today','Tomorrow','in 23 days']);});
 const settled=async(store,done=x=>!x.pending)=>{while(!done(store.getSnapshot()))await new Promise(next=>{const stop=store.subscribe(()=>{stop();next();});});return store.getSnapshot();};
 test('a failed summary retries within its budget and keeps the last good value labelled',async()=>{
@@ -110,13 +111,50 @@ test('an uncertain quick add is only ever checked with its original key, never s
 test('the week strip counts every deadline it cannot place',()=>{
  const item=(id,due)=>({kind:'task',id,title:id,due,priority:'normal'}),data={today:{total:1,items:[item('a','2027-01-10T18:29:59.999Z')]},upcoming:{total:9,items:[item('b','2027-01-10T18:30:00.000Z'),item('c','2027-02-01T10:00:00.000Z')]}};
  const week=weekAhead(data,[{id:'f',title:'F',date:'2027-01-15'}],now);assert.equal(week.days.length,7);assert.equal(week.days[0].items[0].id,'a');assert.equal(week.days[1].items[0].id,'b');assert.equal(week.days[5].festivals.length,1);assert.equal(week.beyond,8);assert.equal(week.empty,false);
+ // Minor reviewed dates belong in the strip as much as major festivals.
+ const today=weekAhead(null,reviewedKarnatakaCalendar(ist('2026-12-23','09:00')),ist('2026-12-23','09:00')).days[0];assert.deepEqual(today.festivals.map(x=>x.title),['Dattatreya Jayanti']);
 });
 test('major festivals start at the current IST month and keep earlier dates apart',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),ids=months=>months.flatMap(m=>m.rows.map(e=>e.id));
  let y=groupFestivalYear(rows,'major',ist('2027-01-01','00:30'));assert.deepEqual(ids(y.earlier),['vaikuntha-ekadashi-2026','hanumad-vrata-2026','christmas-2026']);assert.equal(y.upcoming[0].month,'2027-01');assert.equal(y.nextId,'makara-sankranti');
  for(const id of ['ramzan-holiday','good-friday','eid-milad','christmas'])assert.ok(ids(y.upcoming).includes(id),id);for(const id of ['republic-day','ugadi-holiday','ratha-saptami'])assert.ok(!ids(y.upcoming).includes(id),id);
  y=groupFestivalYear(rows,'major',ist('2027-03-22','08:00'));assert.deepEqual(y.upcoming[0].rows.map(e=>e.id),['holi-colours','good-friday']);assert.equal(ids(y.earlier).at(-1),'ramzan-holiday');
  y=groupFestivalYear(rows,'major',ist('2028-01-02','09:00'));assert.equal(y.upcoming.length,0);assert.equal(y.nextId,null);});
-test('every major festival has a shipped picture that matches its pinned digest',async()=>{const {festivalAssets}=await import('../scripts/pcc-festival-assets.mjs'),dir=path.join(__dirname,'../apps/web/public'),names=FESTIVAL_PICTURE_NAMES.map(festivalAssetPath);
+test('holiday tags are short and untagged government dates stay in the holiday list',()=>{const now=ist('2027-01-01','00:30'),rows=reviewedKarnatakaCalendar(now),row=id=>rows.find(e=>e.id===id);
+ const listed=groupFestivalYear(rows,'holiday',now),ids=[...listed.earlier,...listed.upcoming].flatMap(m=>m.rows.map(e=>e.id));
+ for(const id of ['christmas','onam','yugadi','madhva-navami','kailpodh'])assert.ok(ids.includes(id),id);
+ assert.deepEqual(['republic-day','madhva-navami','christmas'].map(id=>festivalLeave(row(id),'all')),['General holiday','Restricted holiday',null]);
+ assert.deepEqual(['republic-day','madhva-navami'].map(id=>festivalLeave(row(id),'holiday')),[null,'Restricted holiday']);
+ assert.equal(festivalTitle(row('ugadi-holiday')),'Ugadi');});
+test('every calendar date has a shipped picture that matches its pinned digest',async()=>{const {festivalAssets}=await import('../scripts/pcc-festival-assets.mjs'),dir=path.join(__dirname,'../apps/web/public'),names=FESTIVAL_PICTURE_NAMES.map(festivalAssetPath);
  assert.deepEqual(Object.keys(festivalAssets).map(n=>'/assets/'+n).sort(),[...names].sort());assert.deepEqual(fs.readdirSync(path.join(dir,'assets')).filter(n=>n.startsWith('festival-')).sort(),Object.keys(festivalAssets).sort());
  for(const [name,digest] of Object.entries(festivalAssets))assert.equal(createHash('sha256').update(fs.readFileSync(path.join(dir,'assets',name))).digest('hex'),digest,name);
- for(const e of reviewedKarnatakaCalendar(ist('2027-01-01','00:30')).filter(isMajorFestival))assert.ok(names.includes(festivalImage(e.id)?.src),e.id);assert.equal(festivalImage('republic-day'),null);});
+ for(const e of reviewedKarnatakaCalendar(ist('2027-01-01','00:30')))assert.ok(names.includes(festivalImage(e.id)?.src),e.id);assert.equal(festivalImage('unreviewed-date'),null);});
+test('week strip colours stay readable in every theme',()=>{
+ const css=name=>fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/',name),'utf8'),home=css('workspace-home.css');
+ const rgb=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).map(x=>parseInt(x,16));
+ const lum=c=>c.reduce((sum,v,i)=>sum+[.2126,.7152,.0722][i]*(v<=10?v/3294.6:((v/255+.055)/1.055)**2.4),0);
+ const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+ const share=name=>Number(home.match(new RegExp('--'+name+':color-mix\\(in srgb,var\\(--[\\w-]+\\) (\\d+)%'))[1])/100;
+ const mix=(a,b,p)=>a.map((v,i)=>v*p+b[i]*(1-p));
+ const [,lightWarm]=home.match(/\.pcc-workspace\{--warm:(#\w+)/),[,darkThemes,darkWarm]=home.match(/\.pcc-workspace:is\(([^)]*)\)\{--warm:(#\w+)/);
+ const palettes=[...css('workspace.css').matchAll(/\.pcc-workspace\[data-theme=(\w+)\]\{([^}]*)\}/g)];assert.ok(palettes.length>=6);
+ for(const [,theme,body] of palettes){
+  const t=Object.fromEntries([...body.matchAll(/--([\w-]+):(#[0-9a-f]+)/g)].map(x=>[x[1],rgb(x[2])]));
+  const warm=rgb(darkThemes.includes('data-theme='+theme+']')?darkWarm:lightWarm),weekend=mix(warm,t.surface,share('weekend'));
+  for(const [name,fore,back] of [['text',t.text,weekend],['secondary',t.subtext,weekend],['secondary today',t.subtext,t.pale],['weekend name',warm,weekend],['festival chip',warm,t.surface],['today label',t['accent-ink'],t.accent]])assert.ok(ratio(fore,back)>=4.5,theme+' '+name);
+  for(const [name,mark] of [['day box',mix(t.subtext,t.surface,share('line'))],['weekend box',mix(warm,t.surface,share('weekend-line'))],['today box',t.accent]])assert.ok(ratio(mark,t.surface)>=3,theme+' '+name);
+ }
+});
+test('theme colour pairs stay readable and hover never removes a button fill',()=>{
+ const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8');
+ const lum=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).reduce((sum,x,i)=>{const v=parseInt(x,16)/255;return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);},0);
+ const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+ for(const [,theme,body] of css.matchAll(/\.pcc-workspace\[data-theme=(\w+)\]\{([^}]*)\}/g)){
+  const t=Object.fromEntries([...body.matchAll(/--([\w-]+):(#[0-9a-f]+)/g)].map(x=>[x[1],x[2]]));
+  for(const back of ['bg','surface','pale','surface-soft'])for(const fore of ['text','subtext','accent'])assert.ok(ratio(t[fore],t[back])>=4.5,theme+' '+fore+' on '+back);
+  assert.ok(ratio(t['accent-ink'],t.accent)>=4.5,theme+' ink on accent');
+ }
+ // The shared hover rule outranks selected and primary rules, so it may only lay a wash over them.
+ const [,hover]=css.match(/button:not\(\.ws-sidebar button\):hover:not\(:disabled\)\{([^}]*)\}/);
+ assert.match(hover,/^background-image:/);
+});

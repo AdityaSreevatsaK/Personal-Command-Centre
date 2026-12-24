@@ -8,11 +8,11 @@
 .pcc-workspace .ws-controls .ws-icon-button:hover,.pcc-workspace .ws-menu-toggle:hover{background:var(--pale);border-color:var(--border)}
 .pcc-workspace .ws-main{padding:var(--home-gap) clamp(14px,3vw,40px)}
 .home-overview{max-width:1600px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap);min-width:0}
-.pcc-workspace .ws-settings{width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:1px solid var(--border);border-radius:18px;background:var(--surface);color:var(--text);padding:var(--home-padding);box-shadow:var(--shadow)}.ws-settings::backdrop{background:#0008}.ws-settings:not([open]){display:none}.ws-settings-heading,.ws-settings-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.ws-settings-heading h2{font:500 27px Georgia,serif;margin:0}.ws-settings p{font-size:13px;color:var(--subtext)}.ws-settings fieldset{border:0;margin:20px 0;padding:0;min-width:0}.ws-settings legend{font-size:12px;font-weight:700;margin-bottom:9px}.ws-palette-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.pcc-workspace .ws-palette-option{padding:9px;text-align:left;background:var(--bg);border:1px solid var(--border);color:var(--text);font-size:11px;min-width:0}.ws-palette-option[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px}.ws-palette-sample{height:36px;border:1px solid var(--border);border-radius:5px;background:var(--surface);display:flex;gap:5px;align-items:center;padding:6px;margin-bottom:6px}.ws-palette-sample:before{content:'';width:9px;height:22px;background:var(--accent);border-radius:3px}.ws-palette-sample:after{content:'';width:70%;height:5px;border-radius:2px;background:var(--subtext)}
+.pcc-workspace .ws-settings{width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:1px solid var(--border);border-radius:18px;background:var(--surface);color:var(--text);padding:var(--home-padding);box-shadow:var(--shadow)}.ws-settings::backdrop{background:#0008}.ws-settings:not([open]){display:none}.ws-settings-heading,.ws-settings-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.ws-settings-heading h2{font:500 27px Georgia,serif;margin:0}.ws-settings p{font-size:13px;color:var(--subtext)}.ws-settings fieldset{border:0;margin:20px 0;padding:0;min-width:0}.ws-settings legend{font-size:12px;font-weight:700;margin-bottom:9px}.ws-palette-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.pcc-workspace .ws-palette-option{padding:9px;text-align:left;background:var(--bg);border:1px solid var(--border);color:var(--text);font-size:11px;min-width:0}.ws-palette-option[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px}.ws-palette-sample{height:36px;border:1px solid var(--border);border-radius:5px;background:var(--surface);display:flex;gap:5px;align-items:center;padding:6px;margin-bottom:6px}.ws-palette-sample:before{content:'';width:9px;height:22px;background:var(--accent);border-radius:3px}.ws-palette-sample:after{content:'';width:70%;height:5px;border-radius:2px;background:var(--subtext)}
 .ws-density-options{display:flex;gap:8px}.ws-density-options button[aria-pressed=true]{background:var(--pale);outline:1px solid var(--accent)}.ws-settings-actions{border-top:1px solid var(--border);padding-top:14px}.pcc-workspace .ws-apply{background:var(--accent);color:var(--accent-ink);font-weight:650}
 @media(max-width:800px){.pcc-workspace .ws-controls{width:auto;flex-wrap:nowrap}.pcc-workspace .ws-toolbar{flex-wrap:wrap;align-items:center}.pcc-workspace .ws-header-start h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0;padding:0}}
 @media(max-width:430px){.ws-palette-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pcc-workspace .ws-header-start .ws-brand strong{font-size:20px}}
-@media(prefers-reduced-motion:reduce){.home-destination,.home-destination *,.home-overview>*,.home-overview button,.home-app *,.home-quick-row,.sky-body,.sky-stars,.sky-land *,.home-note *,.home-note::after,.ws-settings{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){.home-destination,.home-destination *,.home-overview>*,.home-overview button,.home-app *,.home-quick-row,.sky-body,.sky-stars,.sky-scene,.sky-land *,.home-note *,.home-note::after,.ws-settings{animation:none!important;transition:none!important}}
 
 /* Non-modal, header-anchored appearance popover; the workspace stays full width. */
 .pcc-workspace .ws-settings{position:fixed;inset:66px clamp(12px,3vw,40px) auto auto;margin:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 78px);overflow:auto;z-index:20;padding:18px}.ws-settings fieldset{margin:12px 0}.ws-settings .ws-settings-actions{justify-content:flex-end}.ws-settings-heading h2{font-size:22px}.ws-settings-heading button{display:grid;place-items:center}
@@ -24,30 +24,34 @@
 .home-greeting p{margin:0;font-size:15px}
 .pcc-workspace .home-greeting h2{font:500 clamp(2.4rem,4.6vw,4.4rem)/1.06 Georgia,serif;letter-spacing:-.03em;margin:10px 0 14px;overflow-wrap:anywhere;text-wrap:balance}
 .home-greeting .home-sentence{font-size:clamp(16px,1.35vw,19px)}
-.home-greeting .home-next{display:inline-block;max-width:100%;margin-top:20px;padding:10px 16px;border-radius:12px;font-size:14px;overflow-wrap:anywhere}.home-next strong{margin-right:5px}
+.home-greeting .home-next{max-width:100%;padding:10px 16px;border-radius:12px;font-size:14px;overflow-wrap:anywhere}.home-next strong{margin-right:5px}
 .home-hello{min-width:0;max-width:min(100%,700px)}.home-clock strong{display:block;font:400 clamp(2rem,2.9vw,2.9rem)/1 Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap}.home-clock span{display:block;font-size:13px;margin-top:7px}
-.home-greeting[data-sky=calm]{min-height:0;align-items:center;padding-bottom:clamp(24px,3vw,48px);border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow)}.home-greeting[data-sky=calm] p,.home-greeting[data-sky=calm] .home-clock span{color:var(--subtext)}.home-greeting[data-sky=calm] .home-next{background:var(--pale);color:var(--text)}.home-greeting[data-sky=calm] .home-clock{flex:none;text-align:right}
-.home-greeting[data-sky=living]{color:#fff;background:linear-gradient(180deg,var(--sky-top),var(--sky-middle) 36%,var(--sky-low) 62%);box-shadow:var(--shadow)}
-.home-greeting[data-phase=dawn]{--sky-top:#3f4f86;--sky-middle:#8d6f8c;--sky-low:#e8954f;--hill-far:#8a5a3a;--hill-near:#3f2a1e;--veil:#1b1c3a}
-.home-greeting[data-phase=day]{--sky-top:#1d5fae;--sky-middle:#4c8fd0;--sky-low:#a9cbe6;--hill-far:#6f8296;--hill-near:#3a424d;--veil:#0b2a52}
-.home-greeting[data-phase=dusk]{--sky-top:#242654;--sky-middle:#9e5670;--sky-low:#f0a068;--hill-far:#6d4355;--hill-near:#35243a;--veil:#1a1836}
+.home-greeting[data-sky=calm]{min-height:0;align-items:center;padding-bottom:clamp(24px,3vw,48px);border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow)}.home-greeting[data-sky=calm] p,.home-greeting[data-sky=calm] .home-clock span{color:var(--subtext)}.home-greeting[data-sky=calm] .home-next{background:var(--pale);color:var(--text)}.home-greeting[data-sky=calm] .home-clock{text-align:right}
+/* The next task and the clock share the top right corner, clear of the path of the sun and moon. */
+.home-aside{display:flex;flex:0 1 auto;justify-content:flex-end;align-items:flex-start;gap:10px;min-width:0;max-width:42%}
+.home-greeting[data-sky=living]{color:#fff;background:var(--veil);box-shadow:var(--shadow)}
+.home-greeting[data-phase=dawn]{--shade:#8a5548;--sky-top:#3f4f86;--sky-middle:#8d6f8c;--sky-low:#e8954f;--hill-far:#8a5a3a;--hill-near:#3f2a1e;--veil:#1b1c3a}
+.home-greeting[data-phase=day]{--shade:#35699f;--sky-top:#1d5fae;--sky-middle:#4c8fd0;--sky-low:#a9cbe6;--hill-far:#6f8296;--hill-near:#3a424d;--veil:#0b2a52}
+.home-greeting[data-phase=dusk]{--shade:#7a4a60;--sky-top:#242654;--sky-middle:#9e5670;--sky-low:#f0a068;--hill-far:#6d4355;--hill-near:#35243a;--veil:#1a1836}
 .home-greeting[data-phase=night]{--sky-top:#0a0618;--sky-middle:#24103f;--sky-low:#5b2a5e;--hill-far:#2a1645;--hill-near:#0b0712;--veil:#07030f}
 .home-greeting[data-sky=living] .home-hello{text-shadow:0 1px 14px var(--veil)}.home-greeting[data-sky=living] :is(.home-next,.home-clock){background:#0b1226b3;border:1px solid #ffffff24;text-shadow:none}.home-greeting[data-sky=living] .home-next strong{color:#ffd59a}
-.home-greeting[data-sky=living] .home-clock{align-self:flex-end;flex:none;padding:13px 20px;border-radius:16px;text-align:right}
+.home-greeting[data-sky=living] .home-clock{flex:none;padding:13px 20px;border-radius:16px;text-align:right}
 /* Quiet veil behind the greeting only: the view stays clear on the right. */
 .home-greeting[data-sky=living]::after{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(95deg,var(--veil) 12%,transparent 52%);opacity:.6}
-.home-greeting[data-phase=night]::after{opacity:.58}.home-greeting[data-phase=day]::after{opacity:.72}
+.home-greeting[data-phase=night]::after{opacity:.58}
 @media(min-width:901px){.home-greeting[data-sky=living] .home-hello{max-width:46%}}
-.sky-scene,.sky-stars,.sky-arc,.sky-land,.sky-land>svg,.sky-land>svg *,.sky-land>img,.sky-photo{position:absolute;inset:0;width:100%;height:100%}.sky-scene{z-index:-1;pointer-events:none}
+.sky-scene,.sky-stars,.sky-arc,.sky-land,.sky-land>svg,.sky-land>svg *,.sky-land>img,.sky-photo{position:absolute;inset:0;width:100%;height:100%}.sky-scene{z-index:-1;pointer-events:none;background:linear-gradient(180deg,var(--sky-top),var(--sky-middle) 36%,var(--sky-low) 62%);opacity:0;transition:opacity .6s}.sky-scene[data-ready=true]{opacity:1}
 .sky-stars{fill:#fff;opacity:.95;animation:sky-twinkle 11s ease-in-out infinite alternate}.sky-stars[data-group="0"]{animation:none}.sky-stars[data-group="2"]{fill:#ffe9cf;animation-duration:7s;animation-delay:-4s}@keyframes sky-twinkle{to{opacity:.45}}
-.sky-track{position:absolute;top:26px;right:19%;bottom:27%;width:35%}.sky-arc{overflow:visible}
+/* A 45 degree arc from edge to edge: its height is a fixed share of its width, so it stays as
+   flat at every banner size. Each phase sets only the horizon, to suit its photo and the greeting. */
+.sky-track{position:absolute;left:4%;right:4%;bottom:18%;height:11.26cqw}.sky-arc{overflow:visible}
 .sky-arc path{fill:none;stroke:#fff;stroke-opacity:.14;stroke-dasharray:2 8;stroke-linecap:round}
 .sky-body{position:absolute;width:112px;height:112px;margin:-56px;animation:sky-rise 1.6s cubic-bezier(.2,.7,.2,1)}@keyframes sky-rise{from{transform:translateY(60px);opacity:0}}
 .sky-body::before{content:'';position:absolute;inset:-230%;border-radius:50%;background:radial-gradient(closest-side,var(--halo-near) 7%,var(--halo) 17%,var(--halo-mid) 36%,var(--halo-far) 66%,transparent)}
 [data-phase=night] .sky-body{--halo-near:#fff6e8d9;--halo:#fbe6ee6b;--halo-mid:#e6c4f02e;--halo-far:#cfa8ea0f}
 .sky-moon{position:relative;display:block;width:100%;height:100%}.sky-moon-dark{fill:#150a26}.sky-moon-plain{fill:#d6d1c8}.sky-earthshine{opacity:.14}
-.sky-land path{fill:var(--hill-far)}.sky-land path+path{fill:var(--hill-near)}.sky-land svg{inset:auto 0 0;height:46%;transition:opacity .5s}
-.sky-land :is(img,picture){opacity:0;transition:opacity .6s}.sky-land[data-loaded=true] :is(img,picture){opacity:1}.sky-land[data-loaded=true] svg{opacity:0}
+.sky-land path{fill:var(--hill-far)}.sky-land path+path{fill:var(--hill-near)}.sky-land svg{inset:auto 0 0;height:46%}
+.sky-land :is(img,picture){opacity:0}.sky-land[data-loaded=true] :is(img,picture){opacity:1}.sky-land[data-loaded=true] svg{opacity:0}
 /* Both layers size the photo itself instead of cropping it, so the outline stays exact at every width. */
 .sky-photo{container-type:size;overflow:hidden}.sky-photo img{--ratio:3200/1100;position:absolute;left:50%;bottom:0;display:block;width:max(100cqw,100cqh*var(--ratio));max-width:none;aspect-ratio:var(--ratio);transform:translateX(-50%)}
 .sky-front img{clip-path:polygon(0% 80.5%,1.5% 79.7%,6.5% 79.2%,11.5% 77.1%,12.5% 77.4%,15% 79.6%,20.5% 81.5%,22.5% 81.4%,26% 83.1%,28% 82.6%,35% 78.2%,35.5% 76%,36% 75.7%,36.5% 77.5%,44.5% 74.3%,45.5% 74.6%,46.5% 72.7%,48% 74.9%,53.5% 73.5%,57% 69%,58.5% 68.8%,60% 67.5%,61% 68.4%,63% 66.3%,65% 63%,68.5% 58.9%,69% 59%,70.5% 61.9%,71% 62.2%,76% 70.5%,76.5% 71.8%,78% 72.5%,79.5% 75.7%,80% 77.9%,82% 81.8%,82.5% 84%,84% 85.8%,86.5% 86.5%,90.5% 83.5%,94.5% 86.8%,100% 88.7%,100% 100%,0 100%)}
@@ -60,7 +64,7 @@
 .pcc-workspace a.home-destination:hover{background:var(--pale)}.home-destination:is(:hover,:focus-visible) span{background:var(--accent);color:var(--accent-ink)}
 
 /* Cards share one surface, one heading style and one row rhythm. */
-.pcc-workspace{--warm:#97402a;--warm-soft:#97402a17}.pcc-workspace:is([data-theme=dark],[data-theme=midnight],[data-theme=plum],[data-theme=night]){--warm:#f4b59c;--warm-soft:#f4b59c1f}
+.pcc-workspace{--warm:#97402a;--warm-soft:#97402a17;--line:color-mix(in srgb,var(--subtext) 75%,var(--surface));--weekend:color-mix(in srgb,var(--warm) 11%,var(--surface));--weekend-line:color-mix(in srgb,var(--warm) 75%,var(--surface))}.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]){--warm:#f4b59c;--warm-soft:#f4b59c1f}
 .home-row{display:flex;flex-wrap:wrap;gap:var(--home-gap)}.home-row>*{flex:1 1 340px}.home-main{flex:7 1 560px}.home-side{flex:5 1 400px}.home-news{flex:9 1 620px}.home-news+.home-side{flex:4 1 340px}
 /* A card with only a short message takes its own row instead of stretching beside a tall one. */
 .home-news:not(:has(.home-stories),[data-briefing=loading]),.home-news:not(:has(.home-stories),[data-briefing=loading])+.home-side,.home-row:has(>.home-side>.weather-card[data-weather=unavailable])>*{flex-basis:100%}
@@ -85,19 +89,23 @@
 
 /* Quick add: one line, with the due date as an optional second step. */
 .home-today{display:flex;flex-direction:column}.home-quick{margin-top:auto;padding-top:22px}
-.home-quick-row{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 14px;border:1px solid var(--border);border-radius:16px;background:var(--bg);transition:border-color .18s}.home-quick-row:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--pale)}
+.home-quick-row{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 14px;border:1px solid var(--line);border-radius:16px;background:var(--bg);transition:border-color .18s}.home-quick-row:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--pale)}
 .home-quick-mark{display:grid;flex:none;color:var(--accent)}.pcc-workspace .home-quick-row input{flex:1;min-width:0;height:42px;padding:0;border:0;outline:0;background:transparent;font-size:16px}.home-quick-row input::placeholder{color:var(--subtext);opacity:1}
 .pcc-workspace .home-quick button.home-quick-add{min-height:42px;padding:8px 20px;border:0;border-radius:11px;background:var(--accent);color:var(--accent-ink);font-size:14px;font-weight:650}.pcc-workspace .home-quick button.home-quick-add:hover:not(:disabled){background:var(--accent);filter:brightness(1.07)}.pcc-workspace .home-quick button.home-quick-add:disabled{background:var(--surface-soft);color:var(--subtext);opacity:1}
 .home-quick-due{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.pcc-workspace .home-quick .home-quick-due :is(button[type],input[type]){min-height:34px;padding:5px 14px;border-radius:99px;font-size:13px;background:transparent}.pcc-workspace .home-quick .home-quick-due button[type][aria-pressed=true]{background:var(--pale);border-color:var(--accent);font-weight:600}
 .home-panel .home-quick-status{margin-top:12px;color:var(--text);font-size:14px}.home-quick-status p{margin:0 0 10px;color:inherit}
 
-/* Seven days, one surface. Empty days stay quiet and drop out on narrow screens. */
-.home-panel ol{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
-.home-week ol>li{min-width:0;min-height:118px;padding:4px 14px 6px;border-left:1px solid var(--border)}.home-week ol>li:first-child{border-left:0}
-.home-week .home-week-day{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 0 10px;color:var(--subtext);font-size:13.5px}.home-week-number{font:500 25px/1 Georgia,serif;color:var(--text)}
-.home-week li[data-empty=true] .home-week-number{color:var(--subtext)}.home-week li[data-today=true]{border-radius:16px;background:var(--pale);border-left-color:transparent}.home-week li[data-today=true]+li{border-left-color:transparent}.home-week li[data-today=true] .home-week-name{font-weight:650;color:var(--text)}
-.home-week ul{display:grid;gap:7px;margin:0}.home-week ul li{padding-left:10px;border-left:3px solid var(--accent);font-size:13.5px;font-weight:550;line-height:1.38;overflow-wrap:anywhere}.home-week ul li[data-priority=high]{border-color:var(--warm)}.home-week ul time{display:block;color:var(--subtext);font-size:12px;font-weight:400}
-.home-week ul .home-week-festival{padding:4px 9px;border:0;border-radius:8px;background:var(--warm-soft);color:var(--warm);font-size:13px}
+/* Seven days, seven boxes. Empty days stay quiet and drop out on narrow screens. */
+.home-panel ol{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.home-week ol>li{min-width:0;min-height:118px;padding:8px clamp(8px,.8vw,14px);border:1px solid var(--line);border-radius:14px}
+.home-week .home-week-day{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:0 0 10px;color:var(--subtext);font-size:13.5px}.home-week-number{font:500 25px/1 Georgia,serif;color:var(--text)}
+.home-week li[data-empty=true] .home-week-number{color:var(--subtext)}
+/* Weekends are tinted. Today keeps that tint and adds its own frame and label, so both show. */
+.home-week ol>li[data-weekend=true]{background:var(--weekend);border-color:var(--weekend-line)}.home-week li[data-weekend=true] .home-week-name{font-weight:700;color:var(--warm)}
+.home-week ol>li[data-today=true]{border:3px solid var(--accent);padding:6px calc(clamp(8px,.8vw,14px) - 2px)}.home-week ol>li[data-today=true]:not([data-weekend=true]){background:var(--pale)}.home-week li[data-today=true] .home-week-name{padding:1px 7px;border-radius:99px;font-weight:700;background:var(--accent);color:var(--accent-ink)}
+.home-week ul{display:grid;gap:7px;margin:0}.home-week ul li{padding-left:10px;border-left:3px solid var(--accent);font-size:13.5px;font-weight:550;line-height:1.38;overflow-wrap:anywhere}.home-week ul li[data-priority=high]{border-color:var(--warm)}.home-week ul li[data-upcoming]{border-left-style:dashed;color:var(--subtext);font-weight:400}.home-week ul time{display:block;color:var(--subtext);font-size:12px;font-weight:400}
+.home-week ul .home-week-event{border-left-style:dotted}.home-week>.calendar-notice{margin:10px 0 0;color:var(--subtext);font-size:13px}
+.home-week ul .home-week-festival{padding:4px 8px;border:1px solid var(--weekend-line);border-radius:8px;background:var(--surface);color:var(--warm);font-size:13px}
 
 /* News: a lead with room to breathe, then up to four more. The frame shape comes from news-image.css. */
 .pcc-workspace .home-news a{color:var(--text);text-decoration:none}.pcc-workspace .home-news a:hover{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
@@ -114,7 +122,7 @@
 .home-panel.home-festivals{container-type:inline-size;display:flex;flex-direction:column;overflow:hidden;padding:0}.home-festivals-wait{min-height:320px;background:linear-gradient(120deg,#5b2b45,#8d4632);opacity:.35}
 .home-festival{position:relative;isolation:isolate;overflow:hidden;flex:1;display:flex;align-items:flex-end;min-height:290px;padding:var(--home-padding);color:#fff;background:linear-gradient(120deg,#5b2b45,#8d4632)}.home-panel .home-festival :is(p,small){color:#fff}
 /* The upright picture stands beside the text, never under it, and fades into the card. */
-.home-festival-picture{position:absolute;inset:0 0 0 auto;z-index:-1;width:min(51%,440px);height:100%;object-fit:cover;object-position:50% 20%;mask-image:linear-gradient(90deg,transparent 4%,#000 34%)}
+.home-festival-picture{opacity:0;transition:opacity .6s;position:absolute;inset:0 0 0 auto;z-index:-1;width:min(51%,440px);height:100%;object-fit:cover;object-position:50% 20%;mask-image:linear-gradient(90deg,transparent 4%,#000 34%)}.home-festival-picture[data-loaded=true]{opacity:1}
 .home-festival[data-picture=true]{align-items:center;min-height:340px}.home-festival[data-picture=true] .home-festival-text{max-width:50%}.home-festival[data-picture=true] .home-festival-date{font-size:clamp(16px,4.3cqw,21px)}.home-festival[data-picture=true] .home-festival-name{font-size:clamp(25px,7cqw,42px)}
 .home-rangoli{position:absolute;z-index:-1;right:-70px;top:50%;width:330px;height:330px;margin-top:-165px;fill:none;stroke:#ffd9a3;stroke-width:1;opacity:.34}
 .pcc-workspace .home-festival h3{font:600 13px/1.4 Inter,"Segoe UI",sans-serif;letter-spacing:.01em;color:#ffdcae}
@@ -126,49 +134,79 @@
 
 .home-panel.home-apps ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:20px}
 .pcc-workspace a.home-app{display:flex;align-items:center;gap:12px;height:100%;padding:8px 12px 8px 9px;border-radius:16px;background:var(--pale);color:var(--text);font-size:14px;font-weight:600;line-height:1.3;text-decoration:none;transition:background .18s}.pcc-workspace a.home-app:hover{background:var(--surface-soft)}
-.home-app-mark{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;background:var(--surface);color:var(--accent);font:500 20px/1 Georgia,serif;transition:background .18s,color .18s}.home-app:is(:hover,:focus-visible) .home-app-mark{background:var(--accent);color:var(--accent-ink)}.home-app-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-width:0;overflow-wrap:anywhere}
+.home-app-mark{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;background:var(--surface);color:var(--accent);font:500 20px/1 Georgia,serif;transition:background .18s,color .18s}.home-app:is(:hover,:focus-visible) .home-app-mark{background:var(--accent);color:var(--accent-ink)}.home-app .home-app-mark.gw-logo{background:#fff}.home-app-mark img{width:34px;height:34px;object-fit:contain}.home-app-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-width:0;overflow-wrap:anywhere}
 .home-invite{display:grid;justify-items:start;gap:12px;margin-top:18px}.home-invite .home-note-icon{background:var(--pale)}.home-panel .home-invite p{margin:0;font-size:15px}.pcc-workspace .home-invite a{padding:9px 16px;border-radius:11px;background:var(--pale);color:var(--text);font-size:14px;font-weight:600;text-decoration:none}.pcc-workspace .home-invite a:hover{background:var(--surface-soft)}
 
 /* Entrance: opacity and transform only, so nothing on the page moves out of place. */
 .home-overview>:is(.home-row,.home-week,.home-apps){animation:home-enter .55s cubic-bezier(.2,.7,.2,1) backwards}.home-overview>.home-week{animation-delay:.07s}.home-overview>:is(.home-row~.home-row,.home-apps){animation-delay:.14s}@keyframes home-enter{from{opacity:0;transform:translateY(14px)}}
 
-.pcc-workspace[data-density=compact] .home-greeting{min-height:300px;padding:22px var(--home-padding) 62px}.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;padding-bottom:22px}.pcc-workspace[data-density=compact] .home-greeting h2{font-size:clamp(2rem,3.4vw,3.2rem)}.pcc-workspace[data-density=compact] .home-greeting .home-next{margin-top:12px}.pcc-workspace[data-density=compact] a.home-destination{padding-block:6px}.pcc-workspace[data-density=compact] .home-panel{border-radius:16px}.pcc-workspace[data-density=compact] .home-note{padding:12px}
+.pcc-workspace[data-density=compact] .home-greeting{min-height:300px;padding:22px var(--home-padding) 62px}.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;padding-bottom:22px}.pcc-workspace[data-density=compact] .home-greeting h2{font-size:clamp(2rem,3.4vw,3.2rem)}.pcc-workspace[data-density=compact] a.home-destination{padding-block:6px}.pcc-workspace[data-density=compact] .home-panel{border-radius:16px}.pcc-workspace[data-density=compact] .home-note{padding:12px}
 @media(max-width:1100px){.home-rangoli{right:-110px;opacity:.22}.home-destinations{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.pcc-workspace a.home-destination{font-size:12.5px}}
 @media(max-width:900px){.home-row>*{flex-basis:100%;min-width:0}
- .home-panel ol{grid-template-columns:minmax(0,1fr)}.home-week ol>li{display:grid;grid-template-columns:74px minmax(0,1fr);gap:14px;min-height:0;padding:13px 12px;border-left:0;border-top:1px solid var(--border)}.home-week ol>li:first-child{border-top:0}.home-week ol>li[data-empty=true]:not([data-today=true]){display:none}.home-week .home-week-day{margin:0;justify-content:flex-start}.home-week li[data-today=true]+li{border-top-color:transparent}.home-week-name{min-width:38px}
+ .home-panel ol{grid-template-columns:minmax(0,1fr)}.home-week ol>li{display:grid;grid-template-columns:90px minmax(0,1fr);align-content:start;gap:12px;min-height:0}.home-week ol>li[data-empty=true]:not([data-today=true]){display:none}.home-week .home-week-day{align-self:start;margin:0;justify-content:flex-start;gap:6px}.home-week-name{min-width:52px}
  .home-greeting,.pcc-workspace[data-density=compact] .home-greeting{flex-direction:column;justify-content:flex-start;gap:16px;min-height:600px;padding-bottom:300px}.home-greeting[data-sky=calm],.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;align-items:flex-start;padding-bottom:clamp(24px,3vw,48px)}.home-greeting[data-sky=calm] .home-clock{text-align:left}
+ .home-greeting .home-hello{flex:none}.home-aside{flex:none;flex-direction:column;align-items:flex-start;max-width:100%}
  .home-greeting[data-sky=living] .home-clock{position:absolute;left:16px;bottom:62px;padding:10px 15px;text-align:left}.home-greeting[data-sky=living] .home-clock strong{font-size:1.7rem}.home-greeting[data-sky=living] .home-clock span{font-size:12px;margin-top:4px}
- .home-greeting[data-sky=living]{background:linear-gradient(180deg,var(--sky-top),var(--sky-middle) 46%,var(--sky-low) 72%)}.home-greeting[data-sky=living]::after{background:linear-gradient(180deg,var(--veil) 22%,transparent 58%)}
+ .sky-scene{background:linear-gradient(180deg,var(--sky-top),var(--sky-middle) 46%,var(--sky-low) 72%)}.home-greeting[data-sky=living]::after{background:linear-gradient(180deg,var(--veil) 22%,transparent 58%)}
  .sky-photo img{--ratio:1080/1500}.sky-front img{clip-path:polygon(0% 83%,14.4% 81.6%,16.7% 81.8%,18.9% 81%,22.2% 81.9%,33.3% 81.2%,40% 79%,43.3% 78.9%,46.7% 78.1%,48.9% 78.5%,64.4% 73.7%,73.3% 76.9%,81.1% 80.5%,83.3% 80.5%,92.2% 85.5%,93.3% 86.6%,96.7% 87.6%,100% 87.7%,100% 100%,0 100%)}
- .sky-track{top:auto;bottom:178px;left:14%;right:14%;width:auto;height:112px}.sky-body{width:78px;height:78px;margin:-39px}}
+ .sky-track{left:6%;right:6%;bottom:max(178px,.16*max(138.9cqw,100cqh))}.sky-body{width:78px;height:78px;margin:-39px}}
 @media(max-width:600px){.home-greeting[data-sky=living]+.home-destinations{margin-inline:10px}.home-destinations{grid-template-columns:repeat(3,minmax(0,1fr))}.home-panel{border-radius:18px}.home-panel.home-apps ul{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pcc-workspace a.home-app{gap:9px;padding:7px;font-size:13.5px}.home-app-mark{width:36px;height:36px;font-size:18px}.home-stories li .news-image{width:96px}}
 /* Lowers the rising sun clear of the greeting; the sky colour fills in above. */
 @media(max-width:600px){[data-phase=dawn] .sky-land img{mask-image:linear-gradient(transparent,#000 24%)}}
 @media(max-width:360px){.pcc-workspace a.home-destination,.pcc-workspace[data-density=compact] a.home-destination{padding-inline:0;font-size:11.5px;letter-spacing:-.02em}}
 @media(max-width:430px){.home-priority-row time{grid-column:2;text-align:left;max-width:none}}
 @media(prefers-contrast:more){.sky-arc,.sky-stars{display:none}.home-greeting[data-sky=living]::after{opacity:.9}.home-greeting[data-sky=living] :is(.home-next,.home-clock){background:#0b1226}}
-.ws-settings .ws-credits{margin:10px 0 0;font-size:12px}
+/* The device's contrast settings reach every theme: secondary text and boundaries take the strongest colours. */
+@media(prefers-contrast:more){.pcc-workspace[data-theme][data-density]{--subtext:var(--text);--border:var(--text);--line:var(--text);--weekend-line:var(--warm)}}
+@media(forced-colors:active){.home-week ol>li[data-today=true]{border-color:Highlight}}
 /* The greeting always takes one line: it shrinks to the width of its column. */
 .home-hello{flex:1 1 auto;align-self:stretch;container-type:inline-size}
 .pcc-workspace[data-density] .home-greeting h2{white-space:nowrap;font-size:min(clamp(2rem,3.4vw,3.2rem),calc(100cqi / var(--greeting-ems,12)))}
 @media(min-width:901px){.home-greeting[data-sky=living] .home-hello{max-width:58%}}
 /* The sun: pale when high, orange near the horizon, behind the same ridge the photo shows. */
-/* It stops short of the clock, and at dawn its horizon follows the photo's ridge. */
-.home-greeting:not([data-phase=night]) .sky-track{left:56%;right:max(16%,250px);width:auto}
+/* At dawn its horizon follows the photo's ridge. */
 .sky-scene{container-type:size}
-@media(min-width:901px){[data-phase=dawn] .sky-track{bottom:calc(.21 * max(45.385cqw,100cqh))}}
+@media(min-width:901px){[data-phase=dawn] .sky-track{bottom:calc(.17 * max(45.385cqw,100cqh))}}
 /* The day peaks stand high, so that photo sits lower to leave the sun its sky: its main ridge
    (42% up the image) is kept at --horizon down the banner, whatever the banner's height. */
-:is([data-phase=day],[data-phase=dusk]) .sky-day img{--horizon:.62;bottom:min(0px,calc((1 - var(--horizon)) * 100cqh - .42 * max(45.385cqw,100cqh)))}
+:is([data-phase=day],[data-phase=dusk]) .sky-day img{--horizon:.72;bottom:min(0px,calc((1 - var(--horizon)) * 100cqh - .42 * max(45.385cqw,100cqh)))}
 :is([data-phase=day],[data-phase=dusk]) .sky-land img{mask-image:linear-gradient(transparent,#000 30%)}
-:is([data-phase=day],[data-phase=dusk]) .sky-track{bottom:32%}
-.home-greeting:not([data-phase=night]) .sky-body{--warm:color-mix(in srgb,#fff4cf var(--noon),#ff8f3c);--halo-near:color-mix(in srgb,var(--warm) 85%,transparent);--halo:color-mix(in srgb,var(--warm) 42%,transparent);--halo-mid:color-mix(in srgb,var(--warm) 17%,transparent);--halo-far:color-mix(in srgb,var(--warm) 6%,transparent)}
-.sky-sun{position:absolute;inset:16%;border-radius:50%;background:radial-gradient(circle closest-side,#fffef7 45%,color-mix(in srgb,#fffbe6 var(--noon),#ffd070) 76%,color-mix(in srgb,#ffefb4 var(--noon),#ff8a30) 94%,transparent)}
+:is([data-phase=day],[data-phase=dusk]) .sky-track{bottom:22%}
+.home-greeting:not([data-phase=night]) .sky-body{--warm:color-mix(in srgb,#fff6d8 var(--noon),#ff8f38)}
+.home-greeting:not([data-phase=night]) .sky-body::before{inset:-300%;opacity:calc(74% + var(--noon)*.26);background:radial-gradient(closest-side,var(--warm) 9%,color-mix(in srgb,var(--warm) 82%,transparent) 14%,color-mix(in srgb,var(--warm) 56%,transparent) 21%,color-mix(in srgb,var(--warm) 32%,transparent) 32%,color-mix(in srgb,var(--warm) 16%,transparent) 48%,color-mix(in srgb,var(--warm) 5%,transparent) 72%,transparent)}
+.sky-sun{--core:color-mix(in srgb,#fff var(--noon),#ffe9b0);position:absolute;inset:0;border-radius:50%;background:radial-gradient(closest-side,#fff 30%,var(--core) 52%,color-mix(in srgb,var(--core) 78%,transparent) 66%,color-mix(in srgb,var(--core) 32%,transparent) 82%,transparent)}
+/* By day the veil lies under the sun, so the sun is as bright on the left as on the right. It fades
+   out above the ridge, because the front copy of the photo has no veil. */
+.home-greeting[data-sky=living]:not([data-phase=night])::after{content:none}
+.home-greeting:not([data-phase=night]) .sky-land::after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse 60% 74% at 0 0,var(--veil) 30%,transparent);opacity:.72}
+/* The words keep a shade of their own above the sun. It only darkens what is brighter than itself,
+   so it shows where the sun or its glow passes behind them and is lost in the sky elsewhere. */
+.home-greeting[data-sky=living]:not([data-phase=night]) .home-hello{text-shadow:0 0 2px var(--veil),0 0 5px var(--veil),0 1px 14px var(--veil)}
+.home-greeting[data-sky=living]:not([data-phase=night]) .home-hello>*{position:relative;width:fit-content;max-width:100%}
+.home-greeting[data-sky=living]:not([data-phase=night]) .home-hello>*::before{content:'';position:absolute;inset:-7px -18px;z-index:-1;border-radius:14px;background:var(--shade);filter:blur(9px);mix-blend-mode:darken}
+@media(prefers-contrast:more){.home-greeting:not([data-phase=night]) .sky-land::after{opacity:.9}.home-greeting[data-sky=living]:not([data-phase=night]) .home-hello>*::before{background:var(--veil);mix-blend-mode:normal}}
 .sky-day{--x:50%}.sky-photo.sky-day img{--ratio:2600/1180;left:var(--x);transform:translateX(calc(-1 * var(--x)))}
-[data-phase=dawn] .sky-front img{clip-path:polygon(0% 82%,2% 81.2%,6.5% 80.6%,9% 81.7%,10.8% 83.7%,13.1% 86.6%,13.9% 88.2%,17% 87.1%,19.2% 84.7%,21% 85%,24% 86.7%,26.8% 87.6%,28% 86.1%,33% 83.4%,36.2% 85.1%,37.2% 85.4%,39.5% 83.7%,41.2% 81.9%,43.5% 78.4%,45% 76%,48% 74.7%,52% 75.8%,54% 74.2%,56.5% 75.4%,62.5% 75%,66.5% 77.9%,69.5% 78.5%,74% 77.8%,78% 77.2%,82% 76%,83.2% 73.6%,86.4% 71.1%,89.5% 72.7%,92.5% 74.4%,96.5% 78.2%,100% 79.3%,100% 100%,0 100%)}
+[data-phase=dawn] .sky-front img{clip-path:polygon(0% 82%,2% 81.2%,6.5% 80.7%,7% 80.8%,8% 81.9%,9% 81.8%,10.5% 83.4%,11.6% 85.8%,12.5% 86.4%,13.1% 87%,13.9% 88.5%,17% 87.1%,19.2% 84.7%,21% 85%,24% 86.7%,26.8% 87.6%,28% 86.1%,33% 83.4%,36.2% 85.1%,37.2% 85.4%,39.5% 83.7%,41.2% 81.9%,43.5% 78.4%,45% 76%,48% 74.7%,52% 75.8%,54% 74.2%,56.5% 75.4%,62.5% 75%,66.5% 77.9%,69.5% 78.5%,74% 77.8%,78% 77.2%,82% 76%,83.2% 73.6%,86.4% 71.1%,89.5% 72.7%,92.5% 74.4%,96.5% 78.2%,100% 79.3%,100% 100%,0 100%)}
 :is([data-phase=day],[data-phase=dusk]) .sky-front img{clip-path:polygon(0% 67.2%,1.1% 67%,3.4% 63.1%,5.8% 63.9%,6.1% 65.9%,7% 64.1%,8.2% 63.7%,9% 66.1%,12.2% 68.1%,14% 67.4%,16.5% 63.3%,18% 59.5%,21.5% 57.8%,22.5% 60.4%,25.2% 62.3%,30.2% 62.6%,31.5% 62.8%,32.5% 65%,33.4% 62.8%,36.8% 62.4%,37.1% 63.9%,39.2% 62.2%,39.5% 60%,42% 58.9%,43.8% 56.2%,46.5% 57.5%,48.8% 60%,49.5% 57.5%,51.2% 52.6%,52% 55.6%,54.2% 52.9%,55.5% 49.6%,56.4% 50.1%,56.8% 52.6%,57.5% 52.1%,59.5% 53.1%,60.6% 55.6%,61.2% 51.8%,63% 47.9%,64.4% 46%,65.5% 49%,67% 44.1%,67.9% 44.1%,68.9% 45.5%,69.8% 49%,72.2% 46.3%,73.9% 50.1%,75% 55.6%,76% 63.7%,77.2% 64.4%,79.5% 70.5%,82% 68.8%,84.8% 61.9%,87.1% 56.7%,88.8% 60%,90% 65%,91.5% 66.1%,91.9% 68.1%,92.4% 65.9%,95.2% 63.9%,97.1% 67.2%,97.6% 64.4%,98.5% 66.6%,100% 60.6%,100% 100%,0 100%)}
 @media(max-width:900px){.sky-day{--x:74%}[data-phase=dawn] .sky-day{--x:86%}
  :is([data-phase=day],[data-phase=dusk]) .sky-day img{--horizon:.82}
- .home-greeting:not([data-phase=night]) .sky-track{top:44%;bottom:27%;left:14%;right:14%;width:auto;height:auto}
- .home-greeting[data-sky=living]:not([data-phase=night])::after{background:linear-gradient(180deg,var(--veil) 22%,transparent 46%)}}
+ :is([data-phase=day],[data-phase=dusk]) .sky-track{bottom:32%}
+ .home-greeting:not([data-phase=night]) .sky-land::after{background:linear-gradient(180deg,var(--veil) 22%,transparent 46%)}}
 @media(max-width:600px){[data-phase=dawn] .sky-day{top:13%;bottom:-13%}}
+/* Whole cards and rows open their own view: one real link each, stretched over its card. */
+.home-hit,.home-hit-panel{position:relative}
+.home-hit-panel :is(a:not(.home-stretch),button,input,.home-hit,.home-quick),.home-hit a:not(.home-stretch){position:relative;z-index:1}
+.pcc-workspace :is(a.home-stretch,.home-sentence a,a.home-next){color:inherit;text-decoration:none}
+.pcc-workspace .home-sentence a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+.pcc-workspace a.home-next:hover{text-decoration:underline}
+.home-stretch::after{content:'';position:absolute;inset:0;border-radius:inherit}
+.pcc-workspace a.home-stretch:focus-visible{outline:none}
+.home-stretch:focus-visible::after{outline:3px solid var(--accent);outline-offset:-3px}
+.home-festival .home-stretch:focus-visible::after{outline-color:#ffdcae}
+.home-hit:has(.home-stretch:hover){box-shadow:0 0 0 2px var(--accent)}
+.home-priority-row.home-hit:has(.home-stretch:hover),.home-festival-more li:has(.home-stretch:hover),.home-stories li:has(.home-stretch:hover){box-shadow:none;background:var(--pale)}
+.home-festival:has(.home-stretch:hover){box-shadow:inset 0 0 0 2px #ffdcae}
+.home-hit-panel:has(>.home-card-heading .home-stretch:hover){border-color:var(--accent)}
+.home-week .home-week-day .home-stretch{display:flex;flex:1;flex-direction:inherit;align-items:inherit;justify-content:inherit;gap:inherit}
+.pcc-workspace .home-panel .home-card-heading h3 a{color:inherit;font:inherit;letter-spacing:inherit}
+.pcc-workspace .home-news .home-desk a{color:var(--accent)}

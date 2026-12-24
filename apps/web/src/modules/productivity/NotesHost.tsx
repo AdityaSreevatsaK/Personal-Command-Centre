@@ -3,6 +3,7 @@ import {createNotesClient,type ClientScope,type NotesClient,type NoteKeys,type N
 import {createNotesTransport} from './notes-transport';
 import type {SessionClient} from '../workspace/session-client';
 import {opaque,MAX_NOTE_BYTES} from '../../../../api/src/modules/productivity/note-envelope';
+import {showToast} from '../../core/toast-store';
 
 // An explicit independent custody provider must be installed by the trusted host.
 // No random/localStorage key, no server-delivered decryption key or owner ID guess.
@@ -35,16 +36,16 @@ function NotesPanel({bound}:{bound:Bound}){
  useLayoutEffect(()=>{live.current=true;void run(()=>refresh());return()=>{live.current=false;};},[bound]);
  const canWrite=bound.current()&&writable&&!working&&!client.blocked();
  function change(text:NoteText){if(!canWrite)return;const target=edit;
-  void run(async()=>{if(target)await client.replace(target.id,target.revision,text);else await client.create(text);if(!current())return;await refresh();if(current())setNotice('Committed and read back.');});
+  void run(async()=>{if(target)await client.replace(target.id,target.revision,text);else await client.create(text);if(!current())return;await refresh();if(current())showToast('Committed and read back.');});
  }
  function remove(item:OpenNote){if(!canWrite||!window.confirm('Delete this note?'))return;
-  void run(async()=>{await client.remove(item.id,item.revision);if(!current())return;await refresh();if(current())setNotice('Deletion committed and read back.');});
+  void run(async()=>{await client.remove(item.id,item.revision);if(!current())return;await refresh();if(current())showToast('Deletion committed and read back.');});
  }
  return <section aria-label="Encrypted notes and journal">
   <h2>Notes and journal</h2><p role="status" aria-live="polite">{notice}</p>
   <div role="group" aria-label="Note record controls">
    <button type="button" disabled={working||!bound.current()} onClick={()=>void run(()=>refresh())}>Refresh notes</button>
-   <button type="button" disabled={working||!bound.current()} onClick={()=>void run(async()=>{await client.reconcile();if(!current())return;await refresh();if(current())setNotice('Previous receipt confirmed and read back.');})}>Check previous note operation</button>
+   <button type="button" disabled={working||!bound.current()} onClick={()=>void run(async()=>{await client.reconcile();if(!current())return;await refresh();if(current())showToast('Previous receipt confirmed and read back.');})}>Check previous note operation</button>
    {next!==null&&<button type="button" disabled={working||!bound.current()} onClick={()=>void run(()=>refresh(next))}>Next page</button>}
   </div>
   <form onSubmit={event=>{event.preventDefault();if(canWrite)change(draft);}}>

@@ -1,5 +1,6 @@
 // Inactive synthetic durable attempt admission. Only verified server bindings and
 // the real request decoder may enter this boundary. No route, provider, or migration.
+import {earliestDbTime} from './clock-tolerance';
 import {authorize} from '../auth/context';
 import {canonicalProductivityGuard,canonicalIssuedAt} from './productivity-canonical-guard';
 import {deriveOwnerPrincipal} from '../security/session-guard';
@@ -67,8 +68,8 @@ async function authority(db:AdmissionDatabase,b:CurrentBinding,clock:()=>number,
 }
 const current=`EXISTS(SELECT 1 FROM tx_authority a WHERE a.owner=? AND a.recipient=? AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.session IS ? AND a.authority IS ? AND a.enabled=1 AND a.reconciled=1 AND ${dbNow}>=? AND ${dbNow}<?)`;
 function withCanonical(b:CurrentBinding,guard:Value[],required:AdmissionMode){
- if(!required)return {sql:current,args:guard};
- const live=canonicalProductivityGuard(b,Number(guard[8]),required==='canonical-only'?Number(guard[9]):undefined);return {sql:current+' AND '+live.sql,args:[...guard.slice(0,9),...live.args]};
+ if(!required)return {sql:current,args:[...guard.slice(0,7),earliestDbTime(Number(guard[7])),guard[8]!]};
+ const live=canonicalProductivityGuard(b,Number(guard[8]),required==='canonical-only'?Number(guard[9]):undefined);return {sql:current+' AND '+live.sql,args:[...guard.slice(0,7),earliestDbTime(Number(guard[7])),guard[8]!,...live.args]};
 }
 /** Decode the actual request exactly once with the trusted decoder. Reserve the
  * immutable decoded fingerprint before any execution. Caller must pass the same
@@ -108,7 +109,7 @@ export async function readAdmission(db:AdmissionDatabase,binding:CurrentBinding,
  * request time. Never an execution permit; write admission is unchanged. */
 export function canonicalAdmissionRead(b:CurrentBinding,deadline:number):Readonly<{sql:string;args:Value[]}>{
  const owner=b.principal.ownerId,live=canonicalProductivityGuard(b,deadline);
- return {sql:`SELECT 1 AS clear WHERE ${current} AND ${live.sql} AND ${noBlockingAttempts()}`,args:[owner,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,null,null,b.requestNowMs,deadline,...live.args,owner]};
+ return {sql:`SELECT 1 AS clear WHERE ${current} AND ${live.sql} AND ${noBlockingAttempts()}`,args:[owner,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,null,null,earliestDbTime(b.requestNowMs),deadline,...live.args,owner]};
 }
 function fromRow(r:Row):CapturedAttempt|null{
  const x={ownerScope:r.owner,kind:r.kind,id:r.target_id,operation:r.operation,key:r.idem_key,digest:r.digest,expectedRevision:r.expected_revision} as Input;

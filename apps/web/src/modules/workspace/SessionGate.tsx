@@ -3,19 +3,20 @@ import type {SessionClient} from './session-client';
 import type {FeatureId} from './application-scope';
 import {instantiateModules,type ModuleFactories} from './module-factories';
 import {createPreferencesClient,type PreferencesClient} from './preferences-client';
-import {WorkspaceLayout,type WorkspaceModule} from './WorkspaceLayout';
+import {WorkspaceLayout,startingPalette,type WorkspaceModule} from './WorkspaceLayout';
 import {ReadError} from '../../core/scoped-read';
 import {featureTransport,readData} from './feature-read';
 import {createResilientRead} from './resilient-read';
 import {decodeDailyPriorities,workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
 import type {DailyOverviewPort} from './DailyOverview';
 import {withWellnessPage} from '../health/WellnessPage';
+import {withGitHubPage} from '../github/GitHubPage';
 // Root composition owns the stable client, verified registry and provider enablement.
 export function SessionGate({session,allowSignIn=false,embeddedControls=false,children}:{session:SessionClient;allowSignIn?:boolean;embeddedControls?:boolean;children:(instanceKey:string,capabilities:readonly FeatureId[])=>ReactNode}){
  const state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
  useEffect(()=>{void session.verify();},[session]);
  if(state.status==='ready'&&state.instanceKey)return <React.Fragment key={state.instanceKey}>{!embeddedControls&&<div className="ws-session-controls"><button type="button" onClick={()=>void session.logout()}>Sign out</button></div>}{children(state.instanceKey,state.capabilities)}</React.Fragment>;
- return <main className="ws-bootstrap theme-midnight" aria-label="Workspace access"><div className="ws-bootstrap-mark" aria-hidden="true">✦</div><strong>Taiyou Home</strong><p role="status">{state.notice||(state.status==='signing-out'?'Confirming sign-out…':'Verifying your private workspace…')}</p>{state.status==='anonymous'&&allowSignIn&&<a href="/">Return to sign in</a>}{(state.status==='anonymous'||state.status==='unavailable')&&<button type="button" onClick={()=>void session.verify()}>Verify session</button>}</main>;
+ return <main className={'ws-bootstrap theme-'+(startingPalette()??'midnight')} aria-label="Workspace access"><div className="ws-bootstrap-mark" aria-hidden="true">✦</div><strong>Taiyou Home</strong><p role="status">{state.notice||(state.status==='signing-out'?'Confirming sign-out…':'Verifying your private workspace…')}</p>{state.status==='anonymous'&&allowSignIn&&<a href={window.location.pathname}>Return to sign in</a>}{(state.status==='anonymous'||state.status==='unavailable')&&<button type="button" onClick={()=>void session.verify()}>Verify session</button>}</main>;
 }
 
 // Reuse the real workspace layout, not the standalone preview registry. Core owns
@@ -42,5 +43,5 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={dailyOverview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withWellnessPage(modules)}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={dailyOverview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withGitHubPage(withWellnessPage(modules))}/>;
 }

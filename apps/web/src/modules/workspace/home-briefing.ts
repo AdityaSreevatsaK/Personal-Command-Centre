@@ -3,7 +3,7 @@ import {homeTopStories} from '../intelligence/public-intelligence-model';
 import {festivalTitle,isMajorFestival} from '../intelligence/festival-year-model';
 import {formatPlannerInstant} from '../productivity/planner-presentation';
 import type {NewsRefresh} from './public-news';
-import {failureReason} from './resilient-read';
+import {failureReason,type Reading} from './resilient-read';
 // Projections of the already validated reader response. No request or new facts.
 const DAY=86400000,IST=330*60000;
 const dayOf=(now:number)=>new Date(now+IST).toISOString().slice(0,10);
@@ -17,11 +17,17 @@ export function homeHeadlines(view:View,now:number):HomeHeadlines|null{
  return {state:current?'current':'older',observedAt,lead,more};
 }
 export type UpcomingFestival=Readonly<{festival:Festival;title:string;days:number;sameDay:readonly string[]}>;
-// Major festivals, named as on the Festivals page. One entry per date.
+// One entry per date, named as on the Festivals page. The first is today's or the
+// next reviewed festival of any kind; only major ones follow it. A major one
+// leads its date.
 export function upcomingFestivals(view:View,now:number,limit=3):readonly UpcomingFestival[]{
- const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&isMajorFestival(e));
- return [...new Set(rows.map(e=>e.date))].sort().slice(0,limit).flatMap(date=>{
-  const [festival,...others]=rows.filter(e=>e.date===date);
+ // The Ugadi leave row repeats the Yugadi observance on the same day.
+ const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&e.id!=='ugadi-holiday');
+ const first=rows.map(e=>e.date).sort()[0];
+ if(first===undefined)return [];
+ const later=rows.filter(e=>e.date>first&&isMajorFestival(e)).map(e=>e.date);
+ return [first,...[...new Set(later)].sort()].slice(0,limit).flatMap(date=>{
+  const [festival,...others]=rows.filter(e=>e.date===date).sort((a,b)=>Number(isMajorFestival(b))-Number(isMajorFestival(a)));
   return festival?[{festival,title:festivalTitle(festival),days:Math.round((Date.parse(date)-Date.parse(today))/DAY),sameDay:others.map(festivalTitle)}]:[];
  });
 }
@@ -53,4 +59,17 @@ export function newsNotice(view:View,{running,automatic,result}:NewsRefresh,now:
  if(result.claimed===0)return 'No feeds are due yet.'+saved+next;
  if(result.published===0)return 'The feeds returned nothing new.'+saved+next;
  return result.published+' of '+result.claimed+' feeds updated.'+(result.published<result.claimed?' Earlier headlines from the others are shown where available.':'');
+}
+// Nothing is saved, but a fetch is running or the page is about to start one, so the
+// answer is not final yet.
+export const awaitingHeadlines=(view:View,{running,result}:NewsRefresh,now:number)=>view.briefing.data===null&&(running||result===null&&hasEligibleFeed(view,now));
+// What the homepage card says besides its headlines. Null is silent, so a routine load
+// shows only the still placeholder (`waiting`). `troubled` means loading has failed for
+// long enough to mention; `slow` means the same of a first fetch.
+export function newsLines({data:view,pending,failure}:Reading<View>,refreshing:NewsRefresh,{troubled,slow}:Readonly<{troubled:boolean;slow:boolean}>,now:number):Readonly<{waiting:boolean;note:string|null;stale:string|null}>{
+ if(view===null)return {waiting:pending,note:!pending?'News and festivals couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.':troubled?'Still trying to load news and festivals…':null,stale:null};
+ const stale=!troubled?null:pending?'Still trying to update…':failure?'Couldn’t update: '+failureReason(failure)+'. Showing what was loaded earlier.':null;
+ if(view.briefing.data!==null)return {waiting:false,note:null,stale};
+ const quiet=awaitingHeadlines(view,refreshing,now)&&!slow;
+ return {waiting:refreshing.running||quiet,note:quiet?null:newsNotice(view,refreshing,now),stale};
 }

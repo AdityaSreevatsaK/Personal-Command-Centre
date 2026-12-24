@@ -251,7 +251,7 @@ export function createAssembledApplication(options:AssemblyOptions){
   const features:FeatureRegistry={
    ...(publicNews?{intelligence:{enabled:true,read:createPublicNewsRead(publicNews,resolve,clock),mutate:createPublicNewsCacheRefresh(publicNews,resolve,clock)} as const}:{}),
    ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
-   ...(primaryGateway?{gateway:{enabled:true,read:primaryGateway.directory,mutate:primaryGateway.directory,reconcile:primaryGateway.directory},'gateway-shortcuts':{enabled:true,read:primaryGateway.shortcuts,mutate:primaryGateway.shortcuts,reconcile:primaryGateway.shortcuts}} as const:{}),
+   ...(primaryGateway?{gateway:{enabled:true,read:primaryGateway.directory,combined:primaryGateway.applications,mutate:primaryGateway.directory,reconcile:primaryGateway.directory},'gateway-shortcuts':{enabled:true,read:primaryGateway.shortcuts,mutate:primaryGateway.shortcuts,reconcile:primaryGateway.shortcuts}} as const:{}),
    ...(library?{notes:{enabled:true,read:library,mutate:library} as const}:{}),
    ...(financeRoute?{finance:{enabled:true,...financeRoute} as const}:{}),
    ...(mountedIntelligence?{intelligence:{enabled:true,read:intelligenceRead(mountedIntelligence,resolve,clock),...(legacyIntelligence?{prepareHome:(r:Request,c:ApplicationContext,signal:AbortSignal)=>{const initial=binding(c);return prepareAuthenticatedBriefingHome(initial,()=>fresh(resolve,r,initial,clock),legacyIntelligence,signal,clock);}}:{})} as const}:{}),

@@ -3,13 +3,23 @@ import type {Preferences} from '../../../../api/src/core/home';
 import {skyStyle,type SkyStyle} from './sky-model';
 import {DailyOverview,type DailyOverviewPort,type Destination} from './DailyOverview';
 import {HomeIcon} from './HomeIcon';
+import {Toasts} from '../../core/Toasts';
+import {useDismiss} from '../../core/use-dismiss';
+import {useWorthSaying} from '../../core/use-worth-saying';
+import {PageBar,useHistoryDepth} from './PageBar';
 import type {HomeShortcuts} from './home-shortcuts';
 import type {QuickAdd} from '../productivity/quick-add';
 import type {PublicNews} from './public-news';
 import {festivalImage} from '../intelligence/festival-images';
 import type {Festival} from '../intelligence/public-intelligence-model';
 import {WeatherCard} from '../weather/WeatherCard';
-import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick} from './workspace-navigation';
+import {createWeatherClient,type WeatherClient} from '../weather/weather-client';
+import {createCalendarClient} from '../calendar/calendar-client';
+import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,type RouteFocus} from './workspace-navigation';
+import {LOCATION_EVENT,RouteFocusContext,navigate} from './route-focus';
+import {isAppPath} from '../../../../../packages/shared-core/app-paths';
+import {WeatherPage} from '../weather/WeatherCard';
+import {CreditsPage} from './CreditsPage';
 import './workspace.css';
 import './workspace-home.css';
 import './workspace-screens.css';
@@ -18,12 +28,23 @@ export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;add
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 export interface PreferencesPort {subscribe(listener:()=>void):()=>void;getSnapshot():PreferenceState;change(next:Readonly<Omit<Preferences,'revision'>>,expectedRevision:number):void;}
 const presentation=Object.freeze({theme:'dark' as const,density:'comfortable' as const});
-const themes=['light','sepia','dark','midnight','ocean','plum','night','sage'] as const;
+const themes=['light','sepia','midnight','ocean','plum','night'] as const;
 type Palette=typeof themes[number];type Density=Preferences['density'];
 const paletteKey='pcc.appearance.palette.v1';
-const baseTheme=(theme:Palette):'light'|'dark'=>['light','sepia','ocean','sage'].includes(theme)?'light':'dark';
-function storedPalette():Palette|null{try{const value=localStorage.getItem(paletteKey);return themes.find(theme=>theme===value)??null;}catch{return null;}}
-function rememberPalette(value:Palette){try{localStorage.setItem(paletteKey,value);}catch{/* appearance only */}}
+const baseTheme=(theme:Palette):'light'|'dark'=>['light','sepia','ocean'].includes(theme)?'light':'dark';
+// The synced value is only a light or dark base, so each base needs a palette of its own.
+const defaultPalette=(base:'light'|'dark'):Palette=>base==='dark'?'midnight':'light';
+// The palette last on screen, so the next load starts in it before preferences have been read.
+const shownKey='pcc.appearance.shown.v1';
+// Devices may still hold the removed Dark or Sage theme; each maps to its closest remaining palette.
+function readPalette(key:string):Palette|null{try{const value=localStorage.getItem(key);if(value==='dark')return 'midnight';if(value==='sage')return 'sepia';return themes.find(theme=>theme===value)??null;}catch{return null;}}
+function rememberPalette(value:Palette,key=paletteKey){try{localStorage.setItem(key,value);}catch{/* appearance only */}}
+const storedPalette=()=>readPalette(paletteKey);
+export const startingPalette=()=>readPalette(shownKey)??storedPalette();
+// The density last on screen, for the same reason. The synced preference stays the authority.
+const densityKey='pcc.appearance.density.v1';
+function storedDensity():Density{try{return localStorage.getItem(densityKey)==='compact'?'compact':presentation.density;}catch{return presentation.density;}}
+function rememberDensity(value:Density){try{localStorage.setItem(densityKey,value);}catch{/* appearance only */}}
 const skyKey='pcc.appearance.sky.v1';
 function storedSky():SkyStyle{try{return skyStyle(localStorage.getItem(skyKey));}catch{return 'living';}}
 function rememberSky(value:SkyStyle){try{localStorage.setItem(skyKey,value);}catch{/* appearance only */}}
@@ -36,62 +57,87 @@ const catalogue:readonly Destination[]=[
  {id:'health',title:'Wellness',description:'Personal health workspace',icon:'wellness'},
  {id:'gateway',title:'Applications',description:'Your personal gateway',icon:'applications'},
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},
- {id:'automation',title:'Notifications',description:'Verified reminders',icon:'bell'}
+ {id:'automation',title:'Notifications',description:'Verified reminders',icon:'notifications'}
 ];
+// Reached from the homepage and footer, not listed in the menu. Always available.
+const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather',title:'Weather',content:<WeatherPage client={weather}/>},{id:'credits',title:'Credits',content:<CreditsPage/>}];
+// These pages reload when opened again, so a hidden one is not kept.
+const discarded=['intelligence','calendar','automation','notes','prompts','github','weather','credits'];
+const address=()=>({pathname:window.location.pathname,hash:window.location.hash});
+const menuIcon=(id:string)=>id==='github'?'openitems':catalogue.find(item=>item.id===(id==='health-medical'?'health':id))?.icon??'applications';
 const festivalPicture=(festival:Festival):string|null=>festivalImage(festival.id)?.src??null;
 type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;homeBriefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;refresh?:()=>void;signOut?:()=>void};
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
 function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shortcuts,refresh,signOut,displayName}:Omit<Props,'sessionKey'>){
  const state=useSyncExternalStore(preferences.subscribe,preferences.getSnapshot,preferences.getSnapshot);
- const [hash,setHash]=useState(()=>window.location.hash),[menuOpen,setMenuOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false);
+ const [weather]=useState(()=>createWeatherClient()),[location,setLocation]=useState(address),[menuOpen,setMenuOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false);
  const navigation=useRef<HTMLDialogElement>(null),settings=useRef<HTMLDialogElement>(null),menuButton=useRef<HTMLButtonElement>(null),settingsButton=useRef<HTMLButtonElement>(null),main=useRef<HTMLElement>(null);
  const pages=modules.flatMap(module=>[module,...(module.secondary?[module.secondary]:[]),...(module.additional??[])]).filter(page=>page.id!==''&&workspaceHref(page.id)!==null);
- const route=resolveWorkspaceRoute(hash,pages.map(page=>page.id)),selected=route.id;
+ const views=[...pages,...standalone(weather)];
+ const route=resolveWorkspaceRoute(location,views.map(page=>page.id)),selected=route.id;
  const [visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set(selected?[selected]:[]));
  const lastSelected=useRef(selected),focusAfterMenuClose=useRef(false);
+ // A hidden page keeps the view it was left on, so leaving it does not reload it.
+ const pageFocus=useRef(new Map<string,RouteFocus|null>());
+ if(selected)pageFocus.current.set(selected,route.focus??null);
  const destinations=catalogue.filter(item=>pages.some(page=>page.id===item.id));
- useEffect(()=>{const sync=()=>setHash(window.location.hash);window.addEventListener('hashchange',sync);sync();return()=>window.removeEventListener('hashchange',sync);},[]);
- useEffect(()=>{if(route.replace&&window.location.hash===hash){window.history.replaceState(null,'',route.href);setHash(window.location.hash);}},[hash,route.href,route.replace]);
- // Retain visited ordinary planner/receipt state. Native hash navigation
+ useHistoryDepth();
+ useEffect(()=>{const sync=()=>setLocation(previous=>{const next=address();return next.pathname===previous.pathname&&next.hash===previous.hash?previous:next;});const events=['popstate','hashchange',LOCATION_EVENT];for(const name of events)window.addEventListener(name,sync);sync();return()=>{for(const name of events)window.removeEventListener(name,sync);};},[]);
+ useEffect(()=>{if(route.replace&&window.location.pathname===location.pathname&&window.location.hash===location.hash)navigate(route.href,true);},[location,route.href,route.replace]);
+ // Retain visited ordinary planner/receipt state. History navigation
  // (including back/forward) selects only currently admitted page IDs.
  useLayoutEffect(()=>{if(selected)setVisited(previous=>previous.has(selected)?previous:new Set([...previous,selected]));if(lastSelected.current===selected)return;lastSelected.current=selected;if(navigation.current?.open){focusAfterMenuClose.current=true;navigation.current.close();}else main.current?.focus({preventScroll:true});},[selected]);
- const active=pages.find(page=>page.id===selected);
+ const active=views.find(page=>page.id===selected);
  const pageTitle=active?.id==='productivity'?'Tasks and Goals':active?.title??'Home Page';
  useEffect(()=>{document.title='TH - '+pageTitle;return()=>{document.title='Taiyou Home';};},[pageTitle]);
- // Native anchors handle route changes, modified clicks and context menus.
+ // Anchors keep real addresses, so modified clicks and context menus stay native.
+ // A plain click on an app address changes the view without reloading the page.
+ const follow=(event:React.MouseEvent)=>{
+  if(!plainWorkspaceClick(event.nativeEvent)||!(event.target instanceof Element))return;
+  const link=event.target.closest('a');
+  if(!link?.hasAttribute('href')||link.target||link.origin!==window.location.origin||link.search||link.hash||!isAppPath(link.pathname))return;
+  event.preventDefault();navigate(link.pathname);
+  if(resolveWorkspaceRoute(address(),views.map(page=>page.id)).id!==selected)window.scrollTo(0,0);
+ };
  // An already selected destination only closes the menu on a plain click.
  const closeCurrent=(id:string,event:React.MouseEvent<HTMLAnchorElement>)=>{if(selected===id&&plainWorkspaceClick(event))navigation.current?.close();};
  const showMenu=()=>{if(navigation.current&&!navigation.current.open){navigation.current.showModal();setMenuOpen(true);}};
- const saved=state.preferences,visual=saved??presentation,blocked=!saved||state.pending||state.writeBlocked;
- const [sky,setSky]=useState<SkyStyle>(storedSky);
+ const saved=state.preferences,visual=saved??{...presentation,density:storedDensity()},blocked=!saved||state.pending||state.writeBlocked;
+ const showNotice=useWorthSaying(saved!==null,!state.pending,2000);
+ const [sky,setSky]=useState<SkyStyle>(storedSky),[calendar]=useState(()=>createCalendarClient());
  const [palette,setPalette]=useState<Palette|null>(storedPalette),[preview,setPreview]=useState<{palette:Palette;density:Density}|null>(null),[requested,setRequested]=useState<{palette:Palette;density:Density;revision:number}|null>(null);
- const committedPalette=palette&&baseTheme(palette)===visual.theme?palette:visual.theme;
+ // The palette is a device choice, so it still applies when saved preferences cannot be read.
+ const committedPalette=!saved?startingPalette()??palette??defaultPalette(visual.theme):palette&&baseTheme(palette)===visual.theme?palette:defaultPalette(visual.theme);
  const appearance=preview?.palette??requested?.palette??committedPalette,density=preview?.density??requested?.density??visual.density;
- const commitLocal=(next:Palette)=>{setPalette(next);rememberPalette(next);};
+ const commitLocal=(next:Palette)=>{setPalette(next);rememberPalette(next);rememberPalette(next,shownKey);};
+ useEffect(()=>{if(saved)rememberPalette(committedPalette,shownKey);},[saved,committedPalette]);
+ useEffect(()=>{if(saved)rememberDensity(saved.density);},[saved]);
  useEffect(()=>{if(requested&&!state.pending){if(saved&&saved.theme===baseTheme(requested.palette)&&saved.density===requested.density&&(saved.revision===requested.revision||saved.revision===requested.revision+1))commitLocal(requested.palette);setRequested(null);setPreview(null);}},[requested,saved,state.pending]);
  const showSettings=()=>{if(settings.current?.open){settings.current.close();return;}if(settings.current){setPreview(null);settings.current.show();setSettingsOpen(true);}};
- const choose=(next:{palette:Palette;density:Density})=>{if(!saved||blocked||requested)return;setPreview(null);if(baseTheme(next.palette)===saved.theme&&next.density===saved.density){commitLocal(next.palette);settings.current?.close();return;}setRequested({...next,revision:saved.revision});preferences.change({theme:baseTheme(next.palette),density:next.density},saved.revision);settings.current?.close();};
- useEffect(()=>{if(!settingsOpen)return;const dismiss=(event:PointerEvent)=>{const node=event.target;if(node instanceof Node&&!settings.current?.contains(node)&&!settingsButton.current?.contains(node))settings.current?.close();};const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();settings.current?.close();}};document.addEventListener('pointerdown',dismiss);document.addEventListener('keydown',escape);return()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('keydown',escape);};},[settingsOpen]);
+ const choose=(next:{palette:Palette;density:Density})=>{if(state.pending)return;if(!saved){commitLocal(next.palette);setPreview(null);settings.current?.close();return;}if(blocked||requested)return;setPreview(null);if(baseTheme(next.palette)===saved.theme&&next.density===saved.density){commitLocal(next.palette);settings.current?.close();return;}setRequested({...next,revision:saved.revision});preferences.change({theme:baseTheme(next.palette),density:next.density},saved.revision);settings.current?.close();};
+ useDismiss(()=>settings.current?.open===true,()=>[settings.current,settingsButton.current],()=>settings.current?.close());
  useEffect(()=>{const icon=document.getElementById('taiyou-favicon') as HTMLLinkElement|null;if(icon)icon.href='/assets/taiyou-favicon-transparent-'+baseTheme(appearance)+'.svg';},[appearance]);
- return <div className="pcc-workspace" data-theme={appearance} data-density={density} data-preferences={saved?'verified':'unavailable'}>
+ return <div className="pcc-workspace" onClick={follow} data-theme={appearance} data-density={density} data-preferences={saved?'verified':'unavailable'}>
   <a href="#workspace-main" className="ws-skip" onClick={event=>{if(plainWorkspaceClick(event)){event.preventDefault();main.current?.focus();main.current?.scrollIntoView({block:'start'});}}}>Skip to content</a>
-  <div className="ws-body"><header className="ws-toolbar"><div className="ws-header-start"><a href={workspaceHref('')!} className="ws-brand" aria-label="Taiyou Home, return to Overview"><img className="ws-mark" src={'/assets/taiyou-sun-'+baseTheme(appearance)+'.webp'} alt="" width={32} height={32}/><strong>Taiyou Home</strong></a><h1>{active?.title??'Overview'}</h1></div><div className="ws-controls">
+  <div className="ws-body"><header className="ws-toolbar"><div className="ws-header-start"><a href={workspaceHref('')!} className="ws-brand" aria-label="Taiyou Home, return to Overview"><img className="ws-mark" src={'/assets/taiyou-sun-'+baseTheme(appearance)+'.webp'} alt="" width={32} height={32}/><strong>Taiyou Home</strong></a>{!active&&<h1>Overview</h1>}</div><div className="ws-controls">
    {destinations.some(item=>item.id==='automation')&&<a href={workspaceHref('automation')!} className="ws-icon-button" aria-label="Notifications" aria-current={active?.id==='automation'?'page':undefined}><HomeIcon name="bell"/></a>}
    <button ref={settingsButton} type="button" className="ws-icon-button" aria-label="Appearance and settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={showSettings}><HomeIcon name="settings"/></button>
    <button ref={menuButton} type="button" className="ws-menu-toggle" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={showMenu}><HomeIcon name="menu"/></button>
   </div></header>
-  <dialog ref={navigation} className="ws-navigation" aria-labelledby="ws-nav-title" onClose={()=>{setMenuOpen(false);if(focusAfterMenuClose.current){focusAfterMenuClose.current=false;main.current?.focus({preventScroll:true});}else menuButton.current?.focus();}} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}><div className="ws-nav-inner"><div className="ws-nav-title"><strong id="ws-nav-title">Taiyou Home</strong><button type="button" aria-label="Close navigation" onClick={()=>navigation.current?.close()}><HomeIcon name="close"/></button></div><nav aria-label="Workspace navigation"><a href={workspaceHref('')!} aria-current={!active?'page':undefined} onClick={event=>closeCurrent('',event)}>Overview</a>{pages.map(page=><a key={page.id} href={workspaceHref(page.id)!} aria-current={active?.id===page.id?'page':undefined} onClick={event=>closeCurrent(page.id,event)}>{page.title}</a>)}</nav></div></dialog>
-  <dialog ref={settings} className="ws-settings" aria-labelledby="ws-settings-title" onClose={()=>{setSettingsOpen(false);setPreview(null);settingsButton.current?.focus();}}><div className="ws-settings-heading"><h2 id="ws-settings-title">Make it yours</h2><button type="button" aria-label="Close settings" onClick={()=>settings.current?.close()}><HomeIcon name="close"/></button></div><p>Hover or focus to preview. Select a theme or density to save it.</p>
-   <fieldset disabled={blocked}><legend>Theme preview</legend><div className="ws-palette-grid">{themes.map(theme=><button key={theme} type="button" className={'ws-palette-option theme-'+theme} aria-label={'Choose '+theme} aria-pressed={appearance===theme} onPointerEnter={()=>setPreview({palette:theme,density:visual.density})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:theme,density:visual.density})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:theme,density:visual.density})}><span className="ws-palette-sample" aria-hidden="true"/>{theme[0]!.toUpperCase()+theme.slice(1)}</button>)}</div></fieldset>
+  <dialog ref={navigation} className="ws-navigation" aria-labelledby="ws-nav-title" onClose={()=>{setMenuOpen(false);if(focusAfterMenuClose.current){focusAfterMenuClose.current=false;main.current?.focus({preventScroll:true});}else menuButton.current?.focus();}} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}><div className="ws-nav-inner"><div className="ws-nav-title"><strong id="ws-nav-title">Taiyou Home</strong><button type="button" aria-label="Close navigation" onClick={()=>navigation.current?.close()}><HomeIcon name="close"/></button></div><nav aria-label="Workspace navigation"><a href={workspaceHref('')!} aria-current={!active?'page':undefined} onClick={event=>closeCurrent('',event)}><HomeIcon name="overview"/>Overview</a>{pages.map(page=><a key={page.id} href={workspaceHref(page.id)!} aria-current={active?.id===page.id?'page':undefined} onClick={event=>closeCurrent(page.id,event)}><HomeIcon name={menuIcon(page.id)}/>{page.title}</a>)}</nav></div></dialog>
+  <dialog ref={settings} className="ws-settings" aria-labelledby="ws-settings-title" onClose={()=>{setSettingsOpen(false);setPreview(null);const at=document.activeElement;if(!at||at===document.body||settings.current?.contains(at))settingsButton.current?.focus();}}><div className="ws-settings-heading"><h2 id="ws-settings-title">Make it yours</h2><button type="button" aria-label="Close settings" onClick={()=>settings.current?.close()}><HomeIcon name="close"/></button></div><p>Hover or focus to preview. Select a theme or density to save it.</p>
+   <fieldset disabled={state.pending||!!saved&&blocked}><legend>Theme preview</legend><div className="ws-palette-grid">{themes.map(theme=><button key={theme} type="button" className={'ws-palette-option theme-'+theme} aria-label={'Choose '+theme} aria-pressed={appearance===theme} onPointerEnter={()=>setPreview({palette:theme,density:visual.density})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:theme,density:visual.density})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:theme,density:visual.density})}><span className="ws-palette-sample" aria-hidden="true"/>{theme[0]!.toUpperCase()+theme.slice(1)}</button>)}</div></fieldset>
    <fieldset disabled={blocked}><legend>Layout density</legend><div className="ws-density-options">{(['comfortable','compact'] as const).map(option=><button key={option} type="button" aria-pressed={density===option} onPointerEnter={()=>setPreview({palette:committedPalette,density:option})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:committedPalette,density:option})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:committedPalette,density:option})}>{option==='comfortable'?'Comfortable density':'Compact density'}</button>)}</div></fieldset>
-   <fieldset><legend>Homepage banner</legend><div className="ws-density-options">{(['living','calm'] as const).map(option=><button key={option} type="button" aria-pressed={sky===option} onClick={()=>{setSky(option);rememberSky(option);}}>{option==='living'?'Living sky':'Calm'}</button>)}</div><p className="ws-credits">Dawn photo: Alice Donovan Rouse. Day and dusk photo: OLDSKOOL. Night photo: Nathan Anderson. All CC0 1.0, edited. Moon: NASA’s Scientific Visualization Studio.</p></fieldset>
-   <p role="status">{state.pending?'Checking saved preferences…':state.notice||'Palette variants and the homepage banner are saved on this device. Base theme and density are synced.'}</p>
+   <fieldset><legend>Homepage banner</legend><div className="ws-density-options">{(['living','calm'] as const).map(option=><button key={option} type="button" aria-pressed={sky===option} onClick={()=>{setSky(option);rememberSky(option);}}>{option==='living'?'Living sky':'Calm'}</button>)}</div></fieldset>
+   <p role="status">{state.pending?'Checking saved preferences…':!saved?'Saved preferences could not be read. A theme you pick is kept on this device only.':state.notice||'Palette variants and the homepage banner are saved on this device. Base theme and density are synced.'}</p>
    <div className="ws-settings-actions">{refresh&&<button type="button" disabled={state.pending} onClick={()=>{setPreview(null);refresh();}}>Reload saved settings</button>}{signOut&&<button type="button" onClick={signOut}>Sign out</button>}</div>
   </dialog>
   <main ref={main} id="workspace-main" className="ws-main" tabIndex={-1}>
-   {!saved&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
-   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard/>:undefined} festivalImage={festivalPicture} sky={sky} destinations={destinations}/>}
-   {pages.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!['intelligence','calendar','automation','notes','prompts'].includes(page.id)?page.content:null}</section>)}
-  </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span></footer></div>
+   {showNotice&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
+   {active&&<PageBar id={active.id} title={active.title}/>}
+   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations}/>}
+   {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}>{page.content}</RouteFocusContext.Provider>:null}</section>)}
+  </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span><a href={workspaceHref('credits')!}>Credits</a></footer></div>
+  <Toasts/>
  </div>;
 }

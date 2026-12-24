@@ -1,6 +1,7 @@
 import {draft,formatMinor,totals,type Commitment,type Ledger} from '../../../../api/src/modules/finance/commitments.js';
 import type {Action} from '../../../../api/src/modules/finance/durable.js';
 import {createFinanceClient,type FinancePort} from './connected-client.js';
+import {showToast} from '../../core/toast-store.js';
 // Uses the reviewed finance style and real injected read/submit/reconcile port.
 // Mount only in an authorised synthetic scope until production admission is cleared.
 export function mountConnectedFinance(root:HTMLElement,today:string,port:FinancePort,key:()=>string){
@@ -23,9 +24,9 @@ export function mountConnectedFinance(root:HTMLElement,today:string,port:Finance
   controls();}
  async function run(fn:()=>Promise<void>){if(busy||signal.aborted)return;busy=true;controls();try{await fn();}catch{if(!signal.aborted){ledger=null;writable=false;reset();status.textContent=client.unresolved()?'Operation unresolved. Check the previous operation before another change.':'Unavailable. Refresh records before trying again.';}}finally{busy=false;if(!signal.aborted)render();}}
  async function refresh(){writable=false;ledger=await client.read(signal);if(signal.aborted)return;const state=await client.status(signal);if(signal.aborted)return;writable=state==='clear';reset();status.textContent=writable?'Records read from the authorised store.':'Records are read-only while a previous operation is held. Exact recovery is required; no automatic retry.';}
- function mutate(action:Action){if(blocked())return;const expected=ledger!.revision;void run(async()=>{await client.submit({expected,action},signal);if(signal.aborted)return;await refresh();if(!signal.aborted&&writable)status.textContent='Committed and read back. No payment made.';});}
+ function mutate(action:Action){if(blocked())return;const expected=ledger!.revision;void run(async()=>{await client.submit({expected,action},signal);if(signal.aborted)return;await refresh();if(!signal.aborted&&writable)showToast('Committed and read back. No payment made.');});}
  form.onsubmit=e=>{e.preventDefault();if(blocked())return;try{const input=Object.fromEntries(new FormData(form)) as Record<string,string>;input.external_id=editing?.externalId??'';const entry=draft(input);mutate(editing?{kind:'edit',id:editing.id,revision:editing.revision,entry}:{kind:'add',entry});}catch{status.textContent='Check commitment fields.';}};
  q<HTMLButtonElement>('[data-cancel]').onclick=reset;q<HTMLButtonElement>('[data-refresh]').onclick=()=>void run(refresh);
- q<HTMLButtonElement>('[data-reconcile]').onclick=()=>void run(async()=>{const r=await client.reconcile(signal);if(signal.aborted)return;if(!r){status.textContent='Still unresolved; no automatic retry.';return;}await refresh();if(!signal.aborted&&writable)status.textContent='Previous receipt confirmed and records read back.';});
+ q<HTMLButtonElement>('[data-reconcile]').onclick=()=>void run(async()=>{const r=await client.reconcile(signal);if(signal.aborted)return;if(!r){status.textContent='Still unresolved; no automatic retry.';return;}await refresh();if(!signal.aborted&&writable)showToast('Previous receipt confirmed and records read back.');});
  render();void run(refresh);return ()=>{abort.abort();client.dispose();root.replaceChildren();root.classList.remove('finance-feature');};
 }

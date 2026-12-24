@@ -1,5 +1,6 @@
 import {boundedJson,type SessionClient} from './session-client';
 import {workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
+import {showToast} from '../../core/toast-store';
 export type WorkspacePreferences=Readonly<{theme:'light'|'dark';density:'comfortable'|'compact';revision:number}>;
 export type PreferenceState=Readonly<{preferences:WorkspacePreferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 function decode(x:unknown,etag:string|null):WorkspacePreferences|null{
@@ -13,6 +14,9 @@ function decode(x:unknown,etag:string|null):WorkspacePreferences|null{
  const tag=`"${p.revision}"`;if(etag!==null&&etag!==tag&&etag!==`W/${tag}`)return null;
  return Object.freeze({theme:p.theme,density:p.density,revision:p.revision});
 }
+// Pauses before reading again, so one failed read does not lock the theme for the visit.
+const RETRY_DELAYS=[500,1500] as const;
+const pause=(ms:number,signal:AbortSignal)=>new Promise<void>(done=>{const finish=()=>{clearTimeout(timer);signal.removeEventListener('abort',finish);done();},timer=setTimeout(finish,ms);signal.addEventListener('abort',finish,{once:true});});
 // The existing persistent GET/PATCH route uses strong ETags and expected revision.
 // Core supplies a current write capability only after its real authority/admission review.
 export function createPreferencesClient(session:SessionClient,instanceKey:string,canWrite:()=>boolean=()=>false,transport:typeof fetch=fetch){
@@ -30,12 +34,18 @@ export function createPreferencesClient(session:SessionClient,instanceKey:string
  const call=(init:RequestInit)=>transport((init.method==='PATCH'?workspaceOperations.updatePreferences:workspaceOperations.getPreferences).path,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
  async function refresh(){
   if(closed||busy||!session.current(instanceKey))return;const a=start();prefs=null;publish();
-  try{if(!await session.verifyCurrent(instanceKey,a.signal)||!current(a))return;
-   const r=await call({method:'GET',signal:a.signal});if(!current(a))return;
-   if(r.status===401||r.status===403){session.invalidate(instanceKey);return;}
-   if(r.status!==200)throw Error('UNAVAILABLE');const result=decode(await boundedJson(r),r.headers.get('ETag'));
-   if(!result||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');prefs=result;notice=permitted()?'Saved preferences loaded.':'Preferences are read-only.';
-  }catch{if(current(a)){prefs=null;notice='Preferences unavailable.';}}finally{finish(a);}
+  try{for(let attempt=0;;attempt++){
+   try{if(!await session.verifyCurrent(instanceKey,a.signal)||!current(a))return;
+    const r=await call({method:'GET',signal:a.signal});if(!current(a))return;
+    if(r.status===401||r.status===403){session.invalidate(instanceKey);return;}
+    if(r.status!==200)throw Error('UNAVAILABLE');const result=decode(await boundedJson(r),r.headers.get('ETag'));
+    if(!result||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');prefs=result;notice=permitted()?'Saved preferences loaded.':'Preferences are read-only.';return;
+   }catch{
+    const delay=RETRY_DELAYS[attempt];if(!current(a))return;
+    if(delay===undefined){prefs=null;notice='Preferences unavailable.';return;}
+    await pause(delay,a.signal);if(!current(a))return;
+   }
+  }}finally{finish(a);}
  }
  // Never optimistically claim persistence or replay an uncertain PATCH.
  async function change(next:Readonly<Omit<WorkspacePreferences,'revision'>>,expectedRevision:number):Promise<void>{
@@ -51,7 +61,7 @@ export function createPreferencesClient(session:SessionClient,instanceKey:string
    if(r.status!==200)throw Error('UNAVAILABLE');
    const saved=decode(await boundedJson(r),r.headers.get('ETag'));
    if(!saved||saved.theme!==next.theme||saved.density!==next.density||![expectedRevision,expectedRevision+1].includes(saved.revision)||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');
-   prefs=saved;notice='Preferences saved.';
+   prefs=saved;showToast('Preferences saved.');
   }catch{if(current(a)){prefs=null;notice='Save could not be confirmed. Refresh preferences before another change.';}}finally{finish(a);}
  }
  return Object.freeze({getSnapshot:()=>snapshot,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},refresh,change,dispose:()=>{retire();unsubscribe();listeners.clear();}});

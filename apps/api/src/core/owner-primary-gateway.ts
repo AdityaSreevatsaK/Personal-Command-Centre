@@ -8,6 +8,8 @@ import type {PilotConfig} from '../auth/pilot-readiness';
 import {apply,httpsUrl,LIMITS,type Directory,type Command} from '../modules/gateway/domain';
 import {projectDirectory,type ViewScope} from '../modules/gateway/view-acceptance';
 import {decodeDirectoryRequest} from '../modules/gateway/directory-request';
+import {createLinkIconStorage} from '../modules/gateway/icon-storage';
+import {ICON_LIMITS,ICON_PATH,iconChanges} from '../../../../packages/shared-core/link-icons';
 
 export type OwnerPrimaryGatewayPolicy=Readonly<{mode:'owner-primary-gateway-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;importEnabled:boolean}>;
 type V=string|number|null;
@@ -67,7 +69,7 @@ async function bounded(r:Request,limit:number,remaining:number):Promise<unknown>
  if(signal.aborted||declared!==null&&Number(declared)!==n)throw Error('invalid length');
  const b=new Uint8Array(n);let offset=0;for(const x of chunks){b.set(x,offset);offset+=x.byteLength;}return JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b));
 }
-export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrimaryGatewayPolicy,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now):Readonly<{directory:ModuleHandler;shortcuts:ModuleHandler}>{
+export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrimaryGatewayPolicy,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now):Readonly<{directory:ModuleHandler;shortcuts:ModuleHandler;applications:ModuleHandler}>{
  const p=Object.freeze({...policy}),owner=p.ownerId,recipient=p.recipient,source=JSON.stringify([owner,KIND,TARGET]),scopeArgs=[owner,recipient,p.authorityEpoch,p.recoveryEpoch,p.configRevision] as const;
  const sourceOf=(r:Row)=>JSON.stringify([owner,'gateway-'+r.kind,r.id]);
  const receiptKey=(key:string)=>JSON.stringify([owner,recipient,OP,key]);
@@ -112,6 +114,21 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
   if(JSON.stringify(normalized)!==x.payload||!await fresh(r,c,deadline))return null;
   let rollbackKey:string|null=null;if(p.importEnabled&&opaque(x.rollbackKey)){const original=await receipt(c,deadline,x.rollbackKey);if(original?.action==='import'&&original.revision===normalized.revision)rollbackKey=x.rollbackKey;}
   return await fresh(r,c,deadline)?{epoch:Number(x.epoch),meta:normalized,payload:x.payload,rows:parsed,rowsJson:x.rows,retention,retentionJson:x.retained,directory:d,clear:x.clear===1,rollbackKey}:null;
+ }
+ const linkIcons=createLinkIconStorage(db);
+ // Origin and fetch-site are already checked. Writes also need the CSRF token.
+ async function icons(r:Request,c:ApplicationContext,id:string,deadline:number){
+  if(r.method==='PUT'){
+   if(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf||c.principal.csrf.length<32)return fail(id,403,'FORBIDDEN');
+   let changes;try{changes=iconChanges(await bounded(r,ICON_LIMITS.requestBytes,deadline-clock()));}catch{changes=null;}
+   if(!changes)return fail(id,400,'INVALID_INPUT');
+   if(!await fresh(r,c,deadline))return fail(id);
+   const saved=await linkIcons.save(c,changes,deadline);
+   if(saved!=='saved')return fail(id,saved==='full'?409:503,saved==='full'?'CONFLICT':'UNAVAILABLE');
+  }else if(r.method!=='GET'||r.body)return fail(id,400,'INVALID_INPUT');
+  const stored=await linkIcons.list(c,deadline);
+  // The read names its scope, so a page can drop icons that do not belong to its list.
+  return await fresh(r,c,deadline)?ok(r.method==='GET'?{scope,...stored}:stored):fail(id);
  }
  // All mutations, including import and shortcuts, advance the same explicit aggregate.
  function next(s:Snapshot,d:Directory,action:Action,created:readonly Ref[]=[],fav=s.meta.favourites,recent=s.meta.recent):Change|null{
@@ -197,13 +214,17 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
   if(batch.length>25||!await fresh(r,c,deadline))return false;
   const result=await db.batch(batch);return result.length===batch.length&&result.every(x=>x.success===true)&&await fresh(r,c,deadline);
  }
- async function handle(r:Request,c:ApplicationContext,id:string,shortcuts:boolean){
+ async function handle(r:Request,c:ApplicationContext,id:string,shortcuts:boolean,combined=false){
   try{const start=clock(),deadline=Math.min(c.scopeExpiresAtMs,start+15000),u=new URL(r.url),path=u.pathname;
    if(u.search||u.hash||!await fresh(r,c,deadline))return fail(id);
    if(r.headers.has('Origin')&&r.headers.get('Origin')!==p.origin||r.headers.has('Sec-Fetch-Site')&&!['same-origin','none'].includes(r.headers.get('Sec-Fetch-Site')!))return fail(id,403,'FORBIDDEN');
+   if(path===ICON_PATH)return await icons(r,c,id,deadline);
    if(r.method==='GET'){if(r.body||r.headers.has('Idempotency-Key')||r.headers.has('If-Match'))return fail(id,400,'INVALID_INPUT');const s=await load(r,c,deadline);if(!s)return fail(id);
+    // Both parts come from the one snapshot load() has just validated and rechecked.
+    if(combined)return ok({directory:snapshotRead(s),shortcuts:shortcutRead(s)});
     if(shortcuts)return ok(path.endsWith('/write-status')?{writable:s.clear}:shortcutRead(s));
     return ok(path.endsWith('/scope')?scope:snapshotRead(s));}
+   if(combined)return fail(id,400,'INVALID_INPUT');
    if(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf||c.principal.csrf.length<32)return fail(id,403,'FORBIDDEN');
    let key:string,raw:unknown,action:Action,reconcile=false,expected:number|null=null;
    if(shortcuts){if(path.endsWith('/reconcile')){if(r.method!=='POST'||r.headers.has('Idempotency-Key')||r.headers.has('If-Match'))return fail(id,400,'INVALID_INPUT');raw=await bounded(r,4096,deadline-clock());if(!exact(raw,['attemptKey']))return fail(id,400,'INVALID_INPUT');
@@ -227,6 +248,6 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
    return after&&proof?.digest===commandDigest&&proof.revision<=after.meta.revision&&await fresh(r,c,deadline)?ok(terminal(after)):ok(held(key));
   }catch{return fail(id);}
  }
- const directory:ModuleHandler=(r,c,id)=>handle(r,c,id,false),shortcuts:ModuleHandler=(r,c,id)=>handle(r,c,id,true);
- return Object.freeze({directory,shortcuts});
+ const directory:ModuleHandler=(r,c,id)=>handle(r,c,id,false),shortcuts:ModuleHandler=(r,c,id)=>handle(r,c,id,true),applications:ModuleHandler=(r,c,id)=>handle(r,c,id,false,true);
+ return Object.freeze({directory,shortcuts,applications});
 }

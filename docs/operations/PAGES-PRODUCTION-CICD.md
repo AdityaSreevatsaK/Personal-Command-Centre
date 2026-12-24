@@ -12,13 +12,44 @@ Subsequent verified code-only releases deploy automatically. Future DDL requires
 
 The publisher uploads only when `releaseParent` is the live commit, and a release merge always has the current release tip as its first parent. So deploy each merged release before preparing the next one. If Verify fails on a merged release tip, re-run that Verify run before master changes any pinned file, because the push run and the publisher compare the release with current master. A tip that cannot pass Verify blocks later releases until a reviewed control change.
 
-Package bounds: `scripts/pcc-pages-package.mjs` accepts at most 48 site files and 8 MiB; the download step accepts those plus the manifest (49 entries, 9 MiB). Raise them together. If deployment stops before upload for a control-only reason, merge the correction to master and dispatch `PCC Pages production deployment` on master once; re-running the failed run is refused. The Verify artifact is kept for one day.
+Package bounds: `scripts/pcc-pages-package.mjs` accepts at most 96 site files, 8 MiB and a 16384-byte manifest; the download step accepts those plus the manifest (97 entries, 9 MiB). Raise them together. If deployment stops before upload for a control-only reason, merge the correction to master and dispatch `PCC Pages production deployment` on master once; re-running the failed run is refused. The Verify artifact is kept for one day.
 
 `PCC_OWNER_PRESENTATION` is an optional, production-only encrypted secret that the release gate accepts at stages 9 and 10; never add or remove it during a release.
 
 `PCC_WEATHER_LOCATION` is optional in the same way. Its exact JSON keys are `mode` (`weather-location-v1`), `label` (1 to 40 characters), `latitude` and `longitude` (numbers, at most three decimals; rounded to two before use). A missing or malformed value shows the public Bengaluru city-centre forecast. The Worker sends only those rounded coordinates to Open-Meteo, whose terms allow non-commercial use with a visible credit and whose server logs may contain coordinates. Never put the real value in source, tests, documentation or previews.
 
+`PCC_GOOGLE_CALENDAR_ICS_URL` is optional in the same way. Its value is one Google Calendar "Secret address in iCal format": `https://calendar.google.com/calendar/ical/<calendar>/private-<key>/basic.ics`, exactly, with nothing added. Anyone who holds it can read the whole calendar, so never put it in source, tests, logs, documentation or chat. See [Google Calendar](#google-calendar-read-only) for the order of steps and the limits.
+
 `PCC_PRIVATE_DATA_KEY` is optional in the same way: exactly 64 lowercase hexadecimal characters (32 random bytes). It encrypts private records before they reach D1. Missing or malformed, only those records are unavailable; sign-in and everything else keep working. Generate it on the owner's own machine and keep a copy in the owner's password manager: if it is lost or replaced, existing private records cannot be read again. Never put it in source, tests, logs, documentation or chat. Its limits are in [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server).
+
+## Google Calendar (read only)
+
+The Worker fetches the secret address only for the signed-in owner, follows no redirect and keeps the result for at most two minutes in memory. Nothing is stored in D1 and nothing is written to Google. Only each event's title, times and location reach the page. The next 31 IST days are listed, at most 200 events.
+
+Steps, in this order:
+
+1. Release the code and confirm that release is verified in production. An older gate denies every release once the secret exists. Until the secret is saved, the homepage shows nothing new and the Festivals page says Google Calendar is not connected.
+2. In Google Calendar on a computer: Settings, choose the calendar, Integrate calendar, then copy "Secret address in iCal format". Work or school accounts may not offer it.
+3. On the owner's machine, set `CLOUDFLARE_ACCOUNT_ID`, run `node $wrangler pages secret put PCC_GOOGLE_CALENDAR_ICS_URL --project-name taiyou-home` and paste the address at the prompt (production only, never preview). Never pass it as a command argument.
+4. A Pages secret takes effect only with a new deployment. Let the next protected release publish it; do not retry or upload a deployment by hand, which the publisher would not recognise.
+5. Signed in, open the Festivals page and compare it with Google Calendar.
+
+To switch it off, delete the secret; that applies from the next deployment. If the address may have been seen by someone else, use Reset next to it in Google Calendar, then save the new one.
+
+Limits:
+
+- One calendar. Google decides how soon its iCal feed reflects a change; this app adds at most two minutes.
+- Repeats are read for daily, weekly, monthly and yearly rules with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `WKST`, excluded dates and changed or cancelled single occurrences.
+- Repeat work is bounded because anyone can send an invitation. A `COUNT` above 5,000 is not read, one series is walked for at most 1,500 periods, and all series share 6,000. Cheaper series are read first. A series over a limit is left out and counted as not shown. This limits CPU use but does not guarantee the Workers free plan CPU limit.
+- Not read: `BYSETPOS`, `BYYEARDAY`, `BYWEEKNO`, hourly or shorter rules, `RDATE`, "this and following" overrides, a yearly `BYDAY` or `BYMONTHDAY` without `BYMONTH`, and time zone names that are not IANA names. The page says that some events can't be shown.
+- A feed over 2 MiB or 5,000 events is refused as unavailable. Parsing a feed of about 1,000 events took about 9 ms on a desktop; a much larger calendar may exceed the Worker CPU limit and show as unavailable.
+- A 503 carries `X-PCC-Reason`: `CALENDAR_SETTING` (the value is not an accepted address), `CALENDAR_FETCH` (Google did not return the file) or `CALENDAR_CONTENT` (too large or not a complete calendar).
+
+## Switching on application icons
+
+[0015_gateway_link_icons.sql](../../migrations/optional/0015_gateway_link_icons.sql) only adds one table, needs no secret and does not change the release stage. The owner runs or approves this. The release that adds this file changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once. First confirm the release containing the file is verified in production, because an older gate stops every release on the new table. Then back up D1, stage and apply only that file with the steps for [private records](#switching-on-private-records-notes-prompts-wellness) in a new folder, and run the release gate. No new deployment is needed: reload the Applications page.
+
+Rolling back the application code is safe: older code ignores the table and shows initials. Keep the gate on a control revision that lists 0015 while the table exists.
 
 ## Switching on private records (Notes, Prompts, Wellness)
 

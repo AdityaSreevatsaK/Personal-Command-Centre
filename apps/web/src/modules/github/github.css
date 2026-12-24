@@ -1,0 +1,11 @@
+/* GitHub page: the homepage's panels and theme tokens. */
+.gh{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap);min-width:0}
+.gh p{margin:0;overflow-wrap:anywhere}
+.gh-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.pcc-workspace .gh button{min-height:40px;border-radius:11px}
+.gh-panel{min-width:0;display:grid;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding);box-shadow:var(--shadow)}
+.pcc-workspace .gh h2{margin:0;font:500 22px/1.25 Georgia,serif}.gh h2 span{color:var(--subtext);font-size:16px}
+.gh ul{list-style:none;margin:0;padding:0}.gh li{display:grid;gap:3px;min-width:0;padding:10px 0;border-top:1px solid var(--border)}
+.gh li a{color:var(--text);font-weight:600;overflow-wrap:anywhere}
+.gh-muted{color:var(--subtext);font-size:13px;overflow-wrap:anywhere}
+.gh-notice{padding:10px 14px;border-radius:12px;background:var(--pale);border:1px solid var(--border);font-size:14px}

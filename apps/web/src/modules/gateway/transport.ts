@@ -3,6 +3,9 @@ import type {Failure} from '../../../../api/src/modules/gateway/domain';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import type {GatewayRead,GatewayReply} from '../../../../api/src/modules/gateway/storage';
 import {boundedJson} from '../workspace/session-client';
+import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
+import {ICON_PATH,type IconChange} from '../../../../../packages/shared-core/link-icons';
+import {decodeIcons,type IconReply} from './link-icons';
 
 // Candidate wire contract for S01 route registration; no production mount here.
 // The scope comes from a verified host binding, NOT the browser's local instance key.
@@ -19,7 +22,7 @@ const same=(a:ViewScope,b:ViewScope|null)=>!!b&&a.ownerId===b.ownerId&&a.viewKey
 const failures:readonly Failure[]=['INVALID_INPUT','FORBIDDEN','NOT_FOUND','CONFLICT','PRECONDITION_REQUIRED','PRECONDITION_FAILED','RATE_LIMITED'];
 function object(x:unknown):x is Record<string,unknown>{return !!x&&typeof x==='object'&&!Array.isArray(x);}
 function exact(x:Record<string,unknown>,keys:readonly string[]){return Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));}
-function readReply(scope:ViewScope,value:unknown):GatewayRead|null{
+export function readReply(scope:ViewScope,value:unknown):GatewayRead|null{
  if(!object(value)||(!exact(value,['scope','projection','writeAdmission'])&&!(exact(value,['scope','projection','writeAdmission','importReady','rollbackKey'])&&value.importReady===true&&(value.rollbackKey===null||opaque(value.rollbackKey))))||!object(value.scope)||!same(scope,value.scope as ViewScope)||(value.writeAdmission!=='clear'&&value.writeAdmission!=='blocked')||!projectDirectory(scope,value.projection))return null;
  if(!exact(value.scope,['ownerId','viewKey','authorityEpoch','visibility']))return null;
  return {scope:Object.freeze({...scope}),projection:value.projection,writeAdmission:value.writeAdmission,...(value.importReady===true?{importReady:true as const,rollbackKey:value.rollbackKey as string|null}:{})};
@@ -58,7 +61,7 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
   return result.data;
  }
  const scopeFor=()=>{const s=binding.currentScope();if(!s||!projectDirectory(s,{scope:s,complete:true,categories:[],links:[]}))throw Error('UNAVAILABLE');return Object.freeze({...s});};
- async function read(signal:AbortSignal):Promise<GatewayRead>{const scope=scopeFor(),r=readReply(scope,await call('/api/v1/launcher/directory',{method:'GET'},scope,signal));if(!r)throw Error('UNAVAILABLE');return r;}
+ async function read(signal:AbortSignal):Promise<GatewayRead>{const scope=scopeFor(),r=readReply(scope,await call(controllerPath('getApplicationDirectory'),{method:'GET'},scope,signal));if(!r)throw Error('UNAVAILABLE');return r;}
  async function submit(attemptKey:string,command:Readonly<GatewayMutation>,signal:AbortSignal):Promise<GatewayReply>{
   const unresolved=():GatewayReply=>({attemptKey,outcome:'unresolved'});
   try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor(),r=commandRequest(Object.freeze({...command}));const headers=new Headers({'Idempotency-Key':attemptKey});if(r.revision!==null)headers.set('If-Match',`"${r.revision}"`);if(r.body)headers.set('Content-Type','application/json');
@@ -69,5 +72,11 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
   const unresolved=():GatewayReply=>({attemptKey,outcome:'unresolved'});
   try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor();return attemptReply(scope,attemptKey,await call('/api/v1/launcher/reconcile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptKey})},scope,signal))??unresolved();}catch{return unresolved();}
  }
- return Object.freeze({currentScope:()=>binding.currentScope(),subscribeScope:(listener:()=>void)=>binding.subscribeScope(listener),read,submit,reconcile});
+ // Icons are read by their own store. Saving them keeps the full scope check of every write.
+ async function saveIcons(changes:readonly IconChange[],signal:AbortSignal):Promise<IconReply>{
+  const reply=decodeIcons(await call(ICON_PATH,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({icons:changes})},scopeFor(),signal));
+  if(!reply)throw Error('UNAVAILABLE');
+  return reply;
+ }
+ return Object.freeze({saveIcons,currentScope:()=>binding.currentScope(),subscribeScope:(listener:()=>void)=>binding.subscribeScope(listener),read,submit,reconcile});
 }

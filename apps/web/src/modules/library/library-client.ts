@@ -2,6 +2,7 @@ import {decodeLibraryPage,decodeLibraryStamp,libraryContent,libraryPath,type Lib
 import {ReadError} from '../../core/scoped-read';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createResilientRead,createStore,type ResilientRead,type Store} from '../workspace/resilient-read';
+import {showToast} from '../../core/toast-store';
 export type LibraryView=Readonly<{available:boolean;items:readonly LibraryItem[]}>;
 export type OpenItem=LibraryItem&Readonly<{content:LibraryContent}>;
 // What is typed. Tags stay as text until they are saved.
@@ -12,7 +13,7 @@ type Operation='save'|'pin'|'delete';
 // changed: another edit came first. unconfirmed: it was sent and no answer came
 // back, so only a check by its original key may follow.
 export type LibraryWrite=Readonly<{operation:Operation;phase:'sending'|'refused'|'changed'|'full'|'unconfirmed'|'checking';title:string;checked:boolean}>;
-export type LibraryEditing=Readonly<{openId:string|null;draft:Draft|null;write:LibraryWrite|null;done:'saved'|'deleted'|null}>;
+export type LibraryEditing=Readonly<{openId:string|null;draft:Draft|null;write:LibraryWrite|null}>;
 type Command=Readonly<{operation:Operation;id:string;key:string;expected:number|null;content:LibraryContent|null;title:string}>;
 export type Library=Readonly<{kind:LibraryKind;reading:ResilientRead<LibraryView>;editing:Store<LibraryEditing>;open:(id:string|null)=>void;create:()=>void;edit:(item:OpenItem)=>void;change:(fields:Partial<DraftFields>)=>void;discard:()=>void;save:()=>void;saveAsNew:()=>void;pin:(item:OpenItem)=>void;remove:(item:OpenItem)=>void;check:()=>void}>;
 const WRITE_TIMEOUT=20000,MAX_PAGES=100;
@@ -56,7 +57,7 @@ export function createLibrary(session:FeatureSession,instanceKey:string,kind:Lib
   }
   throw new ReadError('failed');
  },current);
- const editing=createStore<LibraryEditing>({openId:null,draft:null,write:null,done:null});
+ const editing=createStore<LibraryEditing>({openId:null,draft:null,write:null});
  let pending:(Command&{sentAt:number})|null=null,held=false;
  const warn=(event:BeforeUnloadEvent)=>{if(current())event.preventDefault();};
  function set(change:Partial<LibraryEditing>){
@@ -66,12 +67,13 @@ export function createLibrary(session:FeatureSession,instanceKey:string,kind:Lib
   if(hold!==held&&typeof window!=='undefined'){held=hold;if(hold)window.addEventListener('beforeunload',warn);else window.removeEventListener('beforeunload',warn);}
  }
  const busy=()=>pending!==null;
- const phase=(command:Command,next:LibraryWrite['phase'],checked=false)=>set({done:null,write:{operation:command.operation,phase:next,title:command.title,checked}});
+ const phase=(command:Command,next:LibraryWrite['phase'],checked=false)=>set({write:{operation:command.operation,phase:next,title:command.title,checked}});
  function saved({operation,id,content}:Command,stamp:LibraryStamp){
   pending=null;
   const view=reading.getSnapshot().data;
   if(view)reading.accept({...view,items:[...view.items.filter(item=>item.id!==id),...(content?[{...stamp,content}]:[])]});
-  set({write:null,done:operation==='delete'?'deleted':'saved',...(operation==='save'?{draft:null,openId:id}:operation==='delete'?{openId:null}:{})});
+  set({write:null,...(operation==='save'?{draft:null,openId:id}:operation==='delete'?{openId:null}:{})});
+  showToast(operation==='delete'?'Deleted.':'Saved.');
  }
  async function request(target:string,method:string,headers:Record<string,string>,body:unknown,onSend:()=>void):Promise<Response>{
   const signal=AbortSignal.timeout(WRITE_TIMEOUT);
@@ -109,7 +111,7 @@ export function createLibrary(session:FeatureSession,instanceKey:string,kind:Lib
   }catch{/* still unconfirmed */}
   phase(command,'unconfirmed',true);
  }
- const start=(draft:Draft)=>{if(!busy())set({draft,write:null,done:null});};
+ const start=(draft:Draft)=>{if(!busy())set({draft,write:null});};
  const name=(content:LibraryContent)=>content.title||untitled(kind);
  function save(){
   const {draft}=editing.getSnapshot(),content=draft&&draftContent(draft.fields);if(!draft||!content)return;
@@ -117,7 +119,7 @@ export function createLibrary(session:FeatureSession,instanceKey:string,kind:Lib
  }
  const act=(operation:'pin'|'delete',item:OpenItem)=>{if(editing.getSnapshot().draft)return;void send({operation,id:item.id,key:crypto.randomUUID(),expected:item.revision,content:operation==='pin'?{...item.content,pinned:!item.content.pinned}:null,title:name(item.content)});};
  return Object.freeze({kind,reading,editing:Object.freeze({getSnapshot:editing.getSnapshot,subscribe:editing.subscribe}),save,
-  open:(openId:string|null)=>{if(!editing.getSnapshot().draft)set({openId,done:null,...(busy()?{}:{write:null})});},
+  open:(openId:string|null)=>{if(!editing.getSnapshot().draft)set({openId,...(busy()?{}:{write:null})});},
   create:()=>start({id:crypto.randomUUID(),revision:null,base:blank,fields:blank}),
   edit:({id,revision,content}:OpenItem)=>{const fields={...content,tags:content.tags.join(', ')};start({id,revision,base:fields,fields});},
   change:(fields:Partial<DraftFields>)=>{const {draft}=editing.getSnapshot();if(draft&&!busy())set({draft:{...draft,fields:{...draft.fields,...fields}}});},

@@ -10,9 +10,9 @@ import {featureTransport,readData} from './feature-read';
 import {createPublicNews} from './public-news';
 import {createScopedProductivityWrite} from '../../core/scoped-write';
 import {createGatewayTransport} from '../gateway/transport';
-import {bindShortcutScope} from '../gateway/shortcut-scope';
+import {createGatewayHost,type Opening} from '../gateway/gateway-host';
 import {ConnectedGateway} from '../gateway/ConnectedGateway';
-import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
+import {createLinkIconStore,type LinkIconStore} from '../gateway/link-icons';
 import {createProductivityClient,createProductivityDispatch,decodeProductivityWriteStatus} from '../productivity/client';
 import {ProductivityPanel} from '../productivity/ProductivityPanel';
 import {createTaskNotes} from '../productivity/task-note-client';
@@ -25,31 +25,18 @@ import {WellnessPage} from '../health/WellnessPage';
 import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
 import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
 import AutomationPanel from '../automation/AutomationPanel';
+import {CalendarPanel} from '../calendar/CalendarViews';
 type Host={session:SessionClient;instanceKey:string};
-const equal=(a:ViewScope,b:ViewScope)=>a.ownerId===b.ownerId&&a.viewKey===b.viewKey&&a.authorityEpoch===b.authorityEpoch&&a.visibility===b.visibility;
 const transport=(h:Host,id:FeatureId,allowed:(path:string)=>boolean)=>featureTransport(h.session,h.instanceKey,id,allowed);
-function GatewayHost({session,instanceKey}:Host){
- const [scope,setScope]=useState<ViewScope|null>(null),[failed,setFailed]=useState(false);
- const scoped=useMemo(()=>transport({session,instanceKey},'gateway',p=>p==='/api/v1/launcher/scope'),[session,instanceKey]);
- async function current(signal:AbortSignal):Promise<ViewScope>{
-  const x=await readData(scoped,'/api/v1/launcher/scope',signal);
-  if(!projectDirectory(x,{scope:x,complete:true,categories:[],links:[]})||signal.aborted)throw Error('UNAVAILABLE');
-  return Object.freeze({...x as ViewScope});
- }
- useEffect(()=>{const c=new AbortController();void current(c.signal).then(s=>{if(!c.signal.aborted)setScope(s)}).catch(()=>{if(!c.signal.aborted)setFailed(true)});return()=>c.abort();},[scoped]);
- const directoryBinding=useMemo(()=>scope?{
-  currentScope:()=>session.canAccess(instanceKey,'gateway')?scope:null,subscribeScope:session.subscribe,
-  verifyCurrent:async(s:ViewScope,signal:AbortSignal)=>{try{if(equal(s,await current(signal)))return true;}catch{}if(!signal.aborted)session.invalidate(instanceKey);return false;},
-  csrfFor:(s:ViewScope)=>equal(s,scope)&&session.canAccess(instanceKey,'gateway')?session.csrfFor(instanceKey):null,invalidate:()=>session.invalidate(instanceKey)
- }:null,[scope,session,instanceKey,scoped]);
- const port=useMemo(()=>directoryBinding?createGatewayTransport(directoryBinding):null,[directoryBinding]);
- const shortcutScope=useMemo(()=>scope&&directoryBinding&&session.canAccess(instanceKey,'gateway-shortcuts')?bindShortcutScope({
-  ...directoryBinding,
-  currentScope:()=>session.canAccess(instanceKey,'gateway-shortcuts')?directoryBinding.currentScope():null,
-  verifyCurrent:async(s,signal)=>await session.verifyFeature(instanceKey,'gateway-shortcuts',signal)&&await directoryBinding.verifyCurrent(s,signal),
-  csrfFor:()=>session.canAccess(instanceKey,'gateway-shortcuts')?session.csrfFor(instanceKey):null
- },scope):undefined,[scope,directoryBinding,session,instanceKey]);
- return port?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={shortcutScope}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
+function GatewayHost({session,instanceKey,icons}:Host&{icons:LinkIconStore}){
+ const host=useMemo(()=>createGatewayHost(session,instanceKey),[session,instanceKey]);
+ // Kept with the host that read it, so one session's answer can never appear under another.
+ const [opened,setOpened]=useState<{host:typeof host;opening:Opening}|null>(null),[failed,setFailed]=useState(false);
+ useEffect(()=>{const c=new AbortController();void host.open(c.signal).then(opening=>{if(!c.signal.aborted)setOpened({host,opening})}).catch(()=>{if(!c.signal.aborted)setFailed(true)});return()=>c.abort();},[host]);
+ const opening=opened?.host===host?opened.opening:null;
+ const bound=useMemo(()=>opening?host.bind(opening.scope):null,[opening,host]);
+ const port=useMemo(()=>bound?createGatewayTransport(bound.directory):null,[bound]);
+ return port&&opening?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={bound?.shortcuts} first={opening.first} icons={{store:icons,scope:opening.scope}}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
 }
 function ProductivityHost({session,instanceKey,quickAdd}:Host&{quickAdd:QuickAdd}){
  // The planner stays mounted once visited, so it rereads after a homepage addition.
@@ -102,10 +89,10 @@ function FinanceHost({session,instanceKey}:Host){
 // Pure factories: SessionGate selects the approved capability before invocation.
 export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
-  intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<ConnectedPublicIntelligence news={news} page="calendar"/>}};},
+  intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<><CalendarPanel/><ConnectedPublicIntelligence news={news} page="calendar"/></>}};},
   productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key);return {id:'productivity',title:'Tasks and goals',quickAdd,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>};},
   notes:(key:string)=>{const note=createLibrary(session,key,'note'),prompt=createLibrary(session,key,'prompt');return {id:'notes',title:'Notes',content:<LibraryPage library={note}/>,secondary:{id:'prompts',title:'Prompt Library',content:<LibraryPage library={prompt}/>}};},
-  gateway:(key:string)=>({id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key}/>,shortcuts:createHomeShortcuts(session,key)}),
+  gateway:(key:string)=>{const icons=createLinkIconStore(session,key);return {id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key} icons={icons}/>,shortcuts:createHomeShortcuts(session,key,icons)};},
   health:(key:string)=>{const client=createWellnessClient(session,key);return {id:'health',title:'Wellness',content:<WellnessPage client={client} page="records"/>,secondary:{id:'health-medical',title:'Ailments and medicines',content:<WellnessPage client={client} page="medical"/>}};},
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
   automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})

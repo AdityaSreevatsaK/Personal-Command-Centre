@@ -11,8 +11,9 @@ function forecastBody(change=()=>{}){
  const hour=Math.floor((Date.now()-1800000)/3600000)*3600+1800,midnight=Math.floor((Date.now()+19800000)/86400000)*86400-19800,list=(n,f)=>Array.from({length:n},(_,i)=>f(i));
  // The provider reports current conditions in 15-minute steps. An older sample reads as stale in the card after 45 minutes.
  const observed=Math.floor(Date.now()/900000)*900;
+ const now=(hour-midnight)/3600;
  const body={utc_offset_seconds:19800,current_units:{temperature_2m:'°C',wind_speed_10m:'km/h'},current:{time:observed,temperature_2m:24.4,apparent_temperature:25,relative_humidity_2m:60,wind_speed_10m:9,weather_code:2,is_day:1},
-  hourly:{time:list(24,i=>hour+i*3600),temperature_2m:list(24,()=>23),precipitation_probability:list(24,i=>i===4?80:0),weather_code:list(24,()=>1),is_day:list(24,()=>1)},
+  hourly:{time:list(72,i=>midnight+i*3600),temperature_2m:list(72,()=>23),precipitation_probability:list(72,i=>i===now+4?80:0),weather_code:list(72,()=>1),is_day:list(72,()=>1)},
   daily:{time:list(3,i=>midnight+i*86400),temperature_2m_max:[28,29,27],temperature_2m_min:[17,18,16],precipitation_probability_max:[80,10,null],weather_code:[61,2,3]}};
  change(body);return body;
 }
@@ -31,7 +32,7 @@ async function fixture(t,publicClient=false,stable=false,pages=false,newsTranspo
  let assetReads=0,calls=0,nonce='',expectedChallenge='',subject=config.subject;const ASSETS={async fetch(){assetReads++;return new Response('synthetic pilot asset',{headers:{'Content-Type':'text/html'}})}};
  const signing=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
  const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid:'fixture-rsa',alg:'RS256',use:'sig'};
- const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&/^https:\/\/www\.(?:hindustantimes|thehindu)\.com\//.test(input))return newsTransport(input,init);if(typeof input==='string'&&input.startsWith('https://api.open-meteo.com/'))return weatherTransport(input,undefined,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
+ const transport=async(input,init)=>{if(newsTransport&&typeof input==='string'&&/^https:\/\/www\.(?:hindustantimes|thehindu)\.com\//.test(input))return newsTransport(input,init);if(typeof input==='string'&&(input.startsWith('https://api.open-meteo.com/')||input.startsWith('https://calendar.google.com/')))return weatherTransport(input,undefined,init);calls++;a.equal(init.redirect,'error');a.equal(init.cache,'no-store');
   if(input===issuer+'/oauth/jwks'){a.equal(init.method,'GET');return Response.json({keys:[jwk]});}
   a.equal(input,issuer+'/oauth/token');a.equal(init.method,'POST');a.equal(init.body.get('client_id'),config.clientId);a.equal(init.body.get('client_secret'),publicClient?null:'fixture-only-secret');a.equal(init.body.get('redirect_uri'),origin+'/api/v1/auth/callback');a.equal(init.body.get('grant_type'),'authorization_code');a.ok(init.body.get('code_verifier').length>=43);a.equal(b64(await crypto.subtle.digest('SHA-256',Buffer.from(init.body.get('code_verifier')))),expectedChallenge);
   const iat=Math.floor(Date.now()/1000),h=b64(JSON.stringify({alg:'RS256',kid:'fixture-rsa',typ:'JWT'})),p=b64(JSON.stringify({iss:issuer,sub:subject,aud:config.clientId,nonce,iat,exp:iat+300})),sig=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,Buffer.from(h+'.'+p)));return Response.json({id_token:h+'.'+p+'.'+sig});
@@ -184,6 +185,31 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
  a.equal((await f.req('https://branch.fixture-pcc.pages.dev/','GET',h)).status,403);
  f.db.prepare('UPDATE auth_owner_authority SET active=0').run();
  a.equal((await f.req('/assets/main.js','GET',h)).status,401);a.equal((await f.req('/api/v1/auth/session','GET',h)).status,401);
+});
+test('only exact signed-in public files may be stored by the browser; pages, API, auth and errors stay no-store',async t=>{
+ const f=await fixture(t,true,true,true);delete f.env.PCC_OIDC_CLIENT_SECRET;
+ const types={js:'application/javascript',css:'text/css; charset=utf-8',webp:'image/webp',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
+ // Like Pages: a missing file is the app page with status 200, and a 304 carries no ETag.
+ let status=200;const missing=new Set(['/assets/index-0ldBu1ld.js','/assets/pcc-moon.webp']);
+ const ASSETS={async fetch(r){const p=new URL(r.url).pathname;if(status!==200)return new Response('failed',{status,headers:{'Content-Type':types[p.split('.').pop()]}});
+  if(p==='/'||missing.has(p))return new Response('page',{headers:{'Content-Type':'text/html; charset=utf-8',ETag:'"page"','Cache-Control':'public, max-age=0'}});
+  if(r.headers.get('If-None-Match')==='"file"')return new Response(null,{status:304});
+  return new Response('file',{headers:{'Content-Type':types[p.split('.').pop()],ETag:'"file"'}});}};
+ const env={...f.env,ASSETS},none='private, no-store',hashed='private, max-age=31536000, immutable',fixed='private, max-age=3600, stale-while-revalidate=604800';
+ const files={'/assets/index-DiwrgTda.js':hashed,'/assets/index-B_x-9aZ0.css':hashed,'/assets/main.js':none,'/assets/pcc-scene-day.webp':fixed,'/assets/taiyou-sun-dark.webp':fixed,'/assets/taiyou-favicon-transparent-dark.svg':fixed,'/assets/taiyou.webmanifest':fixed,'/assets/festival-ugadi.webp':fixed};
+ const check=async(path,code,cache,headers={},method='GET')=>{const r=await f.req(path,method,headers,env);a.equal(r.status,code,path);a.equal(r.headers.get('Cache-Control'),cache,path);return r;};
+ for(const path of Object.keys(files))await check(path,401,none);
+ await check('/',200,none);
+ const started=await f.req('/api/v1/auth/start','POST',{Origin:f.config.origin},env);a.equal(started.status,303);a.match(started.headers.get('Cache-Control'),/no-store/);
+ const login=await f.login();a.match(login.headers.get('Cache-Control'),/no-store/);const h={Cookie:cookie(login,'__Host-pcc-session')};
+ for(const [path,cache] of Object.entries(files)){
+  const r=await check(path,200,cache,h);a.equal(r.headers.get('ETag'),'"file"');a.match(r.headers.get('Content-Security-Policy'),/default-src 'none'/);a.equal(r.headers.get('X-Content-Type-Options'),'nosniff');a.equal(r.headers.get('Cross-Origin-Resource-Policy'),'same-origin');
+  a.equal(await (await check(path,304,cache,{...h,'If-None-Match':'"file"'})).text(),'');
+  await check(path,401,none,{'If-None-Match':'"file"'});
+ }
+ for(const path of ['/','/planner','/api/v1/me','/api/v1/auth/session',...missing])await check(path,200,none,h);
+ for(const path of ['/assets/unreviewed.webp','/assets/index-DiwrgTda.js?x=1','/api/v1/unknown'])await check(path,404,none,h);
+ for(status of [404,503])for(const path of ['/assets/index-DiwrgTda.js','/assets/pcc-scene-day.webp'])await check(path,status,none,h);
 });
 
 // Actual browser regression uses the existing signed Pages-equivalent fixture,
@@ -623,6 +649,9 @@ test('weather is owner-only, sends only a coarse area to one fixed address and s
  const read=raw=>f.req(path,'GET',h,{...f.env,PCC_WEATHER_LOCATION:raw}),data=async raw=>{const r=await read(raw);a.equal(r.status,200);a.match(r.headers.get('Cache-Control'),/private, no-store/);const text=await r.text();a.doesNotMatch(text,/latitude|longitude|10\.12|12\.97/);return JSON.parse(text).data;};
  const own=await data(JSON.stringify(setting)),{url,init}=seen[0];a.equal(own.label,'Sample Area');a.deepEqual(decodeWeather(own),own);
  a.equal(own.hours[3].rain,80);a.match(weatherOutlook(own,Date.now()),/^Rain likely after /);
+ // Only a page that asks gets high and low times; an earlier page rejects unknown keys.
+ a.ok(!('highAt' in own.days[0]));const timed=decodeWeather((await (await f.req(path,'GET',{...h,'X-PCC-Weather-Times':'1'},{...f.env,PCC_WEATHER_LOCATION:JSON.stringify(setting)})).json()).data);
+ a.equal(timed.days[0].high,23);a.ok(timed.days.every(d=>d.highAt&&d.lowAt));
  a.equal(url.origin+url.pathname,'https://api.open-meteo.com/v1/forecast');a.equal(url.searchParams.get('latitude'),'10.12');a.equal(url.searchParams.get('longitude'),'-20.5');a.deepEqual(init.headers,{Accept:'application/json'});a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.ok(init.signal);
  await data(JSON.stringify(setting));a.equal(seen.length,1,'cached');
  // Every malformed setting shares the default, so only the first one is fetched.
@@ -632,6 +661,23 @@ test('weather is owner-only, sends only a coarse area to one fixed address and s
  for(const bad of [b=>{b.hourly.time[5]+=60;},b=>{b.hourly.temperature_2m.pop();},b=>{b.current.temperature_2m='24';},b=>{b.daily.precipitation_probability_max[0]=101;},b=>{b.current.time-=86400;},b=>{b.current_units.temperature_2m='°F';}]){reply=input=>forecastReply(input,forecastBody(bad));a.equal((await read(own2)).status,503);}
  for(const next of [input=>forecastReply(input,{pad:'x'.repeat(20000)}),input=>forecastReply(input,forecastBody(),{status:429}),()=>forecastReply('https://api.open-meteo.com.invalid/v1/forecast'),()=>{throw Error('offline');}]){reply=next;a.equal((await read(own2)).status,503);}
  a.equal((await f.req('/api/v1/me','GET',h)).status,200);
+});
+test('Google Calendar is owner-only, quiet when unset, never echoes its secret address and never reports a failure as no events',async t=>{
+ const {decodeCalendar}=require('../.build/packages/shared-core/calendar'),seen=[],secret='private-'+'0f'.repeat(16),address='https://calendar.google.com/calendar/ical/sample%40example.invalid/'+secret+'/basic.ics';
+ const day=new Date(Date.now()+86400000).toISOString().slice(0,10).replaceAll('-','');
+ let reply=()=>new Response(['BEGIN:VCALENDAR','BEGIN:VEVENT','UID:a','DTSTART;VALUE=DATE:'+day,'SUMMARY:Sample event','END:VEVENT','END:VCALENDAR'].join('\r\n'),{headers:{'Content-Type':'text/calendar; charset=UTF-8'}});
+ const f=await fixture(t,true,true,true,null,(input,_body,init)=>{seen.push({input,init});return Object.defineProperty(reply(),'url',{value:input});}),path='/api/v1/google-calendar';
+ a.equal((await f.req(path,'GET',{},{...f.env,PCC_GOOGLE_CALENDAR_ICS_URL:address})).status,401);const h={Cookie:cookie(await f.login(),'__Host-pcc-session')};
+ const read=async raw=>{const r=await f.req(path,'GET',h,{...f.env,PCC_GOOGLE_CALENDAR_ICS_URL:raw}),text=await r.text();a.match(r.headers.get('Cache-Control'),/private, no-store/);a.ok(!text.includes(secret)&&!text.includes('/calendar/ical/'));return {status:r.status,reason:r.headers.get('X-PCC-Reason'),data:JSON.parse(text).data};};
+ a.deepEqual((await read(undefined)).data,{connected:false});
+ a.deepEqual(await read('https://example.invalid/'+secret),{status:503,reason:'CALENDAR_SETTING',data:undefined});a.equal(seen.length,0);
+ const {data}=await read(address);a.equal(data.events[0].title,'Sample event');a.deepEqual(decodeCalendar(data),data);
+ const [{input,init}]=seen;a.equal(input,address);a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.deepEqual(init.headers,{Accept:'text/calendar'});
+ await read(address);a.equal(seen.length,1,'cached briefly');
+ const other=address.replace('sample','other');
+ for(const [next,reason] of [[()=>{throw Error(address);},'CALENDAR_FETCH'],[()=>new Response('moved',{status:302,headers:{Location:'https://example.invalid/'}}),'CALENDAR_FETCH'],[()=>new Response('<html>',{headers:{'Content-Type':'text/calendar'}}),'CALENDAR_CONTENT'],[()=>new Response('x'.repeat(3*1024*1024),{headers:{'Content-Type':'text/calendar'}}),'CALENDAR_CONTENT']]){
+  reply=next;a.deepEqual(await read(other),{status:503,reason,data:undefined});
+ }
 });
 test('private notes: unavailable without key or table, sealed in D1, no silent overwrite, and an unresolved note write never pauses the planner',async t=>{
  const f=await fixture(t,true,true,true),site=f.config.origin,notes='/api/v1/library/notes',id='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002';

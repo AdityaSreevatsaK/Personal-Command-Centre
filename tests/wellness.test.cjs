@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -19,7 +19,7 @@ async function fixture(t,{tables=true}={}){
  const records=createWellnessRecords(port,await createPrivateRecordBox('ab'.repeat(32)));
  let serial=0;
  const call=async(handler,method,suffix='',{body,key}={})=>{const response=await records[handler](new Request(ROOT+suffix,{method,headers:{'Idempotency-Key':key??'key-'+ ++serial,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),context,'correlation');return {status:response.status,...await response.json()};};
- return {db,get:suffix=>call('read','GET',suffix),put:(body,key)=>call('mutate','PUT','',{body,key}),check:key=>call('reconcile','POST','/reconcile',{key})};
+ return {db,context,records,get:suffix=>call('read','GET',suffix),put:(body,key)=>call('mutate','PUT','',{body,key}),check:key=>call('reconcile','POST','/reconcile',{key})};
 }
 const profile=(slot,name)=>({command:'save-profile',profileId:null,slot,name,expected:0});
 const rows=[{date:'2026-01-30',metric:'steps',value:4321},{date:'2026-01-30',metric:'weightG',value:71234},{date:'2026-02-01',metric:'steps',value:0}];
@@ -27,6 +27,17 @@ test('before the migration Wellness is unavailable, never empty, and writes noth
  const f=await fixture(t,{tables:false});
  a.deepEqual((await f.get('')).data,{state:'unavailable'});
  a.equal((await f.put(profile(1,'Synthetic One'))).status,503);
+});
+test('a database clock slightly behind still reads; a refusal is a named failure, not a missing setup',async t=>{
+ const f=await fixture(t),read=()=>f.records.read(new Request(ROOT),f.context,'correlation');
+ f.context.requestNowMs=Date.now()+500;
+ a.equal((await read()).status,200,'clock skew within the tolerance');
+ a.equal((await f.put(profile(1,'Synthetic One'))).data.saved,true);
+ const refused=async()=>{const r=await read();return [r.status,r.headers.get('X-PCC-Reason')];};
+ f.context.requestNowMs=Date.now()+5000;
+ a.deepEqual(await refused(),[503,'NOT_ADMITTED']);
+ f.context.requestNowMs=Date.now();f.db.exec('UPDATE auth_session SET revoked=1');
+ a.deepEqual(await refused(),[503,'NOT_ADMITTED']);
 });
 test('records are stored sealed, a re-import adds nothing and one profile cannot read another',async t=>{
  const f=await fixture(t);
@@ -105,4 +116,69 @@ test('Pacer CSV: a damaged file says what is wrong and where, without repeating 
  for(const [text,message] of [['',/empty/],['just one column\n1\n',/No heading row/],['Date,Steps\r\n',/^Line 1: there are no rows/],['Date,Steps\n\n2026-01-01,"SECRET',/^Line 3: a quote is opened/],['Date,Steps\n2026-01-01,"1"SECRET\n',/^Line 2: there is text straight after/],['Date,Steps\nSECRET\0,2',/^Line 2: the file is not plain text/]])
   a.throws(()=>read(text),error=>message.test(error.message)&&!error.message.includes('SECRET'),JSON.stringify(text));
  a.throws(()=>readCsv(Uint8Array.from([...bytes('Date,Steps\n'),0xff,10])),{message:/^Line 2: the text is not UTF-8/});
+});
+
+test('step stretches ride over short breaks and end on frequent or long ones',()=>{
+ // h is at or over 10,000, l is below it and a dot is a day with no record.
+ const runs=pattern=>stepStretches([...pattern].flatMap((mark,i)=>mark==='.'?[]:[{date:'2026-03-'+String(i+1).padStart(2,'0'),weightG:null,steps:mark==='h'?10000:9999}]),10000,'2026-03-01','2026-03-31').map(run=>[Number(run.from.slice(8)),Number(run.to.slice(8)),run.over]);
+ a.deepEqual(runs('lhhhl.hhhh'),[[2,10,7]],'two breaks, one not recorded, stay inside one stretch');
+ a.deepEqual(runs('hhhh...hhhh'),[[1,4,4],[8,11,4]],'three days in a row end it');
+ a.deepEqual(runs('hhhlhlhlhhh'),[[1,7,5],[9,11,3]],'a third break within seven days ends it');
+ a.deepEqual(runs('hhllllhh'),[],'fewer than three days at or over are not a stretch');
+});
+test('BMI bands change exactly at their limits',()=>{
+ a.deepEqual([18.4,18.5,22.9,23,24.9,25].map(x=>rateBmi(x).label),['Underweight','Healthy','Healthy','Overweight','Overweight','Obese']);
+});
+test('height and targets are stored sealed and a rename keeps them',async t=>{
+ const f=await fixture(t);await f.put(profile(1,'Synthetic One'));
+ const load=async()=>(await f.get('')).data.profiles[0],{id}=await load(),targets={heightMm:1723,targetWeightG:68250,targetSteps:8765};
+ a.equal((await f.put({command:'save-targets',profileId:id,targets,expected:1})).data.saved,true);
+ a.equal((await f.put({command:'save-targets',profileId:id,targets:{...targets,targetSteps:1},expected:1})).status,412);
+ await f.put({command:'save-profile',profileId:id,slot:1,name:'Synthetic Renamed',expected:2});
+ a.deepEqual(await load(),{id,slot:1,revision:3,name:'Synthetic Renamed',...targets});
+ a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_profile').all()),/Synthetic|1723|68250|8765/);
+});
+test('sugar and blood pressure ranges change exactly at their limits',()=>{
+ a.deepEqual([69,70,110,111,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
+ a.deepEqual([69,70,139,140,199,200].map(x=>rateSugar(x,'pp').label),['Low','Normal','Normal','Above range','Above range','High']);
+ const pressures=[[89,70],[100,59],[90,60],[119,79],[120,70],[110,80],[139,89],[140,70],[110,90],[150,55]];
+ a.deepEqual(pressures.map(([s,d])=>ratePressure(s,d).label),['Low','Low','Normal','Normal','Above range','Above range','Above range','High','High','High']);
+});
+test('readings are stored sealed beside older days, and half a blood pressure is never saved',async t=>{
+ const f=await fixture(t);await f.put(profile(1,'Synthetic One'));
+ const [{id}]=(await f.get('')).data.profiles,load=async()=>(await f.get('/'+id+'/days')).data.days;
+ const old={date:'2026-01-30',weightG:71234,steps:null},day={date:'2026-01-31',weightG:null,steps:null,fbs:103,pp:187,systolic:131,diastolic:83};
+ await f.put({command:'save-day',profileId:id,day:old,expected:0});
+ a.equal((await f.put({command:'save-day',profileId:id,day,expected:1})).data.saved,true);
+ a.deepEqual(await load(),[old,day]);
+ a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_record').all()),/fbs|systolic|187|131/);
+ const row=(metric,value)=>({date:'2026-01-30',metric,value}),send=rows=>f.put({command:'import-days',profileId:id,rows});
+ a.equal((await send([row('systolic',120)])).status,400);
+ a.equal((await send([row('systolic',80),row('diastolic',120)])).status,400);
+ a.equal((await f.put({command:'save-day',profileId:id,day:{...old,diastolic:80},expected:2})).status,400);
+ // An import fills the readings an older day lacks and leaves saved ones alone.
+ a.deepEqual((await send([row('fbs',91),row('systolic',118),row('diastolic',76),{...row('pp',150),date:day.date}])).data.imported,{added:3,duplicates:0,conflicts:1});
+ a.deepEqual(await load(),[{...old,fbs:91,systolic:118,diastolic:76},day]);
+});
+test('CSV: sugar and blood pressure columns are optional and pressure stays paired',()=>{
+ const table=read('Date,FBS,PP,Sys,Dia\n2026-01-02,95,140.0,120,80\n2026-01-03,5.4,,120,\n2026-01-04,,,130,85\n2026-01-04,,,130,90\n');
+ const result=normalisePacer(table,{...mapped,stepsColumn:null,weightColumn:null,fbsColumn:1,ppColumn:2,systolicColumn:3,diastolicColumn:4});
+ a.deepEqual(result.rows.map(x=>[x.date,x.metric,x.value]),[['2026-01-02','diastolic',80],['2026-01-02','fbs',95],['2026-01-02','pp',140],['2026-01-02','systolic',120]]);
+ a.deepEqual(result.issues.map(x=>[x.line,x.code]),[[3,'INVALID_FBS'],[3,'INVALID_PRESSURE'],[4,'CONFLICT'],[5,'CONFLICT']]);
+});
+test('the figure above a graph averages the recorded days of the period, and a lone reading is not an average',()=>{
+ const day=(date,fbs)=>({date,weightG:null,steps:null,...(fbs===undefined?{}:{fbs})}),days=[day('2026-01-01',200),day('2026-01-09',90),day('2026-01-11'),day('2026-01-12',101)];
+ a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12')),{value:96,note:'Average of 2 recorded days'});
+ a.deepEqual(headline(summarise(days.slice(0,3),'fbs',7,'2026-01-12')),{value:90,note:'9 Jan 2026'});
+ a.equal(headline(summarise(days,'pp',7,'2026-01-12')),null);
+});
+test('a week names every day, longer views name both ends, and every bar stays inside the graph',()=>{
+ a.deepEqual(dateMarks(7),[0,1,2,3,4,5,6]);
+ a.deepEqual(dateMarks(30),[0,7,15,22,29]);
+ for(const count of [1,2,7,30,90]){
+  // The widest bar is 68% of a slot and never more than 5% of the graph.
+  const half=Math.min(100/count*.68,5)/2;
+  a.ok(chartX(0,count)-half>0&&chartX(count-1,count)+half<100,String(count));
+  a.ok(Math.abs(chartX(0,count)+chartX(count-1,count)-100)<1e-9,String(count));
+ }
 });

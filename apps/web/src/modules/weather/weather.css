@@ -2,7 +2,7 @@
    by its own width, so it fits a full row, a column or a 320 px phone. Its
    parts spread out when the card beside it is taller. */
 .weather-card{display:flex;flex-direction:column;--weather-sun:#c9780f;--weather-moon:#7783a8;container-type:inline-size;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding,20px);box-shadow:var(--shadow)}
-.pcc-workspace:is([data-theme=dark],[data-theme=midnight],[data-theme=plum],[data-theme=night]) .weather-card{--weather-sun:#ffc76b;--weather-moon:#d9def0}
+.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .weather-card{--weather-sun:#ffc76b;--weather-moon:#d9def0}
 .weather-card :is(p,ol,ul){margin:0;padding:0;list-style:none}
 .weather-card :is(small,footer){color:var(--subtext);font-size:12px}
 .weather-card header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
@@ -17,10 +17,26 @@
 .weather-body{flex:1;display:flex;flex-direction:column;justify-content:space-between}
 .weather-now .weather-outlook{margin-top:3px;font-weight:600;color:var(--text)}
 .weather-hours{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 4px}.weather-card .weather-hours{margin-top:14px;padding:12px 0;border-block:1px solid var(--border)}
-.weather-days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.weather-card .weather-days{margin-top:12px}
-.weather-days li{display:flex;align-items:center;gap:10px;min-width:0;font-size:14px;line-height:1.35}.weather-days li>div{min-width:0}.weather-days strong,.weather-days small{display:block}.weather-days p{font-variant-numeric:tabular-nums}.weather-low{color:var(--subtext)}
+/* Today's high and low hold the top right, beside the temperature. */
+.weather-card .weather-today{order:1;align-self:flex-start;display:grid;justify-items:end;gap:2px;margin-left:auto;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums;color:var(--subtext)}.weather-today>span{display:flex;align-items:baseline;gap:5px;white-space:nowrap}.weather-today>span:first-child{font-weight:600;color:var(--text)}.weather-today strong{color:var(--text)}.weather-today time{font-size:12px}
 .weather-hours li{display:grid;justify-items:center;gap:4px;font-size:12px;color:var(--subtext)}.weather-hours strong{font-size:15px;color:var(--text);font-variant-numeric:tabular-nums}
-.weather-card>button{align-self:flex-start;margin-top:12px}.weather-waiting{flex:1;min-height:230px;margin-top:16px;border-radius:12px;background:var(--pale)}
+.weather-card>button{align-self:flex-start;margin-top:12px}.weather-waiting{flex:1;display:grid;place-items:center;margin-top:10px;border-radius:12px;background:var(--pale)}
+/* The waiting space and the forecast share one height per card width, so nothing
+   around the card moves when the forecast arrives. Heights are the forecast's own,
+   with the rain line, measured at each width. */
+.weather-body{min-height:var(--weather-room)}.weather-waiting{min-height:calc(var(--weather-room) - 10px)}
+:is(.weather-body,.weather-waiting){--weather-room:233px}
+@container (max-width:545px){:is(.weather-body,.weather-waiting){--weather-room:245px}}
+@container (max-width:520px){:is(.weather-body,.weather-waiting){--weather-room:311px}}
+@container (max-width:340px){:is(.weather-body,.weather-waiting){--weather-room:425px}}
+@container (max-width:265px){:is(.weather-body,.weather-waiting){--weather-room:519px}}
+@container (max-width:245px){.weather-card header{min-height:52px}}
 .weather-card footer{margin-top:10px}.weather-card footer a{color:inherit;text-decoration:underline;text-underline-offset:2px}.weather-card footer a:hover{color:var(--accent)}
-@container (max-width:340px){.weather-days li{gap:6px;font-size:13px}.weather-days .weather-icon{width:26px;height:27px}}
+/* A narrow card keeps them beside the temperature and drops the description below. */
+@container (max-width:520px){.weather-card .weather-today{order:0}.weather-now>div{flex-basis:100%}}
 @container (min-width:341px){.weather-hours{grid-template-columns:repeat(8,minmax(0,1fr))}}
+.weather-card.home-hit-panel:has(.home-stretch:hover){border-color:var(--accent)}
+/* The weather page: the whole forecast, wrapping instead of one short strip. */
+.weather-page .weather-hours{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}
+.weather-card .weather-days{margin-top:14px}.weather-days li{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));align-items:center;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px}.weather-days li>span:nth-child(2){display:flex;align-items:center;gap:8px}
+.weather-air{display:grid;gap:4px;margin-top:14px;font-size:14px}.weather-air a{color:inherit;text-decoration:underline;text-underline-offset:2px}

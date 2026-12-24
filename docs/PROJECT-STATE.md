@@ -13,13 +13,22 @@ Successor integration after the annual calendar: private scoped display name, dy
 - Planner summary: database round trips cut from 29 to 8. Homepage reads retry a bounded number of times and keep the last good data in memory only, labelled as not current. The cause of the live failures is not proven.
 - News: refresh accepts the browser's empty POST body, and headlines are fetched automatically once per session when nothing is saved (replaced below).
 - Homepage: the festival card leads with the date, and Entertainment opens in the same tab.
-- Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. It sits beside today’s priorities.
+- Weather: an owner-only `/api/v1/weather` read and a self-contained homepage card using Open-Meteo. It sits beside today’s priorities. Beside the current conditions it shows today’s high and low with the IST hour of each, taken from that day’s hourly forecast (earliest hour when equal), and today’s rain chance unless the card already says no rain is expected; later days are not shown, though the response still carries them. The Worker adds the hours only for a page that asks with `X-PCC-Weather-Times: 1`, so an already open earlier page keeps working.
+- Google Calendar (source only until released and the optional secret is saved): an owner-only `/api/v1/google-calendar` read of one secret iCal address. Events show in today's priorities, Week ahead and on the Festivals page. Read only, nothing stored, no notifications. Setup and limits are in [Pages production](operations/PAGES-PRODUCTION-CICD.md#google-calendar-read-only).
+- GitHub page (source only until released): a menu page, with no homepage tile, listing the repository owner's open public pull requests, review requests and assignments. An owner-only `/api/v1/github-attention` read makes at most three unauthenticated GitHub search requests, with no token or setting. Successful lists are reused for five minutes in one Worker's memory; after a failure an earlier list is shown with its time for up to an hour, and an unread list is never reported as empty. Worker addresses are shared, so GitHub may rate limit the read. Private repositories, review decisions and check results are not shown.
+- Browser caching (24 December 2026, source only until released): the signed-in browser keeps public pictures and app code between visits instead of downloading them on every refresh. Pages, API and sign-in responses stay no-store. See [browser caching](operations/DEVELOPMENT.md#browser-caching-of-public-app-files).
+
+### 23 December 2026: application icons (source, not yet deployed)
+
+- The Applications tiles can show a private icon per link, added in the Edit dialog or in bulk. It stays off until the owner applies [optional migration 0015](operations/PAGES-PRODUCTION-CICD.md#switching-on-application-icons). The homepage shortcuts show the same icons (source, not yet deployed), and a letter without one.
+- Section icons are flat muted tiles with one white glyph, the same on every theme.
 
 ### 23 December 2026: homepage (source, not yet deployed)
 
 - Quick add for tasks, a week-ahead strip, application shortcuts and a photographic banner for dawn, day, dusk and night. An uncertain quick add is checked with its original key and never sent twice.
 - The banner photos are CC0 1.0 and the moon is credited NASA imagery; see [productivity](modules/productivity.md).
-- The festival card uses the Festivals page pictures, names and major-festival list. The weather card is compact, and short news desks share a row.
+- The festival card uses the Festivals page pictures and names. Its headline is today’s festival, or else the next one, from the whole reviewed calendar; the rows below it add only later major festivals. The weather card is compact, and short news desks share a row.
+- The week-ahead strip tints Saturday and Sunday, outlines today, and lists every reviewed calendar date in its seven days, not only major festivals.
 
 ### 23 December 2026: news desks (source, not yet deployed)
 
@@ -35,6 +44,12 @@ Successor integration after the annual calendar: private scoped display name, dy
 - A token-only route and a GitHub Actions workflow can refresh public headlines every four hours with the app closed. It stays off until the [activation steps](operations/PAGES-PRODUCTION-CICD.md#four-hour-news-schedule-not-activated) are approved and completed: optional migration 0013 (`migrations/optional/`), scheduler token and an explicit flag.
 
 The material below is retained historical evidence, not the current activation or deployment procedure. Use [Pages production CI/CD](operations/PAGES-PRODUCTION-CICD.md) for current releases.
+
+### 23 December 2026: success toasts (source, not yet deployed)
+
+Success confirmations (saves and confirmed receipt checks) show as a green top-right toast that closes itself. Failed or unconfirmed writes stay on their page as before. Wellness no longer offers to rename a saved profile; the API is unchanged.
+
+On inner pages the Back arrow sits beside the page heading (in the left margin on wide screens) instead of taking its own row. Wellness summary tiles are compact, height and targets are edited from a pencil button, and only BMI, blood sugar and blood pressure carry a colour-coded level.
 
 ## Historical roadmap and checkpoints
 
@@ -56,7 +71,7 @@ Status vocabulary: **planned** = requirements only; **source** = code exists but
 | Migration | Bounded non-sensitive task/goal preview/import/rollback controls, original-key recovery separated from ordinary write permission; Gateway selected export/preview tested on synthetic browser. | Durable mounted admission/recovery and actual import/reload/rollback; no real import enabled. |
 | Intelligence/festivals | Public adapter, recorded snapshots and V2 read composition, festival source/client work, canonical refresh storage compatibility PR25. Pilot optional recorded-only manifest (not base lease). | Actual lawful live issuer, held original command, current rights/retention, terminal receipt/readback; real morning briefing and reminders unverified. |
 | Gateway | Bounded authorised directory, explicit session-only or independently admitted persistent shortcuts; synthetic HTTPS/Chrome pin/receipt/reload and logout. | Hosted directory/shortcut authority, directory editing and migration. No real destinations bundled. |
-| Health (Wellness) | Source only, not deployed or activated: two owner profiles, manual weight and steps with graphs, Pacer CSV parsed in the browser (tolerates title lines, comma, semicolon or tab separators and uneven rows; several step rows a day are added or the highest taken, as chosen), ailments and medicines; records encrypted by the Worker before D1. Focused synthetic tests. | `PCC_PRIVATE_DATA_KEY`; owner backup, approval and apply of `migrations/optional/0012_wellness_records.sql` ([steps](operations/PAGES-PRODUCTION-CICD.md#switching-on-private-records-notes-prompts-wellness)); desktop and phone check; a real Pacer export layout is unconfirmed. Device health sync deferred. |
+| Health (Wellness) | Source only, not deployed or activated: two owner profiles, manual weight and steps with graphs, blood sugar (FBS, PP) and blood pressure with graphs and colour coding, per-profile height and targets with BMI and colour coding, Pacer CSV parsed in the browser (tolerates title lines, comma, semicolon or tab separators and uneven rows; several step rows a day are added or the highest taken, as chosen), ailments and medicines; records encrypted by the Worker before D1. Focused synthetic tests. | `PCC_PRIVATE_DATA_KEY`; owner backup, approval and apply of `migrations/optional/0012_wellness_records.sql` ([steps](operations/PAGES-PRODUCTION-CICD.md#switching-on-private-records-notes-prompts-wellness)); desktop and phone check; a real Pacer export layout is unconfirmed. Device health sync deferred. |
 | Notes and Prompts | Source only, not deployed or activated: owner-only pages with search, tags and pin; content encrypted by the Worker before D1. Focused synthetic tests. | `PCC_PRIVATE_DATA_KEY`; owner backup, approval and apply of `migrations/optional/0011_private_records.sql` ([steps](operations/PAGES-PRODUCTION-CICD.md#switching-on-private-records-notes-prompts-wellness)); desktop and phone check. |
 | Notes/journal | Encrypted envelope, scoped note routes/storage, device host and synthetic fixture paths. | Independent admission, device key custody, recovery, actual hosted operation. |
 | Finance/vault | Connected finance panel, ledger/commitment/receipt code and synthetic tests. | Step-up, independent authority, retention/recovery, appropriate field encryption/custody; general vault and live bank imports not accepted. |
@@ -97,3 +112,7 @@ The styled dashboard and persistent preference read are verified by the owner on
 
 ## Approved functional MVP integration
 The owner has approved bounded ordinary non-sensitive D1 authoritative task/goal and gateway storage, derived read-only reminders, and reconstructible public metadata. The new candidate combines the real ordinary productivity provider, optional explicitly configured due reminder projection, existing notification UI, and opt-in public metadata cache with UN Geneva official RSS and arXiv AI descriptive metadata. Public news coverage is partial, calendar unavailable until source admission, and no scheduled push delivery is claimed. The Pages adapter passes only the exact explicit optional domain policies and the existing auth bindings. Synthetic signed Pages and built Chromium acceptance cover CRUD/reload and original-receipt recovery; actual deployment and owner verification remain pending. Ordinary primary rollback limitation, restore quarantine, no automatic replay, separate sensitive-domain guarantees and separate migration admission remain. No changes to live auth, D1 configuration, secrets or infrastructure. Gateway independent route is integrated but its ordinary primary policy is still a separate implementation dependency.
+
+## Links, Wellness graphs and planner form (source only until released)
+
+Views, tabs and pills are real links with their own addresses, plus weather and credits pages. Wellness graphs show period averages with aligned dates and one blood sugar graph. Private reads tolerate D1 clock lag and Wellness reads retry. Quick capture shows every field, a due time can always be chosen, and pickers close on an outside click or Escape.

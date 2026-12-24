@@ -93,23 +93,26 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   const port=await until(()=>{assert.ok(running,'Chromium exited');try{const p=Number(fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]);return p>0&&p<=65535?p:false;}catch{return false;}});
   b=await cdp(port);await b.call('Network.enable');await b.call('Page.enable');
   if(!productivity&&!briefing&&!gateway){
-   // Real anonymous deep link before a session cookie exists.
-   await b.call('Page.navigate',{url:local+'/#/planner'});await until(()=>b.run('!!document.querySelector(".entry")&&!document.querySelector(".pcc-workspace")'));
+   // Real anonymous deep link before a session cookie exists. It is remembered for sign-in.
+   await b.call('Page.navigate',{url:local+'/planner'});await until(()=>b.run('!!document.querySelector(".entry")&&!document.querySelector(".pcc-workspace")'));
    assert.equal(apiReads.length,0,'anonymous route exposed app requests');
+   assert.ok((await b.call('Network.getCookies',{urls:[local+'/']})).cookies.some(c=>c.name==='__Host-pcc-return'&&c.value==='/planner'&&c.httpOnly),'deep link not remembered');
+   // Forgotten again here, so the checks below start on the Overview.
+   await b.call('Network.deleteCookies',{name:'__Host-pcc-return',url:local+'/'});
    await b.call('Page.navigate',{url:'about:blank'});await until(()=>b.run('location.href==="about:blank"'));
   }
   const set=await b.call('Network.setCookie',{name:'__Host-pcc-session',value:session.slice(session.indexOf('=')+1),url:local+'/',path:'/',secure:true,httpOnly:true,sameSite:'Lax'});assert.equal(set.success,true);
-  await b.call('Page.navigate',{url:local+(productivity?'/#/planner':'/')});
+  await b.call('Page.navigate',{url:local+(productivity?'/planner':'/')});
   const verified=()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"');
   const click=async()=>{await b.run('if(!document.querySelector(".ws-settings").open)document.querySelector(\'[aria-label="Appearance and settings"]\').click();true');await until(()=>b.run('!![...document.querySelectorAll("button")].find(b=>b.textContent==="Reload saved settings"&&!b.disabled)'));await b.run('[...document.querySelectorAll("button")].find(b=>b.textContent==="Reload saved settings"&&!b.disabled).click();document.querySelector(".ws-settings").close();true');};
   const view=()=>b.run('(()=>{const w=document.querySelector(".pcc-workspace");return {theme:w?.dataset.theme,density:w?.dataset.density,display:w?getComputedStyle(w).display:null,cards:document.querySelectorAll(".home-destination").length,heading:document.querySelector("h1")?.textContent,nav:[...document.querySelectorAll(".ws-navigation nav a")].map(b=>b.textContent),signout:[...document.querySelectorAll("button")].some(b=>b.textContent==="Sign out"),separateApply:!!document.querySelector(".ws-settings .ws-apply")}})()');
-  const branded=theme=>b.run('(()=>{const img=document.querySelector(".ws-brand img"),icon=document.getElementById("taiyou-favicon");return document.title==="TH - Home Page"&&document.querySelector(".ws-brand strong")?.textContent==="Taiyou Home"&&document.querySelector(".ws-footer.collection-footer")?.textContent==="© "+new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())+" Taiyou Home · Created by Taiyou"&&img?.complete&&img.naturalWidth>0&&img.getAttribute("src")==='+JSON.stringify('/assets/taiyou-sun-'+theme+'.webp')+'&&icon?.getAttribute("href")==='+JSON.stringify('/assets/taiyou-favicon-transparent-'+theme+'.svg')+'})()');
+  const branded=theme=>b.run('(()=>{const img=document.querySelector(".ws-brand img"),icon=document.getElementById("taiyou-favicon");return document.title==="TH - Home Page"&&document.querySelector(".ws-brand strong")?.textContent==="Taiyou Home"&&document.querySelector(".ws-footer.collection-footer")?.textContent==="© "+new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())+" Taiyou Home · Created by TaiyouCredits"&&img?.complete&&img.naturalWidth>0&&img.getAttribute("src")==='+JSON.stringify('/assets/taiyou-sun-'+theme+'.webp')+'&&icon?.getAttribute("href")==='+JSON.stringify('/assets/taiyou-favicon-transparent-'+theme+'.svg')+'})()');
   if(gateway){
    await until(verified);
    const lit=JSON.stringify,section='document.querySelector(\'section[aria-label="Application directory"]\')';
    const nav='[...document.querySelectorAll(".ws-navigation nav a")].find(x=>x.textContent==="Applications")';
    const clickExpr=async find=>{await until(()=>b.run('!!('+find+')&&!('+find+').matches(":disabled")'));assert.equal(await b.run('(()=>{const x='+find+';if(!x||x.matches(":disabled"))return false;x.click();return true})()'),true);};
-   const open=async()=>{await clickExpr('document.querySelector(".ws-menu-toggle")');await clickExpr(nav);await until(()=>b.run('location.hash==="#/applications"&&!document.querySelector(".ws-navigation")?.open'));};
+   const open=async()=>{await clickExpr('document.querySelector(".ws-menu-toggle")');await clickExpr(nav);await until(()=>b.run('location.pathname==="/applications"&&!document.querySelector(".ws-navigation")?.open'));};
    const button=(name,aria=false)=>clickExpr('[...('+section+'?.querySelectorAll("button")??[])].find(x=>'+(aria?'x.getAttribute("aria-label")':'x.textContent')+'==='+lit(name)+')');
    const field=legend=>'[...('+section+'?.querySelectorAll("fieldset:not(:disabled)")??[])].find(x=>x.querySelector("legend")?.textContent==='+lit(legend)+')';
    async function input(legend,selector,value,select=false){
@@ -119,14 +122,25 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    }
    const heading=name=>b.run('[...('+section+'?.querySelectorAll("h3")??[])].some(x=>x.textContent==='+lit(name)+')');
    const link=name=>b.run('[...('+section+'?.querySelectorAll("a")??[])].some(x=>x.textContent.trim().startsWith('+lit(name)+'))');
+   // Management controls stay behind Manage until asked for; choosing again is harmless.
+   const manage=async()=>{const toggle='('+section+')?.querySelector("button[aria-expanded]")';await until(()=>b.run('!!('+toggle+')'));await b.run('(()=>{const x='+toggle+';if(x.getAttribute("aria-expanded")!=="true")x.click();return true})()');};
+   const choose=async(selector,value)=>{const find='('+section+')?.querySelector('+lit(selector)+')';await until(()=>b.run('!!('+find+')'));assert.equal(await b.run('(()=>{const x='+find+';Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("change",{bubbles:true}));return x.value==='+lit(value)+'})()'),true);};
    await open();
     await until(()=>b.run('!!('+section+')?.querySelector(".gw-header")'));
+    // Opening the page takes one read for the whole page, not one for each part.
+    // The homepage's own reads, its links and the icons it shares with this page, are left out.
+    const icons='/api/v1/launcher/icons',opening=gatewayRequests.filter(x=>x.path!=='/api/v1/launcher/getApplicationDirectory'&&x.path!==icons);
+    assert.deepEqual(opening[0],{path:'/api/v1/launcher/getApplications',method:'GET',status:200});assert.equal(opening.some(x=>/\/(shortcuts|getShortcuts)$/.test(x.path)),false);
+    await manage();
     assert.equal(await b.run('('+section+')?.querySelectorAll(".gateway-forms form").length'),0);
     await button('Add category');await input('Add category','input:not([type=number])','Fixture Reference');dropGatewayAck=true;
     await button('Save category');
     const recover='[...document.querySelectorAll(\'section[aria-label="Gateway workspace"] button\')].find(x=>x.textContent==="Check previous attempt")';
-    await clickExpr(recover);await until(()=>heading('Fixture Reference'));
+    await clickExpr(recover);
+    // The confirmed attempt remounts the directory, which closes Manage now that it has a category.
+    await until(()=>b.run('('+section+')?.querySelector("button[aria-expanded]")?.getAttribute("aria-expanded")==="false"'));await manage();await until(()=>heading('Fixture Reference'));
     assert.equal(dropGatewayAck,false);assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/categories').length,1);
+    assert.deepEqual(gatewayRequests.filter(x=>x.path===icons),[{path:icons,method:'GET',status:200}],'the homepage and this page share one icon read');
     assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/reconcile'&&x.status===200).length,1);
     await button('Edit category');await input('Edit category','input:not([type=number])','Fixture Renamed Category');await button('Save category');await until(()=>heading('Fixture Renamed Category'));
    await button('Add application');const category=await until(()=>b.run('('+field('Add application')+')?.querySelector("select")?.options[1]?.value'));assert.ok(category);
@@ -138,9 +152,9 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await until(()=>b.run('!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')?.disabled'));
    const callsBefore=gatewayRequests.length;
    await setSearch('nonmatching');await until(async()=>!(await link('Fixture Public Link')));await button('Clear search',true);await until(()=>link('Fixture Public Link'));
-   await button('Favourites');await until(()=>link('Fixture Public Link'));await button('All applications');await until(()=>link('Fixture Public Link'));
-   const categoryChip='[...('+section+'?.querySelectorAll(".gw-categories button")??[])].find(x=>x.textContent.startsWith("Fixture Renamed Category"))';
-   await clickExpr(categoryChip);await until(()=>b.run('('+categoryChip+')?.getAttribute("aria-pressed")==="true"'));await button('All categories');
+   await choose('select.gw-view','favourites');await until(()=>link('Fixture Public Link'));await choose('select.gw-view','all');await until(()=>link('Fixture Public Link'));
+   const renamed=await b.run('[...('+section+')?.querySelectorAll("select.gw-filter option")??[]].find(x=>x.textContent.startsWith("Fixture Renamed Category"))?.value');assert.ok(renamed);
+   await choose('select.gw-filter',renamed);await until(()=>link('Fixture Public Link'));await choose('select.gw-filter','');
    await sleep(200);assert.equal(gatewayRequests.length,callsBefore);
    console.log('PCC_GATEWAY_LOCAL_NAVIGATION_REQUESTS='+String(gatewayRequests.length-callsBefore));
    assert.equal(await b.run('('+section+')?.querySelectorAll(".gw-card").length'),1);
@@ -151,12 +165,13 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    // The reserved synthetic .invalid destination is DNS-blocked by the browser harness.
    // Native link activation still exercises the actual launch handler and stored recent list.
    const launch='[...('+section+'?.querySelectorAll(".gw-card-link")??[])].find(x=>x.textContent.startsWith("Fixture Public Link"))';
-   await clickExpr(launch);await button('Recently launched');await until(()=>link('Fixture Public Link'));
+   await clickExpr(launch);await choose('select.gw-view','recent');await until(()=>link('Fixture Public Link'));
    await b.call('Page.reload');await until(verified);await open();await until(()=>link('Fixture Public Link'));await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
-   await button('Recently launched');await until(()=>link('Fixture Public Link'));await button('Clear recent launches');await until(async()=>!(await link('Fixture Public Link')));
-   await button('All applications');await button('Remove favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Public Link"]\')'));
+   assert.equal(await b.run('('+section+')?.querySelectorAll(".gw-card-actions,.gw-manage").length'),0,'the directory opens without management controls');
+   await choose('select.gw-view','recent');await until(()=>link('Fixture Public Link'));await button('Clear recent launches');await until(async()=>!(await link('Fixture Public Link')));
+   await choose('select.gw-view','all');await button('Remove favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Public Link"]\')'));
    await button('Add favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
-   await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');await button('Save application');await until(()=>link('Fixture Edited Link'));
+   await manage();await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');await button('Save application');await until(()=>link('Fixture Edited Link'));
    // The saved directory is followed by a shortcut read, and the star stays disabled until it
    // ends. Counting requests before then would blame that read on the next action.
    await until(()=>b.run('(()=>{const x=('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Edited Link"]\');return !!x&&!x.disabled})()'));
@@ -178,7 +193,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     const confirm='document.querySelector(\'section[aria-label="Gateway migration"] input[aria-label="Confirm non-sensitive import"]\')';
     await clickExpr(confirm);await button('Import new records');await until(()=>link('Fixture Imported Link'));assert.equal(await heading('Fixture Duplicate Group'),false);assert.equal(await link('Fixture Alias'),false);
     await b.call('Page.reload');await until(verified);await open();await until(()=>link('Fixture Imported Link'));
-    await button('Import / export links');await clickExpr(skip);
+    await manage();await button('Import / export links');await clickExpr(skip);
     // A repeated import preview after real reload must not expose a commit action.
     await selectSeed();await until(()=>b.run('document.querySelector(\'section[aria-label="Gateway migration"]\')?.textContent.includes("All destinations already present. Nothing to import.")'));
     assert.equal(await b.run('[...document.querySelectorAll(\'section[aria-label="Gateway migration"] button\')].some(x=>x.textContent==="Import new records")'),false);
@@ -193,13 +208,13 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   }
   if(briefing){
    const homeState=()=>b.run('(()=>{const q=s=>document.querySelector(s),lead=q(".home-news .home-lead");return {overview:q(".home-overview")?.dataset.overview??"absent",briefing:q(".home-news[data-briefing]")?.dataset.briefing??"absent",lead:!lead?"absent":lead.textContent.startsWith("Synthetic ")?"synthetic":"other",weather:q(".weather-card")?.dataset.weather??"absent"}})()');
-   await until(verified);await until(async()=>{const s=await homeState();return s.overview==='ready'&&s.briefing==='ready'&&s.lead==='synthetic'&&['ready','unavailable'].includes(s.weather);},async()=>JSON.stringify({...await homeState(),sourceCalls:sourceCalls()}));const overviewReads=apiReads.length;assert.ok(overviewReads<=13,'admitted Overview request budget, including one automatic refresh and one forecast');assert.equal(apiReads.filter(path=>path==='/api/v1/weather').length,1);assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,1);await sleep(1000);assert.equal(apiReads.length,overviewReads,'admitted Overview idle requests');console.log('PCC_BROWSER_ADMITTED_OVERVIEW_API_READS='+overviewReads);
+   await until(verified);await until(async()=>{const s=await homeState();return s.overview==='ready'&&s.briefing==='ready'&&s.lead==='synthetic'&&['ready','unavailable'].includes(s.weather);},async()=>JSON.stringify({...await homeState(),sourceCalls:sourceCalls()}));const overviewReads=apiReads.length;assert.ok(overviewReads<=14,'admitted Overview request budget, including one automatic refresh, one forecast and one calendar read');assert.equal(apiReads.filter(path=>path==='/api/v1/google-calendar').length,1);assert.equal(apiReads.filter(path=>path==='/api/v1/weather').length,1);assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,1);await sleep(1000);assert.equal(apiReads.length,overviewReads,'admitted Overview idle requests');console.log('PCC_BROWSER_ADMITTED_OVERVIEW_API_READS='+overviewReads);
    assert.equal(sourceCalls(),6,'an empty news cache is filled once from the homepage');assert.deepEqual(moduleReads,['/api/v1/intelligence/v2'],'one cached read supplies news and festivals');
    assert.equal(await b.run('(()=>{const g=document.querySelector(".home-greeting");return g?.dataset.sky==="living"&&["dawn","day","dusk","night"].includes(g.dataset.phase)&&(g.dataset.phase!=="night"||document.querySelector(".sky-body")?.style.left.endsWith("%"))&&document.querySelector(".sky-land img")?.getAttribute("src")==="/assets/pcc-scene-"+g.dataset.phase+".webp"&&!!document.querySelector(".home-news")&&/\\d:\\d\\d (am|pm)/.test(document.querySelector(".home-clock")?.textContent??"")})()'),true,'living sky renders under the production content policy');
    await until(()=>b.run('document.querySelector(".sky-land")?.dataset.loaded==="true"'));
    if(Date.now()<Date.UTC(2027,11,1))assert.equal(await b.run('(()=>{const card=document.querySelector(".home-festival"),size=s=>parseFloat(getComputedStyle(card.querySelector(s)).fontSize);return /^(in \\d+ days|Tomorrow|Today)$/.test(card?.querySelector(".home-countdown")?.textContent??"")&&/^[A-Z][a-z]+day, \\d{1,2} [A-Z][a-z]+( \\d{4})?$/.test(card.querySelector(".home-festival-date")?.textContent??"")&&size(".home-festival-date")>size(".home-countdown")})()'),true,'festival date leads and the countdown follows');
    await b.run('document.querySelector("a.ws-skip").focus();true');await b.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});await b.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});assert.equal(await b.run('document.activeElement?.id==="workspace-main"&&location.hash===""'),true);assert.equal(apiReads.length,overviewReads,'skip link changed route or fetched');
-   assert.equal(await b.run('(()=>{const card=document.querySelector(".home-today"),planner=[...document.querySelectorAll("a.home-destination")].filter(a=>a.getAttribute("href")==="/#/planner"),bell=[...document.querySelectorAll("a.ws-icon-button")].find(a=>a.getAttribute("href")==="/#/notifications");return !!card&&document.querySelectorAll(".home-today").length===1&&!!card.querySelector(".home-priority-counts")&&!document.querySelector(".home-attention,.home-insight")&&planner.length===1&&!!bell&&!planner[0].hasAttribute("target")&&planner[0].origin===location.origin&&![...document.querySelectorAll(".home-overview button")].some(x=>["Open planner","Plan my day","View reminders"].includes(x.textContent.trim()))})()'),true);
+   assert.equal(await b.run('(()=>{const card=document.querySelector(".home-today"),planner=[...document.querySelectorAll("a.home-destination")].filter(a=>a.getAttribute("href")==="/planner"),bell=[...document.querySelectorAll("a.ws-icon-button")].find(a=>a.getAttribute("href")==="/notifications");return !!card&&document.querySelectorAll(".home-today").length===1&&!!card.querySelector(".home-priority-counts")&&!document.querySelector(".home-attention,.home-insight")&&planner.length===1&&!!bell&&!planner[0].hasAttribute("target")&&planner[0].origin===location.origin&&![...document.querySelectorAll(".home-overview button")].some(x=>["Open planner","Plan my day","View reminders"].includes(x.textContent.trim()))})()'),true);
    const me=(await (await f.req('/api/v1/me','GET',{Cookie:session})).json()).data;
    const h={Cookie:session,Origin:f.config.origin,'X-CSRF-Token':me.csrf,'Content-Type':'application/json'};
    const due=new Date(Date.now()-86400000).toISOString();
@@ -219,16 +234,22 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await nav('Notifications');await until(()=>visible('No open tasks or goals due today or overdue.'));
    assert.equal(await visible('fixture-deadline-first'),false);
    const second=await task('fixture-deadline-second');assert.ok(second.id);
-   await b.run('([...document.querySelectorAll("button")].find(x=>x.textContent==="Refresh reminders"&&!x.disabled))?.click();true');await until(()=>visible('fixture-deadline-second'));const festivalRows=(await (await f.req('/api/v1/intelligence/calendar','GET',{Cookie:session})).json()).data.calendar.data,{festivalMatches}=require('../.build/apps/web/src/modules/intelligence/festival-year-model');await nav('Festivals');await until(()=>b.run('document.querySelectorAll(".festival-item").length>0&&document.title==="TH - Festivals"'));const beforeFestival=apiReads.length;assert.equal(await b.run('(()=>{const links=[...document.querySelectorAll(".festival-year .intel-sources ol a")].map(a=>a.href);return links.length>0&&new Set(links).size===links.length&&document.querySelectorAll(".festival-item a").length===0})()'),true);assert.equal(await b.run('document.querySelector("[aria-label=\\"Festival categories\\"] button")?.getAttribute("aria-pressed")==="true"'),true);await b.run('document.querySelector(".festival-art img").scrollIntoView();true');await until(()=>b.run('(()=>{const img=document.querySelector(".festival-art img");return img.complete&&img.naturalWidth===512&&img.alt.length>0})()'));await b.run('[...document.querySelectorAll(".festival-filters button")].find(x=>x.textContent==="All dates").click();true');await b.run('document.querySelector(".festival-earlier[aria-expanded=false]")?.click();true');await until(()=>b.run('document.querySelectorAll(".festival-item").length==='+festivalRows.length));await b.run('[...document.querySelectorAll(".festival-filters button")].find(x=>x.textContent==="Other religious festivals").click();true');await until(()=>b.run('document.querySelectorAll(".festival-item").length==='+festivalRows.filter(e=>festivalMatches(e,'other')).length));assert.equal(await b.run('location.hash==="#/festivals"&&document.title==="TH - Festivals"'),true,'filters keep the Festivals page');assert.equal(apiReads.length,beforeFestival,'festival filters, pictures and earlier dates are local');assert.equal(sourceCalls(),6);await nav('News');await until(()=>b.run('document.title==="TH - News"'));
+   await b.run('([...document.querySelectorAll("button")].find(x=>x.textContent==="Refresh reminders"&&!x.disabled))?.click();true');await until(()=>visible('fixture-deadline-second'));const festivalRows=(await (await f.req('/api/v1/intelligence/calendar','GET',{Cookie:session})).json()).data.calendar.data,{festivalMatches}=require('../.build/apps/web/src/modules/intelligence/festival-year-model');await nav('Festivals');await until(()=>b.run('document.querySelectorAll(".festival-item").length>0&&document.title==="TH - Festivals"'));const beforeFestival=apiReads.length;assert.equal(await b.run('(()=>{const links=[...document.querySelectorAll(".festival-year .intel-sources ol a")].map(a=>a.href);return links.length>0&&new Set(links).size===links.length&&document.querySelectorAll(".festival-item a").length===0})()'),true);assert.equal(await b.run('document.querySelector("[aria-label=\\"Festival categories\\"] a")?.getAttribute("aria-current")==="true"'),true);await b.run('document.querySelector(".festival-art img").scrollIntoView();true');await until(()=>b.run('(()=>{const img=document.querySelector(".festival-art img");return img.complete&&img.naturalWidth===512&&img.alt.length>0})()'));await b.run('[...document.querySelectorAll(".festival-filters a")].find(x=>x.textContent==="All dates").click();true');await b.run('document.querySelector(".festival-earlier[aria-expanded=false]")?.click();true');await until(()=>b.run('document.querySelectorAll(".festival-item").length==='+festivalRows.length));await b.run('[...document.querySelectorAll(".festival-filters a")].find(x=>x.textContent==="Other religious festivals").click();true');await until(()=>b.run('document.querySelectorAll(".festival-item").length==='+festivalRows.filter(e=>festivalMatches(e,'other')).length));assert.equal(await b.run('location.pathname==="/festivals/other"&&document.title==="TH - Festivals"'),true,'filters keep the Festivals page');assert.equal(apiReads.length,beforeFestival,'festival filters, pictures and earlier dates are local');assert.equal(sourceCalls(),6);await nav('News');await until(()=>b.run('document.title==="TH - News"'));
    const reload='[...document.querySelectorAll("button")].find(x=>x.textContent==="Refresh sources"&&!x.disabled)';
    await until(()=>b.run('!!('+reload+')'));assert.equal(sourceCalls(),6);await b.run('('+reload+').click();true');await until(()=>visible('No feeds are due yet. Still showing headlines saved'));
    await until(()=>visible('Synthetic High Court orders river survey'));assert.equal(sourceCalls(),6);assert.equal(await visible('Synthetic government approves semiconductor plan'),true);assert.equal(await b.run('document.querySelector(".intel-lead h3")?.getBoundingClientRect().bottom < innerHeight'),true,'actual headline is above the fold');
    await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('document.querySelector("h1")?.textContent==="Overview"'));await nav('News');await until(()=>visible('Synthetic High Court orders river survey'));await nav('Notifications');await until(()=>visible('fixture-deadline-second'));
-   await b.run('history.back();true');await until(()=>b.run('location.hash==="#/news"&&document.title==="TH - News"'));await until(()=>visible('Synthetic High Court orders river survey'));
-   await b.run('history.forward();true');await until(()=>b.run('location.hash==="#/notifications"&&document.title==="TH - Notifications"'));await until(()=>visible('fixture-deadline-second'));
-   await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('location.hash==="#/overview"&&document.querySelector(".home-overview")?.dataset.overview==="ready"'));
+   await b.run('history.back();true');await until(()=>b.run('location.pathname==="/news"&&document.title==="TH - News"'));await until(()=>visible('Synthetic High Court orders river survey'));
+   await b.run('history.forward();true');await until(()=>b.run('location.pathname==="/notifications"&&document.title==="TH - Notifications"'));await until(()=>visible('fixture-deadline-second'));
+   await b.run('document.querySelector("a.ws-back").click();true');await until(()=>b.run('location.pathname==="/news"&&document.title==="TH - News"'));
+   await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('location.pathname==="/"&&document.querySelector(".home-overview")?.dataset.overview==="ready"'));
    assert.equal(await b.run('(()=>{const card=document.querySelector(".home-today");return card?.innerText.includes("fixture-deadline-second")&&Number(card.querySelector(".home-priority-counts strong")?.textContent)>0})()'),true);
-   await until(()=>b.run('!!document.querySelector(".home-news .home-lead a[rel~=noopener]")&&document.querySelectorAll(".home-news li a").length===4&&[...document.querySelectorAll(".home-stories a")].every(x=>x.textContent.startsWith("Synthetic "))'));
+   await until(()=>b.run('!!document.querySelector(".home-news .home-lead a[rel~=noopener]")&&document.querySelectorAll(".home-news li a[target=_blank]").length===4&&[...document.querySelectorAll(".home-stories a[target=_blank]")].every(x=>x.textContent.startsWith("Synthetic "))'));
+   // A homepage row opens its own view, by id only, and that address survives a reload.
+   await b.run('[...document.querySelectorAll(".home-today .home-priority-row a")].find(x=>x.textContent==="fixture-deadline-second").click();true');
+   const focused=()=>b.run('location.pathname==='+JSON.stringify('/planner/task/'+second.id)+'&&document.querySelector(".pd-item[data-focus] h3")?.textContent==="fixture-deadline-second"');
+   await until(focused);await b.call('Page.reload');await until(verified);await until(focused);
+   await b.run('document.querySelector("a.ws-back").click();true');await until(()=>b.run('location.pathname==="/"&&document.querySelector(".home-overview")?.dataset.overview==="ready"'));
    // Three failed reads are the whole automatic budget. The last good summary stays, and says so.
    const priorityReads=()=>apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,beforeOutage=priorityReads();
    await nav('Festivals');await until(()=>b.run('document.title==="TH - Festivals"'));failPriorities=3;await b.run('document.querySelector(".ws-brand").click();true');
@@ -241,7 +262,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    return;
   }
   if(productivity){
-   await until(verified);await until(()=>b.run('location.hash==="#/planner"&&document.title==="TH - Tasks and Goals"&&!!document.querySelector(".pcc-productivity")'));assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,0,'direct planner must not mount Overview');
+   await until(verified);await until(()=>b.run('location.pathname==="/planner"&&document.title==="TH - Tasks and Goals"&&!!document.querySelector(".pcc-productivity")'));assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,0,'direct planner must not mount Overview');
    const section="document.querySelector('section[aria-label=\"Productivity\"]')";
    const lit=JSON.stringify;
    async function button(label,title=null){
@@ -249,9 +270,13 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     const find='[...('+scope+'?.querySelectorAll("button")??[])].find(x=>x.textContent==='+lit(label)+'&&!x.matches(":disabled"))';
     await until(()=>b.run('!!('+find+')'));assert.equal(await b.run('(()=>{const x='+find+';if(!x)return false;x.click();return true})()'),true);
    }
+   async function segment(label){
+    const find='[...('+section+'?.querySelectorAll(".pd-segment a")??[])].find(x=>x.textContent==='+lit(label)+'&&!x.matches("[aria-disabled=true]"))';
+    await until(()=>b.run('!!('+find+')'));await b.run('('+find+').click();true');
+   }
    async function nav(){
     const find='[...document.querySelectorAll(".ws-navigation nav a")].find(x=>x.textContent==="Tasks and goals"&&!x.disabled)';
-    await until(()=>b.run('!!document.querySelector(".ws-menu-toggle")'));await b.run('document.querySelector(".ws-menu-toggle").click();true');await until(()=>b.run('!!('+find+')'));await b.run('('+find+').click();true');await until(()=>b.run('location.hash==="#/planner"&&!document.querySelector(".ws-navigation")?.open'));
+    await until(()=>b.run('!!document.querySelector(".ws-menu-toggle")'));await b.run('document.querySelector(".ws-menu-toggle").click();true');await until(()=>b.run('!!('+find+')'));await b.run('('+find+').click();true');await until(()=>b.run('location.pathname==="/planner"&&!document.querySelector(".ws-navigation")?.open'));
    }
    async function title(value){
     const find=section+'?.querySelector("fieldset:not(:disabled) input:not(:disabled)")';
@@ -262,7 +287,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    const task='Synthetic browser task',edited='Synthetic browser task edited',goal='Synthetic browser goal';
    await nav();await button('Add task');await title(task);await button('Capture task');await until(()=>visible(task,'open'));
    // Local presentation controls must not issue domain or session requests.
-   const beforeFilter=apiReads.length,search=section+'?.querySelector("input[type=search]")';
+   const beforeFilter=apiReads.length,search=section+'?.querySelector(".pd-filters input[type=search]")';
    async function filter(value){await b.run('(()=>{const x='+search+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');}
    await filter('synthetic-no-match');await until(()=>b.run('('+section+')?.textContent.includes("No items match these filters")'));await filter('');await until(()=>visible(task,'open'));
    assert.equal(apiReads.length,beforeFilter,'local search initiated unexpected GET');
@@ -273,7 +298,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    console.log('PCC_PRODUCTIVITY_LOCAL_FILTER_GETS=0 mobile_width=390');
    await button('Edit',task);await title(edited);await button('Save changes');await until(()=>visible(edited,'open'));
    await button('Complete',edited);await until(()=>visible(edited,'complete'));
-   await button('Goals');await button('Add goal');
+   await segment('Goals');await button('Add goal');
    await until(()=>b.run('('+section+')?.querySelector("fieldset:not(:disabled) legend")?.textContent==="New goal"'));
    await title(goal);await button('Create item');await until(()=>visible(goal,'open'));
    await button('Add milestone',goal);
@@ -287,43 +312,45 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await until(()=>b.run('('+milestone+')?.textContent.includes("Renamed milestone")'));
    await until(()=>b.run('!!(('+milestone+')?.querySelector("input:not(:disabled)"))'));await b.run('('+milestone+').querySelector("input").click();true');
    await until(()=>b.run('('+section+')?.textContent.includes("1 of 1 milestones complete")'));
-   await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await button('Goals');await until(()=>visible(goal,'open'));
+   await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await segment('Goals');await until(()=>visible(goal,'open'));
    await until(()=>b.run('('+milestone+')?.textContent.includes("Renamed milestone")&&('+milestone+').querySelector("input")?.checked===true'));
    await b.run('window.confirm=()=>true;true');await button('Remove milestone',goal);
    await until(()=>b.run('('+section+')?.textContent.includes("No milestones defined")'));
    // Confirmation override is isolated to synthetic browser test only.
    await b.run('window.confirm=()=>true;true');await button('Delete',goal);
    await until(async()=>!(await visible(goal))&&f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='goal' AND json_extract(payload,'$.deleted')=1").get().n===1);
-   await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await button('Goals');await until(()=>b.run('('+section+')?.textContent.includes("No items on this page.")'));
+   await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await segment('Goals');await until(()=>b.run('('+section+')?.textContent.includes("No items on this page.")'));
    const migration=await b.run('(()=>{const x='+section+';const d=[...x.querySelectorAll("details")].find(y=>y.querySelector("summary")?.textContent.includes("Import and export"));d.open=true;return d.textContent.includes("Import and rollback are not yet enabled for this workspace.")&&!Array.from(d.querySelectorAll("button")).some(y=>/^Import [0-9]/.test(y.textContent)&&!y.disabled)})()');
    assert.equal(migration,true);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,9);
    assert.equal(f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='task' AND json_extract(payload,'$.title')=? AND json_extract(payload,'$.status')='complete' AND revision=3").get(edited).n,1);
    // A separately bootstrapped signed tab must retain the route without Overview fetch.
    const beforeTabOverview=apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length;
-   const target=await b.call('Target.createTarget',{url:local+'/#/planner'});let tab;
-   try{tab=await cdp(port,target.targetId);await until(()=>tab.run('location.hash==="#/planner"&&document.title==="TH - Tasks and Goals"&&document.querySelector(".pcc-productivity")?.innerText.includes('+lit(edited)+')'));assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,beforeTabOverview);}
+   const target=await b.call('Target.createTarget',{url:local+'/planner'});let tab;
+   try{tab=await cdp(port,target.targetId);await until(()=>tab.run('location.pathname==="/planner"&&document.title==="TH - Tasks and Goals"&&document.querySelector(".pcc-productivity")?.innerText.includes('+lit(edited)+')'));assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,beforeTabOverview);}
    finally{tab?.close();await b.call('Target.closeTarget',{targetId:target.targetId}).catch(()=>{});}
    assert.equal(bridgeError,false);console.log('PCC_BROWSER_PRODUCTIVITY_OK task CRUD, goal milestone add rename complete remove and delete, reload, migration gated');
    return;
   }
-  await until(verified);await until(()=>b.run('document.querySelector(".home-overview")?.dataset.overview!=="loading"'));console.log('PCC_BROWSER_BOOTSTRAP_API_READS='+apiReads.length);assert.ok(apiReads.length<=8,'bounded bootstrap request count');const initialRequestCount=apiReads.length;await sleep(1000);assert.equal(apiReads.length,initialRequestCount,'idle Overview requests');assert.ok(apiReads.every(route=>['/api/v1/auth/session','/api/v1/session/getSessionScope','/api/v1/preferences/getPreferences','/api/v1/productivity/getDailyPriorities'].includes(route)),'hidden domain fetch');assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'block',cards:4,heading:'Overview',nav:['Overview','Notes','Prompt Library','Wellness'],signout:true,separateApply:false});assert.ok(seen.includes(200));assert.equal(await b.run('(()=>{const d=document.querySelector(".ws-navigation"),m=document.querySelector(".ws-main");return !d.open&&getComputedStyle(d).display==="none"&&m.getBoundingClientRect().left===0&&Math.abs(m.getBoundingClientRect().width-document.documentElement.clientWidth)<=1})()'),true);await b.run('document.querySelector(".ws-menu-toggle").click();true');await until(()=>b.run('document.querySelector(".ws-navigation")?.open'));assert.equal(await b.run('Math.abs(document.querySelector(".ws-navigation").getBoundingClientRect().right-document.documentElement.clientWidth)<=1'),true);await b.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await b.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await until(()=>b.run('!document.querySelector(".ws-navigation")?.open'));
-  await until(()=>branded('dark'));const deniedReads=apiReads.length;await b.run('location.hash="#/planner";true');await until(()=>b.run('location.hash==="#/overview"&&document.title==="TH - Home Page"&&!document.querySelector(".pcc-productivity")'));assert.equal(apiReads.length,deniedReads,'denied route must not initiate a domain or duplicate Overview GET');
+  await until(verified);await until(()=>b.run('document.querySelector(".home-overview")?.dataset.overview!=="loading"'));console.log('PCC_BROWSER_BOOTSTRAP_API_READS='+apiReads.length);assert.ok(apiReads.length<=9,'bounded bootstrap request count');const initialRequestCount=apiReads.length;await sleep(1000);assert.equal(apiReads.length,initialRequestCount,'idle Overview requests');assert.ok(apiReads.every(route=>['/api/v1/auth/session','/api/v1/session/getSessionScope','/api/v1/preferences/getPreferences','/api/v1/productivity/getDailyPriorities'].includes(route)),'hidden domain fetch');assert.deepEqual(await view(),{theme:'midnight',density:'comfortable',display:'block',cards:4,heading:'Overview',nav:['Overview','Notes','Prompt Library','Wellness','GitHub'],signout:true,separateApply:false});assert.ok(seen.includes(200));assert.equal(await b.run('(()=>{const d=document.querySelector(".ws-navigation"),m=document.querySelector(".ws-main");return !d.open&&getComputedStyle(d).display==="none"&&m.getBoundingClientRect().left===0&&Math.abs(m.getBoundingClientRect().width-document.documentElement.clientWidth)<=1})()'),true);await b.run('document.querySelector(".ws-menu-toggle").click();true');await until(()=>b.run('document.querySelector(".ws-navigation")?.open'));assert.equal(await b.run('Math.abs(document.querySelector(".ws-navigation").getBoundingClientRect().right-document.documentElement.clientWidth)<=1'),true);await b.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await b.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await until(()=>b.run('!document.querySelector(".ws-navigation")?.open'));
+  await until(()=>branded('dark'));const deniedReads=apiReads.length;await b.run('location.hash="#/planner";true');await until(()=>b.run('location.pathname==="/"&&location.hash===""&&document.title==="TH - Home Page"&&!document.querySelector(".pcc-productivity")'));assert.equal(apiReads.length,deniedReads,'denied route must not initiate a domain or duplicate Overview GET');
   assert.equal(await b.run('(()=>{const link=document.querySelector("a.home-entertainment");return link?.href==="https://taiyous-shared-core.pages.dev/"&&!link.hasAttribute("target")&&link.relList.contains("noreferrer")&&link.referrerPolicy==="no-referrer"})()'),true);
   assert.equal(await b.run('document.querySelector(".home-greeting h2")?.textContent.endsWith(", Sample Owner.")'),true);
   const beforePreview=apiReads.length,priorRevision=f.db.prepare('SELECT revision FROM app_preferences').get().revision;
   await b.run('document.querySelector(\'[aria-label="Appearance and settings"]\').click();true');await until(()=>b.run('document.querySelector(".ws-settings")?.open'));
   await b.run('document.querySelector(\'[aria-label="Choose sepia"]\').focus();true');await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.theme==="sepia"'));
-  await b.run('document.querySelector(\'[aria-label="Close settings"]\').click();true');await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.theme==="dark"'));assert.equal(apiReads.length,beforePreview,'preview and dismiss must not fetch');assert.equal(f.db.prepare('SELECT revision FROM app_preferences').get().revision,priorRevision);
+  await b.run('document.querySelector(\'[aria-label="Close settings"]\').click();true');await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.theme==="midnight"'));assert.equal(apiReads.length,beforePreview,'preview and dismiss must not fetch');assert.equal(f.db.prepare('SELECT revision FROM app_preferences').get().revision,priorRevision);
   await b.run('document.querySelector(\'[aria-label="Appearance and settings"]\').click();true');await until(()=>b.run('document.querySelector(".ws-settings")?.open'));
   for(const [label,value] of [['Calm','calm'],['Living sky','living']]){await b.run('[...document.querySelectorAll(".ws-settings button")].find(x=>x.textContent==='+JSON.stringify(label)+').click();true');await until(()=>b.run('document.querySelector(".home-greeting")?.dataset.sky==='+JSON.stringify(value)+'&&!!document.querySelector(".sky-scene")==='+(value==='living')));}assert.equal(apiReads.length,beforePreview,'banner choice is local');
   await b.run('document.querySelector(\'[aria-label="Choose light"]\').click();true');await until(()=>f.db.prepare('SELECT theme FROM app_preferences').get().theme==='light');await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal(f.db.prepare('SELECT revision FROM app_preferences').get().revision,priorRevision+1);
   await b.call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});await until(()=>b.run('innerWidth===390'));assert.equal(await b.run('document.documentElement.scrollWidth<=document.documentElement.clientWidth+1'),true);await b.call('Emulation.clearDeviceMetricsOverride');
   // Actual persisted data changed in the isolated test database, not in a mocked API.
   f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=3").run();mode='missing';await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal((await view()).density,'compact');await until(()=>branded('light'));
-  f.db.prepare("DELETE FROM app_preferences").run();mode='normal';await click();
+  f.db.prepare("ALTER TABLE app_preferences RENAME TO app_preferences_outage").run();mode='normal';await click();
   await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="unavailable"&&document.querySelector(".ws-notice")?.textContent.includes("Preferences unavailable")'));
-  assert.ok(seen.includes(503));assert.deepEqual(await view(),{theme:'dark',density:'comfortable',display:'block',cards:4,heading:'Overview',nav:['Overview','Notes','Prompt Library','Wellness'],signout:true,separateApply:false});
-  f.db.prepare("INSERT INTO app_preferences VALUES(?,?,?,?)").run(f.config.ownerId,'light','compact',4);await click();await until(verified);assert.equal((await view()).theme,'light');
+  assert.ok(seen.includes(503));assert.equal(await b.run('document.querySelector(\'[aria-label="Choose sepia"]\').matches(":disabled")'),false,'theme stays selectable without saved preferences');assert.deepEqual(await view(),{theme:'light',density:'compact',display:'block',cards:4,heading:'Overview',nav:['Overview','Notes','Prompt Library','Wellness','GitHub'],signout:true,separateApply:false});
+  f.db.prepare("ALTER TABLE app_preferences_outage RENAME TO app_preferences").run();f.db.prepare("UPDATE app_preferences SET theme='light',density='compact',revision=4").run();await click();await until(verified);assert.equal((await view()).theme,'light');
+  // An owner with nothing saved gets the defaults, not an outage.
+  f.db.prepare("DELETE FROM app_preferences").run();await click();await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="midnight"'));assert.equal((await view()).density,'comfortable');
   f.db.prepare("UPDATE auth_owner_authority SET active=0").run();await click();await until(()=>b.run('!document.querySelector(".pcc-workspace")&&!!document.querySelector("main[aria-label=\'Workspace access\']")'));
   assert.equal(bridgeError,false);console.log('PCC_BROWSER_DASHBOARD_OK persistent preference read, weak/missing ETag, styled outage, refresh recovery and revocation');
  }finally{

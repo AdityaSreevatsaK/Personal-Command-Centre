@@ -1,3 +1,4 @@
+import {showToast} from '../../core/toast-store';
 // Scoped shortcut client. Enable only when the reviewed shared persistence route is mounted.
 export type Ref=Readonly<{id:string;revision:number}>;
 export type Preferences=Readonly<{revision:number;favourites:readonly Ref[];recent:readonly Ref[]}>;
@@ -58,17 +59,19 @@ export function createPersistentShortcuts(scope:Scope,transport:typeof fetch=fet
  function begin(){if(!live()||active)return null;active=new AbortController();publish({busy:true,blocked:true});return active;}
  function end(a:AbortController){if(active===a){active=null;publish({busy:false});}}
  function setRead(x:unknown){const r=read(x);publish({preferences:r.preferences,blocked:held!==null||r.admission!=='clear',canReconcile:held!==null||r.admission==='blocked',notice:held?'Previous save is unconfirmed. Check its receipt.':r.admission==='blocked'?'Writes remain blocked. You can check for a pending shortcut save.':''});}
- async function refresh(){const a=begin();if(!a)return;try{const x=await call(path,'GET',a);if(active===a&&live())setRead(x.data);}catch{if(active===a&&live())publish({preferences:null,blocked:true,canReconcile:held!==null,notice:'Saved shortcuts unavailable.'});}finally{end(a);}}
- function terminal(x:unknown,key:string){
+ // `verified` is an answer the host has already bracketed with session checks. It is still decoded here.
+ async function refresh(verified?:unknown){const a=begin();if(!a)return;try{const data=verified===undefined?(await call(path,'GET',a)).data:verified;if(active===a&&live())setRead(data);}catch{if(active===a&&live())publish({preferences:null,blocked:true,canReconcile:held!==null,notice:'Saved shortcuts unavailable.'});}finally{end(a);}}
+ function terminal(x:unknown,key:string,announce:boolean){
   if(!obj(x)||x.attemptKey!==key||(x.outcome!=='committed'&&x.outcome!=='not-applied')||Object.keys(x).length!==3)throw Error('UNAVAILABLE');
   const r=read(x.snapshot); // Only the trusted server route may issue a durable terminal outcome.
-  if(r.admission!=='clear')throw Error('UNAVAILABLE');held=null;publish({preferences:r.preferences,blocked:false,canReconcile:false,notice:x.outcome==='committed'?'Saved.':'Change not applied.'});
+  if(r.admission!=='clear')throw Error('UNAVAILABLE');held=null;publish({preferences:r.preferences,blocked:false,canReconcile:false,notice:x.outcome==='committed'?'':'Change not applied.'});
+  if(announce&&x.outcome==='committed')showToast('Saved.');
  }
  function uncertain(){publish({blocked:true,canReconcile:held!==null||(state.canReconcile&&state.preferences!==null),notice:held?'Save not confirmed. Check the original receipt; do not retry.':'Pending shortcut save not confirmed. Do not retry the change.'});}
- async function submit(raw:unknown){const c=command(raw),p=state.preferences;if(!c||!p||state.blocked||held||!live()||active)return;const key=newKey();if(!opaque(key))return;const a=begin();if(!a)return;held=key;publish({canReconcile:true});try{const x=await call(path,'PUT',a,{'If-Match':'"'+p.revision+'"','Idempotency-Key':key},c);if(active===a&&live()){if(x.csrf===null||scope.csrf()!==x.csrf)throw Error('UNAVAILABLE');if(active===a&&live())terminal(x.data,key);}}catch{if(active===a&&live())uncertain();}finally{end(a);}}
+ async function submit(raw:unknown){const c=command(raw),p=state.preferences;if(!c||!p||state.blocked||held||!live()||active)return;const key=newKey();if(!opaque(key))return;const a=begin();if(!a)return;held=key;publish({canReconcile:true});try{const x=await call(path,'PUT',a,{'If-Match':'"'+p.revision+'"','Idempotency-Key':key},c);if(active===a&&live()){if(x.csrf===null||scope.csrf()!==x.csrf)throw Error('UNAVAILABLE');if(active===a&&live())terminal(x.data,key,c.kind!=='launch');}}catch{if(active===a&&live())uncertain();}finally{end(a);}}
  async function reconcile(){const key=held;if(key===null&&(!state.canReconcile||!state.blocked||!state.preferences))return;const a=begin();if(!a)return;try{const x=await call(reconcilePath,'POST',a,{}, {attemptKey:key});if(active===a&&live()){if(x.csrf===null||scope.csrf()!==x.csrf)throw Error('UNAVAILABLE');if(active===a&&live()){
-   if(key!==null)terminal(x.data,key);
-   else {const r=read(x.data);if(r.admission!=='clear')throw Error('UNAVAILABLE');publish({preferences:r.preferences,blocked:false,canReconcile:false,notice:'Pending shortcut save confirmed.'});}
+   if(key!==null)terminal(x.data,key,true);
+   else {const r=read(x.data);if(r.admission!=='clear')throw Error('UNAVAILABLE');publish({preferences:r.preferences,blocked:false,canReconcile:false,notice:''});showToast('Pending shortcut save confirmed.');}
   }}}catch{if(active===a&&live())uncertain();}finally{end(a);}}
  return Object.freeze({getSnapshot:()=>state,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},refresh,submit,reconcile,dispose:()=>{unsubscribe();retire();listeners.clear();}});
 }

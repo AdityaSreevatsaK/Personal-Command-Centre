@@ -6,9 +6,47 @@ Neutral time-aware greeting until the authenticated contract explicitly carries 
 
 Existing endpoint paths retained; shared typed operation names and getDailyPriorities added. Broader compatible aliases and read-clock diagnostic/witness remain separate reviewed changes. Existing reminder scan, release policy, DB and OAuth unchanged. Actual production signed read acceptance and responsive browser verification required.
 
+Homepage items open their own view. Each card or row has one real link stretched over it, with any other link or control kept above it. Calendar events in Week ahead open that day in the planner, which lists the day's events and upcoming repeats; the event list under Today's priorities opens the Festivals page. The weather card opens `/weather`. A focused planner view reads every task and goal page, so it costs more reads than the ordinary planner page. Headlines and application tiles still open their own sites. The sunrise time has no view of its own and is not a link.
+
+Addresses are real paths, changed with the History API and parsed strictly by `workspace-navigation.ts`:
+
+| Path | Shows |
+| --- | --- |
+| `/` | Overview |
+| `/news`, `/news/<desk>` | All desks or one desk (`karnataka`, `national`, `international`, `politics`, `economy`, `technology`, `ai-ml`, `sport`) |
+| `/festivals`, `/festivals/<list>`, `/festivals/day/<date>` | Festival list (`major`, `hindu`, `other`, `holidays`, `all`) or one date |
+| `/planner`, `/planner/tasks`, `/planner/goals`, each optionally `/open` or `/complete` | Planner list |
+| `/planner/today`, `/planner/day/<date>`, `/planner/task/<id>`, `/planner/goal/<id>` | Focused planner view |
+| `/wellness/<profile>`, `/wellness/<profile>/<7-days, 30-days or 90-days>`, `/wellness/<profile>/medical` | One profile |
+| `/applications`, `/applications/<view>`, `/applications/category/<id>`, `/applications/<view>/category/<id>` | Application view (`favourites`, `recent`, `entertainment`, `engineering`) and category |
+| `/weather`, `/credits`, `/notifications`, `/finance`, `/notes`, `/prompts` | That page |
+
+Paths carry record ids, dates and filter names. The one exception is `<profile>`, a slug made at run time from the Wellness profile name, at the owner's request: it therefore appears in browser history and in the request address the host receives. Search text, tags and record content never go in an address. Old `#/` links are rewritten to paths, and unknown addresses go to the Overview.
+
+Anything that shows another view is a real link, so it can be opened in a new tab or window; a plain click changes the view without a reload, and controls that only act stay buttons. Tabs and pills use `ViewLink`, which marks the selected one with `aria-current`, so a style for those buttons must also cover `a.ws-view`. Dropdowns cannot offer links.
+
+Inner pages: the header shows only the Taiyou Home link. A Back link above the page content returns to the previous in-app page, or to the homepage when the page was opened directly. The page name remains a level-one heading, visually hidden where the page already shows its own.
+
 
 Follow-on: optional validated owner-scoped presentation configuration supplied through the existing signed session-scope response only. No public identity or new GET, no local persistent name cache. Missing/malformed/foreign scope remains neutral. Production binding must be permitted by exact reviewed release control before provisioning. Footer uses the IST year. Calendar sources are deduplicated by exact URL with per-row numbered references.
 
-Other signed-in screens (Planner, News, Festivals, Applications, Notifications, Finance and navigation) reuse the homepage tokens through `workspace-screens.css` and their module stylesheets: one heading style, shared panel radius per density, no card-inside-card page wrapper, and panel-style loading, empty and failure states. The generic `.pcc-workspace button` rule outranks single-class module button styles, so primary and selected states need the `.pcc-workspace` prefix.
+Other signed-in screens (Planner, News, Festivals, Applications, Notifications, Finance and navigation) reuse the homepage tokens through `workspace-screens.css` and their module stylesheets: one heading style, shared panel radius per density, no card-inside-card page wrapper, and panel-style loading, empty and failure states. The generic `.pcc-workspace button` rule outranks single-class module button styles, so primary and selected states need the `.pcc-workspace` prefix. The generic hover rule outranks even those, so it may only lay a translucent wash (`background-image`), never set a background colour. Text fields take their edge from `--line`, not the decorative `--border`.
 
-The greeting stays on one line at every width: its size follows the width of its column and an estimate of the text length, so a very long name gets small type rather than a second line. From sunrise to sunset the sun follows the same arc as the moon, pale when high and orange near the horizon, and passes behind a copy of the scenery clipped to its ridge. The dawn photo was retouched to remove its painted sun, so only the live one shows.
+The greeting follows the IST clock: Good night from midnight, Good morning from 5 am, Good afternoon from noon and Good evening from 5 pm. It stays on one line at every width: its size follows the width of its column and an estimate of the text length, so a very long name gets small type rather than a second line. From sunrise to sunset the sun follows the same arc as the moon, pale when high and orange near the horizon, and passes behind a copy of the scenery clipped to its ridge. The dawn photo was retouched to remove its painted sun, so only the live one shows. By day the veil that darkens the photo behind the greeting lies under the sun, so the sun is equally bright on both sides; the words carry their own shade above it, which only darkens anything brighter than itself. Text over the sun or its glow is held at 4.5:1 or better, and the large greeting at 3:1 or better.
+
+Routine loading is silent. The banner line is empty, with its height kept, until the first planner answer; a value already held is shown as normal while it is checked again. Only a failed update, or a retry still unanswered three seconds after a failure (at once after a timeout), adds the "as of" note or says the planner cannot be reached. The saved-preferences bar appears only after two seconds or a failure. Both messages then stay until the read succeeds.
+
+The rest of the homepage follows the same rule. While a card has nothing to show yet, it holds a still block with no words (screen readers get `aria-busy` and one hidden "Loading"), then its content once. Failures, and retries that last as above, are explained inside that block or below the content, with their retry buttons; a check the owner asks for says so at once. By card:
+
+- Today's priorities: a held list stays while it is checked again.
+- Week ahead: the seven day boxes are the placeholder and always stay. They fill once the planner, festivals and calendar have all answered, waiting at most three seconds for the last two after the planner. "Nothing is due" needs an answer from every source.
+- News: the page's own first fetch is explained after three seconds. A failed update is noted below the stories.
+- Your apps: the invitation to add one appears only for a directory that was read and is empty.
+- Festivals: its placeholder shows only until the first answer. With no festivals to show it goes, and News takes the full row.
+- Weather: the same rule, kept in `modules/weather`.
+
+`home-loading.ts` keeps each finished card's height in session storage (numbers only, per tab and window width), so a refresh reserves the real size; a first visit uses the estimates in `home-loading.css`.
+
+The path is a 45 degree arc from 4% to 96% of the banner (6% to 94% at 900 px and below). Its height follows the banner width, never the banner height, so it stays flat at every size; each phase sets only the height of its horizon. The next task and the clock sit top right (the next task under the greeting at 900 px and below) so neither the sun nor the moon passes under them.
+
+The week strip shows seven separate day boxes with no column dividers. Weekends have a tint and a warm frame; Today has a heavier accent frame and a filled label, and keeps the weekend tint when both apply. Boundaries that carry meaning use `--line` and `--weekend-line`, held at 3:1 or better against the panel, and text at 4.5:1 or better in every palette (checked in `tests/homepage-sky.test.cjs`). There is no in-app contrast setting: the device's `prefers-contrast: more` and forced-colours settings are honoured.

@@ -36,10 +36,10 @@ async function fixture(t){
  a.equal(db.prepare(onboard.verifyGateway).get().exact_gateway_initial_state,1);
  const policy=parseOwnerPrimaryGatewayPolicy(JSON.stringify({...JSON.parse(onboard.policy),importEnabled:true}),JSON.parse(cfg));a.ok(policy);
  const context={principal:{kind:'owner',ownerId:owner,sessionId,issuer,subject,expiresAtMs:expiry,revoked:false,csrf,elevation:null},recipientScope:recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,requestNowMs:now,scopeExpiresAtMs:expiry};
- let lose=false;const port={prepare(sql){return {bind(...args){return {sql,args}}}},async batch(stmts){db.exec('BEGIN IMMEDIATE');let out;try{out=stmts.map(({sql,args})=>{a.ok(args.length<=100);a.ok(Buffer.byteLength(sql)<=49152);const q=db.prepare(sql);return sql.startsWith('SELECT')?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}}});db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}if(lose&&stmts.some(s=>s.sql.startsWith('INSERT INTO tx_receipt('))){lose=false;throw Error('lost synthetic response');}return out;}};
- const current=async()=>context;let route=createOwnerPrimaryGateway(port,policy,current);
- const call=async(p,method='GET',body,key,rev)=>{const headers={};if(method!=='GET'){headers.Origin=origin;headers['X-CSRF-Token']=csrf;}if(body!==undefined)headers['Content-Type']='application/json';if(key)headers['Idempotency-Key']=key;if(rev!==undefined)headers['If-Match']='"'+rev+'"';const r=await (p.startsWith('shortcuts')?route.shortcuts:route.directory)(new Request(origin+'/api/v1/launcher/'+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),context,'fixture');return {status:r.status,body:await r.json()};};
- return {call,db:()=>db,lose:()=>{lose=true;},reopen:()=>{db.close();db=new DatabaseSync(file);db.exec('PRAGMA foreign_keys=ON');route=createOwnerPrimaryGateway(port,policy,current);},revoke:()=>db.prepare('UPDATE auth_session SET revoked=1 WHERE session_id=?').run(sessionId)};
+ let lose=false,after=null,batches=0,signedIn=context;const port={prepare(sql){return {bind(...args){return {sql,args}}}},async batch(stmts){batches++;db.exec('BEGIN IMMEDIATE');let out;try{out=stmts.map(({sql,args})=>{a.ok(args.length<=100);a.ok(Buffer.byteLength(sql)<=49152);const q=db.prepare(sql);return sql.startsWith('SELECT')?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}}});db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}if(lose&&stmts.some(s=>s.sql.startsWith('INSERT INTO tx_receipt('))){lose=false;throw Error('lost synthetic response');}const then=after;after=null;then?.();return out;}};
+ const current=async()=>signedIn;let route=createOwnerPrimaryGateway(port,policy,current);
+ const call=async(p,method='GET',body,key,rev)=>{const headers={};if(method!=='GET'){headers.Origin=origin;headers['X-CSRF-Token']=csrf;}if(body!==undefined)headers['Content-Type']='application/json';if(key)headers['Idempotency-Key']=key;if(rev!==undefined)headers['If-Match']='"'+rev+'"';const r=await (p==='getApplications'?route.applications:p.startsWith('shortcuts')?route.shortcuts:route.directory)(new Request(origin+'/api/v1/launcher/'+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),context,'fixture');return {status:r.status,body:await r.json()};};
+ return {call,batches:()=>batches,context,signIn:value=>{signedIn=value;},afterNextQuery:fn=>{after=fn;},db:()=>db,lose:()=>{lose=true;},reopen:()=>{db.close();db=new DatabaseSync(file);db.exec('PRAGMA foreign_keys=ON');route=createOwnerPrimaryGateway(port,policy,current);},revoke:()=>db.prepare('UPDATE auth_session SET revoked=1 WHERE session_id=?').run(sessionId)};
 }
 test('full schema Gateway CRUD, shortcuts, atomic import and undo, retained task and exact receipt after reopen',async t=>{
  const f=await fixture(t);
@@ -66,4 +66,54 @@ test('full schema Gateway CRUD, shortcuts, atomic import and undo, retained task
  a.deepEqual(f.db().prepare('PRAGMA foreign_key_check').all(),[]);a.equal(f.db().prepare('SELECT COUNT(*) n FROM tx_batch_guard').get().n,0);
  f.revoke();a.equal((await f.call('directory')).status,503);
 });
+test('the combined Applications read equals its parts from one query, and releases neither part unless every check passes',async t=>{
+ const f=await fixture(t),ok=async(...args)=>{const r=await f.call(...args);a.equal(r.status,200,JSON.stringify(r.body));return r.body.data;},denied=async()=>{const r=await f.call('getApplications');a.equal(r.status,503);a.equal(Object.hasOwn(r.body,'data'),false);};
+ const cat=(await ok('categories','POST',{label:'Reference',order:0},'cat1')).snapshot.projection.categories[0],link=(await ok('links','POST',{label:'Example',url:'https://example.invalid/',order:0,categoryId:cat.id},'link1')).snapshot.projection.links[0];
+ await ok('shortcuts','PUT',{kind:'toggle-favourite',link:{id:link.id,revision:link.revision}},'pin1',(await ok('shortcuts')).preferences.revision);
+ const parts={directory:await ok('directory'),shortcuts:await ok('shortcuts')},before=f.batches();
+ a.deepEqual(await ok('getApplications'),parts);a.equal(f.batches()-before,1);a.equal(parts.shortcuts.preferences.favourites[0].id,link.id);
+ a.equal((await f.call('getApplications','POST',{},'write1')).status,400);
+ // Another owner, scope or generation is refused before the read, and again if it changes during the read.
+ const changes=[null,{...f.context,recipientScope:'other'},{...f.context,authorityEpoch:2},{...f.context,recoveryEpoch:2},{...f.context,configRevision:2},{...f.context,principal:{...f.context.principal,ownerId:'other-owner'}},{...f.context,principal:{...f.context.principal,revoked:true}}];
+ for(const changed of changes){
+  f.signIn(changed);const reads=f.batches();await denied();a.equal(f.batches(),reads);
+  f.signIn(f.context);f.afterNextQuery(()=>f.signIn(changed));await denied();f.signIn(f.context);
+ }
+ // One bad part fails the whole answer: a favourite that is not in the directory.
+ const row=f.db().prepare("SELECT payload FROM tx_source WHERE kind='gateway-directory'").get().payload,write=payload=>f.db().prepare("UPDATE tx_source SET payload=? WHERE kind='gateway-directory'").run(payload),bad=JSON.parse(row);
+ bad.favourites=[{id:'missing-link',revision:1}];write(JSON.stringify(bad));await denied();write(row);await ok('getApplications');
+ f.db().prepare('UPDATE tx_retention SET allowed=0 WHERE source_key=?').run(JSON.stringify([owner,'gateway-link',link.id]));await denied();
+ f.revoke();await denied();
+});
 test('policy denies mismatched origin or generation and absent policy never enables primary Gateway',()=>{const c=JSON.parse(cfg);a.equal(parseOwnerPrimaryGatewayPolicy(undefined,c),null);a.equal(parseOwnerPrimaryGatewayPolicy(JSON.stringify({mode:'owner-primary-gateway-v1',origin:'https://other.pages.dev',ownerId:owner,recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,importEnabled:true}),c),null);});
+test('link icons: optional table, owner-only writes, image bytes only, exact-address bulk matching',async t=>{
+ const f=await fixture(t),{ICON_PATH,ICON_LIMITS,parseIcon}=require('../.build/packages/shared-core/link-icons'),{parseIconFile,planIcons}=require('../.build/apps/web/src/modules/gateway/link-icons');
+ const call=async(...args)=>{const r=await f.call(...args);a.equal(r.status,200,JSON.stringify(r.body));return r.body.data;};
+ const uri=(media,bytes)=>'data:'+media+';base64,'+Buffer.from(bytes).toString('base64');
+ const png=(size=64)=>{const b=Buffer.alloc(size);b.set([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);return uri('image/png',b);},good=png();
+ a.equal(ICON_PATH,'/api/v1/launcher/icons');
+ for(const bad of [uri('image/svg+xml','<svg xmlns="http://www.w3.org/2000/svg"/>'),uri('image/png','<svg xmlns="http://www.w3.org/2000/svg"/>'),good.replace('image/png','image/webp'),'https://example.invalid/favicon.ico',png(ICON_LIMITS.bytes+1),good+'"',null])a.equal(parseIcon(bad),null,String(bad).slice(0,60));
+ a.ok(parseIcon(png(ICON_LIMITS.bytes)));
+ const first=(await call('categories','POST',{label:'Reference',order:0},'cat1').then(()=>call('directory'))).projection.categories[0];
+ const link=(await call('links','POST',{label:'Example',url:'https://example.invalid/',order:0,categoryId:first.id},'link1')).snapshot.projection.links[0];
+ // Before the owner applies the table nothing else changes.
+ const {scope}=await call('directory');
+ a.deepEqual(await call('icons'),{scope,available:false,icons:[]});
+ a.equal((await f.call('icons','PUT',{icons:[{linkId:link.id,icon:good}]})).status,503);
+ f.db().exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0015_gateway_link_icons.sql'),'utf8'));
+ const saved={available:true,icons:[{linkId:link.id,icon:good}]};
+ a.deepEqual(await call('icons','PUT',{icons:[{linkId:link.id,icon:good},{linkId:'no-such-link',icon:good}]}),saved);
+ a.deepEqual(await call('icons'),{scope,...saved});
+ a.equal((await f.call('icons','PUT',{icons:[{linkId:link.id,icon:uri('image/png','<svg/>')}]})).status,400);
+ a.equal((await call('directory')).writeAdmission,'clear');
+ a.deepEqual(await call('icons','PUT',{icons:[{linkId:link.id,icon:null}]}),{available:true,icons:[]});
+ await call('icons','PUT',{icons:[{linkId:link.id,icon:good}]});
+ await call('links/'+link.id,'DELETE',undefined,'delete-link',1);
+ a.deepEqual(await call('icons'),{scope,available:true,icons:[]});
+ f.revoke();a.equal((await f.call('icons')).status,503);a.equal((await f.call('icons','PUT',{icons:[{linkId:link.id,icon:null}]})).status,503);
+ // The bulk file attaches to existing links by exact address only.
+ const d={categories:[],links:[{id:'l',url:'https://example.invalid/'},{id:'m',url:'https://example.invalid/b'}]};
+ a.equal(parseIconFile([{url:'https://example.invalid/',icon:good,label:'x'}]),null);a.equal(parseIconFile({}),null);
+ const plan=planIcons(d,parseIconFile([{url:'https://example.invalid',icon:good},{url:'https://example.invalid/',icon:good},{url:'https://example.invalid/B',icon:good}]));
+ a.deepEqual([plan.matches.map(x=>x.link.id),plan.unmatched,plan.repeated],[['l'],['https://example.invalid/B'],1]);
+});
