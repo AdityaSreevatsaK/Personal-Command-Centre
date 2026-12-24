@@ -20,6 +20,10 @@ import {LOCATION_EVENT,RouteFocusContext,navigate} from './route-focus';
 import {isAppPath} from '../../../../../packages/shared-core/app-paths';
 import {WeatherPage} from '../weather/WeatherCard';
 import {CreditsPage} from './CreditsPage';
+import {FindBox} from './FindBox';
+import {PAGE_WORDS,type FindMode,type FindPage} from './finder';
+import {useAddedToast} from '../productivity/QuickAddStatus';
+import type {SectionIconName} from './section-art';
 import './workspace.css';
 import './workspace-home.css';
 import './workspace-screens.css';
@@ -49,7 +53,7 @@ function rememberDensity(value:Density){try{localStorage.setItem(densityKey,valu
 const skyKey='pcc.appearance.sky.v1';
 function storedSky():SkyStyle{try{return skyStyle(localStorage.getItem(skyKey));}catch{return 'living';}}
 function rememberSky(value:SkyStyle){try{localStorage.setItem(skyKey,value);}catch{/* appearance only */}}
-const catalogue:readonly Destination[]=[
+const catalogue:readonly (Destination&Readonly<{icon:SectionIconName}>)[]=[
  {id:'intelligence',title:'News',description:'Your latest briefings',icon:'news'},
  {id:'calendar',title:'Festivals',description:'Festivals and public holidays',icon:'festivals'},
  {id:'google-calendar',title:'Calendar',description:'Your Google Calendar events',icon:'calendar'},
@@ -66,7 +70,12 @@ const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather
 // These pages reload when opened again, so a hidden one is not kept.
 const discarded=['intelligence','calendar','google-calendar','automation','notes','prompts','github','weather','credits'];
 const address=()=>({pathname:window.location.pathname,hash:window.location.hash});
-const menuIcon=(id:string)=>id==='github'?'openitems':catalogue.find(item=>item.id===(id==='health-medical'?'health':id))?.icon??'applications';
+const menuIcon=(id:string):SectionIconName=>id==='github'?'openitems':catalogue.find(item=>item.id===(id==='health-medical'?'health':id))?.icon??'applications';
+const ENTERTAINMENT='https://taiyous-shared-core.pages.dev/';
+function findPage({id,title}:Readonly<{id:string;title:string}>,icon=menuIcon(id)):FindPage{
+ const known=catalogue.find(item=>item.id===id);
+ return {id,title,icon,href:workspaceHref(id)!,words:[known?.title,known?.description,PAGE_WORDS[id]].filter(Boolean).join(' ')};
+}
 const festivalPicture=(festival:Festival):string|null=>festivalImage(festival.id)?.src??null;
 type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;homeBriefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;refresh?:()=>void;signOut?:()=>void};
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
@@ -118,11 +127,15 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  useEffect(()=>{if(requested&&!state.pending){if(saved&&saved.theme===baseTheme(requested.palette)&&saved.density===requested.density&&(saved.revision===requested.revision||saved.revision===requested.revision+1))commitLocal(requested.palette);setRequested(null);setPreview(null);}},[requested,saved,state.pending]);
  const showSettings=()=>{if(settings.current?.open){settings.current.close();return;}if(settings.current){setPreview(null);settings.current.show();setSettingsOpen(true);}};
  const choose=(next:{palette:Palette;density:Density})=>{if(state.pending)return;if(!saved){commitLocal(next.palette);setPreview(null);settings.current?.close();return;}if(blocked||requested)return;setPreview(null);if(baseTheme(next.palette)===saved.theme&&next.density===saved.density){commitLocal(next.palette);settings.current?.close();return;}setRequested({...next,revision:saved.revision});preferences.change({theme:baseTheme(next.palette),density:next.density},saved.revision);settings.current?.close();};
+ const [finding,setFinding]=useState<FindMode|null>(null);
+ useAddedToast(quickAdd);
+ const findable:readonly FindPage[]=[findPage({id:'',title:'Overview'},'overview'),...pages.map(page=>findPage(page)),findPage({id:'weather',title:'Weather'},'weather'),findPage({id:'credits',title:'Credits'},'credits'),{id:'entertainment',title:'Entertainment',icon:'entertainment',href:ENTERTAINMENT,words:'films music'}];
  useDismiss(()=>settings.current?.open===true,()=>[settings.current,settingsButton.current],()=>settings.current?.close());
  useEffect(()=>{const icon=document.getElementById('taiyou-favicon') as HTMLLinkElement|null;if(icon)icon.href='/assets/taiyou-favicon-transparent-'+baseTheme(appearance)+'.svg';},[appearance]);
  return <div className="pcc-workspace" onClick={follow} data-theme={appearance} data-density={density} data-preferences={saved?'verified':'unavailable'}>
   <a href="#workspace-main" className="ws-skip" onClick={event=>{if(plainWorkspaceClick(event)){event.preventDefault();main.current?.focus();main.current?.scrollIntoView({block:'start'});}}}>Skip to content</a>
   <div className="ws-body"><header className="ws-toolbar"><div className="ws-header-start"><a href={workspaceHref('')!} className="ws-brand" aria-label="Taiyou Home, return to Overview"><img className="ws-mark" src={'/assets/taiyou-sun-'+baseTheme(appearance)+'.webp'} alt="" width={32} height={32}/><strong>Taiyou Home</strong></a>{!active&&<h1>Overview</h1>}</div><div className="ws-controls">
+   <button type="button" className="ws-search" aria-haspopup="dialog" aria-keyshortcuts="Control+K" onClick={()=>setFinding('find')}><HomeIcon name="search"/><span>{quickAdd?'Find or add anything':'Find anything'}</span><kbd aria-hidden="true">Ctrl K</kbd></button>
    {destinations.some(item=>item.id==='automation')&&<a href={workspaceHref('automation')!} className="ws-icon-button" aria-label="Notifications" aria-current={active?.id==='automation'?'page':undefined}><HomeIcon name="bell"/></a>}
    <button ref={settingsButton} type="button" className="ws-icon-button" aria-label="Appearance and settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={showSettings}><HomeIcon name="settings"/></button>
    <button ref={menuButton} type="button" className="ws-menu-toggle" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={showMenu}><HomeIcon name="menu"/></button>
@@ -141,6 +154,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
    {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations}/>}
    {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}>{page.content}</RouteFocusContext.Provider>:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span><a href={workspaceHref('credits')!}>Credits</a></footer></div>
+  <FindBox mode={finding} open={setFinding} close={()=>setFinding(null)} here={selected} pages={findable} quickAdd={quickAdd} priorities={dailyOverview} shortcuts={shortcuts} news={homeBriefing} calendar={pages.some(page=>page.id==='google-calendar')?calendar:undefined}/>
   <Toasts/>
  </div>;
 }

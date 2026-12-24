@@ -54,3 +54,35 @@ test('a task without a date is said to be in the planner only',()=>{
  assert.equal(message('pay rent by 1 Jan'),'Added “pay rent”, due Fri 1 Jan 2027.');
  assert.match(message('monthly report'),/planner only/);
 });
+const {findItems,find,findEntries,searchedText,sourceTrouble}=require('../.build/apps/web/src/modules/workspace/finder.js');
+const {projectDailyPriorities}=require('../.build/packages/shared-core/daily-overview.js');
+const page=(id,title)=>({id,title,icon:'overview',href:'/'+id,words:''});
+const record=(id,title,due)=>({id,kind:'task',title,due,priority:'normal',status:'open',deleted:false,milestones:[]});
+const event=(title,start,end)=>({title,start,end,allDay:false,location:null});
+const items=findItems({pages:[page('productivity','Tasks and goals'),page('notes','Notes'),page('weather','Weather')],
+ directory:{categories:[{id:'c',label:'Everyday',order:1,revision:1}],links:[{id:'l',categoryId:'c',label:'Sample Mail',url:'https://mail.example.invalid/',order:1,revision:1}]},
+ festivals:[{id:'christmas-2026',title:'Christmas',date:'2026-12-25'},{id:'makara-sankranti',title:'Makara Sankranti',date:'2027-01-15'},{id:'christmas-eve-2026',title:'Christmas Eve',date:'2026-12-23'}],
+ events:[event('Badminton','2026-12-26T01:30:00.000Z','2026-12-26T03:00:00.000Z'),event('Badminton','2027-01-02T01:30:00.000Z','2027-01-02T03:00:00.000Z')],
+ priorities:projectDailyPriorities([record('t1','Dentist forms','2026-12-24T18:29:59.999Z')],noon)},noon);
+test('the box finds each kind of thing by its words, and allows one slip',()=>{
+ const first=text=>{const item=find(items,text)[0];return item&&[item.kind,item.title,item.detail,item.href];};
+ assert.deepEqual(first('dentist'),['task','Dentist forms','Task, Thu 24 Dec','/planner/task/t1']);
+ assert.deepEqual(first('mail'),['app','Sample Mail','Application','https://mail.example.invalid/']);
+ assert.deepEqual(first('sankranthi'),['festival','Makara Sankranti','Festival, Fri 15 Jan 2027','/festivals/day/2027-01-15']);
+ assert.deepEqual(first('badminton'),['event','Badminton','Event, Sat 26 Dec, 7:00 am','/calendar']);
+ assert.equal(find(items,'badminton').length,1,'a repeating event is listed once');assert.equal(first('christmas eve'),undefined,'a past festival is left out');
+ assert.deepEqual(first('wether'),['page','Weather','Page','/weather']);assert.equal(first('weather zzz'),undefined,'every word must match');
+});
+test('Enter never adds a task while what was typed may still be loading',()=>{
+ const chosen=(text,task,options)=>{const {entries,first}=findEntries(items,text,task,{mode:'find',canAdd:true,loading:false,...options});return entries[first]?.key;};
+ const plain=title=>({title,dated:false});
+ assert.equal(chosen('mail',plain('mail')),'app:l');assert.equal(chosen('buy milk',plain('buy milk')),'add');
+ assert.equal(chosen('buy milk',plain('buy milk'),{loading:true}),undefined);
+ assert.equal(chosen('dentist friday',{title:'dentist',dated:true}),'add');assert.equal(chosen('notes',plain('notes'),{mode:'add'}),'add');
+ assert.equal(chosen('buy milk',plain('buy milk'),{canAdd:false}),undefined);assert.equal(chosen('tomorrow',{title:'',dated:true}),undefined);
+});
+test('the box says what it searches and what it could not load',()=>{
+ const sources=[{name:'pages',state:'ready'},{name:'applications',state:'loading'},{name:'festivals',state:'failed'},{name:'your calendar',state:'absent'}];
+ assert.equal(searchedText(sources),'Searches pages and applications. Notes are encrypted, so they are not searched.');
+ assert.equal(sourceTrouble(sources),'Still loading applications. Couldn’t load festivals, so nothing from there is shown.');
+});

@@ -36,9 +36,14 @@ export function taskDateText({date,minute}:TaskDate,now:number):string{
  const parts=format.formatToParts(new Date(date+'T00:00:00Z')),part=(type:string)=>parts.find(p=>p.type===type)?.value??'';
  return part('weekday')+' '+part('day')+' '+part('month').slice(0,3)+(date.slice(0,4)===istNow(now).date.slice(0,4)?'':' '+date.slice(0,4))+(minute===null?'':', '+clockLabel(minute));
 }
+// The other way round: when a saved task is due.
+export function taskDate(due:string|null):TaskDate|null{
+ const when=splitPlannerDue(due);
+ return when&&{date:when.date,minute:when.time===null?null:Number(when.time.slice(0,2))*60+Number(when.time.slice(3))};
+}
 // Said once it is saved. A task without a date never reaches the homepage.
 export function addedMessage({title,due}:FormData,now:number):string{
- const when=splitPlannerDue(due);
+ const when=taskDate(due);
  if(!when)return 'Added “'+title+'” to your planner only. It has no date, so it isn’t on the homepage.';
- return 'Added “'+title+'”, due '+taskDateText({date:when.date,minute:when.time===null?null:Number(when.time.slice(0,2))*60+Number(when.time.slice(3))},now)+'.';
+ return 'Added “'+title+'”, due '+taskDateText(when,now)+'.';
 }
