@@ -59,3 +59,19 @@ The path is a 45 degree arc from 4% to 96% of the banner (6% to 94% at 900 px an
 The week strip shows seven separate day boxes with no column dividers. Weekends have a tint and a warm frame; Today has a heavier accent frame and a filled label, and keeps the weekend tint when both apply. Boundaries that carry meaning use `--line` and `--weekend-line`, held at 3:1 or better against the panel, and text at 4.5:1 or better in every palette (checked in `tests/homepage-sky.test.cjs`). There is no in-app contrast setting: the device's `prefers-contrast: more` and forced-colours settings are honoured.
 
 With a mouse, whatever is clicked as a whole rises on hover: tiles by 5 px, the wide homepage cards by 3 px and buttons by 2 px (`hover-lift.css`). Text links, list rows, calendar days, menu entries and chart controls stay still, as does everything on touch screens and with reduced motion. A new tile needs its selector in two places there: the lift, and the cover that keeps the link under a pointer resting on its bottom edge.
+
+Today's priorities can tick a task off, with Undo. The change is the planner's own guarded write (`task-actions.ts`): it carries the revision shown, is sent once, and one that gets no receipt is looked up, never repeated. Nothing else is sent meanwhile. Finished tasks keep their place, struck through, for the rest of the day, here and in Week ahead. No completion time is stored, so "Done 11:18 AM" is the time of the task's last change. Goals are changed in the planner only.
+
+- Repeating tasks: a tick moves the task to its next date, so Undo puts the old date back, and only while the planner still holds exactly what the tick left. Doing so restarts the stored schedule on that date, so a tick is offered only when every later date stays the same (`task-moves.ts`). A monthly task whose 31st was held to a shorter month, and the last date of a series, are finished in the planner instead, and the row says so. The struck-through row of a repeat lasts until the page is reloaded; its next date is already saved.
+- The reply has two forms. The page asks for the second, with revisions and the tasks finished today, through the `X-PCC-Daily-Priorities` header. Without the header the first form is sent unchanged, so a tab left open across the release keeps working; an older server ignores the header, and the page then shows its list without ticks. Neither case is an error.
+- "All done" needs a reply with nothing open in its totals, which count goals and the tasks the list leaves out.
+- "Carried over" is said on the homepage for what the planner calls overdue, and only for an earlier day. An item due earlier today is still today's.
+- When the last task of the day is ticked here, the card shows one warm light for a few seconds: behind the words, once a day, still with reduced motion. Only the date it was last shown is kept, on the device (`pcc.home.light.v1`).
+
+From 8 pm IST the page offers to close the day, in its own card under the priorities. It never opens by itself, and every step can be skipped.
+
+- It reads the whole open list, not the few in the summary. Only a task the owner chose for is changed: Tomorrow and Pick a day replace its one date, Later clears it, Drop deletes it with an Undo. Every other field is kept, and the old date is shown before it is replaced.
+- Choices are sent only on Save, one at a time. The first change that is refused or not confirmed stops the rest. An unconfirmed one is looked up, never sent again, and the other choices are kept.
+- A repeating task always needs a date, so it has no Later, and it is not moved when that would change its later dates.
+- The device keeps ids, dates and choices for the evening, never a title (`pcc.home.evening.v1`). Another day's choices are forgotten.
+- The first task chosen for tomorrow leads Today's priorities that day if it is still open. Another device does not know of it.

@@ -608,6 +608,9 @@ test('signed Pages daily priorities uses current persistent records, not a write
  a.notEqual((await f.req(DAILY_PRIORITIES_PATH)).status,200);a.notEqual((await f.req(DAILY_PRIORITIES_PATH+'?limit=25','GET',h)).status,200);
  a.notEqual((await f.req(DAILY_PRIORITIES_PATH,'POST',{...h,Origin:site,'X-CSRF-Token':csrf})).status,200);
  const t1=(await client.list('task',null,signal)).items.find(x=>x.id===task.id);await client.change(t1,{op:'complete'});a.equal((await read()).overdue.total,0);
+ // A page that can tick asks for the second form; without the header the first is unchanged.
+ const {decodeDailyPriorities,DAILY_PRIORITIES_FORM}=require('../.build/packages/shared-core/daily-overview'),form=(await (await f.req(DAILY_PRIORITIES_PATH,'GET',{...h,[DAILY_PRIORITIES_FORM]:'2'})).json()).data;
+ a.equal((await read()).mode,'daily-priorities-v1');a.deepEqual(decodeDailyPriorities(form),form);a.deepEqual([form.done.total,form.done.items[0].id,form.done.items[0].revision],[1,task.id,2]);
  // Bounded D1 round trips for a full first page of both kinds, within the client timeout.
  const add=(kind,n)=>{const id='bulk-'+String(n).padStart(3,'0'),key=JSON.stringify([f.config.ownerId,kind,id]),stamp=new Date(Date.now()-1000).toISOString();
   f.db.prepare('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)').run(key,f.config.ownerId,kind,id,1,null,JSON.stringify({ownerScope:f.config.ownerId,id,kind,title:'Synthetic '+id,due:past,priority:'normal',category:null,status:'open',deleted:false,revision:1,createdAt:stamp,updatedAt:stamp,generation:null,milestones:[]}));

@@ -8,6 +8,7 @@ import {useDismiss} from '../../core/use-dismiss';
 import {useWorthSaying} from '../../core/use-worth-saying';
 import {PageBar,useHistoryDepth} from './PageBar';
 import type {HomeShortcuts} from './home-shortcuts';
+import type {TaskActions} from '../productivity/task-actions';
 import type {QuickAdd} from '../productivity/quick-add';
 import type {PublicNews} from './public-news';
 import {festivalImage} from '../intelligence/festival-images';
@@ -31,7 +32,7 @@ import './workspace-screens.css';
 import './hover-lift.css';
 // An unlisted page has an address but is reached from its own section, not from the menu.
 export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode;unlisted?:boolean}>;
-export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;shortcuts?:HomeShortcuts}>;
+export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;tasks?:TaskActions;shortcuts?:HomeShortcuts}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 export interface PreferencesPort {subscribe(listener:()=>void):()=>void;getSnapshot():PreferenceState;change(next:Readonly<Omit<Preferences,'revision'>>,expectedRevision:number):void;}
 const presentation=Object.freeze({theme:'dark' as const,density:'comfortable' as const});

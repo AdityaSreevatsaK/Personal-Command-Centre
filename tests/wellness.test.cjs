@@ -274,7 +274,7 @@ test('a random sugar range is saved sealed, kept by an older page, removed on re
  const load=async()=>(await f.get('')).data.profiles[0],{id}=await load(),targets={heightMm:1723,targetWeightG:null,targetSteps:null},rbsRange={low:105,high:130};
  const save=(expected,range)=>f.put({command:'save-targets',profileId:id,targets,expected,...range});
  a.equal((await save(1,{rbsRange})).data.saved,true);
- a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_profile').all()),/rbsRange|105|130/);
+ storedSealed(f,'wellness_profile','slot',[{owner:'owner',id,slot:1,revision:2}]);
  await save(2);a.deepEqual((await load()).rbsRange,rbsRange,'a page that does not know the range keeps it');
  for(const bad of [{low:105},{low:105,high:null},{low:130,high:105},{low:60,high:130},'105-130'])a.equal((await save(3,{rbsRange:bad})).status,400,JSON.stringify(bad));
  await save(3,{rbsRange:null});a.deepEqual(await load(),{id,slot:1,revision:4,name:'Synthetic One',...targets});

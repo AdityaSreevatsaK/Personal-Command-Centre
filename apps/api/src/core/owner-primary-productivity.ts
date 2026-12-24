@@ -11,7 +11,7 @@ import type {DecodedMutation} from './productivity-command';
 import {createPersistentProductivityRead,type RoundGuard} from '../modules/productivity/read-storage';
 import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import type {Item} from '../modules/productivity/domain';
-import {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_PATH} from '../../../../packages/shared-core/daily-overview';
+import {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_FORM,DAILY_PRIORITIES_PATH} from '../../../../packages/shared-core/daily-overview';
 import type {PilotConfig} from '../auth/pilot-readiness';
 type Policy=Readonly<{mode:'owner-primary-tasks-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;cursorKeyHex:string;dueReminders?:true;migrationRecovery?:true}>;
 type Input=DecodedMutation['input'];
@@ -89,7 +89,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(u.pathname===DAILY_PRIORITIES_PATH){
    if(u.search)return fail('INVALID_INPUT',id);
    const result=await scanCurrentProductivity(r,c);
-   return result?ok(projectDailyPriorities(result.items,result.now)):fail('UNAVAILABLE',id);
+   return result?ok(projectDailyPriorities(result.items,result.now,r.headers.get(DAILY_PRIORITIES_FORM)==='2')):fail('UNAVAILABLE',id);
   }
   if(u.pathname==='/api/v1/productivity/write-status'){
    if(u.search)return fail('INVALID_INPUT',id);

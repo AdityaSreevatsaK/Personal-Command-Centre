@@ -1,11 +1,12 @@
 import {failureReason,staleNotice,type Reading} from './resilient-read';
 type Group<T>=Readonly<{total:number;items:readonly T[]}>;
 // One plain sentence for the banner. Null data stays null: totals are never assumed.
-export function prioritySentence(data:Readonly<{overdue:Readonly<{total:number}>;today:Readonly<{total:number}>}>|null):string|null{
+// An item due earlier today is still today's; only one from an earlier day is carried over.
+export function prioritySentence(data:Readonly<{overdue:Readonly<{total:number}>;today:Readonly<{total:number}>;carried?:number}>|null):string|null{
  if(data===null)return null;
- const today=data.today.total,overdue=data.overdue.total;
- if(today===0)return overdue===0?'Nothing due today.':overdue+' overdue, nothing else due today.';
- return today+' due today'+(overdue===0?'.':' and '+overdue+' overdue.');
+ const carried=data.carried??data.overdue.total,today=data.today.total+data.overdue.total-carried;
+ if(today===0)return carried===0?'Nothing due today.':carried+' carried over, nothing else due today.';
+ return today+' due today'+(carried===0?'.':' and '+carried+' carried over.');
 }
 type Totals=NonNullable<Parameters<typeof prioritySentence>[0]>;
 // The banner line and the card's status line. A routine check is silent: the banner
