@@ -20,7 +20,17 @@
 /* Today's high and low hold the top right, beside the temperature. */
 .weather-card .weather-today{order:1;align-self:flex-start;display:grid;justify-items:end;gap:2px;margin-left:auto;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums;color:var(--subtext)}.weather-today>span{display:flex;align-items:baseline;gap:5px;white-space:nowrap}.weather-today>span:first-child{font-weight:600;color:var(--text)}.weather-today strong{color:var(--text)}.weather-today time{font-size:12px}
 .weather-hours li{display:grid;justify-items:center;gap:4px;font-size:12px;color:var(--subtext)}.weather-hours strong{font-size:15px;color:var(--text);font-variant-numeric:tabular-nums}
-.weather-card>button{align-self:flex-start;margin-top:12px}.weather-waiting{flex:1;min-height:190px;margin-top:16px;border-radius:12px;background:var(--pale)}
+.weather-card>button{align-self:flex-start;margin-top:12px}.weather-waiting{flex:1;display:grid;place-items:center;margin-top:10px;border-radius:12px;background:var(--pale)}
+/* The waiting space and the forecast share one height per card width, so nothing
+   around the card moves when the forecast arrives. Heights are the forecast's own,
+   with the rain line, measured at each width. */
+.weather-body{min-height:var(--weather-room)}.weather-waiting{min-height:calc(var(--weather-room) - 10px)}
+:is(.weather-body,.weather-waiting){--weather-room:233px}
+@container (max-width:545px){:is(.weather-body,.weather-waiting){--weather-room:245px}}
+@container (max-width:520px){:is(.weather-body,.weather-waiting){--weather-room:311px}}
+@container (max-width:340px){:is(.weather-body,.weather-waiting){--weather-room:425px}}
+@container (max-width:265px){:is(.weather-body,.weather-waiting){--weather-room:519px}}
+@container (max-width:245px){.weather-card header{min-height:52px}}
 .weather-card footer{margin-top:10px}.weather-card footer a{color:inherit;text-decoration:underline;text-underline-offset:2px}.weather-card footer a:hover{color:var(--accent)}
 /* A narrow card keeps them beside the temperature and drops the description below. */
 @container (max-width:520px){.weather-card .weather-today{order:0}.weather-now>div{flex-basis:100%}}
