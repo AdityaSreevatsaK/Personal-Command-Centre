@@ -37,12 +37,16 @@ function privatePath(path) {
   return target;
 }
 function privateSubjectFile(path) {
-  const target=privatePath(path), info=lstatSync(target);
-  if (!info.isFile() || info.isSymbolicLink() || (process.platform!=='win32' && (info.uid!==process.getuid() || (info.mode&0o077)!==0))) throw Error('private identity file required');
-  const fd=openSync(target,constants.O_RDONLY|(constants.O_NOFOLLOW??0));
+  const target=privatePath(path);
+  const privateFile=s=>s.isFile() && (process.platform==='win32' || (s.uid===process.getuid() && (s.mode&0o077)===0));
+  // Open first and check the open file, so it cannot be swapped between check and read.
+  // Windows has no O_NOFOLLOW, so the path must also be no link and still name the open
+  // file. O_NONBLOCK lets a named pipe be refused instead of waiting for a writer.
+  const fd=openSync(target,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
   try {
-    const opened=fstatSync(fd);
-    if (!opened.isFile() || opened.dev!==info.dev || opened.ino!==info.ino || opened.size<1 || opened.size>4096 || (process.platform!=='win32' && (opened.uid!==process.getuid() || (opened.mode&0o077)!==0))) throw Error('identity file changed');
+    const opened=fstatSync(fd), info=lstatSync(target);
+    if (!privateFile(info) || info.isSymbolicLink() || !privateFile(opened)) throw Error('private identity file required');
+    if (opened.dev!==info.dev || opened.ino!==info.ino || opened.size<1 || opened.size>4096) throw Error('identity file changed');
     const raw=Buffer.alloc(4097);let count=0;
     while(count<raw.length){const n=readSync(fd,raw,count,raw.length-count,null);if(n===0)break;count+=n;}
     if(count!==opened.size||count>4096||fstatSync(fd).size!==opened.size)throw Error('identity file changed');

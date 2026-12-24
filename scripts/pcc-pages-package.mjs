@@ -6,22 +6,22 @@ import {festivalAssets} from './pcc-festival-assets.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex'),hex=x=>typeof x==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(x);
 const fail=()=>{throw Error('PCC_PAGES_PACKAGE_DENIED');};
 const routes=JSON.stringify({version:1,include:['/*'],exclude:[]});
-const taiyouAssets=Object.freeze({"assets/taiyou-sun-dark.webp":"565156eb5da784cdf1c4117a5d300b05dae71d35","assets/taiyou-sun-light.webp":"d292f5b3f8306925b93f1db4b7bee77324072a01","assets/taiyou-favicon-transparent-dark.svg":"42e095d41b8249e68c65dcf6b6301b254c99aa26","assets/taiyou-favicon-transparent-light.svg":"d707389b385d6322824b3e4e3ac5f4b96dd47df4","assets/pcc-scene-dawn.webp":"ca91bc019de0b2af851cb0378663d3ac7e03cfc9","assets/pcc-scene-day.webp":"f47dee5746886198eeb111942bd5b84b60449b0d","assets/pcc-scene-dusk.webp":"49de402427e5289fc1b891c98f6b9a718610d9a9","assets/pcc-scene-night.webp":"3230cf65c78c2a6abde529e6cca6b185f28313a5","assets/pcc-scene-night-phone.webp":"a593e64ec50e81290f0215bac249872f82eb60fd","assets/pcc-moon.webp":"8e099eb483780a9dd25ca11cb098b272d286ae08","assets/taiyou.webmanifest":"98d9ec26b8fd94afcecef6836ff07347c686616f"});
+const taiyouAssets=Object.freeze({"assets/taiyou-sun-dark.webp":"565156eb5da784cdf1c4117a5d300b05dae71d35","assets/taiyou-sun-light.webp":"d292f5b3f8306925b93f1db4b7bee77324072a01","assets/taiyou-favicon-transparent-dark.svg":"42e095d41b8249e68c65dcf6b6301b254c99aa26","assets/taiyou-favicon-transparent-light.svg":"d707389b385d6322824b3e4e3ac5f4b96dd47df4","assets/pcc-scene-dawn-v2.webp":"65264565eac640ae6d9e06341a52b7ee63f758c1","assets/pcc-scene-day.webp":"f47dee5746886198eeb111942bd5b84b60449b0d","assets/pcc-scene-dusk-v2.webp":"8208cba154f394dd31c6e7c106bb8de44e5aba64","assets/pcc-scene-night-v2.webp":"8df76426a1c40abd1c9d345c15518529c393cb7e","assets/pcc-scene-night-phone-v2.webp":"356c1bbe29d8732ad54de7e027bbe2c5dd348965","assets/pcc-moon.webp":"8e099eb483780a9dd25ca11cb098b272d286ae08","assets/pcc-weather-clouds.webp":"ca4452812445dca1d34f3ee399d8be2e0aa889db","assets/pcc-weather-deck.webp":"4cd13aabe944b9bde0cfdff66ea4b57273bb3d3e","assets/pcc-weather-mist.webp":"76e16c6981f83190dd0c331d40ec96c30d6a9e0a","assets/taiyou.webmanifest":"98d9ec26b8fd94afcecef6836ff07347c686616f"});
 const allowed=p=>['_worker.js','_routes.json','index.html'].includes(p)||/^assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(p)||Object.hasOwn(taiyouAssets,p)||festivalDigest(p)!==undefined;
 // The digest pinned for a festival picture, or undefined for any other path.
 function festivalDigest(p){const name=p.startsWith('assets/')?p.slice(7):'';return Object.hasOwn(festivalAssets,name)?festivalAssets[name]:undefined;}
 function scan(dir,rel=''){
  const root=fs.lstatSync(dir);if(!root.isDirectory()||root.isSymbolicLink())fail();
  const out=[];
- for(const name of fs.readdirSync(dir)){
-  const p=rel?rel+'/'+name:name,absolute=path.join(dir,name),s=fs.lstatSync(absolute);
-  if(s.isSymbolicLink())fail();
-  if(s.isDirectory()){if(p!=='assets')fail();out.push(...scan(absolute,p));}
-  else {if(!s.isFile()||!allowed(p)||s.size<1||s.size>4*1024*1024)fail();const bytes=fs.readFileSync(absolute),str=bytes.toString('utf8');
+ for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+  const name=entry.name,p=rel?rel+'/'+name:name,absolute=path.join(dir,name);
+  if(entry.isSymbolicLink())fail();
+  if(entry.isDirectory()){if(p!=='assets')fail();out.push(...scan(absolute,p));}
+  else {if(!entry.isFile()||!allowed(p))fail();const bytes=readPayload(absolute),str=bytes.toString('utf8');
    if(Object.hasOwn(taiyouAssets,p)&&createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')!==taiyouAssets[p])fail();
    const pinned=festivalDigest(p);if(pinned!==undefined&&sha(bytes)!==pinned)fail();
    if(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|hf_[A-Za-z0-9]{24,}|__fixture_authorize|Lock synthetic notes device|Synthetic secret text|sourceMappingURL=/.test(str))fail();
-   out.push({path:p,size:s.size,sha256:sha(bytes)});
+   out.push({path:p,size:bytes.length,sha256:sha(bytes)});
   }
  }
  return out.sort((a,b)=>a.path.localeCompare(b.path,'en'));
@@ -33,13 +33,18 @@ function manifest(dir,source,tree,lock){
  return JSON.stringify({version:1,target:'pages',source,tree,lock,files});
 }
 // One descriptor for the checks and the read, so the file cannot be swapped in between.
-function readManifest(file){
- const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+// Windows has no O_NOFOLLOW, so the path must also be no link and still name the open file.
+function readRegular(file,checkSize){
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0));
  try{
-  const s=fs.fstatSync(fd);if(!s.isFile()||fs.lstatSync(file).isSymbolicLink()||s.size>16384)fail();
+  const s=fs.fstatSync(fd),named=fs.lstatSync(file);
+  if(!s.isFile()||named.isSymbolicLink()||named.dev!==s.dev||named.ino!==s.ino)fail();
+  checkSize(s);
   return fs.readFileSync(fd);
  }finally{fs.closeSync(fd);}
 }
+const readManifest=file=>readRegular(file,s=>{if(s.size>16384)fail();});
+const readPayload=file=>readRegular(file,s=>{if(s.size<1||s.size>4*1024*1024)fail();});
 export function verify(dir,source,tree,lock,digest){
  if(!/^[a-f0-9]{64}$/.test(digest)||JSON.stringify(fs.readdirSync(dir).sort())!=='["manifest.json","site"]')fail();
  const raw=readManifest(path.join(dir,'manifest.json')).toString('utf8');if(sha(raw)!==digest||raw!==manifest(dir,source,tree,lock))fail();

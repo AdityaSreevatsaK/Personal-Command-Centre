@@ -1,46 +1,33 @@
-import React,{useState} from 'react';
-import {moonLimb,moonPath,stars,sunHeight,type Sky} from './sky-model';
-// Nothing of the scene is shown until its pictures have settled: the banner stays one flat colour and
-// then fades the whole scene in, so a stand-in picture is never swapped for the real one.
-type Picture='loading'|'loaded'|'failed';
-function usePicture(){
- const [state,setState]=useState<Picture>('loading');
- const onLoad=(event:React.SyntheticEvent<Element>)=>{const done=()=>setState('loaded'),image=event.currentTarget;if(image instanceof HTMLImageElement)image.decode().then(done,done);else done();};
- return {state,onLoad,onError:()=>setState('failed')};
+import React,{useEffect,useLayoutEffect,useRef,useSyncExternalStore} from 'react';
+import {bannerWeather,type Weather} from '../../../../../packages/shared-core/weather';
+import type {WeatherClient} from '../weather/weather-client';
+import type {Reading,Store} from './resilient-read';
+import {clockLabel,type Sky} from './sky-model';
+import {createSkyScene,type BannerScene} from './sky-scene';
+const unread:Reading<Weather>=Object.freeze({data:null,pending:false,failure:null}),idle=()=>()=>{};
+// Decorative only: the greeting, clock, sun time and weather are ordinary text beside it. The scenery is
+// drawn outside React by sky-scene.ts. The weather is the reading the card already holds in memory, so
+// moving between pages opens with it, and it is never stored.
+export function SkyScene({now,still,weather,onPreview}:{now:number;still:boolean;weather?:WeatherClient|undefined;onPreview:(minute:number|null)=>void}){
+ const {data}=useSyncExternalStore(weather?.subscribe??idle,weather?.getSnapshot??(()=>unread)),name=bannerWeather(data,now);
+ const host=useRef<HTMLDivElement>(null),handle=useRef<HTMLDivElement>(null),scene=useRef<BannerScene|null>(null),known=useRef(data!==null);
+ useLayoutEffect(()=>{
+  const element=host.current,banner=element?.parentElement;if(!element||!banner||!handle.current)return;
+  const made=createSkyScene({banner,host:element,handle:handle.current,now,weather:name,still,onPreview});scene.current=made;
+  return()=>{scene.current=null;made.destroy();};
+ },[]);
+ useEffect(()=>{scene.current?.time(now);},[now]);
+ useEffect(()=>{scene.current?.still(still);},[still]);
+ // The first reading changes the sky once, softly. Later ones wait until the banner is out of sight.
+ useEffect(()=>{scene.current?.weather(name,!known.current);if(data)known.current=true;},[name,data]);
+ return <><div ref={host} className="sky-scene" aria-hidden="true"/>
+  <div ref={handle} className="sky-handle" role="slider" tabIndex={0} aria-label="Preview the time of day" aria-valuemin={0} aria-valuemax={1439} aria-valuenow={0} aria-describedby="sky-handle-help"/>
+  <span id="sky-handle-help" className="home-hidden">Drag, or use the arrow keys, to see the view at another time. Escape returns to now.</span></>;
 }
-type PictureEvents=Pick<ReturnType<typeof usePicture>,'onLoad'|'onError'>;
-function Scene({ready,children}:{ready:boolean;children:React.ReactNode}){return <div className="sky-scene" data-ready={ready} aria-hidden="true">{children}</div>;}
-// One photograph per phase, with its own sky. The drawn hills appear only if it cannot be loaded.
-// As at night, the file is shown again in front, clipped to its ridge, so the sun passes behind it.
-function DayPhoto({phase,front=false,events}:{phase:Exclude<Sky['phase'],'night'>;front?:boolean;events?:PictureEvents}){
- return <picture className={front?'sky-photo sky-day sky-front':'sky-photo sky-day'}><img src={'/assets/pcc-scene-'+phase+'.webp'} alt="" decoding="async" {...events}/></picture>;
-}
-function DayScene({sky,phase}:{sky:Sky;phase:Exclude<Sky['phase'],'night'>}){
- const {state,onLoad,onError}=usePicture(),loaded=state==='loaded';
- // Twilight either side of the day has no sun above the horizon.
- const up=sky.minute>=sky.sunrise&&sky.minute<sky.sunset;
- return <Scene ready={state!=='loading'}><div className="sky-land" data-loaded={loaded}><Hills/><DayPhoto phase={phase} events={{onLoad,onError}}/></div>{up&&<Track sky={sky} warmth={sunHeight(sky.top)}><div className="sky-sun"/></Track>}{loaded&&<DayPhoto phase={phase} front/>}</Scene>;
-}
-function Hills(){return <svg viewBox="0 0 1200 160" preserveAspectRatio="none"><path d="M0 95C160 30 270 85 410 62S690 18 830 66 1080 50 1200 78V160H0Z"/><path d="M0 130C200 80 330 125 520 104S880 78 1200 122V160H0Z"/></svg>;}
-// The night photo has its own sky, so it covers the drawn stars. The same file is
-// shown again in front, clipped to its outline, so the moon passes behind the peak.
-function NightPhoto({front=false,events}:{front?:boolean;events?:PictureEvents}){
- return <picture className={front?'sky-photo sky-front':'sky-photo'}><source media="(max-width:900px)" srcSet="/assets/pcc-scene-night-phone.webp"/><img src="/assets/pcc-scene-night.webp" alt="" decoding="async" {...events}/></picture>;
-}
-// The full disc is one image; a softened mask leaves the lit part, and earthshine the rest.
-function Moon({phase,events}:{phase:number;events:PictureEvents}){
- return <svg className="sky-moon" viewBox="-32 -32 64 64"><defs><filter id="sky-terminator" x="-40" y="-40" width="80" height="80" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="1.3"/></filter><mask id="sky-lit" x="-40" y="-40" width="80" height="80" maskUnits="userSpaceOnUse"><g filter="url(#sky-terminator)"><path d={moonPath(phase)} fill="#fff"/><path d={moonLimb(phase)} fill="none" stroke="#fff" strokeWidth="7"/></g></mask></defs>
-  <circle className="sky-moon-dark" r="29.7"/><image className="sky-earthshine" href="/assets/pcc-moon.webp" x="-30" y="-30" width="60" height="60"/><g mask="url(#sky-lit)"><circle className="sky-moon-plain" r="29.4"/><image href="/assets/pcc-moon.webp" x="-30" y="-30" width="60" height="60" {...events}/></g></svg>;
-}
-const Stars=({from=0,to=stars.length}:{from?:number;to?:number})=><>{stars.slice(from,to).map((group,index)=><svg key={index} className="sky-stars" data-group={from+index} viewBox="0 0 1600 420" preserveAspectRatio="xMidYMin slice">{group.map(([x,y,r,o])=><circle key={x+':'+y} cx={x} cy={y} r={r} opacity={o}/>)}</svg>)}</>;
-function Track({sky,warmth,children}:{sky:Sky;warmth?:number;children:React.ReactNode}){
- return <div className="sky-track"><svg className="sky-arc" viewBox="0 0 1000 300" preserveAspectRatio="none"><path d="M0 300Q500 -210 1000 300" vectorEffect="non-scaling-stroke"/></svg><div className="sky-body" style={{left:sky.left+'%',top:sky.top+'%',...(warmth===undefined?{}:{'--noon':warmth+'%'})}}>{children}</div></div>;
-}
-function NightScene({sky}:{sky:Sky}){
- const photo=usePicture(),moon=usePicture();
- return <Scene ready={photo.state!=='loading'&&moon.state!=='loading'}><Stars to={2}/><div className="sky-land" data-loaded={photo.state==='loaded'}><Hills/><NightPhoto events={{onLoad:photo.onLoad,onError:photo.onError}}/></div><Stars from={2}/><Track sky={sky}><Moon phase={sky.moon} events={{onLoad:moon.onLoad,onError:moon.onError}}/></Track>{photo.state==='loaded'&&<NightPhoto front/>}</Scene>;
-}
-// Decorative only: the greeting, clock and sun time are ordinary text beside it.
-export function SkyScene({sky}:{sky:Sky}){
- return sky.phase==='night'?<NightScene sky={sky}/>:<DayScene key={sky.phase} sky={sky} phase={sky.phase}/>;
+// The clock says plainly when it is not telling the real time. Both second lines share one place, and the
+// box is as wide as the longest time, so neither the hour nor a preview moves the note beside it. It
+// listens on its own, so a drag does not redraw the whole page.
+export function HomeClock({sky,preview}:{sky:Sky;preview:Store<number|null>}){
+ const minute=useSyncExternalStore(preview.subscribe,preview.getSnapshot),line=<>{sky.next.kind} in Bengaluru at {clockLabel(sky.next.minute)}</>;
+ return <div className="home-clock" data-preview={minute!==null}><strong>{clockLabel(minute??sky.minute)}</strong><span>{minute===null?line:<><i>{line}</i><b>Preview, not the time now</b></>}</span></div>;
 }
