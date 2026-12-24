@@ -20,11 +20,17 @@ import {LOCATION_EVENT,RouteFocusContext,navigate} from './route-focus';
 import {isAppPath} from '../../../../../packages/shared-core/app-paths';
 import {WeatherPage} from '../weather/WeatherCard';
 import {CreditsPage} from './CreditsPage';
+import {FindBox} from './FindBox';
+import {PhoneBar} from './PhoneBar';
+import {PAGE_WORDS,type FindMode,type FindPage} from './finder';
+import {useAddedToast} from '../productivity/QuickAddStatus';
+import type {SectionIconName} from './section-art';
 import './workspace.css';
 import './workspace-home.css';
 import './workspace-screens.css';
 import './hover-lift.css';
-export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode}>;
+// An unlisted page has an address but is reached from its own section, not from the menu.
+export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode;unlisted?:boolean}>;
 export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;shortcuts?:HomeShortcuts}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 export interface PreferencesPort {subscribe(listener:()=>void):()=>void;getSnapshot():PreferenceState;change(next:Readonly<Omit<Preferences,'revision'>>,expectedRevision:number):void;}
@@ -49,7 +55,7 @@ function rememberDensity(value:Density){try{localStorage.setItem(densityKey,valu
 const skyKey='pcc.appearance.sky.v1';
 function storedSky():SkyStyle{try{return skyStyle(localStorage.getItem(skyKey));}catch{return 'living';}}
 function rememberSky(value:SkyStyle){try{localStorage.setItem(skyKey,value);}catch{/* appearance only */}}
-const catalogue:readonly Destination[]=[
+const catalogue:readonly (Destination&Readonly<{icon:SectionIconName}>)[]=[
  {id:'intelligence',title:'News',description:'Your latest briefings',icon:'news'},
  {id:'calendar',title:'Festivals',description:'Festivals and public holidays',icon:'festivals'},
  {id:'google-calendar',title:'Calendar',description:'Your Google Calendar events',icon:'calendar'},
@@ -63,10 +69,16 @@ const catalogue:readonly Destination[]=[
 ];
 // Reached from the homepage and footer, not listed in the menu. Always available.
 const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather',title:'Weather',content:<WeatherPage client={weather}/>},{id:'credits',title:'Credits',content:<CreditsPage/>}];
-// These pages reload when opened again, so a hidden one is not kept.
-const discarded=['intelligence','calendar','google-calendar','automation','notes','prompts','github','weather','credits'];
+// These pages reload when opened again, so a hidden one is not kept. The doctor visit page
+// also forgets the name and questions typed into it.
+const discarded=['intelligence','calendar','google-calendar','automation','notes','prompts','github','weather','credits','health-doctor'];
 const address=()=>({pathname:window.location.pathname,hash:window.location.hash});
-const menuIcon=(id:string)=>id==='github'?'openitems':catalogue.find(item=>item.id===(id==='health-medical'?'health':id))?.icon??'applications';
+const menuIcon=(id:string):SectionIconName=>id==='github'?'openitems':catalogue.find(item=>item.id===(['health-medical','health-doctor'].includes(id)?'health':id))?.icon??'applications';
+const ENTERTAINMENT='https://taiyous-shared-core.pages.dev/';
+function findPage({id,title}:Readonly<{id:string;title:string}>,icon=menuIcon(id)):FindPage{
+ const known=catalogue.find(item=>item.id===id);
+ return {id,title,icon,href:workspaceHref(id)!,words:[known?.title,known?.description,PAGE_WORDS[id]].filter(Boolean).join(' ')};
+}
 const festivalPicture=(festival:Festival):string|null=>festivalImage(festival.id)?.src??null;
 type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;homeBriefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;refresh?:()=>void;signOut?:()=>void};
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
@@ -103,7 +115,9 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  };
  // An already selected destination only closes the menu on a plain click.
  const closeCurrent=(id:string,event:React.MouseEvent<HTMLAnchorElement>)=>{if(selected===id&&plainWorkspaceClick(event))navigation.current?.close();};
- const showMenu=()=>{if(navigation.current&&!navigation.current.open){navigation.current.showModal();setMenuOpen(true);}};
+ // Focus goes back to whichever button opened it, in the header or the phone bar.
+ const menuOpener=useRef<Element|null>(null);
+ const showMenu=()=>{if(navigation.current&&!navigation.current.open){menuOpener.current=document.activeElement;navigation.current.showModal();setMenuOpen(true);}};
  const saved=state.preferences,visual=saved??{...presentation,density:storedDensity()},blocked=!saved||state.pending||state.writeBlocked;
  // The bar pushes the whole page down, so a slow read is mentioned late and a failed one at once.
  const showNotice=useWorthSaying(saved!==null,!state.pending,10000);
@@ -118,16 +132,20 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  useEffect(()=>{if(requested&&!state.pending){if(saved&&saved.theme===baseTheme(requested.palette)&&saved.density===requested.density&&(saved.revision===requested.revision||saved.revision===requested.revision+1))commitLocal(requested.palette);setRequested(null);setPreview(null);}},[requested,saved,state.pending]);
  const showSettings=()=>{if(settings.current?.open){settings.current.close();return;}if(settings.current){setPreview(null);settings.current.show();setSettingsOpen(true);}};
  const choose=(next:{palette:Palette;density:Density})=>{if(state.pending)return;if(!saved){commitLocal(next.palette);setPreview(null);settings.current?.close();return;}if(blocked||requested)return;setPreview(null);if(baseTheme(next.palette)===saved.theme&&next.density===saved.density){commitLocal(next.palette);settings.current?.close();return;}setRequested({...next,revision:saved.revision});preferences.change({theme:baseTheme(next.palette),density:next.density},saved.revision);settings.current?.close();};
+ const [finding,setFinding]=useState<FindMode|null>(null);
+ useAddedToast(quickAdd);
+ const findable:readonly FindPage[]=[findPage({id:'',title:'Overview'},'overview'),...pages.map(page=>findPage(page)),findPage({id:'weather',title:'Weather'},'weather'),findPage({id:'credits',title:'Credits'},'credits'),{id:'entertainment',title:'Entertainment',icon:'entertainment',href:ENTERTAINMENT,words:'films music'}];
  useDismiss(()=>settings.current?.open===true,()=>[settings.current,settingsButton.current],()=>settings.current?.close());
  useEffect(()=>{const icon=document.getElementById('taiyou-favicon') as HTMLLinkElement|null;if(icon)icon.href='/assets/taiyou-favicon-transparent-'+baseTheme(appearance)+'.svg';},[appearance]);
  return <div className="pcc-workspace" onClick={follow} data-theme={appearance} data-density={density} data-preferences={saved?'verified':'unavailable'}>
   <a href="#workspace-main" className="ws-skip" onClick={event=>{if(plainWorkspaceClick(event)){event.preventDefault();main.current?.focus();main.current?.scrollIntoView({block:'start'});}}}>Skip to content</a>
   <div className="ws-body"><header className="ws-toolbar"><div className="ws-header-start"><a href={workspaceHref('')!} className="ws-brand" aria-label="Taiyou Home, return to Overview"><img className="ws-mark" src={'/assets/taiyou-sun-'+baseTheme(appearance)+'.webp'} alt="" width={32} height={32}/><strong>Taiyou Home</strong></a>{!active&&<h1>Overview</h1>}</div><div className="ws-controls">
+   <button type="button" className="ws-search" aria-haspopup="dialog" aria-keyshortcuts="Control+K" onClick={()=>setFinding('find')}><HomeIcon name="search"/><span>{quickAdd?'Find or add anything':'Find anything'}</span><kbd aria-hidden="true">Ctrl K</kbd></button>
    {destinations.some(item=>item.id==='automation')&&<a href={workspaceHref('automation')!} className="ws-icon-button" aria-label="Notifications" aria-current={active?.id==='automation'?'page':undefined}><HomeIcon name="bell"/></a>}
    <button ref={settingsButton} type="button" className="ws-icon-button" aria-label="Appearance and settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={showSettings}><HomeIcon name="settings"/></button>
    <button ref={menuButton} type="button" className="ws-menu-toggle" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={showMenu}><HomeIcon name="menu"/></button>
   </div></header>
-  <dialog ref={navigation} className="ws-navigation" aria-labelledby="ws-nav-title" onClose={()=>{setMenuOpen(false);if(focusAfterMenuClose.current){focusAfterMenuClose.current=false;main.current?.focus({preventScroll:true});}else menuButton.current?.focus();}} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}><div className="ws-nav-inner"><div className="ws-nav-title"><strong id="ws-nav-title">Taiyou Home</strong><button type="button" aria-label="Close navigation" onClick={()=>navigation.current?.close()}><HomeIcon name="close"/></button></div><nav aria-label="Workspace navigation"><a href={workspaceHref('')!} aria-current={!active?'page':undefined} onClick={event=>closeCurrent('',event)}><HomeIcon name="overview"/>Overview</a>{pages.map(page=><a key={page.id} href={workspaceHref(page.id)!} aria-current={active?.id===page.id?'page':undefined} onClick={event=>closeCurrent(page.id,event)}><HomeIcon name={menuIcon(page.id)}/>{page.title}</a>)}</nav></div></dialog>
+  <dialog ref={navigation} className="ws-navigation" aria-labelledby="ws-nav-title" onClose={()=>{setMenuOpen(false);if(focusAfterMenuClose.current){focusAfterMenuClose.current=false;main.current?.focus({preventScroll:true});}else{const at=menuOpener.current;(at instanceof HTMLElement&&at!==document.body?at:menuButton.current)?.focus();}}} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}><div className="ws-nav-inner"><div className="ws-nav-title"><strong id="ws-nav-title"><span className="ws-nav-wide">Taiyou Home</span><span className="ws-nav-phone">More</span></strong><button type="button" aria-label="Close navigation" onClick={()=>navigation.current?.close()}><HomeIcon name="close"/></button></div><nav aria-label="Workspace navigation"><a href={workspaceHref('')!} aria-current={!active?'page':undefined} onClick={event=>closeCurrent('',event)}><HomeIcon name="overview"/>Overview</a>{pages.filter(page=>!page.unlisted).map(page=><a key={page.id} href={workspaceHref(page.id)!} aria-current={active?.id===page.id?'page':undefined} onClick={event=>closeCurrent(page.id,event)}><HomeIcon name={menuIcon(page.id)}/>{page.title}</a>)}</nav></div></dialog>
   <dialog ref={settings} className="ws-settings" aria-labelledby="ws-settings-title" onClose={()=>{setSettingsOpen(false);setPreview(null);const at=document.activeElement;if(!at||at===document.body||settings.current?.contains(at))settingsButton.current?.focus();}}><div className="ws-settings-heading"><h2 id="ws-settings-title">Make it yours</h2><button type="button" aria-label="Close settings" onClick={()=>settings.current?.close()}><HomeIcon name="close"/></button></div><p>Hover or focus to preview. Select a theme or density to save it.</p>
    <fieldset disabled={state.pending||!!saved&&blocked}><legend>Theme preview</legend><div className="ws-palette-grid">{themes.map(theme=><button key={theme} type="button" className={'ws-palette-option theme-'+theme} aria-label={'Choose '+theme} aria-pressed={appearance===theme} onPointerEnter={()=>setPreview({palette:theme,density:visual.density})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:theme,density:visual.density})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:theme,density:visual.density})}><span className="ws-palette-sample" aria-hidden="true"/>{theme[0]!.toUpperCase()+theme.slice(1)}</button>)}</div></fieldset>
    <fieldset disabled={blocked}><legend>Layout density</legend><div className="ws-density-options">{(['comfortable','compact'] as const).map(option=><button key={option} type="button" aria-pressed={density===option} onPointerEnter={()=>setPreview({palette:committedPalette,density:option})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:committedPalette,density:option})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:committedPalette,density:option})}>{option==='comfortable'?'Comfortable density':'Compact density'}</button>)}</div></fieldset>
@@ -138,9 +156,11 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
   <main ref={main} id="workspace-main" className="ws-main" tabIndex={-1}>
    {showNotice&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {active&&<PageBar id={active.id} title={active.title}/>}
-   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations}/>}
+   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} forecast={weather} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations}/>}
    {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}>{page.content}</RouteFocusContext.Provider>:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span><a href={workspaceHref('credits')!}>Credits</a></footer></div>
+  <PhoneBar here={selected} planner={destinations.some(item=>item.id==='productivity')} menuOpen={menuOpen} find={()=>setFinding('find')} add={quickAdd&&(()=>setFinding('add'))} more={showMenu}/>
+  <FindBox mode={finding} open={setFinding} close={()=>setFinding(null)} here={selected} pages={findable} quickAdd={quickAdd} priorities={dailyOverview} shortcuts={shortcuts} news={homeBriefing} calendar={pages.some(page=>page.id==='google-calendar')?calendar:undefined}/>
   <Toasts/>
  </div>;
 }

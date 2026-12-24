@@ -5,7 +5,8 @@
 .wellness p{margin:0}.wellness small{color:var(--subtext);font-size:12.5px}
 .wellness-head,.wellness-heading,.wellness-toolbar,.wellness-chart-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
 .wellness-head p,.wellness-hint{color:var(--subtext);font-size:13.5px}
-.wellness-link{color:var(--accent);font-size:13.5px;font-weight:600;text-decoration:none}.wellness-link:hover{text-decoration:underline;text-underline-offset:3px}
+.wellness-recap [role=status]{display:grid;gap:4px}.wellness-recap p{max-width:75ch;font-size:15px;line-height:1.6}.pcc-workspace .wellness-recap button[aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.wellness-links{display:flex;flex-wrap:wrap;gap:4px 18px}.wellness-link{color:var(--accent);font-size:13.5px;font-weight:600;text-decoration:none}.wellness-link:hover{text-decoration:underline;text-underline-offset:3px}
 .wellness-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;min-width:0;padding:var(--wellness-padding);border:1px solid var(--border);border-radius:20px;background:var(--surface);box-shadow:var(--shadow)}
 .wellness-empty{justify-items:center;text-align:center}.wellness-empty p{max-width:52ch;color:var(--subtext)}
 .wellness-mark{display:grid;place-items:center;width:52px;height:52px;border-radius:16px;background:var(--pale);color:var(--accent)}
@@ -40,7 +41,7 @@
 .wellness-streak h4{display:flex;align-items:center;justify-content:center;gap:8px}.wellness-streak svg{flex:none;color:var(--accent)}.wellness-streak .wellness-figures{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:4px}.wellness-streak .wellness-figure{padding:0;border:0;background:none}
 .wellness-charts,.wellness-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:var(--wellness-gap);align-items:start}
 .wellness-chart{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:0;min-width:0}.wellness-chart-empty{padding:36px 0;text-align:center;color:var(--subtext)}
-.wellness-reading{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.wellness-reading strong{font:500 22px/1.2 Georgia,serif}.wellness-reading span{color:var(--subtext);font-size:13px}
+.wellness-reading{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.wellness-reading strong{font:500 22px/1.2 Georgia,serif}.wellness-reading span{color:var(--subtext);font-size:13px}.wellness-reading .wellness-level{align-self:center;margin:0;padding:0 8px;font-size:12.5px}.wellness-reading small{flex-basis:100%}
 .wellness-plot{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px}.wellness-scale{position:relative;font-size:12px}.wellness-scale>*{position:absolute;right:0;transform:translateY(-50%);line-height:24px}
 /* The steps graph keeps a column at the right for the days that reached each mark, as wide as the longest count. */
 .wellness-plot[data-counted=true]{grid-template-columns:48px minmax(0,1fr) var(--counts);column-gap:var(--gap);font-size:12px;--gap:8px}.wellness-reached{position:relative;font-variant-numeric:tabular-nums}.wellness-reached>span{position:absolute;left:0;transform:translateY(-50%);line-height:15px;white-space:nowrap}

@@ -22,6 +22,7 @@ import {createLibrary} from '../library/library-client';
 import {LibraryPage} from '../library/LibraryPage';
 import {createWellnessClient} from '../health/wellness-client';
 import {WellnessPage} from '../health/WellnessPage';
+import {DoctorVisitPage} from '../health/DoctorVisitPage';
 import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
 import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
 import AutomationPanel from '../automation/AutomationPanel';
@@ -91,7 +92,7 @@ export function createLiveModuleFactories(session:SessionClient,notes?:NotesDevi
   productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key),taskNotes=session.canAccess(key,'notes')?createTaskNotes(session,key):undefined;return {id:'productivity',title:'Tasks and goals',quickAdd,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd} taskNotes={taskNotes}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>};},
   notes:(key:string)=>{const note=createLibrary(session,key,'note'),prompt=createLibrary(session,key,'prompt');return {id:'notes',title:'Notes',content:<LibraryPage library={note}/>,secondary:{id:'prompts',title:'Prompt Library',content:<LibraryPage library={prompt}/>}};},
   gateway:(key:string)=>{const icons=createLinkIconStore(session,key);return {id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key} icons={icons}/>,shortcuts:createHomeShortcuts(session,key,icons)};},
-  health:(key:string)=>{const client=createWellnessClient(session,key);return {id:'health',title:'Wellness',content:<WellnessPage client={client} page="records"/>,secondary:{id:'health-medical',title:'Ailments and medicines',content:<WellnessPage client={client} page="medical"/>}};},
+  health:(key:string)=>{const client=createWellnessClient(session,key);return {id:'health',title:'Wellness',content:<WellnessPage client={client} page="records"/>,secondary:{id:'health-medical',title:'Ailments and medicines',content:<WellnessPage client={client} page="medical"/>},additional:[{id:'health-doctor',title:'Doctor visit',unlisted:true,content:<DoctorVisitPage client={client}/>}]};},
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
   automation:(key:string)=>({id:'automation',title:'Notifications',content:<AutomationHost session={session} instanceKey={key}/>})
  });
