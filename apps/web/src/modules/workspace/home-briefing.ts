@@ -3,7 +3,7 @@ import {homeTopStories} from '../intelligence/public-intelligence-model';
 import {festivalTitle,isMajorFestival} from '../intelligence/festival-year-model';
 import {formatPlannerInstant} from '../productivity/planner-presentation';
 import type {NewsRefresh} from './public-news';
-import {failureReason} from './resilient-read';
+import {failureReason,type Reading} from './resilient-read';
 // Projections of the already validated reader response. No request or new facts.
 const DAY=86400000,IST=330*60000;
 const dayOf=(now:number)=>new Date(now+IST).toISOString().slice(0,10);
@@ -59,4 +59,17 @@ export function newsNotice(view:View,{running,automatic,result}:NewsRefresh,now:
  if(result.claimed===0)return 'No feeds are due yet.'+saved+next;
  if(result.published===0)return 'The feeds returned nothing new.'+saved+next;
  return result.published+' of '+result.claimed+' feeds updated.'+(result.published<result.claimed?' Earlier headlines from the others are shown where available.':'');
+}
+// Nothing is saved, but a fetch is running or the page is about to start one, so the
+// answer is not final yet.
+export const awaitingHeadlines=(view:View,{running,result}:NewsRefresh,now:number)=>view.briefing.data===null&&(running||result===null&&hasEligibleFeed(view,now));
+// What the homepage card says besides its headlines. Null is silent, so a routine load
+// shows only the still placeholder (`waiting`). `troubled` means loading has failed for
+// long enough to mention; `slow` means the same of a first fetch.
+export function newsLines({data:view,pending,failure}:Reading<View>,refreshing:NewsRefresh,{troubled,slow}:Readonly<{troubled:boolean;slow:boolean}>,now:number):Readonly<{waiting:boolean;note:string|null;stale:string|null}>{
+ if(view===null)return {waiting:pending,note:!pending?'News and festivals couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.':troubled?'Still trying to load news and festivals…':null,stale:null};
+ const stale=!troubled?null:pending?'Still trying to update…':failure?'Couldn’t update: '+failureReason(failure)+'. Showing what was loaded earlier.':null;
+ if(view.briefing.data!==null)return {waiting:false,note:null,stale};
+ const quiet=awaitingHeadlines(view,refreshing,now)&&!slow;
+ return {waiting:refreshing.running||quiet,note:quiet?null:newsNotice(view,refreshing,now),stale};
 }
