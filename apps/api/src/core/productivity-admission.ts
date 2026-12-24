@@ -121,9 +121,9 @@ export function canonicalAdmissionRead(b:CurrentBinding,deadline:number):Readonl
  const owner=b.principal.ownerId,live=canonicalProductivityGuard(b,deadline);
  return {sql:`SELECT 1 AS clear WHERE ${current} AND ${live.sql} AND ${noBlockingAttempts()}`,args:[owner,b.recipientScope,b.authorityEpoch,b.recoveryEpoch,b.configRevision,null,null,earliestDbTime(b.requestNowMs),deadline,...live.args,owner]};
 }
-function fromRow(r:Row):CapturedAttempt|null{
+function fromRow(r:Row,used:0|1=1):CapturedAttempt|null{
  const x={ownerScope:r.owner,kind:r.kind,id:r.target_id,operation:r.operation,key:r.idem_key,digest:r.digest,expectedRevision:r.expected_revision} as Input;
- if(!validInput(x)||!opaque(r.recipient)||!integer(r.authority_epoch)||!integer(r.recovery_epoch)||r.execution_used!==1||!validDigest(r.capture_binding_digest)||r.finality_id!==null||r.finality_digest!==null||!['open','committed'].includes(String(r.state)))return null;
+ if(!validInput(x)||!opaque(r.recipient)||!integer(r.authority_epoch)||!integer(r.recovery_epoch)||r.execution_used!==used||!validDigest(r.capture_binding_digest)||r.finality_id!==null||r.finality_digest!==null||!['open','committed'].includes(String(r.state)))return null;
  const a={input:x,recipientScope:r.recipient,authorityEpoch:r.authority_epoch,recoveryEpoch:r.recovery_epoch};return r.receipt_key===keyFor(a)?a:null;
 }
 /** Core-only: match exact persisted attempt; a missing receipt never clears
@@ -152,4 +152,39 @@ export async function resolveAdmission(db:AdmissionDatabase,binding:CurrentBindi
     (await one(db,`SELECT 1 AS committed FROM tx_attempt WHERE ${predicate} AND ${noBlockingAttempts()}`,[...args,x.ownerScope]))?.committed===1;
   if(!resolved)return unknown;const after=clock();return integer(after,0)&&after>=Number(fresh[7])&&after<Number(fresh[8])?outcome:unknown;
  }catch{return unknown;}
+}
+const ENDED_SESSIONS=100;
+/** Closes the one save left open when its own session was revoked or expired before it
+ * finished; nothing else could, and it would hold back every later write. The capture digest
+ * proves which session made the save, and an ended session never becomes live again.
+ * Never executed: marked as without effect. The execution batch sets execution_used and writes
+ * all its effects in one transaction, and only for an open, unused attempt, so exactly one of
+ * the two can happen, and a late batch then writes nothing. Its key stays spent.
+ * Executed: the ordinary receipt check, unchanged, records the result that already exists.
+ * This is not the signed evidence of productivity-finality and says nothing about a restored
+ * database. A save of a live session, or of one that cannot be identified, is left alone. */
+export async function settleEndedAttempt(db:AdmissionDatabase,binding:CurrentBinding,clock:()=>number,deadlineMs:number):Promise<boolean>{
+ try{
+  const b=structuredClone(binding),guard=await authority(db,b,clock,deadlineMs,'canonical-only');if(!guard)return false;
+  const live=withCanonical(b,guard,'canonical-only'),owner=b.principal.ownerId;
+  const r=await one(db,`SELECT * FROM tx_attempt WHERE owner=? AND recipient=? AND recovery_epoch=? AND state='open' AND kind IN('task','goal') AND ${live.sql}`,[owner,b.recipientScope,b.recoveryEpoch,...live.args]);
+  const used=r?.execution_used===1?1:0,a=r&&fromRow(r,used);if(!r||!a)return false;
+  const ended=`owner=? AND epoch=? AND (revoked=1 OR expires_at<=${dbNow})`;
+  const [found]=await db.batch([db.prepare(`SELECT session_id,issuer,subject,issued_at,expires_at FROM auth_session WHERE ${ended} ORDER BY expires_at DESC LIMIT ${ENDED_SESSIONS}`).bind(owner,a.authorityEpoch)]);
+  if(found?.success!==true||!Array.isArray(found.results))return false;
+  let sessionId:string|null=null;
+  for(const s of found.results){
+   if(!record(s)||!opaque(s.session_id)||typeof s.issuer!=='string'||typeof s.subject!=='string'||!integer(s.issued_at,0)||!integer(s.expires_at)||s.issued_at>=s.expires_at)continue;
+   const maker:CurrentBinding={...b,authorityEpoch:a.authorityEpoch,principal:{...b.principal,sessionId:s.session_id,issuer:s.issuer,subject:s.subject,expiresAtMs:s.expires_at}};
+   if(await captureCanonicalBindingDigest(a,maker,s.issued_at)===r.capture_binding_digest){sessionId=s.session_id;break;}
+  }
+  if(sessionId===null)return false;
+  const key=keyFor(a),x=a.input;
+  if(used===1)return (await resolveAdmission(db,b,key,clock,deadlineMs,'canonical-only')).status==='committed';
+  const bytes=new TextEncoder().encode(JSON.stringify(['pcc-ended-session-no-effect-v1',key,x.digest,r.capture_binding_digest,sessionId]));
+  const proof=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+  return await changed(db,`UPDATE tx_attempt SET state='no_effect',finality_id=?,finality_digest=? WHERE receipt_key=? AND owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND digest=? AND capture_binding_digest=? AND state='open' AND execution_used=0 AND finality_id IS NULL AND finality_digest IS NULL
+ AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?) AND EXISTS(SELECT 1 FROM auth_session WHERE session_id=? AND ${ended}) AND ${live.sql}`,
+   ['ended-session-'+proof,proof,key,owner,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.digest,String(r.capture_binding_digest),key,sessionId,owner,a.authorityEpoch,...live.args]);
+ }catch{return false;}
 }
