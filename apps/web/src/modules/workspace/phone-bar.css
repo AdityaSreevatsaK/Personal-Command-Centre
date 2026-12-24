@@ -1,0 +1,23 @@
+/* The page reaches the screen's edges (viewport-fit=cover), so it keeps clear of a notch itself. */
+.pcc-workspace{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+.ws-phone-bar,.ws-nav-phone{display:none}
+/* Phones only. On a very short screen, such as one on its side, a fixed bar would take too much
+   of the page, so the header keeps its own search and menu buttons there. */
+@media(max-width:700px) and (min-height:400px){
+ .pcc-workspace{--phone-bar:calc(67px + env(safe-area-inset-bottom))}
+ /* Keyboard focus and in-page links stop above the bar, never behind it. */
+ html:has(.ws-phone-bar){scroll-padding-bottom:calc(79px + env(safe-area-inset-bottom))}
+ .pcc-workspace[data-theme] .ws-body{padding-bottom:var(--phone-bar)}
+ .pcc-workspace[data-theme] .ws-controls :is(.ws-search,.ws-menu-toggle){display:none}
+ .ws-phone-bar{position:fixed;inset:auto 0 0;z-index:15;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);min-height:var(--phone-bar);padding:5px max(4px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));border-top:1px solid var(--border);background:var(--surface);box-shadow:0 -8px 24px #0001}
+ .pcc-workspace[data-theme] .ws-phone-bar :is(a,button){display:grid;align-content:center;justify-items:center;gap:2px;min-height:56px;padding:4px 0;border:0;border-radius:12px;background-color:transparent;color:var(--subtext);font-size:12px;font-weight:600;line-height:1.4;text-decoration:none}
+ .pcc-workspace[data-theme] .ws-phone-bar a[aria-current=page]{color:var(--accent);box-shadow:inset 0 2px var(--accent);border-radius:0}
+ .pcc-workspace .ws-phone-bar :focus-visible{outline-offset:-3px}
+ .ws-phone-add svg{border-radius:8px;background:var(--accent);color:var(--accent-ink)}
+ .pcc-workspace[data-theme] .ws-settings{max-height:calc(100dvh - 78px - var(--phone-bar))}
+ /* The menu becomes a sheet that rises from the bar. */
+ .ws-nav-wide{display:none}.ws-nav-phone{display:inline}
+ .pcc-workspace[data-theme] .ws-navigation{inset:auto 0 0;width:100%;max-width:none;height:auto;max-height:min(85dvh,640px);border:0;border-top:1px solid var(--border);border-radius:22px 22px 0 0;overflow:auto}
+ .pcc-workspace[data-theme] .ws-nav-inner{min-height:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}.pcc-workspace[data-theme] .ws-navigation nav{grid-template-columns:repeat(2,minmax(0,1fr));margin:12px 0 0}
+ .pcc-workspace[data-theme] .ws-navigation nav a{min-height:52px;padding:8px 10px}.pcc-workspace[data-theme] .ws-nav-title button{display:grid;place-items:center;width:44px;height:44px;padding:0}
+}

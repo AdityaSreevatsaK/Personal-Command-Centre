@@ -27,13 +27,15 @@ export function VitalFigures({days,today,rbsRange}:{days:readonly WellnessDay[];
    <Figure label="Latest blood pressure" value={pressure?formatPressure(pressure.systolic!,pressure.diastolic!):'Not recorded'} rating={pressure?ratePressure(pressure.systolic!,pressure.diastolic!):null} detail={pressure?formatDay(pressure.date):'Add an entry to see it'}/>
   </dl></section>;
 }
-export function VitalCharts({days,range,today,period}:{days:readonly WellnessDay[];range:WellnessRange;today:string;period:string}){
+export function VitalCharts({days,range,today,period,rbsRange}:{days:readonly WellnessDay[];range:WellnessRange;today:string;period:string;rbsRange:SugarRange|undefined}){
  const start=rangeStart(days,range,today),of=(metric:Vital)=>({series:buildSeries(days,metric,range,today),summary:summarise(days,metric,range,today),enters:carriedIn(days,metric,start,today)});
  const sugar=days.some(hasSugar),pressure=days.some(hasPressure),empty='No reading recorded '+period+'.';
  if(!sugar&&!pressure)return null;
- const sugars=SUGAR.map(({metric,name,full})=>({name:full,short:name,...of(metric)}));
+ const level=(rating:Rating|null)=>rating&&<Level rating={rating}/>;
+ const sugars=SUGAR.map(({metric,name,full})=>{const line=of(metric),{latest}=line.summary;return {name:full,short:name,level:latest&&level(rateSugar(latest.value,metric,rbsRange)),...line};});
+ const systolic=of('systolic'),diastolic=of('diastolic'),upper=systolic.summary.latest,lower=diastolic.summary.latest;
  return <div className="wellness-charts">
   {sugar&&<section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...sugars[0]!} others={sugars.slice(1)} metric="fbs" title="Blood sugar" empty={empty}/></section>}
-  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...of('systolic')} metric="systolic" title="Blood pressure" name="Systolic (upper)" others={[{name:'Diastolic (lower)',...of('diastolic')}]} empty={empty}/></section>}
+  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...systolic} level={upper&&lower&&level(ratePressure(upper.value,lower.value))} metric="systolic" title="Blood pressure" name="Systolic (upper)" others={[{name:'Diastolic (lower)',...diastolic}]} empty={empty}/></section>}
  </div>;
 }
