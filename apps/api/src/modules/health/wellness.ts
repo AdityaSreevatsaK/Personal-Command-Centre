@@ -90,7 +90,7 @@ export function decodeSugarRange(v:unknown):SugarRange|null{
  return inside(low)&&inside(high)&&low<high?Object.freeze({low,high}):null;
 }
 // The same rule for the other readings: a range that is set stays between the general Low
-// and High. Stored ranges are read within the wider technical limits.
+// and Slightly high. Stored ranges are read within the wider technical limits.
 export const RANGE_LIMITS={fbs:{min:70,max:125},pp:{min:70,max:199},systolic:{min:90,max:139},diastolic:{min:60,max:89}} as const;
 export function decodeOwnRanges(v:unknown,limits:Readonly<Record<keyof typeof RANGE_LIMITS,Readonly<{min:number;max:number}>>>=VITALS):OwnRanges|null{
  const set=present(v,['fbs','pp','bp']);if(!set.length||!exact(v,set))return null;

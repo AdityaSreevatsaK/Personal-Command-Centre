@@ -59,7 +59,7 @@ export function TargetsForm({client,write,profile,onDone}:{client:WellnessClient
    {([['fbs','Fasting sugar (FBS), mg/dL'],['pp','After-meal sugar (PP), mg/dL'],['rbs','Random sugar (RBS), mg/dL']] as const).map(([key,title])=><fieldset key={key}><legend>{title}</legend>{box(`${key}Low`,'Lowest good')}{box(`${key}High`,'Highest good')}</fieldset>)}
    <fieldset><legend>Blood pressure, mmHg</legend>{box('systolicLow','Lowest good upper')}{box('systolicHigh','Highest good upper')}{box('diastolicLow','Lowest good lower')}{box('diastolicHigh','Highest good lower')}</fieldset>
   </div>
-  <p className="wellness-hint">These are your own ranges, and the app suggests none. A reading is then labelled Good, Above your range or Below your range. The general Low and High labels still come first. Fill in every number of a range, or none.</p>
+  <p className="wellness-hint">These are your own ranges, and the app suggests none. A reading is then labelled Good, Above your range or Below your range. The general Low, Slightly high, High and Very high labels still come first; random sugar has only Low and High. Fill in every number of a range, or none.</p>
   <p className="wellness-hint">Leave a box empty to remove that value.</p>
   {changed&&<ChangedNotice saved={saved} onLoad={()=>{setValues(typedFrom(profile));setBase(profile.revision);setError('');}} onKeep={()=>setBase(profile.revision)}/>}
   <p className="wellness-error" role="alert">{error}</p><div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={blocked(write)||changed}>Save height and targets</button><button type="button" onClick={onDone}>Cancel</button></div></form>;
