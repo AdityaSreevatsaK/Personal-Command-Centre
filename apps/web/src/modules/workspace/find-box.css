@@ -23,7 +23,7 @@
 /* On a phone the box fills the screen. The preview and its button come before the results,
    because the keyboard covers the lower half. */
 @media(max-width:700px){
- .pcc-workspace .find-box[open]{width:100vw;height:100dvh;margin:0;border:0;border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+ .pcc-workspace .find-box[open]{width:100%;height:100dvh;margin:0;border:0;border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
  .find-foot{order:1;flex-wrap:wrap;min-height:0;padding:10px 14px;border-top:0;border-bottom:1px solid var(--border)}.find-results{order:2}.pcc-workspace .find-box .find-keys{display:none}
  .find-foot:has(>.find-add) .find-preview{flex-basis:200px}
 }
