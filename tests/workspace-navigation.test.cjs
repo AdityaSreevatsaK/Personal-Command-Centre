@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
-const {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyDepth,profileSlugs}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
+const {festivalList,workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyDepth,profileSlugs}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
 const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
 const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
 const {plannerLines,todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
@@ -23,6 +23,9 @@ test('every view and selection has its own path that resolves back to it',()=>{
   assert.deepEqual(resolve(href,admitted.filter(x=>x!==id)),home(true));
  }
  for(const id of ['weather','credits'])assert.equal(resolve('/'+id,[id]).id,id);
+});
+test('Festivals opens on the Hindu list unless the address names a list or a day',()=>{
+ for(const [address,list] of [['/festivals','hindu'],['/#/festivals','hindu'],['/festivals/hindu','hindu'],['/festivals/major','major'],['/festivals/holidays','holiday'],['/festivals/day/2027-01-15','all']])assert.equal(festivalList(resolve(address).focus),list,address);
 });
 test('unknown, malformed and unavailable addresses go home',()=>{
  for(const address of ['/unknown','/Planner','/planner/','/%70lanner','//example.com','/constructor','/__proto__','/notes/record-id','/bills/rent','/planner/today/x','/planner/task/','/planner/task/a%20b','/planner/day/2027-02-30','/planner/day/today','/planner/tasks/late','/festivals/today','/festivals/constructor','/calendar/day/2027-01-15','/news/__proto__','/news/other','/news/desk/ai_ml','/wellness/%','/wellness/a.b','/wellness/a%2Fb','/wellness/a/b','/wellness-doctor/sample-person','/applications/unknown','/finance/x','/#/unknown','/#/planner?token=x','/#//example.com','/#/%70lanner'])assert.deepEqual(resolve(address,[...admitted,'constructor','__proto__','toString']),home(true),address);
