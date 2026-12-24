@@ -62,7 +62,12 @@ export function createRememberedHttp({origin,browsers,resolve,auth,clock}:Rememb
   if(request.method==='GET'){
    // The link itself changes nothing here, so a preview cannot use it up. It moves into a
    // cookie at once, which takes it out of the address bar and out of later addresses.
-   if(url.search){const token=/^\?k=([a-f0-9]{64})$/.exec(url.search)?.[1];return redirect(JOIN_PATH,[token?setCookie(JOIN,token+'.'+randomSecret(),LINK_TTL_MS/1000):clear(JOIN)]);}
+   // Opened again, it keeps this browser's own value: if the button's answer was lost, that
+   // value is already the computer's secret and is what lets a second press succeed.
+   if(url.search){
+    const token=/^\?k=([a-f0-9]{64})$/.exec(url.search)?.[1],kept=pending(request);
+    return redirect(JOIN_PATH,[token?setCookie(JOIN,token+'.'+(kept?.token===token?kept.candidate:randomSecret()),LINK_TTL_MS/1000):clear(JOIN)]);
+   }
    if(await set(request))return page('already',clock(),[clear(JOIN)]);
    return page(pending(request)?'setup':'missing',clock());
   }
