@@ -23,6 +23,7 @@ import {CreditsPage} from './CreditsPage';
 import './workspace.css';
 import './workspace-home.css';
 import './workspace-screens.css';
+import './hover-lift.css';
 export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode}>;
 export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;shortcuts?:HomeShortcuts}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;

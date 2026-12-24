@@ -1,0 +1,37 @@
+/* Things that are clicked as a whole rise under the pointer: tiles by 5px, the homepage's wide
+   cards by 3px and buttons by 2px. Text links, list rows, calendar days, chart and picker controls
+   and buttons inside a field stay still.
+   `translate` and `scale` leave `transform` free for the entrance animation. */
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ /* The text colour is dark on light themes and pale on dark ones, so this shade shows on all of them. */
+ :is(.pcc-workspace,.ws-bootstrap){--lift-shade:color-mix(in srgb,var(--text) 34%,transparent)}
+ .pcc-workspace :is(.lib-danger,.wellness-danger,.home-next){--lift-edge:currentColor}
+
+ /* Tiles */
+ .pcc-workspace :is(a.home-destination,a.home-app,.home-lead-story,.lib-card,.gw-card:has(.gw-card-link):not(.gw-managing *)){
+  transition:translate .2s ease,scale .2s ease,box-shadow .2s ease,border-color .2s ease,background .18s;
+  &:hover{--lift:5px;z-index:1;translate:0 -5px;scale:1.012;border-color:var(--accent);box-shadow:var(--lift-frame,0 0 0 1px var(--accent),0 12px 25px -13px var(--lift-shade))}
+  &:active{translate:0 -2px;scale:1}
+  /* The whole card answers now, so its inner button needs no wash of its own. */
+  &:hover>.lib-open{background-image:none}
+ }
+ /* The lead story has no edge or padding of its own, so its frame is drawn around it. */
+ .home-lead-story{border-radius:8px;background:var(--surface);--lift-frame:0 0 0 6px var(--surface),0 0 0 7px var(--accent),0 13px 25px -7px var(--lift-shade)}
+ /* Homepage cards. The festival card clips its content, so its still column takes the pointer for it. */
+ .pcc-workspace :is(.home-hit-panel,.home-side>.home-festivals:not(.home-festivals-wait)){
+  transition:translate .2s ease,box-shadow .2s ease,border-color .2s ease;
+  &:is(.home-hit-panel:hover,.home-side:hover>*){--lift:3px;--card-lift:3px;translate:0 -3px;box-shadow:var(--shadow),0 14px 26px -16px var(--lift-shade)}
+  &:has(.home-stretch:active){translate:0 -1px}
+ }
+ /* Buttons, and the links that look like them */
+ :is(.pcc-workspace,.ws-bootstrap) :is(a:is(.ws-view,.ws-back,.ws-icon-button,.home-next,.home-invite a),button:not(.lib-open,.gw-star,.wellness-tick,.wellness-quiet,.pcc-toast-close,.gw-search button,.pd-calendar button,.pd-category-options button)):not(:disabled,[aria-disabled=true]){
+  transition:translate .2s ease,box-shadow .2s ease,border-color .2s ease,background .15s;
+  &:hover{--lift:2px;translate:0 -2px;border-color:var(--lift-edge,var(--accent));box-shadow:0 6px 12px -6px var(--lift-shade)}
+  &:active{translate:none}
+  &:hover::before{content:'';position:absolute;z-index:-1;inset:0 0 calc(-1px - var(--lift) - var(--card-lift,0px));border-radius:inherit}
+ }
+ /* A risen tile still covers the place it left. Otherwise a pointer resting on its bottom edge would
+    drop it, meet it again and make it bounce. The cover belongs to the link, so it can be clicked,
+    and reaches further down inside a homepage card, which rises as well. */
+ .pcc-workspace :is(a.home-destination:hover,a.home-app:hover,.gw-card:hover .gw-card-link,.home-lead-story:hover .home-stretch,.lib-card:hover>.lib-open,.home-hit-panel:hover>:is(.home-card-heading,header) .home-stretch)::before{content:'';position:absolute;z-index:-1;inset:0 0 calc(-1px - var(--lift,0px) - var(--card-lift,0px));border-radius:inherit}
+}
