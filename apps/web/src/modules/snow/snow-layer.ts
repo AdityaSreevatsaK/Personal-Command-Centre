@@ -1,12 +1,14 @@
 // Lays snow along the edges of the page, lets the pointer roll it up, and lets it settle again.
 // One loop drives everything and stops when nothing is changing. Positions are read only when the
-// page changes, never while something is moving.
+// page changes, never while something is moving, except once as a ball leaves its edge.
 import {addHeap,clamp,createBank,edgeDrop,noise,paintHeap,seeded,TONES,type Bank,type Heap,type Tone} from './snow-drift';
-import {ballAlpha,ballBox,newBall,paintBall,stepBall,type Ball} from './snow-ball';
+import {ballAlpha,ballBox,dropBall,newBall,paintBall,stepBall,type Ball} from './snow-ball';
 import {hasSteadyEdge,pointAbove,surfaceKind,surfacesIn,type SurfaceKind} from './snow-surfaces';
 import './snow.css';
 type Pile=Heap&{canvas:HTMLCanvasElement;context:CanvasRenderingContext2D;image:ImageData;above:number;tall:number};
-type Rolling={ball:Ball;beat:number;canvas:HTMLCanvasElement;context:CanvasRenderingContext2D};
+type Rolling={ball:Ball;beat:number;scale:number;canvas:HTMLCanvasElement;context:CanvasRenderingContext2D};
+// A ball that has left its edge no longer belongs to it. It falls from where the edge was, `x` and `y`.
+type Falling=Rolling&{x:number;y:number};
 type Ledge={
  host:HTMLElement;kind:SurfaceKind;box:HTMLDivElement;seed:number;x:number;y:number;width:number;height:number;
  bank:Bank;piles:Pile[];planned:boolean;settled:boolean;visible:boolean;stale:boolean;grownAt:number;waitUntil:number;span:number;travel:number;rolling:Rolling|null;
@@ -14,6 +16,10 @@ type Ledge={
 type Spot={x:number;y:number;width:number;height:number};
 // `DIP` is how far a ball may hang below an edge when there is little room above it.
 const ROOM=24,DIP=8,DAY=86400000;
+// How many balls may fall at once, and how long in seconds a fall can last if the page is scrolled along with it.
+const MOST_FALLING=4,LONGEST_FALL=3;
+// The share of its speed a ball keeps when it bumps into the side of the page.
+const BUMP=.25;
 // Seconds for snow to build up: on arrival, on something that appears later, and where it was rolled away.
 const ARRIVING=6.5,LATER=2,REFILL=24,ARRIVAL_MS=9000,REST_MS=3000;
 // `most` is the radius a ball comes near only after a great deal of snow.
@@ -33,12 +39,13 @@ const sharpness=()=>clamp(window.devicePixelRatio||1,1,2);
 export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  const root=layer.closest<HTMLElement>('.pcc-workspace'),body=root?.querySelector<HTMLElement>('.ws-body');
  if(!root||!body)return()=>{};
- const ledges=new Map<HTMLElement,Ledge>(),passed=new WeakSet<HTMLElement>(),began=performance.now(),random=seeded(Date.now()|0);
+ const ledges=new Map<HTMLElement,Ledge>(),passed=new WeakSet<HTMLElement>(),falls=new Set<Falling>(),began=performance.now(),random=seeded(Date.now()|0);
  // The arrangement changes from day to day.
  const choose=seeded(Math.floor(Date.now()/DAY)*7919);
- let frame=0,timer=0,scanTimer=0,restTimer=0,followFrame=0,last=0,grewAt=0,scale=1,tone:Tone=TONES.light,pageX=0,pageY=0,held:Ledge|null=null,pointer:{x:number;y:number;at:number}|null=null,press:{x:number;y:number}|null=null,rolled=false,outline:Spot|null=null;
+ let frame=0,timer=0,scanTimer=0,restTimer=0,followFrame=0,last=0,grewAt=0,scale=1,tone:Tone=TONES.light,pageX=0,pageY=0,pageWidth=0,bottom=0,held:Ledge|null=null,pointer:{x:number;y:number;at:number}|null=null,press:{x:number;y:number}|null=null,rolled=false,outline:Spot|null=null;
  const readTone=()=>{tone=TONES[getComputedStyle(root).colorScheme.includes('dark')?'dark':'light'];};
  const readScale=()=>{scale=sharpness();};
+ const readBottom=()=>{bottom=window.scrollY+window.innerHeight-pageY;};
 
  // ---- Painting
  const paintPile=(ledge:Ledge,pile:Pile,from:number=pile.from,to:number=pile.to)=>{
@@ -55,17 +62,18 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   changed.from=Infinity;changed.to=-Infinity;
  };
  // A ball fades out as it nears a keyboard focus outline and is gone before it touches it.
- const besideOutline=({x,y}:Ledge,ball:Ball)=>{
+ const besideOutline=({x,y}:{x:number;y:number},ball:Ball)=>{
   if(!outline)return 1;
   const across=Math.abs(x+ball.x-outline.x-outline.width/2)-outline.width/2,down=Math.abs(y+ball.y-outline.y-outline.height/2)-outline.height/2;
   const away=across>0||down>0?Math.hypot(Math.max(0,across),Math.max(0,down)):-Math.max(across,down);
   return clamp((away-ball.radius*1.1-6)/12,0,1);
  };
- const placeBall=(ledge:Ledge,{ball,canvas}:Rolling)=>{
+ const placeAt=({ball,canvas}:Rolling,x:number,y:number,alpha:number)=>{
   const half=ballBox(ball)/2;
-  canvas.style.transform='translate('+(ball.x-half)+'px,'+(ROOM+ball.y-half)+'px)';canvas.style.opacity=String(clamp(ballAlpha(ball),0,1)*besideOutline(ledge,ball));
+  canvas.style.transform='translate('+(x+ball.x-half)+'px,'+(y+ball.y-half)+'px)';canvas.style.opacity=String(clamp(ballAlpha(ball),0,1)*alpha);
  };
- const paintRolling=(ledge:Ledge,rolling:Rolling)=>{paintBall(rolling.context,rolling.ball,ballScale(),tone);placeBall(ledge,rolling);};
+ const placeBall=(ledge:Ledge,rolling:Rolling)=>placeAt(rolling,0,ROOM,besideOutline(ledge,rolling.ball));
+ const paintRolling=(ledge:Ledge,rolling:Rolling)=>{paintBall(rolling.context,rolling.ball,rolling.scale,tone);placeBall(ledge,rolling);};
  // A ball is painted again and again and is always moving, so it gets fewer dots than the snow at rest.
  const ballScale=()=>Math.min(scale,1.5);
  function canvasOf(width:number,height:number,scale:number){
@@ -140,7 +148,7 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  // Follows cards that moved or changed height. Reads everything first, then writes.
  function follow(){
   const spots=[...ledges.values()].map(ledge=>[ledge,spotOf(ledge.host,root!)] as const),place=layer.getBoundingClientRect();
-  pageX=place.left+window.scrollX;pageY=place.top+window.scrollY;
+  pageX=place.left+window.scrollX;pageY=place.top+window.scrollY;pageWidth=place.width;readBottom();
   for(const [ledge,spot] of spots){
    ledge.box.hidden=!spot;if(!spot){ledge.box.style.translate='';continue;}
    const y=edgeOf(spot,ledge.kind);
@@ -195,7 +203,7 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  // Not while the tab is hidden: `shown` asks again.
  const later=()=>{window.clearTimeout(scanTimer);if(!document.hidden)scanTimer=window.setTimeout(scan,180);};
  // An edge can come into view before the space above it does. It gets another look when scrolling pauses.
- const scrolled=()=>{window.clearTimeout(restTimer);for(const ledge of ledges.values())if(ledge.visible&&!ledge.planned){restTimer=window.setTimeout(planSeen,120);return;}};
+ const scrolled=()=>{readBottom();window.clearTimeout(restTimer);for(const ledge of ledges.values())if(ledge.visible&&!ledge.planned){restTimer=window.setTimeout(planSeen,120);return;}};
  const byBox=(box:Element)=>[...ledges.values()].find(ledge=>ledge.box===box);
  const seen=new IntersectionObserver(entries=>{
   for(const {target,isIntersecting} of entries){
@@ -224,8 +232,27 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   }
  }
  const unfinished=({bank,piles}:Ledge)=>piles.some(pile=>{for(let x=pile.from;x<pile.to;x++)if(bank.now[x]!<bank.full[x]!)return true;return false;});
+ // Hands a ball over from its edge to the page, just where it is seen: a risen card holds its snow a little higher.
+ function letGo(ledge:Ledge,rolling:Rolling){
+  const fall:Falling={...rolling,x:ledge.x,y:ledge.y+(parseFloat(getComputedStyle(ledge.box).translate.split(' ')[1]??'0')||0)};
+  ledge.rolling=null;falls.add(fall);placeAt(fall,fall.x,fall.y,besideOutline(fall,fall.ball));layer.append(fall.canvas);
+  // The oldest is nearly down. It melts, so that a flurry of balls stays smooth.
+  if(falls.size>MOST_FALLING)for(const {ball} of falls)if(ball.state==='falling'){ball.state='tipping';ball.age=0;break;}
+ }
+ // Moves a falling ball. It is gone once it is below the window, or has met a focus outline.
+ function dropOn(fall:Falling,dt:number){
+  const {ball}=fall,before=ball.x,alive=dropBall(ball,dt),side=Math.sign(ball.speed),wall=(side>0?pageWidth-ball.radius:ball.radius)-fall.x;
+  // Cards reach nearly to the side of the page, where a quick ball would be out of sight at once. It bumps softly and falls on.
+  if((ball.x-wall)*side>0){ball.x=side>0?Math.max(before,wall):Math.min(before,wall);ball.speed*=-BUMP;ball.spin*=-BUMP;}
+  const alpha=besideOutline(fall,ball);
+  if(!alive||!alpha||ball.age>LONGEST_FALL||fall.y+ball.y-ball.radius*1.2>bottom){fall.canvas.remove();falls.delete(fall);return;}
+  fall.beat=1-fall.beat;if(!fall.beat)paintBall(fall.context,ball,fall.scale,tone);
+  placeAt(fall,fall.x,fall.y,alpha);
+ }
  function step(now:number){
-  frame=0;const dt=clamp((now-last)/1000,.001,.05);last=now;let moving=false,oldest:Ledge|null=null;
+  frame=0;const dt=clamp((now-last)/1000,.001,.05);last=now;let oldest:Ledge|null=null;
+  for(const fall of falls)dropOn(fall,dt);
+  let moving=falls.size>0;
   for(const ledge of ledges.values()){
    const {rolling}=ledge;
    if(rolling){
@@ -237,7 +264,8 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
      // The ball moves on every frame, but it and its track are painted on alternate ones, which halves the work.
      rolling.beat=1-rolling.beat;
      if(rolling.beat){paintTrack(ledge);placeBall(ledge,rolling);}else paintRolling(ledge,rolling);
-     // Always ends: a ball that has stopped, even under a resting pointer, soon melts.
+     if(ball.state==='falling'){paintTrack(ledge);letGo(ledge,rolling);}
+     // Always ends: a ball that has stopped, even under a resting pointer, soon melts, and a falling one leaves the window.
      moving=true;
     }
    }
@@ -257,10 +285,10 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  function roll(ledge:Ledge,at:number,side:number){
   // The header's buttons are close to the top of the page, and a ball must fit there without reaching their labels.
   const room=ledge.y-1,most=Math.max(1.5,Math.min(LIMITS[ledge.kind].most,(room+DIP)/2.1)),ball=newBall(at,side,most,room,ledge.seed%83+random()*20,ledge.kind==='card');
-  const box=ballBox(ball),made=canvasOf(box,box,ballScale());if(!made)return null;
+  const box=ballBox(ball),dots=ballScale(),made=canvasOf(box,box,dots);if(!made)return null;
   if(held)release();
   ledge.rolling?.canvas.remove();made.canvas.style.willChange='transform,opacity';ledge.box.append(made.canvas);
-  ledge.rolling={...made,beat:0,ball};ledge.travel=0;paintRolling(ledge,ledge.rolling);wake();
+  ledge.rolling={...made,scale:dots,beat:0,ball};ledge.travel=0;paintRolling(ledge,ledge.rolling);wake();
   return ball;
  }
  function release(){const ball=held?.rolling?.ball;if(ball?.state==='held')ball.state='free';held=null;wake();}
@@ -341,5 +369,5 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   document.addEventListener('transitionrun',lifted,{signal});
  }
  later();
- return()=>{off.abort();changes.disconnect();theme.disconnect();sizes.disconnect();seen.disconnect();cancelAnimationFrame(frame);window.clearTimeout(timer);window.clearTimeout(scanTimer);window.clearTimeout(restTimer);cancelAnimationFrame(followFrame);layer.replaceChildren();ledges.clear();};
+ return()=>{off.abort();changes.disconnect();theme.disconnect();sizes.disconnect();seen.disconnect();cancelAnimationFrame(frame);window.clearTimeout(timer);window.clearTimeout(scanTimer);window.clearTimeout(restTimer);cancelAnimationFrame(followFrame);layer.replaceChildren();ledges.clear();falls.clear();};
 }
