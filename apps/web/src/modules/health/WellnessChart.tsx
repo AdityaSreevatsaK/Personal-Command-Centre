@@ -1,19 +1,20 @@
-import React,{useId,useState,type CSSProperties,type KeyboardEvent,type PointerEvent} from 'react';
+import React,{useId,useState,type CSSProperties,type KeyboardEvent,type PointerEvent,type ReactNode} from 'react';
 import {axisDate,axisTicks,chartX,dateMarks,formatDay,formatPoint,formatPressure,formatValue,headline,kilograms,lonePoint,longGap,LONG_GAP_DAYS,STRETCH_RULE,TREND_DAYS,type Entry,type Series,type SeriesPoint,type StepMark,type Stretch,type Summary} from './wellness-series';
 import type {WellnessMetric} from '../../../../api/src/modules/health/wellness';
 // Label distances: a share of the graph's width, and pixels below its point.
 const LABEL_REACH=12,LABEL_DROP=20;
 // The least room, in pixels, between two scale buttons and between two counts beside the graph.
 const SCALE_GAP=24,COUNT_GAP=15;
-// Above this many weights the points would merge into a band, so the line is drawn alone.
+// Above this many readings the points would merge into a band, so the line is drawn alone.
 const CROWDED=120;
 // The shaded areas between the step marks.
 const BANDS=[{kind:'green',from:10000,to:15000},{kind:'orange',from:15000,to:20000}] as const;
 const TOP=14,HEIGHT=200,UNITS={day:'day',week:'week',month:'month'} as const;
 // Up to three lines share a graph: fasting, post meal and random sugar, or systolic and
 // diastolic. A line with a short name is labelled on the graph when it is a single point.
-type Line=Readonly<{name:string;short?:string;series:Series;summary:Summary;enters:Entry|null}>;
-type Props={name:string;short?:string;others?:readonly Line[];series:Series;metric:WellnessMetric;title:string;empty:string;summary:Summary;trend?:readonly (number|null)[];enters?:Entry|null;goal?:number|null;marks?:readonly StepMark[];
+// The level is the word for its latest reading, where one exists.
+type Line=Readonly<{name:string;short?:string;level?:ReactNode;series:Series;summary:Summary;enters:Entry|null}>;
+type Props={name:string;short?:string;level?:ReactNode;others?:readonly Line[];series:Series;metric:WellnessMetric;title:string;empty:string;summary:Summary;trend?:readonly (number|null)[];enters?:Entry|null;goal?:number|null;marks?:readonly StepMark[];
  threshold?:number|null;stretches?:readonly Stretch[];onThreshold?:(value:number)=>void};
 // Everything a chart can draw. One colour and one line style each, in the plot, legend and readout.
 const RANKS=['first','second','third'] as const;
@@ -31,11 +32,12 @@ function Key({kind}:{kind:Kind}){
  const n=Math.max(0,RANKS.findIndex(rank=>rank===kind));
  return <svg className="wellness-swatch" width="26" height="12" aria-hidden="true">{kind==='bar'?<rect className="wellness-bar" x="8" y="0" width="10" height="12" rx="3"/>:kind==='green'||kind==='orange'?<rect className="wellness-band" data-band={kind} x=".5" y=".5" width="25" height="11"/>:kind==='stretch'?<g className="wellness-stretch"><rect width="26" height="12"/><rect className="wellness-stretch-mark" width="26" height="4"/></g>:GUIDES[kind]?<line className={GUIDES[kind]} x1="1" x2="25" y1="6" y2="6"/>:<><line className={lineClass(n)} x1="1" x2="25" y1="6" y2="6"/><Mark n={n} x={13} y={6} r={4}/></>}</svg>;
 }
+const averageText=(value:string,{recorded}:Summary)=>'Average '+value+' over '+recorded+' recorded days';
 const span=(from:string,to:string)=>Math.round((Date.parse(to)-Date.parse(from))/86400000)+1;
 // Positions are percentages, so the chart fits any width while text keeps its size.
-export function WellnessChart({name,short,others=[],series,metric,title,empty,summary,trend,enters=null,goal=null,marks=[],threshold=null,stretches=[],onThreshold}:Props){
+export function WellnessChart({name,short,level,others=[],series,metric,title,empty,summary,trend,enters=null,goal=null,marks=[],threshold=null,stretches=[],onThreshold}:Props){
  const {points,unit}=series,id=useId(),[picked,setPicked]=useState<number|null>(null),[shown,setShown]=useState(false);
- const lines:readonly Line[]=[{name,series,summary,enters,...(short?{short}:{})},...others],pressure=metric==='systolic';
+ const lines:readonly Line[]=[{name,series,summary,enters,level,...(short?{short}:{})},...others],pressure=metric==='systolic';
  const valueAt=(line:Line,i:number)=>line.series.points[i]!.value,recordedIn=(line:Line)=>points.flatMap((_,i)=>valueAt(line,i)===null?[]:[i]);
  // Weight and readings are taken now and then, so their readout steps between readings.
  const recordedAt=[...new Set(lines.flatMap(recordedIn))].sort((a,b)=>a-b),stops=metric==='steps'?points.map((_,i)=>i):recordedAt,newest=recordedAt.at(-1);
@@ -66,7 +68,7 @@ export function WellnessChart({name,short,others=[],series,metric,title,empty,su
  const extent=(line:Line)=>{const values=recordedIn(line).map(i=>valueAt(line,i)!);return values.length?'from '+formatValue(Math.min(...values),metric)+' to '+formatValue(Math.max(...values),metric):'not recorded';};
  const spoken=title+': '+recorded+(averaged&&', '+averaged)+', '+(others.length?lines.map(line=>line.name+' '+extent(line)).join(', '):extent(lines[0]!))+'. '+(metric==='steps'?'Days without a record are left blank.':'The line joins readings across days without one'+(gaps?', and is fainter where they are more than '+LONG_GAP_DAYS+' days apart.':'.'))+(trendDrawn?' The line over the bars is the '+trendName+' of recorded days.':'')+fixed.map(row=>' '+row.name+': '+row.value+'.').join('')+markLines.map(mark=>' '+mark.days+' of '+series.recorded+' recorded days at or above '+formatValue(mark.steps,metric)+'.').join('');
  const first=headline(summary,metric),other=others[0]?headline(others[0].summary,metric):null;
- const headings=pressure?[{name:'',value:first&&other?formatPressure(first.value,other.value):'Not recorded',note:first?.note}]:lines.map(line=>{const head=headline(line.summary,metric);return {name:others.length?line.name:'',value:head?formatValue(head.value,metric):'Not recorded',note:head?.note};});
+ const headings=pressure?[{name:'',value:first&&other?formatPressure(first.value,other.value):'Not recorded',note:first?.note,level,average:first?.average!==undefined&&other?.average!==undefined?averageText(formatPressure(first.average,other.average),summary):''}]:lines.map(line=>{const head=headline(line.summary,metric);return {name:others.length?line.name:'',value:head?formatValue(head.value,metric):'Not recorded',note:head?.note,level:line.level,average:head?.average===undefined?'':averageText(formatValue(head.average,metric),line.summary)};});
  const show=(index:number)=>{setPicked(index);setShown(true);};
  const follow=(event:PointerEvent<HTMLDivElement>)=>{const box=event.currentTarget.getBoundingClientRect();if(box.width<=0)return;const across=(event.clientX-box.left)/box.width*100;show(stops.reduce((best,i)=>Math.abs(x(i)-across)<Math.abs(x(best)-across)?i:best,stops[0]!));};
  const keys=(event:KeyboardEvent<HTMLDivElement>)=>{
@@ -78,7 +80,7 @@ export function WellnessChart({name,short,others=[],series,metric,title,empty,su
  const edge=(day:string,after:number)=>{const i=points.findIndex(p=>p.to>=day),p=points[i]!;return Math.max(0,Math.min(100,x(i)+slot*((span(p.from,day)-1+after)/span(p.from,p.to)-.5)));};
  const segment=(from:number,to:number,a:number,b:number,key:string,className:string)=><line key={key} className={className} x1={pc(x(from))} y1={y(a)} x2={pc(x(to))} y2={y(b)}/>;
  const trendLines=(className:string)=>trend?.map((value,i,all)=>{const before=all[i-1];return value===null||before===null||before===undefined?null:segment(i-1,i,before,value,points[i]!.from,className);});
- const readings=(line:Line,n:number)=>{const own=recordedIn(line),start=own[0],crowded=metric==='weightG'&&own.length>CROWDED;return start===undefined?null:<g key={n}>{line.enters!==null&&<line className={lineClass(n,line.enters.long)} x1="0" y1={y(line.enters.value)} x2={pc(x(start))} y2={y(valueAt(line,start)!)}/>}{own.slice(1).map((i,before)=>segment(own[before]!,i,valueAt(line,own[before]!)!,valueAt(line,i)!,points[i]!.from,lineClass(n,joins[n]![before+1])))}{own.map((i,k)=>
+ const readings=(line:Line,n:number)=>{const own=recordedIn(line),start=own[0],crowded=own.length>CROWDED;return start===undefined?null:<g key={n}>{line.enters!==null&&<line className={lineClass(n,line.enters.long)} x1="0" y1={y(line.enters.value)} x2={pc(x(start))} y2={y(valueAt(line,start)!)}/>}{own.slice(1).map((i,before)=>segment(own[before]!,i,valueAt(line,own[before]!)!,valueAt(line,i)!,points[i]!.from,lineClass(n,joins[n]![before+1])))}{own.map((i,k)=>
   // A crowded line keeps the picked point, the newest one and those beside a long gap.
   crowded&&!(shown&&i===at)&&!joins[n]![k]&&joins[n]![k+1]===false?null:<Mark key={points[i]!.from} n={n} x={pc(x(i))} y={y(valueAt(line,i)!)} r={shown&&i===at?6:own.length===1?5:own.length>60?2.5:4} picked={shown&&i===at}/>)}</g>;};
  // A single point is named on the graph, on the side away from the nearest points of the other lines.
@@ -90,7 +92,7 @@ export function WellnessChart({name,short,others=[],series,metric,title,empty,su
   return <text key={line.name} className="wellness-point-label" x={pc(across)} y={y(value)} dx={side!=='beside'?0:across>50?-11:11} dy={side==='above'?-11:side==='below'?LABEL_DROP:4} textAnchor={anchor}>{line.short} {value.toLocaleString('en-GB')}</text>;
  };
  return <figure className="wellness-chart" data-metric={metric}><div className="wellness-chart-heading"><h3>{title}</h3>{metric==='steps'?<small title={recorded}><span aria-hidden="true">{series.recorded.toLocaleString('en-GB')}</span><span className="wellness-hidden">{recorded}</span></small>:<small>{recorded}{averaged&&' · '+averaged}</small>}</div>
-  {headings.map(head=><p key={head.name} className="wellness-reading">{head.name&&<span>{head.name}</span>}<strong>{head.value}</strong>{head.note&&<span>{head.note}</span>}</p>)}
+  {headings.map(head=><p key={head.name} className="wellness-reading">{head.name&&<span>{head.name}</span>}<strong>{head.value}</strong>{head.note&&<span>{head.note}</span>}{head.level}{head.average&&<small>{head.average}</small>}</p>)}
   <div className="wellness-plot" {...(counts.length?{'data-counted':true,style:{'--counts':Math.max(...counts.map(({text})=>text.length))+'ch'} as CSSProperties}:{})}><div className="wellness-scale">{scale.map(tick=>onThreshold&&tick>0?<button key={tick} type="button" className="wellness-tick" style={{top:y(tick)}} aria-pressed={threshold===tick} aria-label={'Highlight stretches at or above '+formatValue(tick,metric)} onClick={()=>onThreshold(tick)}>{tick.toLocaleString('en-GB')}</button>:<span key={tick} style={{top:y(tick)}} aria-hidden="true">{metric==='weightG'?kilograms(tick):tick.toLocaleString('en-GB')}</span>)}</div>
    <div className="wellness-graph-area" role="slider" tabIndex={0} aria-label={title+' by '+UNITS[unit]} aria-describedby={id} aria-valuemin={0} aria-valuemax={stops.length-1} aria-valuenow={position} aria-valuetext={[formatPoint(point,unit),...measured.map(row=>row.name+': '+row.value+(row.note?', '+row.note:''))].join(', ')}
     onPointerMove={follow} onPointerDown={follow} onPointerCancel={()=>setShown(false)} onPointerLeave={event=>{if(event.pointerType==='mouse')setShown(false);}} onFocus={()=>setShown(true)} onBlur={()=>setShown(false)} onKeyDown={keys}>

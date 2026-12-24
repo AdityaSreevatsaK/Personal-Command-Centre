@@ -4,6 +4,8 @@ const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-reco
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
 const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {weekRecap}=require('../.build/apps/web/src/modules/health/wellness-recap');
+const {visitReport,visitMedicines,countPages}=require('../.build/apps/web/src/modules/health/doctor-visit');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -373,9 +375,9 @@ test('CSV: sugar and blood pressure columns are optional and pressure stays pair
  a.deepEqual([random.rows.map(x=>[x.metric,x.value]),random.issues.map(x=>[x.line,x.code])],[[['fbs',95],['rbs',133]],[[3,'INVALID_RBS']]]);
  a.deepEqual(result.issues.map(x=>[x.line,x.code]),[[3,'INVALID_FBS'],[3,'INVALID_PRESSURE'],[4,'CONFLICT'],[5,'CONFLICT']]);
 });
-test('the figure above a graph averages the recorded days of the period, and a lone reading is not an average',()=>{
+test('the figure above a sugar graph is the latest reading with the period’s average beneath, and a lone reading has no average',()=>{
  const day=(date,fbs)=>({date,weightG:null,steps:null,...(fbs===undefined?{}:{fbs})}),days=[day('2026-01-01',200),day('2026-01-09',90),day('2026-01-11'),day('2026-01-12',101)];
- a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12'),'fbs'),{value:96,note:'Average of 2 recorded days'});
+ a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12'),'fbs'),{value:101,note:'12 Jan 2026',average:96});
  a.deepEqual(headline(summarise(days.slice(0,3),'fbs',7,'2026-01-12'),'fbs'),{value:90,note:'9 Jan 2026'});
  a.equal(headline(summarise(days,'pp',7,'2026-01-12'),'pp'),null);
 });
@@ -389,6 +391,46 @@ test('weight is never averaged: the figure is the last reading and every point i
   a.equal(series.recorded,expected.length);
   a.deepEqual(headline(summarise(days,'weightG',range,today),'weightG'),{value:63500,note:'29 Jun 2026'},String(range));
  }
+});
+test('sugar and pressure points are real readings over any period, never weekly or monthly averages',()=>{
+ // The middle two share a week and a month, and steps over the same period are grouped by month.
+ const today='2026-06-30',read=[['2022-01-03',131,84],['2026-06-01',128,82],['2026-06-02',118,76],['2026-06-29',122,79]],days=read.map(([date,systolic,diastolic])=>({date,weightG:null,steps:5000,fbs:systolic-20,systolic,diastolic}));
+ a.equal(buildSeries(days,'steps','all',today).unit,'month');
+ for(const [metric,value] of [['fbs',x=>x[1]-20],['systolic',x=>x[1]],['diastolic',x=>x[2]]])a.deepEqual(buildSeries(days,metric,'all',today).points.filter(point=>point.value!==null).map(point=>[point.from,point.to,point.value]),read.map(x=>[x[0],x[0],value(x)]),metric);
+ a.deepEqual(headline(summarise(days,'systolic','all',today),'systolic'),{value:122,note:'29 Jun 2026',average:125});
+});
+test('the weekly recap counts logged days, compares only with enough of them and never averages weight',()=>{
+ const day=(date,values)=>({date,weightG:null,steps:null,...values}),text=(days,to='2026-12-24')=>weekRecap(days,to).sentences.join(' ');
+ a.equal(text([]),'You logged something on 0 of 7 days, so there is nothing to sum up.');
+ // The day before the seven days does not count.
+ a.match(text([day('2026-12-17',{steps:9000})]),/^You logged something on 0 of 7 days/);
+ a.equal(text([day('2026-12-20',{weightG:62000,steps:8000})]),'You logged something on 1 of 7 days: steps on 1 and weight on 1. Steps were 8,000 on 20 Dec. There are too few logged days to compare with the 7 days before. The latest weight was 62 kg on 20 Dec. There is no earlier weight to compare it with.');
+ const steps=(from,count,value)=>Array.from({length:count},(_,i)=>day('2026-12-'+String(from+i).padStart(2,'0'),{steps:value}));
+ a.match(text([...steps(11,4,7000),...steps(18,3,8000)]),/averaged 8,000 a day over 3 logged days\. There are too few/);
+ a.match(text([...steps(11,4,7000),...steps(18,4,8000)]),/over 4 logged days, 1,000 more than in the 7 days before\./);
+ // Averaged, these weights would give 61 kg. The change is from the last reading before the week.
+ const weights=[['2025-12-30',64000],['2026-12-19',60000],['2026-12-22',62000]].map(([date,weightG])=>day(date,{weightG}));
+ a.match(text(weights),/The latest weight was 62 kg on 22 Dec, 2 kg less than on 30 Dec 2025\.$/);
+ a.match(text([day('2026-12-19',{fbs:104,systolic:130,diastolic:84}),day('2026-12-23',{pp:141,systolic:124,diastolic:80})]),/pressure was 124\/80 mmHg on 23 Dec; the average over 2 logged days was 127\/82 mmHg\. The latest blood sugar was fasting \(FBS\) 104 mg\/dL on 19 Dec and post meal \(PP\) 141 mg\/dL on 23 Dec\.$/);
+});
+test('the doctor sheet lists every reading in the chosen dates, both ends included, and nothing outside them',()=>{
+ const start=Date.parse('2026-01-01'),days=Array.from({length:400},(_,i)=>({date:new Date(start+i*86400000).toISOString().slice(0,10),weightG:i%2?60000+i:null,steps:i%5?null:i,...(i%3?{}:{fbs:100+i}),...(i%4?{}:{systolic:120,diastolic:40+i%100})}));
+ const topics=new Set(['pressure','sugar','weight','steps']),from=days[10].date,to=days[390].date,inside=days.slice(10,391),report=visitReport(days,from,to,topics);
+ a.deepEqual(report.columns,['BP (mmHg)','FBS (mg/dL)','Weight (kg)','Steps']);
+ const expected=inside.map(day=>[day.date,day.systolic?day.systolic+'/'+day.diastolic:'',day.fbs?String(day.fbs):'',day.weightG?String(Math.round(day.weightG/10)/100):'',day.steps===null?'':String(day.steps)]).filter(row=>row.slice(1).some(Boolean));
+ a.deepEqual(report.rows.map(row=>[row.date,...row.cells]),expected);
+ a.deepEqual(report.summary.map(row=>[row.name,row.days]),[['Blood pressure, upper (mmHg)',95],['Blood pressure, lower (mmHg)',95],['Fasting sugar, FBS (mg/dL)',127],['Weight (kg)',190],['Steps a day',77]]);
+ a.equal(report.summary[3].average,'Not averaged');
+ a.deepEqual(visitReport(days,from,to,new Set(['steps'])).rows.map(row=>row.cells[0]),inside.filter(day=>day.steps!==null).map(day=>String(day.steps)));
+});
+test('the doctor sheet keeps current medicines and those stopped since its first date, and counts pages with repeated headings',()=>{
+ const medicine=(name,status,start,end)=>({id:name,revision:1,data:{name,dosage:'',schedule:'',start,end,status,notes:''}}),rows=[medicine('current','active',null,null),medicine('during','stopped','2026-01-01','2026-12-01'),medicine('before','stopped',null,'2026-11-30'),medicine('later','active','2026-12-25',null),medicine('undated','stopped',null,null)];
+ a.deepEqual(visitMedicines(rows,'2026-12-01','2026-12-24').map(x=>x.name),['current','during']);
+ // Rows of 10 under a repeated header of 10, on pages of 100: 9 rows, then 9 a page.
+ const table=n=>[{top:0,bottom:10,keep:true,repeat:0},...Array.from({length:n},(_,i)=>({top:10+i*10,bottom:20+i*10,keep:false,repeat:10}))];
+ a.deepEqual([1,9,10,18,19].map(n=>countPages(table(n),100)),[1,1,2,2,3]);
+ // A heading moves to the next page with the line it belongs to.
+ a.equal(countPages([{top:0,bottom:85,keep:false,repeat:0},{top:85,bottom:95,keep:true,repeat:0},{top:95,bottom:105,keep:false,repeat:0},{top:105,bottom:185,keep:false,repeat:0}],100),2);
 });
 test('a week names every day, longer views name both ends, and every bar stays inside the graph',()=>{
  a.deepEqual(dateMarks(7),[0,1,2,3,4,5,6]);

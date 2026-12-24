@@ -94,7 +94,7 @@ export function WellnessRecords({client,write,profile,data,today,fresh,range,ran
    {body}
    <StepStreaks days={days} target={profile.targetSteps} today={today}/>
    <VitalFigures days={days} today={today} own={profile}/>
-   <VitalCharts days={days} range={range} today={today} period={period}/>
+   <VitalCharts days={days} range={range} today={today} period={period} own={profile}/>
    <div className="wellness-charts"><section className="wellness-panel" aria-label="Weight graph"><WellnessChart key={'w'+range} series={weightSeries} metric="weightG" name="Weight" title="Weight" goal={profile.targetWeightG} summary={weight} enters={carriedIn(days,'weightG',rangeStart(days,range,today),today)} empty={'No weight recorded '+period+'.'}/></section><section className="wellness-panel" aria-label="Steps graph"><WellnessChart key={'s'+range} series={stepSeries} metric="steps" name="Steps" title="Daily steps" goal={profile.targetSteps} summary={steps} empty={'No steps recorded '+period+'.'} trend={trendLine(days,'steps',stepSeries)} marks={stepMarks(days,range,today)} threshold={threshold} stretches={stretches} onThreshold={value=>setTarget(value===threshold?'':String(value))}/>{stepSeries.recorded>0&&<StretchPanel goal={profile.targetSteps} target={target} threshold={threshold} stretches={stretches} onTarget={setTarget}/>}</section></div>
    <LoggedReadings client={client} write={write} data={data} own={profile} from={rangeStart(days,range,today)} today={today} period={period} busy={busy}/>
    <section className="wellness-panel" aria-label="Entries"><div className="wellness-heading"><h3>Entries</h3><small>{days.length.toLocaleString('en-GB')} {days.length===1?'day':'days'}</small></div>
