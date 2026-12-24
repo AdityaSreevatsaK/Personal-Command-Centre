@@ -6,11 +6,11 @@ import {createProductivityClient,createProductivityDispatch,decodeProductivityWr
 import {plannerDue,plannerToday} from './planner-fields';
 import {quickCaptureCommand} from './quick-capture';
 export type QuickAddDue='none'|'today'|'tomorrow'|'pick';
-// The planner's own title rule, plus a whole IST day that has not already passed.
-export function quickAddCommand(title:unknown,choice:QuickAddDue,picked:string,now:number):FormData|null{
+// The planner's own title rule, plus an IST day that has not already passed. A picked day may have a time.
+export function quickAddCommand(title:unknown,choice:QuickAddDue,picked:string,now:number,time:string|null=null):FormData|null{
  const command=quickCaptureCommand(title);if(!command||choice==='none')return command;
  const today=plannerToday(now),date=choice==='today'?today:choice==='tomorrow'?plannerToday(now+86400000):picked;
- const due=date<today?null:plannerDue(date,null);return due===null?null:{...command,due};
+ const due=date<today?null:plannerDue(date,choice==='pick'?time:null);return due===null?null:{...command,due};
 }
 // refused: nothing was sent. unconfirmed: it was sent and no receipt came back, so
 // only a receipt check may follow. The task is never sent a second time.
