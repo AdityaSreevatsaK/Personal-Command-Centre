@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,latestPressure,rangeStart,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
 const {weekRecap}=require('../.build/apps/web/src/modules/health/wellness-recap');
 const {visitReport,ownRangesLine,visitMedicines,countPages}=require('../.build/apps/web/src/modules/health/doctor-visit');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
@@ -165,6 +165,17 @@ test('step marks count single days of the chosen period at or above each mark, a
  a.equal(buildSeries(days,'steps','all',today).unit,'week');
  a.deepEqual(counts('all'),[[10000,7],[15000,5],[20000,3]]);
 });
+test('over all time each graph starts at its own first reading, and lines on one graph start together',()=>{
+ const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-06-30',sugars=['fbs','pp','rbs'];
+ const days=[day('2025-06-01',{weightG:70000}),day('2026-05-01',{rbs:120}),day('2026-06-01',{steps:9000}),day('2026-06-10',{fbs:95}),day('2026-06-30',{steps:11000,systolic:145,diastolic:80})];
+ const shape=({unit,points,recorded,total})=>[unit,points[0].from,points.length,recorded,total];
+ a.deepEqual(shape(buildSeries(days,'steps','all',today)),['day','2026-06-01',30,2,30],'an older weight neither moves the start nor groups the steps by week');
+ a.deepEqual(shape(buildSeries(days,'weightG','all',today)),['day','2025-06-01',395,1,395]);
+ a.deepEqual(sugars.map(metric=>shape(buildSeries(days,metric,'all',today,sugars))),[1,0,1].map(recorded=>['day','2026-05-01',61,recorded,61]));
+ a.deepEqual(shape(buildSeries(days,'systolic','all',today)),['day',today,1,1,1],'a first reading today');
+ a.deepEqual(shape(buildSeries(days,'steps',90,today)),['day','2026-04-02',90,2,90],'fixed periods stay');
+ a.deepEqual([rangeStart(days,'all',today),rangeStart([],'all',today)],['2025-06-01',today]);
+});
 test('BMI bands change exactly at their limits',()=>{
  a.deepEqual([18.4,18.5,22.9,23,24.9,25].map(x=>rateBmi(x).label),['Underweight','Healthy','Healthy','Overweight','Overweight','Obese']);
 });
@@ -266,14 +277,14 @@ test('own ranges are saved, kept by an older page, removed on request and refuse
 test('own ranges rate sugar and pressure inside the general limits, which stay the same without them',()=>{
  const {RANGE_LIMITS}=require('../.build/apps/api/src/modules/health/wellness'),{parsePressureRange}=require('../.build/apps/web/src/modules/health/wellness-series');
  const range=(low,high)=>({low,high}),own={ranges:{fbs:range(80,115),pp:range(90,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}};
- a.deepEqual([69,70,80,115,116,126].map(x=>rateSugar(x,'fbs',own).label),['Low','Below your range','Good','Good','Above your range','High']);
- a.deepEqual([89,130,131,200].map(x=>rateSugar(x,'pp',own).label),['Below your range','Good','Above your range','High']);
- a.deepEqual([[100,65],[130,84],[131,70],[99,70],[125,59],[140,70],[150,55]].map(([s,d])=>ratePressure(s,d,own).label),['Good','Good','Above your range','Below your range','Low','High','High']);
- // The widest allowed range ends exactly where the general Low and High begin.
- for(const key of ['fbs','pp']){const {min,max}=RANGE_LIMITS[key];a.deepEqual([min-1,min,max,max+1].map(x=>rateSugar(x,key).label==='Low'||rateSugar(x,key).label==='High'),[true,false,false,true],key);}
+ a.deepEqual([69,70,80,115,116,125,126,180,250].map(x=>rateSugar(x,'fbs',own).label),['Low','Below your range','Good','Good','Above your range','Above your range','Slightly high','High','Very high']);
+ a.deepEqual([69,89,130,131,199,200,250,300].map(x=>rateSugar(x,'pp',own).label),['Low','Below your range','Good','Above your range','Above your range','Slightly high','High','Very high']);
+ a.deepEqual([[100,65],[130,84],[131,70],[99,70],[125,59],[135,59],[140,70],[150,55],[160,70],[120,110]].map(([s,d])=>ratePressure(s,d,own).label),['Good','Good','Above your range','Below your range','Low','Low','Slightly high','Slightly high','High','Very high']);
+ // The widest allowed range ends exactly where the general Low and Slightly high begin.
+ for(const key of ['fbs','pp']){const {min,max}=RANGE_LIMITS[key];a.deepEqual([min-1,min,max,max+1].map(x=>rateSugar(x,key).label),['Low','Normal','A little raised','Slightly high'],key);}
  const {systolic:s,diastolic:d}=RANGE_LIMITS;
- a.deepEqual([ratePressure(s.min-1,70),ratePressure(s.max+1,70),ratePressure(110,d.min-1),ratePressure(110,d.max+1)].map(x=>x.label),['Low','High','Low','High']);
- a.deepEqual([ratePressure(s.min,d.min),ratePressure(s.max,d.max)].map(x=>x.label),['Normal','Above range']);
+ a.deepEqual([ratePressure(s.min-1,70),ratePressure(s.max+1,70),ratePressure(110,d.min-1),ratePressure(110,d.max+1)].map(x=>x.label),['Low','Slightly high','Low','Slightly high']);
+ a.deepEqual([ratePressure(s.min,d.min),ratePressure(s.max,d.max)].map(x=>x.label),['Normal','A little raised']);
  a.deepEqual(parsePressureRange(['100','130'],['65','84']),{range:own.ranges.bp,error:''});a.deepEqual(parsePressureRange(['',''],['','']),{range:null,error:''});
  for(const typed of [[['100','130'],['','']],[['100',''],['65','84']],[['100','140'],['65','84']]])a.ok(parsePressureRange(...typed).error);
 });
@@ -289,10 +300,20 @@ test('own ranges are read, kept by a rename and by saving targets, and never hal
  for(const bad of [{},null,{fbs:{low:80}},{fbs:range(80,null)},{fbs:range(115,115)},{fbs:range(9,115)},{bp:{systolic:range(100,130)}},{bp:{systolic:range(100,130),diastolic:{high:84}}},{rbs:range(90,120)}])a.equal(decodeProfileContent({name:'Synthetic',...targets,ranges:bad}),null,JSON.stringify(bad));
 });
 test('sugar and blood pressure ranges change exactly at their limits',()=>{
- a.deepEqual([69,70,110,111,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
- a.deepEqual([69,70,139,140,199,200].map(x=>rateSugar(x,'pp').label),['Low','Normal','Normal','Above range','Above range','High']);
- const pressures=[[89,70],[100,59],[90,60],[119,79],[120,70],[110,80],[139,89],[140,70],[110,90],[150,55]];
- a.deepEqual(pressures.map(([s,d])=>ratePressure(s,d).label),['Low','Low','Normal','Normal','Above range','Above range','Above range','High','High','High']);
+ const levels={Normal:'good',High:'poor','Very high':'poor'},rated=label=>({level:levels[label]??'caution',label});
+ const sugars={fbs:{Low:[20,69],Normal:[70,110],'A little raised':[111,125],'Slightly high':[126,179],High:[180,249],'Very high':[250,600]},pp:{Low:[20,69],Normal:[70,139],'A little raised':[140,199],'Slightly high':[200,249],High:[250,299],'Very high':[300,600]}};
+ for(const [metric,words] of Object.entries(sugars))for(const [label,ends] of Object.entries(words))for(const x of ends)a.deepEqual(rateSugar(x,metric),rated(label),metric+' '+x);
+ const bands={Low:[[89,70],[100,59]],Normal:[[90,60],[129,84]],'A little raised':[[130,70],[110,85],[139,89],[135,55]],'Slightly high':[[140,70],[110,90],[159,99],[150,55]],High:[[160,70],[110,100],[179,109]],'Very high':[[180,70],[120,110]]};
+ for(const [label,pressures] of Object.entries(bands))for(const [s,d] of pressures)a.deepEqual(ratePressure(s,d),rated(label),s+'/'+d);
+});
+test('a lone raised pressure and a recent very high one are marked, and nothing else is',()=>{
+ const day=(date,systolic,diastolic,log)=>({date,weightG:null,steps:null,systolic,diastolic,...(log?{log}:{})}),marks=(days,own)=>{const {alone,again}=latestPressure(days,'2026-02-10',own);return [alone,again];};
+ a.deepEqual(marks([day('2026-01-03',145,80)]),[true,false],'whatever its age');
+ a.deepEqual([marks([day('2026-02-03',120,70),day('2026-02-10',145,80)]),marks([day('2026-02-04',120,70),day('2026-02-10',145,80)])],[[true,false],[false,false]]);
+ a.deepEqual(marks([day('2026-02-10',145,80,[{at:'07:00',tags:[],bp:[[146,81],[144,79]]}])]),[false,false],'two readings are not one');
+ a.deepEqual([marks([day('2026-02-10',120,70)]),marks([day('2026-02-10',135,80)],{ranges:{bp:{systolic:{low:100,high:138},diastolic:{low:60,high:85}}}})],[[false,false],[false,false]]);
+ a.deepEqual(['2026-02-10','2026-02-09','2026-02-08'].map(date=>marks([day(date,185,95)])),[[false,true],[false,true],[false,false]]);
+ a.equal(latestPressure([],'2026-02-10'),null);
 });
 test('random sugar is rated only against the person’s own range, inside the general low and high limits',()=>{
  const labels=(low,high)=>[69,70,low-1,low,high,high+1,199,200].map(x=>rateSugar(x,'rbs',{rbsRange:{low,high}}).label);
@@ -361,7 +382,7 @@ test('FBS, PP and RBS are averaged apart, a single reading is found, and only lo
  const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-01-31';
  const days=[day('2026-01-01',{fbs:90}),day('2026-01-10',{fbs:100,pp:150}),day('2026-01-12',{rbs:190}),day('2026-01-20',{fbs:110,pp:170})];
  a.deepEqual(['fbs','pp','rbs'].map(metric=>summarise(days,metric,'all',today).average),[100,160,190]);
- a.deepEqual(['fbs','pp','rbs'].map(metric=>lonePoint(buildSeries(days,metric,'all',today))),[null,null,11]);
+ a.deepEqual(['fbs','pp','rbs'].map(metric=>lonePoint(buildSeries(days,metric,'all',today,['fbs','pp','rbs']))),[null,null,11]);
  a.deepEqual([longGap('2026-01-01','2026-01-08'),longGap('2026-01-01','2026-01-09')],[false,true]);
  a.deepEqual(carriedIn(days,'fbs','2026-01-15',today),{value:105,long:true});
  a.equal(carriedIn(days,'rbs','2026-01-15',today),null);

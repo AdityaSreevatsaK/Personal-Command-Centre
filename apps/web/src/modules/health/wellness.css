@@ -86,4 +86,6 @@
 /* A join across a long gap keeps its line's colour and dashes, only fainter. */
 .wellness-line-long{stroke-width:1.5;stroke-opacity:.35}.wellness-gap{stroke:var(--text);stroke-width:1.5;stroke-opacity:.35}
 .wellness-point-label{fill:var(--text);stroke:var(--surface);stroke-width:4;stroke-linejoin:round;paint-order:stroke;font-size:12px;font-weight:650}
+/* Noticeable without covering anything. Empty, it takes no room. */
+.wellness-again:empty{position:absolute}.wellness-again p{padding:14px 18px;border:2px solid var(--level-poor);border-radius:14px;background:var(--surface);font-size:15px;line-height:1.6}.wellness-again strong{display:block}
 .wellness-vital{display:block}.wellness-vital+.wellness-vital{margin-top:8px}.wellness-vital .wellness-level{margin-top:2px}

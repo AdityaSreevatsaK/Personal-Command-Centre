@@ -8,6 +8,7 @@ const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice}=require
 const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
 const {createPublicNews}=require('../.build/apps/web/src/modules/workspace/public-news.js');
 const {ReadError}=require('../.build/apps/web/src/core/scoped-read.js');
+const {bannerWeather,weatherCondition}=require('../.build/packages/shared-core/weather.js');
 const {prioritySentence}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
 const ist=(day,time)=>Date.parse(day+'T'+time+':00+05:30'),near=(actual,h,m)=>assert.ok(Math.abs(actual-(h*60+m))<=5,clockLabel(actual));
 test('Bengaluru sun times stay within five minutes across the year',()=>{let t=sunTimes(ist('2026-12-22','12:00'));near(t.sunrise,6,37);near(t.sunset,17,59);t=sunTimes(ist('2027-06-21','12:00'));near(t.sunrise,5,54);near(t.sunset,18,48);});
@@ -15,7 +16,19 @@ test('sky phases follow the IST clock on any host timezone',()=>{for(const [time
 test('sun and moon stay inside the banner for every minute',()=>{for(let m=0;m<1440;m++){const s=skyAt(ist('2026-12-22','00:00')+m*60000);assert.equal(s.minute,m);assert.ok(s.left>=3&&s.left<=97);assert.ok(s.top>=14&&s.top<=100,String(s.top));}});
 test('the next sun event rolls over to tomorrow after sunset',()=>{assert.equal(skyAt(ist('2026-12-22','05:00')).next.kind,'Sunrise');assert.equal(skyAt(ist('2026-12-22','12:00')).next.kind,'Sunset');assert.equal(skyAt(ist('2026-12-22','20:00')).next.kind,'Sunrise');});
 test('moon phase matches known new and full moons',()=>{const p=moonPhase(Date.parse('2024-04-08T18:21:00Z'));assert.ok(Math.min(p,1-p)<0.03);assert.ok(Math.abs(moonPhase(Date.parse('2024-09-18T02:34:00Z'))-0.5)<0.03);for(const x of [0,0.1,0.3,0.6,0.9])assert.match(moonPath(x),/^M0 -30A30 30 0 0 [01] 0 30A[\d.]+ 30 0 0 [01] 0 -30Z$/);});
-test('clock labels and stored banner choice fail safe',()=>{assert.equal(clockLabel(0),'12:00 am');assert.equal(clockLabel(720),'12:00 pm');assert.equal(clockLabel(1061),'5:41 pm');for(const x of [null,'','x'])assert.equal(skyStyle(x),'living');assert.equal(skyStyle('calm'),'calm');});
+test('the banner draws the reported weather, and one rule covers the banner and the weather card',()=>{
+ const now=ist('2026-12-24','12:00'),drawn=(code,wind=5)=>bannerWeather({observedAt:new Date(now).toISOString(),current:{code,wind}},now);
+ const expected={clear:[0,1],partly:[2],mist:[45,48],light:[51,53,55,56,57,61,63,66,80,81],heavy:[65,67,82,95,96,97,99],overcast:[3,71,73,75,77,85,86,42]};
+ for(const [scene,codes] of Object.entries(expected))for(const code of codes)assert.equal(drawn(code),scene,'code '+code);
+ for(const code of [0,1])assert.equal(weatherCondition(code).sky,'clear');
+ // Wind shows only as faster cloud, so it never hides rain, mist or a grey sky.
+ assert.equal(drawn(0,27.9),'clear');for(const code of [0,1,2])assert.equal(drawn(code,28),'wind');for(const [code,scene] of [[3,'overcast'],[45,'mist'],[61,'light'],[95,'heavy']])assert.equal(drawn(code,60),scene);
+});
+test('an old, missing or unreadable weather reading gives a clear sky',()=>{
+ const now=ist('2026-12-24','12:00'),rain=observedAt=>bannerWeather({observedAt,current:{code:65,wind:5}},now),aged=minutes=>new Date(now-minutes*60000).toISOString();
+ assert.equal(bannerWeather(null,now),'clear');assert.equal(rain('not a time'),'clear');assert.equal(rain(aged(181)),'clear');assert.equal(rain(aged(179)),'heavy');
+});
+test('clock labels and stored banner choice fail safe',()=>{assert.equal(clockLabel(0),'12:00 am');assert.equal(clockLabel(720),'12:00 pm');assert.equal(clockLabel(1061),'5:41 pm');for(const x of [null,'','x'])assert.equal(skyStyle(x),'living');assert.equal(skyStyle('still'),'still');assert.equal(skyStyle('calm'),'calm');});
 test('banner sentence never assumes totals',()=>{const s=(o,t,carried)=>prioritySentence({overdue:{total:o},today:{total:t},...(carried===undefined?{}:{carried})});assert.equal(prioritySentence(null),null);assert.equal(s(0,0),'Nothing due today.');assert.equal(s(1,2),'2 due today and 1 carried over.');assert.equal(s(0,2),'2 due today.');assert.equal(s(3,0),'3 carried over, nothing else due today.');assert.equal(s(3,1,2),'2 due today and 2 carried over.','one due earlier today is still today’s');});
 test('the greeting changes at midnight, 5 am, noon and 5 pm IST',()=>{for(const [time,greeting] of [['00:00','Good night'],['04:59','Good night'],['05:00','Good morning'],['11:59','Good morning'],['12:00','Good afternoon'],['16:59','Good afternoon'],['17:00','Good evening'],['23:59','Good evening']])assert.equal(greetingAt(ist('2026-12-23',time)),greeting,time);});
 test('a longer greeting is sized smaller and the sun warms towards the horizon',()=>{assert.ok(greetingEms('Good afternoon, Aditya.')>greetingEms('Good evening, Aditya.'));assert.ok(greetingEms('Good morning, WWWW.')>greetingEms('Good morning, iiii.'));assert.equal(sunHeight(15),100);assert.ok(sunHeight(skyAt(ist('2026-12-22','07:00')).top)<sunHeight(skyAt(ist('2026-12-22','09:00')).top));assert.equal(sunHeight(100),0);});
