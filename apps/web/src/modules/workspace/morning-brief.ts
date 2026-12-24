@@ -5,6 +5,7 @@ import {eventCoversDay} from '../../../../../packages/shared-core/calendar';
 import {indiaDateKey,type DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
 import {hourLabel,istDate,umbrellaAdvice,weatherCondition,type Umbrella,type Weather} from '../../../../../packages/shared-core/weather';
 import {awaitingHeadlines,homeHeadlines} from './home-briefing';
+import type {FirstTask} from './home-day';
 import {todayPrioritySummary} from './home-priorities';
 import type {NewsRefresh} from './public-news';
 import type {Reading} from './resilient-read';
@@ -59,13 +60,14 @@ const shortDay=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:
 // The task chosen the evening before, if it is still on today's list; otherwise the first of
 // Today's priorities. A task finished, moved or dropped since then is not offered. `data` is
 // null when the summary belongs to another day.
-export function startFact(reading:Reading<unknown>|null,data:DailyPriorities|null,chosenId:string|null,now:number):Part<StartFact>{
+export function startFact(reading:Reading<unknown>|null,data:DailyPriorities|null,first:FirstTask|null,now:number):Part<StartFact>{
  if(reading===null)return null;
  const list=todayPrioritySummary(data);if(data===null||list===null)return missing(reading);
- const chosen=[...data.overdue.items,...data.today.items].find(item=>item.kind==='task'&&item.id===chosenId),first=chosen??list.items[0];
- if(!first)return {title:'Nothing due today',note:'Your list is clear.',item:null};
- const due=Date.parse(first.due),when=indiaDateKey(due)<indiaDateKey(now)?'Carried over from '+shortDay.format(due).replace(',',''):isDateOnlyDeadline(first.due)?'Due today':'Due at '+clock(first.due);
- return {title:'Start with: '+first.title,note:(chosen?'Chosen last night · ':'')+when,item:{kind:first.kind,id:first.id}};
+ if(first?.asking)return 'waiting';
+ const chosen=first&&(first.item??[...data.overdue.items,...data.today.items].find(item=>item.kind==='task'&&item.id===first.id)),lead=chosen??list.items[0];
+ if(!lead)return {title:'Nothing due today',note:'Your list is clear.',item:null};
+ const due=Date.parse(lead.due),when=indiaDateKey(due)<indiaDateKey(now)?'Carried over from '+shortDay.format(due).replace(',',''):isDateOnlyDeadline(lead.due)?'Due today':'Due at '+clock(lead.due);
+ return {title:'Start with: '+lead.title,note:(chosen?'Chosen last night · ':'')+when,item:{kind:lead.kind,id:lead.id}};
 }
 
 // At most five, the same ones as the News briefing, which the brief stands in for.

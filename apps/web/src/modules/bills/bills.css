@@ -1,0 +1,26 @@
+/* Bills and renewals. Panels, forms and figures are the ones Wellness uses. */
+.wellness.bills h4{font:600 15.5px/1.4 Inter,"Segoe UI",sans-serif}.bills :is(h2,h3):focus-visible{outline-offset:6px;border-radius:4px}
+.pcc-workspace .wellness.bills.bills>section{margin:0;padding:var(--wellness-padding)}
+.bills .bill-tile{background:var(--pale);color:var(--text)}.bills [data-late=true]>.bill-tile{background:var(--warm-soft);color:var(--warm)}
+.bill-list,.bill-check-list{list-style:none;margin:0;padding:0}
+.bill-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto auto;gap:6px 16px;align-items:center;padding:14px 0;border-top:1px solid var(--border)}.bill-row:first-child{border:0;padding-top:4px}.bill-row:last-child{padding-bottom:0}
+.bill-still{grid-template-columns:minmax(0,1fr) auto}
+.bill-name{min-width:0}.bill-name h4{overflow-wrap:anywhere}.bill-name small{display:block;line-height:1.5}.wellness small.bill-late{font-weight:650;color:var(--warm)}.bill-note{white-space:pre-line;overflow-wrap:anywhere}
+.wellness p.bill-amount{font:500 19px/1.25 Georgia,serif;text-align:right;font-variant-numeric:tabular-nums}.bill-amount small{display:block;font-family:Inter,"Segoe UI",sans-serif}
+.bill-actions,.bill-ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.pcc-workspace .wellness .bill-actions button{min-height:40px}
+.bill-pay,.bill-more{grid-column:1/-1;min-width:0}.bill-pay{max-width:440px}
+.bill-more{display:grid;gap:14px;padding:14px 16px;border:1px solid var(--border);border-radius:14px;background:var(--bg)}
+.bill-facts{display:grid;gap:8px;margin:0;font-size:13.5px}.bill-facts>div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px}.bill-facts dt{color:var(--subtext)}.bill-facts dd{min-width:0;margin:0;overflow-wrap:anywhere}.bill-facts ul{max-height:160px;margin:0;padding:0;overflow:auto;list-style:none}
+.wellness label.bill-check{display:flex;align-items:center;gap:10px;min-height:32px;width:fit-content;max-width:100%;font-size:14px;font-weight:500}.pcc-workspace .wellness .bill-check input:not([type=range]){flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--accent)}
+.bill-check-list li{padding:8px 0;border-top:1px solid var(--border);font-size:14px}.bill-check-list li:first-child{border:0}.bill-check-list span{color:var(--subtext)}
+.bill-error{font-weight:650;font-size:13px}.bill-error::before{content:'! ';font-weight:800}.pcc-workspace .wellness [aria-invalid=true]{border:2px solid var(--warm)}
+/* Stays until it is closed or replaced, so Undo is never a race. */
+.bill-notice{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:14;display:flex;align-items:center;gap:10px;max-width:min(460px,calc(100vw - 32px));padding:11px 14px;border:1px solid var(--accent);border-radius:14px;background:var(--surface);color:var(--text);box-shadow:0 9px 26px #05121a59;font-size:14px}.bill-notice p{min-width:0;overflow-wrap:anywhere}.bill-notice[data-phase=idle]{padding:0;border:0;background:none;box-shadow:none}
+.pcc-workspace .wellness .bill-notice button{flex:none;font-weight:650}.pcc-workspace .wellness .bill-notice .bill-dismiss{min-width:36px;padding:0;border-color:transparent;background:transparent;font-size:20px;line-height:1}
+@media(max-width:700px){
+ .bill-row{grid-template-columns:52px minmax(0,1fr)}.bill-row>.bill-tile{align-self:start}.wellness .bill-row p.bill-amount{grid-column:2;text-align:left}.bill-row .bill-actions{grid-column:2}
+ .bill-row.bill-still{grid-template-columns:minmax(0,1fr)}.bill-still .bill-actions{grid-column:auto}
+ .pcc-workspace .bills :is(button:not(.bill-dismiss),select){min-height:44px}
+ /* Clear of the phone bar, whose height is unset where there is no bar. */
+ .bill-notice{left:16px;right:16px;bottom:calc(9px + var(--phone-bar,env(safe-area-inset-bottom)));max-width:none}
+}

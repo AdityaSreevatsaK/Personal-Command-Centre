@@ -1,6 +1,7 @@
 // Turns recorded days into chart points. A point without a record is null, never zero.
 import {bmiOf,date,validValue} from '../../../../api/src/modules/health/domain';
-import {decodeSugarRange,HEIGHT_MM,METRICS,monthOf,RBS_RANGE,validReading,type SugarRange,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
+import {everyReading} from '../../../../api/src/modules/health/wellness-log';
+import {HEIGHT_MM,METRICS,monthOf,RANGE_LIMITS,RBS_RANGE,validReading,type OwnRanges,type PressureRange,type SugarRange,type Tag,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type WellnessRange=7|30|90|'all';
 export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
 export type Series=Readonly<{unit:'day'|'week'|'month';points:readonly SeriesPoint[];recorded:number;total:number}>;
@@ -19,12 +20,15 @@ export function planDaySave(data:WellnessDays,seen:WellnessDay|null,typed:Wellne
 export function addDays(day:string,offset:number):string{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);}
 const between=(a:string,b:string)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);
 const mean=(values:readonly number[])=>Math.round(values.reduce((a,b)=>a+b,0)/values.length);
-export const rangeStart=(days:readonly WellnessDay[],range:WellnessRange,today:string)=>range==='all'?days[0]?.date??today:addDays(today,1-range);
+// All time starts on the first day that holds one of `kinds`: a graph names what it draws, and
+// a list of everything leaves it out.
+export const rangeStart=(days:readonly WellnessDay[],range:WellnessRange,today:string,kinds:readonly WellnessMetric[]=METRICS)=>range==='all'?days.find(day=>kinds.some(kind=>(day[kind]??null)!==null))?.date??today:addDays(today,1-range);
 const inRange=(days:readonly WellnessDay[],metric:WellnessMetric,from:string,to:string)=>days.flatMap(day=>{const value=day[metric]??null;return value!==null&&day.date>=from&&day.date<=to?[{date:day.date,value}]:[];});
 // Long step histories are averaged by week or month so each bar stays readable. Weight, blood
-// sugar and blood pressure are readings: every recorded day keeps its own point.
-export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Series{
- const start=rangeStart(days,range,today),total=between(start,today)+1,unit=metric!=='steps'||total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
+// sugar and blood pressure are readings: every recorded day keeps its own point. Lines that
+// share a graph pass all their kinds as `together`, so that they share its first day.
+export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string,together:readonly WellnessMetric[]=[metric]):Series{
+ const start=rangeStart(days,range,today,together),total=between(start,today)+1,unit=metric!=='steps'||total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
  let next=0;
  for(let from=start;from<=today;){
   const last=unit==='day'?from:unit==='week'?addDays(from,(7-new Date(from+'T00:00:00Z').getUTCDay())%7):addDays(new Date(Date.UTC(Number(from.slice(0,4)),Number(from.slice(5,7)),1)).toISOString().slice(0,10),-1);
@@ -117,43 +121,70 @@ export function rateBmi(bmi:number):Rating{
 export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,heightMm));
 // Blood sugar in mg/dL: the value each band starts at. PP is two hours after a meal.
 // Fasting allows 10% over the 100 mg/dL guide: up to 110 is normal.
-export const SUGAR_LIMITS={fbs:{low:70,above:111,high:126},pp:{low:70,above:140,high:200}} as const;
+export const SUGAR_LIMITS={fbs:{low:70,raised:111,slight:126,high:180,veryHigh:250},pp:{low:70,raised:140,slight:200,high:250,veryHigh:300}} as const;
 export type Sugar=keyof typeof SUGAR_LIMITS|'rbs';
 // Blood pressure in mmHg. Low is under either number; the other bands start at either.
-export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},above:{systolic:120,diastolic:80},high:{systolic:140,diastolic:90}} as const;
-// A raised number outweighs a low one.
-function band(high:boolean,above:boolean,low:boolean):Rating{
- if(high)return {level:'poor',label:'High'};
- if(above)return {level:'caution',label:'Above range'};
- return low?{level:'caution',label:'Low'}:{level:'good',label:'Normal'};
+export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},raised:{systolic:130,diastolic:85},slight:{systolic:140,diastolic:90},high:{systolic:160,diastolic:100},veryHigh:{systolic:180,diastolic:110}} as const;
+// The profile's own ranges, by the names it stores them under.
+export type Own=Readonly<{rbsRange?:SugarRange;ranges?:OwnRanges}>;
+const LOW:Rating={level:'caution',label:'Low'},HIGH:Rating={level:'poor',label:'High'},VERY_HIGH:Rating={level:'poor',label:'Very high'};
+// The general words, highest first, so a raised number outweighs a low one. `inside` is the
+// word against an own range: it takes the place of only "A little raised" and "Normal".
+function grade(from:(band:'raised'|'slight'|'high'|'veryHigh')=>boolean,low:boolean,inside:Rating|null):Rating{
+ if(from('veryHigh'))return VERY_HIGH;
+ if(from('high'))return HIGH;
+ if(from('slight'))return {level:'caution',label:'Slightly high'};
+ if(!inside&&from('raised'))return {level:'caution',label:'A little raised'};
+ return low?LOW:inside??{level:'good',label:'Normal'};
 }
-export function rateSugar(value:number,metric:Sugar,own?:SugarRange):Rating|null{
- if(metric==='rbs')return own?rateRandom(value,own):null;
- const limit=SUGAR_LIMITS[metric];return band(value>=limit.high,value>=limit.above,value<limit.low);
+function rateInside(above:boolean,below:boolean):Rating{
+ if(above)return {level:'caution',label:'Above your range'};
+ return below?{level:'caution',label:'Below your range'}:{level:'good',label:'Good'};
 }
 // RBS is taken at any time, whatever was eaten, so it is rated only against the person's
-// own range. The general Low and High limits come first, whatever that range is.
-function rateRandom(value:number,own:SugarRange):Rating{
- if(value<RBS_RANGE.min||value>RBS_RANGE.max)return band(value>RBS_RANGE.max,false,true);
- if(value>own.high)return {level:'caution',label:'Above your range'};
- return value<own.low?{level:'caution',label:'Below your range'}:{level:'good',label:'Good'};
+// own range and has no label without one. Its Low and High lie outside any range it can have.
+export function rateSugar(value:number,metric:Sugar,own:Own={}):Rating|null{
+ const range=metric==='rbs'?own.rbsRange:own.ranges?.[metric],inside=range?rateInside(value>range.high,value<range.low):null;
+ if(metric==='rbs')return inside&&(value>RBS_RANGE.max?HIGH:value<RBS_RANGE.min?LOW:inside);
+ const limit=SUGAR_LIMITS[metric];
+ return grade(band=>value>=limit[band],value<limit.low,inside);
 }
-export function ratePressure(systolic:number,diastolic:number):Rating{
- const {low,above,high}=PRESSURE_LIMITS;
- return band(systolic>=high.systolic||diastolic>=high.diastolic,systolic>=above.systolic||diastolic>=above.diastolic,systolic<low.systolic||diastolic<low.diastolic);
+// The higher band of the two numbers counts.
+export function ratePressure(systolic:number,diastolic:number,own:Own={}):Rating{
+ const limits=PRESSURE_LIMITS,range=own.ranges?.bp,inside=range?rateInside(systolic>range.systolic.high||diastolic>range.diastolic.high,systolic<range.systolic.low||diastolic<range.diastolic.low):null;
+ return grade(band=>systolic>=limits[band].systolic||diastolic>=limits[band].diastolic,systolic<limits.low.systolic||diastolic<limits.low.diastolic,inside);
+}
+// The newest pressure, whatever its age. `alone`: it is outside the good band and nothing else
+// was read in the 7 days ending on its date; two readings taken together are not alone.
+// `again`: it is very high and from today or yesterday, so measuring again is still useful.
+export type LatestPressure=Readonly<{date:string;systolic:number;diastolic:number;rating:Rating;alone:boolean;again:boolean}>;
+export function latestPressure(days:readonly WellnessDay[],today:string,own:Own={}):LatestPressure|null{
+ const day=days.filter(({systolic})=>systolic!==undefined).at(-1);if(!day)return null;
+ const {date,systolic,diastolic}=day,rating=ratePressure(systolic!,diastolic!,own),read=days.filter(x=>x.date>=addDays(date,-6)&&x.date<=date).flatMap(everyReading).flatMap(({bp})=>bp??[]).length;
+ return Object.freeze({date,systolic:systolic!,diastolic:diastolic!,rating,alone:rating.level!=='good'&&rating!==VERY_HIGH&&read===1,again:rating===VERY_HIGH&&date>=addDays(today,-1)});
 }
 // Centimetres with at most one decimal, stored as millimetres.
 export function parseHeight(text:string):number|null{const s=text.trim();if(!/^\d{2,3}(?:\.\d)?$/.test(s))return null;const mm=Math.round(Number(s)*10);return mm>=HEIGHT_MM.min&&mm<=HEIGHT_MM.max?mm:null;}
-// The two typed ends of a person's own RBS range: both, or neither for no range.
-export function parseSugarRange(low:string,high:string):Readonly<{range:SugarRange|null;error:string}>{
- const typed=[low.trim(),high.trim()],{min,max}=RBS_RANGE,refuse=(error:string)=>({range:null,error});
+// The two typed ends of a person's own range: both, or neither for no range.
+export type TypedRange=Readonly<{range:SugarRange|null;error:string}>;
+export function parseRange(low:string,high:string,{min,max}:Readonly<{min:number;max:number}>,name:string):TypedRange{
+ const typed=[low.trim(),high.trim()],refuse=(error:string)=>({range:null,error});
  if(typed.every(end=>!end))return {range:null,error:''};
- if(typed.some(end=>!end))return refuse('Enter both the lowest and the highest good RBS, or neither.');
- if(!typed.every(end=>/^\d{2,3}$/.test(end)&&Number(end)>=min&&Number(end)<=max))return refuse('Enter the good RBS values as whole numbers from '+min+' to '+max+'.');
- const range=decodeSugarRange({low:Number(typed[0]),high:Number(typed[1])});
- return range?{range,error:''}:refuse('The lowest good RBS must be lower than the highest.');
+ if(typed.some(end=>!end))return refuse('Enter both the lowest and the highest good '+name+', or neither.');
+ if(!typed.every(end=>/^\d{2,3}$/.test(end)&&Number(end)>=min&&Number(end)<=max))return refuse('Enter the good '+name+' values as whole numbers from '+min+' to '+max+'.');
+ const range={low:Number(typed[0]),high:Number(typed[1])};
+ return range.low<range.high?{range,error:''}:refuse('The lowest good '+name+' must be lower than the highest.');
+}
+export const parseSugarRange=(low:string,high:string)=>parseRange(low,high,RBS_RANGE,'RBS');
+// Blood pressure is one reading, so its range needs all four numbers, or none.
+export function parsePressureRange(systolic:readonly [string,string],diastolic:readonly [string,string]):Readonly<{range:PressureRange|null;error:string}>{
+ const upper=parseRange(...systolic,RANGE_LIMITS.systolic,'upper blood pressure'),lower=parseRange(...diastolic,RANGE_LIMITS.diastolic,'lower blood pressure'),error=upper.error||lower.error;
+ if(error)return {range:null,error};
+ if(upper.range&&lower.range)return {range:{systolic:upper.range,diastolic:lower.range},error:''};
+ return {range:null,error:upper.range||lower.range?'Enter the good range for both blood pressure numbers, or for neither.':''};
 }
 export const formatRange=({low,high}:SugarRange)=>low+' to '+high+' mg/dL';
+export const formatPressureRange=({systolic,diastolic}:PressureRange)=>systolic.low+'/'+diastolic.low+' to '+systolic.high+'/'+diastolic.high+' mmHg';
 // Plain arithmetic over recorded days only.
 export function summarise(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Summary{
  const values=inRange(days,metric,rangeStart(days,range,today),today),latest=values.at(-1)??null;
@@ -191,6 +222,7 @@ export const kilograms=(grams:number)=>(grams/1000).toLocaleString('en-GB',{maxi
 export function parseReading(text:string,metric:Vital):number|null{const s=text.trim();if(!/^\d{1,4}$/.test(s))return null;const value=Number(s);return validReading(metric,value)?value:null;}
 const UNITS_OF:Readonly<Record<Vital,string>>={fbs:'mg/dL',pp:'mg/dL',rbs:'mg/dL',systolic:'mmHg',diastolic:'mmHg'};
 export const formatValue=(value:number,metric:WellnessMetric)=>metric==='weightG'?kilograms(value)+' kg':metric==='steps'?value.toLocaleString('en-GB')+(value===1?' step':' steps'):value.toLocaleString('en-GB')+' '+UNITS_OF[metric];
+export const TAG_NAMES:Readonly<Record<Tag,string>>={fasting:'Fasting','after-meal':'After meal','poor-sleep':'Poor sleep',medicine:'Medicine taken',unwell:'Unwell',exercise:'Exercise'};
 export const formatPressure=(systolic:number,diastolic:number)=>systolic+'/'+diastolic+' mmHg';
 export const formatDay=(day:string,year=true)=>date(day)?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',...(year?{year:'numeric' as const}:{}),timeZone:'UTC'}).format(new Date(day+'T00:00:00Z')):'';
 export const formatPoint=(point:SeriesPoint,unit:Series['unit'])=>unit==='month'?new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(point.from+'T00:00:00Z')):unit==='week'&&point.from!==point.to?formatDay(point.from,false)+' to '+formatDay(point.to):formatDay(point.from);

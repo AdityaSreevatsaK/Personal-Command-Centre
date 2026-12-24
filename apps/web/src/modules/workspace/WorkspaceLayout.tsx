@@ -9,8 +9,10 @@ import {useDismiss} from '../../core/use-dismiss';
 import {useWorthSaying} from '../../core/use-worth-saying';
 import {PageBar,useHistoryDepth} from './PageBar';
 import type {HomeShortcuts} from './home-shortcuts';
+import type {TaskActions} from '../productivity/task-actions';
 import type {QuickAdd} from '../productivity/quick-add';
 import type {PublicNews} from './public-news';
+import type {Bills} from '../bills/bills-client';
 import {festivalImage} from '../intelligence/festival-images';
 import type {Festival} from '../intelligence/public-intelligence-model';
 import {WeatherCard} from '../weather/WeatherCard';
@@ -28,11 +30,12 @@ import {useAddedToast} from '../productivity/QuickAddStatus';
 import type {SectionIconName} from './section-art';
 import './workspace.css';
 import './workspace-home.css';
+import './home-sky.css';
 import './workspace-screens.css';
 import './hover-lift.css';
 // An unlisted page has an address but is reached from its own section, not from the menu.
 export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode;unlisted?:boolean}>;
-export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;shortcuts?:HomeShortcuts}>;
+export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;tasks?:TaskActions;shortcuts?:HomeShortcuts;bills?:Bills}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 export interface PreferencesPort {subscribe(listener:()=>void):()=>void;getSnapshot():PreferenceState;change(next:Readonly<Omit<Preferences,'revision'>>,expectedRevision:number):void;}
 const presentation=Object.freeze({theme:'dark' as const,density:'comfortable' as const});
@@ -63,6 +66,7 @@ const catalogue:readonly (Destination&Readonly<{icon:SectionIconName}>)[]=[
  {id:'productivity',title:'Planner',description:'Tasks and goals',icon:'planner'},
  {id:'notes',title:'Notes',description:'Your private notes',icon:'notes'},
  {id:'prompts',title:'Prompt Library',description:'Reusable private prompts',icon:'prompts'},
+ {id:'bills',title:'Bills',description:'Bills and renewals',icon:'finance'},
  {id:'health',title:'Wellness',description:'Personal health workspace',icon:'wellness'},
  {id:'gateway',title:'Applications',description:'Your personal gateway',icon:'applications'},
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},
@@ -150,7 +154,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
   <dialog ref={settings} className="ws-settings" aria-labelledby="ws-settings-title" onClose={()=>{setSettingsOpen(false);setPreview(null);const at=document.activeElement;if(!at||at===document.body||settings.current?.contains(at))settingsButton.current?.focus();}}><div className="ws-settings-heading"><h2 id="ws-settings-title">Make it yours</h2><button type="button" aria-label="Close settings" onClick={()=>settings.current?.close()}><HomeIcon name="close"/></button></div><p>Hover or focus to preview. Select a theme or density to save it.</p>
    <fieldset disabled={state.pending||!!saved&&blocked}><legend>Theme preview</legend><div className="ws-palette-grid">{themes.map(theme=><button key={theme} type="button" className={'ws-palette-option theme-'+theme} aria-label={'Choose '+theme} aria-pressed={appearance===theme} onPointerEnter={()=>setPreview({palette:theme,density:visual.density})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:theme,density:visual.density})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:theme,density:visual.density})}><span className="ws-palette-sample" aria-hidden="true"/>{theme[0]!.toUpperCase()+theme.slice(1)}</button>)}</div></fieldset>
    <fieldset disabled={blocked}><legend>Layout density</legend><div className="ws-density-options">{(['comfortable','compact'] as const).map(option=><button key={option} type="button" aria-pressed={density===option} onPointerEnter={()=>setPreview({palette:committedPalette,density:option})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:committedPalette,density:option})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:committedPalette,density:option})}>{option==='comfortable'?'Comfortable density':'Compact density'}</button>)}</div></fieldset>
-   <fieldset><legend>Homepage banner</legend><div className="ws-density-options">{(['living','calm'] as const).map(option=><button key={option} type="button" aria-pressed={sky===option} onClick={()=>{setSky(option);rememberSky(option);}}>{option==='living'?'Living sky':'Calm'}</button>)}</div></fieldset>
+   <fieldset><legend>Homepage banner</legend><div className="ws-density-options">{(['living','still','calm'] as const).map(option=><button key={option} type="button" aria-pressed={sky===option} onClick={()=>{setSky(option);rememberSky(option);}}>{{living:'Living sky',still:'Still',calm:'Calm'}[option]}</button>)}</div></fieldset>
    <SeasonalSnowChoice/>
    <p role="status">{state.pending?'Checking saved preferences…':!saved?'Saved preferences could not be read. A theme you pick is kept on this device only.':state.notice||'Palette variants and the homepage banner are saved on this device. Base theme and density are synced.'}</p>
    <div className="ws-settings-actions">{refresh&&<button type="button" disabled={state.pending} onClick={()=>{setPreview(null);refresh();}}>Reload saved settings</button>}{signOut&&<button type="button" onClick={signOut}>Sign out</button>}</div>
@@ -158,7 +162,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
   <main ref={main} id="workspace-main" className="ws-main" tabIndex={-1}>
    {showNotice&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {active&&<PageBar id={active.id} title={active.title}/>}
-   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} forecast={weather} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations}/>}
+   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} forecast={weather} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations} bills={modules.find(module=>module.bills)?.bills}/>}
    {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}>{page.content}</RouteFocusContext.Provider>:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span><a href={workspaceHref('credits')!}>Credits</a></footer></div>
   <SeasonalSnow/>

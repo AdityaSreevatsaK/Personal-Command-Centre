@@ -7,17 +7,17 @@ import type {AdmissionDatabase} from '../../core/productivity-admission';
 import type {PrivateRecordBox} from '../../core/private-records';
 import {HTTP_STATUS,parseIfMatch,type ErrorCode} from '../../../../../packages/shared-core/contracts';
 import {isLibraryId,isWriteKey,libraryContent,taskNoteContent,LIBRARY_LIMITS,TASK_NOTE_LIMITS} from '../../../../../packages/shared-core/private-library';
-const REQUEST_MS=8000;
+export const REQUEST_MS=8000;
 const collections={notes:{kind:'note',content:libraryContent},prompts:{kind:'prompt',content:libraryContent},'task-notes':{kind:'task-note',content:taskNoteContent}} as const;
 type Collection=typeof collections[keyof typeof collections];
-const fail=(code:ErrorCode,id:string)=>Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]});
-const ok=(data:unknown,status=200)=>Response.json({ok:true,data},{status});
-class BadInput extends Error{}
-async function body(r:Request,keys:readonly string[]):Promise<Record<string,unknown>>{
+export const fail=(code:ErrorCode,id:string)=>Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]});
+export const ok=(data:unknown,status=200)=>Response.json({ok:true,data},{status});
+export class BadInput extends Error{}
+export async function body(r:Request,keys:readonly string[],limit:number=LIBRARY_LIMITS.requestBytes):Promise<Record<string,unknown>>{
  if(r.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json'||!r.body)throw new BadInput();
  const signal=AbortSignal.any([r.signal,AbortSignal.timeout(REQUEST_MS)]),reader=r.body.getReader(),chunks:Uint8Array[]=[];let size=0;
  const stop=()=>{void reader.cancel().catch(()=>{});};signal.addEventListener('abort',stop,{once:true});
- try{for(;;){const x=await reader.read();if(signal.aborted)throw new BadInput();if(x.done)break;size+=x.value.byteLength;if(size>LIBRARY_LIMITS.requestBytes){stop();throw new BadInput();}chunks.push(x.value);}}finally{signal.removeEventListener('abort',stop);reader.releaseLock();}
+ try{for(;;){const x=await reader.read();if(signal.aborted)throw new BadInput();if(x.done)break;size+=x.value.byteLength;if(size>limit){stop();throw new BadInput();}chunks.push(x.value);}}finally{signal.removeEventListener('abort',stop);reader.releaseLock();}
  const bytes=new Uint8Array(size);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length;}
  let v:unknown;try{v=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw new BadInput();}
  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==keys.length||!keys.every(k=>Object.hasOwn(v as object,k)))throw new BadInput();

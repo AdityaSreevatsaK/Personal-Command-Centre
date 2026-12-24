@@ -49,9 +49,10 @@ export type ImportConflict=Readonly<{date:string;metric:WellnessMetric;saved:num
 // Expected is the revision the browser last read, or zero for a new record.
 export type WellnessCommand=
  |Readonly<{command:'save-profile';profileId:string|null;slot:1|2;name:string;expected:number}>
- // Without rbsRange, as from a page opened before the range existed, the saved one stays. Null removes it.
- |Readonly<{command:'save-targets';profileId:string;targets:BodyTargets;rbsRange?:SugarRange|null;expected:number}>
- |Readonly<{command:'save-day';profileId:string;day:WellnessDay;expected:number}>
+ // Without rbsRange or ranges, as from a page opened before they existed, the saved ones stay. Null removes them.
+ |Readonly<{command:'save-targets';profileId:string;targets:BodyTargets;rbsRange?:SugarRange|null;ranges?:OwnRanges|null;expected:number}>
+ // The log travels beside the day, by the same rule: left out it stays, null removes it.
+ |Readonly<{command:'save-day';profileId:string;day:WellnessDay;log?:readonly Sitting[]|null;expected:number}>
  |Readonly<{command:'delete-day';profileId:string;date:string;expected:number}>
  |Readonly<{command:'import-days';profileId:string;rows:readonly ImportRow[]}>
  |Readonly<{command:'save-medical';profileId:string;kind:MedicalKind;id:string|null;data:MedicalData;expected:number}>
@@ -88,10 +89,12 @@ export function decodeSugarRange(v:unknown):SugarRange|null{
  const {low,high}=v,inside=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=RBS_RANGE.min&&x<=RBS_RANGE.max;
  return inside(low)&&inside(high)&&low<high?Object.freeze({low,high}):null;
 }
-// Ranges are read within the technical limits of each reading, wider than a form may allow.
-export function decodeOwnRanges(v:unknown):OwnRanges|null{
+// The same rule for the other readings: a range that is set stays between the general Low
+// and Slightly high. Stored ranges are read within the wider technical limits.
+export const RANGE_LIMITS={fbs:{min:70,max:125},pp:{min:70,max:199},systolic:{min:90,max:139},diastolic:{min:60,max:89}} as const;
+export function decodeOwnRanges(v:unknown,limits:Readonly<Record<keyof typeof RANGE_LIMITS,Readonly<{min:number;max:number}>>>=VITALS):OwnRanges|null{
  const set=present(v,['fbs','pp','bp']);if(!set.length||!exact(v,set))return null;
- const range=(x:unknown,vital:Vital):SugarRange|null=>exact(x,['low','high'])&&validReading(vital,x.low)&&validReading(vital,x.high)&&x.low<x.high?Object.freeze({low:x.low,high:x.high}):null;
+ const range=(x:unknown,vital:keyof typeof RANGE_LIMITS):SugarRange|null=>exact(x,['low','high'])&&validReading(vital,x.low)&&validReading(vital,x.high)&&x.low<x.high&&x.low>=limits[vital].min&&x.high<=limits[vital].max?Object.freeze({low:x.low,high:x.high}):null;
  const ranges:{fbs?:SugarRange;pp?:SugarRange;bp?:PressureRange}={};
  for(const key of ['fbs','pp'] as const)if(set.includes(key)){const own=range(v[key],key);if(!own)return null;ranges[key]=own;}
  if(set.includes('bp')){
@@ -119,8 +122,8 @@ export function encodeProfileContent({name,heightMm,targetWeightG,targetSteps,rb
  if(rbsRange||ranges)return {name,heightMm,targetWeightG,targetSteps,...(rbsRange?{rbsRange}:{}),...(ranges?{ranges}:{})};
  return heightMm===null&&targetWeightG===null&&targetSteps===null?{name}:{name,heightMm,targetWeightG,targetSteps};
 }
-export function withTargets({rbsRange:saved,...profile}:ProfileContent,{targets,rbsRange=saved}:Readonly<{targets:BodyTargets;rbsRange?:SugarRange|null}>):ProfileContent{
- return {...profile,...targets,...(rbsRange?{rbsRange}:{})};
+export function withTargets({rbsRange:savedRbs,ranges:savedRanges,...profile}:ProfileContent,{targets,rbsRange=savedRbs,ranges=savedRanges}:Readonly<{targets:BodyTargets;rbsRange?:SugarRange|null;ranges?:OwnRanges|null}>):ProfileContent{
+ return {...profile,...targets,...(rbsRange?{rbsRange}:{}),...(ranges?{ranges}:{})};
 }
 function decodeSitting(v:unknown):Sitting|null{
  const read=present(v,['weightG','fbs','pp','rbs','bp']);
@@ -158,9 +161,8 @@ export function decodeMonth(month:string,v:unknown):readonly WellnessDay[]|null{
 }
 const byDate=(a:WellnessDay,b:WellnessDay)=>a.date<b.date?-1:a.date>b.date?1:0;
 export const withoutDay=(days:readonly WellnessDay[],day:string)=>days.filter(x=>x.date!==day);
-// Replaces a day's own fields and keeps the log it already has.
-export function withDay(days:readonly WellnessDay[],day:WellnessDay):readonly WellnessDay[]{
- const log=days.find(x=>x.date===day.date)?.log;
+// Replaces a day's own fields. Without a log the one it already has stays; null removes it.
+export function withDay(days:readonly WellnessDay[],day:WellnessDay,log:readonly Sitting[]|null|undefined=days.find(x=>x.date===day.date)?.log):readonly WellnessDay[]{
  return [...withoutDay(days,day.date),{...day,...(log?{log}:{})}].sort(byDate);
 }
 export function decodeImportRow(v:unknown):ImportRow|null{
@@ -190,15 +192,18 @@ export function decodeCommand(v:unknown,today:string):WellnessCommand|null{
  const command=(v as Record<string,unknown>).command;
  if(command==='save-profile')return exact(v,['command','profileId','slot','name','expected'])&&(v.slot===1||v.slot===2)&&validName(v.name)&&expectedRevision(v.expected)&&(v.profileId===null?v.expected===0:opaque(v.profileId)&&v.expected>0)?{command,profileId:v.profileId as string|null,slot:v.slot,name:v.name,expected:v.expected}:null;
  if(command==='save-targets'){
-  const ranged=present(v,['rbsRange']);
+  const ranged=rangeKeys(v);
   if(!exact(v,['command','profileId','targets','expected',...ranged])||!opaque(v.profileId)||!expectedRevision(v.expected)||v.expected===0)return null;
-  const targets=decodeTargets(v.targets),rbsRange=decodeSugarRange(v.rbsRange);
-  if(!targets||ranged.length&&v.rbsRange!==null&&!rbsRange)return null;
-  return {command,profileId:v.profileId,targets,...(ranged.length?{rbsRange}:{}),expected:v.expected};
+  const targets=decodeTargets(v.targets),rbsRange=decodeSugarRange(v.rbsRange),ranges=decodeOwnRanges(v.ranges,RANGE_LIMITS);
+  if(!targets||ranged.includes('rbsRange')&&v.rbsRange!==null&&!rbsRange||ranged.includes('ranges')&&v.ranges!==null&&!ranges)return null;
+  return {command,profileId:v.profileId,targets,...(ranged.includes('rbsRange')?{rbsRange}:{}),...(ranged.includes('ranges')?{ranges}:{}),expected:v.expected};
  }
  if(command==='save-day'){
-  if(!exact(v,['command','profileId','day','expected'])||!opaque(v.profileId)||!expectedRevision(v.expected))return null;
-  const day=decodeDay(v.day);return day&&!day.log&&day.date<=today?{command,profileId:v.profileId,day,expected:v.expected}:null;
+  const logged=present(v,['log']);
+  if(!exact(v,['command','profileId','day','expected',...logged])||!opaque(v.profileId)||!expectedRevision(v.expected))return null;
+  const day=decodeDay(v.day),log=decodeLog(v.log);
+  if(!day||day.log||day.date>today||logged.length&&v.log!==null&&!log)return null;
+  return {command,profileId:v.profileId,day,...(logged.length?{log}:{}),expected:v.expected};
  }
  if(command==='delete-day')return exact(v,['command','profileId','date','expected'])&&opaque(v.profileId)&&date(v.date)&&expectedRevision(v.expected)&&v.expected>0?{command,profileId:v.profileId,date:v.date,expected:v.expected}:null;
  if(command==='import-days'){

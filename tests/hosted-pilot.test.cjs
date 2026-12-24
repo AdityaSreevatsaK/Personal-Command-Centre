@@ -177,7 +177,7 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
  a.equal(await (await f.req('/','GET',h)).text(),'synthetic pilot asset');
  a.equal((await f.req('/api/v1/auth/session','GET',h)).status,200);const me=await f.req('/api/v1/me','GET',h);a.equal(me.status,200);a.deepEqual((await me.json()).data.capabilities,['notes']);
  a.equal((await f.req('/assets/main.js','GET',h)).status,200);
- for(const asset of ["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk.webp","/assets/pcc-scene-night.webp","/assets/pcc-scene-night-phone.webp","/assets/pcc-moon.webp","/assets/taiyou.webmanifest"]){a.equal((await f.req(asset)).status,401);a.equal((await f.req(asset,'GET',h)).status,200);a.equal((await f.req(asset+'?x=1','GET',h)).status,404);}
+ for(const asset of ["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn-v2.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk-v2.webp","/assets/pcc-scene-night-v2.webp","/assets/pcc-scene-night-phone-v2.webp","/assets/pcc-moon.webp","/assets/pcc-weather-clouds.webp","/assets/pcc-weather-deck.webp","/assets/pcc-weather-mist.webp","/assets/taiyou.webmanifest"]){a.equal((await f.req(asset)).status,401);a.equal((await f.req(asset,'GET',h)).status,200);a.equal((await f.req(asset+'?x=1','GET',h)).status,404);}
  for(const path of ['/assets/festival-christmas.webp','/assets/festival-ugadi.webp']){a.equal((await f.req(path)).status,401);a.equal((await f.req(path,'GET',h)).status,200);}
  a.equal((await f.req('/assets/festival-unreviewed.webp','GET',h)).status,404);
  a.equal((await f.req('/assets/unreviewed.svg','GET',h)).status,404);
@@ -608,6 +608,9 @@ test('signed Pages daily priorities uses current persistent records, not a write
  a.notEqual((await f.req(DAILY_PRIORITIES_PATH)).status,200);a.notEqual((await f.req(DAILY_PRIORITIES_PATH+'?limit=25','GET',h)).status,200);
  a.notEqual((await f.req(DAILY_PRIORITIES_PATH,'POST',{...h,Origin:site,'X-CSRF-Token':csrf})).status,200);
  const t1=(await client.list('task',null,signal)).items.find(x=>x.id===task.id);await client.change(t1,{op:'complete'});a.equal((await read()).overdue.total,0);
+ // A page that can tick asks for the second form; without the header the first is unchanged.
+ const {decodeDailyPriorities,DAILY_PRIORITIES_FORM}=require('../.build/packages/shared-core/daily-overview'),form=(await (await f.req(DAILY_PRIORITIES_PATH,'GET',{...h,[DAILY_PRIORITIES_FORM]:'2'})).json()).data;
+ a.equal((await read()).mode,'daily-priorities-v1');a.deepEqual(decodeDailyPriorities(form),form);a.deepEqual([form.done.total,form.done.items[0].id,form.done.items[0].revision],[1,task.id,2]);
  // Bounded D1 round trips for a full first page of both kinds, within the client timeout.
  const add=(kind,n)=>{const id='bulk-'+String(n).padStart(3,'0'),key=JSON.stringify([f.config.ownerId,kind,id]),stamp=new Date(Date.now()-1000).toISOString();
   f.db.prepare('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)').run(key,f.config.ownerId,kind,id,1,null,JSON.stringify({ownerScope:f.config.ownerId,id,kind,title:'Synthetic '+id,due:past,priority:'normal',category:null,status:'open',deleted:false,revision:1,createdAt:stamp,updatedAt:stamp,generation:null,milestones:[]}));
@@ -689,6 +692,11 @@ test('private notes: unavailable without key or table, sealed in D1, no silent o
  // No key, a malformed key, or no table: only notes are unavailable.
  for(const e of [f.env,{...env,PCC_PRIVATE_DATA_KEY:'AB'.repeat(32)},env]){a.deepEqual(await list(e),{available:false});a.equal((await send(notes,'POST',{'Idempotency-Key':'early'},{id,content:content('Early')},e)).status,503);a.equal((await f.req('/api/v1/tasks?limit=25','GET',h,e)).status,200);}
  f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0011_private_records.sql'),'utf8'));a.deepEqual(await list(),{available:true,items:[],nextCursor:null});
+ // Bills share the key and the mount but wait for their own table.
+ const bills='/api/v1/library/bills',none={bills:[],checkup:{on:true,due:'2027-03-24'}};a.deepEqual(await list(env,bills),{available:false});a.deepEqual(await list(env,bills+'/summary'),{available:false});
+ f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0016_bill_records.sql'),'utf8'));
+ a.equal((await send(bills,'POST',{'Idempotency-Key':'b1',Origin:'https://foreign.invalid'},{content:none})).status,403);a.equal((await send(bills,'POST',{'Idempotency-Key':'b1'},{content:none})).status,201);
+ a.equal((await send(bills,'PATCH',{'Idempotency-Key':'b2','If-Match':'"1"'},{content:none})).status,200);a.deepEqual(await list(env,bills+'/summary'),{week:0,late:0,decide:0});
  const create={id,content:content('Synthetic title')};
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1','X-CSRF-Token':'x'.repeat(43)},create)).status,401);a.equal((await send(notes,'POST',{'Idempotency-Key':'n1',Origin:'https://foreign.invalid'},create)).status,403);a.equal((await send(notes,'POST',{},create)).status,400);
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1'},{id,content:content('Large','x'.repeat(32769))})).status,400);

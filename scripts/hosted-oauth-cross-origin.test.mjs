@@ -82,14 +82,14 @@ test('actual cross-site HTTPS OAuth native form and signed callback',{timeout:24
   console.log(JSON.stringify({phase:'observed-baseline-form-action-block',csp:true,start:f.counters().start,start303:f.counters().start303,provider:f.counters().authorize,sessions:0,trace:b.trace()}));bodyComplete=true;return;
  }
  await until(async()=>await f.sessions()===1&&await b.run('location.origin==='+JSON.stringify(f.origin)+'&& (!!document.querySelector("nav")||!!document.querySelector("form[action]"))'));
- if(await b.run('!!document.querySelector("form[action]")'))await click('Verify access','a');
+ if(await b.run('!!document.querySelector("form[action]")'))await b.run('location.assign("/");true');
  await until(()=>b.run('location.origin==='+JSON.stringify(f.origin)+'&&!!document.querySelector("nav")'));
  a.equal(await session(),200);a.equal(await f.sessions(),1);
  a.deepEqual(Object.fromEntries(['start','start303','authorize','token','jwks','callback'].map(k=>[k,f.counters()[k]])),{start:1,start303:1,authorize:1,token:1,jwks:1,callback:1});
  a.equal(f.counters().nativeStart,1);a.equal(f.counters().crossSiteAuthorize,1);a.equal(f.counters().crossSiteCallback,1);
  console.log(JSON.stringify({phase:'cross-site-signed-login',passed:true,trace:b.trace(),nativeD1:true,distinctSites:true}));
  await click('Sign out');await until(()=>b.run('document.querySelector("main [role=status]")?.textContent.trim()==="Signed out."'));a.equal(await f.probe('/api/v1/auth/session'),401);a.equal(await f.sessions(),0);
- await go();f.foreignSubject(true);await click('Sign in');await until(()=>b.run('location.pathname==="/api/v1/auth/callback"&&document.body.innerText.includes("FORBIDDEN")'));
+ await go();f.foreignSubject(true);await click('Sign in');await until(()=>b.run('location.pathname==="/api/v1/auth/callback"&&document.body.innerText.includes("Sign-in did not work")'));
  a.equal(await f.sessions(),0);a.equal(f.counters().token,2);a.equal(f.counters().jwks,2);f.foreignSubject(false);
  console.log(JSON.stringify({phase:'signed-foreign-subject-denied',passed:true}));
  await go();const before=b.csp();await b.run('(()=>{const form=document.querySelector("form");form.action='+JSON.stringify(f.foreign+'/untrusted')+';form.requestSubmit();return true})()');

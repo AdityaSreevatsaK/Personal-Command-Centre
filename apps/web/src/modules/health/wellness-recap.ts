@@ -1,7 +1,8 @@
 // A few plain sentences about seven days of records, from fixed rules. They count, name the
 // latest readings and compare. They never praise, blame, explain or advise.
-import type {WellnessDay} from '../../../../api/src/modules/health/wellness';
-import {addDays,formatDay,formatPressure,formatValue,kilograms,summarise} from './wellness-series';
+import {averagePressure,everyReading} from '../../../../api/src/modules/health/wellness-log';
+import type {SugarRange,WellnessDay} from '../../../../api/src/modules/health/wellness';
+import {addDays,formatDay,formatPressure,formatValue,kilograms,summarise,type Own} from './wellness-series';
 // Fewer logged days than this in either week are too few to compare step averages.
 const COMPARABLE_DAYS=4;
 // Step averages closer than this are called about the same.
@@ -33,13 +34,22 @@ function sugarSentence(days:readonly WellnessDay[],to:string):string{
  const read=SUGARS.flatMap(([metric,name])=>{const {latest}=summarise(days,metric,7,to);return latest?[name+' '+formatValue(latest.value,metric)+' on '+formatDay(latest.date,false)]:[];});
  return 'The latest blood sugar was '+joined(read)+'.';
 }
+// Counts the readings outside each range the person has set, with a pressure taken twice as
+// one reading, its average. Kinds without a range or a reading are left out.
+function rangeSentences(week:readonly WellnessDay[],{rbsRange,ranges}:Own):readonly string[]{
+ const readings=week.flatMap(everyReading),outside=(value:number,{low,high}:SugarRange)=>value<low||value>high,bp=ranges?.bp;
+ const sugar=(metric:'fbs'|'pp'|'rbs',range:SugarRange|undefined)=>range?readings.flatMap(reading=>{const value=reading[metric];return value===undefined?[]:[outside(value,range)];}):[];
+ const pressure=bp?readings.flatMap(({bp:pairs})=>{if(!pairs)return [];const [upper,lower]=averagePressure(pairs);return [outside(upper,bp.systolic)||outside(lower,bp.diastolic)];}):[];
+ const kinds=([['fasting',sugar('fbs',ranges?.fbs)],['post meal',sugar('pp',ranges?.pp)],['random',sugar('rbs',rbsRange)],['blood pressure',pressure]] as const).filter(([,read])=>read.length>0);
+ return kinds.length?[joined(kinds.map(([name,read])=>read.filter(Boolean).length+' of '+read.length+' '+name))+' readings were outside your '+(kinds.length===1?'range.':'ranges.')]:[];
+}
 // The seven days ending on `to`.
-export function weekRecap(days:readonly WellnessDay[],to:string):Recap{
+export function weekRecap(days:readonly WellnessDay[],to:string,own:Own={}):Recap{
  const from=addDays(to,-6),week=days.filter(day=>day.date>=from&&day.date<=to),count=(has:(day:WellnessDay)=>boolean)=>week.filter(has).length;
  if(!week.length)return Object.freeze({from,to,logged:0,sentences:['You logged something on 0 of 7 days, so there is nothing to sum up.']});
  const stepped=count(day=>day.steps!==null),weighed=count(day=>day.weightG!==null),pressed=count(day=>day.systolic!==undefined),sugared=count(day=>SUGARS.some(([metric])=>day[metric]!==undefined));
  const kinds=[['steps',stepped],['weight',weighed],['blood pressure',pressed],['blood sugar',sugared]] as const;
  return Object.freeze({from,to,logged:week.length,sentences:[
   'You logged something on '+week.length+' of 7 days: '+joined(kinds.filter(([,n])=>n>0).map(([name,n])=>name+' on '+n))+'.',
-  ...(stepped?[stepSentence(days,from,to)]:[]),...(weighed?[weightSentence(days,from,to)]:[]),...(pressed?[pressureSentence(days,to)]:[]),...(sugared?[sugarSentence(days,to)]:[])]});
+  ...(stepped?[stepSentence(days,from,to)]:[]),...(weighed?[weightSentence(days,from,to)]:[]),...(pressed?[pressureSentence(days,to)]:[]),...(sugared?[sugarSentence(days,to)]:[]),...rangeSentences(week,own)]});
 }
