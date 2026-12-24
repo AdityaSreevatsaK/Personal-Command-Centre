@@ -1,0 +1,44 @@
+import React,{useEffect,useRef,useSyncExternalStore} from 'react';
+import {beforeToday,type DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
+import {formatPlannerDeadline,formatPlannerTime} from '../productivity/planner-presentation';
+import type {TaskActions,TaskActionState} from '../productivity/task-actions';
+import {canTick} from '../productivity/task-moves';
+import type {DayRow,DayTotals} from './home-day';
+import type {Reading} from './resilient-read';
+import {workspaceHref} from './workspace-navigation';
+import './home-tasks.css';
+const idle=()=>()=>{},quiet:TaskActionState=Object.freeze({phase:'idle',changed:0,title:'',last:null,unknown:false,results:[]});
+export const clockTime=(at:string)=>formatPlannerTime(at).replace(/ IST$/,'').replace(/^0/,'');
+export function useTaskActions(tasks:TaskActions|undefined,{data,pending,failure}:Reading<DailyPriorities>,reload:()=>void):TaskActionState{
+ const state=useSyncExternalStore(tasks?.subscribe??idle,tasks?.getSnapshot??(()=>quiet)),seen=useRef(state.changed);
+ useEffect(()=>{if(seen.current===state.changed)return;seen.current=state.changed;reload();},[state.changed,reload]);
+ // A read still running when a change is confirmed is abandoned, so a new answer includes the change.
+ useEffect(()=>{if(data&&!pending&&!failure)tasks?.reread();},[tasks,data]);
+ return state;
+}
+export function DayCounts({totals:{carried,open,done,cleared}}:{totals:DayTotals}){
+ return <p className="home-priority-counts">{carried>0&&<span><strong>{carried}</strong> carried over</span>}{cleared?<span className="home-all-done"><strong>All done</strong></span>:done>0?<span><strong>{done} of {done+open}</strong> done</span>:<span><strong>{open-carried}</strong> due today</span>}</p>;
+}
+const Tick=()=><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>;
+// `tasks` is absent when this page cannot tick: an older reply carries no revisions.
+export function PriorityList({rows,tasks,state,now}:{rows:readonly DayRow[];tasks:TaskActions|undefined;state:TaskActionState;now:number}){
+ const busy=state.phase!=='idle'&&state.phase!=='refused';
+ return <ul>{rows.map(({doneAt,next,revision,...item})=>{
+  const done=doneAt!==null,task=item.kind==='task'&&revision!==undefined?{...item,revision}:null,offered=tasks!==undefined&&task!==null&&(done||canTick(item,now));
+  const change=()=>{if(tasks&&task&&!busy)void (done?tasks.undo(task):tasks.tick(task));};
+  const notes=[item.kind==='task'?'Task':'Goal',...(item.priority==='high'?['High priority']:[]),...(item.repeat?['Repeats']:[]),...(tasks&&task&&!offered?['Finish it in the planner']:[])];
+  return <li key={item.kind+':'+item.id} className={'home-priority-row home-hit'+(tasks?' home-task':'')} data-done={done}>
+   {offered?<button type="button" role="checkbox" className="home-tick" data-priority={item.priority} aria-checked={done} aria-disabled={busy} aria-label={item.title} onClick={change}><Tick/></button>:<span className="home-priority-mark" data-priority={item.priority}/>}
+   <span><strong><a className="home-stretch" href={workspaceHref('productivity',{view:item.kind,id:item.id})!}>{item.title}</a></strong><small>{notes.join(' · ')}</small></span>
+   {done?<span className="home-task-done"><time dateTime={doneAt}>Done {clockTime(doneAt)}{next&&', next '+formatPlannerDeadline(next).replace(/ IST$/,'')}</time><button type="button" className="home-undo" aria-disabled={busy} aria-label={'Undo: '+item.title} onClick={event=>{event.currentTarget.closest('li')?.querySelector<HTMLElement>('.home-tick')?.focus();change();}}>Undo</button></span>
+   :<time dateTime={item.due}>{beforeToday(item.due,now)?'Carried over · ':''}{formatPlannerDeadline(item.due)}</time>}
+  </li>;})}</ul>;
+}
+// Confirmed changes are only spoken, because the row already shows them. Anything else is said in words and stays.
+export function TaskNotice({tasks,state:{phase,title,last,unknown},cleared}:{tasks:TaskActions;state:TaskActionState;cleared:boolean}){
+ const unsure=phase==='unconfirmed'||phase==='checking';
+ const spoken=phase!=='idle'||!last||last.state==='gone'?'':last.state==='open'?'Back on the list: '+last.task.title+'.':'Done: '+last.task.title+'.'+(cleared?' Everything on today’s list is done.':'');
+ return <><p className="home-hidden" role="status">{spoken}</p>
+  {unsure?<div className="home-task-notice" role="alert"><p>“{title}” was sent, but the planner hasn’t confirmed it. It won’t be sent twice.</p><button type="button" disabled={phase==='checking'} onClick={()=>void tasks.check()}>{phase==='checking'?'Checking…':'Check if it was saved'}</button></div>
+  :phase==='refused'||unknown?<div className="home-task-notice" role="alert"><p>{unknown?'“'+title+'” couldn’t be confirmed. Your list now shows what the planner has.':'“'+title+'” wasn’t changed, and nothing was sent. Try again, or open it in your planner.'}</p><button type="button" onClick={tasks.dismiss}>Dismiss</button></div>:null}</>;
+}

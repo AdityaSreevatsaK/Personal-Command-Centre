@@ -24,7 +24,7 @@
   &:has(.home-stretch:active){translate:0 -1px}
  }
  /* Buttons, and the links that look like them */
- :is(.pcc-workspace,.ws-bootstrap) :is(a:is(.ws-view,.ws-back,.ws-icon-button,.home-next,.home-invite a),button:not(.lib-open,.gw-star,.wellness-tick,.wellness-quiet,.pcc-toast-close,.gw-search button,.pd-calendar button,.pd-category-options button)):not(:disabled,[aria-disabled=true]){
+ :is(.pcc-workspace,.ws-bootstrap) :is(a:is(.ws-view,.ws-back,.ws-icon-button,.home-next,.home-invite a),button:not(.home-tick,.home-undo,.lib-open,.gw-star,.wellness-tick,.wellness-quiet,.pcc-toast-close,.gw-search button,.pd-calendar button,.pd-category-options button)):not(:disabled,[aria-disabled=true]){
   transition:translate .2s ease,box-shadow .2s ease,border-color .2s ease,background .15s;
   &:hover{--lift:2px;translate:0 -2px;border-color:var(--lift-edge,var(--accent));box-shadow:0 6px 12px -6px var(--lift-shade)}
   /* Not `none`: most buttons have no position of their own, so only a translate keeps the cover below

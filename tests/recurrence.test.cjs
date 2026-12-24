@@ -6,6 +6,8 @@ const {nextDue,seriesFor,parseRule,istDate}=require('../.build/packages/shared-c
 const {deriveOwnerPrincipal}=require('../.build/apps/api/src/security/session-guard');
 const {createOwnerPrimaryProductivity,parseOwnerPrimaryPolicy,ownerPrimaryCursorKey}=require('../.build/apps/api/src/core/owner-primary-productivity');
 const {weekAhead}=require('../.build/apps/web/src/modules/workspace/home-week');
+const {createTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions');
+const {createProductivityClient}=require('../.build/apps/web/src/modules/productivity/client');
 
 const endOf=date=>date+'T18:29:59.999Z',noon=date=>Date.parse(date+'T12:00:00+05:30');
 // Completes `count` times, each time on the day of the current occurrence.
@@ -55,7 +57,9 @@ async function fixture(t){
  const handler=createOwnerPrimaryProductivity(D1,policy,cursor,async()=>context(),clock);
  const call=async(method,target,{body,match,key,headers}={})=>{const route=target==='productivity/reconcile'?handler.reconcile:method==='GET'?handler.read:handler.mutate;const r=await route(new Request(origin+'/api/v1/'+target,{method,headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key??crypto.randomUUID(),...(match?{'If-Match':'"'+match+'"'}:{}),...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})}),context(),'fixture-correlation');return {status:r.status,data:(await r.json()).data};};
  const stored=()=>db.prepare('SELECT payload FROM tx_source').all().map(x=>JSON.parse(x.payload));
- return {call,stored};
+ // The homepage's own client, over the same routes.
+ const actions=createTaskActions(onSend=>createProductivityClient(()=>csrf,async(url,init)=>{if(init.method!=='GET')onSend();const request=new Request(origin+url,{...init,cache:'default',headers:{...Object.fromEntries(new Headers(init.headers)),Origin:origin}});return (init.method==='GET'?handler.read:handler.mutate)(new Request(request.url.replace(/productivity\/(?:get|update)Task\b/,'tasks'),request),context(),'fixture-correlation');},()=>csrf));
+ return {call,stored,actions};
 }
 test('a completion moves the one record forward once, however often it is retried',async t=>{
  const f=await fixture(t),today=istDate(Date.now()),due=endOf(today),tomorrow=istDate(Date.now()+86400000);
@@ -85,4 +89,17 @@ test('the last occurrence completes for good and only a dated task can repeat',a
  a.notEqual((await f.call('POST','tasks',{body:{...base,due:null,repeat:'day/1//'}})).status,201);
  a.notEqual((await f.call('POST','goals',{body:{...base,due:endOf(today),repeat:'day/1//'}})).status,201);
  a.equal(f.stored().length,1);
+});
+test('undoing a homepage tick puts a repeating task back exactly, or does nothing',async t=>{
+ const f=await fixture(t),today=istDate(Date.now()),tomorrow=istDate(Date.now()+86400000),due=endOf(today);
+ const {id}=(await f.call('POST','tasks',{body:{title:'Synthetic repeat',due,priority:'high',category:'Home',repeat:'day/1//'}})).data,row=f.stored()[0];
+ const target={id,title:row.title,due,priority:'high',revision:1,repeat:row.repeat};
+ a.equal(await f.actions.tick(target),'saved');a.deepEqual([f.stored()[0].due,f.stored()[0].status],[endOf(tomorrow),'open']);
+ const ticked=f.actions.getSnapshot().last;a.equal(ticked.next,endOf(tomorrow));
+ a.equal(await f.actions.undo(ticked.task),'saved');
+ const {revision,updatedAt,...restored}=f.stored()[0],{revision:_r,updatedAt:_u,...before}=row;a.equal(revision,3);a.deepEqual(restored,before,'date, rule, category and priority are all as they were');
+ // Changed elsewhere after the tick: the undo sends nothing.
+ await f.actions.tick({...target,revision:3});const later=f.actions.getSnapshot().last.task;
+ a.equal((await f.call('PATCH','tasks/'+id,{match:4,body:{op:'edit',title:'Renamed elsewhere',due:endOf(tomorrow),priority:'high',category:'Home'}})).status,200);
+ a.equal(await f.actions.undo(later),'refused');a.deepEqual([f.stored()[0].revision,f.stored()[0].title],[5,'Renamed elsewhere']);
 });

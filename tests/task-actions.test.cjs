@@ -1,0 +1,53 @@
+// Homepage task changes: never sent twice, always checked against the revision shown, and
+// a list that counts what it does not show. All data is synthetic.
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {createTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions.js');
+const {canTick}=require('../.build/apps/web/src/modules/productivity/task-moves.js');
+const {projectDailyPriorities,decodeDailyPriorities}=require('../.build/packages/shared-core/daily-overview.js');
+const {dayRows,dayTotals}=require('../.build/apps/web/src/modules/workspace/home-day.js');
+const {weekAhead}=require('../.build/apps/web/src/modules/workspace/home-week.js');
+const ist=(day,time)=>Date.parse(day+'T'+time+':00+05:30'),iso=(day,time)=>new Date(ist(day,time)).toISOString(),endOf=day=>day+'T18:29:59.999Z';
+const now=ist('2027-01-10','16:00');
+
+test('a tick sends the shown revision once; an unconfirmed one is looked up, never repeated',async()=>{
+ const sent=[],checks=[];let fail='',found=false;
+ const actions=createTaskActions(onSend=>({change:async(item,action,{key})=>{if(fail==='before')throw Error('gate');onSend();sent.push([item.id,item.revision,action.op,key]);if(fail)throw Error('lost');return {id:item.id,kind:'task',revision:item.revision+1};},
+  reconcile:async original=>{checks.push([original.key,original.method,original.expectedRevision]);if(!found)throw Error('unknown');return {};}}),()=>'key-'+sent.length,()=>now);
+ const state=actions.getSnapshot,target={id:'t',title:'Water plants',due:endOf('2027-01-10'),priority:'normal',revision:3};
+ assert.equal(await actions.tick(target),'saved');assert.equal(state().changed,1);const {last}=state();assert.deepEqual([last.state,last.task.revision],['done',4]);
+ assert.equal(await actions.tick(target),'refused');assert.equal(sent.length,1,'a row still showing revision 3 sends nothing');
+ await actions.undo(last.task);assert.deepEqual(sent[1],['t',4,'reopen','key-1'],'undo acts on the revision just written');
+ fail='before';assert.equal(await actions.tick({...target,revision:5}),'refused');assert.equal(state().phase,'refused');assert.equal(state().changed,2);
+ fail='after';assert.equal(await actions.tick({...target,revision:5}),'unconfirmed');assert.equal(state().changed,3,'the list is reread');
+ assert.equal(await actions.tick({...target,id:'other'}),'refused');assert.equal(sent.length,3,'nothing else is sent while one change is unconfirmed');
+ assert.equal(await actions.check(),false);assert.equal(state().phase,'idle');assert.equal(state().unknown,true);assert.deepEqual(checks,[['key-2','PATCH',6]]);assert.equal(sent.length,3);
+ await actions.tick({...target,revision:5});found=true;assert.equal(await actions.check(),true);assert.equal(state().last.task.revision,6);assert.equal(sent.length,4);
+});
+
+test('a repeating task is ticked only when undoing it leaves every later date alone',()=>{
+ const due=day=>({due:endOf(day)});
+ assert.equal(canTick(due('2027-01-10'),now),true);
+ for(const [day,repeat] of [['2027-01-10','day/1///2026-12-01'],['2027-01-01','week/2/15//2026-12-28'],['2027-01-31','month/1///2026-10-31']])assert.equal(canTick({...due(day),repeat},now),true,repeat);
+ // A month end held to a shorter month would forget the 31st, and a last date drops its rule.
+ assert.equal(canTick({...due('2027-02-28'),repeat:'month/1///2027-01-31'},ist('2027-02-28','09:00')),false);
+ assert.equal(canTick({...due('2027-01-10'),repeat:'day/1//2027-01-10/2027-01-01'},now),false);
+});
+
+test('the homepage reply has two forms, and "All done" counts goals and hidden tasks',()=>{
+ const row=(id,extra)=>({id,kind:'task',title:id,due:endOf('2027-01-10'),priority:'normal',status:'open',deleted:false,revision:2,updatedAt:iso('2027-01-09','09:00'),milestones:[],...extra});
+ const finished=(id,extra)=>row(id,{status:'complete',updatedAt:iso('2027-01-10','11:00'),...extra});
+ const items=[...['a','b','c','d','e','f'].map(id=>row(id)),row('timed',{due:iso('2027-01-10','09:00')}),row('old',{due:endOf('2027-01-08')}),finished('done'),finished('later',{due:endOf('2027-01-12')}),finished('undated',{due:null}),finished('before',{updatedAt:iso('2027-01-09','23:59')}),finished('gone',{deleted:true})];
+ const first=projectDailyPriorities(items,now),second=projectDailyPriorities(items,now,true);
+ assert.deepEqual(Object.keys(first),['mode','observedAt','horizonDays','overdue','today','upcoming','milestones']);assert.ok(first.today.items.every(x=>!('revision' in x)),'an open older tab still reads the first form');
+ for(const form of [first,second])assert.deepEqual(decodeDailyPriorities(JSON.parse(JSON.stringify(form))),form);
+ assert.equal(decodeDailyPriorities({...first,done:second.done}),null);assert.equal(decodeDailyPriorities({...second,mode:first.mode}),null);
+ assert.equal(second.carried,1,'an item due earlier today is not carried over');assert.deepEqual(second.done.items.map(x=>x.id).sort(),['done','later','undated']);
+ assert.deepEqual(dayRows(second,[],now).map(x=>[x.id,x.doneAt!==null]),[['old',false],['timed',false],['a',false],['b',false],['c',false],['done',true]]);
+ assert.deepEqual(dayTotals(second,[],now),{carried:1,open:8,done:1,cleared:false});assert.equal(dayTotals(first,[],now).cleared,false);
+ const cleared=extra=>dayTotals(projectDailyPriorities([finished('done'),...extra],now,true),[],now).cleared;
+ assert.equal(cleared([]),true);assert.equal(cleared([row('goal',{kind:'goal'})]),false,'a goal due today is still open');assert.equal(cleared([row('next',{due:endOf('2027-01-11')})]),true);
+ const week=weekAhead(second,[],now);assert.deepEqual(week.days.map(d=>d.items.filter(x=>x.done).map(x=>x.id)),[['done'],[],['later'],[],[],[],[]]);assert.equal(week.beyond,2,'finished tasks are not counted as missing');
+ // A change shows in its place before the summary is read again.
+ const task={id:'b',title:'b',due:endOf('2027-01-10'),priority:'normal',revision:3},result=state=>[{task,state,at:now,next:null,settled:false}];
+ assert.deepEqual(dayRows(second,result('done'),now).map(x=>x.id),dayRows(second,[],now).map(x=>x.id));assert.ok(!dayRows(second,result('gone'),now).some(x=>x.id==='b'));
+});

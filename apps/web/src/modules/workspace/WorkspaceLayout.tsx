@@ -8,6 +8,7 @@ import {useDismiss} from '../../core/use-dismiss';
 import {useWorthSaying} from '../../core/use-worth-saying';
 import {PageBar,useHistoryDepth} from './PageBar';
 import type {HomeShortcuts} from './home-shortcuts';
+import type {TaskActions} from '../productivity/task-actions';
 import type {QuickAdd} from '../productivity/quick-add';
 import type {PublicNews} from './public-news';
 import {festivalImage} from '../intelligence/festival-images';
@@ -25,7 +26,7 @@ import './workspace-home.css';
 import './workspace-screens.css';
 import './hover-lift.css';
 export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode}>;
-export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;shortcuts?:HomeShortcuts}>;
+export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;tasks?:TaskActions;shortcuts?:HomeShortcuts}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 export interface PreferencesPort {subscribe(listener:()=>void):()=>void;getSnapshot():PreferenceState;change(next:Readonly<Omit<Preferences,'revision'>>,expectedRevision:number):void;}
 const presentation=Object.freeze({theme:'dark' as const,density:'comfortable' as const});

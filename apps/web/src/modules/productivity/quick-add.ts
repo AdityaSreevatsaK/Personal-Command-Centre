@@ -38,13 +38,14 @@ export function createQuickAdd(open:(onSend:()=>void)=>ProductivityClient,newKey
  return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,submit:(form:FormData)=>{void submit(form);},check:()=>{void check();}});
 }
 // The planner's client, scoped transports and per-write admission check, unchanged.
-// Nothing is requested until a task is submitted.
-export function createHomeQuickAdd(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch):QuickAdd{
- const path=controllerPath('getProductivityWriteStatus'),read=featureTransport(session,instanceKey,'productivity',p=>p===path,transport);
+// Nothing is requested until the owner makes a change. `reads` admits further planner reads.
+export function createHomeProductivityClient(session:FeatureSession,instanceKey:string,onSend:()=>void,transport:typeof fetch=fetch,reads:(path:string)=>boolean=()=>false):ProductivityClient{
+ const path=controllerPath('getProductivityWriteStatus'),read=featureTransport(session,instanceKey,'productivity',p=>p===path||reads(p),transport);
  const csrf=()=>session.canAccess(instanceKey,'productivity')?session.csrfFor(instanceKey):null,gate=Object.freeze({enabled:true,migration:false});
- return createQuickAdd(onSend=>{
-  const write=createScopedProductivityWrite({verify:signal=>session.verifyFeature(instanceKey,'productivity',signal),csrf,invalidate:()=>session.invalidate(instanceKey)},(input,init)=>{onSend();return transport(input,init);});
-  const check=async(signal:AbortSignal)=>{try{return decodeProductivityWriteStatus(await readData(read,path,signal));}catch{return null;}};
-  return createProductivityClient(()=>csrf()??'',createProductivityDispatch({read,write,check,current:()=>gate,deny(){},loseMigration(){}}),()=>csrf()??'');
- });
+ const write=createScopedProductivityWrite({verify:signal=>session.verifyFeature(instanceKey,'productivity',signal),csrf,invalidate:()=>session.invalidate(instanceKey)},(input,init)=>{onSend();return transport(input,init);});
+ const check=async(signal:AbortSignal)=>{try{return decodeProductivityWriteStatus(await readData(read,path,signal));}catch{return null;}};
+ return createProductivityClient(()=>csrf()??'',createProductivityDispatch({read,write,check,current:()=>gate,deny(){},loseMigration(){}}),()=>csrf()??'');
+}
+export function createHomeQuickAdd(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch):QuickAdd{
+ return createQuickAdd(onSend=>createHomeProductivityClient(session,instanceKey,onSend,transport));
 }

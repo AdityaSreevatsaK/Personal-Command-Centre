@@ -1,5 +1,5 @@
 import {eventCoversDay,type CalendarEvent} from '../../../../../packages/shared-core/calendar';
-import {indiaDateKey,type DailyPriorities,type DeadlinePriority} from '../../../../../packages/shared-core/daily-overview';
+import {comparePriorities,indiaDateKey,type DailyPriorities,type DeadlinePriority} from '../../../../../packages/shared-core/daily-overview';
 import {occurrenceOn} from '../../../../../packages/shared-core/recurrence';
 import {repeatsOn} from '../productivity/planner-focus';
 import {festivalTitle} from '../intelligence/festival-year-model';
@@ -7,8 +7,9 @@ import {festivalTitle} from '../intelligence/festival-year-model';
 // Every reviewed calendar date in those days is listed, not only major festivals.
 const DAY=86400000;
 export type WeekFestival=Readonly<{id:string;title:string;date:string}>;
-// `upcoming` marks a later repeat of a listed task, not yet its current one.
-export type WeekItem=DeadlinePriority&Readonly<{upcoming?:true}>;
+// `upcoming` marks a later repeat of a listed task, not yet its current one. `done` marks a
+// task finished today, which keeps its place for the rest of the day.
+export type WeekItem=DeadlinePriority&Readonly<{upcoming?:true;done?:true}>;
 export type WeekDay=Readonly<{date:string;items:readonly WeekItem[];festivals:readonly WeekFestival[];events:readonly CalendarEvent[]}>;
 // The summary lists only the first few deadlines, so whatever the strip cannot
 // place on a day is counted as beyond, never silently dropped.
@@ -20,9 +21,11 @@ export function weekLine({beyond,empty}:Pick<Week,'beyond'|'empty'>,{waiting,kno
  if(beyond>0)return beyond+' more in your planner';
  return empty&&complete?'Nothing is due in the next seven days':'Times in IST';
 }
-export function weekAhead(data:Pick<DailyPriorities,'today'|'upcoming'>|null,festivals:readonly WeekFestival[],now:number,events:readonly CalendarEvent[]=[]):Week{
+export function weekAhead(data:Pick<DailyPriorities,'today'|'upcoming'|'done'>|null,festivals:readonly WeekFestival[],now:number,events:readonly CalendarEvent[]=[]):Week{
  const known=data?[...data.today.items,...data.upcoming.items]:[],total=data?data.today.total+data.upcoming.total:0;
- const days=Array.from({length:7},(_,offset):WeekDay=>{const date=indiaDateKey(now+offset*DAY);return {date,items:[...known.filter(item=>indiaDateKey(Date.parse(item.due))===date),...known.filter(item=>repeatsOn(item,date,now)).map(item=>({...item,due:occurrenceOn(item.due,date),upcoming:true as const}))],festivals:festivals.filter(festival=>festival.date===date).map(({id,title,date})=>({id,title:festivalTitle({id,title}),date})),events:events.filter(event=>eventCoversDay(event,date))};});
- const placed=days.reduce((sum,day)=>sum+day.items.filter(item=>!item.upcoming).length,0);
+ // One already overdue when it was finished had left the strip by then.
+ const done=(data?.done?.items??[]).flatMap(({doneAt,due,...item}):WeekItem[]=>due!==null&&due>=doneAt?[{...item,due,done:true}]:[]);
+ const days=Array.from({length:7},(_,offset):WeekDay=>{const date=indiaDateKey(now+offset*DAY);return {date,items:[...[...known,...done].filter(item=>indiaDateKey(Date.parse(item.due))===date).sort(comparePriorities),...known.filter(item=>repeatsOn(item,date,now)).map(item=>({...item,due:occurrenceOn(item.due,date),upcoming:true as const}))],festivals:festivals.filter(festival=>festival.date===date).map(({id,title,date})=>({id,title:festivalTitle({id,title}),date})),events:events.filter(event=>eventCoversDay(event,date))};});
+ const placed=days.reduce((sum,day)=>sum+day.items.filter(item=>!item.upcoming&&!item.done).length,0);
  return {days,beyond:total-placed,empty:total===0&&days.every(day=>day.festivals.length+day.events.length===0)};
 }
