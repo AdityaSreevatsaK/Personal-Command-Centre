@@ -7,12 +7,13 @@ import {plannerLines,todayPrioritySummary} from './home-priorities';
 import {clockLabel,greetingAt,greetingEms,skyAt,type SkyStyle} from './sky-model';
 import {upcomingFestivals} from './home-briefing';
 import type {HomeShortcuts} from './home-shortcuts';
-import {weekAhead} from './home-week';
+import {QUIET_MS,useSteadyHeight,useTroubled} from './home-loading';
+import {weekAhead,weekLine} from './home-week';
 import {calendarNotice,TodayEvents} from '../calendar/CalendarViews';
 import {useCalendar,type CalendarClient} from '../calendar/calendar-client';
 import {HomeIcon,type HomeIconName} from './HomeIcon';
 import {SkyScene} from './HomeSky';
-import {Festivals,NewsBriefing,Note,QuickAddTask,Shortcuts,WeekAhead} from './HomeCards';
+import {Festivals,NewsBriefing,Note,Placeholder,QuickAddTask,Shortcuts,WeekAhead} from './HomeCards';
 import type {NewsRefresh,PublicNews} from './public-news';
 import {useNewsRefresh} from './use-news-refresh';
 import {useWorthSaying} from '../../core/use-worth-saying';
@@ -30,8 +31,6 @@ function PriorityRow({item,observedAt}:{item:DeadlinePriority;observedAt:string}
 }
 const notConnected:Reading<DailyOverviewData>=Object.freeze({data:null,pending:false,failure:null}),noBriefing:Reading<View>=Object.freeze({data:null,pending:false,failure:null}),notRefreshing:NewsRefresh=Object.freeze({running:false,automatic:false,result:null});
 const idle=()=>()=>{};
-// The first automatic retry starts after two seconds, so one failed read usually recovers unseen.
-const QUIET_RETRY_MS=3000;
 export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festivalImage,sky:style='living',destinations,displayName,calendar}:{calendar?:CalendarClient|undefined;displayName?:string|undefined;port?:DailyOverviewPort|undefined;briefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;weather?:ReactNode;festivalImage?:FestivalPicture|undefined;sky?:SkyStyle;destinations:readonly Destination[]}){
  const [now,setNow]=useState(Date.now),reading=useSyncExternalStore(port?.subscribe??idle,port?.getSnapshot??(()=>notConnected));
  const news=useSyncExternalStore(briefing?.briefing.subscribe??idle,briefing?.briefing.getSnapshot??(()=>noBriefing)),refreshing=useSyncExternalStore(briefing?.refreshing.subscribe??idle,briefing?.refreshing.getSnapshot??(()=>notRefreshing));
@@ -41,31 +40,40 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const {data:summary,pending,failure}=reading,settled=!port||!pending;
  // The refresh waits for the planner summary, so the two never compete.
  useNewsRefresh(briefing,settled,news.pending);
+ // A check the owner asked for says so; the page's own checks stay silent.
+ const [asked,setAsked]=useState(false);
+ useEffect(()=>{if(!pending)setAsked(false);},[pending]);
  const reload=useCallback(()=>port?.load(),[port]);
  const expired=summary!==null&&indiaDateKey(Date.parse(summary.observedAt))!==indiaDateKey(now);
  const data=expired?null:summary;
  const priorities=todayPrioritySummary(data);
- // A read that timed out has already kept the page waiting long enough.
- const troubled=useWorthSaying(!pending&&!failure,!pending&&failure!==null,failure===null?null:failure==='timeout'?0:QUIET_RETRY_MS);
+ const troubled=useTroubled(reading),newsTroubled=useTroubled(news);
  const lines=plannerLines(reading,{expired,troubled,asOf:summary?formatPlannerTime(summary.observedAt):''});
  const sky=skyAt(now),next=data?[...data.today.items,...data.upcoming.items].find(item=>Date.parse(item.due)>now):undefined;
  const today=indiaDateKey(now),greeting=greetingAt(now)+(displayName?', '+displayName:'')+'.';
  // The card shows the first three.
  const festivals=useMemo(()=>news.data?upcomingFestivals(news.data,Date.parse(today+'T12:00:00+05:30'),7):[],[news.data,today]);
  const events=useCalendar(calendar);
- const week=weekAhead(data,news.data?.calendar.data??[],now,events.data?.events);
- const showWeek=week.days.some(day=>day.events.length>0)||data!==null||festivals.length>0||port!==undefined&&pending;
+ // The week fills in once, when the planner, festivals and calendar have all answered. After
+ // the planner has, a slower one is waited for only briefly.
+ const checking=data===null&&pending&&!lines.card,partial=news.data===null&&news.pending&&!newsTroubled||events.state==='loading';
+ const late=useWorthSaying(!partial,false,checking?null:QUIET_MS),weekWaiting=port!==undefined&&(checking||partial&&!late);
+ const week=weekWaiting?weekAhead(null,[],now):weekAhead(data,news.data?.calendar.data??[],now,events.data?.events);
+ const complete=(!briefing||news.data?.calendar.data!=null)&&(events.state==='none'||events.state==='ready');
+ const showWeek=port!==undefined||festivals.length>0||week.days.some(day=>day.events.length>0);
+ // Milestones and calendar events join the planner column later, so it holds its height for them too.
+ const column=useSteadyHeight<HTMLDivElement>('planner',data===null||events.state==='loading',data!==null&&!pending&&!failure&&events.state!=='loading');
  return <section className="home-overview" aria-label="Dashboard overview" data-overview={!port?'not-connected':pending?'loading':!data?'unavailable':failure?'stale':'ready'}>
   <div className="home-greeting" data-sky={style} data-phase={sky.phase}>{style==='living'&&<SkyScene sky={sky}/>}
    <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2 style={{'--greeting-ems':greetingEms(greeting)} as CSSProperties}>{greeting}</h2>{port&&<p className="home-sentence">{data?<a href={todayHref}>{lines.banner}</a>:lines.banner||'\u00a0'}</p>}</div>
    <div className="home-aside">{next&&<a className="home-next" href={workspaceHref('productivity',{view:next.kind,id:next.id})!}><strong>Next</strong> {next.title}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</a>}<div className="home-clock"><strong>{clockLabel(sky.minute)}</strong><span>{sky.next.kind} in Bengaluru at {clockLabel(sky.next.minute)}</span></div></div>
   </div>
   <nav className="home-destinations" aria-label="Your destinations">{destinations.filter(item=>item.id!=='automation').map(item=>{const href=workspaceHref(item.id);return href?<a key={item.id} className="home-destination" href={href} title={item.description}><span><HomeIcon name={item.icon}/></span><strong>{item.title}</strong></a>:null;})}<a className="home-destination home-entertainment" href="https://taiyous-shared-core.pages.dev/" rel="noreferrer" referrerPolicy="no-referrer"><span><HomeIcon name="entertainment"/></span><strong>Entertainment</strong></a></nav>
-  {(port||weather)&&<div className="home-row">{port&&<div className="home-column home-main"><section className="home-panel home-today home-hit-panel" aria-label="Today's priorities"><div className="home-card-heading"><h3><a className="home-stretch" href={todayHref}>Today's priorities</a></h3>{priorities&&<p className="home-priority-counts"><span data-attention={priorities.overdue>0}><strong>{priorities.overdue}</strong> overdue</span><span><strong>{priorities.today}</strong> due today</span></p>}</div>{!data||!priorities?<><Note icon="planner" busy={pending} live>{lines.card}</Note>{!pending&&<button type="button" onClick={port.load}>{failure?'Try again':'Refresh'}</button>}</>:<><small className={lines.stale?'home-stale':undefined} role="status">{lines.card}</small>{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}{priorities.items.length>0?<><ul>{priorities.items.map(item=><PriorityRow key={item.kind+':'+item.id} item={item} observedAt={data.observedAt}/>)}</ul>{priorities.hidden>0&&<p>{priorities.hidden} more {priorities.hidden===1?'deadline':'deadlines'} in your planner.</p>}</>:<Note icon="sun">No overdue or due-today open items.</Note>}</>}<TodayEvents view={events} now={now} href={briefing===undefined?null:workspaceHref('calendar')}/>{quickAdd&&<QuickAddTask port={quickAdd} now={now} onSaved={reload}/>}</section>
+  {(port||weather)&&<div className="home-row">{port&&<div ref={column.ref} {...column.hold} className="home-column home-main"><section className="home-panel home-today home-hit-panel" aria-label="Today's priorities" aria-busy={checking&&!asked}><div className="home-card-heading"><h3><a className="home-stretch" href={todayHref}>Today's priorities</a></h3>{priorities&&<p className="home-priority-counts"><span data-attention={priorities.overdue>0}><strong>{priorities.overdue}</strong> overdue</span><span><strong>{priorities.today}</strong> due today</span></p>}</div>{!data||!priorities?pending?<Placeholder shape="today">{(lines.card||asked)&&<Note icon="planner" live>{lines.card||'Checking your planner…'}</Note>}</Placeholder>:<><Note icon="planner" live>{lines.card}</Note><button type="button" onClick={()=>{setAsked(true);port.load();}}>{failure?'Try again':'Refresh'}</button></>:<><small className={lines.stale?'home-stale':undefined} role="status">{lines.card}</small>{priorities.items.length>0?<><ul>{priorities.items.map(item=><PriorityRow key={item.kind+':'+item.id} item={item} observedAt={data.observedAt}/>)}</ul>{priorities.hidden>0&&<p>{priorities.hidden} more {priorities.hidden===1?'deadline':'deadlines'} in your planner.</p>}</>:<Note icon="sun">No overdue or due-today open items.</Note>}{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}</>}<TodayEvents view={events} now={now} href={briefing===undefined?null:workspaceHref('calendar')}/>{quickAdd&&<QuickAddTask port={quickAdd} now={now} onSaved={reload}/>}</section>
   {data&&data.milestones.total>0&&<section className="home-panel home-milestones home-hit-panel" aria-label="Next milestones"><div className="home-card-heading"><h3><a className="home-stretch" href={workspaceHref('productivity')!}>Next milestones</a></h3><small>Goal deadlines, not milestone dates</small></div><ul>{data.milestones.items.map(milestone=><li className="home-priority-row home-hit" key={milestone.goalId}><span className="home-priority-mark"/><span><strong><a className="home-stretch" href={workspaceHref('productivity',{view:'goal',id:milestone.goalId})!}>{milestone.title}</a></strong><small>{milestone.goalTitle} · {milestone.remaining} unfinished</small></span><time>{formatPlannerDeadline(milestone.goalDue)}</time></li>)}</ul>{data.milestones.total>data.milestones.items.length&&<p>More dated goals in your planner.</p>}</section>}</div>}
    {weather&&<div className="home-column home-side">{weather}</div>}</div>}
-  {showWeek&&<WeekAhead week={week} known={data!==null} pending={pending} now={now} planner={port!==undefined} calendar={briefing!==undefined} notice={calendarNotice(events)}/>}
-  {briefing&&<div className="home-row"><NewsBriefing port={briefing} reading={news} refreshing={refreshing} now={now}/>{(festivals.length>0||news.pending)&&<div className="home-column home-side"><Festivals festivals={festivals.slice(0,3)} now={now} image={festivalImage} pending={news.pending}/></div>}</div>}
+  {showWeek&&<WeekAhead week={week} line={weekLine(week,{waiting:weekWaiting,known:data!==null,pending,complete})} waiting={weekWaiting} known={data!==null} now={now} planner={port!==undefined} calendar={briefing!==undefined} notice={calendarNotice(events)}/>}
+  {briefing&&<div className="home-row"><NewsBriefing port={briefing} reading={news} refreshing={refreshing} troubled={newsTroubled} now={now}/>{(festivals.length>0||news.pending&&news.data===null)&&<div className="home-column home-side"><Festivals festivals={festivals.slice(0,3)} now={now} image={festivalImage} pending={news.pending}/></div>}</div>}
   {shortcuts&&<Shortcuts port={shortcuts} quiet={settled&&!news.pending}/>}
  </section>;
 }

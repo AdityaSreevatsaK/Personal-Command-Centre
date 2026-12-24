@@ -3,6 +3,8 @@ const {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyDepth,prof
 const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
 const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
 const {plannerLines,todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
+const {newsLines}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
+const {weekLine}=require('../.build/apps/web/src/modules/workspace/home-week.js');
 const admitted=['intelligence','calendar','productivity','health','health-medical','gateway','finance','automation','notes','prompts','github'];
 const expected=['news','festivals','planner','wellness','wellness-medical','applications','finance','notifications','notes','prompts','github'];
 const at=address=>{const [pathname,fragment]=address.split('#');return {pathname:pathname||'/',hash:fragment===undefined?'':'#'+fragment};};
@@ -65,10 +67,28 @@ test('the planner lines stay silent during routine checks and never hide a failu
  assert.deepEqual(lines({}),normal);
  for(const failure of [null,'declined'])assert.deepEqual(lines({pending:true,failure}),normal,'a held value reads as normal during a routine check');
  for(const [data,expired] of [[null,false],[none,true]]){
-  assert.deepEqual(lines({data,pending:true},{expired}),['','Checking your planner…'],'no answer for today yet');
+  assert.deepEqual(lines({data,pending:true},{expired}),['',''],'no answer for today yet');
   assert.match(lines({data,pending:true,failure:'declined'},{expired,...trouble})[0],/^Still trying to reach your planner/);
   assert.match(lines({data,failure:'timeout'},{expired,...trouble})[0],/couldn’t be loaded: the server took too long/);
  }
  assert.match(lines({},{expired:true})[0],/^Today has changed/);
  for(const [reading,state] of [[{pending:true,failure:'declined'},/Still trying to update/],[{failure:'declined'},/Couldn’t update: the server declined/]]){const [banner,card]=lines(reading,trouble);assert.equal(banner,'Nothing due today. (as of 10:16 AM IST)');assert.match(card,state);}
+});
+test('the news card is silent through a routine load and first fetch, and explains a slow, requested or failed one',()=>{
+ const now=Date.parse('2027-01-10T09:00:00+05:30'),view=data=>({briefing:{data,freshness:{observedAt:'2027-01-10T03:00:00Z'}},sources:[{source:'s',nextAttemptAt:null}]}),empty=view(null),saved=view({items:[]});
+ const idle={running:false,automatic:false,result:null},fetching={running:true,automatic:true,result:null};
+ const lines=(reading,refreshing=idle,options={})=>{const {waiting,note,stale}=newsLines({data:null,pending:false,failure:null,...reading},refreshing,{troubled:false,slow:false,...options},now);return [waiting,note,stale];};
+ for(const failure of [null,'declined'])assert.deepEqual(lines({pending:true,failure}),[true,null,null],'first load');
+ for(const reading of [{},{pending:true},{pending:true,failure:'declined'}])assert.deepEqual(lines({data:saved,...reading},fetching),[false,null,null],'held stories read as normal');
+ assert.deepEqual(lines({data:empty}),[true,null,null],'an empty answer is not final while the first fetch is about to start');
+ assert.deepEqual(lines({data:empty},fetching),[true,null,null]);
+ assert.match(lines({data:empty},fetching,{slow:true})[1],/Fetching them now/);
+ const failed=lines({data:empty},{running:false,automatic:true,result:{ok:false,failure:'timeout'}});assert.equal(failed[0],false);assert.match(failed[1],/^Couldn’t fetch headlines: the server took too long/);
+ assert.match(lines({pending:true},idle,{troubled:true})[1],/^Still trying to load/);assert.match(lines({failure:'declined'},idle,{troubled:true})[1],/couldn’t be loaded: the server declined/);
+ assert.match(lines({data:saved,failure:'declined'},idle,{troubled:true})[2],/^Couldn’t update: the server declined/);
+});
+test('the week never says nothing is due before every source has answered',()=>{
+ const line=(state,week={})=>weekLine({beyond:0,empty:true,...week},{waiting:false,known:true,pending:false,complete:true,...state});
+ assert.equal(line({waiting:true}),'');assert.equal(line({complete:false}),'Times in IST');assert.match(line({}),/^Nothing is due/);
+ assert.match(line({known:false,pending:true}),/^Still trying/);assert.match(line({known:false}),/can’t be checked/);assert.equal(line({},{beyond:2,empty:false}),'2 more in your planner');
 });

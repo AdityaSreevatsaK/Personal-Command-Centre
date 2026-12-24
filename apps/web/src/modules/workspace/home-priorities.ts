@@ -9,12 +9,12 @@ export function prioritySentence(data:Readonly<{overdue:Readonly<{total:number}>
 }
 type Totals=NonNullable<Parameters<typeof prioritySentence>[0]>;
 // The banner line and the card's status line. A routine check is silent: the banner
-// stays empty until the first answer, and a held value reads as normal. `troubled`
+// and the card stay empty until the first answer, and a held value reads as normal. `troubled`
 // means updating has failed, or is taking long after a failure, and must be said.
 export function plannerLines({data,pending,failure}:Reading<Totals>,{expired,troubled,asOf}:Readonly<{expired:boolean;troubled:boolean;asOf:string}>):Readonly<{banner:string;card:string;stale:boolean}>{
  const sentence=expired?null:prioritySentence(data);
  if(sentence===null){
-  if(pending&&!troubled)return {banner:'',card:'Checking your planner…',stale:false};
+  if(pending&&!troubled)return {banner:'',card:'',stale:false};
   const text=pending?'Still trying to reach your planner…':expired&&!failure?'Today has changed. Refresh to check current deadlines.':'Your planner summary couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.';
   return {banner:text,card:text,stale:false};
  }
