@@ -66,7 +66,7 @@ export function createAuthStorage(db:AuthDatabase,key:CryptoKey,mark:CallbackMar
  const session:SessionStore={
   async authority(ownerId){try{if(!opaque(ownerId))return null;const r=await one('SELECT owner,issuer,subject,epoch,active,reconciled FROM auth_owner_authority WHERE owner=?',[ownerId]);return r&&r.owner===ownerId?authority(r):null;}catch{return null;}},
   async create(h,input,expected,now,maxActive){try{const s=structuredClone(input),a=structuredClone(expected);if(!secret(h)||!secret(s.csrf)||!secret(s.sessionId)||!instant(now)||s.issuedAtMs!==now||s.expiresAtMs-now!==SESSION_TTL_MS||maxActive!==MAX_ACTIVE_SESSIONS||!deriveOwnerPrincipal(s,a,null,now))return false;
-   return await changed(await sessionInsert(db,key,h,s,a,now,{sql:`(SELECT count(*) FROM auth_session WHERE owner=? AND revoked=0 AND expires_at>${DB_NOW} AND session_id NOT GLOB '${REMEMBERED_PREFIX}*')<?`,args:[s.ownerId,maxActive]}));
+   return await changed(await sessionInsert(db,key,h,s,a,now,{sql:`(SELECT count(*) FROM auth_session WHERE owner=? AND epoch=? AND revoked=0 AND expires_at>${DB_NOW} AND session_id NOT GLOB '${REMEMBERED_PREFIX}*')<?`,args:[s.ownerId,s.authorityEpoch,maxActive]}));
   }catch{return false;}},
   async read(h){try{const r=await read(h);return r?Object.freeze({session:r.session,authority:r.authority}):null;}catch{return null;}},
   async revoke(h,input,expected,now){try{const s=structuredClone(input),a=structuredClone(expected);if(!instant(now)||!deriveOwnerPrincipal(s,a,null,now))return false;
