@@ -1,7 +1,7 @@
 // The pages and cookies of a second trusted computer: setting it up at /join, keeping it
 // signed in, and signing it out. No scripts, and nothing from a request is ever shown.
 import type {RememberedBrowsers} from '../auth/remembered-browsers';
-import {REMEMBERED_TTL_MS,LINK_TTL_MS,isRememberedSession,rememberedBrowserId} from '../auth/remembered-browsers';
+import {REMEMBERED_TTL_MS,LINK_TTL_MS,rememberedBrowserId} from '../auth/remembered-browsers';
 import {randomSecret,secret} from '../auth/oidc-flow';
 import type {Principal} from '../auth/context';
 import {emptyBody} from './empty-body';
@@ -35,6 +35,7 @@ async function page(name:keyof typeof PAGES,now:number,cookies:readonly string[]
  return new Response(html,{status:words.status,headers:h});
 }
 function redirect(to:string,cookies:readonly string[]):Response{const h=headers();h.set('Location',to);for(const value of cookies)h.append('Set-Cookie',value);return new Response(null,{status:303,headers:h});}
+const refusal=(status:403|503,code:string)=>{const h=headers();h.set('Content-Type','application/json; charset=utf-8');return new Response(JSON.stringify({code}),{status,headers:h});};
 type Session=Readonly<{principal:Principal}>;
 export type RememberedHttpPorts=Readonly<{origin:string;browsers:RememberedBrowsers;resolve:(request:Request)=>Promise<Session|null>;auth:(request:Request)=>Promise<Response|null>;clock:()=>number}>;
 export function createRememberedHttp({origin,browsers,resolve,auth,clock}:RememberedHttpPorts){
@@ -93,19 +94,24 @@ export function createRememberedHttp({origin,browsers,resolve,auth,clock}:Rememb
     return redirect(path,[setCookie(SESSION,result.token,seconds),...(result.cookie===null?[]:[setCookie(REMEMBERED,result.cookie,REMEMBERED_TTL_MS/1000)])]);
    }catch{return null;}
   },
-  // Signing out on a remembered computer also ends its access. Without the cookie below, the
-  // next page visit would sign it straight back in.
+  // Signing out on a remembered computer also ends its access, whoever is signed in there.
+  // That comes first: otherwise the next page visit would sign it straight back in. When it
+  // cannot be done, nothing is changed and the answer is 503, so that it can be tried again.
   async signOut(request:Request):Promise<Response|null>{
    const kept=cookie(request,REMEMBERED),session=await resolve(request);
-   if(session?.principal.kind==='owner'&&isRememberedSession(session.principal.sessionId)&&!new URL(request.url).search&&await emptyBody(request)){
-    const id=rememberedBrowserId(session.principal.sessionId),ended=id!==null&&await browsers.cancel(id,'signed-out').catch(()=>false);
-    if(ended){const h=headers();for(const name of [SESSION,LOGIN,REMEMBERED])h.append('Set-Cookie',clear(name));return new Response(null,{status:204,headers:h});}
-    // The table could not be written: end at least this session, and drop the cookie here.
-    request=new Request(request.url,{method:'POST',headers:request.headers,signal:request.signal});
-   }
-   const response=await auth(request);
+   // The session check above includes the origin and the CSRF value.
+   if(session?.principal.kind!=='owner')return await auth(request);
+   const own=rememberedBrowserId(session.principal.sessionId),named=kept===null?null:await browsers.named(kept);
+   if(own===null&&named===null)return await auth(request);
+   if(new URL(request.url).search||!await emptyBody(request))return refusal(403,'FORBIDDEN');
+   let ended=false;
+   try{for(const id of new Set([own,named]))if(id!==null){const cancelled=await browsers.cancel(id,'signed-out');if(id===own)ended=cancelled;}}
+   // Without the table there is no remembered access to end.
+   catch{if(await browsers.ready().catch(()=>true))return refusal(503,'UNAVAILABLE');}
+   // The same transaction ended this session.
+   if(ended){const h=headers();for(const name of [SESSION,LOGIN,REMEMBERED])h.append('Set-Cookie',clear(name));return new Response(null,{status:204,headers:h});}
+   const response=await auth(new Request(request.url,{method:'POST',headers:request.headers,signal:request.signal}));
    if(kept===null||response?.status!==204)return response;
-   await browsers.forget(kept).catch(()=>{});
    const h=new Headers(response.headers);h.append('Set-Cookie',clear(REMEMBERED));return new Response(null,{status:204,headers:h});
   }
  });

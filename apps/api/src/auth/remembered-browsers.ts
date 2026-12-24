@@ -147,10 +147,8 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
    }
    return {state:'unavailable'};
   },
-  /** Cancels the browser this cookie belongs to, when it is still one of its two valid secrets. */
-  async forget(cookie:string):Promise<void>{
-   const h=await held(cookie),row=h&&await find(h);if(h&&row&&valid(row))await cancel(h.id,'signed-out');
-  },
+  /** The computer a cookie names. Whether its secret is still valid is not checked. */
+  async named(cookie:string):Promise<string|null>{return (await held(cookie))?.id??null;},
   async name(sessionId:string):Promise<string|null>{
    const id=rememberedBrowserId(sessionId);if(id===null)return null;
    const [r]=await run([stmt('SELECT id,epoch,sealed_name FROM auth_remembered_browser WHERE id=? AND owner=? AND cancelled_at IS NULL',[id,owner])]),row=rows(r)[0];return row?open(row):null;
