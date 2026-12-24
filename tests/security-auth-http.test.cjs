@@ -41,6 +41,13 @@ test('bounded persistent challenge and session admission with atomic authority, 
  f.db.exec('UPDATE auth_session SET revoked=1');const s=await f.login();f.db.exec('UPDATE auth_owner_authority SET reconciled=0');a.equal(await f.resolve(f.req('/api/v1/tasks','GET',{Cookie:s.session})),null);f.db.exec('UPDATE auth_owner_authority SET reconciled=1,epoch=2');a.equal(await f.resolve(f.req('/api/v1/tasks','GET',{Cookie:s.session})),null);
  const next=await f.begin();f.hook(stmts=>{if(stmts.some(x=>x.sql.startsWith('INSERT INTO auth_session')))f.db.exec('UPDATE auth_owner_authority SET epoch=3');});a.equal((await f.finish(next)).status,503);a.equal(f.db.prepare('SELECT count(*) n FROM auth_session').get().n,6);
 });
+test('sessions of an earlier authority epoch are refused and leave the limit of five to the current one',async t=>{
+ const f=await fixture(t),old=[];for(let i=0;i<5;i++)old.push(await f.login());f.db.exec('UPDATE auth_owner_authority SET epoch=2');
+ for(const s of old){a.equal((await f.handle(f.req(status,'GET',{Cookie:s.session}))).status,401);a.equal((await f.handle(f.post(logout,{Cookie:s.session,'X-CSRF-Token':s.csrf}))).status,403);}
+ const starts=[];for(let i=0;i<7;i++)starts.push(await f.begin());const results=await Promise.all(starts.map(f.finish));
+ a.deepEqual(results.map(r=>r.status).sort(),[303,303,303,303,303,503,503]);
+ a.deepEqual(f.db.prepare('SELECT epoch,revoked,count(*) n FROM auth_session GROUP BY epoch,revoked').all().map(r=>({...r})),[{epoch:1,revoked:0,n:5},{epoch:2,revoked:0,n:5}]);
+});
 test('row-bound encryption rejects copied or altered ciphertext and DB clock rejects expired rows',async t=>{
  const f=await fixture(t),x=await f.begin(),y=await f.begin();const rows=f.db.prepare('SELECT * FROM auth_login ORDER BY rowid').all();f.db.prepare('UPDATE auth_login SET sealed=? WHERE state_hash=?').run(rows[1].sealed,rows[0].state_hash);a.equal((await f.finish(x)).status,403);a.equal(f.calls(),0);a.equal((await f.finish(y)).status,303);
  const s=await f.login(),z=await f.login(),sr=f.db.prepare('SELECT * FROM auth_session ORDER BY rowid').all();f.db.prepare('UPDATE auth_session SET sealed_csrf=? WHERE token_hash=?').run(sr[2].sealed_csrf,sr[1].token_hash);a.equal(await f.resolve(f.req('/api/v1/tasks','GET',{Cookie:s.session})),null);a.ok(await f.resolve(f.req('/api/v1/tasks','GET',{Cookie:z.session})));
