@@ -188,7 +188,7 @@ async function sealed(t){
   writeMonth:async(month,revision,days)=>{const text=await box.seal(monthScope(month,revision),{days});f.db.prepare("INSERT OR REPLACE INTO wellness_record VALUES('owner',?,'health-day',?,?,?)").run(id,month,revision,text);return text.length;}};
 }
 const log=[{at:null,tags:[],fbs:99},{at:'07:10',tags:['fasting','medicine'],fbs:97,bp:[[128,84],[124,80]]},{at:'21:15',tags:[],weightG:70500,bp:[[131,85]]}];
-test('a day log is read, kept by every other save, import and delete, and cannot be sent as part of a day',async t=>{
+test('a day log is read, kept by every other save, import and delete, and is only sent beside a day',async t=>{
  const {decodeDays}=require('../.build/apps/web/src/modules/health/wellness-client');
  const f=await sealed(t),own={weightG:70500,steps:null,fbs:97,systolic:131,diastolic:85},day={date:'2026-01-30',...own,log},other={date:'2026-01-29',weightG:null,steps:5};
  await f.writeMonth('2026-01',1,[other,day]);
@@ -226,14 +226,62 @@ test('a month saves up to the table limit, and past it is refused as full with n
  a.deepEqual(await f.days(),[...days,last(123)]);
  a.equal((await f.put({command:'delete-day',profileId:f.id,date:month+'-01',expected:2})).data.saved,true,'a full month can be thinned out');
 });
+test('two readings on one day keep their values, and the day shows the newest',async t=>{
+ const {addSitting,removeSitting,fromLog,readingsIn}=require('../.build/apps/api/src/modules/health/wellness-log');
+ const f=await sealed(t),date='2026-01-30',load=async()=>(await f.days())[0],bp=(at,tags,...bp)=>({at,tags,bp});
+ const save=async(plan,expected)=>a.equal((await f.put({command:'save-day',profileId:f.id,...plan,expected})).data.saved,true);
+ // The day already has a typed pressure and sugar, without a time.
+ await save({day:{date,weightG:null,steps:4000,fbs:98,systolic:120,diastolic:79}},0);
+ const evening=bp('21:15',['unwell'],[141,90],[136,87]),morning=bp('07:10',['medicine'],[127,84],[124,81]);
+ await save(addSitting(await load(),date,evening),1);
+ // Logged later, but taken earlier: the evening stays the newest.
+ await save(addSitting(await load(),date,morning),2);
+ const both={date,weightG:null,steps:4000,fbs:98,systolic:139,diastolic:89,log:[bp(null,[],[120,79]),morning,evening]};
+ a.deepEqual(await load(),both,'the typed pressure is kept too');
+ a.deepEqual([...fromLog(await load())],['systolic','diastolic'],'the typed sugar can still be edited on the day');
+ a.deepEqual(readingsIn([await load()],date,date,'medicine').map(x=>x.sitting),[morning]);
+ // Another save of the day leaves the log out, and the log stays.
+ await save({day:{date,weightG:null,steps:5000,fbs:98,systolic:139,diastolic:89}},3);
+ let day=await load();a.deepEqual(day,{...both,steps:5000});
+ await save(removeSitting(day,day.log[2]),4);day=await load();
+ a.deepEqual([day.systolic,day.diastolic,day.log.length],[126,83,2]);
+ // A pressure changed by a release that only keeps the log is not lost by the next reading.
+ const changed=addSitting({...day,systolic:133,diastolic:85},date,bp('22:00',[],[118,77]));
+ a.deepEqual([changed.day.systolic,changed.log[0].bp,changed.log.length],[118,[[133,85]],4]);
+ // Taking the last reading away removes the log, and a day with nothing left is deleted.
+ await save(removeSitting({...day,log:[day.log[1]]},day.log[1]),5);a.deepEqual(await load(),{date,weightG:null,steps:5000,fbs:98});
+ const only=addSitting(null,date,morning);a.equal(removeSitting({...only.day,log:only.log},morning),null);
+ a.equal(addSitting({...only.day,log:Array(12).fill(morning)},date,morning),null,'a full day takes no more');
+});
+test('own ranges are saved, kept by an older page, removed on request and refused by halves',async t=>{
+ const f=await sealed(t),targets={heightMm:null,targetWeightG:null,targetSteps:null},range=(low,high)=>({low,high}),ranges={fbs:range(80,115),bp:{systolic:range(100,130),diastolic:range(65,84)}};
+ const save=(expected,change)=>f.put({command:'save-targets',profileId:f.id,targets,expected,...change});
+ a.equal((await save(1,{ranges})).data.saved,true);await save(2,{rbsRange:range(90,120)});
+ a.deepEqual((await f.profile()).ranges,ranges,'a page that does not know the ranges keeps them');
+ for(const bad of [{fbs:{low:80}},{fbs:range(80,126)},{pp:range(69,150)},{bp:{systolic:range(100,130)}},{bp:{systolic:range(100,140),diastolic:range(65,84)}},{}])a.equal((await save(3,{ranges:bad})).status,400,JSON.stringify(bad));
+ await save(3,{ranges:null});a.deepEqual(await f.storedProfile(),{name:'Synthetic One',...targets,rbsRange:range(90,120)});
+});
+test('own ranges rate sugar and pressure inside the general limits, which stay the same without them',()=>{
+ const {RANGE_LIMITS}=require('../.build/apps/api/src/modules/health/wellness'),{parsePressureRange}=require('../.build/apps/web/src/modules/health/wellness-series');
+ const range=(low,high)=>({low,high}),own={ranges:{fbs:range(80,115),pp:range(90,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}};
+ a.deepEqual([69,70,80,115,116,126].map(x=>rateSugar(x,'fbs',own).label),['Low','Below your range','Good','Good','Above your range','High']);
+ a.deepEqual([89,130,131,200].map(x=>rateSugar(x,'pp',own).label),['Below your range','Good','Above your range','High']);
+ a.deepEqual([[100,65],[130,84],[131,70],[99,70],[125,59],[140,70],[150,55]].map(([s,d])=>ratePressure(s,d,own).label),['Good','Good','Above your range','Below your range','Low','High','High']);
+ // The widest allowed range ends exactly where the general Low and High begin.
+ for(const key of ['fbs','pp']){const {min,max}=RANGE_LIMITS[key];a.deepEqual([min-1,min,max,max+1].map(x=>rateSugar(x,key).label==='Low'||rateSugar(x,key).label==='High'),[true,false,false,true],key);}
+ const {systolic:s,diastolic:d}=RANGE_LIMITS;
+ a.deepEqual([ratePressure(s.min-1,70),ratePressure(s.max+1,70),ratePressure(110,d.min-1),ratePressure(110,d.max+1)].map(x=>x.label),['Low','High','Low','High']);
+ a.deepEqual([ratePressure(s.min,d.min),ratePressure(s.max,d.max)].map(x=>x.label),['Normal','Above range']);
+ a.deepEqual(parsePressureRange(['100','130'],['65','84']),{range:own.ranges.bp,error:''});a.deepEqual(parsePressureRange(['',''],['','']),{range:null,error:''});
+ for(const typed of [[['100','130'],['','']],[['100',''],['65','84']],[['100','140'],['65','84']]])a.ok(parsePressureRange(...typed).error);
+});
 test('own ranges are read, kept by a rename and by saving targets, and never half accepted',async t=>{
  const {decodeProfileContent}=require('../.build/apps/api/src/modules/health/wellness'),{decodeOverview}=require('../.build/apps/web/src/modules/health/wellness-client');
  const f=await sealed(t),targets={heightMm:1723,targetWeightG:null,targetSteps:8765},range=(low,high)=>({low,high}),ranges={fbs:range(80,115),pp:range(90,160),bp:{systolic:range(100,130),diastolic:range(65,84)}},rbsRange=range(90,120);
  await f.writeProfile({name:'Synthetic One',...targets,rbsRange,ranges});
  const {data}=await f.get('');a.deepEqual(decodeOverview(data),data,'the browser accepts what the server sends');
  await f.put({command:'save-profile',profileId:f.id,slot:1,name:'Synthetic Renamed',expected:1});
- a.equal((await f.put({command:'save-targets',profileId:f.id,targets,ranges,expected:2})).status,400,'ranges cannot be sent yet');
- const cleared={heightMm:null,targetWeightG:null,targetSteps:null};
+  const cleared={heightMm:null,targetWeightG:null,targetSteps:null};
  await f.put({command:'save-targets',profileId:f.id,targets:cleared,rbsRange:null,expected:2});
  a.deepEqual(await f.storedProfile(),{name:'Synthetic Renamed',...cleared,ranges},'the ranges stay when everything else is removed');
  for(const bad of [{},null,{fbs:{low:80}},{fbs:range(80,null)},{fbs:range(115,115)},{fbs:range(9,115)},{bp:{systolic:range(100,130)}},{bp:{systolic:range(100,130),diastolic:{high:84}}},{rbs:range(90,120)}])a.equal(decodeProfileContent({name:'Synthetic',...targets,ranges:bad}),null,JSON.stringify(bad));
@@ -245,7 +293,7 @@ test('sugar and blood pressure ranges change exactly at their limits',()=>{
  a.deepEqual(pressures.map(([s,d])=>ratePressure(s,d).label),['Low','Low','Normal','Normal','Above range','Above range','Above range','High','High','High']);
 });
 test('random sugar is rated only against the person’s own range, inside the general low and high limits',()=>{
- const labels=(low,high)=>[69,70,low-1,low,high,high+1,199,200].map(x=>rateSugar(x,'rbs',{low,high}).label);
+ const labels=(low,high)=>[69,70,low-1,low,high,high+1,199,200].map(x=>rateSugar(x,'rbs',{rbsRange:{low,high}}).label);
  a.deepEqual(labels(90,120),['Low','Below your range','Below your range','Good','Good','Above your range','Above your range','High']);
  a.deepEqual(labels(70,199),['Low','Good','Low','Good','Good','High','Good','High'],'the widest range never hides Low or High');
  a.deepEqual([45,110,250].map(x=>rateSugar(x,'rbs')),[null,null,null],'without a range there is no label');

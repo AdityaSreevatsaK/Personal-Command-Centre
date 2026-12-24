@@ -1,17 +1,19 @@
 import React,{useState,type FormEvent,type UIEvent} from 'react';
+import {fromLog} from '../../../../api/src/modules/health/wellness-log';
 import {monthOf,VITAL_KEYS,type Vital,type WellnessDay,type WellnessDays,type WellnessProfile} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
-import {buildSeries,carriedIn,formatDay,formatRange,formatValue,kilograms,parseReading,parseSteps,parseWeight,planDaySave,rangeStart,rateWeight,sameDay,stepMarks,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
+import {buildSeries,carriedIn,formatDay,formatPressureRange,formatRange,formatValue,kilograms,parseReading,parseSteps,parseWeight,planDaySave,rangeStart,rateWeight,sameDay,stepMarks,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
 import {StretchPanel,WellnessChart} from './WellnessChart';
 import {PacerImportPanel} from './PacerImportPanel';
 import {StepStreaks} from './StepStreaks';
+import {LogForm,LoggedReadings} from './WellnessLog';
 import {Figure,hasPressure,hasSugar,PressureCell,SugarCell,VitalCharts,VitalFigures,vitalsText} from './WellnessVitals';
 import {bmiOf} from '../../../../api/src/modules/health/domain';
 import {ViewLink} from '../workspace/ViewLink';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {blocked,ChangedNotice,ConfirmDelete,TargetsForm,useCheckedSave,useOpeningFocus} from './WellnessForms';
 type Props={client:WellnessClient;write:WellnessWrite;profile:WellnessProfile;data:WellnessDays;today:string;fresh:boolean};
-type Open=Readonly<{kind:'add'|'import'|'targets'}>|Readonly<{kind:'edit'|'delete';day:WellnessDay}>|null;
+type Open=Readonly<{kind:'add'|'log'|'import'|'targets'}>|Readonly<{kind:'edit'|'delete';day:WellnessDay}>|null;
 const RANGES:readonly Readonly<{value:WellnessRange;label:string}>[]=[{value:7,label:'7 days'},{value:30,label:'30 days'},{value:90,label:'90 days'},{value:'all',label:'All time'}],BATCH=30;
 const amount=(day:WellnessDay,metric:'weightG'|'steps')=>day[metric]===null?'Not recorded':formatValue(day[metric],metric);
 const typedVitals=(day:WellnessDay|null)=>Object.fromEntries(VITAL_KEYS.map(key=>[key,day?.[key]===undefined?'':String(day[key])])) as Record<Vital,string>;
@@ -19,20 +21,23 @@ const READINGS:readonly Readonly<{key:Vital;label:string}>[]=[{key:'fbs',label:'
 function EntryForm({client,write,data,today,day,onDone}:Omit<Props,'fresh'|'profile'>&{day:WellnessDay|null;onDone:()=>void}){
  const [date,setDate]=useState(day?.date??today),[weight,setWeight]=useState(day?.weightG==null?'':String(day.weightG/1000)),[steps,setSteps]=useState(day?.steps==null?'':String(day.steps)),[error,setError]=useState(''),[vitals,setVitals]=useState(()=>typedVitals(day));
  const first=useOpeningFocus<HTMLInputElement>(),save=useCheckedSave(client,write,onDone),current=data.days.find(x=>x.date===date)??null,saved=day?null:current;
+ // A value that comes from a logged reading changes only with that reading.
+ const locked=fromLog(current),savedText=(key:'weightG'|Vital)=>{const value=current?.[key]??null;return value===null?'':String(key==='weightG'?value/1000:value);};
+ const typedText=(key:'weightG'|Vital,typed:string)=>!locked.has(key)?typed:day?savedText(key):'';
  // The saved day the typed values are based on, taken when the form opened or the day was picked.
  const [seen,setSeen]=useState<WellnessDay|null>(()=>day??current),changed=!sameDay(seen,current);
  const pick=(next:string)=>{setDate(next);setSeen(data.days.find(x=>x.date===next)??null);};
  const load=()=>{setWeight(current?.weightG==null?'':String(current.weightG/1000));setSteps(current?.steps==null?'':String(current.steps));setVitals(typedVitals(current));setError('');setSeen(current);};
  async function submit(event:FormEvent){
   event.preventDefault();
-  const typedWeight=weight.trim()?parseWeight(weight):null,typedSteps=steps.trim()?parseSteps(steps):null;
-  if(weight.trim()&&typedWeight===null){setError('Enter the weight in kilograms, for example 72.4.');return;}
+  const weightText=typedText('weightG',weight),typedWeight=weightText.trim()?parseWeight(weightText):null,typedSteps=steps.trim()?parseSteps(steps):null;
+  if(weightText.trim()&&typedWeight===null){setError('Enter the weight in kilograms, for example 72.4.');return;}
   if(steps.trim()&&typedSteps===null){setError('Enter the steps as a whole number, for example 8200.');return;}
   if(!date||date>today){setError('Choose a day that is not in the future.');return;}
   const readings:Partial<Record<Vital,number>>={};
   for(const {key,label} of READINGS){
-   if(!vitals[key].trim())continue;
-   const value=parseReading(vitals[key],key);
+   const text=typedText(key,vitals[key]);if(!text.trim())continue;
+   const value=parseReading(text,key);
    if(value===null){setError(label+': enter a whole number, for example '+(key==='systolic'?'120':key==='diastolic'?'80':'95')+'.');return;}
    readings[key]=value;
   }
@@ -44,16 +49,17 @@ function EntryForm({client,write,data,today,day,onDone}:Omit<Props,'fresh'|'prof
   if(plan)await save({command:'save-day',profileId:data.profileId,...plan});
  }
  return <form className="wellness-panel wellness-form" onSubmit={event=>void submit(event)} noValidate><h3>{day?'Edit '+formatDay(day.date):'Add an entry'}</h3>
-  <div className="wellness-fields"><label>Day<input ref={day?undefined:first} type="date" value={date} max={today} disabled={!!day} required onChange={event=>pick(event.target.value)}/></label><label>Weight in kg<input ref={day?first:undefined} inputMode="decimal" autoComplete="off" value={weight} maxLength={7} placeholder="Optional" onChange={event=>setWeight(event.target.value)}/></label><label>Steps<input inputMode="numeric" autoComplete="off" value={steps} maxLength={7} placeholder="Optional" onChange={event=>setSteps(event.target.value)}/></label></div>
-  <div className="wellness-fields">{READINGS.map(({key,label})=><label key={key}>{label}<input inputMode="numeric" autoComplete="off" value={vitals[key]} maxLength={4} placeholder="Optional" onChange={event=>setVitals({...vitals,[key]:event.target.value})}/></label>)}</div>
+  <div className="wellness-fields"><label>Day<input ref={day?undefined:first} type="date" value={date} max={today} disabled={!!day} required onChange={event=>pick(event.target.value)}/></label><label>Weight in kg<input ref={day&&!locked.has('weightG')?first:undefined} inputMode="decimal" autoComplete="off" value={locked.has('weightG')?savedText('weightG'):weight} disabled={locked.has('weightG')} maxLength={7} placeholder="Optional" onChange={event=>setWeight(event.target.value)}/></label><label>Steps<input ref={day&&locked.has('weightG')?first:undefined} inputMode="numeric" autoComplete="off" value={steps} maxLength={7} placeholder="Optional" onChange={event=>setSteps(event.target.value)}/></label></div>
+  <div className="wellness-fields">{READINGS.map(({key,label})=><label key={key}>{label}<input inputMode="numeric" autoComplete="off" value={locked.has(key)?savedText(key):vitals[key]} disabled={locked.has(key)} maxLength={4} placeholder="Optional" onChange={event=>setVitals({...vitals,[key]:event.target.value})}/></label>)}</div>
   {saved&&<p className="wellness-hint">This day already has {amount(saved,'weightG').toLowerCase().replace('not recorded','no weight')} and {amount(saved,'steps').toLowerCase().replace('not recorded','no steps')}.{vitalsText(saved)} A value you type replaces the saved one. A value you leave empty stays as it is.</p>}
+  {locked.size>0&&<p className="wellness-hint">A value you cannot change here comes from a logged reading. To change it, remove that reading under Logged readings and log it again.</p>}
   {day&&<p className="wellness-hint">Clearing a value removes it, so the day shows a gap.</p>}
   {changed&&<ChangedNotice saved={current?'Weight: '+amount(current,'weightG')+'. Steps: '+amount(current,'steps')+'.'+vitalsText(current):'nothing recorded for this day'} onLoad={load} onKeep={()=>setSeen(current)}/>}
   <p className="wellness-error" role="alert">{error}</p><div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={blocked(write)||changed}>Save entry</button><button type="button" onClick={onDone}>Cancel</button></div></form>;
 }
 // BMI, height and targets for one profile. Without what a colour needs, it says what to set.
 function BodyFigures({profile,days,busy,onEdit}:{profile:WellnessProfile;days:readonly WellnessDay[];busy:boolean;onEdit:()=>void}){
- const {heightMm,targetWeightG,targetSteps,rbsRange}=profile,weighed=days.filter(day=>day.weightG!==null).at(-1);
+ const {heightMm,targetWeightG,targetSteps,rbsRange,ranges}=profile,weighed=days.filter(day=>day.weightG!==null).at(-1);
  const bmi=heightMm!==null&&weighed?bmiOf(weighed.weightG!,heightMm):null;
  return <section className="wellness-panel wellness-targets" aria-label="Height and targets"><div className="wellness-heading"><h3>Height and targets</h3><button type="button" className="wellness-edit" aria-label="Edit height and targets" title="Edit height and targets" disabled={busy} onClick={onEdit}><HomeIcon name="edit"/></button></div>
   <dl className="wellness-figures">
@@ -61,7 +67,10 @@ function BodyFigures({profile,days,busy,onEdit}:{profile:WellnessProfile;days:re
    <Figure label="Height" value={heightMm===null?'Not set':heightMm/10+' cm'} detail={heightMm===null?'Set your height':undefined}/>
    <Figure label="Target weight" value={targetWeightG===null?'Not set':kilograms(targetWeightG)+' kg'} detail={targetWeightG===null?'Set a target weight':undefined}/>
    <Figure label="Target steps" value={targetSteps===null?'Not set':targetSteps.toLocaleString('en-GB')} detail={targetSteps===null?'Set a step target':undefined}/>
-   <Figure label="Good RBS range" value={rbsRange?formatRange(rbsRange):'Not set'} detail={rbsRange?undefined:'Set your own range'}/>
+  </dl>
+  <dl className="wellness-figures">
+   {([['FBS',ranges?.fbs],['PP',ranges?.pp],['RBS',rbsRange]] as const).map(([name,range])=><Figure key={name} label={'Good '+name+' range'} value={range?formatRange(range):'Not set'} detail={range?undefined:'Set your own range'}/>)}
+   <Figure label="Good BP range" value={ranges?.bp?formatPressureRange(ranges.bp):'Not set'} detail={ranges?.bp?undefined:'Set your own range'}/>
   </dl></section>;
 }
 export function WellnessRecords({client,write,profile,data,today,fresh,range,rangeHref}:Props&{range:WellnessRange;rangeHref:(range:WellnessRange)=>string}){
@@ -76,19 +85,21 @@ export function WellnessRecords({client,write,profile,data,today,fresh,range,ran
  if(open?.kind==='import')return <PacerImportPanel client={client} write={write} data={data} today={today} onClose={close}/>;
  const body=<BodyFigures profile={profile} days={days} busy={blocked(write)} onEdit={()=>setOpen({kind:'targets'})}/>;
  return <>
-  <div className="wellness-toolbar"><div className="wellness-segment" role="group" aria-label="Period">{RANGES.map(({value,label})=><ViewLink key={label} href={rangeHref(value)} selected={range===value}>{label}</ViewLink>)}</div><div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen({kind:'add'})}>Add entry</button><button type="button" disabled={busy} onClick={()=>setOpen({kind:'import'})}>Import a CSV file</button></div></div>
+  <div className="wellness-toolbar"><div className="wellness-segment" role="group" aria-label="Period">{RANGES.map(({value,label})=><ViewLink key={label} href={rangeHref(value)} selected={range===value}>{label}</ViewLink>)}</div><div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen({kind:'log'})}>Log a reading</button><button type="button" disabled={busy} onClick={()=>setOpen({kind:'add'})}>Add entry</button><button type="button" disabled={busy} onClick={()=>setOpen({kind:'import'})}>Import a CSV file</button></div></div>
   {open?.kind==='add'&&<EntryForm client={client} write={write} data={data} today={today} day={null} onDone={close}/>}
+  {open?.kind==='log'&&<LogForm client={client} write={write} data={data} today={today} onDone={close}/>}
   {open?.kind==='targets'&&<TargetsForm client={client} write={write} profile={profile} onDone={close}/>}
   {days.length===0?open===null&&<><div className="wellness-panel wellness-empty"><h3>No entries yet</h3><p>Add today’s weight, steps, blood sugar or blood pressure, or import your history from a CSV file.</p></div>{body}</>:<>
    <dl className="wellness-figures"><Figure label="Latest weight" value={weight.latest?kilograms(weight.latest.value)+' kg':'Not recorded'} detail={weight.latest?formatDay(weight.latest.date):period}/><Figure label="Weight change" value={weight.change===null?'Not available':(weight.change>0?'+':weight.change<0?'−':'')+kilograms(Math.abs(weight.change))+' kg'} detail={weight.change===null?(range==='all'?'Needs two records':'Needs two records '+period):(range==='all'?'First to latest record':'First to latest record '+period)}/><Figure label={steps.recorded===1?'Steps':'Average steps'} value={steps.average===null?'Not recorded':steps.average.toLocaleString('en-GB')} detail={steps.recorded===1?formatDay(steps.latest!.date):steps.recorded?'Over '+steps.recorded+' recorded days':period}/></dl>
    {body}
    <StepStreaks days={days} target={profile.targetSteps} today={today}/>
-   <VitalFigures days={days} today={today} rbsRange={profile.rbsRange}/>
+   <VitalFigures days={days} today={today} own={profile}/>
    <VitalCharts days={days} range={range} today={today} period={period}/>
    <div className="wellness-charts"><section className="wellness-panel" aria-label="Weight graph"><WellnessChart key={'w'+range} series={weightSeries} metric="weightG" name="Weight" title="Weight" goal={profile.targetWeightG} summary={weight} enters={carriedIn(days,'weightG',rangeStart(days,range,today),today)} empty={'No weight recorded '+period+'.'}/></section><section className="wellness-panel" aria-label="Steps graph"><WellnessChart key={'s'+range} series={stepSeries} metric="steps" name="Steps" title="Daily steps" goal={profile.targetSteps} summary={steps} empty={'No steps recorded '+period+'.'} trend={trendLine(days,'steps',stepSeries)} marks={stepMarks(days,range,today)} threshold={threshold} stretches={stretches} onThreshold={value=>setTarget(value===threshold?'':String(value))}/>{stepSeries.recorded>0&&<StretchPanel goal={profile.targetSteps} target={target} threshold={threshold} stretches={stretches} onTarget={setTarget}/>}</section></div>
+   <LoggedReadings client={client} write={write} data={data} own={profile} from={rangeStart(days,range,today)} today={today} period={period} busy={busy}/>
    <section className="wellness-panel" aria-label="Entries"><div className="wellness-heading"><h3>Entries</h3><small>{days.length.toLocaleString('en-GB')} {days.length===1?'day':'days'}</small></div>
     <div className="wellness-entry-scroll" tabIndex={0} role="region" aria-label="Entry list" onScroll={scrolled}><table className="wellness-entries"><thead><tr><th scope="col">Date</th><th scope="col">Weight</th><th scope="col">Steps</th>{sugar&&<th scope="col">Sugar (mg/dL)</th>}{pressure&&<th scope="col">BP (mmHg)</th>}<th scope="col"><span className="wellness-hidden">Actions</span></th></tr></thead><tbody>{newest.slice(0,shown).map(day=><tr key={day.date}>{open?.kind==='edit'&&open.day.date===day.date?<td colSpan={columns}><EntryForm client={client} write={write} data={data} today={today} day={open.day} onDone={close}/></td>:open?.kind==='delete'&&open.day.date===day.date?<td colSpan={columns}><ConfirmDelete label="Delete entry" question={<>Delete {formatDay(day.date)}? Weight: {amount(day,'weightG')}. Steps: {amount(day,'steps')}.{vitalsText(day)} Everything recorded for this day will be removed for good.</>} busy={busy} onCancel={close} onDelete={()=>void client.write({command:'delete-day',profileId:data.profileId,date:day.date,expected:data.revisions[monthOf(day.date)]??0}).then(done=>{if(done)close();})}/></td>
-     :<><th scope="row">{formatDay(day.date)}</th><td data-missing={day.weightG===null}>{amount(day,'weightG')}</td><td data-missing={day.steps===null}>{day.steps===null?'Not recorded':day.steps.toLocaleString('en-GB')}</td>{sugar&&<td data-missing={!hasSugar(day)}><SugarCell day={day} rbsRange={profile.rbsRange}/></td>}{pressure&&<td data-missing={!hasPressure(day)}><PressureCell day={day}/></td>}<td><span className="wellness-actions"><button type="button" disabled={busy} aria-label={'Edit '+formatDay(day.date)} onClick={()=>setOpen({kind:'edit',day})}>Edit</button><button type="button" disabled={busy} aria-label={'Delete '+formatDay(day.date)} onClick={()=>setOpen({kind:'delete',day})}>Delete</button></span></td></>}</tr>)}</tbody></table>
+     :<><th scope="row">{formatDay(day.date)}</th><td data-missing={day.weightG===null}>{amount(day,'weightG')}</td><td data-missing={day.steps===null}>{day.steps===null?'Not recorded':day.steps.toLocaleString('en-GB')}</td>{sugar&&<td data-missing={!hasSugar(day)}><SugarCell day={day} own={profile}/></td>}{pressure&&<td data-missing={!hasPressure(day)}><PressureCell day={day} own={profile}/></td>}<td><span className="wellness-actions"><button type="button" disabled={busy} aria-label={'Edit '+formatDay(day.date)} onClick={()=>setOpen({kind:'edit',day})}>Edit</button><button type="button" disabled={busy} aria-label={'Delete '+formatDay(day.date)} onClick={()=>setOpen({kind:'delete',day})}>Delete</button></span></td></>}</tr>)}</tbody></table>
      {shown<newest.length&&<button type="button" className="wellness-quiet" onClick={more}>Show more entries</button>}</div></section></>}
  </>;
 }

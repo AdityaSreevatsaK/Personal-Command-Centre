@@ -1,6 +1,6 @@
 // Turns recorded days into chart points. A point without a record is null, never zero.
 import {bmiOf,date,validValue} from '../../../../api/src/modules/health/domain';
-import {decodeSugarRange,HEIGHT_MM,METRICS,monthOf,RBS_RANGE,validReading,type SugarRange,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
+import {HEIGHT_MM,METRICS,monthOf,RANGE_LIMITS,RBS_RANGE,validReading,type OwnRanges,type PressureRange,type SugarRange,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type WellnessRange=7|30|90|'all';
 export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
 export type Series=Readonly<{unit:'day'|'week'|'month';points:readonly SeriesPoint[];recorded:number;total:number}>;
@@ -121,39 +121,55 @@ export const SUGAR_LIMITS={fbs:{low:70,above:111,high:126},pp:{low:70,above:140,
 export type Sugar=keyof typeof SUGAR_LIMITS|'rbs';
 // Blood pressure in mmHg. Low is under either number; the other bands start at either.
 export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},above:{systolic:120,diastolic:80},high:{systolic:140,diastolic:90}} as const;
+// The profile's own ranges, by the names it stores them under.
+export type Own=Readonly<{rbsRange?:SugarRange;ranges?:OwnRanges}>;
 // A raised number outweighs a low one.
 function band(high:boolean,above:boolean,low:boolean):Rating{
  if(high)return {level:'poor',label:'High'};
  if(above)return {level:'caution',label:'Above range'};
  return low?{level:'caution',label:'Low'}:{level:'good',label:'Normal'};
 }
-export function rateSugar(value:number,metric:Sugar,own?:SugarRange):Rating|null{
- if(metric==='rbs')return own?rateRandom(value,own):null;
- const limit=SUGAR_LIMITS[metric];return band(value>=limit.high,value>=limit.above,value<limit.low);
-}
 // RBS is taken at any time, whatever was eaten, so it is rated only against the person's
-// own range. The general Low and High limits come first, whatever that range is.
-function rateRandom(value:number,own:SugarRange):Rating{
- if(value<RBS_RANGE.min||value>RBS_RANGE.max)return band(value>RBS_RANGE.max,false,true);
- if(value>own.high)return {level:'caution',label:'Above your range'};
- return value<own.low?{level:'caution',label:'Below your range'}:{level:'good',label:'Good'};
+// own range and has no label without one.
+export function rateSugar(value:number,metric:Sugar,own:Own={}):Rating|null{
+ const range=metric==='rbs'?own.rbsRange:own.ranges?.[metric];
+ if(metric==='rbs')return range?rateOwn(value>RBS_RANGE.max,value<RBS_RANGE.min,value>range.high,value<range.low):null;
+ const limit=SUGAR_LIMITS[metric];
+ return range?rateOwn(value>=limit.high,value<limit.low,value>range.high,value<range.low):band(value>=limit.high,value>=limit.above,value<limit.low);
 }
-export function ratePressure(systolic:number,diastolic:number):Rating{
- const {low,above,high}=PRESSURE_LIMITS;
+// Against the person's own range. The general High and Low come first, whatever it is.
+function rateOwn(high:boolean,low:boolean,above:boolean,below:boolean):Rating{
+ if(high||low)return band(high,false,low);
+ if(above)return {level:'caution',label:'Above your range'};
+ return below?{level:'caution',label:'Below your range'}:{level:'good',label:'Good'};
+}
+export function ratePressure(systolic:number,diastolic:number,own:Own={}):Rating{
+ const {low,above,high}=PRESSURE_LIMITS,range=own.ranges?.bp;
+ if(range)return rateOwn(systolic>=high.systolic||diastolic>=high.diastolic,systolic<low.systolic||diastolic<low.diastolic,systolic>range.systolic.high||diastolic>range.diastolic.high,systolic<range.systolic.low||diastolic<range.diastolic.low);
  return band(systolic>=high.systolic||diastolic>=high.diastolic,systolic>=above.systolic||diastolic>=above.diastolic,systolic<low.systolic||diastolic<low.diastolic);
 }
 // Centimetres with at most one decimal, stored as millimetres.
 export function parseHeight(text:string):number|null{const s=text.trim();if(!/^\d{2,3}(?:\.\d)?$/.test(s))return null;const mm=Math.round(Number(s)*10);return mm>=HEIGHT_MM.min&&mm<=HEIGHT_MM.max?mm:null;}
-// The two typed ends of a person's own RBS range: both, or neither for no range.
-export function parseSugarRange(low:string,high:string):Readonly<{range:SugarRange|null;error:string}>{
- const typed=[low.trim(),high.trim()],{min,max}=RBS_RANGE,refuse=(error:string)=>({range:null,error});
+// The two typed ends of a person's own range: both, or neither for no range.
+export type TypedRange=Readonly<{range:SugarRange|null;error:string}>;
+export function parseRange(low:string,high:string,{min,max}:Readonly<{min:number;max:number}>,name:string):TypedRange{
+ const typed=[low.trim(),high.trim()],refuse=(error:string)=>({range:null,error});
  if(typed.every(end=>!end))return {range:null,error:''};
- if(typed.some(end=>!end))return refuse('Enter both the lowest and the highest good RBS, or neither.');
- if(!typed.every(end=>/^\d{2,3}$/.test(end)&&Number(end)>=min&&Number(end)<=max))return refuse('Enter the good RBS values as whole numbers from '+min+' to '+max+'.');
- const range=decodeSugarRange({low:Number(typed[0]),high:Number(typed[1])});
- return range?{range,error:''}:refuse('The lowest good RBS must be lower than the highest.');
+ if(typed.some(end=>!end))return refuse('Enter both the lowest and the highest good '+name+', or neither.');
+ if(!typed.every(end=>/^\d{2,3}$/.test(end)&&Number(end)>=min&&Number(end)<=max))return refuse('Enter the good '+name+' values as whole numbers from '+min+' to '+max+'.');
+ const range={low:Number(typed[0]),high:Number(typed[1])};
+ return range.low<range.high?{range,error:''}:refuse('The lowest good '+name+' must be lower than the highest.');
+}
+export const parseSugarRange=(low:string,high:string)=>parseRange(low,high,RBS_RANGE,'RBS');
+// Blood pressure is one reading, so its range needs all four numbers, or none.
+export function parsePressureRange(systolic:readonly [string,string],diastolic:readonly [string,string]):Readonly<{range:PressureRange|null;error:string}>{
+ const upper=parseRange(...systolic,RANGE_LIMITS.systolic,'upper blood pressure'),lower=parseRange(...diastolic,RANGE_LIMITS.diastolic,'lower blood pressure'),error=upper.error||lower.error;
+ if(error)return {range:null,error};
+ if(upper.range&&lower.range)return {range:{systolic:upper.range,diastolic:lower.range},error:''};
+ return {range:null,error:upper.range||lower.range?'Enter the good range for both blood pressure numbers, or for neither.':''};
 }
 export const formatRange=({low,high}:SugarRange)=>low+' to '+high+' mg/dL';
+export const formatPressureRange=({systolic,diastolic}:PressureRange)=>systolic.low+'/'+diastolic.low+' to '+systolic.high+'/'+diastolic.high+' mmHg';
 // Plain arithmetic over recorded days only.
 export function summarise(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Summary{
  const values=inRange(days,metric,rangeStart(days,range,today),today),latest=values.at(-1)??null;
