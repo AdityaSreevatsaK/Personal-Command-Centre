@@ -25,7 +25,6 @@ import {WellnessPage} from '../health/WellnessPage';
 import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
 import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
 import AutomationPanel from '../automation/AutomationPanel';
-import {CalendarPanel} from '../calendar/CalendarViews';
 type Host={session:SessionClient;instanceKey:string};
 const transport=(h:Host,id:FeatureId,allowed:(path:string)=>boolean)=>featureTransport(h.session,h.instanceKey,id,allowed);
 function GatewayHost({session,instanceKey,icons}:Host&{icons:LinkIconStore}){
@@ -88,7 +87,7 @@ function FinanceHost({session,instanceKey}:Host){
 // Pure factories: SessionGate selects the approved capability before invocation.
 export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
-  intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<><CalendarPanel/><ConnectedPublicIntelligence news={news} page="calendar"/></>}};},
+  intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<ConnectedPublicIntelligence news={news} page="calendar"/>}};},
   productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key),taskNotes=session.canAccess(key,'notes')?createTaskNotes(session,key):undefined;return {id:'productivity',title:'Tasks and goals',quickAdd,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd} taskNotes={taskNotes}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>};},
   notes:(key:string)=>{const note=createLibrary(session,key,'note'),prompt=createLibrary(session,key,'prompt');return {id:'notes',title:'Notes',content:<LibraryPage library={note}/>,secondary:{id:'prompts',title:'Prompt Library',content:<LibraryPage library={prompt}/>}};},
   gateway:(key:string)=>{const icons=createLinkIconStore(session,key);return {id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key} icons={icons}/>,shortcuts:createHomeShortcuts(session,key,icons)};},

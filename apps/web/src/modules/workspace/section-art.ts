@@ -4,7 +4,7 @@
 // '@tile' is that section's tile colour, used to cut detail out of the glyph.
 export type Shape=readonly [tag:'path'|'rect'|'circle',attributes:Readonly<Record<string,string|number>>];
 export type SectionArt=Readonly<{tile:string;shapes:readonly Shape[]}>;
-export type SectionIconName='overview'|'news'|'calendar'|'planner'|'notes'|'prompts'|'wellness'|'applications'|'finance'|'entertainment'|'notifications'|'weather'|'openitems'|'credits';
+export type SectionIconName='overview'|'news'|'festivals'|'calendar'|'planner'|'notes'|'prompts'|'wellness'|'applications'|'finance'|'entertainment'|'notifications'|'weather'|'openitems'|'credits';
 
 const white='#fff',cutout='@tile';
 const path=(d:string,fill=white,more:Shape[1]={}):Shape=>['path',{d,fill,...more}];
@@ -21,7 +21,11 @@ export const sectionArt:Readonly<Record<SectionIconName,SectionArt>>={
   path('M22.4 9.3a2.5 2.5 0 0 1 3.2 0l13.5 11.4a2.5 2.5 0 0 1 .9 1.9V37a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3V22.6a2.5 2.5 0 0 1 .9-1.9Z'),
   box(20,28,8,12,2,cutout)]},
  news:{tile:'#5d7391',shapes:[box(8,11,32,27,4),box(13,16,22,5,1.5,cutout),cut('M14.5 26.5h19M14.5 32h12',3)]},
- calendar:{tile:'#a87260',shapes:[
+ festivals:{tile:'#a87260',shapes:[
+  path('M24 6c5 5.5 6.5 8.7 6.5 11.5a6.5 6.5 0 0 1-13 0C17.5 14.7 19 11.5 24 6Z'),
+  path('M7 27h34c0 8-7 13-17 13S7 35 7 27Z'),
+  cut('M15 32.5h18',2.8)]},
+ calendar:{tile:'#5f69a6',shapes:[
   box(9,11,30,29,5),
   path('M15 8a2 2 0 0 1 2 2v3h-4v-3a2 2 0 0 1 2-2Zm18 0a2 2 0 0 1 2 2v3h-4v-3a2 2 0 0 1 2-2Z'),
   cut('M9 19h30',2.8),

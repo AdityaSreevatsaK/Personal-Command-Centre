@@ -28,6 +28,6 @@ test('APP-05 app pages get the app or sign-in, survive the sign-in round trip, a
  f.session(true);
  const back=await f.req('/','GET',{...visit,'Sec-Fetch-Site':'cross-site',Cookie:remembered.split(';')[0]});a.equal(back.status,303);a.equal(back.headers.get('Location'),'/wellness/sample-person');a.match(back.headers.get('Set-Cookie'),/^__Host-pcc-return=; .*Max-Age=0$/);
  for(const value of ['//evil.invalid','https://evil.invalid','/api/v1/auth/logout','/']){const r=await f.req('/','GET',{...visit,Cookie:'__Host-pcc-return='+value});a.equal(r.status,200);a.equal(r.headers.get('Location'),null);}
- for(const path of ['/','/news/sport','/festivals/hindu','/weather','/credits']){const r=await f.req(path,'GET',visit);a.equal(r.status,200);a.equal(await r.text(),'private app');a.match(r.headers.get('Content-Security-Policy'),/script-src 'self'/);a.equal(r.headers.get('Cache-Control'),'private, no-store');}
+ for(const path of ['/','/news/sport','/festivals/hindu','/calendar','/weather','/credits']){const r=await f.req(path,'GET',visit);a.equal(r.status,200);a.equal(await r.text(),'private app');a.match(r.headers.get('Content-Security-Policy'),/script-src 'self'/);a.equal(r.headers.get('Cache-Control'),'private, no-store');}
  for(const path of ['/unknown','/news?x=1','/_routes.json'])a.equal((await f.req(path)).status,404,path);
 });
