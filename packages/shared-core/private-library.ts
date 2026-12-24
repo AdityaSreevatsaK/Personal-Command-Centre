@@ -8,11 +8,12 @@ export type LibraryStamp=Readonly<{id:string;revision:number;createdAt:string;up
 export type LibraryItem=LibraryStamp&Readonly<{content:LibraryContent|null}>;
 export type LibraryPage=Readonly<{available:true;items:readonly LibraryItem[];nextCursor:string|null}>|Readonly<{available:false}>;
 export const LIBRARY_LIMITS=Object.freeze({title:200,bodyBytes:32768,tags:10,tag:40,records:500,page:50,requestBytes:72*1024});
-// One free-text note per planner task, stored under the task's id. Clearing
+// One free-text note per planner task or goal, stored under the item's id. Clearing
 // the text saves an empty note: a deleted record's id can never be used again.
+// The planner holds at most 200 of each, deleted ones included, so every item can have one.
 export type TaskNoteContent=Readonly<{body:string}>;
 export type TaskNote=LibraryStamp&Readonly<{content:TaskNoteContent|null}>;
-export const TASK_NOTE_LIMITS=Object.freeze({bodyBytes:8192,records:200,page:50});
+export const TASK_NOTE_LIMITS=Object.freeze({bodyBytes:8192,records:400,page:50});
 export const taskNotePath=(taskId?:string)=>'/api/v1/library/task-notes'+(taskId===undefined?'':'/'+taskId);
 const collections:Readonly<Record<LibraryKind,string>>=Object.freeze({note:'/api/v1/library/notes',prompt:'/api/v1/library/prompts'});
 export const libraryPath=(kind:LibraryKind,target?:string)=>collections[kind]+(target===undefined?'':'/'+target);
@@ -44,6 +45,11 @@ export function decodeTaskNote(v:unknown,taskId:string):Readonly<{available:fals
  const x=v.note;if(x===null)return {available:true,note:null};
  if(!exact(x,['id','revision','createdAt','updatedAt','content'])||!stamped(x)||x.id!==taskId||x.content!==null&&!taskNoteContent(x.content))return null;
  return {available:true,note:x as TaskNote};
+}
+// The ids of the items that have a note, and nothing of what the notes say.
+export function decodeTaskNoteIndex(v:unknown):Readonly<{available:false}|{available:true;noted:readonly string[]}>|null{
+ if(exact(v,['available'])&&v.available===false)return {available:false};
+ return exact(v,['available','noted'])&&v.available===true&&Array.isArray(v.noted)&&v.noted.length<=TASK_NOTE_LIMITS.records&&v.noted.every(isLibraryId)?{available:true,noted:v.noted as string[]}:null;
 }
 export function decodeLibraryPage(v:unknown,after:string|null):LibraryPage|null{
  if(exact(v,['available'])&&v.available===false)return {available:false};

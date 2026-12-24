@@ -45,19 +45,25 @@ export function createLibraryRoute(port:LibraryPort|null,current:(r:Request,c:Ap
   const url=new URL(r.url),m=/^\/api\/v1\/library\/(notes|prompts|task-notes)(?:\/([A-Za-z0-9_-]+))?$/.exec(url.pathname);if(!m)return fail('NOT_FOUND',id);
   const collection=collections[m[1] as keyof typeof collections],{kind}=collection,target=m[2],records=kind==='task-note'?taskNotes:store,reconcile=target==='reconcile',deadline=Math.min(c.scopeExpiresAtMs,c.requestNowMs+REQUEST_MS);
   if(target!==undefined&&!reconcile&&!isLibraryId(target))return fail('NOT_FOUND',id);
-  // Task notes are read one task at a time and are never deleted.
+  // A task note is read one at a time and never deleted. Without an id, only the ids of tasks that have one are listed.
   const one=kind==='task-note'&&target!==undefined&&!reconcile;
-  if(!(target===undefined?(kind==='task-note'?['POST']:['GET','POST']):reconcile?['POST']:one?['GET','PATCH']:['PATCH','DELETE']).includes(r.method))return fail('NOT_FOUND',id);
+  if(!(target===undefined?['GET','POST']:reconcile?['POST']:one?['GET','PATCH']:['PATCH','DELETE']).includes(r.method))return fail('NOT_FOUND',id);
   try{
    if(r.method==='GET'){
     let unknown=false;url.searchParams.forEach((_v,k)=>{if(k!=='cursor')unknown=true;});const after=url.searchParams.get('cursor');
     if(unknown||url.searchParams.getAll('cursor').length>1||after!==null&&!isLibraryId(after))return fail('INVALID_INPUT',id);
-    if(one&&url.search)return fail('INVALID_INPUT',id);
+    if(kind==='task-note'&&url.search)return fail('INVALID_INPUT',id);
     if(!records||!await records.ready())return await current(r,c)?ok({available:false}):fail('UNAVAILABLE',id);
     if(one){
      const found=await records.get(c,kind,target!,deadline);
      const note=found&&{id:found.id,revision:found.revision,createdAt:found.createdAt,updatedAt:found.updatedAt,content:found.value===null?null:taskNoteContent(found.value)};
      return await current(r,c)?ok({available:true,note}):fail('UNAVAILABLE',id);
+    }
+    if(kind==='task-note'){
+     // Sealing hides the text, not its length, so a cleared note is told apart without opening any.
+     const cleared=(await port!.box.seal({owner:c.principal.ownerId,kind,id:'cleared',revision:1},{body:''})).length;
+     const noted=await records.longer(c,kind,cleared,deadline);
+     return await current(r,c)?ok({available:true,noted}):fail('UNAVAILABLE',id);
     }
     const page=await records.list(c,kind,after,deadline);
     // A record that opens but breaks the content rules is reported, not guessed at.
