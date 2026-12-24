@@ -124,7 +124,7 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
   return out;
  }
  function paint(){
-  moved=false;const tone=tones(),lost=shots.get(sky.phase)?.failed===true,layers=hazy(look);host.dataset.lost=String(lost);put(handle,'display',ready&&!lost?'':'none');
+  moved=stale=false;const tone=tones(),waiting=performance.now()<repaintAt,lost=shots.get(sky.phase)?.failed===true,layers=hazy(look);host.dataset.lost=String(lost);put(handle,'display',ready&&!lost?'':'none');
   const brightness=look.brightness*(1+look.lift*weights.night),grade=look.saturation===1&&look.contrast===1&&brightness===1?'none':`saturate(${look.saturation.toFixed(3)}) contrast(${look.contrast.toFixed(3)}) brightness(${brightness.toFixed(3)})`;
   // Each picture's share of all those below it, so that overlapping ones make an exact average and never dip.
   let below=0;
@@ -133,17 +133,21 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
    for(const [land,image] of shot?.images??[]){put(image,'display',opacity>.002&&shot?.ready&&!lost&&(layers||land==='back'||land==='ridge')?'':'none');put(image,'opacity',opacity.toFixed(3));if(land!=='back')put(image,'filter',grade);}
   }
   put(hills,'filter',grade);
+  // New colours redraw the words and their shade too, so a preview changes them about nine times a second.
+  if(previewing&&waiting)stale=true;else{paintColours(tone);if(previewing)repaintAt=performance.now()+110;}
+  show(plate,look.plate);show(greyVeil,Math.max(look.plate*(.8-.12*look.fog),look.clouds*.9));show(deck.canvas,look.deck*.62);show(clouds.canvas,look.clouds*.9);
+  show(hazeFar,look.hazeFar);show(hazeMid,look.hazeMid);show(hazeNear,look.hazeNear);show(mistFar.canvas,look.mistFar);show(mistNear.canvas,look.mistNear);show(shafts.canvas,look.shafts);
+  paintStrips(tone,waiting);paintRain();paintBodies();
+ }
+ function paintColours(tone:Record<ToneName,Colour>){
   put(host,'background',`linear-gradient(180deg,${css(tone.skyTop)},${css(tone.skyMid)} 40%,${css(tone.skyLow)} 72%)`);
   const shaded=blend(tone.veil,tone.greyVeil,look.plate);
   put(banner,'--veil',css(blend(shaded,tone.greyShade,look.fog*.7)));put(banner,'--shade',css(blend(tone.shade,tone.greyShade,look.plate)));put(banner,'--shade-strength',(1-.5*look.fog).toFixed(2));
   put(host,'--grey-veil',css(blend(shaded,tone.greyShade,look.fog*.62)));put(host,'--haze',css(tone.haze));put(host,'--patch',css(tone.patch));
   put(plate,'background',`linear-gradient(180deg,${css(tone.plateTop)},${css(blend(tone.plateTop,tone.plateLow,.5))} 44%,${css(tone.plateLow)} 70%)`);
-  show(plate,look.plate);show(greyVeil,Math.max(look.plate*(.8-.12*look.fog),look.clouds*.9));show(deck.canvas,look.deck*.62);show(clouds.canvas,look.clouds*.9);
-  show(hazeFar,look.hazeFar);show(hazeMid,look.hazeMid);show(hazeNear,look.hazeNear);show(mistFar.canvas,look.mistFar);show(mistNear.canvas,look.mistNear);show(shafts.canvas,look.shafts);
-  paintStrips(tone);paintRain();paintBodies();
  }
- function paintStrips(tone:Record<ToneName,Colour>){
-  const waiting=performance.now()<repaintAt;let painted=false;stale=false;
+ function paintStrips(tone:Record<ToneName,Colour>,waiting:boolean){
+  let painted=false;
   for(const item of strips){
    if(item.canvas.style.display==='none')continue;
    if(item.tint&&waiting){stale=true;continue;}
