@@ -5,23 +5,27 @@ const {DatabaseSync}=require('node:sqlite');
 const {createAssembledApplication}=require('../.build/apps/api/src/core/assembled-application');
 const {createAuthStorage}=require('../.build/apps/api/src/auth/auth-storage'),{hashSecret,randomSecret}=require('../.build/apps/api/src/auth/oidc-flow');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
+const {ownerPrimaryCursorKey}=require('../.build/apps/api/src/core/owner-primary-productivity');
 const {decodeAccess,decodeAccessLink}=require('../.build/packages/shared-core/computer-access');
 const {decodeScope}=require('../.build/apps/web/src/modules/workspace/application-scope');
-const origin='https://app.invalid',issuer='https://issuer.invalid',HOUR=3600000;
+const origin='https://fixture.pages.dev',issuer='https://issuer.invalid',HOUR=3600000;
 const sql=name=>fs.readFileSync(path.join(__dirname,'../migrations',name),'utf8'),TABLE='optional/0017_remembered_browsers.sql';
 const visit={'Sec-Fetch-Site':'none','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
 // What a browser sends for the button on a page with no referrer.
 const press={Origin:'null','Sec-Fetch-Site':'same-origin','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
-async function fixture(t,{table=true}={}){
+async function fixture(t,{table=true,planner=false}={}){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec('PRAGMA foreign_keys=ON');
- for(const name of ['hosted-pilot/0001_auth.sql','hosted-pilot/0002_scope_preferences.sql','optional/0012_wellness_records.sql',...(table?[TABLE]:[])])db.exec(sql(name));
+ for(const name of ['hosted-pilot/0001_auth.sql','hosted-pilot/0002_scope_preferences.sql','optional/0012_wellness_records.sql',...(table?[TABLE]:[]),...(planner?['hosted-pilot/0003_mvp_read_storage.sql','hosted-pilot/0004_mvp_write_storage.sql']:[])])db.exec(sql(name));
+ if(planner)db.prepare('INSERT INTO tx_authority VALUES(?,?,NULL,NULL,1,1,1,0,1,1)').run('fixture-owner','fixture-recipient');
  db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,1,1,1)').run('fixture-owner',issuer,'fixture-subject');
  db.prepare('INSERT INTO app_owner_scope VALUES(?,?,1,1,1,1,1)').run('fixture-owner','fixture-recipient');
  db.prepare('INSERT INTO app_preferences VALUES(?,?,?,1)').run('fixture-owner','dark','comfortable');
- let lose=null,granted=true;
- const port={prepare:text=>({bind:(...args)=>({text,args})}),async batch(list){db.exec('BEGIN IMMEDIATE');let out;try{out=list.map(({text,args})=>{const q=db.prepare(text);return /^\s*SELECT/i.test(text)||/\bRETURNING\b/.test(text)?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}};});db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}if(lose&&list.some(s=>lose.test(s.text)))throw Error('lost');return out;}};
+ // lose: the statement runs but its answer never arrives. fail: it does not run. hold: it waits.
+ let lose=null,fail=null,hold=null,granted=true,ahead=0;
+ const clock=()=>Date.now()-20+ahead,policy={mode:'owner-primary-tasks-v1',origin,ownerId:'fixture-owner',recipient:'fixture-recipient',authorityEpoch:1,recoveryEpoch:1,configRevision:1,cursorKeyHex:'12'.repeat(32)};
+ const port={prepare:text=>({bind:(...args)=>({text,args})}),async batch(list){if(hold&&list.some(s=>hold.sql.test(s.text))){const {reached,go}=hold;hold=null;reached();await go;}if(fail&&list.some(s=>fail.test(s.text)))throw Error('failed');db.exec('BEGIN IMMEDIATE');let out;try{out=list.map(({text,args})=>{const q=db.prepare(text);return /^\s*SELECT/i.test(text)||/\bRETURNING\b/.test(text)?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}};});db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}if(lose&&list.some(s=>lose.test(s.text)))throw Error('lost');return out;}};
  const authKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
- const app=createAssembledApplication({origin,db:port,authKey,allowPreferenceWrites:true,readPorts:{},privateRecords:{db:port,box:await createPrivateRecordBox('ab'.repeat(32))},
+ const app=createAssembledApplication({origin,db:port,clock,...(planner?{ownerPrimaryProductivity:{db:port,policy,cursorKey:await ownerPrimaryCursorKey(policy)}}:{}),authKey,allowPreferenceWrites:true,readPorts:{},privateRecords:{db:port,box:await createPrivateRecordBox('ab'.repeat(32))},
   oidc:{issuer,clientId:'fixture-client',authorizationEndpoint:issuer+'/authorize',redirectUri:origin+'/api/v1/auth/callback',owner:{ownerId:'fixture-owner',issuer,subject:'fixture-subject'}},
   verifier:{async exchangeVerified(x){const s=Math.floor(Date.now()/1000);return {iss:x.issuer,sub:'fixture-subject',aud:x.clientId,nonce:x.nonce,iat:s-2000,exp:s+300};}},
   scopeAuthority:{async resolve(p,epoch){return granted&&{ownerId:p.ownerId,sessionId:p.sessionId,authorityEpoch:epoch,recipientScope:'fixture-recipient',recoveryEpoch:1,configRevision:1,expiresAtMs:p.expiresAtMs,displayName:'Sample Owner'};}},
@@ -36,6 +40,9 @@ async function fixture(t,{table=true}={}){
    visit:(p='/',keep=true)=>self.send(p,'GET',visit,undefined,keep),
    async me(){const r=await self.send('/api/v1/me');return r.status===200?(await r.json()).data:null;},
    async write(p,body,method='POST',more={}){const me=await self.me();return self.send(p,method,{Origin:origin,'X-CSRF-Token':me?.csrf??'x'.repeat(64),...(body===undefined?{}:{'Content-Type':'application/json'}),...more},body===undefined?undefined:JSON.stringify(body));},
+   // The planner answers a save with 200, 201, or the code of its refusal.
+   async save(id,body,revision,key='k'+Math.random().toString(36).slice(2)){const r=await self.write('/api/v1/tasks'+(id?'/'+id:''),body,id?'PATCH':'POST',{'Idempotency-Key':key,...(id?{'If-Match':'"'+revision+'"'}:{})}),reply=await r.json();return {status:r.status,code:reply.error?.code,data:reply.data};},
+   async writable(){return (await (await self.send('/api/v1/productivity/write-status')).json()).data?.writable;},
    wellness:body=>self.write('/api/v1/health/wellness',body,'PUT',{'Idempotency-Key':'k'+Math.random().toString(36).slice(2)}),
    async signIn(){const start=await self.send('/api/v1/auth/start','POST',{Origin:origin});if(start.status!==303)return start;const state=new URL(start.headers.get('Location')).searchParams.get('state');return self.send('/api/v1/auth/callback?state='+state+'&code=fixture','GET',{...visit,'Sec-Fetch-Site':'cross-site'});},
    async list(){return decodeAccess((await (await self.send('/api/v1/access')).json()).data);},
@@ -49,7 +56,11 @@ async function fixture(t,{table=true}={}){
  const settle=()=>db.exec('UPDATE auth_remembered_browser SET rotated_at=rotated_at-61000,expires_at=expires_at-61000 WHERE rotated_at IS NOT NULL');
  // An owner session of a given age, issued by the real storage.
  const aged=async ms=>{const now=Date.now()-ms,token=randomSecret(),who={ownerId:'fixture-owner',issuer,subject:'fixture-subject',authorityEpoch:1};a.ok(await createAuthStorage(port,authKey).session.create(await hashSecret(token),{...who,sessionId:randomSecret(),issuedAtMs:now,expiresAtMs:now+8*HOUR,csrf:randomSecret(),revoked:false},{...who,active:true},now,5));return browser(new Map([['__Host-pcc-session',token]]));};
- return {db,aged,browser,row,settle,grant:x=>granted=x,lose:x=>lose=x,sessions:()=>db.prepare("SELECT count(*) n FROM auth_session WHERE revoked=0 AND session_id GLOB 'rb_*'").get().n};
+ return {db,aged,browser,row,settle,grant:x=>granted=x,lose:x=>lose=x,fail:x=>fail=x,behind:ms=>ahead=ms,
+  // Stops the next batch that holds this statement, until it is let go.
+  hold(sql){let reached,go;const stopped=new Promise(r=>reached=r),wait=new Promise(r=>go=r);hold={sql,reached,go:wait};return {stopped,go};},
+  attempts:()=>db.prepare('SELECT state,execution_used AS used FROM tx_attempt ORDER BY rowid').all().map(x=>x.state+x.used),
+  planner:()=>['tx_source','tx_receipt','tx_event','tx_outbox','tx_authority'].map(name=>JSON.stringify(db.prepare('SELECT * FROM '+name).all())).join('\n'),sessions:()=>db.prepare("SELECT count(*) n FROM auth_session WHERE revoked=0 AND session_id GLOB 'rb_*'").get().n};
 }
 const remembered=b=>b.jar.get('__Host-pcc-remembered');
 test('a link sets up one computer, which can save a Wellness day until it is cancelled',async t=>{
@@ -147,11 +158,66 @@ test('with the table missing or damaged the owner signs in and out as before, an
   const b=f.browser();await b.open('/join?k='+'0'.repeat(64));a.equal((await b.press()).status,503);
  };
  await check();a.deepEqual(await owner.list(),{available:false});a.equal((await owner.write('/api/v1/access/create',{name:'Early'})).status,503);a.equal((await owner.write('/api/v1/auth/logout')).status,204);
- f.db.exec('CREATE TABLE auth_remembered_browser(id TEXT)');await check();a.equal((await owner.send('/api/v1/access')).status,503);a.equal((await owner.write('/api/v1/auth/logout')).status,204);a.equal(owner.jar.size,0);
+ f.db.exec('CREATE TABLE auth_remembered_browser(id TEXT)');await check();a.equal((await owner.send('/api/v1/access')).status,503);
+ // A damaged table may still hold this computer's access, so sign-out cannot be confirmed here. Elsewhere it is unaffected.
+ a.equal((await owner.write('/api/v1/auth/logout')).status,503);owner.jar.delete('__Host-pcc-remembered');a.equal((await owner.write('/api/v1/auth/logout')).status,204);a.equal(owner.jar.size,0);
 });
 test('raising the authority epoch ends every remembered computer',async t=>{
  const f=await fixture(t),owner=f.browser();await owner.signIn();const b=await f.browser().setUp(await owner.link());
  f.db.exec('UPDATE auth_owner_authority SET reconciled=0');a.match(await (await b.visit('/')).text(),/auth\/start/,'a pause is not an end');a.ok(remembered(b));
  f.db.exec('UPDATE auth_owner_authority SET reconciled=1,epoch=2');f.db.exec('UPDATE app_owner_scope SET authority_epoch=2');
  a.equal(await b.me(),null);a.equal((await b.visit('/')).status,403);
+});
+test('a sign-out that cannot end the access says so, changes nothing and works the next time',async t=>{
+ const f=await fixture(t),owner=f.browser();await owner.signIn();const b=await f.browser().setUp(await owner.link()),mixed=b.copy().forgetSession();
+ f.settle();mixed.jar.delete('__Host-pcc-remembered');await mixed.signIn();mixed.jar.set('__Host-pcc-remembered',remembered(b));
+ f.fail(/SET cancelled_at/);
+ for(const person of [b,mixed]){const jar=[...person.jar];a.equal((await person.write('/api/v1/auth/logout')).status,503);a.deepEqual([...person.jar],jar);a.ok(await person.me());}
+ a.equal((await owner.list()).computers[0].state,'active');
+ f.fail(null);a.equal((await mixed.write('/api/v1/auth/logout')).status,204);a.equal(mixed.jar.size,0);
+ a.equal((await owner.list()).computers[0].reason,'signed-out');a.equal(await b.me(),null);a.equal((await b.visit('/')).status,403);
+});
+test('a renewed session works at once while the database clock is behind, and a request overtaken by renewals is not theft',async t=>{
+ const f=await fixture(t),owner=f.browser();await owner.signIn();const b=await f.browser().setUp(await owner.link()),late=b.copy().forgetSession();f.settle();
+ f.behind(700);const live=f.sessions();
+ a.equal((await b.forgetSession().visit('/')).status,303);a.ok(await b.me());a.equal(await (await b.visit('/')).text(),'app');a.equal(f.sessions(),live+1);
+ // Two renewals within the minute, then a request that still carries the first secret.
+ a.equal((await b.forgetSession().visit('/')).status,303);
+ const early=await late.visit('/');a.equal(early.status,200);a.match(await early.text(),/auth\/start/,'it opens nothing');a.ok(remembered(late));
+ a.equal((await owner.list()).computers[0].state,'active');a.ok(await b.me());
+ f.settle();a.equal((await late.visit('/')).status,403);a.equal((await owner.list()).computers[0].reason,'copied');a.equal(await b.me(),null);
+});
+test('cancelling during a planner save ends it without effect or keeps its one result, and never blocks the planner',async t=>{
+ const f=await fixture(t,{planner:true}),owner=f.browser();await owner.signIn();
+ const cancel=async()=>{for(const c of (await owner.list()).computers)if(c.state==='active')a.equal((await owner.write('/api/v1/access/cancel',{id:c.id})).status,200);a.equal(f.sessions(),0);};
+ const body={title:'Synthetic task',due:null,priority:'normal',category:null},{id}=(await owner.save(null,body)).data;
+ // Admitted, and stopped just before the batch that would write it.
+ let b=await f.browser().setUp(await owner.link()),stop=f.hold(/execution_used=1 WHERE/),saving=b.save(id,{op:'complete'},1);await stop.stopped;
+ a.deepEqual(f.attempts(),['committed1','open0']);
+ a.equal(await owner.writable(),false,'a live save is left alone');a.deepEqual(f.attempts(),['committed1','open0']);
+ await cancel();const before=f.planner();
+ a.equal(await owner.writable(),true);a.deepEqual(f.attempts(),['committed1','no_effect0']);
+ stop.go();a.notEqual((await saving).status,200);a.equal(f.planner(),before,'the late batch writes nothing');a.deepEqual(f.attempts(),['committed1','no_effect0']);
+ a.equal((await owner.save(id,{op:'complete'},1)).status,200);
+ // Written, and stopped before its attempt was closed. The homepage finds it first.
+ b=await f.browser().setUp(await owner.link());stop=f.hold(/SET state='committed'/);saving=b.save(id,{op:'reopen'},2);await stop.stopped;
+ await cancel();const written=f.planner();stop.go();a.notEqual((await saving).status,200);a.equal(f.attempts().at(-1),'open1');
+ a.equal((await owner.send('/api/v1/productivity/getDailyPriorities')).status,200);a.equal(f.attempts().at(-1),'committed1');a.equal(f.planner(),written,'one result, written once');
+ a.equal(await owner.writable(),true);a.equal((await owner.save(id,{op:'complete'},3)).status,200);
+ // A session that simply ran out, with a save whose admission was never acknowledged.
+ const old=await f.aged(8*HOUR-3000);f.lose(/INSERT INTO tx_attempt/);a.equal((await old.save(id,{op:'reopen'},4)).status,503);f.lose(null);
+ a.equal(await owner.writable(),false);await new Promise(r=>setTimeout(r,3100));a.equal(await owner.writable(),true);a.equal(f.attempts().at(-1),'no_effect0');
+});
+test('of two planner edits of one version the later is refused as a clash and leaves nothing open',async t=>{
+ const f=await fixture(t,{planner:true}),owner=f.browser();await owner.signIn();const b=await f.browser().setUp(await owner.link());
+ const body={title:'Synthetic task',due:null,priority:'normal',category:null},{id}=(await owner.save(null,body)).data;
+ // Both have passed the first checks when the other edit is saved.
+ const stop=f.hold(/INSERT INTO tx_attempt/),late=b.save(id,{op:'edit',...body,title:'Later'},1);await stop.stopped;
+ a.equal((await owner.save(id,{op:'edit',...body,title:'First'},1,'first')).status,200);const saved=f.planner();
+ stop.go();const refused=await late;a.deepEqual([refused.status,refused.code],[412,'PRECONDITION_FAILED']);
+ a.deepEqual(f.attempts(),['committed1','committed1']);a.equal(f.planner(),saved);a.equal(await b.writable(),true);
+ const stale=await b.save(id,{op:'complete'},1);a.deepEqual([stale.status,stale.code],[412,'PRECONDITION_FAILED']);
+ // The same request again is not a clash: its own save is what moved the version on.
+ a.equal((await owner.save(id,{op:'edit',...body,title:'First'},1,'first')).status,503);
+ a.equal((await b.save(id,{op:'complete'},2)).status,200);
 });
