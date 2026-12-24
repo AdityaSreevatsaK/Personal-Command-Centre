@@ -22,7 +22,7 @@ export function PressureCell({day}:{day:WellnessDay}){
 export function VitalFigures({days,today,rbsRange}:{days:readonly WellnessDay[];today:string;rbsRange:SugarRange|undefined}){
  if(!days.some(day=>hasSugar(day)||hasPressure(day)))return null;
  const latest=(metric:Vital)=>summarise(days,metric,'all',today).latest,pressure=days.filter(hasPressure).at(-1);
- return <section className="wellness-panel" aria-label="Blood sugar and pressure"><h3>Blood sugar and pressure</h3>
+ return <section className="wellness-panel wellness-targets" aria-label="Blood sugar and pressure"><h3>Blood sugar and pressure</h3>
   <dl className="wellness-figures">{SUGAR.map(({metric,name})=>{const last=latest(metric);return <Figure key={metric} label={'Latest '+name} value={last?formatValue(last.value,metric):'Not recorded'} rating={last?rateSugar(last.value,metric,rbsRange):null} detail={last?formatDay(last.date):'Add an entry to see it'}/>;})}
    <Figure label="Latest blood pressure" value={pressure?formatPressure(pressure.systolic!,pressure.diastolic!):'Not recorded'} rating={pressure?ratePressure(pressure.systolic!,pressure.diastolic!):null} detail={pressure?formatDay(pressure.date):'Add an entry to see it'}/>
   </dl></section>;
