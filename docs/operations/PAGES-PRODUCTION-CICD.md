@@ -51,6 +51,18 @@ Limits:
 
 Rolling back the application code is safe: older code ignores the table and shows initials. Keep the gate on a control revision that lists 0015 while the table exists.
 
+## Switching on bills
+
+[0016_bill_records.sql](../../migrations/optional/0016_bill_records.sql) adds one table and does not change the release stage. It uses the existing `PCC_PRIVATE_DATA_KEY`; without that key bills stay "Not set up yet". The owner runs or approves each step, in this order:
+
+1. Release the code. It is safe before the table exists: the page says "Not set up yet" and the homepage shows nothing. The release changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once.
+2. Confirm that the release is verified in production and that protected master, which runs the gate, lists 0016.
+3. Back up D1, then stage and apply only this file with the steps for [private records](#switching-on-private-records-notes-prompts-wellness) in a new folder. Expect only 0016 as pending, then 0016 in `d1_migrations` and the `bill_record` table.
+4. Run the release gate and expect `PCC_PRODUCTION_SCHEMA_COMPATIBLE`.
+5. Reload the Bills page. No new deployment is needed. Add a sample bill, mark it paid, undo, then delete it.
+
+Once the table exists, a gate that does not list 0016 stops every release with a history error, so never revert that pin. Rolling back the application code is safe: older code does not know the table or the kind, so bills disappear from view, stay sealed and return with the newer code. Removing the table destroys the bills and needs separate approval.
+
 ## Switching on private records (Notes, Prompts, Wellness)
 
 [0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.
