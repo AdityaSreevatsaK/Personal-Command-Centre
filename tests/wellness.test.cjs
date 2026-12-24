@@ -5,6 +5,7 @@ const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-reco
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
 const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
 const {weekRecap}=require('../.build/apps/web/src/modules/health/wellness-recap');
+const {visitReport,visitMedicines,countPages}=require('../.build/apps/web/src/modules/health/doctor-visit');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -300,6 +301,25 @@ test('the weekly recap counts logged days, compares only with enough of them and
  const weights=[['2025-12-30',64000],['2026-12-19',60000],['2026-12-22',62000]].map(([date,weightG])=>day(date,{weightG}));
  a.match(text(weights),/The latest weight was 62 kg on 22 Dec, 2 kg less than on 30 Dec 2025\.$/);
  a.match(text([day('2026-12-19',{fbs:104,systolic:130,diastolic:84}),day('2026-12-23',{pp:141,systolic:124,diastolic:80})]),/pressure was 124\/80 mmHg on 23 Dec; the average over 2 logged days was 127\/82 mmHg\. The latest blood sugar was fasting \(FBS\) 104 mg\/dL on 19 Dec and post meal \(PP\) 141 mg\/dL on 23 Dec\.$/);
+});
+test('the doctor sheet lists every reading in the chosen dates, both ends included, and nothing outside them',()=>{
+ const start=Date.parse('2026-01-01'),days=Array.from({length:400},(_,i)=>({date:new Date(start+i*86400000).toISOString().slice(0,10),weightG:i%2?60000+i:null,steps:i%5?null:i,...(i%3?{}:{fbs:100+i}),...(i%4?{}:{systolic:120,diastolic:40+i%100})}));
+ const topics=new Set(['pressure','sugar','weight','steps']),from=days[10].date,to=days[390].date,inside=days.slice(10,391),report=visitReport(days,from,to,topics);
+ a.deepEqual(report.columns,['BP (mmHg)','FBS (mg/dL)','Weight (kg)','Steps']);
+ const expected=inside.map(day=>[day.date,day.systolic?day.systolic+'/'+day.diastolic:'',day.fbs?String(day.fbs):'',day.weightG?String(Math.round(day.weightG/10)/100):'',day.steps===null?'':String(day.steps)]).filter(row=>row.slice(1).some(Boolean));
+ a.deepEqual(report.rows.map(row=>[row.date,...row.cells]),expected);
+ a.deepEqual(report.summary.map(row=>[row.name,row.days]),[['Blood pressure, upper (mmHg)',95],['Blood pressure, lower (mmHg)',95],['Fasting sugar, FBS (mg/dL)',127],['Weight (kg)',190],['Steps a day',77]]);
+ a.equal(report.summary[3].average,'Not averaged');
+ a.deepEqual(visitReport(days,from,to,new Set(['steps'])).rows.map(row=>row.cells[0]),inside.filter(day=>day.steps!==null).map(day=>String(day.steps)));
+});
+test('the doctor sheet keeps current medicines and those stopped since its first date, and counts pages with repeated headings',()=>{
+ const medicine=(name,status,start,end)=>({id:name,revision:1,data:{name,dosage:'',schedule:'',start,end,status,notes:''}}),rows=[medicine('current','active',null,null),medicine('during','stopped','2026-01-01','2026-12-01'),medicine('before','stopped',null,'2026-11-30'),medicine('later','active','2026-12-25',null),medicine('undated','stopped',null,null)];
+ a.deepEqual(visitMedicines(rows,'2026-12-01','2026-12-24').map(x=>x.name),['current','during']);
+ // Rows of 10 under a repeated header of 10, on pages of 100: 9 rows, then 9 a page.
+ const table=n=>[{top:0,bottom:10,keep:true,repeat:0},...Array.from({length:n},(_,i)=>({top:10+i*10,bottom:20+i*10,keep:false,repeat:10}))];
+ a.deepEqual([1,9,10,18,19].map(n=>countPages(table(n),100)),[1,1,2,2,3]);
+ // A heading moves to the next page with the line it belongs to.
+ a.equal(countPages([{top:0,bottom:85,keep:false,repeat:0},{top:85,bottom:95,keep:true,repeat:0},{top:95,bottom:105,keep:false,repeat:0},{top:105,bottom:185,keep:false,repeat:0}],100),2);
 });
 test('a week names every day, longer views name both ends, and every bar stays inside the graph',()=>{
  a.deepEqual(dateMarks(7),[0,1,2,3,4,5,6]);

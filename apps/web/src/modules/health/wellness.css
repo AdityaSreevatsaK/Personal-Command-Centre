@@ -6,7 +6,7 @@
 .wellness-head,.wellness-heading,.wellness-toolbar,.wellness-chart-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
 .wellness-head p,.wellness-hint{color:var(--subtext);font-size:13.5px}
 .wellness-recap [role=status]{display:grid;gap:4px}.wellness-recap p{max-width:75ch;font-size:15px;line-height:1.6}.pcc-workspace .wellness-recap button[aria-disabled=true]{opacity:.55;cursor:not-allowed}
-.wellness-link{color:var(--accent);font-size:13.5px;font-weight:600;text-decoration:none}.wellness-link:hover{text-decoration:underline;text-underline-offset:3px}
+.wellness-links{display:flex;flex-wrap:wrap;gap:4px 18px}.wellness-link{color:var(--accent);font-size:13.5px;font-weight:600;text-decoration:none}.wellness-link:hover{text-decoration:underline;text-underline-offset:3px}
 .wellness-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;min-width:0;padding:var(--wellness-padding);border:1px solid var(--border);border-radius:20px;background:var(--surface);box-shadow:var(--shadow)}
 .wellness-empty{justify-items:center;text-align:center}.wellness-empty p{max-width:52ch;color:var(--subtext)}
 .wellness-mark{display:grid;place-items:center;width:52px;height:52px;border-radius:16px;background:var(--pale);color:var(--accent)}
