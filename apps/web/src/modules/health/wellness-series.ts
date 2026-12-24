@@ -20,10 +20,10 @@ const between=(a:string,b:string)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.p
 const mean=(values:readonly number[])=>Math.round(values.reduce((a,b)=>a+b,0)/values.length);
 export const rangeStart=(days:readonly WellnessDay[],range:WellnessRange,today:string)=>range==='all'?days[0]?.date??today:addDays(today,1-range);
 const inRange=(days:readonly WellnessDay[],metric:WellnessMetric,from:string,to:string)=>days.flatMap(day=>{const value=day[metric]??null;return value!==null&&day.date>=from&&day.date<=to?[{date:day.date,value}]:[];});
-// Long histories are averaged by week or month so each point stays readable. Weight is
-// never averaged: every recorded day keeps its own point.
+// Long step histories are averaged by week or month so each bar stays readable. Weight, blood
+// sugar and blood pressure are readings: every recorded day keeps its own point.
 export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Series{
- const start=rangeStart(days,range,today),total=between(start,today)+1,unit=metric==='weightG'||total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
+ const start=rangeStart(days,range,today),total=between(start,today)+1,unit=metric!=='steps'||total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
  let next=0;
  for(let from=start;from<=today;){
   const last=unit==='day'?from:unit==='week'?addDays(from,(7-new Date(from+'T00:00:00Z').getUTCDay())%7):addDays(new Date(Date.UTC(Number(from.slice(0,4)),Number(from.slice(5,7)),1)).toISOString().slice(0,10),-1);
@@ -176,11 +176,13 @@ export function axisDate(day:string,unit:Series['unit'],withYear:boolean):readon
  if(unit==='month')return [part({month:'short'}),part({year:'numeric'})];
  return withYear?[part({day:'numeric',month:'short'}),part({year:'numeric'})]:[part({day:'numeric'}),part({month:'short'})];
 }
-// The value above a chart: the last recorded weight, or the average of the period's
-// recorded days, matching the tiles. A single reading is given with its date.
-export function headline({average,latest,recorded}:Summary,metric:WellnessMetric):Readonly<{value:number;note:string}>|null{
+// The value above a chart: the average of the period's recorded days for steps, matching the
+// tiles, and the last reading with its date for everything else. Blood sugar and blood pressure
+// also give their average, to show beneath it. Weight is never averaged, nor is a single reading.
+export function headline({average,latest,recorded}:Summary,metric:WellnessMetric):Readonly<{value:number;note:string;average?:number}>|null{
  if(average===null||!latest)return null;
- return recorded>1&&metric!=='weightG'?{value:average,note:'Average of '+recorded+' recorded days'}:{value:latest.value,note:formatDay(latest.date)};
+ if(metric==='steps'&&recorded>1)return {value:average,note:'Average of '+recorded+' recorded days'};
+ return {value:latest.value,note:formatDay(latest.date),...(recorded>1&&metric!=='weightG'&&metric!=='steps'?{average}:{})};
 }
 export function parseWeight(text:string):number|null{const s=text.trim();if(!/^\d{1,3}(?:\.\d{1,3})?$/.test(s))return null;const grams=Math.round(Number(s)*1000);return validValue('weightG',grams)?grams:null;}
 export function parseSteps(text:string):number|null{const s=text.trim();if(!/^\d{1,7}$/.test(s))return null;const steps=Number(s);return validValue('steps',steps)?steps:null;}
