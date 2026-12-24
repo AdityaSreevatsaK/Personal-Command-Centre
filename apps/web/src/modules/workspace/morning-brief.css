@@ -1,10 +1,8 @@
 /* The morning brief stands in for the News briefing, in the same place. Its body keeps room for
    three facts and five headlines of ordinary length, so it is one size while it waits, when it
    fills and when a part is late or missing. */
-.home-row>.home-brief{flex:9 1 620px}
 .home-brief{display:flex;flex-direction:column;container-type:inline-size;scroll-margin-top:calc(16px + env(safe-area-inset-top));--weather-sun:#c9780f;--weather-moon:#7783a8}
 .pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .home-brief{--weather-sun:#ffc76b;--weather-moon:#d9def0}
-.home-brief+.home-side{flex:4 1 340px}
 .pcc-workspace .home-row>section:focus{outline:none}.pcc-workspace .home-row>section:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .home-brief .home-card-heading{align-items:center;flex-wrap:nowrap}
 .home-brief-aside{display:flex;align-items:center;gap:4px;margin-right:-10px;white-space:nowrap}
