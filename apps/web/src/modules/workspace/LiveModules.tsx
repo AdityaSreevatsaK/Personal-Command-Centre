@@ -44,7 +44,7 @@ function GatewayHost({session,instanceKey,icons}:Host&{icons:LinkIconStore}){
 function ProductivityHost({session,instanceKey,quickAdd,tasks,taskNotes}:Host&{quickAdd:QuickAdd;tasks:TaskActions;taskNotes:TaskNotes|undefined}){
  // The planner stays mounted once visited, so it rereads after a homepage addition or change.
  const {saved}=useSyncExternalStore(quickAdd.subscribe,quickAdd.getSnapshot),{changed}=useSyncExternalStore(tasks.subscribe,tasks.getSnapshot);
- const read=useMemo(()=>transport({session,instanceKey},'productivity',p=>{const canonical=controllerLegacyClientPath(p,'GET');return canonical==='/api/v1/productivity/write-status'||/^\/api\/v1\/(tasks|goals)\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?$/.test(canonical);}),[session,instanceKey]);
+ const read=useMemo(()=>transport({session,instanceKey},'productivity',p=>{const canonical=controllerLegacyClientPath(p,'GET');return canonical==='/api/v1/productivity/write-status'||/^\/api\/v1\/(tasks|goals)(?:\/[A-Za-z0-9_-]{1,128}|\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?)$/.test(canonical);}),[session,instanceKey]);
  const gate=useMemo(()=>({enabled:false,migration:false}),[read]);
  const [admitted,setAdmitted]=useState<typeof gate|null>(null),[migrationReady,setMigrationReady]=useState<typeof gate|null>(null),[admissionRefresh,setAdmissionRefresh]=useState(0);
  const [admissionState,setAdmissionState]=useState<'checking'|'writable'|'read-only'|'unavailable'>('checking');
