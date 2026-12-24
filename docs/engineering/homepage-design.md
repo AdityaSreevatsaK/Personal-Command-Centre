@@ -76,3 +76,7 @@ From 8 pm IST the page offers to close the day, in its own card under the priori
 - A repeating task always needs a date, so it has no Later, and it is not moved when that would change its later dates.
 - The device keeps ids, dates and choices for the evening, never a title (`pcc.home.evening.v1`). Another day's choices are forgotten.
 - The first task chosen for tomorrow leads Today's priorities that day if it is still open. Another device does not know of it.
+
+## Sign-in page
+
+`apps/api/src/core/sign-in-page.ts` draws the homepage's sky and mountains in CSS and SVG. The Worker picks dawn, day, dusk or night and the greeting with `packages/shared-core/day-phase.ts`, which the homepage uses too, so a change there moves both. The page never shows a name. The same design carries "Sign-in is not configured", "Sign-in did not work" and "Workspace access unavailable". Text is 4.5:1 or better in all four skies; check short, narrow and tablet windows after any colour or wording change, because the words then sit over a brighter part of the sky. The browser journey recognises the page by its `.entry` element.
