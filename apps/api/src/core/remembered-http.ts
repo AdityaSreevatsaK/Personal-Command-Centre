@@ -19,13 +19,15 @@ function headers():Headers{return new Headers({'Cache-Control':'private, no-stor
 type Page=FixedMessage&Readonly<{status:number}>;
 const go=(label:string)=>'<a class="action" href="/">'+label+'</a>',press=(label:string)=>'<form action="/join" method="post"><button class="action" type="submit">'+label+'</button></form>';
 // Fixed text only, so there is nothing to escape.
+const LATER={status:503,heading:'That did not work just now',notes:['Nothing is lost. Wait a minute, then try again.']} as const;
 const PAGES={
  setup:{status:200,heading:'Set up this computer',notes:['This computer will open Taiyou Home without asking you to sign in each time.','Only do this on your own computer. Anyone who can use it will be able to open everything in Taiyou Home.'],action:press('Set up this computer')},
  already:{status:200,heading:'You are already signed in',notes:['This computer can already open Taiyou Home, so there is nothing to set up.','If the link is for another computer, open it there.'],action:go('Open Taiyou Home')},
  missing:{status:400,heading:'Open your link again',notes:['This page only works from the link you were sent. Open that link again, or copy all of it into the address bar.']},
  spent:{status:410,heading:'This link no longer works',notes:['A link works once, and only for an hour. Ask for a new one.']},
  ended:{status:403,heading:'This computer needs a new link',notes:['It can no longer open Taiyou Home. Ask for a new link, then open it here.'],action:go('Go to the sign-in page')},
- later:{status:503,heading:'That did not work just now',notes:['Nothing is lost. Wait a minute, then try again.'],action:press('Try again')},
+ later:{...LATER,action:press('Try again')},
+ busy:{...LATER,action:go('Try again')},
  refused:{status:403,heading:'Open your link again',notes:['That did not go through. Open the link you were sent once more.']}
 } as const satisfies Readonly<Record<string,Page>>;
 async function page(name:keyof typeof PAGES,now:number,cookies:readonly string[]=[]):Promise<Response>{
@@ -82,14 +84,17 @@ export function createRememberedHttp({origin,browsers,resolve,auth,clock}:Rememb
  return Object.freeze({
   async join(request:Request):Promise<Response>{try{return await joinPage(request);}catch{return page('later',clock());}},
   // For a page visit that found no session. Null leaves the ordinary sign-in page in place,
-  // which is also what happens whenever the table is missing or cannot be read.
+  // which is also what happens whenever the table is missing or cannot be read. A computer that
+  // only has to try again is told so: the person there may have no account to sign in with.
   async renew(request:Request,path:string):Promise<Response|null>{
    const kept=cookie(request,REMEMBERED);if(kept===null)return null;
    try{
     // A live session that was still refused has another cause; a new one would only loop.
     if(await signedIn(request))return null;
     const result=await browsers.renew(kept);
-    if(result.state!=='session')return result.state==='ended'?page('ended',clock(),[clear(REMEMBERED)]):null;
+    if(result.state==='ended')return page('ended',clock(),[clear(REMEMBERED)]);
+    if(result.state==='busy')return page('busy',clock());
+    if(result.state==='unavailable')return null;
     const seconds=Math.floor((result.expiresAtMs-clock())/1000);if(seconds<1)return null;
     return redirect(path,[setCookie(SESSION,result.token,seconds),...(result.cookie===null?[]:[setCookie(REMEMBERED,result.cookie,REMEMBERED_TTL_MS/1000)])]);
    }catch{return null;}

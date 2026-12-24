@@ -18,7 +18,7 @@ export const MAX_BROWSERS=5,MAX_BROWSER_SESSIONS=8;
 const KEEP_ENDED_MS=30*24*60*60_000,MAX_LISTED=50;
 export type CancelReason=Extract<ComputerEnd,'owner'|'signed-out'|'copied'>;
 export type Created=Readonly<{state:'created';token:string;expiresAtMs:number}>|Readonly<{state:'stale'|'full'|'refused'}>;
-export type Renewal=Readonly<{state:'session';token:string;expiresAtMs:number;cookie:string|null}>|Readonly<{state:'ended'|'unavailable'}>;
+export type Renewal=Readonly<{state:'session';token:string;expiresAtMs:number;cookie:string|null}>|Readonly<{state:'ended'|'busy'|'unavailable'}>;
 type Row=Record<string,unknown>;
 type Held=Readonly<{id:string;hash:string}>;
 const sessionPrefix=(id:string)=>REMEMBERED_PREFIX+id+'_';
@@ -125,7 +125,7 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
     if(row.active!==1||row.reconciled!==1||typeof row.epoch!=='number')return {state:'unavailable'};
     // Requests of one browser can overtake each other just after a renewal, so an older secret
     // proves nothing yet. It opens nothing either.
-    if(row.match==='unsettled')return {state:'unavailable'};
+    if(row.match==='unsettled')return {state:'busy'};
     if(row.match==='other'){
      // Every newer secret went to one browser only, so an older one means a copied cookie.
      const out=await run(cancelStatements(id,'copied',` AND secret_hash IS NOT NULL AND rotated_at<=${DB_NOW}-${ROTATION_GRACE_MS} AND secret_hash<>? AND (previous_hash IS NULL OR previous_hash<>?)`,[hash,hash]));
@@ -145,7 +145,8 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
      s.insert]);
     if(changes(out[0])===1&&changes(out[1])===1)return {state:'session',token:s.token,expiresAtMs:s.expiresAtMs,cookie:id+'.'+next};
    }
-   return {state:'unavailable'};
+   // Still valid, but too many tabs at once: the session one of them got soon serves them all.
+   return {state:'busy'};
   },
   /** The computer a cookie names. Whether its secret is still valid is not checked, so this proves nothing. */
   async named(cookie:string):Promise<string|null>{return (await held(cookie))?.id??null;},

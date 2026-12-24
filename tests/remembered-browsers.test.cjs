@@ -111,9 +111,10 @@ test('a computer that is already signed in does not use the link',async t=>{
 });
 test('tabs opened together share one renewal, a lost answer is forgiven, and an old secret ends the access',async t=>{
  const f=await fixture(t),owner=f.browser();await owner.signIn();const b=await f.browser().setUp(await owner.link());f.settle();
- const first=remembered(b),tabs=[b.copy(),b.copy(),b.copy()].map(x=>x.forgetSession());
+ const first=remembered(b),tabs=[b.copy(),b.copy(),b.copy()].map(x=>x.forgetSession()),renewed=x=>remembered(x)!==first;
  a.deepEqual((await Promise.all(tabs.map(x=>x.visit('/planner')))).map(r=>r.status),[303,303,303]);
- a.deepEqual(tabs.map(x=>remembered(x)!==first),[true,false,false]);for(const tab of tabs)a.ok(await tab.me());
+ // Any one of them may be the first.
+ tabs.sort((x,y)=>renewed(y)-renewed(x));a.deepEqual(tabs.map(renewed),[true,false,false]);for(const tab of tabs)a.ok(await tab.me());
  // The answer that carried the new secret never arrived: the replaced one still works later.
  const waiting=tabs[1].forgetSession();f.settle();a.equal((await waiting.visit('/')).status,303);a.notEqual(remembered(waiting),first);a.ok(await waiting.me());
  a.equal((await owner.list()).computers[0].state,'active');
@@ -191,7 +192,7 @@ test('a renewed session works at once while the database clock is behind, and a 
  a.equal((await b.forgetSession().visit('/')).status,303);a.ok(await b.me());a.equal(await (await b.visit('/')).text(),'app');a.equal(f.sessions(),live+1);
  // Two renewals within the minute, then a request that still carries the first secret.
  a.equal((await b.forgetSession().visit('/')).status,303);
- const early=await late.visit('/');a.equal(early.status,200);a.match(await early.text(),/auth\/start/,'it opens nothing');a.ok(remembered(late));
+ const early=await late.visit('/');a.equal(early.status,503);a.match(await early.text(),/try again.*href="\/">Try again/s,'it opens nothing');a.ok(remembered(late));
  a.equal((await owner.list()).computers[0].state,'active');a.ok(await b.me());
  f.settle();a.equal((await late.visit('/')).status,403);a.equal((await owner.list()).computers[0].reason,'copied');a.equal(await b.me(),null);
 });
