@@ -6,7 +6,7 @@ const {createGatewayTransport}=require('../.build/apps/web/src/modules/gateway/t
 const {createLinkIconStore,iconsIn,ICONS_FRESH_MS}=require('../.build/apps/web/src/modules/gateway/link-icons');
 const {createHomeShortcuts}=require('../.build/apps/web/src/modules/workspace/home-shortcuts');
 const {shareQueued}=require('../.build/apps/web/src/core/share-queued');
-const {createCalendarClient}=require('../.build/apps/web/src/modules/calendar/calendar-client');
+const {createCalendarClient,calendarView}=require('../.build/apps/web/src/modules/calendar/calendar-client');
 const {createWeatherClient,weatherStatus}=require('../.build/apps/web/src/modules/weather/weather-client');
 const scope={ownerId:'synthetic-owner',viewKey:'synthetic-view',authorityEpoch:1,visibility:'approved'};
 const SESSION='/api/v1/session/getSessionScope',ALL='/api/v1/launcher/getApplications',SCOPE='/api/v1/launcher/getApplicationScope',DIRECTORY='/api/v1/launcher/getApplicationDirectory',SHORTCUTS='/api/v1/launcher/shortcuts',ICONS='/api/v1/launcher/icons';
@@ -98,6 +98,11 @@ test('the read made on opening covers the first directory only, and a finished c
  let reads=0;
  const calendar=createCalendarClient(async()=>{reads++;return Response.json({ok:true,data:{connected:false}});});
  calendar.open();await settle(()=>!calendar.getSnapshot().pending);calendar.close();calendar.open();a.equal(reads,1);
+});
+test('a failed calendar read is stated once it is final or lasts, not while its first retry is due',()=>{
+ const data={connected:true,observedAt:'2026-12-24T04:00:00.000Z',events:[],skipped:0,truncated:false},retrying={pending:true,failure:'declined'},final={pending:false,failure:'declined'};
+ a.equal(calendarView({data:null,...retrying},false).state,'loading');a.equal(calendarView({data,...retrying},false).state,'ready');
+ for(const [reading,troubled] of [[retrying,true],[final,true],[final,false]]){a.equal(calendarView({data:null,...reading},troubled).state,'unavailable');a.equal(calendarView({data,...reading},troubled).state,'stale');}
 });
 test('the homepage and Applications share one icon read, made after the names, until it is no longer fresh',async t=>{
  let now=1000;

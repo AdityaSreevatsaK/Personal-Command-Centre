@@ -94,15 +94,16 @@ export function NewsBriefing({port,reading,refreshing,troubled,now}:{port:Public
 }
 
 // Icons wait for the names here and for the page's own summaries (`quiet`), so they delay neither.
+// Until they have answered or failed a tile stays blank, so no letter is shown first and then replaced.
 export function Shortcuts({port,quiet}:{port:HomeShortcuts;quiet:boolean}){
  const reading=useSyncExternalStore(port.subscribe,port.getSnapshot),{data,pending,failure}=reading,directory=data?.directory;
  const troubled=useTroubled(reading),waiting=!directory&&pending,{ref,hold}=useSteadyHeight('apps',!directory,directory!==undefined);
- const icons=useSharedIcons(port.icons,data?.scope??null,!pending&&quiet)?.icons;
+ const shared=useSharedIcons(port.icons,data?.scope??null,!pending&&quiet),icons=shared?.icons;
  useEffect(()=>{port.load();return()=>port.cancel()},[port]);
  const links=directory?firstShortcuts(directory):[],more=directory?directory.links.length-links.length:0,all=workspaceHref('gateway')!;
  return <section ref={ref} {...hold} className="home-panel home-apps home-hit-panel" aria-label="Application shortcuts" aria-busy={waiting&&!troubled}><div className="home-card-heading"><h3><a className="home-stretch" href={all}>Your apps</a></h3>{links.length>0&&<a href={all}>{more>0?more+' more':'Manage'}</a>}</div>
   {waiting?<Placeholder shape="apps">{troubled&&<Note icon="applications" live>Still trying to load your applications…</Note>}</Placeholder>
   :!directory?<><Note icon="applications" live>Applications couldn’t be loaded{failure?': '+failureReason(failure):''}.</Note><button type="button" onClick={port.load}>Try again</button></>
   :links.length===0?<div className="home-invite"><span className="home-note-icon"><HomeIcon name="applications"/></span><p>Keep the sites you open every day one tap away.</p><a href={all}>Add an application</a></div>
-  :<ul>{links.map(link=><li key={link.id}><a className="home-app" href={link.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><TileIcon className="home-app-mark" name={link.label} letters={[...link.label][0]?.toLocaleUpperCase('en-IN')} src={icons?.get(link.id)}/><span className="home-app-name">{link.label}</span></a></li>)}</ul>}</section>;
+  :<ul>{links.map(link=><li key={link.id}><a className="home-app" href={link.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><TileIcon className="home-app-mark" name={link.label} letters={shared?[...link.label][0]?.toLocaleUpperCase('en-IN'):''} src={icons?.get(link.id)}/><span className="home-app-name">{link.label}</span></a></li>)}</ul>}</section>;
 }

@@ -23,6 +23,7 @@ import {CreditsPage} from './CreditsPage';
 import './workspace.css';
 import './workspace-home.css';
 import './workspace-screens.css';
+import './hover-lift.css';
 export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode}>;
 export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;shortcuts?:HomeShortcuts}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
@@ -103,7 +104,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const closeCurrent=(id:string,event:React.MouseEvent<HTMLAnchorElement>)=>{if(selected===id&&plainWorkspaceClick(event))navigation.current?.close();};
  const showMenu=()=>{if(navigation.current&&!navigation.current.open){navigation.current.showModal();setMenuOpen(true);}};
  const saved=state.preferences,visual=saved??{...presentation,density:storedDensity()},blocked=!saved||state.pending||state.writeBlocked;
- const showNotice=useWorthSaying(saved!==null,!state.pending,2000);
+ // The bar pushes the whole page down, so a slow read is mentioned late and a failed one at once.
+ const showNotice=useWorthSaying(saved!==null,!state.pending,10000);
  const [sky,setSky]=useState<SkyStyle>(storedSky),[calendar]=useState(()=>createCalendarClient());
  const [palette,setPalette]=useState<Palette|null>(storedPalette),[preview,setPreview]=useState<{palette:Palette;density:Density}|null>(null),[requested,setRequested]=useState<{palette:Palette;density:Density;revision:number}|null>(null);
  // The palette is a device choice, so it still applies when saved preferences cannot be read.
