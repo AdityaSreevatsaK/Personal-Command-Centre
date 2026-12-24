@@ -55,9 +55,23 @@ export function decodeWeather(x:unknown):Weather|null{
 }
 export type Sky='clear'|'partly'|'cloud'|'fog'|'drizzle'|'rain'|'snow'|'thunder';
 // WMO weather interpretation codes, as listed in the Open-Meteo documentation.
-const CONDITIONS:Readonly<Record<number,readonly [Sky,string]>>={0:['clear','Clear sky'],1:['partly','Mostly clear'],2:['partly','Partly cloudy'],3:['cloud','Overcast'],45:['fog','Fog'],48:['fog','Freezing fog'],51:['drizzle','Light drizzle'],53:['drizzle','Drizzle'],55:['drizzle','Heavy drizzle'],56:['drizzle','Freezing drizzle'],57:['drizzle','Freezing drizzle'],61:['rain','Light rain'],63:['rain','Rain'],65:['rain','Heavy rain'],66:['rain','Freezing rain'],67:['rain','Freezing rain'],71:['snow','Light snow'],73:['snow','Snow'],75:['snow','Heavy snow'],77:['snow','Snow grains'],80:['rain','Light showers'],81:['rain','Showers'],82:['rain','Heavy showers'],85:['snow','Snow showers'],86:['snow','Snow showers'],95:['thunder','Thunderstorm'],96:['thunder','Thunderstorm with hail'],97:['thunder','Heavy thunderstorm'],99:['thunder','Thunderstorm with hail']};
+const CONDITIONS:Readonly<Record<number,readonly [Sky,string]>>={0:['clear','Clear sky'],1:['clear','Mostly clear'],2:['partly','Partly cloudy'],3:['cloud','Overcast'],45:['fog','Fog'],48:['fog','Freezing fog'],51:['drizzle','Light drizzle'],53:['drizzle','Drizzle'],55:['drizzle','Heavy drizzle'],56:['drizzle','Freezing drizzle'],57:['drizzle','Freezing drizzle'],61:['rain','Light rain'],63:['rain','Rain'],65:['rain','Heavy rain'],66:['rain','Freezing rain'],67:['rain','Freezing rain'],71:['snow','Light snow'],73:['snow','Snow'],75:['snow','Heavy snow'],77:['snow','Snow grains'],80:['rain','Light showers'],81:['rain','Showers'],82:['rain','Heavy showers'],85:['snow','Snow showers'],86:['snow','Snow showers'],95:['thunder','Thunderstorm'],96:['thunder','Thunderstorm with hail'],97:['thunder','Heavy thunderstorm'],99:['thunder','Thunderstorm with hail']};
 const UNLISTED:readonly [Sky,string]=['cloud','Mixed conditions'];
 export function weatherCondition(value:number):Readonly<{sky:Sky;text:string}>{const [sky,text]=CONDITIONS[value]??UNLISTED;return {sky,text};}
+// What the homepage banner draws. It starts from the same reading of the code as the weather card, so
+// the two agree. There is no snow or lightning: snow shows as a grey sky, thunder as heavy rain.
+export type BannerWeather='clear'|'partly'|'overcast'|'mist'|'light'|'heavy'|'wind';
+const HEAVY_RAIN:readonly number[]=[65,67,82],WINDY_KMH=28,BANNER_OLD=3*HOUR;
+export function bannerWeather(weather:Weather|null,now:number):BannerWeather{
+ // Without a recent reading the sky is clear, never a guess.
+ if(weather===null||!(now-Date.parse(weather.observedAt)<=BANNER_OLD))return 'clear';
+ const {code,wind}=weather.current,{sky}=weatherCondition(code);
+ if(sky==='thunder'||HEAVY_RAIN.includes(code))return 'heavy';
+ if(sky==='rain'||sky==='drizzle')return 'light';
+ if(sky==='fog')return 'mist';
+ if(sky==='clear'||sky==='partly')return wind>=WINDY_KMH?'wind':sky;
+ return 'overcast';
+}
 export const hoursAhead=(weather:Weather,now:number,count:number)=>weather.hours.filter(h=>Date.parse(h.at)+HOUR>now).slice(0,count);
 export const daysAhead=(weather:Weather,now:number)=>{const today=istDate(now);return weather.days.filter(d=>d.date>=today);};
 export function hourLabel(at:string):string{const hour=new Date(Date.parse(at)+IST).getUTCHours();return (hour%12||12)+(hour<12?' am':' pm');}

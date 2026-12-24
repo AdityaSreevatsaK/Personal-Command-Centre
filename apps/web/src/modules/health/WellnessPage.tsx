@@ -10,6 +10,7 @@ import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
 import type {WellnessClient} from './wellness-client';
 import {WellnessRecords} from './WellnessRecords';
 import {WellnessRecap} from './WellnessRecap';
+import {PressureNotice} from './WellnessVitals';
 import {WellnessMedicalPanel} from './WellnessMedicalPanel';
 import {blocked,ProfileForm,useCheckedSave,WriteNotice} from './WellnessForms';
 import './wellness.css';
@@ -67,6 +68,7 @@ export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
    <div className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><ViewLink key={profile.id} href={address(slugs.get(profile.id)!)!} selected={profile.id===selected.id} onSelect={()=>{setAdding(false);client.choose(profile.id);}}>{profile.name}</ViewLink>)}</div>{free&&<button type="button" className="wellness-quiet" disabled={busy} onClick={()=>setAdding(true)}>Add second profile</button>}</div>
    {adding&&free&&<div className="wellness-panel"><ProfileForm slot={free} busy={busy} onSave={name=>saveName(free,name)} onCancel={()=>setAdding(false)}/></div>}
    {reading.failure&&<Failed reason={reading.failure} retry={retry}/>}
+   {page==='records'&&<PressureNotice days={days.data?.days??[]} own={selected} today={today}/>}
    {page==='records'&&days.data&&<WellnessRecap key={'recap'+selected.id} days={days.data.days} own={selected} today={today}/>}
    {page==='records'?days.data?<WellnessRecords key={selected.id} range={range} rangeHref={period=>address(slug!,period)!} client={client} write={write} profile={selected} data={days.data} today={today} fresh={days.fresh}/>:!days.failure&&<Loading/>:medical.data?<WellnessMedicalPanel key={selected.id} client={client} write={write} data={medical.data} fresh={medical.fresh}/>:!medical.failure&&<Loading/>}</>}
  </div>;
