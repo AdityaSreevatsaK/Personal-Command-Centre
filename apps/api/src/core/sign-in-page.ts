@@ -1,4 +1,4 @@
-// The sign-in page and its two message pages: the homepage's sky and mountains, drawn.
+// The sign-in page, its message pages and the /join pages: the homepage's sky and mountains, drawn.
 // Everything here is fixed text except the greeting and one word for the time of day,
 // both taken from the Worker's clock. Nothing from a request may be added to it.
 // No script, style attribute or outside file: the policy allows one style block by hash.
@@ -6,7 +6,9 @@ import {greetingAt,skyPhase} from '../../../../packages/shared-core/day-phase';
 export type SignInView='sign-in'|'not-configured'|'failed'|'unavailable';
 // --shade darkens the sky behind the words. Keep them at 4.5:1 or better in all four.
 // `.noted` pages add a sentence, which reaches further down the sky: smaller windows
-// get a darker sky behind it, and short ones no sun.
+// get a darker sky behind it, and short ones no sun. `.link` is a /join page: larger
+// words and button, for someone who rarely sees it, and no sun or stars on tablets,
+// where they would sit behind the words.
 const css=`*{box-sizing:border-box}
 .dawn{--top:#35457c;--middle:#8b6d8d;--low:#f0a063;--far:#a9788a;--mid:#6d4f6b;--lit:#e39a72;--near:#3d2f4a;--front:#1d1830;--haze:#e7a27c;--sun:#ffe3ab;--glow:#ffb05c;--shade:#1b1c3a}
 .day{--top:#165098;--middle:#3f86c9;--low:#b5d5ea;--far:#8fb0cb;--mid:#55748f;--lit:#c4d8e6;--near:#2e4a63;--front:#14273a;--haze:#b9d3e4;--sun:#fffbe9;--glow:#fff0b8;--shade:#0b2a52}
@@ -35,6 +37,9 @@ form{margin:0}
 .action{display:block;width:100%;min-height:52px;padding:14px 22px;border:1px solid transparent;border-radius:12px;background:#fff4df;color:#1c1a2e;font-family:inherit;font-size:1rem;font-weight:600;line-height:1.35;text-align:center;text-decoration:none;cursor:pointer}
 .action:hover{background:#fff}
 .action:focus-visible{outline:3px solid #fff;outline-offset:3px;box-shadow:0 0 0 3px #0d1428}
+@media(min-width:1251px){.link .entry{max-width:440px}}
+.link .note{margin-bottom:14px;font-size:1.1875rem}
+.link .action{min-height:60px;margin-top:28px;padding:16px 22px;font-size:1.1875rem}
 @media(max-width:700px){main{align-items:flex-start;padding:13vh 24px min(340px,42vh)}
 .entry{max-width:440px;margin:0 auto}
 main::before{background:linear-gradient(var(--shade),transparent 62%)}
@@ -46,6 +51,7 @@ svg{height:min(360px,43vh)}
 .night .u{display:none}}
 @media(max-width:1200px){.noted::before{background:radial-gradient(ellipse 72% 66% at 8% 42%,var(--shade) 30%,transparent);opacity:.8}}
 @media(max-width:700px){.noted::before{background:linear-gradient(var(--shade) 34%,transparent 60%)}}
+@media(min-width:701px) and (max-width:1000px){.link .sun,.link .s{display:none}}
 @media(max-height:700px){.noted::before{background:linear-gradient(var(--shade) 55%,transparent);opacity:.8}.noted .sun{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(forced-colors:active){svg,.sun{display:none}}`;
@@ -66,20 +72,25 @@ const scene=`<div class="sun" aria-hidden="true"></div><svg viewBox="0 0 1600 50
 <path fill="url(#m)" opacity=".3" d="M170 344L185 347L207 356L230 364L249 376L265 383L281 389L291 395L300 398L225 439L204 405L173 385L182 372L191 363L181 354L170 344ZM470 338L488 354L507 362L526 366L547 372L561 377L572 387L583 390L590 392L520 433L499 398L472 379L479 365L489 357L479 343L470 338ZM740 330L754 336L764 341L780 346L790 347L818 362L841 380L862 390L880 392L799 439L771 405L743 377L755 366L762 352L751 339L740 330ZM1060 318L1080 333L1097 344L1129 351L1148 357L1161 359L1181 365L1190 376L1200 384L1119 434L1085 394L1063 368L1071 356L1082 342L1068 334L1060 318ZM1370 326L1383 323L1397 324L1417 329L1440 334L1455 343L1474 353L1487 362L1500 372L1425 407L1402 373L1373 361L1380 350L1391 343L1380 331L1370 326Z"/>
 <path class="f" d="M0 452C180 408 330 424 520 446S860 470 1040 436 1400 398 1600 430V500H0Z"/>
 </svg>`;
-const message=(heading:string,note:string,action='')=>`<section class="entry message"><p>Taiyou Home</p><h1>${heading}</h1><p class="note">${note}</p>${action}</section>`;
+// Heading, notes and action go into the page as they are: fixed text from the code only.
+export type FixedMessage=Readonly<{heading:string;notes:readonly string[];action?:string}>;
+const message=({heading,notes,action=''}:FixedMessage)=>`<section class="entry message"><p>Taiyou Home</p><h1>${heading}</h1>${notes.map(note=>`<p class="note">${note}</p>`).join('')}${action}</section>`;
 const welcome=(greeting:string,action:string)=>`<section class="entry"><p>${greeting}</p><h1>Taiyou Home</h1>${action}</section>`;
 const views:Readonly<Record<SignInView,(greeting:string)=>string>>={
  'sign-in':greeting=>welcome(greeting,'<form action="/api/v1/auth/start" method="post"><button class="action" type="submit">Sign in with Hugging Face</button></form>'),
  'not-configured':greeting=>welcome(greeting,'<p class="note">Sign-in is not configured.</p>'),
  // One wording for every failure, so the page never hints at the reason.
- failed:()=>message('Sign-in did not work','Please go back to the start and try again.','<a class="action" href="/">Try again</a>'),
- unavailable:()=>message('Workspace access unavailable','Close this window and use the approved access recovery procedure.')
+ failed:()=>message({heading:'Sign-in did not work',notes:['Please go back to the start and try again.'],action:'<a class="action" href="/">Try again</a>'}),
+ unavailable:()=>message({heading:'Workspace access unavailable',notes:['Close this window and use the approved access recovery procedure.']})
 };
 // `styleSource` is the policy's name for exactly the style block in `html`.
-export async function signInPage(view:SignInView,now:number):Promise<Readonly<{html:string;styleSource:string}>>{
+export type SkyPage=Readonly<{html:string;styleSource:string}>;
+async function skyPage(kind:string,words:string,now:number):Promise<SkyPage>{
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(css));
  return {
   styleSource:"'sha256-"+btoa(String.fromCharCode(...new Uint8Array(digest)))+"'",
-  html:`<!doctype html><html lang="en" class="${skyPhase(now)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Taiyou Home</title><style>${css}</style></head><body><main${view==='sign-in'?'':' class="noted"'}>${scene}${views[view](greetingAt(now))}</main></body></html>`
+  html:`<!doctype html><html lang="en" class="${skyPhase(now)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Taiyou Home</title><style>${css}</style></head><body><main${kind&&` class="${kind}"`}>${scene}${words}</main></body></html>`
  };
 }
+export const signInPage=(view:SignInView,now:number):Promise<SkyPage>=>skyPage(view==='sign-in'?'':'noted',views[view](greetingAt(now)),now);
+export const linkPage=(words:FixedMessage,now:number):Promise<SkyPage>=>skyPage('noted link',message(words),now);

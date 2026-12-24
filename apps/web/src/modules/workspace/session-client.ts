@@ -1,7 +1,7 @@
 import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
 import {decodeScope,sameCapabilities,type FeatureId,type ScopeStatus} from './application-scope';
 // Browser transport for the reviewed auth HTTP contract. No identity or authority claims.
-export type SessionState=Readonly<{status:'checking'|'anonymous'|'ready'|'unavailable'|'signing-out';instanceKey:string|null;expiresAtMs:number|null;capabilities:readonly FeatureId[];notice:string;displayName?:string}>;
+export type SessionState=Readonly<{status:'checking'|'anonymous'|'ready'|'unavailable'|'signing-out';instanceKey:string|null;expiresAtMs:number|null;capabilities:readonly FeatureId[];notice:string;displayName?:string;remembered?:true}>;
 type Credential=Readonly<ScopeStatus&{instanceKey:string}>;
 export async function boundedJson(response:Response,limit=4096):Promise<unknown>{
  if(response.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json')throw Error('UNAVAILABLE');
@@ -26,7 +26,7 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  function cancelScopeBatches(){queued=null;for(const b of scopeBatches){b.abort.abort();for(const w of [...b.waiters])w.finish(false);}scopeBatches.clear();}
  let snapshot:SessionState=Object.freeze({status:'checking',instanceKey:null,expiresAtMs:null,capabilities:Object.freeze([]),notice:''});
  const listeners=new Set<()=>void>();
- function emit(status:SessionState['status'],notice=''){snapshot=Object.freeze({...(credential?.displayName===undefined?{}:{displayName:credential.displayName}),status,instanceKey:credential?.instanceKey??null,expiresAtMs:credential?.expiresAtMs??null,capabilities:credential?.capabilities??Object.freeze([]),notice});for(const fn of listeners)fn();}
+ function emit(status:SessionState['status'],notice=''){snapshot=Object.freeze({...(credential?.displayName===undefined?{}:{displayName:credential.displayName}),...(credential?.remembered?{remembered:true as const}:{}),status,instanceKey:credential?.instanceKey??null,expiresAtMs:credential?.expiresAtMs??null,capabilities:credential?.capabilities??Object.freeze([]),notice});for(const fn of listeners)fn();}
  function clear(){credential=null;cancelScopeBatches();if(timer!==null)clearTimeout(timer);timer=null;}
  function retire(status:'anonymous'|'unavailable',notice:string){operation?.abort();operation=null;clear();emit(status,notice);}
  function current(key:string){if(closed||credential?.instanceKey!==key)return false;if(credential.expiresAtMs<=clock()){retire('anonymous','Session expired. Sign in again.');return false;}return true;}
@@ -86,12 +86,15 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
    scopeBatches.delete(batch);
   }
  }
- async function logout(){
-  const key=credential?.instanceKey;if(!key||!current(key))return;
+ // True only when the server confirmed it. On a remembered computer an expired session cannot
+ // sign out, and opening a page would sign it in again, so that must not look like success.
+ async function logout():Promise<boolean>{
+  const key=credential?.instanceKey,remembered=credential?.remembered===true;if(!key)return false;
+  if(!current(key)){if(!closed&&remembered)emit('anonymous','Your session had already ended, so this computer is not signed out yet. Open Taiyou Home again, then sign out.');return false;}
   const csrf=credential!.csrf;operation?.abort();clear();const abort=new AbortController();operation=abort;emit('signing-out');
-  try{const r=await call('/api/v1/auth/logout',{method:'POST',headers:{'X-CSRF-Token':csrf},signal:abort.signal});if(closed||operation!==abort)return;
-   if(r.status!==204)throw Error('UNAVAILABLE');retire('anonymous','Signed out.');
-  }catch{if(!closed&&operation===abort)retire('unavailable','Sign-out could not be confirmed. Verify session again.');}
+  try{const r=await call('/api/v1/auth/logout',{method:'POST',headers:{'X-CSRF-Token':csrf},signal:abort.signal});if(closed||operation!==abort)return r.status===204;
+   if(r.status!==204)throw Error('UNAVAILABLE');retire('anonymous','Signed out.');return true;
+  }catch{if(!closed&&operation===abort)retire('unavailable','Sign-out could not be confirmed. Verify session again.');return false;}
  }
  return Object.freeze({getSnapshot:()=>snapshot,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},verify,verifyCurrent,logout,current,canAccess:(key:string,id:FeatureId)=>current(key)&&credential!.capabilities.includes(id),verifyFeature:async(key:string,id:FeatureId,signal:AbortSignal)=>current(key)&&credential!.capabilities.includes(id)&&await verifyCurrent(key,signal)&&current(key),canWritePreferences:(key:string)=>current(key)&&credential!.preferencesWritable,csrfFor:(key:string)=>current(key)?credential!.csrf:null,invalidate:(key:string)=>{if(current(key))retire('unavailable','Access ended or could not be verified.');},dispose:()=>{if(!closed){closed=true;retire('unavailable','Session closed.');listeners.clear();}}});
 }

@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
 import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
 import {findClash,type ProductivityClient,type FormData,type Action,type ReceiptLookup,type MutationAttempt} from './client';
+import {SaveClash} from '../../core/scoped-write';
 import {formOf,rebaseForm} from './task-moves';
 import {WorkloadReviewPanel} from './WorkloadReviewPanel';
 import {quickCaptureCommand} from './quick-capture';
@@ -87,16 +88,22 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
   try{const clash=item?await findClash(client,item,c.signal):null;if(c.signal.aborted)return;if(item&&clash){showClash(item,clash.newer);reload();return;}
    setOriginal({...ref,key});const receipt=await action({key,signal:c.signal});if(!receipt||Object.keys(receipt).length!==3||receipt.kind!==ref.kind||typeof receipt.id!=='string'||!receipt.id||receipt.id.length>128||/[^A-Za-z0-9_-]/.test(receipt.id)||(ref.id!==null&&receipt.id!==ref.id)||receipt.revision!==ref.expectedRevision)throw Error('UNAVAILABLE');
    if(!c.signal.aborted){setOriginal(null);reset();reload();if(success)showToast(success);}}
-  catch{if(!c.signal.aborted){setOriginal({...ref,key});setError('We couldn’t confirm that your change was saved. Choose “Check whether it saved” before making another change.');reload();}}
+  catch(error){if(c.signal.aborted)return;
+   if(item&&error instanceof SaveClash){setOriginal(null);const clash=await findClash(client,item,c.signal);if(!c.signal.aborted){showClash(item,clash?.newer);reload();}}
+   else{setOriginal({...ref,key});setError('We couldn’t confirm that your change was saved. Choose “Check whether it saved” before making another change.');reload();}}
   finally{if(active.current===c){active.current=null;mutationLock.current=false;setBusy(false);}}
  }
- // Nothing was sent, so nothing is unconfirmed: what was typed is kept, on top of the newer version.
- function showClash(item:Detail,latest:Detail|null){
+ // Nothing was saved, so nothing is unconfirmed: what was typed is kept, on top of the newer
+ // version. `latest` is null once the item is deleted, and undefined when it could not be read:
+ // the form then keeps its old version, so saving again finds the clash again.
+ function showClash(item:Detail,latest:Detail|null|undefined){
   const name='This '+item.kind,milestone=milestoneEdit?.goal.id===item.id?milestoneEdit.milestone.id:null,renaming=latest?.milestones.find(m=>m.id===milestone)??null,typing=editing?.id===item.id||milestoneGoal===item.id&&(milestone===null||renaming!==null);
-  if(!latest){if(editing?.id===item.id||milestoneGoal===item.id)reset();setError(name+' was deleted in another tab or device, so nothing was changed.');return;}
+  const words=(seen:string)=>name+' was changed in another tab or device, so nothing was overwritten. '+seen+(typing?' What you typed is still here: check it, then save again.':' If your change is still needed, make it again.');
+  if(latest===null){if(editing?.id===item.id||milestoneGoal===item.id)reset();setError(name+' was deleted in another tab or device, so nothing was changed.');return;}
+  if(!latest){setError(words('The newer version couldn’t be shown.'));return;}
   if(editing?.id===item.id){setForm(rebaseForm(form,editing,latest));setEditing(latest);}
   if(milestone!==null){if(renaming)setMilestoneEdit({goal:latest,milestone:renaming});else{setMilestoneGoal(null);setMilestoneTitle('');setMilestoneEdit(null);}}
-  setNewer(latest);setError(name+' was changed in another tab or device, so nothing was overwritten. The newer version is shown.'+(typing?' What you typed is still here: check it, then save again.':' If your change is still needed, make it again.'));
+  setNewer(latest);setError(words('The newer version is shown.'));
  }
  async function recoverOriginal(){
   if(!original||!client.reconcile||mutationLock.current)return;const c=new AbortController();active.current=c;mutationLock.current=true;setBusy(true);

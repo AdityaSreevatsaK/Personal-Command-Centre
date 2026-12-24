@@ -1,0 +1,17 @@
+.ws-access{border-top:1px solid var(--border);margin:14px 0;padding-top:14px}
+.ws-access h3{font-size:15px;font-weight:700;margin:0 0 6px;color:var(--text)}
+.pcc-workspace .ws-access p{margin:0 0 10px;line-height:1.5}
+.pcc-workspace .ws-access .ws-access-note{color:var(--text);margin:8px 0 0}.ws-access-note:empty{display:none}
+.ws-access label{display:block;font-size:13px;margin-bottom:6px}
+.pcc-workspace .ws-access input{flex:1 1 200px;min-width:0;width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--subtext);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+.ws-access-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.ws-access-buttons [role=status]{font-size:13px;color:var(--text)}
+.pcc-workspace .ws-access button,.pcc-workspace .ws-access-ask button{min-height:44px}
+.pcc-workspace .ws-access button.ws-apply,.pcc-workspace .ws-access button.ws-apply:hover:not(:disabled){background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.ws-access-link{padding:14px;border:2px solid var(--accent);border-radius:12px;background:var(--pale)}
+.pcc-workspace .ws-access-link p,.pcc-workspace .ws-access-link .ws-access-buttons span{color:var(--text)}
+.ws-access-link input{margin-bottom:10px}
+.ws-access ul{list-style:none;margin:14px 0 10px;padding:0;border-top:1px solid var(--border)}
+.ws-access li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;padding:11px 0;border-bottom:1px solid var(--border)}
+.ws-access li>div:first-child{flex:1 1 220px;min-width:0}.ws-access li strong{display:block;overflow-wrap:anywhere}.ws-access li span{font-size:13px;color:var(--subtext)}
+.ws-access-ask{flex:1 1 100%;padding:12px;border-radius:10px;background:var(--pale)}
+.pcc-workspace .ws-settings .ws-access-ask p{margin:0 0 10px;color:var(--text)}

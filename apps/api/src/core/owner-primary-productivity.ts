@@ -3,7 +3,7 @@
 // policy and empty/current domain onboarding, never enabled by identity alone.
 import type {ApplicationContext,ModuleHandler} from './application';
 import type {AdmissionDatabase} from './productivity-admission';
-import {canonicalAdmissionRead,readAdmission,resolveAdmission} from './productivity-admission';
+import {canonicalAdmissionRead,readAdmission,resolveAdmission,settleEndedAttempt} from './productivity-admission';
 import {emptyBody} from './empty-body';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {executeCapturedD1Productivity} from './productivity-d1';
@@ -83,17 +83,20 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   // row. Never auto-retry a mutation or purge ambiguous allocations.
   return a.length===1&&a[0]?.success===true&&a[0].meta?.changes===1&&await fresh(r,c)?{id,deadlineMs:c.scopeExpiresAtMs}:null;
  }
+ // A save cut off by a cancelled or expired session must not hold the planner back for good.
+ const settled=(c:ApplicationContext)=>settleEndedAttempt(db,c,clock,c.scopeExpiresAtMs);
  const read:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url);
   if(r.method!=='GET')return fail('INVALID_INPUT',id);
   if(u.pathname===DAILY_PRIORITIES_PATH){
    if(u.search)return fail('INVALID_INPUT',id);
-   const result=await scanCurrentProductivity(r,c);
+   const result=await currentItems(r,c);
    return result?ok(projectDailyPriorities(result.items,result.now,r.headers.get(DAILY_PRIORITIES_FORM)==='2')):fail('UNAVAILABLE',id);
   }
   if(u.pathname==='/api/v1/productivity/write-status'){
    if(u.search)return fail('INVALID_INPUT',id);
-   const writable=await current(r,c)&&await readAdmission(db,c,clock,c.scopeExpiresAtMs,'canonical-only')==='clear'&&await current(r,c);
+   const clear=async()=>await readAdmission(db,c,clock,c.scopeExpiresAtMs,'canonical-only')==='clear';
+   const writable=await current(r,c)&&(await clear()||await settled(c)&&await clear())&&await current(r,c);
    // Explicit batch UI admission after reviewed recovery acceptance. Individual
    // owner CRUD remains governed by the same canonical SQL guards and receipts.
    return ok({writable,...(p.migrationRecovery===true?{migrationRecoveryReady:writable}:{})});
@@ -117,7 +120,9 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf||!opaque(r.headers.get('Idempotency-Key')))return fail('FORBIDDEN',id);
   if(!await current(r,c))return fail('UNAVAILABLE',id);
   const x=await executeCapturedD1Productivity(db,c,r,clock,schedulerPolicy,c.scopeExpiresAtMs,input=>allocate(r,c,input),false);
-  return x.ok&&await current(r,c)?ok(x.data,r.method==='POST'?201:200,x.data.revision):fail('UNAVAILABLE',id);
+  if(!await current(r,c))return fail('UNAVAILABLE',id);
+  // Only a certain clash is named. Everything else stays unconfirmed for the receipt check.
+  return x.ok?ok(x.data,r.method==='POST'?201:200,x.data.revision):fail(x.code==='PRECONDITION_FAILED'?x.code:'UNAVAILABLE',id);
  }catch{return fail('UNAVAILABLE',id)}};
  const reconcile:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url),op=r.headers.get('X-PCC-Productivity-Operation'),key=r.headers.get('Idempotency-Key'),m=op===null?null:/^(POST|PATCH|DELETE):(task|goal):([A-Za-z0-9_-]{1,128})$/.exec(op);
@@ -128,6 +133,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(x.status!=='committed'||x.receipt.kind!==m[2]||(m[1]==='POST'?x.receipt.revision!==1:x.receipt.id!==m[3])||!await current(r,c))return fail('UNAVAILABLE',id);
   return ok(x.receipt,200,x.receipt.revision);
  }catch{return fail('UNAVAILABLE',id)}};
+ async function currentItems(r:Request,c:ApplicationContext){return await scanCurrentProductivity(r,c)??(await settled(c)?await scanCurrentProductivity(r,c):null);}
  // One shared bounded scan for current reminders and homepage priorities.
  // Every page shares one D1 transaction with the owner, session, retention and
  // admission guards and the mutation epoch, so a page is never read apart from
@@ -161,7 +167,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
  }
  const reminders:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url);if(p.dueReminders!==true||r.method!=='GET'||u.pathname!=='/api/v1/notifications'||u.search!=='?limit=25')return fail('NOT_FOUND',id);
-  const result=await scanCurrentProductivity(r,c);return result?ok(projectDueReminders(result.items,result.now)):fail('UNAVAILABLE',id);
+  const result=await currentItems(r,c);return result?ok(projectDueReminders(result.items,result.now)):fail('UNAVAILABLE',id);
  }catch{return fail('UNAVAILABLE',id)}};
  return Object.freeze({read,mutate,reconcile,...(p.dueReminders===true?{reminders}:{})});
 }

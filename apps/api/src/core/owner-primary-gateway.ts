@@ -1,7 +1,7 @@
 // Explicit owner-primary ordinary Gateway. This is the approved primary
 // transaction model, NOT an independent inventory or recovery proof.
 import type {ApplicationContext,ModuleHandler} from './application';
-import type {AdmissionDatabase} from './productivity-admission';
+import {settleEndedAttempt,type AdmissionDatabase} from './productivity-admission';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {noBlockingAttempts} from './productivity-attempt-integrity';
 import type {PilotConfig} from '../auth/pilot-readiness';
@@ -115,6 +115,8 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
   let rollbackKey:string|null=null;if(p.importEnabled&&opaque(x.rollbackKey)){const original=await receipt(c,deadline,x.rollbackKey);if(original?.action==='import'&&original.revision===normalized.revision)rollbackKey=x.rollbackKey;}
   return await fresh(r,c,deadline)?{epoch:Number(x.epoch),meta:normalized,payload:x.payload,rows:parsed,rowsJson:x.rows,retention,retentionJson:x.retained,directory:d,clear:x.clear===1,rollbackKey}:null;
  }
+ // A planner save cut off by a cancelled or expired session holds this page back too.
+ async function loadSettled(r:Request,c:ApplicationContext,deadline:number){const s=await load(r,c,deadline);return s&&!s.clear&&await settleEndedAttempt(db,c,clock,deadline)?await load(r,c,deadline):s;}
  const linkIcons=createLinkIconStorage(db);
  // Origin and fetch-site are already checked. Writes also need the CSRF token.
  async function icons(r:Request,c:ApplicationContext,id:string,deadline:number){
@@ -219,7 +221,7 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
    if(u.search||u.hash||!await fresh(r,c,deadline))return fail(id);
    if(r.headers.has('Origin')&&r.headers.get('Origin')!==p.origin||r.headers.has('Sec-Fetch-Site')&&!['same-origin','none'].includes(r.headers.get('Sec-Fetch-Site')!))return fail(id,403,'FORBIDDEN');
    if(path===ICON_PATH)return await icons(r,c,id,deadline);
-   if(r.method==='GET'){if(r.body||r.headers.has('Idempotency-Key')||r.headers.has('If-Match'))return fail(id,400,'INVALID_INPUT');const s=await load(r,c,deadline);if(!s)return fail(id);
+   if(r.method==='GET'){if(r.body||r.headers.has('Idempotency-Key')||r.headers.has('If-Match'))return fail(id,400,'INVALID_INPUT');const s=await loadSettled(r,c,deadline);if(!s)return fail(id);
     // Both parts come from the one snapshot load() has just validated and rechecked.
     if(combined)return ok({directory:snapshotRead(s),shortcuts:shortcutRead(s)});
     if(shortcuts)return ok(path.endsWith('/write-status')?{writable:s.clear}:shortcutRead(s));
@@ -233,7 +235,7 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
     }else{const k=r.headers.get('Idempotency-Key'),h=r.headers.get('If-Match');if(r.method!=='PUT'||!opaque(k)||!h||!/^"[1-9][0-9]*"$/.test(h)||!positive(Number(h.slice(1,-1))))return fail(id,400,'INVALID_INPUT');key=k;expected=Number(h.slice(1,-1));raw=await bounded(r,4096,deadline-clock());}action='shortcut';
    }else if(path==='/api/v1/launcher/import'||path==='/api/v1/launcher/import/rollback'){const k=r.headers.get('Idempotency-Key');if(!p.importEnabled||r.method!=='POST'||!opaque(k)||r.headers.has('If-Match'))return fail(id,400,'INVALID_INPUT');key=k;raw=await bounded(r,importBytes,deadline-clock());action=path.endsWith('/rollback')?'rollback':'import';
    }else{const d=await decodeDirectoryRequest(r,AbortSignal.timeout(Math.max(1,deadline-clock())));if(!d.ok)return fail(id,d.code==='PRECONDITION_REQUIRED'?428:d.code==='UNAVAILABLE'?503:400,d.code);key=d.request.attemptKey;reconcile=d.request.kind==='reconcile';raw=d.request.kind==='mutation'?d.request.command:null;action='directory';}
-   const s=await load(r,c,deadline);if(!s)return fail(id);
+   const s=await loadSettled(r,c,deadline);if(!s)return fail(id);
    const saved=await receipt(c,deadline,key);
    const terminal=(v:Snapshot)=>({attemptKey:key,outcome:'committed' as const,snapshot:shortcuts?shortcutRead(v):snapshotRead(v)});
    if(reconcile){if(!saved||shortcuts!==(saved.action==='shortcut')||!await fresh(r,c,deadline))return ok(held(key));return ok(terminal(s));}

@@ -1,5 +1,6 @@
 import {nextDue} from '../../../../../packages/shared-core/recurrence';
 import {controllerLegacyClientPath} from '../../../../../packages/shared-core/controller-routes';
+import {SaveClash} from '../../core/scoped-write';
 import {createStore,type Store} from '../workspace/resilient-read';
 import type {FeatureSession} from '../workspace/feature-read';
 import type {Priority} from '../../../../api/src/modules/productivity/domain';
@@ -16,7 +17,7 @@ export type TaskStep=TaskEdit|Readonly<{op:'complete'|'reopen'|'delete'|'restore
 export type TaskResult=Readonly<{task:TaskTarget;state:'done'|'open'|'gone';at:number;next:string|null;settled:boolean}>;
 // refused: nothing was sent. unconfirmed: it was sent and no receipt came back, so only a
 // receipt check may follow. changed: someone else changed the task first, and nothing was
-// sent. `changed` rises whenever the saved list may differ.
+// saved. `changed` rises whenever the saved list may differ.
 export type TaskActionState=Readonly<{phase:'idle'|'saving'|'refused'|'changed'|'unconfirmed'|'checking';changed:number;title:string;last:TaskResult|null;unknown:boolean;results:readonly TaskResult[]}>;
 export type TaskOutcome='saved'|'refused'|'changed'|'unconfirmed';
 export type TaskActions=Store<TaskActionState>&Readonly<{
@@ -43,15 +44,17 @@ export function createTaskActions(open:(onSend:()=>void)=>ProductivityClient,new
   const {id,revision}=task;
   if(!free()||revision<(written.get(id)??0))return 'refused';
   const at=clock(),remove=step.op==='delete',next=step.op==='complete'&&task.repeat&&task.due?nextDue(task.repeat,task.due,at):null;
+  const clashed=():TaskOutcome=>{original=null;set({phase:'changed',...(quiet?{}:{changed:changed()})});return 'changed';};
   sent=false;attempted={task:{...task,revision:revision+1},state,at,next,settled:false};set({phase:'saving',title:task.title,last:null,unknown:false});
   try{
    const attempt={key:newKey(),signal:new AbortController().signal},item={id,kind:'task',revision} as Detail;
-   if(await findClash(client,item,attempt.signal,step.op==='restore')){set({phase:'changed',...(quiet?{}:{changed:changed()})});return 'changed';}
+   if(await findClash(client,item,attempt.signal,step.op==='restore'))return clashed();
    original={key:attempt.key,kind:'task',method:remove?'DELETE':'PATCH',id,expectedRevision:revision+1};
    const receipt=await (step.op==='delete'?client.remove(item,attempt):client.change(item,step.op==='edit'?step:{op:step.op},attempt));
    if(receipt?.kind!=='task'||receipt.id!==id||receipt.revision!==revision+1)throw Error('UNAVAILABLE');
    confirmed(attempted,quiet);return 'saved';
-  }catch{
+  }catch(error){
+   if(error instanceof SaveClash)return clashed();
    if(sent){set({phase:'unconfirmed',...(quiet?{}:{changed:changed()})});return 'unconfirmed';}
    original=null;set({phase:'refused'});return 'refused';
   }

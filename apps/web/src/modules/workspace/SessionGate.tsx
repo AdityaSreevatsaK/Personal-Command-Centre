@@ -11,6 +11,7 @@ import {createResilientRead} from './resilient-read';
 import {decodeDailyPriorities,DAILY_PRIORITIES_FORM,workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
 import type {DailyOverviewPort} from './DailyOverview';
 import {createEveningClose} from './evening-close';
+import {createComputerAccess} from './computer-access';
 import {withWellnessPage} from '../health/WellnessPage';
 import {withGitHubPage} from '../github/GitHubPage';
 import {withCalendarPage} from '../calendar/CalendarViews';
@@ -49,7 +50,9 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  // Carried by the summary they change, so the layout between them need not know of them.
  const tasks=modules.find(module=>module.tasks)?.tasks,overview=useMemo(()=>dailyOverview&&tasks?{...dailyOverview,tasks,evening:createEveningClose(tasks)}:dailyOverview,[dailyOverview,tasks]);
  const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
+ // A remembered computer never sees who else has access, and its sign-out asks first.
+ const remembered=session.getSnapshot().remembered===true,access=useMemo(()=>remembered?undefined:createComputerAccess(session,instanceKey),[session,instanceKey,remembered]);
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={overview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withGitHubPage(withCalendarPage(withWellnessPage(withoutOldFinance(modules))))}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} remembered={remembered} access={access} preferences={livePort} dailyOverview={overview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(confirmed=>{if(confirmed)window.location.replace('/');});}} modules={withGitHubPage(withCalendarPage(withWellnessPage(withoutOldFinance(modules))))}/>;
 }

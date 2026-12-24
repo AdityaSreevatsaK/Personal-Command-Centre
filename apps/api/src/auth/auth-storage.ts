@@ -3,11 +3,11 @@ import type {CallbackMark} from './callback-diagnostic';
 import {instant,secret,opaque,identity,LOGIN_TTL_MS,type LoginStore,type PendingLogin} from './oidc-flow';
 import {SESSION_TTL_MS,MAX_ACTIVE_SESSIONS,type SessionStore,type OwnerAuthority,type SessionRecord} from './session-service';
 import {deriveOwnerPrincipal} from '../security/session-guard';
-type Value=string|number|null;
+export type Value=string|number|null;
 type Row=Record<string,unknown>;
-interface Statement {bind(...values:Value[]):Statement}
+export interface Statement {bind(...values:Value[]):Statement}
 export interface AuthDatabase {prepare(sql:string):Statement;batch(statements:Statement[]):Promise<readonly {success:boolean;results?:unknown[];meta?:{changes?:number}}[]>}
-const DB_NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+export const DB_NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const MAX_PENDING=32;
 const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
 const hex=(b:Uint8Array)=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
@@ -23,15 +23,25 @@ const live=`EXISTS(SELECT 1 FROM auth_owner_authority a WHERE a.owner=? AND a.is
 const sameSession=(s:SessionRecord)=>[s.sessionId,s.ownerId,s.issuer,s.subject,s.authorityEpoch,s.issuedAtMs,s.expiresAtMs];
 const sessionAAD=(h:string,s:SessionRecord)=>['session-v1',h,...sameSession(s)];
 const loginAAD=(r:PendingLogin)=>['login-v1',r.stateHash,r.browserHash,r.issuedAtMs,r.expiresAtMs];
+export async function sealText(key:CryptoKey,value:string,aad:unknown[]):Promise<string>{const bytes=enc.encode(value);if(bytes.length>16384)throw Error('record size');const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(JSON.stringify(aad)),tagLength:128},key,bytes);return hex(iv)+hex(new Uint8Array(cipher));}
+export async function openText(key:CryptoKey,value:unknown,aad:unknown[]):Promise<string>{if(typeof value!=='string'||value.length<56||value.length>32824)throw Error('record size');const bytes=unhex(value);return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:enc.encode(JSON.stringify(aad)),tagLength:128},key,bytes.slice(12)));}
+// Sessions of a remembered browser carry this prefix in their id and have a limit of their own,
+// so neither person can use up the other's. The owner's ids are plain hexadecimal.
+export const REMEMBERED_PREFIX='rb_';
+export type SessionLimit=Readonly<{sql:string;args:readonly Value[]}>;
+/** One insert for both kinds of session. It rechecks the authority and the caller's own limit in the same statement. */
+export async function sessionInsert(db:Pick<AuthDatabase,'prepare'>,key:CryptoKey,h:string,s:SessionRecord,a:OwnerAuthority,earliest:number,limit:SessionLimit):Promise<Statement>{
+ const sealed=await sealText(key,s.csrf,sessionAAD(h,s));
+ return db.prepare(`INSERT INTO auth_session(token_hash,session_id,owner,issuer,subject,epoch,issued_at,expires_at,sealed_csrf,revoked) SELECT ?,?,?,?,?,?,?,?,?,0 WHERE ${live} AND ${DB_NOW}>=? AND ${DB_NOW}<? AND ${limit.sql} ON CONFLICT DO NOTHING`).bind(h,...sameSession(s),sealed,...sameAuthority(a),earliest,s.expiresAtMs,...limit.args);
+}
 /** Nonextractable AES-256-GCM key injected by trusted core; fresh random IV, row-bound AAD.
  * No default key, no persistent key in DB. Rotation/recovery and usage limits need reviewed custody. */
 export function createAuthStorage(db:AuthDatabase,key:CryptoKey,mark:CallbackMark=()=>{}):Readonly<{login:LoginStore;session:SessionStore}>{
  if(key.type!=='secret'||key.extractable||key.algorithm.name!=='AES-GCM'||(key.algorithm as AesKeyAlgorithm).length!==256||!key.usages.includes('encrypt')||!key.usages.includes('decrypt'))throw Error('auth storage key');
  const stmt=(sql:string,args:Value[]=[])=>db.prepare(sql).bind(...args);
  async function one(sql:string,args:Value[]):Promise<Row|null>{const out=await db.batch([stmt(sql,args)]),r=out[0];if(out.length!==1||r?.success!==true||!Array.isArray(r.results)||r.results.length!==1||!record(r.results[0]))return null;return r.results[0];}
- async function changed(sql:string,args:Value[]):Promise<boolean>{const out=await db.batch([stmt(sql,args)]);return out.length===1&&out[0]?.success===true&&out[0].meta?.changes===1;}
- async function seal(value:string,aad:unknown[]){const bytes=enc.encode(value);if(bytes.length>16384)throw Error('record size');const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(JSON.stringify(aad)),tagLength:128},key,bytes);return hex(iv)+hex(new Uint8Array(cipher));}
- async function open(value:unknown,aad:unknown[]){if(typeof value!=='string'||value.length<56||value.length>32824)throw Error('record size');const bytes=unhex(value);return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:enc.encode(JSON.stringify(aad)),tagLength:128},key,bytes.slice(12)));}
+ async function changed(statement:Statement):Promise<boolean>{const out=await db.batch([statement]);return out.length===1&&out[0]?.success===true&&out[0].meta?.changes===1;}
+ const seal=(value:string,aad:unknown[])=>sealText(key,value,aad),open=(value:unknown,aad:unknown[])=>openText(key,value,aad);
  const login:LoginStore={
   async insert(input,now){try{const r=structuredClone(input);if(!validLogin(r)||!instant(now)||r.issuedAtMs!==now)return false;
    const sealed=await seal(JSON.stringify({nonce:r.nonce,verifier:r.verifier,binding:r.binding}),loginAAD(r));
@@ -56,12 +66,12 @@ export function createAuthStorage(db:AuthDatabase,key:CryptoKey,mark:CallbackMar
  const session:SessionStore={
   async authority(ownerId){try{if(!opaque(ownerId))return null;const r=await one('SELECT owner,issuer,subject,epoch,active,reconciled FROM auth_owner_authority WHERE owner=?',[ownerId]);return r&&r.owner===ownerId?authority(r):null;}catch{return null;}},
   async create(h,input,expected,now,maxActive){try{const s=structuredClone(input),a=structuredClone(expected);if(!secret(h)||!secret(s.csrf)||!secret(s.sessionId)||!instant(now)||s.issuedAtMs!==now||s.expiresAtMs-now!==SESSION_TTL_MS||maxActive!==MAX_ACTIVE_SESSIONS||!deriveOwnerPrincipal(s,a,null,now))return false;
-   const sealed=await seal(s.csrf,sessionAAD(h,s));return await changed(`INSERT INTO auth_session(token_hash,session_id,owner,issuer,subject,epoch,issued_at,expires_at,sealed_csrf,revoked) SELECT ?,?,?,?,?,?,?,?,?,0 WHERE ${live} AND ${DB_NOW}>=? AND ${DB_NOW}<? AND (SELECT count(*) FROM auth_session WHERE owner=? AND epoch=? AND revoked=0 AND expires_at>${DB_NOW})<? ON CONFLICT DO NOTHING`,[h,...sameSession(s),sealed,...sameAuthority(a),now,s.expiresAtMs,s.ownerId,s.authorityEpoch,maxActive]);
+   return await changed(await sessionInsert(db,key,h,s,a,now,{sql:`(SELECT count(*) FROM auth_session WHERE owner=? AND epoch=? AND revoked=0 AND expires_at>${DB_NOW} AND session_id NOT GLOB '${REMEMBERED_PREFIX}*')<?`,args:[s.ownerId,s.authorityEpoch,maxActive]}));
   }catch{return false;}},
   async read(h){try{const r=await read(h);return r?Object.freeze({session:r.session,authority:r.authority}):null;}catch{return null;}},
   async revoke(h,input,expected,now){try{const s=structuredClone(input),a=structuredClone(expected);if(!instant(now)||!deriveOwnerPrincipal(s,a,null,now))return false;
    const r=await read(h);if(!r||r.session.csrf!==s.csrf||JSON.stringify(sameSession(r.session))!==JSON.stringify(sameSession(s))||JSON.stringify(sameAuthority(r.authority))!==JSON.stringify(sameAuthority(a)))return false;
-   return await changed(`UPDATE auth_session SET revoked=1 WHERE token_hash=? AND session_id=? AND owner=? AND issuer=? AND subject=? AND epoch=? AND issued_at=? AND expires_at=? AND sealed_csrf=? AND revoked=0 AND ${live} AND ${DB_NOW}>=? AND ${DB_NOW}<?`,[h,...sameSession(s),r.sealed,...sameAuthority(a),now,s.expiresAtMs]);
+   return await changed(stmt(`UPDATE auth_session SET revoked=1 WHERE token_hash=? AND session_id=? AND owner=? AND issuer=? AND subject=? AND epoch=? AND issued_at=? AND expires_at=? AND sealed_csrf=? AND revoked=0 AND ${live} AND ${DB_NOW}>=? AND ${DB_NOW}<?`,[h,...sameSession(s),r.sealed,...sameAuthority(a),now,s.expiresAtMs]));
   }catch{return false;}}
  };
  return Object.freeze({login:Object.freeze(login),session:Object.freeze(session)});

@@ -5,6 +5,9 @@ import {createAuthStorage,type AuthDatabase} from '../auth/auth-storage';
 import {createAuthHttp} from '../auth/auth-http';
 import type {OidcConfig,OidcVerifier} from '../auth/oidc-flow';
 import type {Principal} from '../auth/context';
+import {createRememberedBrowsers,isRememberedSession} from '../auth/remembered-browsers';
+import {createRememberedHttp} from './remembered-http';
+import {createAccessRoute} from './access-route';
 import {createApplicationEntry} from './application-entry';
 import {createApplication,type ApplicationContext,type FeatureRegistry,type ModuleHandler} from './application';
 import {createPreferencesStorage,type PreferencesDatabase} from './preferences-storage';
@@ -14,7 +17,7 @@ export type ScopeGrant=Readonly<{ownerId:string;sessionId:string;authorityEpoch:
 // not by untrusted request claims or solely the same restored SQL database.
 export interface ScopeAuthority {resolve(principal:OwnerPrincipal,authorityEpoch:number,now:number):Promise<ScopeGrant|null>}
 export type CompositionOptions=Readonly<{origin:string;oidc:OidcConfig;db:AuthDatabase&PreferencesDatabase;authKey:CryptoKey;verifier:OidcVerifier|null;scopeAuthority:ScopeAuthority;features:FeatureRegistry;featureFactory?:(resolve:(request:Request)=>Promise<ApplicationContext|null>)=>FeatureRegistry;assets:(r:Request)=>Promise<Response>;clock?:()=>number;callbackMark?:CallbackMark;allowPreferenceWrites?:boolean;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler}>;
-const callback='/api/v1/auth/callback';
+const callback='/api/v1/auth/callback',logout='/api/v1/auth/logout';
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 const integer=(x:unknown,min=1):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min;
 export function createAuthenticatedApplication(options:CompositionOptions){
@@ -22,17 +25,19 @@ export function createAuthenticatedApplication(options:CompositionOptions){
  if(origin.protocol!=='https:'||origin.origin!==options.origin||options.oidc.redirectUri!==options.origin+callback)throw Error('exact auth callback required');
  const clock=options.clock??Date.now,storage=createAuthStorage(options.db,options.authKey,options.callbackMark);
  const auth=createAuthHttp({origin:options.origin,oidc:options.oidc},{...storage,verifier:options.verifier},clock,options.callbackMark);
+ // A second trusted computer. It does nothing until its optional table exists.
+ const browsers=createRememberedBrowsers(options.db,options.authKey,options.oidc.owner,clock),remembered=createRememberedHttp({origin:options.origin,browsers,resolve:auth.resolve,auth:auth.handle,clock});
  async function resolve(request:Request):Promise<ApplicationContext|null>{
    try{
     const session=await auth.resolve(request),now=clock();if(!session||!integer(now,0))return null;
     const p=session.principal;if(p.kind!=='owner'||!integer(session.authorityEpoch)||p.revoked!==false||!integer(p.expiresAtMs)||p.expiresAtMs<=now)return null;
     const grant=await options.scopeAuthority.resolve(p,session.authorityEpoch,now),end=clock();
     if(!grant||!integer(end,0)||end<now||end>=p.expiresAtMs||!integer(grant.expiresAtMs)||grant.expiresAtMs<=end||grant.expiresAtMs>p.expiresAtMs||grant.ownerId!==p.ownerId||grant.sessionId!==p.sessionId||grant.authorityEpoch!==session.authorityEpoch||!opaque(grant.recipientScope)||!integer(grant.recoveryEpoch)||!integer(grant.configRevision))return null;
-    const displayName=ownerDisplayName(grant.displayName);
+    const displayName=isRememberedSession(p.sessionId)?null:ownerDisplayName(grant.displayName);
     return Object.freeze({...(displayName===null?{}:{displayName}),principal:p,recipientScope:grant.recipientScope,authorityEpoch:session.authorityEpoch,recoveryEpoch:grant.recoveryEpoch,configRevision:grant.configRevision,requestNowMs:end,scopeExpiresAtMs:grant.expiresAtMs});
    }catch{return null;}
  }
  const preferences=createPreferencesStorage(options.db,clock);
- const app=createApplication({origin:options.origin,preferences:{read:preferences.read,...(options.allowPreferenceWrites===true?{update:preferences.update}:{})},features:options.featureFactory?options.featureFactory(resolve):options.features,...(options.weather?{weather:options.weather}:{}),...(options.calendar?{calendar:options.calendar}:{}),...(options.github?{github:options.github}:{}),assets:options.assets,clock,verify:resolve});
- return createApplicationEntry({origin:options.origin,allowSignIn:options.verifier!==null,authorizationEndpoint:options.oidc.authorizationEndpoint,auth:auth.handle,resolve,app:app.fetch,clock});
+ const app=createApplication({origin:options.origin,preferences:{read:preferences.read,...(options.allowPreferenceWrites===true?{update:preferences.update}:{})},features:options.featureFactory?options.featureFactory(resolve):options.features,...(options.weather?{weather:options.weather}:{}),...(options.calendar?{calendar:options.calendar}:{}),...(options.github?{github:options.github}:{}),assets:options.assets,clock,verify:resolve,access:{handle:createAccessRoute(browsers,options.origin),name:context=>browsers.name(context.principal.sessionId)}});
+ return createApplicationEntry({origin:options.origin,allowSignIn:options.verifier!==null,authorizationEndpoint:options.oidc.authorizationEndpoint,auth:request=>request.method==='POST'&&new URL(request.url).pathname===logout?remembered.signOut(request):auth.handle(request),resolve,app:app.fetch,clock,join:remembered.join,renew:remembered.renew});
 }

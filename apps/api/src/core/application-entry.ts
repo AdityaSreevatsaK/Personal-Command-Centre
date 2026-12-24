@@ -44,7 +44,7 @@ async function workspaceUnavailable(now:number){
  h.set('Content-Type','text/html; charset=utf-8');h.set('Content-Security-Policy',h.get('Content-Security-Policy')+'; style-src '+styleSource);
  return new Response(html,{status:403,headers:h});
 }
-export type EntryPorts=Readonly<{origin:string;allowSignIn:boolean;authorizationEndpoint?:string;auth:(r:Request)=>Promise<Response|null>;resolve:(r:Request)=>Promise<ApplicationContext|null>;app:(r:Request)=>Promise<Response>;clock:()=>number}>;
+export type EntryPorts=Readonly<{origin:string;allowSignIn:boolean;authorizationEndpoint?:string;auth:(r:Request)=>Promise<Response|null>;resolve:(r:Request)=>Promise<ApplicationContext|null>;app:(r:Request)=>Promise<Response>;clock:()=>number;join?:(r:Request)=>Promise<Response>;renew?:(r:Request,path:string)=>Promise<Response|null>}>;
 export function createApplicationEntry(ports:EntryPorts){
  const origin=new URL(ports.origin);if(origin.protocol!=='https:'||origin.origin!==ports.origin)throw Error('canonical origin');
  const endpoint=ports.authorizationEndpoint===undefined?null:new URL(ports.authorizationEndpoint);
@@ -81,6 +81,8 @@ export function createApplicationEntry(ports:EntryPorts){
     if(path===callback&&response.status>=400&&request.method==='GET'&&request.headers.get('Sec-Fetch-Mode')==='navigate'&&request.headers.get('Sec-Fetch-Dest')==='document')return await failedSignIn(response,ports.clock());
     return response;
    }
+   // Setting up a second trusted computer; see remembered-http.ts.
+   if(path==='/join'&&ports.join)return await ports.join(request);
    if(path===status){
     if(request.method!=='GET'){const h=headers();h.set('Allow','GET');return new Response(null,{status:405,headers:h});}
     const o=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');
@@ -102,6 +104,8 @@ export function createApplicationEntry(ports:EntryPorts){
    const cookie=rootNavigation?request.headers.get('Cookie'):null;
    const scopedRequest=rootNavigation&&cookie?new Request(ports.origin+path,{method:'GET',headers:{Cookie:cookie,'Sec-Fetch-Site':'same-origin'},signal:request.signal}):request;
    const response=await ports.app(scopedRequest);
+   // Only a page visit may renew a remembered computer, never an API call or a file.
+   if(page&&visit&&!url.search&&response.status===401){const renewed=await ports.renew?.(request,path);if(renewed)return renewed;}
    if(page&&request.method==='GET'&&!url.search&&(response.status===401||response.status===403)){
     const shell=await signInShell(ports.allowSignIn,authorizationOrigin,ports.clock());
     if(path!=='/'&&ports.allowSignIn)shell.headers.append('Set-Cookie',RETURN+'='+path+cookieTail+'600');

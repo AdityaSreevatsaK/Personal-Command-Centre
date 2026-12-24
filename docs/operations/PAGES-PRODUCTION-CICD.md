@@ -63,6 +63,28 @@ Rolling back the application code is safe: older code ignores the table and show
 
 Once the table exists, a gate that does not list 0016 stops every release with a history error, so never revert that pin. Rolling back the application code is safe: older code does not know the table or the kind, so bills disappear from view, stay sealed and return with the newer code. Removing the table destroys the bills and needs separate approval.
 
+## Switching on a second computer
+
+[0017_remembered_browsers.sql](../../migrations/optional/0017_remembered_browsers.sql) adds one table, needs no new secret and does not change the release stage. It lets the owner give one trusted person's computer access to the whole app with a one-time link; see [a second trusted computer](../security/BOUNDARIES.md#a-second-trusted-computer). The owner runs or approves each step, in this order:
+
+1. Release the code. It is safe before the table exists: Settings shows nothing new, `/join` sets nothing up, and the owner's sign-in never reads the table. The release changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once.
+2. Confirm that the release is verified in production and that protected master, which runs the gate, lists 0017.
+3. Back up D1, then stage and apply only this file with the steps for [private records](#switching-on-private-records-notes-prompts-wellness) in a new folder. Expect only 0017 as pending, then 0017 in `d1_migrations` and the `auth_remembered_browser` table.
+4. Run the release gate and expect `PCC_PRODUCTION_SCHEMA_COMPATIBLE`.
+5. Sign out, sign in again and open Settings: "Second computer" is there. No new deployment is needed. Make a link, open it in a private window, press "Set up this computer", then cancel the access in Settings and check that the private window can no longer save.
+
+Once the table exists, a gate that does not list 0017 stops every release with a history error, so never revert that pin.
+
+Rolling back the application code needs one step first: **cancel every computer in Settings**, before the older release goes live. Older code ignores the table, but it would keep honouring that computer's open sessions for up to eight hours, could not cancel them, and would count them towards the owner's five. If Settings cannot be used, raising the authority epoch ends every session and every remembered computer; the owner then signs in again. That changes production configuration and data and needs separate approval. Keep the table and its gate entry. Removing the table needs separate approval, and **every computer must be cancelled in Settings first**: without the table no computer can renew its access, but a session that is already open continues for up to eight hours and Settings can no longer cancel it.
+
+Three operations need a step of their own while the table exists:
+
+- **After restoring D1**, by Time Travel or from a backup, treat every remembered computer as live again: the older copy can hold access that was cancelled since, and secrets that were replaced since. Before anyone else uses the app, cancel every computer in Settings and make new links, or raise the authority epoch as above.
+- **Changing `PCC_AUTH_KEY_HEX`** ends every session but not the remembered computers, which then sign in again by themselves; only their names can no longer be read. If the key was changed because it may have leaked, also cancel every computer or raise the authority epoch.
+- **Changing the configuration revision** (`configRevision`): first cancel all computers and open the homepage once while signed in, then check that the planner accepts changes. A planner save that was cut off can only be matched to its session under the revision it was made with. Left open across the change, it blocks later saves and the release gate.
+
+If the release gate refuses because of an open attempt after a cancelled or expired session, or after the authority epoch was raised, open the homepage once while signed in: that [closes it](../modules/productivity.md#a-save-that-was-cut-off).
+
 ## Switching on private records (Notes, Prompts, Wellness)
 
 [0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.

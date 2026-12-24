@@ -22,6 +22,8 @@ import {LOCATION_EVENT,RouteFocusContext,navigate} from './route-focus';
 import {isAppPath} from '../../../../../packages/shared-core/app-paths';
 import {WeatherPage} from '../weather/WeatherCard';
 import {CreditsPage} from './CreditsPage';
+import {ComputerAccess,SignOut} from './ComputerAccess';
+import type {ComputerAccess as Access} from './computer-access';
 import {FindBox} from './FindBox';
 import {PhoneBar} from './PhoneBar';
 import {PAGE_WORDS,type FindMode,type FindPage} from './finder';
@@ -84,9 +86,9 @@ function findPage({id,title}:Readonly<{id:string;title:string}>,icon=menuIcon(id
  return {id,title,icon,href:workspaceHref(id)!,words:[known?.title,known?.description,PAGE_WORDS[id]].filter(Boolean).join(' ')};
 }
 const festivalPicture=(festival:Festival):string|null=>festivalImage(festival.id)?.src??null;
-type Props={displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;homeBriefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;refresh?:()=>void;signOut?:()=>void};
+type Props={access?:Access|undefined;remembered?:boolean;displayName?:string|undefined;sessionKey:string;modules:readonly WorkspaceModule[];preferences:PreferencesPort;dailyOverview?:DailyOverviewPort|undefined;homeBriefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;refresh?:()=>void;signOut?:()=>void};
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
-function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shortcuts,refresh,signOut,displayName}:Omit<Props,'sessionKey'>){
+function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shortcuts,refresh,signOut,displayName,access,remembered=false}:Omit<Props,'sessionKey'>){
  const state=useSyncExternalStore(preferences.subscribe,preferences.getSnapshot,preferences.getSnapshot);
  const [weather]=useState(()=>createWeatherClient()),[location,setLocation]=useState(address),[menuOpen,setMenuOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false);
  const navigation=useRef<HTMLDialogElement>(null),settings=useRef<HTMLDialogElement>(null),menuButton=useRef<HTMLButtonElement>(null),settingsButton=useRef<HTMLButtonElement>(null),main=useRef<HTMLElement>(null);
@@ -155,7 +157,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
    <fieldset disabled={blocked}><legend>Layout density</legend><div className="ws-density-options">{(['comfortable','compact'] as const).map(option=><button key={option} type="button" aria-pressed={density===option} onPointerEnter={()=>setPreview({palette:committedPalette,density:option})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:committedPalette,density:option})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:committedPalette,density:option})}>{option==='comfortable'?'Comfortable density':'Compact density'}</button>)}</div></fieldset>
    <fieldset><legend>Homepage banner</legend><div className="ws-density-options">{(['living','still','calm'] as const).map(option=><button key={option} type="button" aria-pressed={sky===option} onClick={()=>{setSky(option);rememberSky(option);}}>{{living:'Living sky',still:'Still',calm:'Calm'}[option]}</button>)}</div></fieldset>
    <p role="status">{state.pending?'Checking saved preferences…':!saved?'Saved preferences could not be read. A theme you pick is kept on this device only.':state.notice||'Palette variants and the homepage banner are saved on this device. Base theme and density are synced.'}</p>
-   <div className="ws-settings-actions">{refresh&&<button type="button" disabled={state.pending} onClick={()=>{setPreview(null);refresh();}}>Reload saved settings</button>}{signOut&&<button type="button" onClick={signOut}>Sign out</button>}</div>
+   {access&&<ComputerAccess access={access} open={settingsOpen}/>}
+   <div className="ws-settings-actions">{refresh&&<button type="button" disabled={state.pending} onClick={()=>{setPreview(null);refresh();}}>Reload saved settings</button>}{signOut&&<SignOut remembered={remembered} signOut={signOut}/>}</div>
   </dialog>
   <main ref={main} id="workspace-main" className="ws-main" tabIndex={-1}>
    {showNotice&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}

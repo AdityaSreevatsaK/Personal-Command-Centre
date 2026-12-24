@@ -5,7 +5,8 @@ const {DatabaseSync}=require('node:sqlite');
 const {deriveOwnerPrincipal}=require('../.build/apps/api/src/security/session-guard');
 const {createOwnerPrimaryProductivity,parseOwnerPrimaryPolicy,ownerPrimaryCursorKey}=require('../.build/apps/api/src/core/owner-primary-productivity');
 const {controllerLegacyClientPath}=require('../.build/packages/shared-core/controller-routes');
-const {findClash}=require('../.build/apps/web/src/modules/productivity/client');
+const {SaveClash}=require('../.build/apps/web/src/core/scoped-write');
+const {findClash,createProductivityDispatch}=require('../.build/apps/web/src/modules/productivity/client');
 const {createHomeProductivityClient}=require('../.build/apps/web/src/modules/productivity/quick-add');
 const {createHomeTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions');
 const {rebaseForm}=require('../.build/apps/web/src/modules/productivity/task-moves');
@@ -24,11 +25,12 @@ async function fixture(t){
  // Slightly in the past: the SQLite clock can trail Date.now by a few milliseconds.
  const clock=()=>Date.now()-50,context=()=>({principal,recipientScope:recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2,requestNowMs:clock(),scopeExpiresAtMs:expiry});
  const handler=createOwnerPrimaryProductivity(D1,policy,await ownerPrimaryCursorKey(policy),async()=>context(),clock);
- const net={sent:0,lose:null,failReads:false};
+ const net={sent:0,lose:null,answer:null,failReads:false};
  const transport=async(url,init)=>{
   const target=controllerLegacyClientPath(url,init.method),reconcile=target==='/api/v1/productivity/reconcile',write=init.method!=='GET'&&!reconcile,headers=new Headers(init.headers);
   if(write)net.sent++;else if(net.failReads&&/^\/api\/v1\/tasks\//.test(target))return Response.json({ok:false},{status:503});
   if(write&&net.lose==='before')throw Error('network');
+  if(write&&net.answer)return net.answer;
   if(init.method!=='GET')headers.set('Origin',origin);
   const reply=await (reconcile?handler.reconcile:write?handler.mutate:handler.read)(new Request(origin+target,{method:init.method,headers,...(init.body?{body:init.body}:{})}),context(),'fixture-correlation');
   if(write&&net.lose==='after')throw Error('network');return reply;
@@ -52,17 +54,28 @@ test('a change someone else got in front of is never sent, is named as a clash a
  a.deepEqual(await findClash(other,gone,signal),{newer:null});a.equal(await mine.tick(gone),'changed');a.equal(net.sent,0);
  a.equal(await mine.send({...gone,revision:2},{op:'restore'}),'saved');
 });
-test('a lost answer stays unconfirmed and is only looked up, and a failed first read never passes for a clash',async t=>{
- const {net,other,get,task,mine}=await fixture(t);
+test('a lost answer stays unconfirmed and is only looked up',async t=>{
+ const {net,get,task,mine}=await fixture(t);
  for(const lose of ['before','after']){
   const opened=await task('Lost '+lose);net.sent=0;net.lose=lose;
   a.equal(await mine.tick(opened),'unconfirmed');a.equal(await mine.tick(opened),'refused','blocked until it is checked');
   net.lose=null;a.equal(await mine.check(),lose==='after');a.equal(net.sent,1,'never sent twice');
   a.equal((await get(opened.id)).status,lose==='after'?'complete':'open');
  }
- // Without that read the save still names its version, and the server's refusal is not taken for a clash.
- const opened=await task('Unreadable');await other.change(opened,{op:'complete'});net.failReads=true;
- a.equal(await mine.tick(opened),'unconfirmed');net.failReads=false;a.equal((await get(opened.id)).revision,2);
+});
+test('a save the server refuses as out of date is a clash with nothing left to check, and no other refusal is',async t=>{
+ const {net,other,get,task,mine}=await fixture(t),opened=await task('Unreadable');await other.change(opened,{op:'complete'});
+ // The first read fails, so the save is sent and only the server can tell.
+ net.failReads=true;net.sent=0;a.equal(await mine.tick(opened),'changed');net.failReads=false;
+ const now=await get(opened.id);a.deepEqual([mine.getSnapshot().phase,net.sent,now.revision],['changed',1,2]);
+ a.equal(await mine.send(now,{op:'reopen'}),'saved','the next change is not blocked');
+ const says=(code,status)=>Response.json({ok:false,error:{code}},{status});
+ for(const answer of [says('UNAVAILABLE',412),says('PRECONDITION_FAILED',503),new Response(null,{status:412})]){
+  const item=await task('Unclear');net.answer=answer;a.equal(await mine.tick(item),'unconfirmed');net.answer=null;await mine.check();
+ }
+ // The planner page keeps accepting changes after a clash, but not after any other failure.
+ let denied=0;const page=error=>createProductivityDispatch({read:fetch,write:async()=>{throw error;},check:async()=>({writable:true,migration:false}),current:()=>({enabled:true,migration:false}),deny:()=>denied++,loseMigration(){}})('/api/v1/tasks/x',{method:'PATCH'});
+ await a.rejects(page(new SaveClash()));a.equal(denied,0);await a.rejects(page(Error('UNAVAILABLE')));a.equal(denied,1);
 });
 test('typed changes are kept over a newer version, and fields left alone follow it',()=>{
  const opened={id:'x',kind:'task',title:'Sample',due:DUE,priority:'normal',category:null,status:'open',revision:1,milestones:[],repeat:'day/1///5'};

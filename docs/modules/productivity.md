@@ -9,7 +9,22 @@ Task and goal domain, bounded agenda/workload, milestone editing, explicit assem
 - Reserve/commit atomically with current authority/retention, source revision, occurrence, receipt/event/outbox and epoch guards. Canonical-only DDL requires NULL credential mirrors. Do not use fixture authority or a second ledger. Recovery lookup uses the original operation/key and current scoped CSRF, independently retained proof and terminal receipt; ordinary writable status does not confer recovery or import authority. Atomically fence revocation at terminal transition.
 - Ordinary source correction cancels obsolete pending work or invalidates/revalidates a claim; explicit reissue creates a new immutable generation only after settlement/reconciliation. A claimed occurrence conflicts; accepted/uncertain history remains. Due date clearance does not mutate stored scheduled instant. Structural eligibility differs from dispatch-time eligibility. No automatic resend, email or live scheduler enabled.
 - Goals use bounded milestones (50) and equal-count methodology; no milestones means percentage unavailable. Workload due windows describe current state, not historical performance. Broader reporting and recovery UI are separate increments.
-- Before the browser sends a change to an existing task or goal, it reads that item. If someone else has changed or deleted it, nothing is sent: the planner says so, shows the newer version, keeps what was typed and stays usable. The write route reports a stale revision as `UNAVAILABLE`, the same as an unknown result, so a change made in the moment between that read and the save, or a save after a failed read, still ends as unconfirmed and blocks until it is checked.
+- Before the browser sends a change to an existing task or goal, it reads that item. If someone else has changed or deleted it, nothing is sent: the planner says so, shows the newer version, keeps what was typed and stays usable. A change made in the moment between that read and the save, or while that read failed, is caught by the server, which answers [412](#an-edit-of-an-old-version). The browser treats that the same way, because nothing was or will be saved: there is nothing to check. If the newer version cannot be read either, the planner still says that the item was changed elsewhere and nothing was overwritten. Any other failure after sending stays unconfirmed and blocks until it is checked.
+
+## An edit of an old version
+
+A change or deletion names the revision it was based on. If the item has moved on, the server answers **412** with the code `PRECONDITION_FAILED`, and nothing was or will be saved for that request. The revision is checked again in the statement that opens the attempt, so two edits of one version cannot leave an attempt open. 412 is used only when nothing is recorded for the request's idempotency key. Every other failure is still 503 `UNAVAILABLE` and needs the receipt check, including a repeat of a request that was already saved and a save refused because another one is in progress.
+
+## A save that was cut off
+
+A save first records an open attempt, then writes everything in one transaction. While an attempt is open, no other planner or Applications write is accepted and no release passes its gate. If the session ends in between, by cancelling, signing out, expiry or a raised authority epoch, nobody could finish it. The next planner write check, homepage summary, reminder list or Applications request of a signed-in person therefore closes it (`settleEndedAttempt`):
+
+- Only for tasks and goals, and only when the capture digest proves which session made the save and that session is revoked, expired or of an earlier authority epoch. The write transaction requires the current epoch, so a save of an earlier one can no longer be written. A save of a live session, or of one that cannot be identified among the 50 newest ended sessions of its epoch, is left alone. At most 45 sessions are live at once.
+- The digest also covers the configuration revision, which is not stored beside it. A save left open when that revision changes can no longer be matched to its session, so [settle it first](../operations/PAGES-PRODUCTION-CICD.md#switching-on-a-second-computer).
+- Never executed: it becomes `no_effect`. That update and the write transaction both require an open, unused attempt, so only one of them can happen, and a write that arrives late changes nothing. The idempotency key stays spent.
+- Already executed: the ordinary receipt check records it as `committed`. Nothing is written a second time.
+
+This uses the columns that exist, marked `ended-session-…`. It is not the signed evidence of `productivity-finality.ts` and proves nothing about a restored database.
 
 ## Repeating tasks
 
