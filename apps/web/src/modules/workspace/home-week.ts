@@ -13,6 +13,13 @@ export type WeekDay=Readonly<{date:string;items:readonly WeekItem[];festivals:re
 // The summary lists only the first few deadlines, so whatever the strip cannot
 // place on a day is counted as beyond, never silently dropped.
 export type Week=Readonly<{days:readonly WeekDay[];beyond:number;empty:boolean}>;
+// The strip's one line. Empty while waiting, and "nothing is due" only once every source has answered.
+export function weekLine({beyond,empty}:Pick<Week,'beyond'|'empty'>,{waiting,known,pending,complete}:Readonly<{waiting:boolean;known:boolean;pending:boolean;complete:boolean}>):string{
+ if(waiting)return '';
+ if(!known)return pending?'Still trying to check deadlines…':'Deadlines can’t be checked right now';
+ if(beyond>0)return beyond+' more in your planner';
+ return empty&&complete?'Nothing is due in the next seven days':'Times in IST';
+}
 export function weekAhead(data:Pick<DailyPriorities,'today'|'upcoming'>|null,festivals:readonly WeekFestival[],now:number,events:readonly CalendarEvent[]=[]):Week{
  const known=data?[...data.today.items,...data.upcoming.items]:[],total=data?data.today.total+data.upcoming.total:0;
  const days=Array.from({length:7},(_,offset):WeekDay=>{const date=indiaDateKey(now+offset*DAY);return {date,items:[...known.filter(item=>indiaDateKey(Date.parse(item.due))===date),...known.filter(item=>repeatsOn(item,date,now)).map(item=>({...item,due:occurrenceOn(item.due,date),upcoming:true as const}))],festivals:festivals.filter(festival=>festival.date===date).map(({id,title,date})=>({id,title:festivalTitle({id,title}),date})),events:events.filter(event=>eventCoversDay(event,date))};});

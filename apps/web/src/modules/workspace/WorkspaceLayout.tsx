@@ -5,6 +5,7 @@ import {DailyOverview,type DailyOverviewPort,type Destination} from './DailyOver
 import {HomeIcon} from './HomeIcon';
 import {Toasts} from '../../core/Toasts';
 import {useDismiss} from '../../core/use-dismiss';
+import {useWorthSaying} from '../../core/use-worth-saying';
 import {PageBar,useHistoryDepth} from './PageBar';
 import type {HomeShortcuts} from './home-shortcuts';
 import type {QuickAdd} from '../productivity/quick-add';
@@ -12,6 +13,7 @@ import type {PublicNews} from './public-news';
 import {festivalImage} from '../intelligence/festival-images';
 import type {Festival} from '../intelligence/public-intelligence-model';
 import {WeatherCard} from '../weather/WeatherCard';
+import {createWeatherClient,type WeatherClient} from '../weather/weather-client';
 import {createCalendarClient} from '../calendar/calendar-client';
 import {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,type RouteFocus} from './workspace-navigation';
 import {LOCATION_EVENT,RouteFocusContext,navigate} from './route-focus';
@@ -39,6 +41,10 @@ function readPalette(key:string):Palette|null{try{const value=localStorage.getIt
 function rememberPalette(value:Palette,key=paletteKey){try{localStorage.setItem(key,value);}catch{/* appearance only */}}
 const storedPalette=()=>readPalette(paletteKey);
 export const startingPalette=()=>readPalette(shownKey)??storedPalette();
+// The density last on screen, for the same reason. The synced preference stays the authority.
+const densityKey='pcc.appearance.density.v1';
+function storedDensity():Density{try{return localStorage.getItem(densityKey)==='compact'?'compact':presentation.density;}catch{return presentation.density;}}
+function rememberDensity(value:Density){try{localStorage.setItem(densityKey,value);}catch{/* appearance only */}}
 const skyKey='pcc.appearance.sky.v1';
 function storedSky():SkyStyle{try{return skyStyle(localStorage.getItem(skyKey));}catch{return 'living';}}
 function rememberSky(value:SkyStyle){try{localStorage.setItem(skyKey,value);}catch{/* appearance only */}}
@@ -54,7 +60,7 @@ const catalogue:readonly Destination[]=[
  {id:'automation',title:'Notifications',description:'Verified reminders',icon:'notifications'}
 ];
 // Reached from the homepage and footer, not listed in the menu. Always available.
-const standalone:readonly WorkspacePage[]=[{id:'weather',title:'Weather',content:<WeatherPage/>},{id:'credits',title:'Credits',content:<CreditsPage/>}];
+const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather',title:'Weather',content:<WeatherPage client={weather}/>},{id:'credits',title:'Credits',content:<CreditsPage/>}];
 // These pages reload when opened again, so a hidden one is not kept.
 const discarded=['intelligence','calendar','automation','notes','prompts','github','weather','credits'];
 const address=()=>({pathname:window.location.pathname,hash:window.location.hash});
@@ -64,10 +70,10 @@ type Props={displayName?:string|undefined;sessionKey:string;modules:readonly Wor
 export function WorkspaceLayout({sessionKey,...props}:Props){return <Workspace key={sessionKey} {...props}/>;}
 function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shortcuts,refresh,signOut,displayName}:Omit<Props,'sessionKey'>){
  const state=useSyncExternalStore(preferences.subscribe,preferences.getSnapshot,preferences.getSnapshot);
- const [location,setLocation]=useState(address),[menuOpen,setMenuOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false);
+ const [weather]=useState(()=>createWeatherClient()),[location,setLocation]=useState(address),[menuOpen,setMenuOpen]=useState(false),[settingsOpen,setSettingsOpen]=useState(false);
  const navigation=useRef<HTMLDialogElement>(null),settings=useRef<HTMLDialogElement>(null),menuButton=useRef<HTMLButtonElement>(null),settingsButton=useRef<HTMLButtonElement>(null),main=useRef<HTMLElement>(null);
  const pages=modules.flatMap(module=>[module,...(module.secondary?[module.secondary]:[]),...(module.additional??[])]).filter(page=>page.id!==''&&workspaceHref(page.id)!==null);
- const views=[...pages,...standalone];
+ const views=[...pages,...standalone(weather)];
  const route=resolveWorkspaceRoute(location,views.map(page=>page.id)),selected=route.id;
  const [visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set(selected?[selected]:[]));
  const lastSelected=useRef(selected),focusAfterMenuClose=useRef(false);
@@ -96,7 +102,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  // An already selected destination only closes the menu on a plain click.
  const closeCurrent=(id:string,event:React.MouseEvent<HTMLAnchorElement>)=>{if(selected===id&&plainWorkspaceClick(event))navigation.current?.close();};
  const showMenu=()=>{if(navigation.current&&!navigation.current.open){navigation.current.showModal();setMenuOpen(true);}};
- const saved=state.preferences,visual=saved??presentation,blocked=!saved||state.pending||state.writeBlocked;
+ const saved=state.preferences,visual=saved??{...presentation,density:storedDensity()},blocked=!saved||state.pending||state.writeBlocked;
+ const showNotice=useWorthSaying(saved!==null,!state.pending,2000);
  const [sky,setSky]=useState<SkyStyle>(storedSky),[calendar]=useState(()=>createCalendarClient());
  const [palette,setPalette]=useState<Palette|null>(storedPalette),[preview,setPreview]=useState<{palette:Palette;density:Density}|null>(null),[requested,setRequested]=useState<{palette:Palette;density:Density;revision:number}|null>(null);
  // The palette is a device choice, so it still applies when saved preferences cannot be read.
@@ -104,6 +111,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const appearance=preview?.palette??requested?.palette??committedPalette,density=preview?.density??requested?.density??visual.density;
  const commitLocal=(next:Palette)=>{setPalette(next);rememberPalette(next);rememberPalette(next,shownKey);};
  useEffect(()=>{if(saved)rememberPalette(committedPalette,shownKey);},[saved,committedPalette]);
+ useEffect(()=>{if(saved)rememberDensity(saved.density);},[saved]);
  useEffect(()=>{if(requested&&!state.pending){if(saved&&saved.theme===baseTheme(requested.palette)&&saved.density===requested.density&&(saved.revision===requested.revision||saved.revision===requested.revision+1))commitLocal(requested.palette);setRequested(null);setPreview(null);}},[requested,saved,state.pending]);
  const showSettings=()=>{if(settings.current?.open){settings.current.close();return;}if(settings.current){setPreview(null);settings.current.show();setSettingsOpen(true);}};
  const choose=(next:{palette:Palette;density:Density})=>{if(state.pending)return;if(!saved){commitLocal(next.palette);setPreview(null);settings.current?.close();return;}if(blocked||requested)return;setPreview(null);if(baseTheme(next.palette)===saved.theme&&next.density===saved.density){commitLocal(next.palette);settings.current?.close();return;}setRequested({...next,revision:saved.revision});preferences.change({theme:baseTheme(next.palette),density:next.density},saved.revision);settings.current?.close();};
@@ -125,9 +133,9 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
    <div className="ws-settings-actions">{refresh&&<button type="button" disabled={state.pending} onClick={()=>{setPreview(null);refresh();}}>Reload saved settings</button>}{signOut&&<button type="button" onClick={signOut}>Sign out</button>}</div>
   </dialog>
   <main ref={main} id="workspace-main" className="ws-main" tabIndex={-1}>
-   {!saved&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
+   {showNotice&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {active&&<PageBar id={active.id} title={active.title}/>}
-   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard/>:undefined} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations}/>}
+   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations}/>}
    {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}>{page.content}</RouteFocusContext.Provider>:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span><a href={workspaceHref('credits')!}>Credits</a></footer></div>
   <Toasts/>
