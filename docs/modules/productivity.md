@@ -51,7 +51,10 @@ Internal destinations are real paths; the full list is in [homepage design](../e
 
 The photo originals match these public records on pixel dimensions and file size. The CC0 photos need no credit, but the Credits page (`/credits`, linked from the footer) names their creators alongside the other attributions.
 
-- **Living sky** or **Calm** is chosen in Appearance and stored on the device only.
+- The banner shows the weather the card already holds (`bannerWeather` in `packages/shared-core/weather.ts`): clear, partly cloudy, overcast, mist, light rain, heavy rain or wind (28 km/h or more, drawn as faster cloud). It starts from the same code table as the card's icon, so the two agree; code 1, Mostly clear, is a clear sky in both. Snow shows as overcast and thunder as heavy rain. It makes no request of its own and the weather is never stored: without a reading, or with one more than three hours old, the sky is clear.
+- The first reading of a visit changes the sky once, over about two seconds. A later change waits until the banner is out of sight. Coming back to the homepage opens with the reading held in memory.
+- Cloud and mist come from `pcc-weather-{clouds,deck,mist}.webp` (13 to 52 KB), fetched only for a weather that needs them. All were made for this app from the day photo or drawn by script. Movement (`sky-scene.ts`) stops when the banner is out of sight, in another tab, in Still and with reduced motion; a clear sky never moves.
+- **Living sky**, **Still** (the same weather without movement) or **Calm** is chosen in Appearance and stored on the device only.
 - One cached news read supplies both the news and festival cards. Saved stories always show first. When the homepage or News page opens, or its tab is shown again while online, and a feed's waiting time is over, the saved news is refreshed in the background. Each waiting period allows one automatic attempt per session, so a failure never repeats by itself; it stays silent, and older coverage keeps the time it was last updated. The refresh button always works.
 - The news card shows at most five stories, each above the importance threshold and no more than two days old, with the publisher’s picture when there is one. A quiet day shows fewer or none; nothing is added as filler.
 - The weather card reads `/api/v1/weather` on its own. Its failure stays inside the card.

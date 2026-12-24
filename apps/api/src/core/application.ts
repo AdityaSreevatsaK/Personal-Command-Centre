@@ -34,7 +34,7 @@ function secure(r:Response,api=true):Response{
  return new Response(r.body,{status:r.status,headers:h});
 }
 // Exact public files whose names stay the same when a release changes their content.
-const FIXED_ASSETS:ReadonlySet<string>=new Set(["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn-v2.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk-v2.webp","/assets/pcc-scene-night-v2.webp","/assets/pcc-scene-night-phone-v2.webp","/assets/pcc-moon.webp","/assets/taiyou.webmanifest"]);
+const FIXED_ASSETS:ReadonlySet<string>=new Set(["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn-v2.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk-v2.webp","/assets/pcc-scene-night-v2.webp","/assets/pcc-scene-night-phone-v2.webp","/assets/pcc-moon.webp","/assets/pcc-weather-clouds.webp","/assets/pcc-weather-deck.webp","/assets/pcc-weather-mist.webp","/assets/taiyou.webmanifest"]);
 const isFixedAsset=(path:string)=>FIXED_ASSETS.has(path)||isFestivalAsset(path);
 const ASSET_TYPES:Readonly<Record<string,RegExp>>=Object.freeze({js:/^(?:application|text)\/javascript(?:;|$)/i,css:/^text\/css(?:;|$)/i,webp:/^image\/webp(?:;|$)/i,svg:/^image\/svg\+xml(?:;|$)/i,webmanifest:/^application\/manifest\+json(?:;|$)/i});
 // How long the owner's browser may keep a public app file. Null keeps no-store.

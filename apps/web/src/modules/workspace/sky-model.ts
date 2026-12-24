@@ -49,8 +49,8 @@ export function greetingEms(text:string):number{
 }
 // How high the sun stands on the drawn arc: 0 at the horizon, 100 at the top. It sets the colour.
 export function sunHeight(top:number):number{return Math.round(Math.min(1,Math.max(0,(100-top)/85))*100);}
-export type SkyStyle='living'|'calm';
-export function skyStyle(value:unknown):SkyStyle{return value==='calm'?'calm':'living';}
+export type SkyStyle='living'|'still'|'calm';
+export function skyStyle(value:unknown):SkyStyle{return value==='calm'||value==='still'?value:'living';}
 // Instant of lunation k (whole: new moon, half: full moon) from the main terms of
 // Meeus, Astronomical Algorithms ch. 49. The mean month used to draw the moon can
 // be half a day out, enough to name the wrong date.
