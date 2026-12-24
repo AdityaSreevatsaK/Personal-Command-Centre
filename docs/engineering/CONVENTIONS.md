@@ -28,6 +28,7 @@ First compatible operation registry (see `packages/shared-core/controller-routes
 | POST /api/v1/intelligence/v2 | refreshNews | POST /api/v1/intelligence/refreshNews |
 | GET /api/v1/intelligence/calendar | getFestivals | GET /api/v1/intelligence/getFestivals |
 | GET /api/v1/launcher/directory | getApplicationDirectory | GET /api/v1/launcher/getApplicationDirectory |
+| None; combined read for the Applications page | getApplications | GET /api/v1/launcher/getApplications |
 | GET /api/v1/notifications | getNotifications | GET /api/v1/automation/getNotifications |
 
 `getExecutiveSummary` and `addUserNotes` are naming examples, not new mounted or admitted capabilities. Do not conflate public briefing with private summary, or enable notes without its separate authority. OAuth/CIMD and provider callback paths remain unchanged.

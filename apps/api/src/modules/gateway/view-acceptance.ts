@@ -12,8 +12,8 @@ function order(x:unknown):x is number{return typeof x==='number'&&Number.isSafeI
 function label(x:unknown,max:number):x is string{return typeof x==='string'&&x.length>0&&x.length<=max*2&&x.trim()===x&&!unsafeText.test(x)&&[...x].length<=max}
 function exact(x:Record<string,unknown>,keys:readonly string[]):boolean{return Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k))}
 const scopeKeys=['ownerId','viewKey','authorityEpoch','visibility'];
-function validScope(x:unknown):x is ViewScope{return record(x)&&exact(x,scopeKeys)&&opaque(x.ownerId)&&opaque(x.viewKey)&&positive(x.authorityEpoch)&&x.visibility==='approved'}
-function same(a:ViewScope,b:ViewScope):boolean{return a.ownerId===b.ownerId&&a.viewKey===b.viewKey&&a.authorityEpoch===b.authorityEpoch}
+export function validScope(x:unknown):x is ViewScope{return record(x)&&exact(x,scopeKeys)&&opaque(x.ownerId)&&opaque(x.viewKey)&&positive(x.authorityEpoch)&&x.visibility==='approved'}
+export function same(a:ViewScope,b:ViewScope):boolean{return a.ownerId===b.ownerId&&a.viewKey===b.viewKey&&a.authorityEpoch===b.authorityEpoch}
 const categoryKeys=['ownerId','visibility','id','label','order','revision'];
 const linkKeys=[...categoryKeys,'categoryId','url'];
 function row(x:unknown,scope:ViewScope,keys:readonly string[],max:number):x is Record<string,unknown>&Category{return record(x)&&exact(x,keys)&&x.ownerId===scope.ownerId&&x.visibility==='approved'&&opaque(x.id)&&label(x.label,max)&&order(x.order)&&positive(x.revision)}

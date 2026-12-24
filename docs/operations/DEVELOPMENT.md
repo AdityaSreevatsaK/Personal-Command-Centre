@@ -80,3 +80,17 @@ Database and Worker clocks: private reads and Planner writes require the D1 cloc
 The optional `PCC_OWNER_PRIMARY_TASKS_POLICY` binding is forwarded only on the canonical Pages entry, never via arbitrary environment spreading. It must match the existing stable owner identity scope and is separate from the authentication configuration. The Pages package source pins must include the new provider, entry and affected tests; the existing disabled Worker publication target binding allowlist remains unchanged. No preview binding or new resource. Following explicit approval and independent review of the primary-only ordinary-domain recovery limitation, verify existing D1 migration inventory and private recoverable backup, apply only missing reviewed 0003/0004, then use the offline `ownerPrimaryOnboarding` generator with the current canonical private configuration. Its initialise statement is guarded by exact owner/scope/epochs, single owner and empty domain tables. Require exactly one affected row and independent verifyInitial=1 before the separately reviewed production-only policy binding is provisioned. A zero-row result is a stop, not a retry or re-seed. Keep output SQL private, never log or commit it. Removing the policy disables mounting; guarded disable/verifyDisabled revokes the domain row without changing login. No automatic re-enable or recovery claim following restore, no real records before mounted acceptance. This source candidate is not a deployment or approval.
 
 Phone installation uses the single pinned asset assets/taiyou.webmanifest with the existing Taiyou icons. It is served only to a verified session (the manifest link sends credentials; CSP allows manifest-src self). There is deliberately no service worker or offline cache. A change to the manifest needs its blob digest updated in both package scripts.
+
+## Browser caching of public app files
+
+`assetCache` in `apps/api/src/core/application.ts` sets how long the owner's browser may keep a file. Every request that reaches the Worker still needs a current session. A file already stored stays readable in that browser after sign-out; these files are public in this repository.
+
+| Response | Cache-Control |
+| --- | --- |
+| Script or style with a content hash in its name (Vite's default `name-hash`, eight characters) | `private, max-age=31536000, immutable` |
+| Allowlisted picture, icon or manifest with a fixed name | `private, max-age=3600, stale-while-revalidate=604800` |
+| Everything else, including pages, API, sign-in, redirects and errors | `no-store` |
+
+- After an hour the browser shows the stored picture and checks for a newer one in the background with its ETag; an unchanged picture costs a 304 with no body. A replaced picture therefore appears by the second view after that hour. Give a picture a new name if it must change at once.
+- Pages answers a missing file with the app page and status 200. The content type must match the file name before anything is stored, so a tab left open across a release cannot save that page as a script or picture.
+- Never put a script or style with a hand-written name in `apps/web/public/assets`: if the name looked hashed, browsers would keep it for a year.

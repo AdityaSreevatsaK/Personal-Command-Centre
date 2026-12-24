@@ -117,6 +117,8 @@ test('Node application cookie login, built asset bytes and five persistent read 
  a.equal((await unwrap(await get('/api/v1/tasks/synthetic-task'))).title,'Synthetic task');
  a.equal((await unwrap(await get('/api/v1/goals'))).items[0].id,'synthetic-goal');
  const scope=await unwrap(await get('/api/v1/launcher/scope')),dir=await unwrap(await get('/api/v1/launcher/directory'));a.deepEqual(dir.scope,scope);a.equal(dir.writeAdmission,'blocked');a.equal(dir.projection.links[0].label,'Synthetic link');
+ // Independent directory and shortcut providers have no combined read. 404 is what makes the browser read each part.
+ a.equal((await get('/api/v1/launcher/getApplications')).status,404);
  a.deepEqual(await unwrap(await get('/api/v1/health/profile')),{profileId:profile});const health=await unwrap(await get('/api/v1/health/'+profile+'/summary?days=7'));a.equal(health.days.at(-1).metrics.waterMl.value,250);
  const inbox=await unwrap(await get('/api/v1/notifications'));a.equal(inbox.items[0].safeTitle,'Task reminder');
  a.equal((await unwrap(await get('/api/v1/briefing'))).data[0].title,'Synthetic research record');

@@ -1,21 +1,25 @@
-import React,{useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
+import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import type {Directory,Link} from '../../../../api/src/modules/gateway/domain';
-import {ICON_LIMITS} from '../../../../../packages/shared-core/link-icons';
-import {createLinkIconStore,parseIconFile,planIcons,shrinkIcon,shrinkIconUrl,ICON_FILE_LIMIT,type IconPlan,type IconPort,type LinkIconState,type LinkIconStore} from './link-icons';
+import type {ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
+import {ICON_LIMITS,type IconChange} from '../../../../../packages/shared-core/link-icons';
+import {iconsIn,parseIconFile,planIcons,shrinkIcon,shrinkIconUrl,ICON_FILE_LIMIT,type IconPlan,type IconWrite,type LinkIconState,type LinkIconStore} from './link-icons';
 import {tileHue,tileInitials} from './tile-icon';
 import {showToast} from '../../core/toast-store';
-export type LinkIcons=LinkIconState&Readonly<{save:LinkIconStore['save']}>;
-export function useLinkIcons(port:IconPort|undefined):LinkIcons|undefined{
- const [store,setStore]=useState<LinkIconStore|null>(null);
- useEffect(()=>{if(!port)return;const next=createLinkIconStore(port);setStore(next);void next.load();return()=>next.dispose();},[port]);
- const state=useSyncExternalStore(store?.subscribe??unsubscribed,store?.getSnapshot??absent,store?.getSnapshot??absent);
- return store&&state?{...state,save:store.save}:undefined;
+export type LinkIcons=LinkIconState&Readonly<{save:(changes:readonly IconChange[])=>Promise<boolean>}>;
+// Asks for the icons of a list only once that list is on screen (`listed`).
+export function useSharedIcons(store:LinkIconStore,scope:ViewScope|null,listed:boolean):LinkIconState|undefined{
+ const held=useSyncExternalStore(store.subscribe,store.getSnapshot,store.getSnapshot);
+ useEffect(()=>{if(scope&&listed)void store.load(scope);},[store,scope,listed]);
+ return iconsIn(held,scope);
 }
-const unsubscribed=()=>()=>{},absent=()=>null;
+export function useLinkIcons(store:LinkIconStore,scope:ViewScope,listed:boolean,write:IconWrite|undefined):LinkIcons|undefined{
+ const state=useSharedIcons(store,scope,listed);
+ return useMemo(()=>state&&write?{...state,save:changes=>store.save(scope,changes,write)}:undefined,[state,store,scope,write]);
+}
 // The initials stay whenever there is no icon or the browser cannot draw it.
-export function TileIcon({name,src}:{name:string;src:string|undefined}){
+export function TileIcon({name,src,className='gw-icon',letters=tileInitials(name)}:{name:string;src:string|undefined;className?:string;letters?:string|undefined}){
  const [broken,setBroken]=useState<string|null>(null),shown=src&&broken!==src?src:null;
- return <span className={'gw-icon'+(shown?' gw-logo':'')} aria-hidden="true" style={{'--gw-hue':tileHue(name)} as React.CSSProperties}>{shown?<img src={shown} alt="" decoding="async" onError={()=>setBroken(shown)}/>:tileInitials(name)}</span>;
+ return <span className={className+(shown?' gw-logo':'')} aria-hidden="true" style={{'--gw-hue':tileHue(name)} as React.CSSProperties}>{shown?<img src={shown} alt="" decoding="async" onError={()=>setBroken(shown)}/>:letters}</span>;
 }
 // Saves at once, apart from the link's own fields.
 export function LinkIconEditor({link,icons}:{link:Link;icons:LinkIcons}){
