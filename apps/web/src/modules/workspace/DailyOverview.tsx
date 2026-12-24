@@ -60,7 +60,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const late=useWorthSaying(!partial,false,checking?null:QUIET_MS),weekWaiting=port!==undefined&&(checking||partial&&!late);
  const week=weekWaiting?weekAhead(null,[],now):weekAhead(data,news.data?.calendar.data??[],now,events.data?.events);
  const complete=(!briefing||news.data?.calendar.data!=null)&&(events.state==='none'||events.state==='ready');
- const showWeek=port!==undefined||festivals.length>0||week.days.some(day=>day.events.length>0);
+ const showWeek=port!==undefined||(news.data?.calendar.data??[]).some(festival=>festival.date>=today)||week.days.some(day=>day.events.length>0);
  // Milestones and calendar events join the planner column later, so it holds its height for them too.
  const holding=data===null||events.state==='loading',finished=!holding&&!pending&&!failure;
  const column=useSteadyHeight<HTMLDivElement>('planner',holding,finished),card=useSteadyHeight('today',holding,finished);

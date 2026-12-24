@@ -1,6 +1,6 @@
 import type {Festival,Headline,View} from '../intelligence/public-intelligence-model';
 import {homeTopStories} from '../intelligence/public-intelligence-model';
-import {festivalTitle,isMajorFestival} from '../intelligence/festival-year-model';
+import {festivalMatches,festivalTitle,isMajorFestival} from '../intelligence/festival-year-model';
 import {formatPlannerInstant} from '../productivity/planner-presentation';
 import type {NewsRefresh} from './public-news';
 import {failureReason,type Reading} from './resilient-read';
@@ -17,12 +17,12 @@ export function homeHeadlines(view:View,now:number):HomeHeadlines|null{
  return {state:current?'current':'older',observedAt,lead,more};
 }
 export type UpcomingFestival=Readonly<{festival:Festival;title:string;days:number;sameDay:readonly string[]}>;
-// One entry per date, named as on the Festivals page. The first is today's or the
-// next reviewed festival of any kind; only major ones follow it. A major one
-// leads its date.
+// Hindu festivals only, by the same rule as the Festivals page's Hindu filter, which
+// leaves out rows that only record a day of leave. One entry per date, named as on
+// that page. The first is today's or the next one of any size; only major ones
+// follow it. A major one leads its date.
 export function upcomingFestivals(view:View,now:number,limit=3):readonly UpcomingFestival[]{
- // The Ugadi leave row repeats the Yugadi observance on the same day.
- const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&e.id!=='ugadi-holiday');
+ const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&festivalMatches(e,'hindu'));
  const first=rows.map(e=>e.date).sort()[0];
  if(first===undefined)return [];
  const later=rows.filter(e=>e.date>first&&isMajorFestival(e)).map(e=>e.date);
