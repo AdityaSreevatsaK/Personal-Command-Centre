@@ -2,7 +2,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict');
 const {workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyDepth,profileSlugs}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
 const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
 const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
-const {todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
+const {plannerLines,todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
 const admitted=['intelligence','calendar','productivity','health','health-medical','gateway','finance','automation','notes','prompts','github'];
 const expected=['news','festivals','planner','wellness','wellness-medical','applications','finance','notifications','notes','prompts','github'];
 const at=address=>{const [pathname,fragment]=address.split('#');return {pathname:pathname||'/',hash:fragment===undefined?'':'#'+fragment};};
@@ -59,3 +59,16 @@ test('verified empty overview displays real zero counts',()=>{assert.deepEqual(t
 test('counts reflect full bounded summary, overdue rows first, maximum five shown',()=>{const data={overdue:{total:9,items:['o1','o2','o3','o4']},today:{total:7,items:['t1','t2','t3','t4']}};const before=JSON.stringify(data);assert.deepEqual(todayPrioritySummary(data),{overdue:9,today:7,items:['o1','o2','o3','o4','t1'],hidden:11});assert.equal(JSON.stringify(data),before);});
 test('hidden count includes omitted upstream rows even when fewer than five shown',()=>{assert.deepEqual(todayPrioritySummary({overdue:{total:7,items:['a','b','c','d']},today:{total:0,items:[]}}),{overdue:7,today:0,items:['a','b','c','d'],hidden:3});});
 test('Back counts only in-app entries, so a directly opened page goes home instead of leaving',()=>{const first=historyDepth(null,null,'/news');assert.equal(first,0);const next=historyDepth(null,{depth:first,address:'/news'},'/notes');assert.equal(next,1);assert.equal(historyDepth(null,{depth:next,address:'/notes'},'/notes'),1);assert.equal(historyDepth({pccDepth:0},{depth:next,address:'/notes'},'/news'),0);for(const state of [{pccDepth:-1},{pccDepth:'9'},{}])assert.equal(historyDepth(state,null,'/news'),0);});
+test('the planner lines stay silent during routine checks and never hide a failure',()=>{
+ const none={overdue:{total:0},today:{total:0}},lines=(reading,options={})=>{const {banner,card}=plannerLines({data:none,pending:false,failure:null,...reading},{expired:false,troubled:false,asOf:'10:16 AM IST',...options});return [banner,card];};
+ const normal=['Nothing due today.','Open tasks and goals · As of 10:16 AM IST'],trouble={troubled:true};
+ assert.deepEqual(lines({}),normal);
+ for(const failure of [null,'declined'])assert.deepEqual(lines({pending:true,failure}),normal,'a held value reads as normal during a routine check');
+ for(const [data,expired] of [[null,false],[none,true]]){
+  assert.deepEqual(lines({data,pending:true},{expired}),['','Checking your planner…'],'no answer for today yet');
+  assert.match(lines({data,pending:true,failure:'declined'},{expired,...trouble})[0],/^Still trying to reach your planner/);
+  assert.match(lines({data,failure:'timeout'},{expired,...trouble})[0],/couldn’t be loaded: the server took too long/);
+ }
+ assert.match(lines({},{expired:true})[0],/^Today has changed/);
+ for(const [reading,state] of [[{pending:true,failure:'declined'},/Still trying to update/],[{failure:'declined'},/Couldn’t update: the server declined/]]){const [banner,card]=lines(reading,trouble);assert.equal(banner,'Nothing due today. (as of 10:16 AM IST)');assert.match(card,state);}
+});
