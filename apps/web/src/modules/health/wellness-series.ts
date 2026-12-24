@@ -20,12 +20,15 @@ export function planDaySave(data:WellnessDays,seen:WellnessDay|null,typed:Wellne
 export function addDays(day:string,offset:number):string{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);}
 const between=(a:string,b:string)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);
 const mean=(values:readonly number[])=>Math.round(values.reduce((a,b)=>a+b,0)/values.length);
-export const rangeStart=(days:readonly WellnessDay[],range:WellnessRange,today:string)=>range==='all'?days[0]?.date??today:addDays(today,1-range);
+// All time starts on the first day that holds one of `kinds`: a graph names what it draws, and
+// a list of everything leaves it out.
+export const rangeStart=(days:readonly WellnessDay[],range:WellnessRange,today:string,kinds:readonly WellnessMetric[]=METRICS)=>range==='all'?days.find(day=>kinds.some(kind=>(day[kind]??null)!==null))?.date??today:addDays(today,1-range);
 const inRange=(days:readonly WellnessDay[],metric:WellnessMetric,from:string,to:string)=>days.flatMap(day=>{const value=day[metric]??null;return value!==null&&day.date>=from&&day.date<=to?[{date:day.date,value}]:[];});
 // Long step histories are averaged by week or month so each bar stays readable. Weight, blood
-// sugar and blood pressure are readings: every recorded day keeps its own point.
-export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Series{
- const start=rangeStart(days,range,today),total=between(start,today)+1,unit=metric!=='steps'||total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
+// sugar and blood pressure are readings: every recorded day keeps its own point. Lines that
+// share a graph pass all their kinds as `together`, so that they share its first day.
+export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string,together:readonly WellnessMetric[]=[metric]):Series{
+ const start=rangeStart(days,range,today,together),total=between(start,today)+1,unit=metric!=='steps'||total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
  let next=0;
  for(let from=start;from<=today;){
   const last=unit==='day'?from:unit==='week'?addDays(from,(7-new Date(from+'T00:00:00Z').getUTCDay())%7):addDays(new Date(Date.UTC(Number(from.slice(0,4)),Number(from.slice(5,7)),1)).toISOString().slice(0,10),-1);

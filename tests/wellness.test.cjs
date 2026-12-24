@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,latestPressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,latestPressure,rangeStart,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
 const {weekRecap}=require('../.build/apps/web/src/modules/health/wellness-recap');
 const {visitReport,ownRangesLine,visitMedicines,countPages}=require('../.build/apps/web/src/modules/health/doctor-visit');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
@@ -164,6 +164,17 @@ test('step marks count single days of the chosen period at or above each mark, a
  a.deepEqual(counts(7),[[10000,5],[15000,3],[20000,1]]);
  a.equal(buildSeries(days,'steps','all',today).unit,'week');
  a.deepEqual(counts('all'),[[10000,7],[15000,5],[20000,3]]);
+});
+test('over all time each graph starts at its own first reading, and lines on one graph start together',()=>{
+ const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-06-30',sugars=['fbs','pp','rbs'];
+ const days=[day('2025-06-01',{weightG:70000}),day('2026-05-01',{rbs:120}),day('2026-06-01',{steps:9000}),day('2026-06-10',{fbs:95}),day('2026-06-30',{steps:11000,systolic:145,diastolic:80})];
+ const shape=({unit,points,recorded,total})=>[unit,points[0].from,points.length,recorded,total];
+ a.deepEqual(shape(buildSeries(days,'steps','all',today)),['day','2026-06-01',30,2,30],'an older weight neither moves the start nor groups the steps by week');
+ a.deepEqual(shape(buildSeries(days,'weightG','all',today)),['day','2025-06-01',395,1,395]);
+ a.deepEqual(sugars.map(metric=>shape(buildSeries(days,metric,'all',today,sugars))),[1,0,1].map(recorded=>['day','2026-05-01',61,recorded,61]));
+ a.deepEqual(shape(buildSeries(days,'systolic','all',today)),['day',today,1,1,1],'a first reading today');
+ a.deepEqual(shape(buildSeries(days,'steps',90,today)),['day','2026-04-02',90,2,90],'fixed periods stay');
+ a.deepEqual([rangeStart(days,'all',today),rangeStart([],'all',today)],['2025-06-01',today]);
 });
 test('BMI bands change exactly at their limits',()=>{
  a.deepEqual([18.4,18.5,22.9,23,24.9,25].map(x=>rateBmi(x).label),['Underweight','Healthy','Healthy','Overweight','Overweight','Obese']);
@@ -371,7 +382,7 @@ test('FBS, PP and RBS are averaged apart, a single reading is found, and only lo
  const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-01-31';
  const days=[day('2026-01-01',{fbs:90}),day('2026-01-10',{fbs:100,pp:150}),day('2026-01-12',{rbs:190}),day('2026-01-20',{fbs:110,pp:170})];
  a.deepEqual(['fbs','pp','rbs'].map(metric=>summarise(days,metric,'all',today).average),[100,160,190]);
- a.deepEqual(['fbs','pp','rbs'].map(metric=>lonePoint(buildSeries(days,metric,'all',today))),[null,null,11]);
+ a.deepEqual(['fbs','pp','rbs'].map(metric=>lonePoint(buildSeries(days,metric,'all',today,['fbs','pp','rbs']))),[null,null,11]);
  a.deepEqual([longGap('2026-01-01','2026-01-08'),longGap('2026-01-01','2026-01-09')],[false,true]);
  a.deepEqual(carriedIn(days,'fbs','2026-01-15',today),{value:105,long:true});
  a.equal(carriedIn(days,'rbs','2026-01-15',today),null);
