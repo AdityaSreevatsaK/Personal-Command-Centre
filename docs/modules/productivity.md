@@ -39,15 +39,14 @@ Internal destinations are real paths; the full list is in [homepage design](../e
 ## Homepage banner and briefing
 
 - The banner sky follows Bengaluru sunrise and sunset. `sky-model.ts` calculates it in the browser; it does not read the device location or call a service. The moon shows an approximate phase.
-- Each phase is one opaque WebP photo with its own sky in `apps/web/public/assets/`: `pcc-scene-{dawn,day,dusk}.webp` (2600 × 1180) and `pcc-scene-night.webp` (3200 × 1100), with `pcc-scene-night-phone.webp` (1080 × 1500) at 900 px and below. Only the current phase loads, plus `pcc-moon.webp` at night. The sun (by day) or the moon (at night) moves along an arc and passes behind the ridge. The dawn photo has its painted sun retouched out. Until the current pictures have loaded the banner is one flat colour, then the whole scene fades in; drawn hills appear only if the photo cannot be loaded. The loading screen and the page start in the palette last shown on the device.
-- To replace a photo keep its name and size, strip all metadata, then update its blob hash in `scripts/pcc-pages-package.mjs`, `scripts/pcc-release-package.mjs` and `scripts/pcc-release-source.mjs`.
+- Each phase is one opaque WebP photo (2600 × 1180) in `apps/web/public/assets/`: `pcc-scene-day.webp` and `pcc-scene-{dawn,dusk,night}-v2.webp`. All four show the same view in the same frame, so one outline in `home-sky.css` fits them all. At 430 px and below the night uses `pcc-scene-night-phone-v2.webp` (1080 × 1500), a taller part of the same frame. Only the current phase loads, plus `pcc-moon.webp` at night. The sun (by day) or the moon (at night) moves along an arc and passes behind the ridge. Until the current pictures have loaded the banner is one flat colour, then the whole scene fades in; drawn hills appear only if the photo cannot be loaded. The loading screen and the page start in the palette last shown on the device.
+- To replace a photo keep its size and framing and strip all metadata, but give it a new name: a browser may show the old picture for up to a week, and it would not match a new outline. Then change the name in `application.ts`, the four package and release scripts, the browser journey and `tests/hosted-pilot.test.cjs`, and the blob hash in `scripts/pcc-pages-package.mjs` and `scripts/pcc-release-package.mjs`. Keep the old name in the allowed paths (not the pins) of `scripts/pcc-release-source.mjs`, so a release may delete the old file.
 
 | Asset | Source | Edits | Licence |
 | --- | --- | --- | --- |
-| Dawn | [Mountain sunrise](<https://commons.wikimedia.org/wiki/File:Mountain_sunrise_(Unsplash).jpg>), Alice Donovan Rouse | Mirrored, cropped, sky extended, toned | CC0 1.0 |
 | Day | [Dolomites, Italy](<https://commons.wikimedia.org/wiki/File:Dolomites,_Italy_(Unsplash_5dld7m0ra8M).jpg>), OLDSKOOL | Mirrored, cropped, toned | CC0 1.0 |
-| Dusk | The same Dolomites photo | As day, with the sky and light recoloured | CC0 1.0 |
-| Night, night-phone | [Purple Milky Way Silverthorne](<https://commons.wikimedia.org/wiki/File:Purple_Milky_Way_Silverthorne_(Unsplash).jpg>), Nathan Anderson | Cropped, toned | CC0 1.0 |
+| Dawn, dusk | The same Dolomites photo | As day, with the sky and light recoloured | CC0 1.0 |
+| Night, night-phone | The same Dolomites photo, combined with the sky of [Purple Milky Way Silverthorne](<https://commons.wikimedia.org/wiki/File:Purple_Milky_Way_Silverthorne_(Unsplash).jpg>), Nathan Anderson | A composite: mountains recoloured as night, Milky Way added behind them | CC0 1.0 |
 | Moon | [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/), NASA's Scientific Visualization Studio | Cropped to the disc | NASA imagery, credited; not CC0 |
 
 The photo originals match these public records on pixel dimensions and file size. The CC0 photos need no credit, but the Credits page (`/credits`, linked from the footer) names their creators alongside the other attributions.

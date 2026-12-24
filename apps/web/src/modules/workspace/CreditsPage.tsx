@@ -6,9 +6,8 @@ import {READER_SOURCE_LABELS} from '../intelligence/public-intelligence-model';
 const commons='https://commons.wikimedia.org/wiki/File:',cc0='https://creativecommons.org/publicdomain/zero/1.0/';
 const link=(href:string,text:string)=><a href={href} target="_blank" rel="noopener noreferrer">{text}</a>;
 const PHOTOS=[
- ['Dawn banner','Mountain sunrise','Mountain_sunrise_(Unsplash).jpg','Alice Donovan Rouse'],
- ['Day and dusk banners','Dolomites, Italy','Dolomites,_Italy_(Unsplash_5dld7m0ra8M).jpg','OLDSKOOL'],
- ['Night banner','Purple Milky Way Silverthorne','Purple_Milky_Way_Silverthorne_(Unsplash).jpg','Nathan Anderson']
+ ['Banner view, at every time of day','Dolomites, Italy','Dolomites,_Italy_(Unsplash_5dld7m0ra8M).jpg','OLDSKOOL'],
+ ['Night sky, added to the same view','Purple Milky Way Silverthorne','Purple_Milky_Way_Silverthorne_(Unsplash).jpg','Nathan Anderson']
 ] as const;
 export function CreditsPage(){
  return <section className="ws-credits-page" aria-label="Credits">

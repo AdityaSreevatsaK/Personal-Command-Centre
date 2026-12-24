@@ -22,6 +22,7 @@ import {WeatherPage} from '../weather/WeatherCard';
 import {CreditsPage} from './CreditsPage';
 import './workspace.css';
 import './workspace-home.css';
+import './home-sky.css';
 import './workspace-screens.css';
 import './hover-lift.css';
 export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode}>;
