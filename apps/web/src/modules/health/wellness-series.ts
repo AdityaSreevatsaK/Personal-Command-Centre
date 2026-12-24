@@ -20,9 +20,10 @@ const between=(a:string,b:string)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.p
 const mean=(values:readonly number[])=>Math.round(values.reduce((a,b)=>a+b,0)/values.length);
 export const rangeStart=(days:readonly WellnessDay[],range:WellnessRange,today:string)=>range==='all'?days[0]?.date??today:addDays(today,1-range);
 const inRange=(days:readonly WellnessDay[],metric:WellnessMetric,from:string,to:string)=>days.flatMap(day=>{const value=day[metric]??null;return value!==null&&day.date>=from&&day.date<=to?[{date:day.date,value}]:[];});
-// Long histories are averaged by week or month so each point stays readable.
+// Long histories are averaged by week or month so each point stays readable. Weight is
+// never averaged: every recorded day keeps its own point.
 export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Series{
- const start=rangeStart(days,range,today),total=between(start,today)+1,unit=total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
+ const start=rangeStart(days,range,today),total=between(start,today)+1,unit=metric==='weightG'||total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
  let next=0;
  for(let from=start;from<=today;){
   const last=unit==='day'?from:unit==='week'?addDays(from,(7-new Date(from+'T00:00:00Z').getUTCDay())%7):addDays(new Date(Date.UTC(Number(from.slice(0,4)),Number(from.slice(5,7)),1)).toISOString().slice(0,10),-1);
@@ -78,21 +79,30 @@ export function stepStretches(days:readonly WellnessDay[],threshold:number,from:
  }
  close();return Object.freeze(found);
 }
-// A streak is a run of days in a row whose logged steps reach the target; unlike a stretch,
+// A streak is a run of days in a row whose logged steps reach a value; unlike a stretch,
 // any other day ends it. Today is still open, so it is left out until it is met. Steps often
 // arrive in batches, so the current streak is read at `asOf`, the newest day that counts.
 export type Streak=Readonly<{from:string;to:string;days:number}>;
 export type Streaks=Readonly<{current:Streak|null;longest:Streak|null;asOf:string}>;
-export function stepStreaks(days:readonly WellnessDay[],target:number,today:string):Streaks{
- const logged=inRange(days,'steps',rangeStart(days,'all',today),today).filter(({date:day,value})=>day<today||reaches(value,target)),asOf=logged.at(-1)?.date??addDays(today,-1);
+export function stepStreaks(days:readonly WellnessDay[],atLeast:number,today:string):Streaks{
+ const logged=inRange(days,'steps',rangeStart(days,'all',today),today).filter(({date:day,value})=>day<today||reaches(value,atLeast)),asOf=logged.at(-1)?.date??addDays(today,-1);
  let last:Streak|null=null,longest:Streak|null=null;
  for(const {date:day,value} of logged){
-  if(!reaches(value,target))continue;
+  if(!reaches(value,atLeast))continue;
   last=last!==null&&addDays(last.to,1)===day?{from:last.from,to:day,days:last.days+1}:{from:day,to:day,days:1};
   // The newer of two equal streaks is kept.
   if(longest===null||last.days>=longest.days)longest=last;
  }
  return Object.freeze({current:last?.to===asOf?last:null,longest,asOf});
+}
+// The streaks to show, the person's own target first. Momentum counts days from the lowest
+// step mark, so it adds nothing to a target at or under that. `share` is its part of the target.
+export type StreakRule=Readonly<{kind:'target'|'momentum';steps:number;share:number|null}>;
+export function streakRules(target:number|null):readonly StreakRule[]{
+ const own:readonly StreakRule[]=target===null?[]:[{kind:'target',steps:target,share:null}],steps=STEP_MARKS[0];
+ if(target!==null&&target<=steps)return own;
+ // Never 100%: a target just above the mark is not yet met by it.
+ return [...own,{kind:'momentum',steps,share:target===null?null:Math.min(99,Math.round(100*steps/target))}];
 }
 // Colour coding: a general guide, not medical advice. The cut-offs are kept only
 // here. BMI uses the Indian and Asian cut-offs.
@@ -166,11 +176,11 @@ export function axisDate(day:string,unit:Series['unit'],withYear:boolean):readon
  if(unit==='month')return [part({month:'short'}),part({year:'numeric'})];
  return withYear?[part({day:'numeric',month:'short'}),part({year:'numeric'})]:[part({day:'numeric'}),part({month:'short'})];
 }
-// The value above a chart: the average of the period's recorded days, matching the
-// tiles. A lone reading is not an average, so it is given with its date.
-export function headline({average,latest,recorded}:Summary):Readonly<{value:number;note:string}>|null{
+// The value above a chart: the last recorded weight, or the average of the period's
+// recorded days, matching the tiles. A single reading is given with its date.
+export function headline({average,latest,recorded}:Summary,metric:WellnessMetric):Readonly<{value:number;note:string}>|null{
  if(average===null||!latest)return null;
- return recorded>1?{value:average,note:'Average of '+recorded+' recorded days'}:{value:latest.value,note:formatDay(latest.date)};
+ return recorded>1&&metric!=='weightG'?{value:average,note:'Average of '+recorded+' recorded days'}:{value:latest.value,note:formatDay(latest.date)};
 }
 export function parseWeight(text:string):number|null{const s=text.trim();if(!/^\d{1,3}(?:\.\d{1,3})?$/.test(s))return null;const grams=Math.round(Number(s)*1000);return validValue('weightG',grams)?grams:null;}
 export function parseSteps(text:string):number|null{const s=text.trim();if(!/^\d{1,7}$/.test(s))return null;const steps=Number(s);return validValue('steps',steps)?steps:null;}

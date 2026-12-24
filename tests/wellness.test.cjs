@@ -22,6 +22,13 @@ async function fixture(t,{tables=true}={}){
  return {db,context,records,get:suffix=>call('read','GET',suffix),put:(body,key)=>call('mutate','PUT','',{body,key}),check:key=>call('reconcile','POST','/reconcile',{key})};
 }
 const profile=(slot,name)=>({command:'save-profile',profileId:null,slot,name,expected:0});
+// Every column but the ciphertext is compared exactly, and the ciphertext has no JSON
+// punctuation. Searching for the values fails by chance: random ids and ciphertext can hold any digits.
+function storedSealed(f,table,order,expected){
+ const stored=f.db.prepare('SELECT * FROM '+table+' ORDER BY '+order).all();
+ a.deepEqual(stored.map(({sealed,...open})=>open),expected);
+ for(const {sealed} of stored)a.match(sealed,/^pcc1\.k1\.[A-Za-z0-9_-]+$/);
+}
 const rows=[{date:'2026-01-30',metric:'steps',value:4321},{date:'2026-01-30',metric:'weightG',value:71234},{date:'2026-02-01',metric:'steps',value:0}];
 test('before the migration Wellness is unavailable, never empty, and writes nothing',async t=>{
  const f=await fixture(t,{tables:false});
@@ -48,8 +55,8 @@ test('records are stored sealed, a re-import adds nothing and one profile cannot
  a.deepEqual((await f.put({...send,rows:[...rows.slice(1),{...rows[0],value:9999}]})).data.imported,{added:0,duplicates:2,conflicts:1});
  a.deepEqual((await load(one.id)).data.days,[{date:'2026-01-30',weightG:71234,steps:4321},{date:'2026-02-01',weightG:null,steps:0}]);
  a.deepEqual((await load(two.id)).data.days,[]);
- const stored=JSON.stringify([f.db.prepare('SELECT * FROM wellness_profile').all(),f.db.prepare('SELECT * FROM wellness_record').all()]);
- a.doesNotMatch(stored,/Synthetic|4321|71234|2026-01-30/);
+ storedSealed(f,'wellness_profile','slot',[{owner:'owner',id:one.id,slot:1,revision:1},{owner:'owner',id:two.id,slot:2,revision:1}]);
+ storedSealed(f,'wellness_record','id',['2026-01','2026-02'].map(id=>({owner:'owner',profile:one.id,kind:'health-day',id,revision:1})));
  f.db.prepare("INSERT INTO wellness_record SELECT owner,?,kind,id,revision,sealed FROM wellness_record WHERE profile=?").run(two.id,one.id);
  a.equal((await load(two.id)).status,503,'a copied row does not open under another profile');
 });
@@ -127,7 +134,7 @@ test('step stretches ride over short breaks and end on frequent or long ones',()
  a.deepEqual(runs('hhllllhh'),[],'fewer than three days at or over are not a stretch');
 });
 test('step streaks count days in a row on target, and an open today or a late import never resets them',()=>{
- const {stepStreaks}=require('../.build/apps/web/src/modules/health/wellness-series');
+ const {stepStreaks,streakRules}=require('../.build/apps/web/src/modules/health/wellness-series');
  // h is exactly 8,000, l is one step below it and a dot is a day with no steps logged. The run starts on 27 February.
  const streaks=(pattern,today)=>{
   const days=[...pattern].map((mark,i)=>({date:new Date(Date.UTC(2026,1,27+i)).toISOString().slice(0,10),weightG:70000,steps:mark==='.'?null:mark==='h'?8000:7999}));
@@ -140,6 +147,13 @@ test('step streaks count days in a row on target, and an open today or a late im
  a.deepEqual(streaks('hhl','2026-03-02'),[null,['02-27','02-28',2],'03-01'],'a finished day below target ends it');
  a.deepEqual(streaks('hhlhh','2026-03-04')[1],['03-02','03-03',2],'the newer of two equal streaks is the longest');
  a.deepEqual(streaks('l','2026-02-27'),[null,null,'02-26']);
+ // A day at 10,000 under the target carries Momentum on and ends the Target streak.
+ const days=[15000,15000,10000,15000,9999,12000,15000].map((steps,i)=>({date:'2026-03-0'+(i+1),weightG:null,steps}));
+ const lengths=target=>streakRules(target).map(({kind,steps,share})=>{const {current,longest}=stepStreaks(days,steps,'2026-03-08');return [kind,share,current?.days,longest?.days];});
+ a.deepEqual(lengths(15000),[['target',null,1,2],['momentum',67,2,4]]);
+ a.deepEqual(lengths(10000),[['target',null,2,4]],'a target of 10,000 or less needs no second streak');
+ a.deepEqual(lengths(null),[['momentum',null,2,4]]);
+ a.equal(streakRules(10001)[1].share,99);
 });
 test('step marks count single days of the chosen period at or above each mark, also when bars are averages',()=>{
  const day=(date,steps)=>({date,weightG:null,steps}),today='2026-06-30';
@@ -159,7 +173,7 @@ test('height and targets are stored sealed and a rename keeps them',async t=>{
  a.equal((await f.put({command:'save-targets',profileId:id,targets:{...targets,targetSteps:1},expected:1})).status,412);
  await f.put({command:'save-profile',profileId:id,slot:1,name:'Synthetic Renamed',expected:2});
  a.deepEqual(await load(),{id,slot:1,revision:3,name:'Synthetic Renamed',...targets});
- a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_profile').all()),/Synthetic|1723|68250|8765/);
+ storedSealed(f,'wellness_profile','slot',[{owner:'owner',id,slot:1,revision:3}]);
 });
 test('sugar and blood pressure ranges change exactly at their limits',()=>{
  a.deepEqual([69,70,110,111,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
@@ -212,7 +226,7 @@ test('readings are stored sealed beside older days, and half a blood pressure is
  await f.put({command:'save-day',profileId:id,day:old,expected:0});
  a.equal((await f.put({command:'save-day',profileId:id,day,expected:1})).data.saved,true);
  a.deepEqual(await load(),[old,day]);
- a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_record').all()),/fbs|systolic|187|131/);
+ storedSealed(f,'wellness_record','id',[{owner:'owner',profile:id,kind:'health-day',id:'2026-01',revision:2}]);
  const row=(metric,value)=>({date:'2026-01-30',metric,value}),send=rows=>f.put({command:'import-days',profileId:id,rows});
  a.equal((await send([row('systolic',120)])).status,400);
  a.equal((await send([row('systolic',80),row('diastolic',120)])).status,400);
@@ -250,9 +264,20 @@ test('CSV: sugar and blood pressure columns are optional and pressure stays pair
 });
 test('the figure above a graph averages the recorded days of the period, and a lone reading is not an average',()=>{
  const day=(date,fbs)=>({date,weightG:null,steps:null,...(fbs===undefined?{}:{fbs})}),days=[day('2026-01-01',200),day('2026-01-09',90),day('2026-01-11'),day('2026-01-12',101)];
- a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12')),{value:96,note:'Average of 2 recorded days'});
- a.deepEqual(headline(summarise(days.slice(0,3),'fbs',7,'2026-01-12')),{value:90,note:'9 Jan 2026'});
- a.equal(headline(summarise(days,'pp',7,'2026-01-12')),null);
+ a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12'),'fbs'),{value:96,note:'Average of 2 recorded days'});
+ a.deepEqual(headline(summarise(days.slice(0,3),'fbs',7,'2026-01-12'),'fbs'),{value:90,note:'9 Jan 2026'});
+ a.equal(headline(summarise(days,'pp',7,'2026-01-12'),'pp'),null);
+});
+test('weight is never averaged: the figure is the last reading and every point is a real one at its own date',()=>{
+ // Two readings share a week and a month, and the whole period is long enough to group other metrics by month.
+ const today='2026-06-30',days=[['2022-01-03',70000],['2026-06-01',64000],['2026-06-02',61000],['2026-06-29',63500],['2026-06-30',null]].map(([date,weightG])=>({date,weightG,steps:5000}));
+ a.equal(buildSeries(days,'steps','all',today).unit,'month');
+ for(const [range,from] of [['all',0],[30,1],[7,3]]){
+  const series=buildSeries(days,'weightG',range,today),expected=days.slice(from,4).map(day=>[day.date,day.date,day.weightG]);
+  a.deepEqual(series.points.filter(point=>point.value!==null).map(point=>[point.from,point.to,point.value]),expected,String(range));
+  a.equal(series.recorded,expected.length);
+  a.deepEqual(headline(summarise(days,'weightG',range,today),'weightG'),{value:63500,note:'29 Jun 2026'},String(range));
+ }
 });
 test('a week names every day, longer views name both ends, and every bar stays inside the graph',()=>{
  a.deepEqual(dateMarks(7),[0,1,2,3,4,5,6]);

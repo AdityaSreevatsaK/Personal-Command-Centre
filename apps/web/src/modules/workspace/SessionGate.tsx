@@ -12,6 +12,7 @@ import {decodeDailyPriorities,workspaceOperations} from '../../../../../packages
 import type {DailyOverviewPort} from './DailyOverview';
 import {withWellnessPage} from '../health/WellnessPage';
 import {withGitHubPage} from '../github/GitHubPage';
+import {withCalendarPage} from '../calendar/CalendarViews';
 // Root composition owns the stable client, verified registry and provider enablement.
 export function SessionGate({session,allowSignIn=false,embeddedControls=false,children}:{session:SessionClient;allowSignIn?:boolean;embeddedControls?:boolean;children:(instanceKey:string,capabilities:readonly FeatureId[])=>ReactNode}){
  const state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
@@ -46,5 +47,5 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={dailyOverview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withGitHubPage(withWellnessPage(modules))}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={dailyOverview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withGitHubPage(withCalendarPage(withWellnessPage(modules)))}/>;
 }

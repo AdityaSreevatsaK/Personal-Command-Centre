@@ -28,11 +28,11 @@ The Worker fetches the secret address only for the signed-in owner, follows no r
 
 Steps, in this order:
 
-1. Release the code and confirm that release is verified in production. An older gate denies every release once the secret exists. Until the secret is saved, the homepage shows nothing new and the Festivals page says Google Calendar is not connected.
+1. Release the code and confirm that release is verified in production. An older gate denies every release once the secret exists. Until the secret is saved, the homepage shows nothing new and the Calendar page (`/calendar`) says Google Calendar is not connected.
 2. In Google Calendar on a computer: Settings, choose the calendar, Integrate calendar, then copy "Secret address in iCal format". Work or school accounts may not offer it.
 3. On the owner's machine, set `CLOUDFLARE_ACCOUNT_ID`, run `node $wrangler pages secret put PCC_GOOGLE_CALENDAR_ICS_URL --project-name taiyou-home` and paste the address at the prompt (production only, never preview). Never pass it as a command argument.
 4. A Pages secret takes effect only with a new deployment. Let the next protected release publish it; do not retry or upload a deployment by hand, which the publisher would not recognise.
-5. Signed in, open the Festivals page and compare it with Google Calendar.
+5. Signed in, open the Calendar page and compare it with Google Calendar.
 
 To switch it off, delete the secret; that applies from the next deployment. If the address may have been seen by someone else, use Reset next to it in Google Calendar, then save the new one.
 
