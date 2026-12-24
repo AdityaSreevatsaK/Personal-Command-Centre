@@ -177,6 +177,69 @@ test('height and targets are stored sealed and a rename keeps them',async t=>{
  a.deepEqual(await load(),{id,slot:1,revision:3,name:'Synthetic Renamed',...targets});
  storedSealed(f,'wellness_profile','slot',[{owner:'owner',id,slot:1,revision:3}]);
 });
+// Seals content as a release that can write logs and ranges would, on the row's own revision.
+async function sealed(t){
+ const f=await fixture(t),box=await createPrivateRecordBox('ab'.repeat(32));await f.put(profile(1,'Synthetic One'));
+ const {id}=(await f.get('')).data.profiles[0],profileScope=revision=>({owner:'owner',kind:'health-profile',id,revision}),monthScope=(month,revision)=>({owner:'owner',kind:'health-day',id:id+'_'+month,revision});
+ const row=(table,where='')=>f.db.prepare('SELECT revision,sealed FROM '+table+where).get();
+ return {...f,id,
+  days:async()=>(await f.get('/'+id+'/days')).data.days,
+  profile:async()=>(await f.get('')).data.profiles[0],
+  storedProfile:async()=>{const x=row('wellness_profile');return box.open(profileScope(x.revision),x.sealed);},
+  writeProfile:async content=>f.db.prepare('UPDATE wellness_profile SET sealed=?').run(await box.seal(profileScope(row('wellness_profile').revision),content)),
+  writeMonth:async(month,revision,days)=>{const text=await box.seal(monthScope(month,revision),{days});f.db.prepare("INSERT OR REPLACE INTO wellness_record VALUES('owner',?,'health-day',?,?,?)").run(id,month,revision,text);return text.length;}};
+}
+const log=[{at:null,tags:[],fbs:99},{at:'07:10',tags:['fasting','medicine'],fbs:97,bp:[[128,84],[124,80]]},{at:'21:15',tags:[],weightG:70500,bp:[[131,85]]}];
+test('a day log is read, kept by every other save, import and delete, and cannot be sent as part of a day',async t=>{
+ const {decodeDays}=require('../.build/apps/web/src/modules/health/wellness-client');
+ const f=await sealed(t),own={weightG:70500,steps:null,fbs:97,systolic:131,diastolic:85},day={date:'2026-01-30',...own,log},other={date:'2026-01-29',weightG:null,steps:5};
+ await f.writeMonth('2026-01',1,[other,day]);
+ const {data}=await f.get('/'+f.id+'/days');a.deepEqual(data.days,[other,day]);a.deepEqual(decodeDays(data,f.id),data,'the browser accepts what the server sends');
+ const send=(body,expected)=>f.put({profileId:f.id,expected,...body}),edited={date:day.date,...own,steps:4000};
+ // The form's own save leaves the log out, when adding to a day and when editing it.
+ for(const adding of [true,false])a.deepEqual(planDaySave(data,day,{date:day.date,weightG:null,...(adding?{}:own),steps:4000},adding).day,edited);
+ a.equal((await send({command:'save-day',day:{...edited,log}},1)).status,400);
+ a.equal((await send({command:'save-day',day:edited},1)).data.saved,true);
+ a.equal((await send({command:'save-day',day:{...other,steps:6}},2)).data.saved,true);
+ const row=(metric,value)=>({date:day.date,metric,value});
+ a.deepEqual((await f.put({command:'import-days',profileId:f.id,rows:[row('pp',150),row('fbs',88),row('steps',4000)]})).data.imported,{added:1,duplicates:1,conflicts:1});
+ a.equal((await send({command:'delete-day',date:other.date},4)).data.saved,true);
+ a.deepEqual(await f.days(),[{...edited,pp:150,log}]);
+});
+test('a log that is out of order, half read, wrongly tagged or empty is never accepted',()=>{
+ const {decodeDay}=require('../.build/apps/api/src/modules/health/wellness'),read=log=>decodeDay({date:'2026-01-30',weightG:null,steps:null,fbs:97,log}),one=change=>[{...log[1],...change}];
+ a.ok(read(log));
+ for(const bad of [null,[],[log[2],log[1]],Array(13).fill(log[1]),one({at:'24:00'}),one({at:'7:10'}),one({tags:['fasting','fasting']}),one({tags:['other']}),one({bp:[]}),one({bp:[[128,84],[124,80],[122,80]]}),one({bp:[[128,84],[124]]}),one({bp:[[80,120]]}),one({fbs:null}),one({note:'x'}),[{at:'07:10',tags:['fasting']}]])a.equal(read(bad),null,JSON.stringify(bad));
+});
+test('a month saves up to the table limit, and past it is refused as full with nothing lost',async t=>{
+ const {MAX_SEALED_RECORD}=require('../.build/apps/api/src/core/wellness-records'),f=await sealed(t),month='2026-01';
+ a.ok(sql('optional/0012_wellness_records.sql').includes('length(sealed) BETWEEN 40 AND '+MAX_SEALED_RECORD+')'),'the table allows the same');
+ // 12,254 bytes of JSON seal to exactly the limit. Leave room for one more day whose steps have three digits.
+ const days=Array.from({length:30},(_,i)=>({date:month+'-'+String(i+1).padStart(2,'0'),weightG:70000,steps:null,log:[]})),size=()=>JSON.stringify({days}).length,extra=day=>JSON.stringify(day).length+1;
+ const last=steps=>({date:month+'-31',weightG:null,steps}),room=12254-extra(last(123)),small={at:'07:10',tags:[],rbs:100};
+ for(let i=0;size()+extra(small)<=room;i++)days[i%30].log.push(small);
+ for(let i=0;size()<room;i++)days[i].steps=[10000,100000,1000000][Math.min(3,room-size())-1];
+ await f.writeMonth(month,1,days);
+ const save=(steps,expected)=>f.put({command:'save-day',profileId:f.id,day:last(steps),expected}),imported=await f.put({command:'import-days',profileId:f.id,rows:[{date:'2026-02-01',metric:'steps',value:5},{date:month+'-31',metric:'steps',value:1234}]});
+ a.deepEqual([(await save(1234,1)).status,imported.status],[409,409],'one character too many');
+ a.deepEqual(await f.days(),days,'nothing was written, in this month or another');
+ a.equal((await save(123,1)).data.saved,true);
+ a.equal(f.db.prepare('SELECT length(sealed) AS size FROM wellness_record').get().size,MAX_SEALED_RECORD);
+ a.deepEqual(await f.days(),[...days,last(123)]);
+ a.equal((await f.put({command:'delete-day',profileId:f.id,date:month+'-01',expected:2})).data.saved,true,'a full month can be thinned out');
+});
+test('own ranges are read, kept by a rename and by saving targets, and never half accepted',async t=>{
+ const {decodeProfileContent}=require('../.build/apps/api/src/modules/health/wellness'),{decodeOverview}=require('../.build/apps/web/src/modules/health/wellness-client');
+ const f=await sealed(t),targets={heightMm:1723,targetWeightG:null,targetSteps:8765},range=(low,high)=>({low,high}),ranges={fbs:range(80,115),pp:range(90,160),bp:{systolic:range(100,130),diastolic:range(65,84)}},rbsRange=range(90,120);
+ await f.writeProfile({name:'Synthetic One',...targets,rbsRange,ranges});
+ const {data}=await f.get('');a.deepEqual(decodeOverview(data),data,'the browser accepts what the server sends');
+ await f.put({command:'save-profile',profileId:f.id,slot:1,name:'Synthetic Renamed',expected:1});
+ a.equal((await f.put({command:'save-targets',profileId:f.id,targets,ranges,expected:2})).status,400,'ranges cannot be sent yet');
+ const cleared={heightMm:null,targetWeightG:null,targetSteps:null};
+ await f.put({command:'save-targets',profileId:f.id,targets:cleared,rbsRange:null,expected:2});
+ a.deepEqual(await f.storedProfile(),{name:'Synthetic Renamed',...cleared,ranges},'the ranges stay when everything else is removed');
+ for(const bad of [{},null,{fbs:{low:80}},{fbs:range(80,null)},{fbs:range(115,115)},{fbs:range(9,115)},{bp:{systolic:range(100,130)}},{bp:{systolic:range(100,130),diastolic:{high:84}}},{rbs:range(90,120)}])a.equal(decodeProfileContent({name:'Synthetic',...targets,ranges:bad}),null,JSON.stringify(bad));
+});
 test('sugar and blood pressure ranges change exactly at their limits',()=>{
  a.deepEqual([69,70,110,111,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
  a.deepEqual([69,70,139,140,199,200].map(x=>rateSugar(x,'pp').label),['Low','Normal','Normal','Above range','Above range','High']);
