@@ -1,0 +1,36 @@
+/* The morning brief stands in for the News briefing, in the same place. Its body keeps room for
+   three facts and five headlines of ordinary length, so it is one size while it waits, when it
+   fills and when a part is late or missing. */
+.home-row>.home-brief{flex:9 1 620px}
+.home-brief{display:flex;flex-direction:column;container-type:inline-size;scroll-margin-top:16px;--weather-sun:#c9780f;--weather-moon:#7783a8}
+.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .home-brief{--weather-sun:#ffc76b;--weather-moon:#d9def0}
+.home-brief+.home-side{flex:4 1 340px}
+.pcc-workspace .home-row>section:focus{outline:none}.pcc-workspace .home-row>section:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.home-brief .home-card-heading{align-items:center;flex-wrap:nowrap}
+.home-brief-aside{display:flex;align-items:center;gap:4px;margin-right:-10px;white-space:nowrap}
+.pcc-workspace .home-brief button.home-brief-skip{min-height:44px;padding:8px 10px;border-color:transparent;background-color:transparent;color:var(--accent);font-size:13.5px;font-weight:600}
+.home-brief-body{--brief-room:480px;flex:1;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:14px clamp(20px,3cqw,36px);min-height:var(--brief-room);margin-top:12px}
+.home-brief-wait{border-radius:16px;background:var(--pale)}
+.home-brief-news:only-child{grid-column:1/-1}
+.pcc-workspace .home-brief .home-brief-facts{display:flex;flex-direction:column;justify-content:space-evenly;gap:6px;margin:0;padding:12px 8px;border-radius:16px;background:var(--pale)}
+.home-brief-facts li{display:grid;grid-template-columns:38px minmax(0,1fr);gap:14px;align-items:center;min-height:86px;padding:4px 8px;border-radius:12px}
+.home-brief-facts svg{width:38px;height:38px}
+/* A long title stops after two lines. Its link opens the whole of it. */
+.home-brief-facts strong{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:15.5px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.home-brief-facts small{display:block;margin-top:2px;font-size:13px;line-height:1.4}
+.home-brief-news{display:flex;flex-direction:column}.home-panel .home-brief-news p{margin:0;font-size:12.5px}
+.home-panel .home-brief-news ul{flex:1;display:flex;flex-direction:column;justify-content:space-between;margin:4px 0 0}
+.home-brief-news li{flex:1 0 auto;display:flex;flex-direction:column;justify-content:center;padding:8px 0;font-size:15.5px;font-weight:550;line-height:1.36;overflow-wrap:anywhere}.home-brief-news li+li{border-top:1px solid var(--border)}
+.home-panel .home-brief-news small{margin-bottom:2px;color:var(--accent);font-size:12.5px;font-weight:600}
+.pcc-workspace .home-brief-news a:hover{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.home-brief-news li:has(.home-stretch:hover){box-shadow:none;background:var(--pale)}
+.home-brief-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border);color:var(--subtext);font-size:13.5px}
+.home-brief-foot strong{color:var(--text);font:500 18px/1.3 Georgia,serif}
+.home-brief[aria-busy=true] .home-brief-foot{visibility:hidden}
+.pcc-workspace .home-brief-foot button{flex:none;min-height:44px;padding:8px 18px;border-radius:11px;font-size:13.5px;font-weight:600}
+.pcc-workspace .home-brief-foot button.home-brief-done{border-color:transparent;background-color:var(--accent);color:var(--accent-ink);font-weight:650}
+@container (min-width:701px){.home-brief-facts li{grid-template-columns:44px minmax(0,1fr);gap:16px}.home-brief-facts svg{width:44px;height:44px}.home-brief-facts strong{font-size:17px}.home-brief-facts small{font-size:13.5px}}
+@container (max-width:700px){.home-brief-body{--brief-room:560px}}
+@container (max-width:539px){.home-brief-body{--brief-room:878px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.pcc-workspace .home-brief .home-brief-facts{justify-content:flex-start}}
+@container (max-width:300px){.home-brief-body{--brief-room:975px}.home-brief-aside small{display:none}}
+@media(prefers-contrast:more){.home-brief-facts,.home-brief-wait{outline:1px solid var(--line)}}
