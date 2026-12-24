@@ -3,7 +3,8 @@ const test=require('node:test'),a=require('node:assert/strict'),fs=require('node
 const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox,MAX_PRIVATE_RECORD_BYTES}=require('../.build/apps/api/src/core/private-records');
 const {createBillsRoute}=require('../.build/apps/api/src/modules/library/bills-route');
-const {BILL_LIMITS,billCounts,billsDocument,decodeBillCounts,decodeBills,documentBytes,looksLikeCardNumber,nextBillDate}=require('../.build/packages/shared-core/bills');
+const model=require('../.build/apps/web/src/modules/bills/bills-model'),{createBills,withoutOldFinance}=require('../.build/apps/web/src/modules/bills/bills-client');
+const {BILL_LIMITS,BILLS_PATH,billCounts,billsDocument,decodeBillCounts,decodeBills,documentBytes,looksLikeCardNumber,nextBillDate}=require('../.build/packages/shared-core/bills');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8');
 const TODAY='2026-12-24',NOW=Date.parse(TODAY+'T09:00:00+05:30');
 const bill=(id,due,more={})=>({id,name:'Sample '+id,category:'Home',method:'bank',amount:45000,unit:'month',every:1,lastDay:false,start:due,due,decideDays:null,decidedFor:null,state:'active',note:'',paid:[],...more});
@@ -70,4 +71,40 @@ test('dates keep their month end and leap day, and paying late still moves by on
  a.equal(nextBillDate(s('2026-01-05','month'),'2026-06-05'),'2026-07-05','months late, one date on');
  a.equal(billCounts(doc(bill('today',TODAY),bill('last','2026-12-30'),bill('after','2026-12-31')),TODAY).week,2);
  a.equal(billsDocument(doc(bill('x','2027-02-30'))),null);
+});
+// Two tabs of the page, each with its own copy, over the real route.
+function tab(t,call,lose=()=>false){
+ const transport=async(url,init={})=>{const body=init.body?JSON.parse(init.body).content:undefined,match=init.headers?.['If-Match']?.replaceAll('"',''),r=await call(init.method??'GET',url.slice(BILLS_PATH.length),{match,content:body});if(lose(init.method??'GET'))throw new TypeError('no answer');return new Response(r.text,{status:r.status,headers:{'Content-Type':'application/json'}});};
+ const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},bills=createBills(session,'tab',transport,()=>NOW);
+ t.after(()=>{bills.reading.cancel();bills.counts.cancel();});
+ return {bills,async load(){bills.reading.load();for(let i=0;i<200&&bills.reading.getSnapshot().pending;i++)await new Promise(r=>setTimeout(r,5));},doc:()=>bills.reading.getSnapshot().data.content,phase:()=>bills.notice.getSnapshot().phase};
+}
+const say=()=>'Done.';
+test('Paid moves on by one date, and Undo puts the bill back exactly',async t=>{
+ const {call}=await fixture(t),{bills,load,doc:now,phase}=tab(t,call);await load();
+ a.equal(await bills.change(d=>model.put(d,bill('rent','2026-11-30',{lastDay:true})),say),true);const before=now();
+ a.equal(await bills.change(d=>model.pay(d,'rent',45000,TODAY),d=>'Next: '+d.bills[0].due),true);
+ a.equal(now().bills[0].due,'2026-12-31');a.deepEqual(now().bills[0].paid,[['2026-11-30',45000,TODAY]]);a.equal(bills.notice.getSnapshot().text,'Next: 2026-12-31');
+ a.equal(await bills.undo(),true);a.deepEqual(now(),before);a.deepEqual((await call('GET')).data.content,before);
+ a.equal(bills.notice.getSnapshot().undo,false,'an undo is not undone');a.equal(phase(),'saved');
+});
+test('two tabs never overwrite each other, and a lost answer is checked instead of sent again',async t=>{
+ const {call}=await fixture(t);await call('POST','',{content:doc(bill('rent','2026-12-31'),bill('water','2027-01-05'))});
+ let lost=false;const first=tab(t,call),second=tab(t,call,method=>lost&&method!=='GET');await first.load();await second.load();
+ a.equal(await first.bills.change(d=>model.pay(d,'rent',45000,TODAY),say),true);
+ a.equal(await second.bills.change(d=>model.remove(d,'rent'),say),false);a.equal(second.phase(),'changed');
+ a.equal(second.doc().bills[0].due,'2027-01-31','the newer version is shown');a.equal(second.doc().bills.length,2);
+ lost=true;a.equal(await second.bills.change(d=>model.skip(d,'water'),say),true,'it had been saved');lost=false;
+ a.equal((await call('GET')).data.revision,3);a.equal(second.doc().bills[1].due,'2027-02-05');
+ await first.load();a.equal(await first.bills.undo(),false,'Undo would drop the other tab’s change');a.equal(first.phase(),'changed');a.equal((await call('GET')).data.revision,3);
+});
+test('amounts are read as paise, an edit keeps the date rule, and the old finance page never joins Bills in a menu',()=>{
+ for(const [text,paise] of [['1,249.50',124950],['₹ 1,20,000',12000000],['0.1',10],['19.99',1999],['0',null],['1.234',null],['-5',null],['1e5',null]])a.equal(model.parseAmount(text),paise,text);
+ a.equal(model.rupees(12000000).replace(/\s/g,''),'₹1,20,000');
+ const old=bill('x','2027-02-28',{start:'2027-01-31',decideDays:14}),same=model.readForm({...model.formOf(old),note:'Moved'},old,'x').bill;
+ a.deepEqual(same,{...old,note:'Moved'},'the 31st is remembered');a.equal(model.readForm({...model.formOf(old),due:'2027-02-20',decide:''},old,'x').bill.start,'2027-02-20');
+ const yearly=bill('y','2027-06-01',{unit:'year',amount:1200000}),weekly=bill('w',TODAY,{unit:'week',amount:10000}),sum=model.totals(doc(yearly,weekly,bill('v','2027-01-01',{amount:null})),TODAY);
+ a.deepEqual(sum,{soon:50000,month:1720000/12,year:1720000,estimated:0,unknown:1});
+ a.deepEqual([model.homeLine({week:3,late:1,decide:2}),model.homeLine({week:0,late:0,decide:1}),model.homeLine({week:0,late:0,decide:0})],['3 bills this week, 1 past its date','1 renewal to decide on',null]);
+ const finance={id:'finance'},notes={id:'notes',additional:[{id:'bills'}]};a.deepEqual(withoutOldFinance([finance,notes]),[notes]);a.deepEqual(withoutOldFinance([finance]),[finance]);
 });

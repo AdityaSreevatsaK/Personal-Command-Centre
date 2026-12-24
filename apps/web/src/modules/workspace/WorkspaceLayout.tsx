@@ -56,6 +56,7 @@ const catalogue:readonly Destination[]=[
  {id:'productivity',title:'Planner',description:'Tasks and goals',icon:'planner'},
  {id:'notes',title:'Notes',description:'Your private notes',icon:'notes'},
  {id:'prompts',title:'Prompt Library',description:'Reusable private prompts',icon:'prompts'},
+ {id:'bills',title:'Bills',description:'Bills and renewals',icon:'finance'},
  {id:'health',title:'Wellness',description:'Personal health workspace',icon:'wellness'},
  {id:'gateway',title:'Applications',description:'Your personal gateway',icon:'applications'},
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},

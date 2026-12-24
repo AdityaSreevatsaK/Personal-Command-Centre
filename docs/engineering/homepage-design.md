@@ -20,7 +20,7 @@ Addresses are real paths, changed with the History API and parsed strictly by `w
 | `/planner/today`, `/planner/day/<date>`, `/planner/task/<id>`, `/planner/goal/<id>` | Focused planner view |
 | `/wellness/<profile>`, `/wellness/<profile>/<7-days, 30-days or 90-days>`, `/wellness/<profile>/medical` | One profile |
 | `/applications`, `/applications/<view>`, `/applications/category/<id>`, `/applications/<view>/category/<id>` | Application view (`favourites`, `recent`, `entertainment`, `engineering`) and category |
-| `/weather`, `/credits`, `/notifications`, `/finance`, `/notes`, `/prompts` | That page |
+| `/weather`, `/credits`, `/notifications`, `/finance`, `/notes`, `/prompts`, `/bills` | That page |
 
 Paths carry record ids, dates and filter names. The one exception is `<profile>`, a slug made at run time from the Wellness profile name, at the owner's request: it therefore appears in browser history and in the request address the host receives. Search text, tags and record content never go in an address. Old `#/` links are rewritten to paths, and unknown addresses go to the Overview.
 
