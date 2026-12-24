@@ -45,8 +45,8 @@ export function skyAt(now:number):Sky{
  return {phase,minute,sunrise,sunset,left,top,next,moon:moonPhase(now)};
 }
 export function clockLabel(minute:number):string{return ((Math.floor(minute/60)+11)%12+1)+':'+String(minute%60).padStart(2,'0')+(minute<720?' am':' pm');}
-// IST clock: the small hours belong to the evening before, not to the morning.
-export function greetingAt(now:number):string{const hour=new Date(now+IST).getUTCHours();return hour>=5&&hour<12?'Good morning':hour>=12&&hour<17?'Good afternoon':'Good evening';}
+// IST clock: night runs from midnight to 5 am.
+export function greetingAt(now:number):string{const hour=new Date(now+IST).getUTCHours();return hour<5?'Good night':hour<12?'Good morning':hour<17?'Good afternoon':'Good evening';}
 // Width of the greeting in ems of its serif face, rounded up, so CSS can size it to one line.
 export function greetingEms(text:string):number{
  let ems=0;
