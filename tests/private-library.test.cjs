@@ -50,12 +50,14 @@ test('private records are refused for a revoked session, a paused scope or anoth
  await denied({...c,principal:{...c.principal,ownerId:'another-owner'}});
  for(const [off,on] of [['UPDATE auth_session SET revoked=1','UPDATE auth_session SET revoked=0'],['UPDATE app_owner_scope SET enabled=0','UPDATE app_owner_scope SET enabled=1']]){db.exec(off);await denied();db.exec(on);}
 });
-test('the page keeps typed text until a save is proven: a lost answer is only checked, and a conflict overwrites nothing',async()=>{
+test('the page keeps typed text until a save is proven: a lost answer is only checked, and a conflict overwrites nothing',async t=>{
  const {createLibrary,SETTLED_MS}=require('../.build/apps/web/src/modules/library/library-client');
  const {toastStore}=require('../.build/apps/web/src/core/toast-store'),toasts=()=>toastStore.getSnapshot().map(toast=>toast.message);
  const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},sent=[];
  let answer,now=1000;const data=x=>Response.json({ok:true,data:x}),stamp=(record,revision)=>({id:record,revision,createdAt:'2026-12-23T00:00:00.000Z',updatedAt:'2026-12-23T00:00:00.000Z'});
  const library=createLibrary(session,'instance','note',async(path,init)=>{sent.push(init.method+' '+path);return answer(path,init);},()=>now);
+ // A conflict reloads the list, and its retries would keep the process alive for eight seconds.
+ t.after(()=>library.reading.cancel());
  const state=()=>library.editing.getSnapshot(),settle=()=>new Promise(done=>setTimeout(done,20));
  library.create();library.change({title:'Synthetic',body:'Typed text'});const record=state().draft.id;
  answer=()=>{throw Error('lost');};library.save();await settle();

@@ -22,6 +22,13 @@ async function fixture(t,{tables=true}={}){
  return {db,context,records,get:suffix=>call('read','GET',suffix),put:(body,key)=>call('mutate','PUT','',{body,key}),check:key=>call('reconcile','POST','/reconcile',{key})};
 }
 const profile=(slot,name)=>({command:'save-profile',profileId:null,slot,name,expected:0});
+// Every column but the ciphertext is compared exactly, and the ciphertext has no JSON
+// punctuation. Searching for the values fails by chance: random ids and ciphertext can hold any digits.
+function storedSealed(f,table,order,expected){
+ const stored=f.db.prepare('SELECT * FROM '+table+' ORDER BY '+order).all();
+ a.deepEqual(stored.map(({sealed,...open})=>open),expected);
+ for(const {sealed} of stored)a.match(sealed,/^pcc1\.k1\.[A-Za-z0-9_-]+$/);
+}
 const rows=[{date:'2026-01-30',metric:'steps',value:4321},{date:'2026-01-30',metric:'weightG',value:71234},{date:'2026-02-01',metric:'steps',value:0}];
 test('before the migration Wellness is unavailable, never empty, and writes nothing',async t=>{
  const f=await fixture(t,{tables:false});
@@ -48,8 +55,8 @@ test('records are stored sealed, a re-import adds nothing and one profile cannot
  a.deepEqual((await f.put({...send,rows:[...rows.slice(1),{...rows[0],value:9999}]})).data.imported,{added:0,duplicates:2,conflicts:1});
  a.deepEqual((await load(one.id)).data.days,[{date:'2026-01-30',weightG:71234,steps:4321},{date:'2026-02-01',weightG:null,steps:0}]);
  a.deepEqual((await load(two.id)).data.days,[]);
- const stored=JSON.stringify([f.db.prepare('SELECT * FROM wellness_profile').all(),f.db.prepare('SELECT * FROM wellness_record').all()]);
- a.doesNotMatch(stored,/Synthetic|4321|71234|2026-01-30/);
+ storedSealed(f,'wellness_profile','slot',[{owner:'owner',id:one.id,slot:1,revision:1},{owner:'owner',id:two.id,slot:2,revision:1}]);
+ storedSealed(f,'wellness_record','id',['2026-01','2026-02'].map(id=>({owner:'owner',profile:one.id,kind:'health-day',id,revision:1})));
  f.db.prepare("INSERT INTO wellness_record SELECT owner,?,kind,id,revision,sealed FROM wellness_record WHERE profile=?").run(two.id,one.id);
  a.equal((await load(two.id)).status,503,'a copied row does not open under another profile');
 });
@@ -166,7 +173,7 @@ test('height and targets are stored sealed and a rename keeps them',async t=>{
  a.equal((await f.put({command:'save-targets',profileId:id,targets:{...targets,targetSteps:1},expected:1})).status,412);
  await f.put({command:'save-profile',profileId:id,slot:1,name:'Synthetic Renamed',expected:2});
  a.deepEqual(await load(),{id,slot:1,revision:3,name:'Synthetic Renamed',...targets});
- a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_profile').all()),/Synthetic|1723|68250|8765/);
+ storedSealed(f,'wellness_profile','slot',[{owner:'owner',id,slot:1,revision:3}]);
 });
 test('sugar and blood pressure ranges change exactly at their limits',()=>{
  a.deepEqual([69,70,110,111,125,126].map(x=>rateSugar(x,'fbs').label),['Low','Normal','Normal','Above range','Above range','High']);
@@ -204,7 +211,7 @@ test('readings are stored sealed beside older days, and half a blood pressure is
  await f.put({command:'save-day',profileId:id,day:old,expected:0});
  a.equal((await f.put({command:'save-day',profileId:id,day,expected:1})).data.saved,true);
  a.deepEqual(await load(),[old,day]);
- a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM wellness_record').all()),/fbs|systolic|187|131/);
+ storedSealed(f,'wellness_record','id',[{owner:'owner',profile:id,kind:'health-day',id:'2026-01',revision:2}]);
  const row=(metric,value)=>({date:'2026-01-30',metric,value}),send=rows=>f.put({command:'import-days',profileId:id,rows});
  a.equal((await send([row('systolic',120)])).status,400);
  a.equal((await send([row('systolic',80),row('diastolic',120)])).status,400);
