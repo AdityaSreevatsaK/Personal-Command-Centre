@@ -65,6 +65,8 @@ jobs:
           TZ=America/Los_Angeles node --test tests/planner-12h.test.cjs
           node --test tests/workspace-navigation.test.cjs
           node --test tests/homepage-sky.test.cjs
+          node --test tests/find-or-do.test.cjs
+          node --test tests/morning-brief.test.cjs
           node --test tests/google-calendar.test.cjs
           node --test tests/recurrence.test.cjs
           node --test tests/snow-season.test.cjs
