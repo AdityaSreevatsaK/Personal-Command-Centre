@@ -262,9 +262,9 @@ test('CSV: sugar and blood pressure columns are optional and pressure stays pair
  a.deepEqual([random.rows.map(x=>[x.metric,x.value]),random.issues.map(x=>[x.line,x.code])],[[['fbs',95],['rbs',133]],[[3,'INVALID_RBS']]]);
  a.deepEqual(result.issues.map(x=>[x.line,x.code]),[[3,'INVALID_FBS'],[3,'INVALID_PRESSURE'],[4,'CONFLICT'],[5,'CONFLICT']]);
 });
-test('the figure above a graph averages the recorded days of the period, and a lone reading is not an average',()=>{
+test('the figure above a sugar graph is the latest reading with the period’s average beneath, and a lone reading has no average',()=>{
  const day=(date,fbs)=>({date,weightG:null,steps:null,...(fbs===undefined?{}:{fbs})}),days=[day('2026-01-01',200),day('2026-01-09',90),day('2026-01-11'),day('2026-01-12',101)];
- a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12'),'fbs'),{value:96,note:'Average of 2 recorded days'});
+ a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12'),'fbs'),{value:101,note:'12 Jan 2026',average:96});
  a.deepEqual(headline(summarise(days.slice(0,3),'fbs',7,'2026-01-12'),'fbs'),{value:90,note:'9 Jan 2026'});
  a.equal(headline(summarise(days,'pp',7,'2026-01-12'),'pp'),null);
 });
@@ -278,6 +278,13 @@ test('weight is never averaged: the figure is the last reading and every point i
   a.equal(series.recorded,expected.length);
   a.deepEqual(headline(summarise(days,'weightG',range,today),'weightG'),{value:63500,note:'29 Jun 2026'},String(range));
  }
+});
+test('sugar and pressure points are real readings over any period, never weekly or monthly averages',()=>{
+ // The middle two share a week and a month, and steps over the same period are grouped by month.
+ const today='2026-06-30',read=[['2022-01-03',131,84],['2026-06-01',128,82],['2026-06-02',118,76],['2026-06-29',122,79]],days=read.map(([date,systolic,diastolic])=>({date,weightG:null,steps:5000,fbs:systolic-20,systolic,diastolic}));
+ a.equal(buildSeries(days,'steps','all',today).unit,'month');
+ for(const [metric,value] of [['fbs',x=>x[1]-20],['systolic',x=>x[1]],['diastolic',x=>x[2]]])a.deepEqual(buildSeries(days,metric,'all',today).points.filter(point=>point.value!==null).map(point=>[point.from,point.to,point.value]),read.map(x=>[x[0],x[0],value(x)]),metric);
+ a.deepEqual(headline(summarise(days,'systolic','all',today),'systolic'),{value:122,note:'29 Jun 2026',average:125});
 });
 test('a week names every day, longer views name both ends, and every bar stays inside the graph',()=>{
  a.deepEqual(dateMarks(7),[0,1,2,3,4,5,6]);
