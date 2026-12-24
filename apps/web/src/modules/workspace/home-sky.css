@@ -46,6 +46,9 @@
 /* Cloud and mist are strips two tiles wide that slide by one tile, so they never end. */
 .sky-strip{position:absolute;left:0;will-change:transform}
 .sky-deck{top:0;height:calc(var(--horizon)*100% + 14%)}.sky-clouds{top:0;height:72%}.sky-mist-far{bottom:15%;height:34%}.sky-mist-near{bottom:-3%;height:38%}
+/* Far rain. The box leans with it and is wider than the banner, so its slanted ends stay out of sight. */
+.sky-shaft-box{position:absolute;left:-12%;right:-12%;top:12%;bottom:8%;transform:skewX(-9deg)}.sky-shafts{top:0;height:100%}
+.sky-rain{position:absolute;will-change:transform}
 /* A bright patch where the sun or moon stands behind an overcast sky; through mist it is a pale disc. */
 .sky-patch{position:absolute;width:62cqw;height:30cqw;margin:-15cqw -31cqw;background:radial-gradient(closest-side,var(--patch),color-mix(in srgb,var(--patch) 42%,transparent) 42%,transparent)}
 @media(max-width:900px){.sky-patch{width:150cqw;height:80cqw;margin:-40cqw -75cqw}}

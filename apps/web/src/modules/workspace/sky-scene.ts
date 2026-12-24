@@ -1,8 +1,9 @@
 // The homepage banner's scenery, drawn outside React: one view at four times of day, a sun and moon on
-// one arc, and weather laid between the ridges. Cloud and mist are painted once and then only slid along.
+// one arc, and weather laid between the ridges. Cloud, mist and rain are painted once and then only slid along.
 // With a clear sky, out of sight, in another tab, in Still or with reduced motion, nothing runs.
 import type {BannerWeather} from '../../../../../packages/shared-core/weather';
 import {moonLimb,moonPath,moonPhase,skyAt,sunHeight,type SkyPhase} from './sky-model';
+import {RAIN_LIGHT,rainShafts,rainSheets} from './sky-rain';
 import {LOOK_NAMES,PHASES,TONE,TONE_NAMES,WEATHER,type Colour,type Look,type ToneName} from './sky-tones';
 export type SceneOptions=Readonly<{banner:HTMLElement;host:HTMLElement;now:number;weather:BannerWeather;still:boolean}>;
 export type BannerScene=Readonly<{
@@ -15,13 +16,14 @@ export type BannerScene=Readonly<{
 type Shares=Record<SkyPhase,number>;
 type Land='back'|'ridge'|'mid'|'near';
 type Shot={ready:boolean;failed:boolean;images:Map<Land,HTMLImageElement>;wait:Promise<void>};
-type Texture='deck'|'clouds'|'mist';
+type Texture='deck'|'clouds'|'mist'|'shafts';
+type TextureImage=HTMLImageElement|HTMLCanvasElement;
 type Strip={canvas:HTMLCanvasElement;texture:Texture;scale:number;pace:number;tone:ToneName;at:number;tile:number;tint:string};
 // A changed picture gets a new name, because a browser may keep showing the old one under the same
 // name for up to a week, and it would not match a new outline.
 const PICTURES:Readonly<Record<SkyPhase,string>>={dawn:'/assets/pcc-scene-dawn-v2.webp',day:'/assets/pcc-scene-day.webp',dusk:'/assets/pcc-scene-dusk-v2.webp',night:'/assets/pcc-scene-night-v2.webp'};
 const NIGHT_PHONE='/assets/pcc-scene-night-phone-v2.webp',MOON='/assets/pcc-moon.webp';
-const TEXTURES:Readonly<Record<Texture,string>>={deck:'/assets/pcc-weather-deck.webp',clouds:'/assets/pcc-weather-clouds.webp',mist:'/assets/pcc-weather-mist.webp'};
+const TEXTURES:Readonly<Record<Exclude<Texture,'shafts'>,string>>={deck:'/assets/pcc-weather-deck.webp',clouds:'/assets/pcc-weather-clouds.webp',mist:'/assets/pcc-weather-mist.webp'};
 // Drawn hills, only for when a picture cannot be loaded.
 const HILLS='<svg viewBox="0 0 1200 160" preserveAspectRatio="none"><path d="M0 95C160 30 270 85 410 62S690 18 830 66 1080 50 1200 78V160H0Z"/><path d="M0 130C200 80 330 125 520 104S880 78 1200 122V160H0Z"/></svg>';
 // How long a change of weather in view takes, and how long the first view waits for cloud textures.
@@ -53,20 +55,22 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
  const plate=box('sky-plate'),deck=strip('sky-deck',host,'deck',.75,1,'deck'),clouds=strip('sky-clouds',host,'clouds',.85,1.15,'cloud');
  const glow=box('sky-track'),patch=box('sky-patch',glow),ghost=box('sky-body sky-ghost',glow);
  const hills=box('sky-hills');hills.innerHTML=HILLS;
- const ridge=plane('sky-ridge'),hazeFar=box('sky-haze',plane()),mid=plane('sky-mid');
+ const ridge=plane('sky-ridge'),hazeFar=box('sky-haze',plane()),shafts=strip('sky-shafts',box('sky-shaft-box'),'shafts',1,1.6,'stormTop'),mid=plane('sky-mid');
  const mists=plane(),hazeMid=box('sky-haze sky-haze-mid',mists),mistFar=strip('sky-mist-far',mists,'mist',.5,1.25,'mist');
  const greyVeil=box('sky-grey-veil'); // over the haze, so its edge never shows as a band
  const near=plane('sky-near'),nearMists=plane(),hazeNear=box('sky-haze sky-haze-near',nearMists),mistNear=strip('sky-mist-near',nearMists,'mist',.5,1.9,'mist');
- const strips=[deck,clouds,mistFar,mistNear],lands:Readonly<Record<Land,HTMLElement>>={back,ridge,mid,near};
+ const sheets=rainSheets(host),strips=[deck,clouds,mistFar,mistNear,shafts],lands:Readonly<Record<Land,HTMLElement>>={back,ridge,mid,near};
  // ---- State
  const reduce=matchMedia('(prefers-reduced-motion:reduce)');
+ // On phones and tablets rain is a still picture, until its cost in battery has been tried on a real one.
+ const handheld=matchMedia('(max-width:900px),(pointer:coarse)');
  let still=startStill,clock=now,sky=skyAt(now),minute=sky.minute;
  let wanted=first,to:Look=WEATHER[first],look:Look={...to},from:Look|null=null,begun=0,held=false;
  let ready=false,dead=false,seen=true,layered=hazy(to),frame=0,timer=0,last=0,repaintAt=0,stale=false,moonDrawn='';
  const weights:Shares={dawn:0,day:0,dusk:0,night:0};
- const visible=()=>seen&&!document.hidden,stopped=()=>still||reduce.matches;
+ const visible=()=>seen&&!document.hidden,stopped=()=>still||reduce.matches,moving=()=>!stopped()&&!(look.rain>0&&handheld.matches);
  // ---- Pictures. Only the present one is fetched.
- const shots=new Map<SkyPhase,Shot>(),textures=new Map<Texture,{image:HTMLImageElement|null;wait:Promise<void>}>();
+ const shots=new Map<SkyPhase,Shot>(),textures=new Map<Texture,{image:TextureImage|null;wait:Promise<void>}>();
  function photo(phase:SkyPhase,land:Land):HTMLImageElement{
   const picture=document.createElement('picture'),image=new Image();picture.className='sky-photo';picture.dataset.phase=phase;image.alt='';image.decoding='async';
   if(phase==='night'){const phone=document.createElement('source');phone.media='(max-width:430px)';phone.srcset=NIGHT_PHONE;picture.append(phone);}
@@ -84,14 +88,15 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
  }
  function texture(name:Texture):Promise<void>{
   const known=textures.get(name);if(known)return known.wait;
+  if(name==='shafts'){textures.set(name,{image:rainShafts(),wait:Promise.resolve()});return Promise.resolve();}
   const image=new Image();image.decoding='async';image.src=TEXTURES[name];
   // Without its texture a layer simply stays empty.
-  const entry={image:null as HTMLImageElement|null,wait:settled(image).then(good=>{if(good){entry.image=image;if(ready&&!dead){paint();wake();}}})};
+  const entry={image:null as TextureImage|null,wait:settled(image).then(good=>{if(good){entry.image=image;if(ready&&!dead){paint();wake();}}})};
   textures.set(name,entry);return entry.wait;
  }
  function prepare(next:Look):Promise<unknown>{
   layered||=hazy(next);
-  return Promise.all([...PHASES.filter(phase=>shots.has(phase)).map(need),...(next.deck?[texture('deck')]:[]),...(next.clouds?[texture('clouds')]:[]),...(next.mistFar||next.mistNear?[texture('mist')]:[])]);
+  return Promise.all([...PHASES.filter(phase=>shots.has(phase)).map(need),...(next.deck?[texture('deck')]:[]),...(next.clouds?[texture('clouds')]:[]),...(next.mistFar||next.mistNear?[texture('mist')]:[]),...(next.shafts?[texture('shafts')]:[])]);
  }
  function drawMoon(){
   const phase=moonPhase(clock),path=moonPath(phase);if(path===moonDrawn)return;moonDrawn=path;
@@ -129,8 +134,8 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
   put(host,'--grey-veil',css(blend(shaded,tone.greyShade,look.fog*.62)));put(host,'--haze',css(tone.haze));put(host,'--patch',css(tone.patch));
   put(plate,'background',`linear-gradient(180deg,${css(tone.plateTop)},${css(blend(tone.plateTop,tone.plateLow,.5))} 44%,${css(tone.plateLow)} 70%)`);
   show(plate,look.plate);show(greyVeil,Math.max(look.plate*(.8-.12*look.fog),look.clouds*.9));show(deck.canvas,look.deck*.62);show(clouds.canvas,look.clouds*.9);
-  show(hazeFar,look.hazeFar);show(hazeMid,look.hazeMid);show(hazeNear,look.hazeNear);show(mistFar.canvas,look.mistFar);show(mistNear.canvas,look.mistNear);
-  paintStrips(tone);paintBodies();
+  show(hazeFar,look.hazeFar);show(hazeMid,look.hazeMid);show(hazeNear,look.hazeNear);show(mistFar.canvas,look.mistFar);show(mistNear.canvas,look.mistNear);show(shafts.canvas,look.shafts);
+  paintStrips(tone);paintRain();paintBodies();
  }
  function paintStrips(tone:Record<ToneName,Colour>){
   const waiting=performance.now()<repaintAt;let painted=false;stale=false;
@@ -143,10 +148,19 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
   }
   if(painted)repaintAt=performance.now()+110;
  }
+ function paintRain(){
+  const light=PHASES.reduce((sum,phase)=>sum+weights[phase]*RAIN_LIGHT[phase],0)*(moving()?1:.8);
+  for(const sheet of sheets){
+   const share=sheet.share(look.rain);show(sheet.canvas,share*light);
+   if(share>0&&!sheet.painted())sheet.paint(host.clientWidth,host.clientHeight,devicePixelRatio>1?1.25:1);
+   // A sheet is several megabytes, so it is not kept once the rain has gone.
+   else if(share===0&&sheet.painted()&&!from)sheet.clear();
+  }
+ }
  // Each strip is its texture painted twice side by side in the colour of the hour, so sliding it by one tile never ends.
  function paintStrip(item:Strip,colour:string,shade:string):boolean{
   const image=textures.get(item.texture)?.image,pen=item.canvas.getContext('2d');if(!image||!pen||item.tint===colour+shade)return false;
-  item.tint=colour+shade;const width=Math.round(image.naturalWidth*item.scale),height=Math.round(image.naturalHeight*item.scale);
+  item.tint=colour+shade;const width=Math.round((image instanceof HTMLImageElement?image.naturalWidth:image.width)*item.scale),height=Math.round((image instanceof HTMLImageElement?image.naturalHeight:image.height)*item.scale);
   if(item.canvas.width!==width*2){item.canvas.width=width*2;item.canvas.height=height;item.tile=0;}
   const fill=(mode:GlobalCompositeOperation,style:string)=>{pen.globalCompositeOperation=mode;pen.fillStyle=style;pen.fillRect(0,0,width,height);};
   pen.globalCompositeOperation='copy';pen.drawImage(image,0,0,width,height);
@@ -175,7 +189,8 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
  const arrived=()=>{const target=shares();return PHASES.every(phase=>Math.abs(target[phase]-weights[phase])<.002);};
  const changing=()=>from!==null||stale||!arrived();
  const shown=(item:Strip)=>item.tile>0&&item.canvas.style.display!=='none',drifting=()=>strips.some(shown);
- const alive=()=>ready&&!dead&&visible()&&(changing()||!stopped()&&drifting());
+ const raining=()=>look.rain>0;
+ const alive=()=>ready&&!dead&&visible()&&(changing()||moving()&&(drifting()||raining()));
  function wake(){if(frame||timer||!alive())return;last=0;frame=requestAnimationFrame(tick);}
  function rest(){cancelAnimationFrame(frame);clearTimeout(timer);frame=timer=last=0;}
  function tick(time:number){
@@ -186,10 +201,13 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
    look=next;
   }
   if(busy){const target=shares(),share=1-Math.exp(-seconds/.6);for(const phase of PHASES)weights[phase]=Math.abs(target[phase]-weights[phase])<.002?target[phase]:mix(weights[phase],target[phase],share);paint();}
-  if(!stopped())for(const item of strips)if(shown(item)){item.at+=look.drift*item.pace*seconds/item.tile;place(item);}
+  if(moving()){
+   for(const item of strips)if(shown(item)){item.at+=look.drift*item.pace*seconds/item.tile;place(item);}
+   for(const sheet of sheets)if(sheet.painted())sheet.slide(seconds);
+  }
   if(!alive()){last=0;return;}
-  // Slow drift needs only about 30 frames a second.
-  if(changing())frame=requestAnimationFrame(tick);else timer=window.setTimeout(()=>{timer=0;frame=requestAnimationFrame(tick);},24);
+  // Rain runs at the screen's own rate; slow drift needs only about 30 frames a second.
+  if(changing()||raining())frame=requestAnimationFrame(tick);else timer=window.setTimeout(()=>{timer=0;frame=requestAnimationFrame(tick);},24);
  }
  // In view the sky changes over a moment. Out of sight, or when the scene is still, it is simply redrawn.
  function settle(){if(!visible()||stopped()){Object.assign(weights,shares());from=null;look={...to};}paint();wake();}
@@ -198,13 +216,13 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
   to=next;from=visible()&&!stopped()?{...look}:null;begun=0;settle();
  }
  function sighted(){if(visible()){wake();return;}rest();if(held)void change();else if(ready)settle();}
- function measure(){for(const item of strips)item.tile=0;paint();}
+ function measure(){for(const item of strips)item.tile=0;for(const sheet of sheets)if(sheet.painted())sheet.clear();paint();}
  let width=0,height=0,sizing=0;
  const sight=new IntersectionObserver(entries=>{seen=entries.at(-1)?.isIntersecting??true;sighted();}),size=new ResizeObserver(()=>{
   if(!ready||host.clientWidth===width&&host.clientHeight===height)return;width=host.clientWidth;height=host.clientHeight;cancelAnimationFrame(sizing);sizing=requestAnimationFrame(measure);
  });
  const calmer=()=>{if(ready)settle();};
- sight.observe(banner);size.observe(host);document.addEventListener('visibilitychange',sighted);reduce.addEventListener('change',calmer);
+ sight.observe(banner);size.observe(host);document.addEventListener('visibilitychange',sighted);reduce.addEventListener('change',calmer);handheld.addEventListener('change',calmer);
  // Nothing shows until the picture, the moon and this weather's textures are here; then all of it fades in together.
  async function open(){
   weights[sky.phase]=1;drawMoon();paint();
@@ -223,7 +241,7 @@ export function createSkyScene({banner,host,now,weather:first,still:startStill}:
   },
   still(on:boolean){still=on;host.dataset.still=String(on);if(ready){if(on)rest();settle();}},
   destroy(){
-   dead=true;rest();cancelAnimationFrame(sizing);sight.disconnect();size.disconnect();document.removeEventListener('visibilitychange',sighted);reduce.removeEventListener('change',calmer);
+   dead=true;rest();cancelAnimationFrame(sizing);sight.disconnect();size.disconnect();document.removeEventListener('visibilitychange',sighted);reduce.removeEventListener('change',calmer);handheld.removeEventListener('change',calmer);
    host.replaceChildren();for(const name of ['--veil','--shade','--shade-strength'])banner.style.removeProperty(name);
   }
  });

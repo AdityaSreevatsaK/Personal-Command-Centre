@@ -23,7 +23,7 @@ export const TONE:Readonly<Record<SkyPhase,Readonly<Record<ToneName,Colour>>>>={
 export const TONE_NAMES=Object.keys(TONES.day) as ToneName[];
 // Strengths run from 0 to 1. `saturation`, `contrast` and `brightness` grade the land, `lift` brightens it
 // by night, and `drift` is the speed of cloud and mist in px a second.
-const CLEAR={plate:0,deck:0,clouds:0,disc:1,patch:0,ghost:0,saturation:1,contrast:1,brightness:1,storm:0,fog:0,lift:0,hazeFar:0,hazeMid:0,hazeNear:0,mistFar:0,mistNear:0,drift:5};
+const CLEAR={plate:0,deck:0,clouds:0,disc:1,patch:0,ghost:0,saturation:1,contrast:1,brightness:1,storm:0,fog:0,lift:0,hazeFar:0,hazeMid:0,hazeNear:0,mistFar:0,mistNear:0,shafts:0,rain:0,drift:5};
 export type Look=typeof CLEAR;
 export const LOOK_NAMES=Object.keys(CLEAR) as (keyof Look)[];
 export const WEATHER:Readonly<Record<BannerWeather,Readonly<Look>>>={
@@ -31,7 +31,7 @@ export const WEATHER:Readonly<Record<BannerWeather,Readonly<Look>>>={
  partly:{...CLEAR,clouds:1,drift:6},
  overcast:{...CLEAR,plate:.97,deck:.8,disc:0,patch:.5,saturation:.5,contrast:.8,brightness:.86,lift:.5,hazeFar:.34,hazeMid:.1},
  mist:{...CLEAR,plate:.97,deck:.1,fog:1,disc:0,patch:.5,ghost:.7,saturation:.3,contrast:.62,lift:.45,hazeFar:.95,hazeMid:.8,hazeNear:.5,mistFar:1,mistNear:.9,drift:7},
- light:{...CLEAR,plate:.98,deck:.9,storm:.6,disc:0,patch:.15,saturation:.4,contrast:.8,brightness:.74,lift:.4,hazeFar:.6,hazeMid:.22,mistFar:.3,drift:9},
- heavy:{...CLEAR,plate:1,deck:1,storm:1,disc:0,saturation:.28,contrast:.82,brightness:.56,lift:.4,hazeFar:.84,hazeMid:.46,mistFar:.3,drift:16},
+ light:{...CLEAR,plate:.98,deck:.9,storm:.6,disc:0,patch:.15,saturation:.4,contrast:.8,brightness:.74,lift:.4,hazeFar:.6,hazeMid:.22,mistFar:.3,shafts:.45,rain:.36,drift:9},
+ heavy:{...CLEAR,plate:1,deck:1,storm:1,disc:0,saturation:.28,contrast:.82,brightness:.56,lift:.4,hazeFar:.84,hazeMid:.46,mistFar:.3,shafts:1,rain:1,drift:16},
  wind:{...CLEAR,clouds:.9,drift:34}
 };
