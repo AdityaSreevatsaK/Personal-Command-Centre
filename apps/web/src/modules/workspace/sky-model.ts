@@ -28,12 +28,6 @@ export function moonPath(phase:number,r=30):string{
 }
 // Outer edge of the lit side, so softening the terminator never softens the limb.
 export function moonLimb(phase:number,r=33):string{return `M0 ${-r}A${r} ${r} 0 0 ${phase<0.5?1:0} 0 ${r}`;}
-export type Star=readonly [x:number,y:number,r:number,opacity:number];
-// Fixed star field in three groups, mostly faint with a few bright ones, so twinkling is three opacity changes.
-export const stars:readonly (readonly Star[])[]=(()=>{
- let seed=20261223;const next=()=>{seed=Math.imul(seed^seed>>>15,seed|1);seed^=seed+Math.imul(seed^seed>>>7,seed|61);return ((seed^seed>>>14)>>>0)/4294967296;};
- return [90,34,22].map(count=>Array.from({length:count},():Star=>{const bright=next()**5;return [Math.round(next()*1600),Math.round(next()**1.35*300),Math.round((0.55+bright*1.15)*100)/100,Math.round((0.3+next()*0.3+bright*0.4)*100)/100];}));
-})();
 export function skyAt(now:number):Sky{
  const local=new Date(now+IST),minute=local.getUTCHours()*60+local.getUTCMinutes(),{sunrise,sunset}=sunTimes(now);
  const phase:SkyPhase=minute<sunrise-40||minute>=sunset+40?'night':minute<sunrise+50?'dawn':minute<sunset-50?'day':'dusk';
@@ -55,8 +49,8 @@ export function greetingEms(text:string):number{
 }
 // How high the sun stands on the drawn arc: 0 at the horizon, 100 at the top. It sets the colour.
 export function sunHeight(top:number):number{return Math.round(Math.min(1,Math.max(0,(100-top)/85))*100);}
-export type SkyStyle='living'|'calm';
-export function skyStyle(value:unknown):SkyStyle{return value==='calm'?'calm':'living';}
+export type SkyStyle='living'|'still'|'calm';
+export function skyStyle(value:unknown):SkyStyle{return value==='calm'||value==='still'?value:'living';}
 // Instant of lunation k (whole: new moon, half: full moon) from the main terms of
 // Meeus, Astronomical Algorithms ch. 49. The mean month used to draw the moon can
 // be half a day out, enough to name the wrong date.
