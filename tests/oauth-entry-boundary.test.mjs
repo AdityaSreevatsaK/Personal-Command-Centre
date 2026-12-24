@@ -15,7 +15,7 @@ function fixture({enabled=true,authorizationEndpoint=endpoint,location=endpoint+
 test('configured provider added only to public unauthenticated root form; no request-derived source',async()=>{
  const f=fixture(),r=await f.req('/','GET',{'Origin':'https://evil.invalid'});
  a.equal(r.status,200);a.ok(r.headers.get('Content-Security-Policy').startsWith(csp+' '+provider+"; style-src 'sha256-"));a.equal(r.headers.get('Referrer-Policy'),'same-origin');a.equal(r.headers.get('Cache-Control'),'private, no-store');
- const body=await r.text();a.match(body,/<form action="\/api\/v1\/auth\/start" method="post">/);a.ok(!body.includes(provider)&&!body.includes('evil.invalid'));a.equal(f.calls(),0);
+ const body=await r.text();a.match(body,/<form action="\/api\/v1\/auth\/start" method="post">/);a.doesNotMatch(body,/provider\.invalid|evil\.invalid/);a.equal(f.calls(),0);
  for(const p of ['/assets/main.js','/?next=https://evil.invalid','/api/v1/auth/session']){const x=await f.req(p);a.equal(x.status,401);a.equal(x.headers.get('Content-Security-Policy'),csp);}
  const authenticated=await fixture({authenticated:true}).req('/');a.equal(authenticated.headers.get('Content-Security-Policy'),csp);a.equal(await authenticated.text(),'protected fixture');
 });

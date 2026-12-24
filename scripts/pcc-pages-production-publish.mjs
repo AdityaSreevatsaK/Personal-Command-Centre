@@ -60,6 +60,11 @@ export async function readHistory(account,token,transport=fetch){
 export function initialCatchup(prior,parent,event,stage){return prior!==parent&&prior==='ab2474197fa163ec3348f6fb4ce3ebfd136ad0abd04e2c869079a4e7f756baa8'&&event==='workflow_dispatch'&&[9,10].includes(stage);}
 export const postflightCodes=Object.freeze(['PCC_POSTFLIGHT_SCHEMA','PCC_POSTFLIGHT_ROOT','PCC_POSTFLIGHT_CIMD','PCC_POSTFLIGHT_SESSION','PCC_POSTFLIGHT_ME','PCC_POSTFLIGHT_ASSET','PCC_POSTFLIGHT_WORKER']);
 async function probe(code,work){try{if(await work()!==true)throw Error();}catch{throw Error(code);}}
+// Asset names come from a manifest file, so only this fixed form may reach a request.
+function assetAddress(assetPath){
+ if(!/^assets\/[A-Za-z0-9_-]+\.(?:js|css|svg|webp|webmanifest)$/.test(assetPath))throw Error('PCC_PAGES_PRODUCTION_DENIED');
+ return '/'+assetPath;
+}
 export async function smokeProduction(origin,assetPaths=[],transport=fetch){
  // Each probe has its own time limit: one shared limit would have to cover every asset in turn.
  const get=path=>transport(origin+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
@@ -68,7 +73,7 @@ export async function smokeProduction(origin,assetPaths=[],transport=fetch){
  await probe('PCC_POSTFLIGHT_CIMD',async()=>{const r=await get('/.well-known/oauth-cimd');if(r.status!==200)return false;const j=await r.json();return j.client_id===origin+'/.well-known/oauth-cimd'&&JSON.stringify(j.redirect_uris)===JSON.stringify([origin+'/api/v1/auth/callback'])&&j.token_endpoint_auth_method==='none';});
  await probe('PCC_POSTFLIGHT_SESSION',()=>status('/api/v1/auth/session',[401,403]));
  await probe('PCC_POSTFLIGHT_ME',()=>status('/api/v1/me',[401,403]));
- for(const assetPath of assetPaths)await probe('PCC_POSTFLIGHT_ASSET',()=>status('/'+assetPath,[401,403]));
+ for(const assetPath of assetPaths)await probe('PCC_POSTFLIGHT_ASSET',()=>status(assetAddress(assetPath),[401,403]));
  await probe('PCC_POSTFLIGHT_WORKER',()=>status('/_worker.js',[401,403,404]));
 }
 // One-incident forward recovery only. Protected control must independently pin
@@ -186,6 +191,8 @@ async function main(){
  function deployment(p){const d=p.canonical_deployment,t=d?.deployment_trigger?.metadata;ok(uuid(d?.id)&&d.environment==='production'&&d.latest_stage?.status==='success'&&t?.branch===branch&&hex(t.commit_hash));return {id:d.id,sha:t.commit_hash};}
  const smoke=assetPaths=>smokeProduction(origin,assetPaths);
  const raw=fs.readFileSync(path.join(pkg,'manifest.json')),manifest=sha(raw);verify(pkg,source,tree,lock,manifest);const assetPaths=JSON.parse(raw.toString('utf8')).files.filter(x=>x.path.startsWith('assets/')).map(x=>x.path);ok(assetPaths.length>0);
+ // Refuse an address the live check could not request before anything is uploaded.
+ assetPaths.forEach(assetAddress);
  await liveSchema();
  const before=await api(),fingerprint=config(before),prior=deployment(before);
  if(prior.sha===source){if(Object.hasOwn(policy,'recovery'))throw Error('PCC_PRIOR_ATTEMPT_DENIED');ok(before.latest_deployment?.id===prior.id);await smoke(assetPaths);console.log('PCC_PAGES_ALREADY_CURRENT');return;}
