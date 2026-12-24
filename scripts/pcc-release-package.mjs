@@ -9,24 +9,25 @@ import {festivalAssets} from './pcc-festival-assets.mjs';
 const fail=()=>{throw Error('RELEASE_PACKAGE_DENIED');};
 const hex=s=>typeof s==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(s);
 const sha=b=>createHash('sha256').update(b).digest('hex');
-const taiyouAssets=Object.freeze({"web/assets/taiyou-sun-dark.webp":"565156eb5da784cdf1c4117a5d300b05dae71d35","web/assets/taiyou-sun-light.webp":"d292f5b3f8306925b93f1db4b7bee77324072a01","web/assets/taiyou-favicon-transparent-dark.svg":"42e095d41b8249e68c65dcf6b6301b254c99aa26","web/assets/taiyou-favicon-transparent-light.svg":"d707389b385d6322824b3e4e3ac5f4b96dd47df4","web/assets/pcc-scene-dawn.webp":"ca91bc019de0b2af851cb0378663d3ac7e03cfc9","web/assets/pcc-scene-day.webp":"f47dee5746886198eeb111942bd5b84b60449b0d","web/assets/pcc-scene-dusk.webp":"49de402427e5289fc1b891c98f6b9a718610d9a9","web/assets/pcc-scene-night.webp":"3230cf65c78c2a6abde529e6cca6b185f28313a5","web/assets/pcc-scene-night-phone.webp":"a593e64ec50e81290f0215bac249872f82eb60fd","web/assets/pcc-moon.webp":"8e099eb483780a9dd25ca11cb098b272d286ae08","web/assets/taiyou.webmanifest":"98d9ec26b8fd94afcecef6836ff07347c686616f"});
+const taiyouAssets=Object.freeze({"web/assets/taiyou-sun-dark.webp":"565156eb5da784cdf1c4117a5d300b05dae71d35","web/assets/taiyou-sun-light.webp":"d292f5b3f8306925b93f1db4b7bee77324072a01","web/assets/taiyou-favicon-transparent-dark.svg":"42e095d41b8249e68c65dcf6b6301b254c99aa26","web/assets/taiyou-favicon-transparent-light.svg":"d707389b385d6322824b3e4e3ac5f4b96dd47df4","web/assets/pcc-scene-dawn-v2.webp":"65264565eac640ae6d9e06341a52b7ee63f758c1","web/assets/pcc-scene-day.webp":"f47dee5746886198eeb111942bd5b84b60449b0d","web/assets/pcc-scene-dusk-v2.webp":"8208cba154f394dd31c6e7c106bb8de44e5aba64","web/assets/pcc-scene-night-v2.webp":"8df76426a1c40abd1c9d345c15518529c393cb7e","web/assets/pcc-scene-night-phone-v2.webp":"356c1bbe29d8732ad54de7e027bbe2c5dd348965","web/assets/pcc-moon.webp":"8e099eb483780a9dd25ca11cb098b272d286ae08","web/assets/pcc-weather-clouds.webp":"ca4452812445dca1d34f3ee399d8be2e0aa889db","web/assets/pcc-weather-deck.webp":"4cd13aabe944b9bde0cfdff66ea4b57273bb3d3e","web/assets/pcc-weather-mist.webp":"76e16c6981f83190dd0c331d40ec96c30d6a9e0a","web/assets/taiyou.webmanifest":"98d9ec26b8fd94afcecef6836ff07347c686616f"});
 const safe=(n)=>n==='worker.js'||n==='web/index.html'||/^web\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(n)||Object.hasOwn(taiyouAssets,n)||festivalDigest(n)!==undefined;
 // The digest pinned for a festival picture, or undefined for any other path.
 function festivalDigest(p){const name=p.startsWith('web/assets/')?p.slice(11):'';return Object.hasOwn(festivalAssets,name)?festivalAssets[name]:undefined;}
 const scan=(dir,rel='',skipManifest=false)=>{
  const root=fs.lstatSync(dir);if(!root.isDirectory()||root.isSymbolicLink())fail();
  const out=[];
- for(const name of fs.readdirSync(dir)){
+ for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+  const name=entry.name;
   if(skipManifest&&rel===''&&name==='manifest.json')continue;
-  const r=rel?rel+'/'+name:name,p=path.join(dir,name),s=fs.lstatSync(p);
-  if(s.isSymbolicLink())fail();
-  if(s.isDirectory()){if(!['web','web/assets'].includes(r))fail();out.push(...scan(p,r));}
-  else{if(!s.isFile()||!safe(r)||s.size<1||s.size>4*1024*1024)fail();
-   const bytes=fs.readFileSync(p),str=bytes.toString('utf8');
+  const r=rel?rel+'/'+name:name,p=path.join(dir,name);
+  if(entry.isSymbolicLink())fail();
+  if(entry.isDirectory()){if(!['web','web/assets'].includes(r))fail();out.push(...scan(p,r));}
+  else{if(!entry.isFile()||!safe(r))fail();
+   const bytes=readPayload(p),str=bytes.toString('utf8');
    if(Object.hasOwn(taiyouAssets,r)&&createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')!==taiyouAssets[r])fail();
    const pinned=festivalDigest(r);if(pinned!==undefined&&sha(bytes)!==pinned)fail();
    if(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|hf_[A-Za-z0-9]{24,}|__fixture_authorize|Lock synthetic notes device|Synthetic secret text|sourceMappingURL=/.test(str))fail();
-   out.push({path:r,size:s.size,sha256:sha(bytes)});
+   out.push({path:r,size:bytes.length,sha256:sha(bytes)});
   }
  }
  return out.sort((a,b)=>a.path.localeCompare(b.path,'en'));
@@ -47,13 +48,18 @@ export function seal(dir,source,tree,lock){
  return sha(bytes);
 }
 // One descriptor for the checks and the read, so the file cannot be swapped in between.
-function readManifest(file){
- const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+// Windows has no O_NOFOLLOW, so the path must also be no link and still name the open file.
+function readRegular(file,checkSize){
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0));
  try{
-  const s=fs.fstatSync(fd);if(!s.isFile()||fs.lstatSync(file).isSymbolicLink()||s.size>16384)fail();
+  const s=fs.fstatSync(fd),named=fs.lstatSync(file);
+  if(!s.isFile()||named.isSymbolicLink()||named.dev!==s.dev||named.ino!==s.ino)fail();
+  checkSize(s);
   return fs.readFileSync(fd);
  }finally{fs.closeSync(fd);}
 }
+const readManifest=file=>readRegular(file,s=>{if(s.size>16384)fail();});
+const readPayload=file=>readRegular(file,s=>{if(s.size<1||s.size>4*1024*1024)fail();});
 export function verify(dir,source,tree,lock,digest){
  if(!/^[a-f0-9]{64}$/.test(digest))fail();
  const raw=readManifest(path.join(dir,'manifest.json'));if(sha(raw)!==digest)fail();
