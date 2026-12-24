@@ -48,7 +48,7 @@ export function createEveningClose(actions:TaskActions,storage:()=>Storage=()=>l
  const fresh=(today:string):EveningState=>({memory:recall(today),list:'idle',left:[],ahead:[],goals:0,saved:[],saving:false,stopped:null});
  const store=createStore<EveningState>(fresh(plannerToday(clock()))),get=store.getSnapshot,set=(change:Partial<EveningState>)=>store.set({...get(),...change});
  const remember=(change:Partial<EveningMemory>)=>{const memory={...get().memory,...change};set({memory});try{storage().setItem(EVENING_KEY,JSON.stringify(memory));}catch{/* kept for this visit only */}};
- const free=()=>['idle','refused'].includes(actions.getSnapshot().phase);
+ const free=()=>['idle','refused','changed'].includes(actions.getSnapshot().phase);
  // What to record once a change that got no receipt is found to have been saved.
  let landed:(()=>void)|null=null,loading:AbortController|null=null;
  const without=(record:Readonly<Record<string,string>>,key:string)=>Object.fromEntries(Object.entries(record).filter(([k])=>k!==key));
@@ -87,22 +87,27 @@ export function createEveningClose(actions:TaskActions,storage:()=>Storage=()=>l
   for(const task of waitingChoices(get())){
    const {choices,date}=get().memory,choice=choices[task.id],step=closingStep(task,choice,date);if(choice===undefined||!step)continue;
    const outcome=await change(task,step,()=>record(task,choice,step));sent||=outcome!=='refused';
+   if(outcome==='changed')await reread(task.id,task.title,'changed');
    if(outcome!=='saved')break;
   }
   set({saving:false});if(sent)actions.announce();
  }
  async function check(){
-  const {stopped,left:before}=get(),id=stopped?.id??null,title=stopped?.title??actions.getSnapshot().title,done=landed;
+  const {stopped}=get(),id=stopped?.id??null,title=stopped?.title??actions.getSnapshot().title,done=landed;
   if(await actions.check()){landed=null;done?.();set({stopped:null});return;}
   if(actions.getSnapshot().phase!=='idle')return;
   // No receipt either way, so the planner itself is read. A task it still holds unchanged keeps its choice.
-  landed=null;const read=await load(),{left}=get();
-  set({stopped:{id,title,reason:'lost'},...(read?{saved:[...get().saved,...before.filter(task=>task.id===id&&!left.some(x=>x.id===task.id)).map(task=>({task,choice:null}))]}:{})});
+  landed=null;await reread(id,title,'lost');
+ }
+ async function reread(id:string|null,title:string,reason:'lost'|'changed'){
+  const {left:before}=get(),read=await load(),{left}=get();
+  set({stopped:{id,title,reason},...(read?{saved:[...get().saved,...before.filter(task=>task.id===id&&!left.some(x=>x.id===task.id)).map(task=>({task,choice:null}))]}:{})});
  }
  async function restore(id:string){
   const entry=get().saved.find(x=>x.task.id===id&&x.choice==='drop');if(!entry||get().saving||!free())return;
   set({saving:true,stopped:null});
   const outcome=await change(entry.task,{op:'restore'},()=>set({saved:get().saved.filter(x=>x!==entry),left:byDue([...get().left,{...entry.task,revision:entry.task.revision+1}])}));
+  if(outcome==='changed')await reread(id,entry.task.title,'changed');
   set({saving:false});if(outcome!=='refused')actions.announce();
  }
  return Object.freeze({getSnapshot:get,subscribe:store.subscribe,choose,save,check,restore,first,
