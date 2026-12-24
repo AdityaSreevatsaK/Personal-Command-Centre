@@ -43,3 +43,14 @@ export function pointAbove(host:HTMLElement,x:number,y:number,edge:number):'bare
  for(const child of found.childNodes)if(child.nodeType===Node.TEXT_NODE&&child.nodeValue?.trim())return 'taken';
  return 'bare';
 }
+// Whether a ball at rest would hide a line of text, an icon or a control. The banner's picture may lie behind it.
+// Whatever lies wholly outside the ball is skipped with everything in it, so a long page costs no more.
+export function hidesContent(root:HTMLElement,host:HTMLElement,x:number,y:number,radius:number):boolean{
+ const under=(box:DOMRect)=>box.width>2&&box.height>2&&Math.hypot(x-Math.max(box.left,Math.min(x,box.right)),y-Math.max(box.top,Math.min(y,box.bottom)))<radius-2;
+ const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,node=>node instanceof Element&&(node.matches('dialog,.sky-scene')||!under(node.getBoundingClientRect()))?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT),range=document.createRange();
+ for(let node=walker.nextNode();node;node=walker.nextNode()){
+  if(node instanceof Element){if(node!==host&&node.matches('svg,img,button,input,select,textarea,summary,[role=slider]'))return true;}
+  else if(node.nodeValue?.trim()){range.selectNodeContents(node);for(const line of range.getClientRects())if(under(line))return true;}
+ }
+ return false;
+}
