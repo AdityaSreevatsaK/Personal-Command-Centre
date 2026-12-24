@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -140,6 +140,14 @@ test('step streaks count days in a row on target, and an open today or a late im
  a.deepEqual(streaks('hhl','2026-03-02'),[null,['02-27','02-28',2],'03-01'],'a finished day below target ends it');
  a.deepEqual(streaks('hhlhh','2026-03-04')[1],['03-02','03-03',2],'the newer of two equal streaks is the longest');
  a.deepEqual(streaks('l','2026-02-27'),[null,null,'02-26']);
+});
+test('step marks count single days of the chosen period at or above each mark, also when bars are averages',()=>{
+ const day=(date,steps)=>({date,weightG:null,steps}),today='2026-06-30';
+ const days=[day('2026-01-01',25000),day('2026-06-23',21000),day('2026-06-24',20000),day('2026-06-25',19999),day('2026-06-26',15000),day('2026-06-27',null),day('2026-06-28',14999),day('2026-06-29',10000),day('2026-06-30',9999)];
+ const counts=range=>stepMarks(days,range,today).map(mark=>[mark.steps,mark.days]);
+ a.deepEqual(counts(7),[[10000,5],[15000,3],[20000,1]]);
+ a.equal(buildSeries(days,'steps','all',today).unit,'week');
+ a.deepEqual(counts('all'),[[10000,7],[15000,5],[20000,3]]);
 });
 test('BMI bands change exactly at their limits',()=>{
  a.deepEqual([18.4,18.5,22.9,23,24.9,25].map(x=>rateBmi(x).label),['Underweight','Healthy','Healthy','Overweight','Overweight','Obese']);
