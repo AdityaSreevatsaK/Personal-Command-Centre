@@ -2,6 +2,7 @@ import {controllerPath,controllerLegacyClientPath} from '../../../../../packages
 import type {ApiResult,Page} from '../../../../../packages/shared-core/contracts';
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
 import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
+import {ReadError} from '../../core/scoped-read';
 export type FormData = {title:string;due:string|null;priority:Priority;category:string|null;repeat?:string|null};
 export type Action = ({op:'edit'}&FormData)|{op:'complete'|'reopen'|'restore'}|{op:'arm';confirmDuplicateRisk:boolean}|{op:'milestone';id:string;title:string;done:boolean}|{op:'milestone-remove';id:string};
 // Migration captures the attempt key before dispatch. This is not permission to replay.
@@ -39,6 +40,17 @@ export function createProductivityClient(csrf:()=>string,transport:typeof fetch=
   return receipt;
  };
  return {...(recoveryCsrf?{reconcile}:{}),get:(kind,id,signal)=>call<Detail>(controllerPath(kind==='task'?'getTask':'getGoal',id),{method:'GET',signal}),list:(kind,cursor,signal)=>call<Page<Detail>>(getCollectionPath(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(addCollectionPath(kind),'POST',null,form,attempt),change:(item,action,attempt)=>write(itemPath(item,'update'),'PATCH',item.revision,action,attempt),remove:(item,attempt)=>write(itemPath(item,'delete'),'DELETE',item.revision,undefined,attempt)};
+}
+
+// Someone else changed the item first. `newer` is what the planner holds now, or null once it is deleted.
+export type Clash=Readonly<{newer:Detail|null}>;
+// The server answers a save based on an old version just as it answers one it cannot confirm,
+// so the item is read before anything is sent: a clash found here is certain. When the read
+// fails the save goes ahead, and the server still refuses to write over a newer version.
+export async function findClash(client:ProductivityClient,item:Pick<Detail,'id'|'kind'|'revision'>,signal:AbortSignal,restoring=false):Promise<Clash|null>{
+ if(!client.get)return null;
+ try{const newer=await client.get(item.kind,item.id,signal);return newer.id===item.id&&newer.kind===item.kind&&newer.revision>item.revision?{newer}:null;}
+ catch(error){return !restoring&&error instanceof ReadError&&error.missing?{newer:null}:null;}
 }
 
 export type ProductivityWriteStatus=Readonly<{writable:boolean;migration:boolean}>;

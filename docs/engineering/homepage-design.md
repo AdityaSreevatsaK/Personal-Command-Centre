@@ -75,6 +75,7 @@ From 8 pm IST the page offers to close the day, in its own card under the priori
 
 - It reads the whole open list, not the few in the summary. Only a task the owner chose for is changed: Tomorrow and Pick a day replace its one date, Later clears it, Drop deletes it with an Undo. Every other field is kept, and the old date is shown before it is replaced.
 - Choices are sent only on Save, one at a time. The first change that is refused or not confirmed stops the rest. An unconfirmed one is looked up, never sent again, and the other choices are kept.
+- A task changed or deleted in another tab or device is not sent either. The list is read again and shows what the planner has, and the choice is kept if the task is still left over.
 - A repeating task always needs a date, so it has no Later, and it is not moved when that would change its later dates.
 - The device keeps ids, dates and choices for the evening, never a title (`pcc.home.evening.v1`). Another day's choices are forgotten.
 - The first task chosen for tomorrow leads Today's priorities that day if it is still open. Another device does not know of it.
