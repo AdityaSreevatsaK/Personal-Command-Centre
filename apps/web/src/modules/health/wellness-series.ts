@@ -163,6 +163,19 @@ export function latestPressure(days:readonly WellnessDay[],today:string,own:Own=
  const {date,systolic,diastolic}=day,rating=ratePressure(systolic!,diastolic!,own),read=days.filter(x=>x.date>=addDays(date,-6)&&x.date<=date).flatMap(everyReading).flatMap(({bp})=>bp??[]).length;
  return Object.freeze({date,systolic:systolic!,diastolic:diastolic!,rating,alone:rating.level!=='good'&&rating!==VERY_HIGH&&read===1,again:rating===VERY_HIGH&&date>=addDays(today,-1)});
 }
+// The sugar reading that needs a note, or null. Low counts only today, because its note says
+// "now"; very high counts today and yesterday. Only a reading that may be the newest counts: on
+// the last day with any, those at the latest time and those without a time, since nothing tells
+// whether they came before or after. A needless note is better than a missing one. Random sugar
+// has no bands of its own, so it takes the after-meal limits here.
+export type SugarAlert=Readonly<{kind:'low'|'veryHigh';date:string;metric:Sugar;value:number}>;
+export function sugarAlert(days:readonly WellnessDay[],today:string):SugarAlert|null{
+ const recent=days.filter(day=>day.date>=addDays(today,-1)).flatMap(day=>everyReading(day).flatMap(({at,...values})=>(['fbs','pp','rbs'] as const).flatMap(metric=>{const value=values[metric];return value===undefined?[]:[{date:day.date,at,metric,value}];}))),last=recent.at(-1);
+ if(!last)return null;
+ const newest=recent.filter(({date,at})=>date===last.date&&(at===null||at===last.at)),limits=(metric:Sugar)=>SUGAR_LIMITS[metric==='rbs'?'pp':metric];
+ const low=last.date>=today?newest.filter(({metric,value})=>value<limits(metric).low).at(-1):undefined,found=low??newest.filter(({metric,value})=>value>=limits(metric).veryHigh).at(-1);
+ return found?Object.freeze({kind:low?'low':'veryHigh',date:found.date,metric:found.metric,value:found.value}):null;
+}
 // Centimetres with at most one decimal, stored as millimetres.
 export function parseHeight(text:string):number|null{const s=text.trim();if(!/^\d{2,3}(?:\.\d)?$/.test(s))return null;const mm=Math.round(Number(s)*10);return mm>=HEIGHT_MM.min&&mm<=HEIGHT_MM.max?mm:null;}
 // The two typed ends of a person's own range: both, or neither for no range.

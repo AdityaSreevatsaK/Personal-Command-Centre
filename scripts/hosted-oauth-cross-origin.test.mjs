@@ -89,7 +89,7 @@ test('actual cross-site HTTPS OAuth native form and signed callback',{timeout:24
  a.equal(f.counters().nativeStart,1);a.equal(f.counters().crossSiteAuthorize,1);a.equal(f.counters().crossSiteCallback,1);
  console.log(JSON.stringify({phase:'cross-site-signed-login',passed:true,trace:b.trace(),nativeD1:true,distinctSites:true}));
  await click('Sign out');await until(()=>b.run('document.querySelector("main [role=status]")?.textContent.trim()==="Signed out."'));a.equal(await f.probe('/api/v1/auth/session'),401);a.equal(await f.sessions(),0);
- await go();f.foreignSubject(true);await click('Sign in');await until(()=>b.run('location.pathname==="/api/v1/auth/callback"&&document.body.innerText.includes("FORBIDDEN")'));
+ await go();f.foreignSubject(true);await click('Sign in');await until(()=>b.run('location.pathname==="/api/v1/auth/callback"&&document.body.innerText.includes("Sign-in did not work")'));
  a.equal(await f.sessions(),0);a.equal(f.counters().token,2);a.equal(f.counters().jwks,2);f.foreignSubject(false);
  console.log(JSON.stringify({phase:'signed-foreign-subject-denied',passed:true}));
  await go();const before=b.csp();await b.run('(()=>{const form=document.querySelector("form");form.action='+JSON.stringify(f.foreign+'/untrusted')+';form.requestSubmit();return true})()');
