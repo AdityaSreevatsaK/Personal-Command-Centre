@@ -42,6 +42,7 @@ Routine loading is silent. The banner line is empty, with its height kept, until
 The rest of the homepage follows the same rule. While a card has nothing to show yet, it holds a still block with no words (screen readers get `aria-busy` and one hidden "Loading"), then its content once. Failures, and retries that last as above, are explained inside that block or below the content, with their retry buttons; a check the owner asks for says so at once. By card:
 
 - Today's priorities: a held list stays while it is checked again. The card keeps its own height apart from its column's, so its events and the add-task box do not move when milestones arrive below it.
+- Bills line: one line under Today's priorities, counts only, never a name or amount. It is read once, after the planner summary, and is absent when nothing is due, the read fails or bills are not set up. See [bills](../modules/bills.md#homepage-line).
 - Calendar events: a first failed read counts as still loading until it is worth mentioning.
 - Week ahead: the seven day boxes are the placeholder and always stay. They fill once the planner, festivals and calendar have all answered, waiting at most three seconds for the last two after the planner. "Nothing is due" needs an answer from every source.
 - News: the page's own first fetch is explained after three seconds. A failed update is noted below the stories.

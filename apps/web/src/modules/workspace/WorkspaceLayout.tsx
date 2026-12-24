@@ -10,6 +10,7 @@ import {PageBar,useHistoryDepth} from './PageBar';
 import type {HomeShortcuts} from './home-shortcuts';
 import type {QuickAdd} from '../productivity/quick-add';
 import type {PublicNews} from './public-news';
+import type {Bills} from '../bills/bills-client';
 import {festivalImage} from '../intelligence/festival-images';
 import type {Festival} from '../intelligence/public-intelligence-model';
 import {WeatherCard} from '../weather/WeatherCard';
@@ -25,7 +26,7 @@ import './workspace-home.css';
 import './workspace-screens.css';
 import './hover-lift.css';
 export type WorkspacePage=Readonly<{id:string;title:string;content:ReactNode}>;
-export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;shortcuts?:HomeShortcuts}>;
+export type WorkspaceModule=WorkspacePage&Readonly<{secondary?:WorkspacePage;additional?:readonly WorkspacePage[];briefing?:PublicNews;quickAdd?:QuickAdd;shortcuts?:HomeShortcuts;bills?:Bills}>;
 export type PreferenceState=Readonly<{preferences:Preferences|null;pending:boolean;writeBlocked:boolean;notice:string}>;
 export interface PreferencesPort {subscribe(listener:()=>void):()=>void;getSnapshot():PreferenceState;change(next:Readonly<Omit<Preferences,'revision'>>,expectedRevision:number):void;}
 const presentation=Object.freeze({theme:'dark' as const,density:'comfortable' as const});
@@ -139,7 +140,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
   <main ref={main} id="workspace-main" className="ws-main" tabIndex={-1}>
    {showNotice&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {active&&<PageBar id={active.id} title={active.title}/>}
-   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations}/>}
+   {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations} bills={modules.find(module=>module.bills)?.bills}/>}
    {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}>{page.content}</RouteFocusContext.Provider>:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span><a href={workspaceHref('credits')!}>Credits</a></footer></div>
   <Toasts/>
