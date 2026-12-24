@@ -7,7 +7,7 @@ import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {decodeProductivityMutation,type DecodedMutation} from './productivity-command';
 import {prepareProductivityCommit,type RequestBinding,type Snapshot,type WriteProposal} from './productivity-transaction';
 import {commitAdmitted,readAuthorityReceipt,readTarget,type Row,type Rows,type Scope,type Write} from './productivity-d1-batch';
-import {captureAndAdmit,resolveAdmission,type AdmissionDatabase,type AdmissionMode} from './productivity-admission';
+import {captureAndAdmit,resolveAdmission,supersededEdit,type AdmissionDatabase,type AdmissionMode} from './productivity-admission';
 const fail=(code:ErrorCode):Result<never>=>({ok:false,code});
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
 const requireThat=(ok:unknown)=>{if(!ok)throw Error('guard');};
@@ -58,10 +58,13 @@ async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Reque
   // before allocating retention and reject semantic/stale updates before
   // reservation. The normal post-reservation planner/CAS still rechecks.
   if(!allowArm&&decoded.data.input.id===null&&!decoded.data.plan(null,null,'preview').ok)return fail('UNAVAILABLE');
+  // Before admission nothing is recorded, so an edit of an old version can be named as one.
+  const refused=async()=>fail(await supersededEdit(db,decoded.data.input,bound.recipientScope)?'PRECONDITION_FAILED':'UNAVAILABLE');
   if(authorize){
    if(requireCanonical!=='canonical-only'||request.signal.aborted||clock()>=deadline)return fail('UNAVAILABLE');
    const g=await authorize(decoded.data.input);
-   if(!g||!opaque(g.id)||(decoded.data.input.id!==null&&g.id!==decoded.data.input.id)||!Number.isSafeInteger(g.deadlineMs)||g.deadlineMs>deadline||request.signal.aborted||clock()>=g.deadlineMs)return fail('UNAVAILABLE');
+   if(!g)return await refused();
+   if(!opaque(g.id)||(decoded.data.input.id!==null&&g.id!==decoded.data.input.id)||!Number.isSafeInteger(g.deadlineMs)||g.deadlineMs>deadline||request.signal.aborted||clock()>=g.deadlineMs)return fail('UNAVAILABLE');
    deadline=g.deadlineMs;allocatedId=g.id;
   }
   if(!allowArm){
@@ -70,11 +73,11 @@ async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Reque
    const scope:Scope={owner:i.ownerScope,recipient:bound.recipientScope,receiptKey:JSON.stringify([i.ownerScope,bound.recipientScope,i.operation,i.key]),sourceKey:keyFor(i.ownerScope,i.kind,target),recoveryEpoch:bound.recoveryEpoch};
    const rows=await readTarget(db,scope),source=sourceFrom(rows.source,scope,i.kind,target);
    // The ordinary-only mode never adopts prior scheduler generations.
-   if((source!==null&&source.generation!==null)||rows.latest!==null||rows.active!==null||!decoded.data.plan(source,null,target).ok)return fail('UNAVAILABLE');
+   if((source!==null&&source.generation!==null)||rows.latest!==null||rows.active!==null||!decoded.data.plan(source,null,target).ok)return await refused();
   }
   // Only this invocation can supply its own frozen decoded command; the same
   // planner is admitted and executed without reparsing the original body.
-  const admission=await captureAndAdmit(db,bound,request,async()=>decoded,clock,deadline,requireCanonical);if(!admission.ok)return fail('UNAVAILABLE');
+  const admission=await captureAndAdmit(db,bound,request,async()=>decoded,clock,deadline,requireCanonical);if(!admission.ok)return await refused();
   const {input,arm,plan}=admission.decoded,owner=input.ownerScope,recipient=bound.recipientScope,receiptKey=admission.receiptKey;
   const {authority,receipt:prior}=await readAuthorityReceipt(db,owner,receiptKey);
   // Replays are handled only by the separate read-only reconciliation boundary.

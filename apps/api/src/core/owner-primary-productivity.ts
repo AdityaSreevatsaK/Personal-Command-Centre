@@ -117,7 +117,9 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf||!opaque(r.headers.get('Idempotency-Key')))return fail('FORBIDDEN',id);
   if(!await current(r,c))return fail('UNAVAILABLE',id);
   const x=await executeCapturedD1Productivity(db,c,r,clock,schedulerPolicy,c.scopeExpiresAtMs,input=>allocate(r,c,input),false);
-  return x.ok&&await current(r,c)?ok(x.data,r.method==='POST'?201:200,x.data.revision):fail('UNAVAILABLE',id);
+  if(!await current(r,c))return fail('UNAVAILABLE',id);
+  // Only a certain clash is named. Everything else stays unconfirmed for the receipt check.
+  return x.ok?ok(x.data,r.method==='POST'?201:200,x.data.revision):fail(x.code==='PRECONDITION_FAILED'?x.code:'UNAVAILABLE',id);
  }catch{return fail('UNAVAILABLE',id)}};
  const reconcile:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url),op=r.headers.get('X-PCC-Productivity-Operation'),key=r.headers.get('Idempotency-Key'),m=op===null?null:/^(POST|PATCH|DELETE):(task|goal):([A-Za-z0-9_-]{1,128})$/.exec(op);

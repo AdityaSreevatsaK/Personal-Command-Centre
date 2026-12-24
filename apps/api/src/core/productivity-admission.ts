@@ -72,9 +72,10 @@ function withCanonical(b:CurrentBinding,guard:Value[],required:AdmissionMode){
  const live=canonicalProductivityGuard(b,Number(guard[8]),required==='canonical-only'?Number(guard[9]):undefined);return {sql:current+' AND '+live.sql,args:[...guard.slice(0,7),earliestDbTime(Number(guard[7])),guard[8]!,...live.args]};
 }
 /** Decode the actual request exactly once with the trusted decoder. Reserve the
- * immutable decoded fingerprint before any execution. Caller must pass the same
- * decoded planner (not reparse or accept another command) to the future guarded
- * executor, exactly once. No admission on lost/ambiguous reserve response. */
+ * immutable decoded fingerprint before any execution. An edit of a revision that
+ * is no longer current is refused here, before it can leave an open attempt.
+ * Caller must pass the same decoded planner (not reparse or accept another
+ * command) to the future guarded executor, exactly once. No admission on lost/ambiguous reserve response. */
 export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatabase,binding:CurrentBinding,request:Request,decode:Decoder<T>,clock:()=>number,deadlineMs?:number,requireCanonical:AdmissionMode=false):Promise<Admission<T>>{
  try{
   const b=structuredClone(binding),r=await decode(b,request);if(!r.ok)return blocked;
@@ -86,14 +87,23 @@ export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatab
   const guard=await authority(db,b,clock,deadlineMs,requireCanonical);if(!guard)return blocked;
   if(requireCanonical!=='canonical-only'&&typeof guard[5]!=='string')return blocked;
   const captureDigest=requireCanonical==='canonical-only'?await captureCanonicalBindingDigest(a,b,Number(guard[9])):await captureBindingDigest(a,b,String(guard[5])),live=withCanonical(b,guard,requireCanonical);
+  const edited=x.id===null?{sql:'',args:[]}:{sql:' AND EXISTS(SELECT 1 FROM tx_source WHERE source_key=? AND owner=? AND kind=? AND id=? AND revision=?)',args:[JSON.stringify([x.ownerScope,x.kind,x.id]),x.ownerScope,x.kind,x.id,x.expectedRevision]};
   const inserted=await changed(db,`INSERT INTO tx_attempt(receipt_key,owner,recipient,authority_epoch,recovery_epoch,kind,target_id,operation,idem_key,digest,expected_revision,capture_binding_digest,state)
- SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'open' WHERE ${live.sql} AND ${noBlockingAttempts()} AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?) ON CONFLICT DO NOTHING`,
- [key,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,captureDigest,...live.args,x.ownerScope,key]);
+ SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'open' WHERE ${live.sql} AND ${noBlockingAttempts()} AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?)${edited.sql} ON CONFLICT DO NOTHING`,
+ [key,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,captureDigest,...live.args,x.ownerScope,key,...edited.args]);
   if(!inserted)return blocked;
   const after=clock();if(!integer(after,0)||after<Number(guard[7])||after>=Number(guard[8]))return blocked;
   const admitted=Object.freeze({ok:true as const,decoded:r.data,attempt:a,receiptKey:key,captureBindingDigest:captureDigest,...(requireCanonical==='canonical-only'?{canonicalIssuedAtMs:Number(guard[9])}:{})});
   permits.set(admitted,Object.freeze([...guard]));return admitted;
  }catch{return blocked;}
+}
+/** Whether this exact edit can never be saved because its item has moved on. True only
+ * when nothing was recorded for its key: a revision never goes back, so a late copy of
+ * the same request is refused at admission too. An attempt on record stays unresolved. */
+export async function supersededEdit(db:AdmissionDatabase,x:Input,recipientScope:string):Promise<boolean>{
+ if(x.id===null||x.expectedRevision===null)return false;
+ const key=JSON.stringify([x.ownerScope,recipientScope,x.operation,x.key]);
+ return (await one(db,'SELECT 1 AS superseded FROM tx_source WHERE source_key=? AND owner=? AND kind=? AND id=? AND revision>? AND NOT EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=?) AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?)',[JSON.stringify([x.ownerScope,x.kind,x.id]),x.ownerScope,x.kind,x.id,x.expectedRevision,key,key]))?.superseded===1;
 }
 /** Advisory read for trusted UI composition. Not an execution permit: every
  * mutation still needs atomic admission. Any open owner attempt blocks even if
