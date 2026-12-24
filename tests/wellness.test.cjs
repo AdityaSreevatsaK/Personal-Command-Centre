@@ -126,6 +126,21 @@ test('step stretches ride over short breaks and end on frequent or long ones',()
  a.deepEqual(runs('hhhlhlhlhhh'),[[1,7,5],[9,11,3]],'a third break within seven days ends it');
  a.deepEqual(runs('hhllllhh'),[],'fewer than three days at or over are not a stretch');
 });
+test('step streaks count days in a row on target, and an open today or a late import never resets them',()=>{
+ const {stepStreaks}=require('../.build/apps/web/src/modules/health/wellness-series');
+ // h is exactly 8,000, l is one step below it and a dot is a day with no steps logged. The run starts on 27 February.
+ const streaks=(pattern,today)=>{
+  const days=[...pattern].map((mark,i)=>({date:new Date(Date.UTC(2026,1,27+i)).toISOString().slice(0,10),weightG:70000,steps:mark==='.'?null:mark==='h'?8000:7999}));
+  const {current,longest,asOf}=stepStreaks(days,8000,today),short=run=>run&&[run.from.slice(5),run.to.slice(5),run.days];
+  return [short(current),short(longest),asOf.slice(5)];
+ };
+ a.deepEqual(streaks('hhhlhh','2026-03-04'),[['03-03','03-04',2],['02-27','03-01',3],'03-04'],'today counts once met, and a run crosses a month end');
+ for(const today of ['l','.',''])a.deepEqual(streaks('h.hh'+today,'2026-03-03'),[['03-01','03-02',2],['03-01','03-02',2],'03-02'],'a day not logged ends a streak; today, as '+(today||'nothing')+', does not');
+ for(const today of ['..','.l'])a.deepEqual(streaks('lhh'+today,'2026-03-03'),[['02-28','03-01',2],['02-28','03-01',2],'03-01'],'steps logged only up to an earlier day are read at that day');
+ a.deepEqual(streaks('hhl','2026-03-02'),[null,['02-27','02-28',2],'03-01'],'a finished day below target ends it');
+ a.deepEqual(streaks('hhlhh','2026-03-04')[1],['03-02','03-03',2],'the newer of two equal streaks is the longest');
+ a.deepEqual(streaks('l','2026-02-27'),[null,null,'02-26']);
+});
 test('BMI bands change exactly at their limits',()=>{
  a.deepEqual([18.4,18.5,22.9,23,24.9,25].map(x=>rateBmi(x).label),['Underweight','Healthy','Healthy','Overweight','Overweight','Obese']);
 });

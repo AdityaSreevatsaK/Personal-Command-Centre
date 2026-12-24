@@ -8,7 +8,9 @@
 .festival-year-head h3{font:500 clamp(1.9rem,4vw,2.6rem)/1.05 Georgia,serif;margin:0}
 .festival-year-head p{margin:6px 0 0;color:var(--muted);font-size:13px}
 .festival-filters{display:flex;flex-wrap:wrap;gap:6px}
-.pcc-workspace .festival-filters :is(button,:where(a.ws-view)):is([aria-pressed=true],[aria-current=true]){background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+/* Fill and ink go together, so this must outrank the paler selected state shared by News and Festivals.
+ * Only the colour is set, so the shared hover wash still shows. */
+.pcc-workspace .intel-editorial .festival-filters :is(button,:where(a.ws-view)):is([aria-pressed=true],[aria-current=true]){background-color:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .festival-year-months{display:grid;gap:34px}.festival-year-months:empty{display:none}
 .festival-month{min-width:0}
 .festival-month>h3{display:flex;align-items:center;gap:14px;margin:0 0 14px;font-size:1.3rem;font-weight:500;color:var(--muted)}

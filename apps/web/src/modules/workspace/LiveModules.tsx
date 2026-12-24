@@ -15,6 +15,7 @@ import {ConnectedGateway} from '../gateway/ConnectedGateway';
 import {createLinkIconStore,type LinkIconStore} from '../gateway/link-icons';
 import {createProductivityClient,createProductivityDispatch,decodeProductivityWriteStatus} from '../productivity/client';
 import {ProductivityPanel} from '../productivity/ProductivityPanel';
+import {createTaskNotes,type TaskNotes} from '../productivity/task-note-client';
 import {createHomeQuickAdd,type QuickAdd} from '../productivity/quick-add';
 import {createHomeShortcuts} from './home-shortcuts';
 import {createLibrary} from '../library/library-client';
@@ -37,7 +38,7 @@ function GatewayHost({session,instanceKey,icons}:Host&{icons:LinkIconStore}){
  const port=useMemo(()=>bound?createGatewayTransport(bound.directory):null,[bound]);
  return port&&opening?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={bound?.shortcuts} first={opening.first} icons={{store:icons,scope:opening.scope}}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
 }
-function ProductivityHost({session,instanceKey,quickAdd}:Host&{quickAdd:QuickAdd}){
+function ProductivityHost({session,instanceKey,quickAdd,taskNotes}:Host&{quickAdd:QuickAdd;taskNotes:TaskNotes|undefined}){
  // The planner stays mounted once visited, so it rereads after a homepage addition.
  const {saved}=useSyncExternalStore(quickAdd.subscribe,quickAdd.getSnapshot);
  const read=useMemo(()=>transport({session,instanceKey},'productivity',p=>{const canonical=controllerLegacyClientPath(p,'GET');return canonical==='/api/v1/productivity/write-status'||/^\/api\/v1\/(tasks|goals)\?limit=25(?:&cursor=[A-Za-z0-9_.%-]+)?$/.test(canonical);}),[session,instanceKey]);
@@ -65,7 +66,7 @@ function ProductivityHost({session,instanceKey,quickAdd}:Host&{quickAdd:QuickAdd
   const migrationClient={...batch,create:async(kind:Parameters<typeof batch.create>[0],form:Parameters<typeof batch.create>[1],attempt?:Parameters<typeof batch.create>[2])=>{if(!attempt)throw Error('UNAVAILABLE');return batch.create(kind,form,attempt);},remove:async(item:Parameters<typeof batch.remove>[0],attempt?:Parameters<typeof batch.remove>[1])=>{if(!attempt)throw Error('UNAVAILABLE');return batch.remove(item,attempt);},change:async()=>{throw Error('UNAVAILABLE');}};
   return {ordinary,migrationClient};
  },[read,write,gate,session,instanceKey]);
- return <ProductivityPanel externalChanges={saved} client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
+ return <ProductivityPanel {...(taskNotes?{taskNotes}:{})} externalChanges={saved} client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
 }
 
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
@@ -88,7 +89,7 @@ function FinanceHost({session,instanceKey}:Host){
 export function createLiveModuleFactories(session:SessionClient,notes?:NotesDeviceHost):ModuleFactories<FeatureId,WorkspaceModule>{
  return Object.freeze({
   intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<><CalendarPanel/><ConnectedPublicIntelligence news={news} page="calendar"/></>}};},
-  productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key);return {id:'productivity',title:'Tasks and goals',quickAdd,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>};},
+  productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key),taskNotes=session.canAccess(key,'notes')?createTaskNotes(session,key):undefined;return {id:'productivity',title:'Tasks and goals',quickAdd,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd} taskNotes={taskNotes}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>};},
   notes:(key:string)=>{const note=createLibrary(session,key,'note'),prompt=createLibrary(session,key,'prompt');return {id:'notes',title:'Notes',content:<LibraryPage library={note}/>,secondary:{id:'prompts',title:'Prompt Library',content:<LibraryPage library={prompt}/>}};},
   gateway:(key:string)=>{const icons=createLinkIconStore(session,key);return {id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key} icons={icons}/>,shortcuts:createHomeShortcuts(session,key,icons)};},
   health:(key:string)=>{const client=createWellnessClient(session,key);return {id:'health',title:'Wellness',content:<WellnessPage client={client} page="records"/>,secondary:{id:'health-medical',title:'Ailments and medicines',content:<WellnessPage client={client} page="medical"/>}};},

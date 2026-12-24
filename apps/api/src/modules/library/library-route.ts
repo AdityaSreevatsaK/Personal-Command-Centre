@@ -1,4 +1,4 @@
-// Owner-only Notes and Prompts. Origin and CSRF are checked by the application
+// Owner-only Notes, Prompts and per-task notes. Origin and CSRF are checked by the application
 // before any write arrives here; the store repeats the session check in SQL.
 import type {ApplicationContext,ModuleHandler} from '../../core/application';
 import {emptyBody} from '../../core/empty-body';
@@ -6,8 +6,10 @@ import {createPrivateRecordStore,type RecordWrite} from '../../core/private-reco
 import type {AdmissionDatabase} from '../../core/productivity-admission';
 import type {PrivateRecordBox} from '../../core/private-records';
 import {HTTP_STATUS,parseIfMatch,type ErrorCode} from '../../../../../packages/shared-core/contracts';
-import {isLibraryId,isWriteKey,libraryContent,LIBRARY_LIMITS,type LibraryKind} from '../../../../../packages/shared-core/private-library';
+import {isLibraryId,isWriteKey,libraryContent,taskNoteContent,LIBRARY_LIMITS,TASK_NOTE_LIMITS} from '../../../../../packages/shared-core/private-library';
 const REQUEST_MS=8000;
+const collections={notes:{kind:'note',content:libraryContent},prompts:{kind:'prompt',content:libraryContent},'task-notes':{kind:'task-note',content:taskNoteContent}} as const;
+type Collection=typeof collections[keyof typeof collections];
 const fail=(code:ErrorCode,id:string)=>Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]});
 const ok=(data:unknown,status=200)=>Response.json({ok:true,data},{status});
 class BadInput extends Error{}
@@ -25,45 +27,60 @@ export type LibraryPort=Readonly<{db:AdmissionDatabase;box:PrivateRecordBox}>;
 // Without a key the route still answers, so the pages can say they are unavailable.
 export function createLibraryRoute(port:LibraryPort|null,current:(r:Request,c:ApplicationContext)=>Promise<boolean>,clock:()=>number=Date.now):ModuleHandler{
  const store=port?createPrivateRecordStore(port.db,port.box,LIBRARY_LIMITS,clock):null;
- async function command(r:Request,kind:LibraryKind,target:string|undefined):Promise<RecordWrite|ErrorCode>{
+ const taskNotes=port?createPrivateRecordStore(port.db,port.box,TASK_NOTE_LIMITS,clock):null;
+ async function command(r:Request,{kind,content:check}:Collection,target:string|undefined):Promise<RecordWrite|ErrorCode>{
   const key=r.headers.get('Idempotency-Key');if(!isWriteKey(key))return 'INVALID_INPUT';
   if(target===undefined){
    if(r.headers.has('If-Match'))return 'INVALID_INPUT';
-   const {id,content}=await body(r,['id','content']),value=libraryContent(content);
+   const {id,content}=await body(r,['id','content']),value=check(content);
    return isLibraryId(id)&&value?{op:'create',kind,id,key,value}:'INVALID_INPUT';
   }
   const match=parseIfMatch(r.headers.get('If-Match'));if(!match.ok)return match.code;
   const expected=match.revision;if(expected>=Number.MAX_SAFE_INTEGER)return 'INVALID_INPUT';
   if(r.method==='DELETE')return await emptyBody(r)?{op:'delete',kind,id:target,key,expected}:'INVALID_INPUT';
-  const value=libraryContent((await body(r,['content'])).content);
+  const value=check((await body(r,['content'])).content);
   return value?{op:'replace',kind,id:target,key,expected,value}:'INVALID_INPUT';
  }
  return async(r,c,id)=>{
-  const url=new URL(r.url),m=/^\/api\/v1\/library\/(notes|prompts)(?:\/([A-Za-z0-9_-]+))?$/.exec(url.pathname);if(!m)return fail('NOT_FOUND',id);
-  const kind:LibraryKind=m[1]==='notes'?'note':'prompt',target=m[2],reconcile=target==='reconcile',deadline=Math.min(c.scopeExpiresAtMs,c.requestNowMs+REQUEST_MS);
+  const url=new URL(r.url),m=/^\/api\/v1\/library\/(notes|prompts|task-notes)(?:\/([A-Za-z0-9_-]+))?$/.exec(url.pathname);if(!m)return fail('NOT_FOUND',id);
+  const collection=collections[m[1] as keyof typeof collections],{kind}=collection,target=m[2],records=kind==='task-note'?taskNotes:store,reconcile=target==='reconcile',deadline=Math.min(c.scopeExpiresAtMs,c.requestNowMs+REQUEST_MS);
   if(target!==undefined&&!reconcile&&!isLibraryId(target))return fail('NOT_FOUND',id);
-  if(!(target===undefined?['GET','POST']:reconcile?['POST']:['PATCH','DELETE']).includes(r.method))return fail('NOT_FOUND',id);
+  // A task note is read one at a time and never deleted. Without an id, only the ids of tasks that have one are listed.
+  const one=kind==='task-note'&&target!==undefined&&!reconcile;
+  if(!(target===undefined?['GET','POST']:reconcile?['POST']:one?['GET','PATCH']:['PATCH','DELETE']).includes(r.method))return fail('NOT_FOUND',id);
   try{
    if(r.method==='GET'){
     let unknown=false;url.searchParams.forEach((_v,k)=>{if(k!=='cursor')unknown=true;});const after=url.searchParams.get('cursor');
     if(unknown||url.searchParams.getAll('cursor').length>1||after!==null&&!isLibraryId(after))return fail('INVALID_INPUT',id);
-    if(!store||!await store.ready())return await current(r,c)?ok({available:false}):fail('UNAVAILABLE',id);
-    const page=await store.list(c,kind,after,deadline);
+    if(kind==='task-note'&&url.search)return fail('INVALID_INPUT',id);
+    if(!records||!await records.ready())return await current(r,c)?ok({available:false}):fail('UNAVAILABLE',id);
+    if(one){
+     const found=await records.get(c,kind,target!,deadline);
+     const note=found&&{id:found.id,revision:found.revision,createdAt:found.createdAt,updatedAt:found.updatedAt,content:found.value===null?null:taskNoteContent(found.value)};
+     return await current(r,c)?ok({available:true,note}):fail('UNAVAILABLE',id);
+    }
+    if(kind==='task-note'){
+     // Sealing hides the text, not its length, so a cleared note is told apart without opening any.
+     const cleared=(await port!.box.seal({owner:c.principal.ownerId,kind,id:'cleared',revision:1},{body:''})).length;
+     const noted=await records.longer(c,kind,cleared,deadline);
+     return await current(r,c)?ok({available:true,noted}):fail('UNAVAILABLE',id);
+    }
+    const page=await records.list(c,kind,after,deadline);
     // A record that opens but breaks the content rules is reported, not guessed at.
     const items=page.items.map(({value,...stamp})=>({...stamp,content:value===null?null:libraryContent(value)}));
     return await current(r,c)?ok({available:true,items,nextCursor:page.nextCursor}):fail('UNAVAILABLE',id);
    }
    if(url.search)return fail('INVALID_INPUT',id);
-   if(!store)return fail('UNAVAILABLE',id);
+   if(!records)return fail('UNAVAILABLE',id);
    if(reconcile){
     const key=r.headers.get('Idempotency-Key'),{id:record}=await body(r,['id']);
     if(!isWriteKey(key)||!isLibraryId(record)||r.headers.has('If-Match'))return fail('INVALID_INPUT',id);
-    const saved=await store.find(c,kind,record,key,deadline);
+    const saved=await records.find(c,kind,record,key,deadline);
     return await current(r,c)?ok({saved}):fail('UNAVAILABLE',id);
    }
-   const write=await command(r,kind,target);if(typeof write==='string')return fail(write,id);
+   const write=await command(r,collection,target);if(typeof write==='string')return fail(write,id);
    if(!await current(r,c))return fail('UNAVAILABLE',id);
-   const result=await store.write(c,write,deadline);
+   const result=await records.write(c,write,deadline);
    if(result.state!=='saved')return fail(result.state==='changed'?'PRECONDITION_FAILED':'CONFLICT',id);
    return await current(r,c)?ok(result.stamp,write.op==='create'?201:200):fail('UNAVAILABLE',id);
   }catch(error){return fail(error instanceof BadInput?'INVALID_INPUT':'UNAVAILABLE',id);}
