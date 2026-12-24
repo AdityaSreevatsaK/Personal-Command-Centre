@@ -58,7 +58,7 @@ export function MorningBrief({brief,now,planner,data,news,refreshing,events,fore
  useEffect(()=>{if(ready&&event==='waiting')setExpected(true);},[ready,event]);
  const steady=useSteadyHeight('brief',!ready,ready&&!partial),focus=useTakeFocus(brief.moved);
  const calendar=<HomeIcon name="calendar"/>,planned=<HomeIcon name="planner"/>;
- const rows=[
+ const rows:readonly Row[]=[
   row(weather,<HomeIcon name="weather"/>,'Checking the weather…','The weather couldn’t be loaded.',fact=>({icon:<WeatherIcon code={fact.code} day={fact.day}/>,title:fact.title,note:fact.condition+' · '+UMBRELLA[fact.umbrella],href:workspaceHref('weather')})),
   row(event,calendar,'Checking your calendar…','Your calendar couldn’t be loaded.',fact=>({icon:calendar,...fact,href:workspaceHref('google-calendar')}))??(expected?{icon:calendar,title:'Google Calendar is not connected.'}:null),
   row(start,planned,'Checking your planner…','Your planner isn’t available right now.',({item,...fact})=>({icon:planned,...fact,href:item&&workspaceHref('productivity',{view:item.kind,id:item.id})}))
