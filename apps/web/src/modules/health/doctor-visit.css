@@ -1,0 +1,27 @@
+/* Doctor visit: the choices beside a paper that is black on white in every theme. */
+.visit{display:grid;grid-template-columns:minmax(260px,330px) minmax(0,1fr);gap:var(--wellness-gap);align-items:start}
+.visit-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:12px}
+.pcc-workspace .wellness .visit-options button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);font-weight:650}
+.visit-options fieldset{display:grid;min-width:0;margin:0;padding:0;border:0}.visit-options legend{padding:0;font-size:12.5px;font-weight:600}
+.wellness .visit-options fieldset label{display:flex;align-items:center;gap:10px;min-height:36px;font-size:14px;font-weight:400}.wellness .visit-options input[type=checkbox]{flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--accent)}
+.visit-warning{padding:12px 14px;border:1px solid var(--warm);border-radius:12px;background:var(--warm-soft);font-size:13.5px}
+.visit-result,.visit-preview{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}.visit-preview>p{color:var(--subtext);font-size:13.5px}
+/* An A4 page at 96 pixels to the inch with 12 mm margins. --page is the width inside them. */
+.visit-paper{height:var(--tall);overflow:hidden}
+.visit-sheet{box-sizing:border-box;width:calc(var(--page) + 24mm);min-height:297mm;padding:12mm;transform:scale(var(--fit));transform-origin:0 0;background:#fff;color:#111;outline:1px solid #8a8f98;outline-offset:-1px;color-scheme:light}
+.visit-sheet>div{display:flow-root;font:13px/1.4 "Segoe UI",Arial,sans-serif;overflow-wrap:anywhere}
+.wellness .visit-sheet h3{margin:0 0 2px;font:600 21px/1.25 Georgia,serif}.wellness .visit-sheet h4{margin:14px 0 4px;font:600 14px/1.3 "Segoe UI",Arial,sans-serif;break-after:avoid}
+.visit-sheet .visit-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 20px}.wellness .visit-sheet .visit-line{margin-top:12px}
+.wellness .visit-sheet table{width:100%;font-size:12px}.visit-sheet thead{display:table-header-group}.visit-sheet :is(tr,li){break-inside:avoid}
+.wellness .visit-sheet :is(th,td){padding:1px 6px;border:1px solid #8a8f98;line-height:1.25;vertical-align:top;white-space:normal}.wellness .visit-sheet th{background:#eee;font-weight:600}
+.visit-readings :is(th,td){width:1%}.visit-sheet ol{margin:0;padding-left:22px}.visit-sheet li{padding:2px 0}
+@media(max-width:900px){.visit{grid-template-columns:minmax(0,1fr)}}
+/* The page is named, so other pages keep the browser's own margins when printed. */
+@page visit{size:A4;margin:12mm}
+@media print{
+ /* Only the sheet and what holds it are printed, whatever else the workspace shows. */
+ body:has(.visit-sheet) :not(.visit-sheet,.visit-sheet *,:has(.visit-sheet)){display:none!important}
+ :root:has(.visit-sheet),:root:has(.visit-sheet) :has(.visit-sheet){display:block!important;height:auto!important;min-height:0!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important;background:#fff!important}
+ .pcc-workspace .visit-sheet{page:visit;width:auto;min-height:0;padding:0;transform:none;outline:0}
+ .visit-sheet th{print-color-adjust:exact}
+}

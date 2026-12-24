@@ -91,3 +91,5 @@ function LiveWeather({client,detail}:{client:WeatherClient;detail:boolean}){
 }
 export const WeatherCard=({client}:{client:WeatherClient})=><LiveWeather client={client} detail={false}/>;
 export const WeatherPage=({client}:{client:WeatherClient})=><LiveWeather client={client} detail/>;
+// The morning brief uses the same icons and umbrella words.
+export {UMBRELLA,WeatherIcon};
