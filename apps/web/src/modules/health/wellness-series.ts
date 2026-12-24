@@ -1,6 +1,6 @@
 // Turns recorded days into chart points. A point without a record is null, never zero.
 import {bmiOf,date,validValue} from '../../../../api/src/modules/health/domain';
-import {HEIGHT_MM,METRICS,monthOf,RBS_RANGE,validReading,type SugarRange,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
+import {decodeSugarRange,HEIGHT_MM,METRICS,monthOf,RBS_RANGE,validReading,type SugarRange,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type WellnessRange=7|30|90|'all';
 export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
 export type Series=Readonly<{unit:'day'|'week'|'month';points:readonly SeriesPoint[];recorded:number;total:number}>;
@@ -143,6 +143,16 @@ export function ratePressure(systolic:number,diastolic:number):Rating{
 }
 // Centimetres with at most one decimal, stored as millimetres.
 export function parseHeight(text:string):number|null{const s=text.trim();if(!/^\d{2,3}(?:\.\d)?$/.test(s))return null;const mm=Math.round(Number(s)*10);return mm>=HEIGHT_MM.min&&mm<=HEIGHT_MM.max?mm:null;}
+// The two typed ends of a person's own RBS range: both, or neither for no range.
+export function parseSugarRange(low:string,high:string):Readonly<{range:SugarRange|null;error:string}>{
+ const typed=[low.trim(),high.trim()],{min,max}=RBS_RANGE,refuse=(error:string)=>({range:null,error});
+ if(typed.every(end=>!end))return {range:null,error:''};
+ if(typed.some(end=>!end))return refuse('Enter both the lowest and the highest good RBS, or neither.');
+ if(!typed.every(end=>/^\d{2,3}$/.test(end)&&Number(end)>=min&&Number(end)<=max))return refuse('Enter the good RBS values as whole numbers from '+min+' to '+max+'.');
+ const range=decodeSugarRange({low:Number(typed[0]),high:Number(typed[1])});
+ return range?{range,error:''}:refuse('The lowest good RBS must be lower than the highest.');
+}
+export const formatRange=({low,high}:SugarRange)=>low+' to '+high+' mg/dL';
 // Plain arithmetic over recorded days only.
 export function summarise(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Summary{
  const values=inRange(days,metric,rangeStart(days,range,today),today),latest=values.at(-1)??null;

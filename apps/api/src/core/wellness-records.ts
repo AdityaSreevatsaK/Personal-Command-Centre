@@ -6,7 +6,7 @@ import type {PrivateRecordBox,PrivateRecordKind} from './private-records';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {HTTP_STATUS,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import {opaque} from '../modules/health/domain';
-import {decodeCommand,decodeMedical,decodeMonth,decodeProfileContent,encodeProfileContent,monthOf,planImport,NO_TARGETS,wellnessToday,withDay,withoutDay,MAX_COMMAND_BYTES,MAX_MEDICAL_RECORDS,MAX_MONTHS,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessProfile} from '../modules/health/wellness';
+import {decodeCommand,decodeMedical,decodeMonth,decodeProfileContent,encodeProfileContent,monthOf,planImport,NO_TARGETS,wellnessToday,withTargets,withDay,withoutDay,MAX_COMMAND_BYTES,MAX_MEDICAL_RECORDS,MAX_MONTHS,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessProfile} from '../modules/health/wellness';
 type Value=string|number|null;
 type Part=Readonly<{sql:string;args:readonly Value[]}>;
 type RecordKind='health-day'|MedicalKind;
@@ -104,10 +104,10 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
    const current=rows!.find(row=>row.id===id);
    if(x.command==='save-targets'&&!current)return {refused:'NOT_FOUND'};
    if(x.command==='save-profile'&&x.profileId===null?rows!.some(row=>row.slot===x.slot):!current||current.revision!==x.expected||x.command==='save-profile'&&current.slot!==x.slot)return {refused:'PRECONDITION_FAILED'};
-   // A rename keeps the saved targets and range; saving targets keeps the name, range and position.
+   // A rename keeps the saved targets and range; saving targets keeps the name and position.
    const saved=current?await openProfile(c,current):null;
    const slot=x.command==='save-profile'?x.slot:saved!.slot;
-   const content=encodeProfileContent(x.command==='save-profile'?{...(saved??NO_TARGETS),name:x.name}:{...saved!,...x.targets});
+   const content=encodeProfileContent(x.command==='save-profile'?{...(saved??NO_TARGETS),name:x.name}:withTargets(saved!,x));
    const sealed=await box.seal(scope(c,'health-profile',id,next),content);
    return {checks:[{sql:'COALESCE((SELECT revision FROM wellness_profile WHERE owner=? AND id=?),0)=?',args:[owner,id,x.expected]}],
     changes:[{sql:'INSERT INTO wellness_profile(owner,id,slot,revision,sealed) VALUES(?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET revision=excluded.revision,sealed=excluded.sealed',args:[owner,id,slot,next,sealed]}]};
