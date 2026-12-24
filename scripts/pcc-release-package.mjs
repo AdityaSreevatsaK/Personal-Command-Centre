@@ -16,17 +16,18 @@ function festivalDigest(p){const name=p.startsWith('web/assets/')?p.slice(11):''
 const scan=(dir,rel='',skipManifest=false)=>{
  const root=fs.lstatSync(dir);if(!root.isDirectory()||root.isSymbolicLink())fail();
  const out=[];
- for(const name of fs.readdirSync(dir)){
+ for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+  const name=entry.name;
   if(skipManifest&&rel===''&&name==='manifest.json')continue;
-  const r=rel?rel+'/'+name:name,p=path.join(dir,name),s=fs.lstatSync(p);
-  if(s.isSymbolicLink())fail();
-  if(s.isDirectory()){if(!['web','web/assets'].includes(r))fail();out.push(...scan(p,r));}
-  else{if(!s.isFile()||!safe(r)||s.size<1||s.size>4*1024*1024)fail();
-   const bytes=fs.readFileSync(p),str=bytes.toString('utf8');
+  const r=rel?rel+'/'+name:name,p=path.join(dir,name);
+  if(entry.isSymbolicLink())fail();
+  if(entry.isDirectory()){if(!['web','web/assets'].includes(r))fail();out.push(...scan(p,r));}
+  else{if(!entry.isFile()||!safe(r))fail();
+   const bytes=readPayload(p),str=bytes.toString('utf8');
    if(Object.hasOwn(taiyouAssets,r)&&createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')!==taiyouAssets[r])fail();
    const pinned=festivalDigest(r);if(pinned!==undefined&&sha(bytes)!==pinned)fail();
    if(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|hf_[A-Za-z0-9]{24,}|__fixture_authorize|Lock synthetic notes device|Synthetic secret text|sourceMappingURL=/.test(str))fail();
-   out.push({path:r,size:s.size,sha256:sha(bytes)});
+   out.push({path:r,size:bytes.length,sha256:sha(bytes)});
   }
  }
  return out.sort((a,b)=>a.path.localeCompare(b.path,'en'));
@@ -47,13 +48,18 @@ export function seal(dir,source,tree,lock){
  return sha(bytes);
 }
 // One descriptor for the checks and the read, so the file cannot be swapped in between.
-function readManifest(file){
- const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+// Windows has no O_NOFOLLOW, so the path must also be no link and still name the open file.
+function readRegular(file,checkSize){
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0));
  try{
-  const s=fs.fstatSync(fd);if(!s.isFile()||fs.lstatSync(file).isSymbolicLink()||s.size>16384)fail();
+  const s=fs.fstatSync(fd),named=fs.lstatSync(file);
+  if(!s.isFile()||named.isSymbolicLink()||named.dev!==s.dev||named.ino!==s.ino)fail();
+  checkSize(s);
   return fs.readFileSync(fd);
  }finally{fs.closeSync(fd);}
 }
+const readManifest=file=>readRegular(file,s=>{if(s.size>16384)fail();});
+const readPayload=file=>readRegular(file,s=>{if(s.size<1||s.size>4*1024*1024)fail();});
 export function verify(dir,source,tree,lock,digest){
  if(!/^[a-f0-9]{64}$/.test(digest))fail();
  const raw=readManifest(path.join(dir,'manifest.json'));if(sha(raw)!==digest)fail();
