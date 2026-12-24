@@ -92,9 +92,7 @@ export function createRememberedHttp({origin,browsers,resolve,auth,clock}:Rememb
     // A live session that was still refused has another cause; a new one would only loop.
     if(await signedIn(request))return null;
     const result=await browsers.renew(kept);
-    if(result.state==='ended')return page('ended',clock(),[clear(REMEMBERED)]);
-    if(result.state==='busy')return page('busy',clock());
-    if(result.state==='unavailable')return null;
+    if(result.state!=='session')return result.state==='ended'?page('ended',clock(),[clear(REMEMBERED)]):result.state==='busy'?page('busy',clock()):null;
     const seconds=Math.floor((result.expiresAtMs-clock())/1000);if(seconds<1)return null;
     return redirect(path,[setCookie(SESSION,result.token,seconds),...(result.cookie===null?[]:[setCookie(REMEMBERED,result.cookie,REMEMBERED_TTL_MS/1000)])]);
    }catch{return null;}
