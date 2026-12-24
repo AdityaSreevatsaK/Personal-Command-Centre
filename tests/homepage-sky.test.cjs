@@ -158,6 +158,8 @@ test('graph colours stand out from the panel and from each other, also with colo
  for(const [,theme,body] of palettes){
   const token=name=>linear(body.match(new RegExp('--'+name+':(#[0-9a-f]+)'))[1]),marks=roles.map(role=>token('chart-'+role));
   marks.forEach((mark,i)=>assert.ok(ratio(mark,token('surface'))>=3,theme+' '+roles[i]+' on the panel'));
+  // Step bars also cross the two shaded areas.
+  for(const name of ['green','orange'])assert.ok(ratio(token('chart-data'),token('chart-band-'+name))>=3,theme+' step bars on '+name);
   for(const [name,matrix] of Object.entries(sight)){
    const seen=marks.map(mark=>lab(times(matrix,mark).map(v=>Math.min(1,Math.max(0,v)))));
    seen.forEach((a,i)=>seen.slice(0,i).forEach((b,j)=>assert.ok(Math.hypot(...a.map((v,k)=>v-b[k]))>=8,[theme,name,roles[i],roles[j]].join(' '))));

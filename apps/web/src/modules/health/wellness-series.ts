@@ -49,6 +49,16 @@ export const TREND_DAYS={day:7,week:28,month:91} as const;
 export function trendLine(days:readonly WellnessDay[],metric:WellnessMetric,series:Series):readonly (number|null)[]{
  return series.points.map(point=>{const values=inRange(days,metric,addDays(point.to,1-TREND_DAYS[series.unit]),point.to);return values.length?mean(values.map(x=>x.value)):null;});
 }
+// The one rule for a day's steps meeting a value: at or above it.
+const reaches=(steps:number,value:number)=>steps>=value;
+// The marks across the steps graph, each with the single days in the period that reached
+// it. Weekly and monthly bars are averages, so they are never counted.
+export const STEP_MARKS=[10000,15000,20000] as const;
+export type StepMark=Readonly<{steps:number;days:number}>;
+export function stepMarks(days:readonly WellnessDay[],range:WellnessRange,today:string):readonly StepMark[]{
+ const values=inRange(days,'steps',rangeStart(days,range,today),today);
+ return STEP_MARKS.map(steps=>({steps,days:values.filter(({value})=>reaches(value,steps)).length}));
+}
 // A stretch starts and ends on a day at or above the value. Days below it, or not
 // recorded, are allowed while no `window` days of the stretch hold more than `breaks` of them.
 export const STRETCH_RULE={window:7,breaks:2,minimum:3} as const;
@@ -57,7 +67,7 @@ export function stepStretches(days:readonly WellnessDay[],threshold:number,from:
  const found:Stretch[]=[];let start='',end='',over=0,missed:string[]=[];
  const close=()=>{if(over>=STRETCH_RULE.minimum)found.push(Object.freeze({from:start,to:end,days:between(start,end)+1,over}));};
  for(const {date:day,value} of inRange(days,'steps',from,to)){
-  if(value<threshold)continue;
+  if(!reaches(value,threshold))continue;
   let joins=over>0;
   for(let miss=joins?addDays(end,1):day;joins&&miss<day;miss=addDays(miss,1)){
    const earliest=missed.at(-STRETCH_RULE.breaks);
@@ -74,10 +84,10 @@ export function stepStretches(days:readonly WellnessDay[],threshold:number,from:
 export type Streak=Readonly<{from:string;to:string;days:number}>;
 export type Streaks=Readonly<{current:Streak|null;longest:Streak|null;asOf:string}>;
 export function stepStreaks(days:readonly WellnessDay[],target:number,today:string):Streaks{
- const logged=inRange(days,'steps',rangeStart(days,'all',today),today).filter(({date:day,value})=>day<today||value>=target),asOf=logged.at(-1)?.date??addDays(today,-1);
+ const logged=inRange(days,'steps',rangeStart(days,'all',today),today).filter(({date:day,value})=>day<today||reaches(value,target)),asOf=logged.at(-1)?.date??addDays(today,-1);
  let last:Streak|null=null,longest:Streak|null=null;
  for(const {date:day,value} of logged){
-  if(value<target)continue;
+  if(!reaches(value,target))continue;
   last=last!==null&&addDays(last.to,1)===day?{from:last.from,to:day,days:last.days+1}:{from:day,to:day,days:1};
   // The newer of two equal streaks is kept.
   if(longest===null||last.days>=longest.days)longest=last;
