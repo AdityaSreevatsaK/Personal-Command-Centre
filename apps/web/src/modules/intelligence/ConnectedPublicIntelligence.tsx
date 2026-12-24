@@ -2,7 +2,7 @@ import {FestivalYear} from './FestivalYear';
 import './intelligence-editorial.css';
 import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {navigate,useRouteFocus} from '../workspace/route-focus';
-import {workspaceHref} from '../workspace/workspace-navigation';
+import {festivalList,workspaceHref} from '../workspace/workspace-navigation';
 import {ViewLink} from '../workspace/ViewLink';
 import {NewsImage} from './NewsImage';
 import {LABELS,READER_SOURCE_LABELS,buildDailyPublicBrief,filterNews,homeTopStories,newsDay,type Category,type Headline} from './public-intelligence-model';
@@ -21,7 +21,7 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
  const source=page==='calendar'?news.calendar:news.briefing,{data:view,pending,failure}=useSyncExternalStore(source.subscribe,source.getSnapshot),refreshing=useSyncExternalStore(news.refreshing.subscribe,news.refreshing.getSnapshot);
  // The desk, festival list and linked date come from the address.
  const {focus}=useRouteFocus(),desk=page==='briefing'&&focus?.view==='desk'?focus.desk:null,date=page==='calendar'&&focus?.view==='day'?focus.date:null;
- const festivals=page==='calendar'&&focus?.view==='filter'?focus.filter:date?'all':'major';
+ const festivals=festivalList(focus);
  // Arriving on a linked desk starts with an empty search, so nothing hides its stories.
  const arrivedOnDesk=useRef(desk!==null),[query,setQuery]=useState(()=>desk?'':savedSearch.get(news)??'');
  const shownCategory:Category|'all'=desk??'all',pageTop=useRef<HTMLElement>(null);

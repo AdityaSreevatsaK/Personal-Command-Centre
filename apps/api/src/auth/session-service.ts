@@ -6,7 +6,7 @@ export const MAX_ACTIVE_SESSIONS=5;
 export type OwnerAuthority=Readonly<OwnerIdentity & {authorityEpoch:number;active:boolean}>;
 export type SessionRecord=Readonly<OwnerIdentity & {sessionId:string;authorityEpoch:number;issuedAtMs:number;expiresAtMs:number;csrf:string;revoked:boolean}>;
 /** Trusted primary store. create atomically rechecks exact current active authority,
- * time/expiry, unique tokenHash/sessionId, and max active unexpired sessions (deny,
+ * time/expiry, unique tokenHash/sessionId, and max active unexpired sessions of that authority epoch (deny,
  * never evict silently); no overwrite. read returns session and current authority
  * in one snapshot. revoke atomically checks exact tokenHash/session/current authority
  * and CSRF, marks revoked, and never resurrects. Persist only hash of bearer.
