@@ -97,15 +97,17 @@ export function createRememberedHttp({origin,browsers,resolve,auth,clock}:Rememb
   // Signing out on a remembered computer also ends its access, whoever is signed in there.
   // That comes first: otherwise the next page visit would sign it straight back in. When it
   // cannot be done, nothing is changed and the answer is 503, so that it can be tried again.
+  // Its own session proves which computer it is. A cookie only names one, so that name counts
+  // for the owner alone, who may cancel any of them.
   async signOut(request:Request):Promise<Response|null>{
    const kept=cookie(request,REMEMBERED),session=await resolve(request);
    // The session check above includes the origin and the CSRF value.
    if(session?.principal.kind!=='owner')return await auth(request);
-   const own=rememberedBrowserId(session.principal.sessionId),named=kept===null?null:await browsers.named(kept);
-   if(own===null&&named===null)return await auth(request);
+   const own=rememberedBrowserId(session.principal.sessionId),id=own??(kept===null?null:await browsers.named(kept));
+   if(id===null)return await auth(request);
    if(new URL(request.url).search||!await emptyBody(request))return refusal(403,'FORBIDDEN');
    let ended=false;
-   try{for(const id of new Set([own,named]))if(id!==null){const cancelled=await browsers.cancel(id,'signed-out');if(id===own)ended=cancelled;}}
+   try{ended=await browsers.cancel(id,'signed-out')&&own!==null;}
    // Without the table there is no remembered access to end.
    catch{if(await browsers.ready().catch(()=>true))return refusal(503,'UNAVAILABLE');}
    // The same transaction ended this session.

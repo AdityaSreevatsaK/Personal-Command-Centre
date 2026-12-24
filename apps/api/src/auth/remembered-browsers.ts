@@ -147,7 +147,7 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
    }
    return {state:'unavailable'};
   },
-  /** The computer a cookie names. Whether its secret is still valid is not checked. */
+  /** The computer a cookie names. Whether its secret is still valid is not checked, so this proves nothing. */
   async named(cookie:string):Promise<string|null>{return (await held(cookie))?.id??null;},
   async name(sessionId:string):Promise<string|null>{
    const id=rememberedBrowserId(sessionId);if(id===null)return null;

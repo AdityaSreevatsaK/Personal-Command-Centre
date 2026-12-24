@@ -153,6 +153,11 @@ test('signing out of a remembered computer ends its access and stays signed out'
  a.equal((await mixed.write('/api/v1/auth/logout')).status,204);a.match(await (await mixed.visit('/')).text(),/auth\/start/);
  a.equal((await owner.write('/api/v1/auth/logout')).status,204);a.equal(owner.jar.size,0);
 });
+test('a remembered computer that signs out cannot end the access of another one',async t=>{
+ const f=await fixture(t),owner=f.browser();await owner.signIn();const other=await f.browser().setUp(await owner.link('Other')),{id}=f.row(),b=await f.browser().setUp(await owner.link('Own'));
+ b.jar.set('__Host-pcc-remembered',id+'.'+'0'.repeat(64));a.equal((await b.write('/api/v1/auth/logout')).status,204);a.equal(b.jar.size,0);
+ a.deepEqual((await owner.list()).computers.map(c=>[c.name,c.reason]).sort(),[['Other',null],['Own','signed-out']]);a.ok(await other.me());a.equal((await other.forgetSession().visit('/')).status,303);
+});
 test('with the table missing or damaged the owner signs in and out as before, and nothing can be set up',async t=>{
  const f=await fixture(t,{table:false}),owner=f.browser(),cookie='0'.repeat(32)+'.'+'0'.repeat(64);
  const check=async()=>{
