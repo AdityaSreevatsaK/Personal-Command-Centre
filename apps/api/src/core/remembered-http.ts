@@ -5,6 +5,7 @@ import {REMEMBERED_TTL_MS,LINK_TTL_MS,isRememberedSession,rememberedBrowserId} f
 import {randomSecret,secret} from '../auth/oidc-flow';
 import type {Principal} from '../auth/context';
 import {emptyBody} from './empty-body';
+import {linkPage,type FixedMessage} from './sign-in-page';
 export const JOIN_PATH='/join';
 const REMEMBERED='__Host-pcc-remembered',JOIN='__Host-pcc-join',SESSION='__Host-pcc-session',LOGIN='__Host-pcc-login';
 const setCookie=(name:string,value:string,seconds:number)=>`${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
@@ -14,27 +15,24 @@ function cookie(request:Request,name:string):string|null{
  const found=raw.split(';').map(v=>v.trim()).filter(v=>v.startsWith(name+'='));
  return found.length===1?found[0]!.slice(name.length+1):null;
 }
-const CSS=":root{color-scheme:light dark;--bg:#f1e9db;--card:#faf2e5;--line:#e5d7c1;--text:#403529;--soft:#6e5e4e;--go:#645c7a;--on:#fff}@media(prefers-color-scheme:dark){:root{--bg:#0c1527;--card:#14243b;--line:#30425e;--text:#e9f0fc;--soft:#b3c3da;--go:#b5c9eb;--on:#14213a}}*{box-sizing:border-box}body{margin:0;min-width:300px;background:var(--bg);color:var(--text);font:17px/1.6 Inter,\"Segoe UI\",-apple-system,Arial,sans-serif}main{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px 16px}section{width:min(100%,480px);background:var(--card);border:1px solid var(--line);border-radius:18px;padding:clamp(24px,6vw,40px)}h1{font:500 clamp(27px,7vw,34px)/1.2 Georgia,serif;margin:0 0 12px}p{margin:0 0 14px;color:var(--soft)}form{margin:24px 0 0}button,a{display:block;width:100%;min-height:52px;padding:13px 20px;border:0;border-radius:11px;background:var(--go);color:var(--on);font-family:inherit;font-size:17px;font-weight:600;line-height:1.5;text-align:center;text-decoration:none;cursor:pointer}a{margin-top:24px}button:focus-visible,a:focus-visible{outline:3px solid var(--text);outline-offset:3px}";
-let styleHash:Promise<string>|undefined;
-const hashOfCSS=()=>styleHash??=crypto.subtle.digest('SHA-256',new TextEncoder().encode(CSS)).then(d=>btoa(String.fromCharCode(...new Uint8Array(d))));
 function headers():Headers{return new Headers({'Cache-Control':'private, no-store','Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin','X-Robots-Tag':'noindex, nofollow'});}
-type Page=Readonly<{status:number;title:string;text:readonly string[];action?:string}>;
-const HOME='<a href="/">Open Taiyou Home</a>';
+type Page=FixedMessage&Readonly<{status:number}>;
+const go=(label:string)=>'<a class="action" href="/">'+label+'</a>',press=(label:string)=>'<form action="/join" method="post"><button class="action" type="submit">'+label+'</button></form>';
 // Fixed text only, so there is nothing to escape.
 const PAGES={
- setup:{status:200,title:'Set up this computer',text:['This computer will open Taiyou Home without asking you to sign in each time.','Only do this on your own computer. Anyone who can use it will be able to open everything in Taiyou Home.'],action:'<form action="/join" method="post"><button type="submit">Set up this computer</button></form>'},
- already:{status:200,title:'You are already signed in',text:['This computer can already open Taiyou Home, so there is nothing to set up.','If the link is for another computer, open it there.'],action:HOME},
- missing:{status:400,title:'Open your link again',text:['This page only works from the link you were sent. Open that link again, or copy all of it into the address bar.']},
- spent:{status:410,title:'This link no longer works',text:['A link works once, and only for an hour. Ask for a new one.']},
- ended:{status:403,title:'This computer needs a new link',text:['It can no longer open Taiyou Home. Ask for a new link, then open it here.'],action:'<a href="/">Go to the sign-in page</a>'},
- later:{status:503,title:'That did not work just now',text:['Nothing is lost. Wait a minute, then try again.'],action:'<form action="/join" method="post"><button type="submit">Try again</button></form>'},
- refused:{status:403,title:'Open your link again',text:['This request was not accepted. Open the link you were sent once more.']}
+ setup:{status:200,heading:'Set up this computer',notes:['This computer will open Taiyou Home without asking you to sign in each time.','Only do this on your own computer. Anyone who can use it will be able to open everything in Taiyou Home.'],action:press('Set up this computer')},
+ already:{status:200,heading:'You are already signed in',notes:['This computer can already open Taiyou Home, so there is nothing to set up.','If the link is for another computer, open it there.'],action:go('Open Taiyou Home')},
+ missing:{status:400,heading:'Open your link again',notes:['This page only works from the link you were sent. Open that link again, or copy all of it into the address bar.']},
+ spent:{status:410,heading:'This link no longer works',notes:['A link works once, and only for an hour. Ask for a new one.']},
+ ended:{status:403,heading:'This computer needs a new link',notes:['It can no longer open Taiyou Home. Ask for a new link, then open it here.'],action:go('Go to the sign-in page')},
+ later:{status:503,heading:'That did not work just now',notes:['Nothing is lost. Wait a minute, then try again.'],action:press('Try again')},
+ refused:{status:403,heading:'Open your link again',notes:['That did not go through. Open the link you were sent once more.']}
 } as const satisfies Readonly<Record<string,Page>>;
-async function page(name:keyof typeof PAGES,cookies:readonly string[]=[]):Promise<Response>{
- const {status,title,text,action=''}:Page=PAGES[name],h=headers();
- h.set('Content-Type','text/html; charset=utf-8');h.set('Content-Security-Policy',"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'sha256-"+await hashOfCSS()+"'");
+async function page(name:keyof typeof PAGES,now:number,cookies:readonly string[]=[]):Promise<Response>{
+ const words:Page=PAGES[name],h=headers(),{html,styleSource}=await linkPage(words,now);
+ h.set('Content-Type','text/html; charset=utf-8');h.set('Content-Security-Policy',"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src "+styleSource);
  for(const value of cookies)h.append('Set-Cookie',value);
- return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Taiyou Home</title><style>'+CSS+'</style></head><body><main><section><h1>'+title+'</h1>'+text.map(line=>'<p>'+line+'</p>').join('')+action+'</section></main></body></html>',{status,headers:h});
+ return new Response(html,{status:words.status,headers:h});
 }
 function redirect(to:string,cookies:readonly string[]):Response{const h=headers();h.set('Location',to);for(const value of cookies)h.append('Set-Cookie',value);return new Response(null,{status:303,headers:h});}
 type Session=Readonly<{principal:Principal}>;
@@ -65,18 +63,18 @@ export function createRememberedHttp({origin,browsers,resolve,auth,clock}:Rememb
    // The link itself changes nothing here, so a preview cannot use it up. It moves into a
    // cookie at once, which takes it out of the address bar and out of later addresses.
    if(url.search){const token=/^\?k=([a-f0-9]{64})$/.exec(url.search)?.[1];return redirect(JOIN_PATH,[token?setCookie(JOIN,token+'.'+randomSecret(),LINK_TTL_MS/1000):clear(JOIN)]);}
-   if(await set(request))return page('already',[clear(JOIN)]);
-   return page(pending(request)?'setup':'missing');
+   if(await set(request))return page('already',clock(),[clear(JOIN)]);
+   return page(pending(request)?'setup':'missing',clock());
   }
   if(request.method!=='POST'){const h=headers();h.set('Allow','GET, POST');return new Response(null,{status:405,headers:h});}
-  if(url.search||!ownForm(request)||!await emptyBody(request))return page('refused');
-  if(await set(request))return page('already',[clear(JOIN)]);
-  const link=pending(request);if(!link)return page('missing');
+  if(url.search||!ownForm(request)||!await emptyBody(request))return page('refused',clock());
+  if(await set(request))return page('already',clock(),[clear(JOIN)]);
+  const link=pending(request);if(!link)return page('missing',clock());
   const kept=await browsers.redeem(link.token,link.candidate);
-  return kept===null?page('spent',[clear(JOIN)]):redirect('/',[setCookie(REMEMBERED,kept,REMEMBERED_TTL_MS/1000),clear(JOIN)]);
+  return kept===null?page('spent',clock(),[clear(JOIN)]):redirect('/',[setCookie(REMEMBERED,kept,REMEMBERED_TTL_MS/1000),clear(JOIN)]);
  }
  return Object.freeze({
-  async join(request:Request):Promise<Response>{try{return await joinPage(request);}catch{return page('later');}},
+  async join(request:Request):Promise<Response>{try{return await joinPage(request);}catch{return page('later',clock());}},
   // For a page visit that found no session. Null leaves the ordinary sign-in page in place,
   // which is also what happens whenever the table is missing or cannot be read.
   async renew(request:Request,path:string):Promise<Response|null>{
@@ -86,7 +84,7 @@ export function createRememberedHttp({origin,browsers,resolve,auth,clock}:Rememb
     if(await signedIn(request))return null;
     const result=await browsers.renew(kept);
     if(result.state==='unavailable')return null;
-    if(result.state==='ended')return page('ended',[clear(REMEMBERED)]);
+    if(result.state==='ended')return page('ended',clock(),[clear(REMEMBERED)]);
     const seconds=Math.floor((result.expiresAtMs-clock())/1000);if(seconds<1)return null;
     return redirect(path,[setCookie(SESSION,result.token,seconds),...(result.cookie===null?[]:[setCookie(REMEMBERED,result.cookie,REMEMBERED_TTL_MS/1000)])]);
    }catch{return null;}
