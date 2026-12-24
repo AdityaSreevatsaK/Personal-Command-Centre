@@ -75,7 +75,7 @@ Once the table exists, a gate that does not list 0016 stops every release with a
 
 Once the table exists, a gate that does not list 0017 stops every release with a history error, so never revert that pin.
 
-Rolling back the application code needs one step first: **cancel every computer in Settings**, before the older release goes live. Older code ignores the table, but it would keep honouring that computer's open sessions for up to eight hours, could not cancel them, and would count them towards the owner's five. If Settings cannot be used, raising the authority epoch ends every session and every remembered computer; the owner then signs in again. That changes production configuration and data and needs separate approval. Keep the table and its gate entry. Removing the table ends all remembered access and needs separate approval.
+Rolling back the application code needs one step first: **cancel every computer in Settings**, before the older release goes live. Older code ignores the table, but it would keep honouring that computer's open sessions for up to eight hours, could not cancel them, and would count them towards the owner's five. If Settings cannot be used, raising the authority epoch ends every session and every remembered computer; the owner then signs in again. That changes production configuration and data and needs separate approval. Keep the table and its gate entry. Removing the table needs separate approval, and **every computer must be cancelled in Settings first**: without the table no computer can renew its access, but a session that is already open continues for up to eight hours and Settings can no longer cancel it.
 
 Three operations need a step of their own while the table exists:
 
