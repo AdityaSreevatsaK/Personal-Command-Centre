@@ -5,6 +5,8 @@ import type {WellnessMetric} from '../../../../api/src/modules/health/wellness';
 const LABEL_REACH=12,LABEL_DROP=20;
 // The least room, in pixels, between two scale buttons and between two counts beside the graph.
 const SCALE_GAP=24,COUNT_GAP=15;
+// Above this many weights the points would merge into a band, so the line is drawn alone.
+const CROWDED=120;
 // The shaded areas between the step marks.
 const BANDS=[{kind:'green',from:10000,to:15000},{kind:'orange',from:15000,to:20000}] as const;
 const TOP=14,HEIGHT=200,UNITS={day:'day',week:'week',month:'month'} as const;
@@ -46,6 +48,8 @@ export function WellnessChart({name,short,others=[],series,metric,title,empty,su
  const scale=[...markLines.reduce<readonly number[]>((named,{steps})=>named.every(tick=>Math.abs(y(tick)-y(steps))>=SCALE_GAP)?[...named,steps]:named,ticks)].sort((a,b)=>a-b);
  // Each count sits at the end of its line; on a very tall scale it moves up to clear the one below.
  const counts=markLines.reduce<readonly Readonly<{mark:StepMark;top:number;text:string}>[]>((placed,mark)=>[...placed,{mark,top:Math.min(y(mark.steps),(placed.at(-1)?.top??Infinity)-COUNT_GAP),text:mark.days.toLocaleString('en-GB')+'/'+series.recorded.toLocaleString('en-GB')}],[]);
+ // Long periods name the year. Daily points reach the very edge, so the last of those wider dates is kept inside the panel.
+ const dated=series.total>300;
  const averaged=unit==='day'?'':UNITS[unit]+'ly averages of recorded days';
  // Steps are named beside the number, so the unit is left out there.
  const amount=(value:number)=>metric==='steps'?value.toLocaleString('en-GB'):formatValue(value,metric);
@@ -61,8 +65,8 @@ export function WellnessChart({name,short,others=[],series,metric,title,empty,su
  const days=series.total===1?' day':' days',recorded=(others.length&&!pressure?lines.map(line=>(line.short??line.name)+' '+line.series.recorded).join(', '):series.recorded)+' of '+series.total+days+' recorded';
  const extent=(line:Line)=>{const values=recordedIn(line).map(i=>valueAt(line,i)!);return values.length?'from '+formatValue(Math.min(...values),metric)+' to '+formatValue(Math.max(...values),metric):'not recorded';};
  const spoken=title+': '+recorded+(averaged&&', '+averaged)+', '+(others.length?lines.map(line=>line.name+' '+extent(line)).join(', '):extent(lines[0]!))+'. '+(metric==='steps'?'Days without a record are left blank.':'The line joins readings across days without one'+(gaps?', and is fainter where they are more than '+LONG_GAP_DAYS+' days apart.':'.'))+(trendDrawn?' The line over the bars is the '+trendName+' of recorded days.':'')+fixed.map(row=>' '+row.name+': '+row.value+'.').join('')+markLines.map(mark=>' '+mark.days+' of '+series.recorded+' recorded days at or above '+formatValue(mark.steps,metric)+'.').join('');
- const first=headline(summary),other=others[0]?headline(others[0].summary):null;
- const headings=pressure?[{name:'',value:first&&other?formatPressure(first.value,other.value):'Not recorded',note:first?.note}]:lines.map(line=>{const head=headline(line.summary);return {name:others.length?line.name:'',value:head?formatValue(head.value,metric):'Not recorded',note:head?.note};});
+ const first=headline(summary,metric),other=others[0]?headline(others[0].summary,metric):null;
+ const headings=pressure?[{name:'',value:first&&other?formatPressure(first.value,other.value):'Not recorded',note:first?.note}]:lines.map(line=>{const head=headline(line.summary,metric);return {name:others.length?line.name:'',value:head?formatValue(head.value,metric):'Not recorded',note:head?.note};});
  const show=(index:number)=>{setPicked(index);setShown(true);};
  const follow=(event:PointerEvent<HTMLDivElement>)=>{const box=event.currentTarget.getBoundingClientRect();if(box.width<=0)return;const across=(event.clientX-box.left)/box.width*100;show(stops.reduce((best,i)=>Math.abs(x(i)-across)<Math.abs(x(best)-across)?i:best,stops[0]!));};
  const keys=(event:KeyboardEvent<HTMLDivElement>)=>{
@@ -74,7 +78,9 @@ export function WellnessChart({name,short,others=[],series,metric,title,empty,su
  const edge=(day:string,after:number)=>{const i=points.findIndex(p=>p.to>=day),p=points[i]!;return Math.max(0,Math.min(100,x(i)+slot*((span(p.from,day)-1+after)/span(p.from,p.to)-.5)));};
  const segment=(from:number,to:number,a:number,b:number,key:string,className:string)=><line key={key} className={className} x1={pc(x(from))} y1={y(a)} x2={pc(x(to))} y2={y(b)}/>;
  const trendLines=(className:string)=>trend?.map((value,i,all)=>{const before=all[i-1];return value===null||before===null||before===undefined?null:segment(i-1,i,before,value,points[i]!.from,className);});
- const readings=(line:Line,n:number)=>{const own=recordedIn(line),start=own[0];return start===undefined?null:<g key={n}>{line.enters!==null&&<line className={lineClass(n,line.enters.long)} x1="0" y1={y(line.enters.value)} x2={pc(x(start))} y2={y(valueAt(line,start)!)}/>}{own.slice(1).map((i,before)=>segment(own[before]!,i,valueAt(line,own[before]!)!,valueAt(line,i)!,points[i]!.from,lineClass(n,joins[n]![before+1])))}{own.map(i=><Mark key={points[i]!.from} n={n} x={pc(x(i))} y={y(valueAt(line,i)!)} r={shown&&i===at?6:own.length===1?5:own.length>60?2.5:4} picked={shown&&i===at}/>)}</g>;};
+ const readings=(line:Line,n:number)=>{const own=recordedIn(line),start=own[0],crowded=metric==='weightG'&&own.length>CROWDED;return start===undefined?null:<g key={n}>{line.enters!==null&&<line className={lineClass(n,line.enters.long)} x1="0" y1={y(line.enters.value)} x2={pc(x(start))} y2={y(valueAt(line,start)!)}/>}{own.slice(1).map((i,before)=>segment(own[before]!,i,valueAt(line,own[before]!)!,valueAt(line,i)!,points[i]!.from,lineClass(n,joins[n]![before+1])))}{own.map((i,k)=>
+  // A crowded line keeps the picked point, the newest one and those beside a long gap.
+  crowded&&!(shown&&i===at)&&!joins[n]![k]&&joins[n]![k+1]===false?null:<Mark key={points[i]!.from} n={n} x={pc(x(i))} y={y(valueAt(line,i)!)} r={shown&&i===at?6:own.length===1?5:own.length>60?2.5:4} picked={shown&&i===at}/>)}</g>;};
  // A single point is named on the graph, on the side away from the nearest points of the other lines.
  const label=(line:Line,n:number)=>{
   const i=lonePoint(line.series);if(i===null||!line.short)return null;
@@ -103,7 +109,7 @@ export function WellnessChart({name,short,others=[],series,metric,title,empty,su
     {shown&&<div className="wellness-tooltip" data-side={x(at)>50?'left':'right'} style={{'--at':pc(x(at)),'--clear':pc(metric==='steps'?bar/2:0)} as CSSProperties}><strong>{formatPoint(point,unit)}</strong>{[...measured,...fixed].map(row=><span key={row.kind}><Key kind={row.kind}/><span>{row.name}{row.note&&<small>{row.note}</small>}</span><b>{row.value}</b></span>)}</div>}
    </div>
    {counts.length>0&&<div className="wellness-reached" aria-hidden="true">{counts.map(({mark,top,text})=><span key={mark.steps} style={{top}} title={mark.days+' of '+series.recorded+' recorded days at or above '+formatValue(mark.steps,metric)}>{text}</span>)}</div>}
-   <div className="wellness-dates" aria-hidden="true">{dateMarks(points.length).map(i=>{const [top,bottom]=axisDate(points[i]!.from,unit,series.total>300);return <span key={i} style={{left:pc(x(i))}}><span>{top}</span><span>{bottom}</span></span>;})}</div></div>
+   <div className="wellness-dates" aria-hidden="true">{dateMarks(points.length).map(i=>{const [top,bottom]=axisDate(points[i]!.from,unit,dated);return <span key={i} style={{left:dated&&unit==='day'?'min('+pc(x(i))+',100% - 8px)':pc(x(i))}}><span>{top}</span><span>{bottom}</span></span>;})}</div></div>
   <p className="wellness-hidden" id={id}>{spoken}</p>
   {(legend.length>1||metric==='steps'&&averaged!=='')&&<p className="wellness-legend">{legend.map(({kind,text})=><span key={kind}><Key kind={kind}/>{text}</span>)}</p>}
  </figure>;

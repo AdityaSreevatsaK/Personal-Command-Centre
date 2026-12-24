@@ -235,9 +235,20 @@ test('CSV: sugar and blood pressure columns are optional and pressure stays pair
 });
 test('the figure above a graph averages the recorded days of the period, and a lone reading is not an average',()=>{
  const day=(date,fbs)=>({date,weightG:null,steps:null,...(fbs===undefined?{}:{fbs})}),days=[day('2026-01-01',200),day('2026-01-09',90),day('2026-01-11'),day('2026-01-12',101)];
- a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12')),{value:96,note:'Average of 2 recorded days'});
- a.deepEqual(headline(summarise(days.slice(0,3),'fbs',7,'2026-01-12')),{value:90,note:'9 Jan 2026'});
- a.equal(headline(summarise(days,'pp',7,'2026-01-12')),null);
+ a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12'),'fbs'),{value:96,note:'Average of 2 recorded days'});
+ a.deepEqual(headline(summarise(days.slice(0,3),'fbs',7,'2026-01-12'),'fbs'),{value:90,note:'9 Jan 2026'});
+ a.equal(headline(summarise(days,'pp',7,'2026-01-12'),'pp'),null);
+});
+test('weight is never averaged: the figure is the last reading and every point is a real one at its own date',()=>{
+ // Two readings share a week and a month, and the whole period is long enough to group other metrics by month.
+ const today='2026-06-30',days=[['2022-01-03',70000],['2026-06-01',64000],['2026-06-02',61000],['2026-06-29',63500],['2026-06-30',null]].map(([date,weightG])=>({date,weightG,steps:5000}));
+ a.equal(buildSeries(days,'steps','all',today).unit,'month');
+ for(const [range,from] of [['all',0],[30,1],[7,3]]){
+  const series=buildSeries(days,'weightG',range,today),expected=days.slice(from,4).map(day=>[day.date,day.date,day.weightG]);
+  a.deepEqual(series.points.filter(point=>point.value!==null).map(point=>[point.from,point.to,point.value]),expected,String(range));
+  a.equal(series.recorded,expected.length);
+  a.deepEqual(headline(summarise(days,'weightG',range,today),'weightG'),{value:63500,note:'29 Jun 2026'},String(range));
+ }
 });
 test('a week names every day, longer views name both ends, and every bar stays inside the graph',()=>{
  a.deepEqual(dateMarks(7),[0,1,2,3,4,5,6]);
