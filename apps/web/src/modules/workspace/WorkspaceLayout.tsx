@@ -51,7 +51,8 @@ function storedSky():SkyStyle{try{return skyStyle(localStorage.getItem(skyKey));
 function rememberSky(value:SkyStyle){try{localStorage.setItem(skyKey,value);}catch{/* appearance only */}}
 const catalogue:readonly Destination[]=[
  {id:'intelligence',title:'News',description:'Your latest briefings',icon:'news'},
- {id:'calendar',title:'Festivals',description:'Dates to remember',icon:'calendar'},
+ {id:'calendar',title:'Festivals',description:'Festivals and public holidays',icon:'festivals'},
+ {id:'google-calendar',title:'Calendar',description:'Your Google Calendar events',icon:'calendar'},
  {id:'productivity',title:'Planner',description:'Tasks and goals',icon:'planner'},
  {id:'notes',title:'Notes',description:'Your private notes',icon:'notes'},
  {id:'prompts',title:'Prompt Library',description:'Reusable private prompts',icon:'prompts'},
@@ -63,7 +64,7 @@ const catalogue:readonly Destination[]=[
 // Reached from the homepage and footer, not listed in the menu. Always available.
 const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather',title:'Weather',content:<WeatherPage client={weather}/>},{id:'credits',title:'Credits',content:<CreditsPage/>}];
 // These pages reload when opened again, so a hidden one is not kept.
-const discarded=['intelligence','calendar','automation','notes','prompts','github','weather','credits'];
+const discarded=['intelligence','calendar','google-calendar','automation','notes','prompts','github','weather','credits'];
 const address=()=>({pathname:window.location.pathname,hash:window.location.hash});
 const menuIcon=(id:string)=>id==='github'?'openitems':catalogue.find(item=>item.id===(id==='health-medical'?'health':id))?.icon??'applications';
 const festivalPicture=(festival:Festival):string|null=>festivalImage(festival.id)?.src??null;

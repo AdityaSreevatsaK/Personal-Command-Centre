@@ -1,29 +1,29 @@
 // Blood sugar and blood pressure: the latest readings, their trends and their words.
 import React from 'react';
-import type {Vital,WellnessDay} from '../../../../api/src/modules/health/wellness';
+import type {SugarRange,Vital,WellnessDay} from '../../../../api/src/modules/health/wellness';
 import {buildSeries,carriedIn,formatDay,formatPressure,formatValue,ratePressure,rateSugar,rangeStart,summarise,type Rating,type WellnessRange} from './wellness-series';
 import {WellnessChart} from './WellnessChart';
-const SUGAR=[{metric:'fbs',name:'FBS'},{metric:'pp',name:'PP'}] as const;
-export const hasSugar=(day:WellnessDay)=>day.fbs!==undefined||day.pp!==undefined;
+const SUGAR=[{metric:'fbs',name:'FBS',full:'Fasting (FBS)'},{metric:'pp',name:'PP',full:'Post meal (PP)'},{metric:'rbs',name:'RBS',full:'Random (RBS)'}] as const;
+export const hasSugar=(day:WellnessDay)=>SUGAR.some(({metric})=>day[metric]!==undefined);
 export const hasPressure=(day:WellnessDay)=>day.systolic!==undefined;
 export function Level({rating}:{rating:Rating}){return <span className="wellness-level" data-level={rating.level}>{rating.label}</span>;}
 export function Figure({label,value,detail,rating=null}:{label:string;value:string;detail?:string|undefined;rating?:Rating|null}){return <div className="wellness-figure"><dt>{label}</dt><dd>{value}{rating&&<Level rating={rating}/>}{detail&&<small>{detail}</small>}</dd></div>;}
 // The readings of a day in words, for questions that must name what they change.
 export const vitalsText=(day:WellnessDay)=>SUGAR.map(({metric,name})=>day[metric]===undefined?'':' '+name+': '+formatValue(day[metric]!,metric)+'.').join('')+(hasPressure(day)?' Blood pressure: '+formatPressure(day.systolic!,day.diastolic!)+'.':'');
-export function SugarCell({day}:{day:WellnessDay}){
+export function SugarCell({day,rbsRange}:{day:WellnessDay;rbsRange:SugarRange|undefined}){
  if(!hasSugar(day))return <>Not recorded</>;
- return <>{SUGAR.map(({metric,name})=>day[metric]===undefined?null:<span key={metric} className="wellness-vital">{name} {day[metric]}<Level rating={rateSugar(day[metric]!,metric)}/></span>)}</>;
+ return <>{SUGAR.map(({metric,name})=>{const value=day[metric];if(value===undefined)return null;const rating=rateSugar(value,metric,rbsRange);return <span key={metric} className="wellness-vital">{name} {value}{rating&&<Level rating={rating}/>}</span>;})}</>;
 }
 export function PressureCell({day}:{day:WellnessDay}){
  if(!hasPressure(day))return <>Not recorded</>;
  return <span className="wellness-vital">{day.systolic}/{day.diastolic}<Level rating={ratePressure(day.systolic!,day.diastolic!)}/></span>;
 }
 // Readings are taken now and then, so the latest one is shown whatever its age.
-export function VitalFigures({days,today}:{days:readonly WellnessDay[];today:string}){
+export function VitalFigures({days,today,rbsRange}:{days:readonly WellnessDay[];today:string;rbsRange:SugarRange|undefined}){
  if(!days.some(day=>hasSugar(day)||hasPressure(day)))return null;
  const latest=(metric:Vital)=>summarise(days,metric,'all',today).latest,pressure=days.filter(hasPressure).at(-1);
- return <section className="wellness-panel" aria-label="Blood sugar and pressure"><h3>Blood sugar and pressure</h3>
-  <dl className="wellness-figures">{SUGAR.map(({metric,name})=>{const last=latest(metric);return <Figure key={metric} label={'Latest '+name} value={last?formatValue(last.value,metric):'Not recorded'} rating={last?rateSugar(last.value,metric):null} detail={last?formatDay(last.date):'Add an entry to see it'}/>;})}
+ return <section className="wellness-panel wellness-targets" aria-label="Blood sugar and pressure"><h3>Blood sugar and pressure</h3>
+  <dl className="wellness-figures">{SUGAR.map(({metric,name})=>{const last=latest(metric);return <Figure key={metric} label={'Latest '+name} value={last?formatValue(last.value,metric):'Not recorded'} rating={last?rateSugar(last.value,metric,rbsRange):null} detail={last?formatDay(last.date):'Add an entry to see it'}/>;})}
    <Figure label="Latest blood pressure" value={pressure?formatPressure(pressure.systolic!,pressure.diastolic!):'Not recorded'} rating={pressure?ratePressure(pressure.systolic!,pressure.diastolic!):null} detail={pressure?formatDay(pressure.date):'Add an entry to see it'}/>
   </dl></section>;
 }
@@ -31,8 +31,9 @@ export function VitalCharts({days,range,today,period}:{days:readonly WellnessDay
  const start=rangeStart(days,range,today),of=(metric:Vital)=>({series:buildSeries(days,metric,range,today),summary:summarise(days,metric,range,today),enters:carriedIn(days,metric,start,today)});
  const sugar=days.some(hasSugar),pressure=days.some(hasPressure),empty='No reading recorded '+period+'.';
  if(!sugar&&!pressure)return null;
+ const sugars=SUGAR.map(({metric,name,full})=>({name:full,short:name,...of(metric)}));
  return <div className="wellness-charts">
-  {sugar&&<section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...of('fbs')} metric="fbs" title="Blood sugar" name="Fasting (FBS)" second={{name:'Post meal (PP)',...of('pp')}} empty={empty}/></section>}
-  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...of('systolic')} metric="systolic" title="Blood pressure" name="Systolic (upper number)" second={{name:'Diastolic (lower number)',...of('diastolic')}} empty={empty}/></section>}
+  {sugar&&<section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...sugars[0]!} others={sugars.slice(1)} metric="fbs" title="Blood sugar" empty={empty}/></section>}
+  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...of('systolic')} metric="systolic" title="Blood pressure" name="Systolic (upper)" others={[{name:'Diastolic (lower)',...of('diastolic')}]} empty={empty}/></section>}
  </div>;
 }

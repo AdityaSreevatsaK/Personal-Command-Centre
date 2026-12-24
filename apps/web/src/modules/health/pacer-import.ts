@@ -8,8 +8,8 @@ import {MAX_IMPORT_MONTHS,MAX_IMPORT_ROWS,monthOf,validPressure,validReading,typ
 export type DateFormat='ISO'|'DMY'|'MDY';
 export type WeightUnit='kg'|'lb'|'g';
 export type StepsRule='SUM'|'MAX';
-export type PacerMapping=Readonly<{dateColumn:number;stepsColumn:number|null;weightColumn:number|null;fbsColumn?:number|null;ppColumn?:number|null;systolicColumn?:number|null;diastolicColumn?:number|null;dateFormat:DateFormat;weightUnit:WeightUnit;today:string;stepsRule?:StepsRule|null}>;
-export type PacerIssue=Readonly<{line:number;code:'INVALID_DATE'|'FUTURE_DATE'|'INVALID_STEPS'|'INVALID_WEIGHT'|'INVALID_FBS'|'INVALID_PP'|'INVALID_PRESSURE'|'EMPTY'|'REPEATED'|'CONFLICT'|'UNEVEN'|'DAY_LEFT_OUT'|'TOTAL_TOO_HIGH'}>;
+export type PacerMapping=Readonly<{dateColumn:number;stepsColumn:number|null;weightColumn:number|null;fbsColumn?:number|null;ppColumn?:number|null;rbsColumn?:number|null;systolicColumn?:number|null;diastolicColumn?:number|null;dateFormat:DateFormat;weightUnit:WeightUnit;today:string;stepsRule?:StepsRule|null}>;
+export type PacerIssue=Readonly<{line:number;code:'INVALID_DATE'|'FUTURE_DATE'|'INVALID_STEPS'|'INVALID_WEIGHT'|'INVALID_FBS'|'INVALID_PP'|'INVALID_RBS'|'INVALID_PRESSURE'|'EMPTY'|'REPEATED'|'CONFLICT'|'UNEVEN'|'DAY_LEFT_OUT'|'TOTAL_TOO_HIGH'}>;
 export type CsvRecord=Readonly<{line:number;cells:readonly string[]}>;
 // Heading is the position in records of the row that looks like the column names.
 export type CsvFile=Readonly<{records:readonly CsvRecord[];heading:number}>;
@@ -137,8 +137,8 @@ export function repeatedStepDays(table:CsvTable,o:Pick<PacerMapping,'dateColumn'
  return [...days.values()].filter(rows=>rows.size>1).length;
 }
 export function normalisePacer(table:CsvTable,o:PacerMapping):Readonly<{rows:readonly ImportRow[];issues:readonly PacerIssue[];combinedDays:number}>{
- const fbs=o.fbsColumn??null,pp=o.ppColumn??null,systolic=o.systolicColumn??null,diastolic=o.diastolicColumn??null;
- const columns=[o.dateColumn,o.stepsColumn,o.weightColumn,fbs,pp,systolic,diastolic].filter((x):x is number=>x!==null);
+ const fbs=o.fbsColumn??null,pp=o.ppColumn??null,rbs=o.rbsColumn??null,systolic=o.systolicColumn??null,diastolic=o.diastolicColumn??null;
+ const columns=[o.dateColumn,o.stepsColumn,o.weightColumn,fbs,pp,rbs,systolic,diastolic].filter((x):x is number=>x!==null);
  if((systolic===null)!==(diastolic===null))throw new CsvError('Choose both blood pressure columns, or neither.');
  if(!date(o.today)||columns.length<2||new Set(columns).size!==columns.length||columns.some(c=>!Number.isInteger(c)||c<0||c>=table.header.length))throw new CsvError('Choose a day column and a different column for each value.');
  const rule=o.stepsColumn===null?null:o.stepsRule??null;
@@ -162,7 +162,7 @@ export function normalisePacer(table:CsvTable,o:PacerMapping):Readonly<{rows:rea
   if(rule){const same=JSON.stringify(cells);if(seen.has(same)){issue('REPEATED',line);continue;}seen.add(same);}
   let empty=true;
   const cell=(column:number|null)=>column===null?'':cells[column]!.trim();
-  for(const [column,metric,invalid] of [[o.stepsColumn,'steps','INVALID_STEPS'],[o.weightColumn,'weightG','INVALID_WEIGHT'],[fbs,'fbs','INVALID_FBS'],[pp,'pp','INVALID_PP']] as const){
+  for(const [column,metric,invalid] of [[o.stepsColumn,'steps','INVALID_STEPS'],[o.weightColumn,'weightG','INVALID_WEIGHT'],[fbs,'fbs','INVALID_FBS'],[pp,'pp','INVALID_PP'],[rbs,'rbs','INVALID_RBS']] as const){
    const raw=cell(column);if(!raw)continue;empty=false;
    const value=readValue(raw,metric,o.weightUnit);
    if(value===null){issue(invalid,line);if(metric==='steps'&&rule)incomplete.add(day);continue;}
