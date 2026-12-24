@@ -39,15 +39,20 @@
 .gateway .gw-skeleton{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:.6rem;margin-top:.7rem}
 .gateway .gw-skeleton span{height:90px;border-radius:9px;background:var(--surface-2,var(--pale,Canvas));border:1px solid var(--border,GrayText)}
 .gateway .gw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-/* Application tiles: categories sit side by side so the whole directory fits one screen. */
+/* One panel per category, on a grid of one to four columns. The panel is the only outlined shape, and
+   panels stand further apart than the tiles inside them, so each group reads as one thing. */
 .gateway .gw-manage{display:grid;gap:.6rem;border:1px solid var(--border,GrayText);background:var(--surface,Canvas);padding:.8rem}
-.gateway .gw-groups{display:flex;flex-wrap:wrap;align-items:flex-start;gap:1.1rem 1.75rem}
-.gateway .gateway-category{max-width:100%}
-.gateway .gw-category-heading{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.4rem}
-.gateway .gw-category-heading h3{font:600 .85rem/1.3 system-ui,sans-serif;color:var(--muted,CanvasText);overflow-wrap:anywhere}
-.gateway .gateway-category ul{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.6rem}
-.gateway .gw-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:.4rem;width:7rem;padding:.75rem .4rem .6rem;text-align:center;background:var(--surface,Canvas);border:1px solid var(--border,GrayText);border-radius:14px;overflow-wrap:anywhere}
-.gateway .gw-card:hover,.gateway .gw-card:focus-within{border-color:var(--accent,Highlight)}
+.gateway.gw-library{container-type:inline-size;--gw-gap:1.25rem;--gw-pad:.9rem;--gw-tile-gap:.25rem}
+.gateway .gw-groups{display:grid;align-items:start;gap:var(--gw-gap)}
+.gateway.gw-library>:is(.gw-groups,.gateway-category){margin-top:.4rem}
+.gateway .gateway-category{padding:var(--gw-pad);background:var(--surface,Canvas);border:1px solid var(--border,GrayText);border-radius:var(--panel-radius,18px)}
+.gateway .gw-category-heading{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:0 .35rem .5rem}
+.gateway .gw-category-heading h3{font:600 1.15rem/1.3 Georgia,serif;color:var(--text,CanvasText);overflow-wrap:anywhere}
+.gateway .gateway-category>p{margin:0 .35rem;color:var(--muted,CanvasText)}
+/* At least three tiles in a row, however narrow the screen. */
+.gateway .gateway-category ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(31%,7rem),1fr));gap:var(--gw-tile-gap)}
+.gateway .gw-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:.4rem;padding:.6rem .35rem .5rem;text-align:center;border:1px solid transparent;border-radius:14px;overflow-wrap:anywhere}
+.gateway .gw-card:hover,.gateway .gw-card:focus-within{border-color:var(--accent,Highlight);background:var(--pale,Canvas)}
 .gateway .gw-card:has(.gw-card-link:focus-visible){outline:2px solid var(--accent,Highlight);outline-offset:2px}
 .gateway .gw-icon{display:grid;place-items:center;width:3rem;height:3rem;border-radius:13px;background:hsl(var(--gw-hue) 55% 30%);color:#fff;font:600 1.15rem/1 system-ui,sans-serif}
 /* Logos sit on white so dark marks stay visible in the dark theme. */
@@ -67,9 +72,20 @@
 @media(hover:none){.pcc-workspace .gateway:not(.gw-managing) .gw-card .gw-star[aria-pressed=false]{display:none}}
 .gateway .gw-card-actions{position:relative;z-index:1;justify-content:center}
 .gateway .gw-card-actions button{font-size:.72rem;padding:.25rem .45rem;min-height:32px}
-.gateway.gw-managing .gateway-category{flex-basis:100%}
-.gateway.gw-managing .gw-card{width:9rem}
-@media(max-width:600px){.gateway .gw-header h2{width:100%}.gateway .gw-header label{flex:1 1 8rem}.gateway .gw-header .gw-search{flex-basis:100%}.gateway .gw-header select{width:100%}.gateway .gateway-category ul{gap:.45rem}.gateway .gw-card{width:6.5rem}.gateway .gateway-forms fieldset label{flex-basis:100%}.gateway .gateway-forms fieldset label:has(input[type=number]){flex-basis:5rem}}
+/* A category of more than three applications takes two columns. Its tiles keep the width they have in
+   one column, and every name has room for two lines, so tiles are the same size in every panel. */
+@container (min-width:44rem){
+ .gw-library:not(.gw-managing) .gw-groups .gw-card-name{min-height:2.6em}
+ .gw-library:not(.gw-managing) .gw-groups{grid-template-columns:repeat(var(--gw-columns,2),minmax(0,1fr))}
+ .gw-library:not(.gw-managing) .gw-groups ul{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .gw-library:not(.gw-managing) .gateway-category:has(.gw-card:nth-child(4)){grid-column:span 2}
+ .gw-library:not(.gw-managing) .gw-groups ul:has(.gw-card:nth-child(4)){grid-template-columns:repeat(6,calc((100% - var(--gw-gap) - 2*var(--gw-pad) - 2px - 4*var(--gw-tile-gap))/6))}
+}
+@container (min-width:66rem){.gateway .gw-groups{--gw-columns:3}}
+@container (min-width:88rem){.gateway .gw-groups{--gw-columns:4}}
+/* While editing, each tile carries its own buttons, so every category takes the whole width. */
+.gateway.gw-managing .gateway-category ul{grid-template-columns:repeat(auto-fill,minmax(min(100%,9rem),1fr))}
+@media(max-width:600px){.gateway .gw-header h2{width:100%}.gateway .gw-header label{flex:1 1 8rem}.gateway .gw-header .gw-search{flex-basis:100%}.gateway .gw-header select{width:100%}.gateway.gw-library{--gw-gap:.9rem;--gw-pad:.7rem}.gateway .gw-card{padding-inline:.15rem}.gateway .gateway-forms fieldset label{flex-basis:100%}.gateway .gateway-forms fieldset label:has(input[type=number]){flex-basis:5rem}}
 
 /* Homepage surfaces. */
 .gateway .gw-empty,.gateway .gateway-forms,.gateway .gw-manage,.gateway .gw-utility>section{border-radius:var(--panel-radius,18px)}
