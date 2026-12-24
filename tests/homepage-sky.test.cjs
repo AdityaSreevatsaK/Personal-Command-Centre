@@ -23,8 +23,13 @@ const now=ist('2027-01-10','09:00'),headline=(id,category,date,kind='publisher_h
 const view=(items,status='fresh',calendar=[])=>({version:2,briefing:items?{freshness:{status,observedAt:new Date(now-3600000).toISOString()},coverage:'partial',data:{items}}:{freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null},calendar:{data:calendar}});
 test('a quiet day has no lead instead of filler',()=>{const r=homeHeadlines(view([headline('a','national','2027-01-10')]),now);assert.equal(r.state,'current');assert.equal(r.lead,null);assert.deepEqual(r.more,[]);});
 test('old or missing coverage is labelled, never hidden as current',()=>{assert.equal(homeHeadlines(view(null),now),null);assert.equal(homeHeadlines(view([headline('a','national','2027-01-09')],'stale'),now).state,'older');assert.equal(homeHeadlines(view([headline('a','national','2027-01-09')]),now+2*86400000).state,'older');});
-test('the headline festival is any reviewed one today or next, and only major ones follow',()=>{const rows=[festival('christmas-2026','2026-12-25'),festival('christmas-eve-2026','2026-12-24'),festival('datta-jayanti-2026','2026-12-23'),festival('ellu-amavasya','2027-01-07'),festival('makara-sankranti','2027-01-15')],ids=at=>upcomingFestivals(view(null,'fresh',rows),at).map(f=>f.festival.id+':'+f.days);assert.deepEqual(ids(ist('2026-12-23','23:59')),['datta-jayanti-2026:0','christmas-2026:2','makara-sankranti:23']);assert.deepEqual(ids(ist('2026-12-24','00:00')),['christmas-eve-2026:0','christmas-2026:1','makara-sankranti:22']);const shared=upcomingFestivals(view(null,'fresh',[festival('ugadi-holiday','2027-04-07'),festival('huttari','2027-04-07'),festival('yugadi','2027-04-07')]),now)[0];assert.equal(shared.festival.id,'yugadi');assert.deepEqual(shared.sameDay,['huttari']);});
-test('next festival counts IST days and skips past rows',()=>{const rows=[festival('republic-day','2027-01-12'),festival('ratha-saptami','2027-01-13'),festival('makara-sankranti','2027-01-15'),festival('christmas','2027-12-25')];let r=upcomingFestivals(view(null,'fresh',rows),now)[0];assert.equal(r.festival.id,'republic-day');assert.equal(r.days,2);r=upcomingFestivals(view(null,'fresh',rows),now)[1];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.title,'Makara Sankranti');assert.equal(r.days,5);r=upcomingFestivals(view(null,'fresh',rows),ist('2027-01-15','00:01'))[0];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.days,0);assert.equal(upcomingFestivals(view(null,'fresh',rows),ist('2027-01-16','00:01'))[0].festival.id,'christmas');assert.equal(upcomingFestivals(view(null,'fresh',rows),ist('2027-12-26','08:00')).length,0);});
+test('the festival card lists Hindu festivals only: the next of any size, then major ones',()=>{const card=(rows,at)=>upcomingFestivals(view(null,'fresh',rows),at).map(f=>[f.festival.id,f.days,...f.sameDay]),reviewed=reviewedKarnatakaCalendar(ist('2026-12-24','09:00'));
+ assert.deepEqual(card(reviewed,ist('2026-12-23','23:59')),[['datta-jayanti-2026',0],['makara-sankranti',23],['maha-shivaratri',73]]);
+ assert.deepEqual(card(reviewed,ist('2026-12-24','00:00')),[['ellu-amavasya',14],['makara-sankranti',22],['maha-shivaratri',72]]);
+ // The leave row for Ugadi never leads or repeats the festival, and another religion's never joins a shared day.
+ assert.deepEqual(card([festival('ugadi-holiday','2027-04-07'),festival('good-friday','2027-04-07'),festival('huttari','2027-04-07'),festival('yugadi','2027-04-07')],now),[['yugadi',87,'huttari']]);
+ assert.deepEqual(card([festival('christmas','2027-12-25'),festival('republic-day','2027-01-26')],now),[]);});
+test('next festival counts IST days and skips past rows',()=>{const rows=[festival('ratha-saptami','2027-01-12'),festival('madhva-navami','2027-01-13'),festival('makara-sankranti','2027-01-15')],at=when=>upcomingFestivals(view(null,'fresh',rows),when);let r=at(now)[0];assert.equal(r.festival.id,'ratha-saptami');assert.equal(r.days,2);r=at(now)[1];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.title,'Makara Sankranti');assert.equal(r.days,5);r=at(ist('2027-01-15','00:01'));assert.equal(r.length,1);assert.equal(r[0].festival.id,'makara-sankranti');assert.equal(r[0].days,0);assert.equal(at(ist('2027-01-16','00:01')).length,0);});
 test('the festival card names the full date and adds only a different year',()=>{assert.equal(festivalDay('2027-01-15',now),'Friday, 15 January');assert.equal(festivalDay('2027-01-15',ist('2026-12-23','08:00')),'Friday, 15 January 2027');assert.deepEqual([0,1,23].map(countdown),['Today','Tomorrow','in 23 days']);});
 const settled=async(store,done=x=>!x.pending)=>{while(!done(store.getSnapshot()))await new Promise(next=>{const stop=store.subscribe(()=>{stop();next();});});return store.getSnapshot();};
 test('a failed summary retries within its budget and keeps the last good value labelled',async()=>{
@@ -143,6 +148,27 @@ test('week strip colours stay readable in every theme',()=>{
   const warm=rgb(darkThemes.includes('data-theme='+theme+']')?darkWarm:lightWarm),weekend=mix(warm,t.surface,share('weekend'));
   for(const [name,fore,back] of [['text',t.text,weekend],['secondary',t.subtext,weekend],['secondary today',t.subtext,t.pale],['weekend name',warm,weekend],['festival chip',warm,t.surface],['today label',t['accent-ink'],t.accent]])assert.ok(ratio(fore,back)>=4.5,theme+' '+name);
   for(const [name,mark] of [['day box',mix(t.subtext,t.surface,share('line'))],['weekend box',mix(warm,t.surface,share('weekend-line'))],['today box',t.accent]])assert.ok(ratio(mark,t.surface)>=3,theme+' '+name);
+ }
+});
+test('graph colours stand out from the panel and from each other, also with colour blindness',()=>{
+ const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8'),roles=['data','second','third','average','target','highlight'];
+ const linear=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).map(x=>{const v=parseInt(x,16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
+ const times=(m,v)=>m.map(row=>row.reduce((sum,x,i)=>sum+x*v[i],0)),lum=c=>times([[.2126,.7152,.0722]],c)[0];
+ const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+ // OKLab, scaled to 0-100.
+ const lab=c=>times([[21.04542553,79.3617785,-.40720468],[197.79984951,-242.8592205,45.05937099],[2.59040371,78.27717662,-80.8675766]],times([[.4122214708,.5363325363,.0514459929],[.2119034982,.6806995451,.1073969566],[.0883024619,.2817188376,.6299787005]],c).map(Math.cbrt));
+ // Machado, Oliveira and Fernandes (2009), full severity, applied to linear RGB.
+ const sight={normal:[[1,0,0],[0,1,0],[0,0,1]],protanopia:[[.152286,1.052583,-.204868],[.114503,.786281,.099216],[-.003882,-.048116,1.051998]],deuteranopia:[[.367322,.860646,-.227968],[.280085,.672501,.047413],[-.01182,.04294,.968881]],tritanopia:[[1.255528,-.076749,-.178779],[-.078411,.930809,.147602],[.004733,.691367,.3039]]};
+ const palettes=[...css.matchAll(/\.pcc-workspace\[data-theme=(\w+)\]\{([^}]*)\}/g)];assert.ok(palettes.length>=6);
+ for(const [,theme,body] of palettes){
+  const token=name=>linear(body.match(new RegExp('--'+name+':(#[0-9a-f]+)'))[1]),marks=roles.map(role=>token('chart-'+role));
+  marks.forEach((mark,i)=>assert.ok(ratio(mark,token('surface'))>=3,theme+' '+roles[i]+' on the panel'));
+  // Step bars also cross the two shaded areas.
+  for(const name of ['green','orange'])assert.ok(ratio(token('chart-data'),token('chart-band-'+name))>=3,theme+' step bars on '+name);
+  for(const [name,matrix] of Object.entries(sight)){
+   const seen=marks.map(mark=>lab(times(matrix,mark).map(v=>Math.min(1,Math.max(0,v)))));
+   seen.forEach((a,i)=>seen.slice(0,i).forEach((b,j)=>assert.ok(Math.hypot(...a.map((v,k)=>v-b[k]))>=8,[theme,name,roles[i],roles[j]].join(' '))));
+  }
  }
 });
 test('theme colour pairs stay readable and hover never removes a button fill',()=>{

@@ -2,9 +2,9 @@
 // rules for combining days. Pure functions: no storage, network or logging.
 // The limits are technical bounds, not clinical ranges or advice.
 import {date,opaque,validValue} from './domain';
-// Blood sugar (fasting and post prandial) is in mg/dL, blood pressure in mmHg.
+// Blood sugar (fasting, post prandial and random) is in mg/dL, blood pressure in mmHg.
 // Technical input limits that catch a slip or another unit; not clinical ranges.
-export const VITALS={fbs:{min:10,max:1000},pp:{min:10,max:1000},systolic:{min:40,max:300},diastolic:{min:20,max:200}} as const;
+export const VITALS={fbs:{min:10,max:1000},pp:{min:10,max:1000},rbs:{min:10,max:1000},systolic:{min:40,max:300},diastolic:{min:20,max:200}} as const;
 export type Vital=keyof typeof VITALS;
 export const VITAL_KEYS=Object.freeze(Object.keys(VITALS)) as readonly Vital[];
 export type WellnessMetric='weightG'|'steps'|Vital;
@@ -17,7 +17,11 @@ export const validReading=(metric:WellnessMetric,v:unknown):v is number=>metric=
 export const validPressure=(systolic:unknown,diastolic:unknown)=>systolic===undefined?diastolic===undefined:typeof systolic==='number'&&typeof diastolic==='number'&&systolic>diastolic;
 // Height and targets are per profile and sealed together with its name. Null means not set.
 export type BodyTargets=Readonly<{heightMm:number|null;targetWeightG:number|null;targetSteps:number|null}>;
-export type WellnessProfile=Readonly<{id:string;slot:1|2;name:string;revision:number}>&BodyTargets;
+// The person's own good range for random sugar, in mg/dL, both ends included. A profile
+// without one has no such key at all, so profiles saved before it are unchanged.
+export type SugarRange=Readonly<{low:number;high:number}>;
+export type ProfileContent=Readonly<{name:string;rbsRange?:SugarRange}>&BodyTargets;
+export type WellnessProfile=Readonly<{id:string;slot:1|2;revision:number}>&ProfileContent;
 export type WellnessOverview=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profiles:readonly WellnessProfile[]}>;
 // Days are stored one calendar month to a record, so each month has one revision.
 export type WellnessDays=Readonly<{profileId:string;revisions:Readonly<Record<string,number>>;days:readonly WellnessDay[]}>;
@@ -49,6 +53,9 @@ const optionalDate=(v:unknown):v is string|null=>v===null||date(v);
 export const NO_TARGETS:BodyTargets=Object.freeze({heightMm:null,targetWeightG:null,targetSteps:null});
 // Technical input limits that catch a wrong unit; not clinical ranges.
 export const HEIGHT_MM={min:500,max:3000} as const;
+// Random sugar outside these limits is labelled Low or High for everyone, so a personal
+// range stays inside them.
+export const RBS_RANGE={min:70,max:199} as const;
 export const monthOf=(day:string)=>day.slice(0,7);
 // The day currently in progress in India, which is where the owner's days are counted.
 export const wellnessToday=(now:number)=>new Date(now+19800000).toISOString().slice(0,10);
@@ -60,15 +67,28 @@ export function decodeTargets(v:unknown):BodyTargets|null{
  if(targetWeightG!==null&&!validValue('weightG',targetWeightG)||targetSteps!==null&&!(validValue('steps',targetSteps)&&targetSteps!==0))return null;
  return Object.freeze({heightMm:heightMm as number|null,targetWeightG:targetWeightG as number|null,targetSteps:targetSteps as number|null});
 }
-// The decrypted content of a stored profile. Profiles saved before targets hold only
-// a name, and a profile without any target is still written that way.
-export function decodeProfileContent(v:unknown):(Readonly<{name:string}>&BodyTargets)|null{
- if(exact(v,['name']))return validName(v.name)?{name:v.name,...NO_TARGETS}:null;
- if(!exact(v,['name','heightMm','targetWeightG','targetSteps'])||!validName(v.name))return null;
- const targets=decodeTargets({heightMm:v.heightMm,targetWeightG:v.targetWeightG,targetSteps:v.targetSteps});
- return targets?{name:v.name,...targets}:null;
+export function decodeSugarRange(v:unknown):SugarRange|null{
+ if(!exact(v,['low','high']))return null;
+ const {low,high}=v,inside=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=RBS_RANGE.min&&x<=RBS_RANGE.max;
+ return inside(low)&&inside(high)&&low<high?Object.freeze({low,high}):null;
 }
-export const encodeProfileContent=(name:string,{heightMm,targetWeightG,targetSteps}:BodyTargets)=>heightMm===null&&targetWeightG===null&&targetSteps===null?{name}:{name,heightMm,targetWeightG,targetSteps};
+// Names the range key only when it is present, for the exact shape checks.
+export const rangeKey=(v:unknown):readonly string[]=>v&&typeof v==='object'&&Object.hasOwn(v,'rbsRange')?['rbsRange']:[];
+// The decrypted content of a stored profile. Profiles saved before targets hold only
+// a name, and a profile without any target or range is still written that way.
+export function decodeProfileContent(v:unknown):ProfileContent|null{
+ if(exact(v,['name']))return validName(v.name)?{name:v.name,...NO_TARGETS}:null;
+ const ranged=rangeKey(v);
+ if(!exact(v,['name','heightMm','targetWeightG','targetSteps',...ranged])||!validName(v.name))return null;
+ const targets=decodeTargets({heightMm:v.heightMm,targetWeightG:v.targetWeightG,targetSteps:v.targetSteps});
+ if(!targets)return null;
+ if(!ranged.length)return {name:v.name,...targets};
+ const rbsRange=decodeSugarRange(v.rbsRange);return rbsRange?{name:v.name,...targets,rbsRange}:null;
+}
+export function encodeProfileContent({name,heightMm,targetWeightG,targetSteps,rbsRange}:ProfileContent){
+ if(rbsRange)return {name,heightMm,targetWeightG,targetSteps,rbsRange};
+ return heightMm===null&&targetWeightG===null&&targetSteps===null?{name}:{name,heightMm,targetWeightG,targetSteps};
+}
 export function decodeDay(v:unknown):WellnessDay|null{
  const taken=v&&typeof v==='object'?VITAL_KEYS.filter(key=>Object.hasOwn(v,key)):[];
  if(!exact(v,['date','weightG','steps',...taken])||!date(v.date)||v.weightG===null&&v.steps===null&&taken.length===0)return null;

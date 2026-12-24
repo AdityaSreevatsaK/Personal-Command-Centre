@@ -26,7 +26,7 @@ export function FestivalYear({rows,focusDate=null,filter,filterHref}:{rows:reado
    <div className="festival-copy"><p className="festival-away">{when.weekday} · {festivalDaysAway(e.date,now)}</p><h4>{filter==='all'?festivalName(e.title):festivalTitle(e)}</h4><p>{festivalDetail(e)[1]}</p>{leave?<p className="festival-leave">{leave}</p>:null}<p className="festival-refs">Source {references(e)}</p></div>
   </li>;};
  const month=(m:FestivalMonth)=><section className="festival-month" data-count={m.rows.length} key={m.month} aria-label={m.label}><h3>{m.label}</h3><ul className="festival-grid">{m.rows.map(item)}</ul></section>;
- return <section ref={page} className="festival-year" aria-label="Festival calendar">
+ return <section ref={page} className="festival-year" aria-label="Festival dates">
   {focusDate!==null&&!listed&&<p role="status" className="intel-notice">No reviewed festival is listed on {festivalDateParts(focusDate).day} {festivalDateParts(focusDate).month} {focusDate.slice(0,4)}.</p>}
   <header className="festival-year-head"><div><h3>{ended?'Earlier dates':'Coming up'}</h3><p>Bengaluru and Karnataka</p></div>{earlier.length>0&&!ended?<button type="button" className="festival-earlier" aria-expanded={open} aria-controls={earlierId} onClick={()=>setShowEarlier(x=>!x)}>{open?'Hide earlier dates':'Earlier dates'}</button>:null}</header>
   <div className="festival-filters" role="group" aria-label="Festival categories">{FILTERS.map(([key,label])=><ViewLink key={key} href={filterHref(key)} selected={filter===key}>{label}</ViewLink>)}</div>
