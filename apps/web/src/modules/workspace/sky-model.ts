@@ -1,19 +1,10 @@
 // Local sky for the homepage banner. Bengaluru coordinates and arithmetic only:
 // no location access, network request or stored history.
-const DAY=86400000,IST=330*60000,RAD=Math.PI/180,LATITUDE=12.97,LONGITUDE=77.59,ZONE_MERIDIAN=82.5;
-export type SkyPhase='dawn'|'day'|'dusk'|'night';
+// The time of day and the greeting are shared with the sign-in page.
+import {greetingAt,skyPhase,sunAt,sunTimes,type SkyPhase} from '../../../../../packages/shared-core/day-phase';
+export {greetingAt,sunTimes,type SkyPhase};
+const DAY=86400000,IST=330*60000,RAD=Math.PI/180;
 export type Sky=Readonly<{phase:SkyPhase;minute:number;sunrise:number;sunset:number;left:number;top:number;next:Readonly<{kind:'Sunrise'|'Sunset';minute:number}>;moon:number}>;
-// Minutes after IST midnight, accurate to a few minutes for this latitude.
-// `altitude` is the sun's height in degrees; -0.833 is the visible horizon.
-function sunAt(now:number,altitude:number):Readonly<{rising:number;setting:number}>{
- const local=new Date(now+IST),day=Math.floor((local.getTime()-Date.UTC(local.getUTCFullYear(),0,0))/DAY);
- const b=2*Math.PI*(day-81)/364,equation=9.87*Math.sin(2*b)-7.53*Math.cos(b)-1.5*Math.sin(b);
- const declination=23.45*Math.sin(b)*RAD,latitude=LATITUDE*RAD;
- const half=Math.acos((Math.sin(altitude*RAD)-Math.sin(latitude)*Math.sin(declination))/(Math.cos(latitude)*Math.cos(declination)))/RAD*4;
- const noon=720-4*(LONGITUDE-ZONE_MERIDIAN)-equation;
- return {rising:Math.round(noon-half),setting:Math.round(noon+half)};
-}
-export function sunTimes(now:number):Readonly<{sunrise:number;sunset:number}>{const {rising,setting}=sunAt(now,-0.833);return {sunrise:rising,sunset:setting};}
 // Day length in minutes, its change since yesterday, and the golden hours:
 // the sun between the horizon and 6 degrees above it.
 export function sunDay(now:number){
@@ -30,7 +21,7 @@ export function moonPath(phase:number,r=30):string{
 export function moonLimb(phase:number,r=33):string{return `M0 ${-r}A${r} ${r} 0 0 ${phase<0.5?1:0} 0 ${r}`;}
 export function skyAt(now:number):Sky{
  const local=new Date(now+IST),minute=local.getUTCHours()*60+local.getUTCMinutes(),{sunrise,sunset}=sunTimes(now);
- const phase:SkyPhase=minute<sunrise-40||minute>=sunset+40?'night':minute<sunrise+50?'dawn':minute<sunset-50?'day':'dusk';
+ const phase=skyPhase(now);
  const night=1440-sunset+sunrise,travelled=phase==='night'?((minute-sunset+1440)%1440)/night:(minute-sunrise)/(sunset-sunrise);
  const t=Math.min(0.97,Math.max(0.03,travelled));
  // Same quadratic curve as the drawn arc, as percentages of its box.
@@ -39,8 +30,6 @@ export function skyAt(now:number):Sky{
  return {phase,minute,sunrise,sunset,left,top,next,moon:moonPhase(now)};
 }
 export function clockLabel(minute:number):string{return ((Math.floor(minute/60)+11)%12+1)+':'+String(minute%60).padStart(2,'0')+(minute<720?' am':' pm');}
-// IST clock: night runs from midnight to 5 am.
-export function greetingAt(now:number):string{const hour=new Date(now+IST).getUTCHours();return hour<5?'Good night':hour<12?'Good morning':hour<17?'Good afternoon':'Good evening';}
 // Width of the greeting in ems of its serif face, rounded up, so CSS can size it to one line.
 export function greetingEms(text:string):number{
  let ems=0;
