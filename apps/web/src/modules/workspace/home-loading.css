@@ -11,6 +11,7 @@
 [data-hold=kept] .home-wait[data-shape]{min-height:0}
 /* The room kept for milestones stays below this card, so its lower half does not move up when they arrive. */
 .home-column[data-hold=kept]>.home-today[data-hold=kept]{flex-grow:0}
-@media(min-width:901px){.home-week[data-hold]>ol{flex:1}}
+/* Only today's row is there while the week waits, so it keeps its size. */
+@container (max-width:880px){.home-week[data-hold]>ol{align-content:start}}
 /* The planner's status line keeps its place when it turns into a warning. */
 .pcc-workspace .home-today>small.home-stale{margin:3px 0 -3px;padding:3px 10px;font-size:12.5px}

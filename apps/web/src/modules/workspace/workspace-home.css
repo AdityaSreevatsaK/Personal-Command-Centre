@@ -41,10 +41,19 @@
 
 /* Cards share one surface, one heading style and one row rhythm. */
 .pcc-workspace{--warm:#97402a;--warm-soft:#97402a17;--line:color-mix(in srgb,var(--subtext) 75%,var(--surface));--weekend:color-mix(in srgb,var(--warm) 11%,var(--surface));--weekend-line:color-mix(in srgb,var(--warm) 75%,var(--surface))}.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]){--warm:#f4b59c;--warm-soft:#f4b59c1f}
-.home-row{display:flex;flex-wrap:wrap;gap:var(--home-gap)}.home-row>*{flex:1 1 340px}.home-main{flex:7 1 560px}.home-side{flex:5 1 400px}.home-news{flex:9 1 620px}.home-news+.home-side{flex:4 1 340px}
-/* A card with only a short message takes its own row instead of stretching beside a tall one. */
-.home-news:not(:has(.home-stories),[data-briefing=loading]),.home-news:not(:has(.home-stories),[data-briefing=loading])+.home-side,.home-row:has(>.home-side>.weather-card[data-weather=unavailable])>*{flex-basis:100%}
-.home-column{display:flex;flex-direction:column;gap:var(--home-gap);min-width:0}.home-column>:first-child{flex-grow:1}
+.home-row{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap)}
+.home-column{display:flex;flex-direction:column;gap:var(--home-gap);min-width:0}.home-main>:first-child,.home-side>:last-child{flex-grow:1}
+@media(min-width:1061px){.home-row{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+ /* A card without a neighbour, or with only a short message, takes its own row. */
+ .home-row>:is(.home-side:first-child,section:last-child),.home-news:not(:has(.home-stories),[data-briefing=loading]),.home-news:not(:has(.home-stories),[data-briefing=loading])+.home-side{grid-column:1/-1}
+ /* Two columns that stack on their own, in reading order: the day, then weather and week, then News,
+    then festivals. News starts where the day ends. If the day is the longer one, the rows of Week
+    ahead share the difference, so the weather is never taller than its content. */
+ .home-row:has(>.home-main+.home-side+section){grid-template-rows:auto 1fr auto;row-gap:0;
+  &>.home-main{grid-area:1/1}&>.home-main+.home-side{grid-area:1/2/span 2}&>section{grid-area:2/1/span 2}&>section+.home-side{grid-area:3/2}&>section,&>section+.home-side{margin-top:var(--home-gap)}
+  &>section:last-child{grid-area:3/1/auto/-1}
+  /* A short message fits under the day, and the festivals then take the full row. */
+  &>.home-news:not(:has(.home-stories),[data-briefing=loading]){grid-area:2/1;&+.home-side{grid-column:1/-1}}}}
 .home-panel{min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding);box-shadow:var(--shadow)}
 .home-card-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap}
 .pcc-workspace .home-panel h3{font:500 25px/1.2 Georgia,serif;letter-spacing:-.02em;margin:0}
@@ -71,7 +80,8 @@
 .home-quick-due{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.pcc-workspace .home-quick .home-quick-due :is(button[type],input[type]){min-height:34px;padding:5px 14px;border-radius:99px;font-size:13px;background:transparent}.pcc-workspace .home-quick .home-quick-due button[type][aria-pressed=true]{background:var(--pale);border-color:var(--accent);font-weight:600}
 .home-panel .home-quick-status{margin-top:12px;color:var(--text);font-size:14px}.home-quick-status p{margin:0 0 10px;color:inherit}
 
-/* Seven days, seven boxes. Empty days stay quiet and drop out on narrow screens. */
+/* Seven days: seven boxes across a full row, or one row a day, without the empty days, in a narrower column. */
+.home-side{container-type:inline-size}.home-week{display:flex;flex-direction:column}.home-week>ol{flex:1}
 .home-panel ol{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
 .home-week ol>li{min-width:0;min-height:118px;padding:8px clamp(8px,.8vw,14px);border:1px solid var(--line);border-radius:14px}
 .home-week .home-week-day{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:0 0 10px;color:var(--subtext);font-size:13.5px}.home-week-number{font:500 25px/1 Georgia,serif;color:var(--text)}
@@ -93,6 +103,8 @@
 .home-stories li span{min-width:0}.home-stories li small{display:block;margin-top:4px;font-weight:400}.home-stories li .home-desk{margin:0 0 3px;font-weight:600}.home-stories li .news-image{flex:none;width:112px}
 .home-news .home-lead-story:not(:has(.news-image)) .home-lead{font-size:clamp(27px,2.7vw,44px);line-height:1.14}
 @media(min-width:760px){.home-stories[data-more=true]{grid-template-columns:minmax(0,11fr) minmax(0,10fr)}}
+/* On a light day the card is taller than its stories, so the rows and the lead picture take up the rest. */
+@media(min-width:1061px){.home-news,.home-lead-story,.home-stories ul{display:flex;flex-direction:column}.home-stories,.home-stories li{flex:1 0 auto}.home-news>button{align-self:flex-start}.home-lead-story .news-image{flex:1 0 auto;max-height:340px}}
 
 /* Festivals: the next one as a poster, the two after it as rows. */
 .home-panel.home-festivals{container-type:inline-size;display:flex;flex-direction:column;overflow:hidden;padding:0}.home-festivals-wait{min-height:320px;background:linear-gradient(120deg,#5b2b45,#8d4632);opacity:.35}
@@ -114,12 +126,12 @@
 .home-invite{display:grid;justify-items:start;gap:12px;margin-top:18px}.home-invite .home-note-icon{background:var(--pale)}.home-panel .home-invite p{margin:0;font-size:15px}.pcc-workspace .home-invite a{padding:9px 16px;border-radius:11px;background:var(--pale);color:var(--text);font-size:14px;font-weight:600;text-decoration:none}.pcc-workspace .home-invite a:hover{background:var(--surface-soft)}
 
 /* Entrance: opacity and transform only, so nothing on the page moves out of place. */
-.home-overview>:is(.home-row,.home-week,.home-apps){animation:home-enter .55s cubic-bezier(.2,.7,.2,1) backwards}.home-overview>.home-week{animation-delay:.07s}.home-overview>:is(.home-row~.home-row,.home-apps){animation-delay:.14s}@keyframes home-enter{from{opacity:0;transform:translateY(14px)}}
+.home-overview>:is(.home-row,.home-apps){animation:home-enter .55s cubic-bezier(.2,.7,.2,1) backwards}.home-overview>.home-apps{animation-delay:.14s}@keyframes home-enter{from{opacity:0;transform:translateY(14px)}}
 
 .pcc-workspace[data-density=compact] .home-greeting{min-height:300px;padding:22px var(--home-padding) 62px}.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;padding-bottom:22px}.pcc-workspace[data-density=compact] .home-greeting h2{font-size:clamp(2rem,3.4vw,3.2rem)}.pcc-workspace[data-density=compact] a.home-destination{padding-block:6px}.pcc-workspace[data-density=compact] .home-panel{border-radius:16px}.pcc-workspace[data-density=compact] .home-note{padding:12px}
+@container (max-width:880px){.home-week ol{grid-template-columns:minmax(0,1fr)}.home-week ol>li{display:grid;grid-template-columns:90px minmax(0,1fr);align-content:start;gap:12px;min-height:0}.home-week ol>li[data-empty=true]:not([data-today=true]){display:none}.home-week .home-week-day{align-self:start;margin:0;justify-content:flex-start;gap:6px}.home-week-name{min-width:52px}}
 @media(max-width:1100px){.home-rangoli{right:-110px;opacity:.22}.home-destinations{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.pcc-workspace a.home-destination{font-size:12.5px}}
-@media(max-width:900px){.home-row>*{flex-basis:100%;min-width:0}
- .home-panel ol{grid-template-columns:minmax(0,1fr)}.home-week ol>li{display:grid;grid-template-columns:90px minmax(0,1fr);align-content:start;gap:12px;min-height:0}.home-week ol>li[data-empty=true]:not([data-today=true]){display:none}.home-week .home-week-day{align-self:start;margin:0;justify-content:flex-start;gap:6px}.home-week-name{min-width:52px}
+@media(max-width:900px){
  .home-greeting,.pcc-workspace[data-density=compact] .home-greeting{flex-direction:column;justify-content:flex-start;gap:16px;min-height:600px;padding-bottom:300px}.home-greeting[data-sky=calm],.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;align-items:flex-start;padding-bottom:clamp(24px,3vw,48px)}.home-greeting[data-sky=calm] .home-clock{text-align:left}
  .home-greeting .home-hello{flex:none}.home-aside{flex:none;flex-direction:column;align-items:flex-start;max-width:100%}
  .home-greeting[data-sky=living] .home-clock{position:absolute;left:16px;bottom:62px;padding:10px 15px;text-align:left}.home-greeting[data-sky=living] .home-clock strong{font-size:1.7rem}.home-greeting[data-sky=living] .home-clock span{font-size:12px;margin-top:4px}}
