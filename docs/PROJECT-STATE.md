@@ -20,7 +20,7 @@ Successor integration after the annual calendar: private scoped display name, dy
 
 ### 23 December 2026: application icons (source, not yet deployed)
 
-- The Applications tiles can show a private icon per link, added in the Edit dialog or in bulk. It stays off until the owner applies [optional migration 0015](operations/PAGES-PRODUCTION-CICD.md#switching-on-application-icons). The homepage shortcuts still show a letter.
+- The Applications tiles can show a private icon per link, added in the Edit dialog or in bulk. It stays off until the owner applies [optional migration 0015](operations/PAGES-PRODUCTION-CICD.md#switching-on-application-icons). The homepage shortcuts show the same icons (source, not yet deployed), and a letter without one.
 - Section icons are flat muted tiles with one white glyph, the same on every theme.
 
 ### 23 December 2026: homepage (source, not yet deployed)

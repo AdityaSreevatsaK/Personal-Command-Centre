@@ -128,8 +128,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await open();
     await until(()=>b.run('!!('+section+')?.querySelector(".gw-header")'));
     // Opening the page takes one read for the whole page, not one for each part.
-    // The icons are read afterwards, so only the first request is fixed.
-    const opening=gatewayRequests.filter(x=>x.path!=='/api/v1/launcher/getApplicationDirectory');
+    // The homepage's own reads, its links and the icons it shares with this page, are left out.
+    const icons='/api/v1/launcher/icons',opening=gatewayRequests.filter(x=>x.path!=='/api/v1/launcher/getApplicationDirectory'&&x.path!==icons);
     assert.deepEqual(opening[0],{path:'/api/v1/launcher/getApplications',method:'GET',status:200});assert.equal(opening.some(x=>/\/(shortcuts|getShortcuts)$/.test(x.path)),false);
     await manage();
     assert.equal(await b.run('('+section+')?.querySelectorAll(".gateway-forms form").length'),0);
@@ -140,6 +140,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     // The confirmed attempt remounts the directory, which closes Manage now that it has a category.
     await until(()=>b.run('('+section+')?.querySelector("button[aria-expanded]")?.getAttribute("aria-expanded")==="false"'));await manage();await until(()=>heading('Fixture Reference'));
     assert.equal(dropGatewayAck,false);assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/categories').length,1);
+    assert.deepEqual(gatewayRequests.filter(x=>x.path===icons),[{path:icons,method:'GET',status:200}],'the homepage and this page share one icon read');
     assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/reconcile'&&x.status===200).length,1);
     await button('Edit category');await input('Edit category','input:not([type=number])','Fixture Renamed Category');await button('Save category');await until(()=>heading('Fixture Renamed Category'));
    await button('Add application');const category=await until(()=>b.run('('+field('Add application')+')?.querySelector("select")?.options[1]?.value'));assert.ok(category);

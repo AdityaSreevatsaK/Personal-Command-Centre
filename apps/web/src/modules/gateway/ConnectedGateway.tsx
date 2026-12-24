@@ -2,25 +2,27 @@ import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {GatewayLauncher} from './GatewayLauncher';
 import {PersistentGatewayLauncher} from './PersistentGatewayLauncher';
 import {useLinkIcons} from './LinkIcons';
-import type {IconPort} from './link-icons';
+import type {LinkIconStore} from './link-icons';
+import type {ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import type {Scope} from './persistent-shortcuts';
 import type {DirectoryController,GatewayPort} from './directory-controller';
 import {openGatewayViews,type Opening} from './gateway-host';
 import type {PersistentShortcuts} from './persistent-shortcuts';
 
 // Host supplies a verified session instance key and trusted adapter. No demo fallback.
-export function ConnectedGateway({port,sessionKey,shortcutScope,first}:{port:GatewayPort;sessionKey:string;shortcutScope?:Scope|undefined;first:Opening['first']}){
- return <BoundGateway key={sessionKey} port={port} shortcutScope={shortcutScope} first={first}/>;
+type Icons=Readonly<{store:LinkIconStore;scope:ViewScope}>;
+export function ConnectedGateway({port,sessionKey,shortcutScope,first,icons}:{port:GatewayPort;sessionKey:string;shortcutScope?:Scope|undefined;first:Opening['first'];icons:Icons}){
+ return <BoundGateway key={sessionKey} port={port} shortcutScope={shortcutScope} first={first} icons={icons}/>;
 }
-function BoundGateway({port,shortcutScope,first}:{port:GatewayPort;shortcutScope?:Scope|undefined;first:Opening['first']}){
+function BoundGateway({port,shortcutScope,first,icons}:{port:GatewayPort;shortcutScope?:Scope|undefined;first:Opening['first'];icons:Icons}){
  const [bound,setBound]=useState<{port:GatewayPort;scope:Scope|undefined;controller:DirectoryController;shortcuts:PersistentShortcuts|null}|null>(null);
  useEffect(()=>{const views=openGatewayViews(port,shortcutScope,first);setBound({port,scope:shortcutScope,...views});return views.dispose;},[port,shortcutScope,first]);
  if(!bound||bound.port!==port||bound.scope!==shortcutScope)return <section className="gateway" aria-label="Gateway workspace" aria-busy="true"><p className="gw-empty" role="status">Loading application directory…</p></section>;
- return <GatewayView controller={bound.controller} shortcuts={bound.shortcuts} iconPort={port.icons}/>;
+ return <GatewayView controller={bound.controller} shortcuts={bound.shortcuts} source={icons} saveIcons={port.saveIcons}/>;
 }
-function GatewayView({controller,shortcuts,iconPort}:{controller:DirectoryController;shortcuts:PersistentShortcuts|null;iconPort:IconPort|undefined}){
+function GatewayView({controller,shortcuts,source,saveIcons}:{controller:DirectoryController;shortcuts:PersistentShortcuts|null;source:Icons;saveIcons:GatewayPort['saveIcons']}){
  const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
- const icons=useLinkIcons(iconPort);
+ const icons=useLinkIcons(source.store,source.scope,state.status==='ready',saveIcons);
  if(state.retired)return <section className="gateway" aria-label="Gateway workspace"><p className="gw-empty" role="alert">Application directory unavailable. Sign in again.</p></section>;
  // Refresh leads the page only after a failure or when the view is stale; otherwise it sits under Manage.
  const stale=!state.busy&&(state.status!=='ready'||state.writeBlocked||!!state.notice);
