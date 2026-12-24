@@ -7,6 +7,7 @@ const {createLinkIconStore,iconsIn,ICONS_FRESH_MS}=require('../.build/apps/web/s
 const {createHomeShortcuts}=require('../.build/apps/web/src/modules/workspace/home-shortcuts');
 const {shareQueued}=require('../.build/apps/web/src/core/share-queued');
 const {createCalendarClient}=require('../.build/apps/web/src/modules/calendar/calendar-client');
+const {createWeatherClient,weatherStatus}=require('../.build/apps/web/src/modules/weather/weather-client');
 const scope={ownerId:'synthetic-owner',viewKey:'synthetic-view',authorityEpoch:1,visibility:'approved'};
 const SESSION='/api/v1/session/getSessionScope',ALL='/api/v1/launcher/getApplications',SCOPE='/api/v1/launcher/getApplicationScope',DIRECTORY='/api/v1/launcher/getApplicationDirectory',SHORTCUTS='/api/v1/launcher/shortcuts',ICONS='/api/v1/launcher/icons';
 const icon='data:image/png;base64,'+Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),Buffer.alloc(56)]).toString('base64');
@@ -138,4 +139,16 @@ test('without the icon table or an answer the list keeps its initials, and a sav
  now=ICONS_FRESH_MS;const older=icons.load(scope);
  a.equal(await icons.save(scope,[{linkId:'link-1',icon:null}],async()=>({available:true,icons:[]})),true);await older;
  a.equal(iconsIn(icons.getSnapshot(),scope).icons.size,0);a.equal(iconsIn(icons.getSnapshot(),scope).busy,false);
+});
+test('the last forecast shows at once on return, stays quiet while re-checked, and a failure is still stated',async()=>{
+ const at='2026-12-24T04:30:00.000Z',weather={label:'Sample',observedAt:at,current:{temperature:24,feelsLike:25,humidity:60,wind:9,code:2,day:true,uv:null},hours:[{at,temperature:24,rain:0,code:2,day:true}],days:[{date:'2026-12-24',high:28,low:17,rain:0,code:2,uv:null}],air:null};
+ let declined=false;const transport=async()=>declined?Response.json({ok:false},{status:503}):Response.json({ok:true,data:weather}),client=createWeatherClient(transport);
+ const line=(options={},reading=client.getSnapshot())=>weatherStatus(reading,{troubled:false,old:false,asOf:'10:00',...options}),trouble={troubled:true};
+ client.open();a.equal(line(),'','a first load says nothing');a.match(line(trouble),/^Still trying to reach/);
+ await settle(()=>!client.getSnapshot().pending);a.equal(line(),'Updated 10:00');
+ client.close();declined=true;client.open();
+ a.deepEqual(client.getSnapshot(),{data:weather,pending:true,failure:null});a.equal(line(),'Updated 10:00');a.equal(line({old:true}),'Older reading · 10:00');
+ await settle(()=>client.getSnapshot().failure!==null);a.equal(line(),'Updated 10:00');a.match(line(trouble),/^Showing 10:00 data. Still trying to update/);
+ a.match(line(trouble,{data:weather,pending:false,failure:'declined'}),/Couldn’t update: the server declined/);a.match(line(trouble,{data:null,pending:false,failure:'timeout'}),/couldn’t be loaded: the server took too long/);
+ client.close();a.equal(createWeatherClient(transport).getSnapshot().data,null,'a new session starts empty');
 });
