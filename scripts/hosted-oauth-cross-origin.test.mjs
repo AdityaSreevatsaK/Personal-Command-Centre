@@ -82,7 +82,7 @@ test('actual cross-site HTTPS OAuth native form and signed callback',{timeout:24
   console.log(JSON.stringify({phase:'observed-baseline-form-action-block',csp:true,start:f.counters().start,start303:f.counters().start303,provider:f.counters().authorize,sessions:0,trace:b.trace()}));bodyComplete=true;return;
  }
  await until(async()=>await f.sessions()===1&&await b.run('location.origin==='+JSON.stringify(f.origin)+'&& (!!document.querySelector("nav")||!!document.querySelector("form[action]"))'));
- if(await b.run('!!document.querySelector("form[action]")'))await click('Verify access','a');
+ if(await b.run('!!document.querySelector("form[action]")'))await b.run('location.assign("/");true');
  await until(()=>b.run('location.origin==='+JSON.stringify(f.origin)+'&&!!document.querySelector("nav")'));
  a.equal(await session(),200);a.equal(await f.sessions(),1);
  a.deepEqual(Object.fromEntries(['start','start303','authorize','token','jwks','callback'].map(k=>[k,f.counters()[k]])),{start:1,start303:1,authorize:1,token:1,jwks:1,callback:1});
