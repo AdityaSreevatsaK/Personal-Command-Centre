@@ -9,7 +9,7 @@ PCC is a modular monolith, not a microservice deployment. React/TypeScript/Vite 
 | apps/web/src/main.tsx, modules/workspace | Stable session client; SessionGate verifies session and me, capability-driven module factories, workspace layout and preferences. |
 | apps/web/src/modules | Productivity, Gateway, intelligence, health, finance and automation UI/clients; Notes is under productivity. Scope loss retires state and late results. |
 | apps/api/src/hosted-pilot.ts | Actual reviewed hosted entry, exact lease/config/credentials, D1 readiness, Hugging Face OIDC verifier, assembled application. Base read-only scope; optional explicitly admitted recorded V2, no live writes. |
-| apps/api/src/core/application-entry.ts, authenticated-application.ts, application.ts | Neutral sign-in shell, auth dispatch, independent scope resolution, explicit route/capability registry, no public private-app assets or SPA API fallback. |
+| apps/api/src/core/application-entry.ts, authenticated-application.ts, application.ts | Neutral sign-in shell (its design is in sign-in-page.ts), auth dispatch, independent scope resolution, explicit route/capability registry, no public private-app assets or SPA API fallback. |
 | apps/api/src/core/assembled-application.ts | Explicit injected read/write/proof ports and same-primary domain composition; absence means feature unavailable. |
 | apps/api/src/auth | OIDC/PKCE, RS256, session issuance/revocation, canonical scope, pilot readiness; no default identity. |
 | apps/api/src/core | Shared read fences, page proofs, mutation admission, D1 batches, attempts/receipts, reconciliation, scheduling boundaries. |
