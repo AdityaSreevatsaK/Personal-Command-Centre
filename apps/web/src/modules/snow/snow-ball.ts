@@ -23,7 +23,7 @@ export function stepBall(ball:Ball,bank:Bank,dt:number,random:()=>number):boolea
  ball.age+=dt;
  for(const crumb of ball.crumbs){crumb.age+=dt;crumb.vy+=620*dt;crumb.x+=crumb.vx*dt;crumb.y+=crumb.vy*dt;}
  // They are gone before they reach the text or icon under the edge, and never fly higher than the ball may be.
- ball.crumbs=ball.crumbs.filter(crumb=>crumb.age<CRUMB_LIFE&&crumb.y<9&&crumb.y>-ball.most*2);
+ ball.crumbs=ball.crumbs.filter(crumb=>crumb.age<CRUMB_LIFE&&crumb.y<6&&crumb.y>-ball.most*2);
  if(ball.state==='falling'||ball.state==='tipping'){
   ball.fall+=(ball.state==='falling'?1250:100)*dt;ball.y+=ball.fall*dt;ball.x+=ball.speed*dt;ball.turn+=ball.speed*dt/ball.radius;
   return ball.age<(ball.state==='falling'?FALL_LIFE:.3);
