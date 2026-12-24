@@ -79,21 +79,30 @@ export function stepStretches(days:readonly WellnessDay[],threshold:number,from:
  }
  close();return Object.freeze(found);
 }
-// A streak is a run of days in a row whose logged steps reach the target; unlike a stretch,
+// A streak is a run of days in a row whose logged steps reach a value; unlike a stretch,
 // any other day ends it. Today is still open, so it is left out until it is met. Steps often
 // arrive in batches, so the current streak is read at `asOf`, the newest day that counts.
 export type Streak=Readonly<{from:string;to:string;days:number}>;
 export type Streaks=Readonly<{current:Streak|null;longest:Streak|null;asOf:string}>;
-export function stepStreaks(days:readonly WellnessDay[],target:number,today:string):Streaks{
- const logged=inRange(days,'steps',rangeStart(days,'all',today),today).filter(({date:day,value})=>day<today||reaches(value,target)),asOf=logged.at(-1)?.date??addDays(today,-1);
+export function stepStreaks(days:readonly WellnessDay[],atLeast:number,today:string):Streaks{
+ const logged=inRange(days,'steps',rangeStart(days,'all',today),today).filter(({date:day,value})=>day<today||reaches(value,atLeast)),asOf=logged.at(-1)?.date??addDays(today,-1);
  let last:Streak|null=null,longest:Streak|null=null;
  for(const {date:day,value} of logged){
-  if(!reaches(value,target))continue;
+  if(!reaches(value,atLeast))continue;
   last=last!==null&&addDays(last.to,1)===day?{from:last.from,to:day,days:last.days+1}:{from:day,to:day,days:1};
   // The newer of two equal streaks is kept.
   if(longest===null||last.days>=longest.days)longest=last;
  }
  return Object.freeze({current:last?.to===asOf?last:null,longest,asOf});
+}
+// The streaks to show, the person's own target first. Momentum counts days from the lowest
+// step mark, so it adds nothing to a target at or under that. `share` is its part of the target.
+export type StreakRule=Readonly<{kind:'target'|'momentum';steps:number;share:number|null}>;
+export function streakRules(target:number|null):readonly StreakRule[]{
+ const own:readonly StreakRule[]=target===null?[]:[{kind:'target',steps:target,share:null}],steps=STEP_MARKS[0];
+ if(target!==null&&target<=steps)return own;
+ // Never 100%: a target just above the mark is not yet met by it.
+ return [...own,{kind:'momentum',steps,share:target===null?null:Math.min(99,Math.round(100*steps/target))}];
 }
 // Colour coding: a general guide, not medical advice. The cut-offs are kept only
 // here. BMI uses the Indian and Asian cut-offs.

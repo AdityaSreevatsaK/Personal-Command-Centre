@@ -127,7 +127,7 @@ test('step stretches ride over short breaks and end on frequent or long ones',()
  a.deepEqual(runs('hhllllhh'),[],'fewer than three days at or over are not a stretch');
 });
 test('step streaks count days in a row on target, and an open today or a late import never resets them',()=>{
- const {stepStreaks}=require('../.build/apps/web/src/modules/health/wellness-series');
+ const {stepStreaks,streakRules}=require('../.build/apps/web/src/modules/health/wellness-series');
  // h is exactly 8,000, l is one step below it and a dot is a day with no steps logged. The run starts on 27 February.
  const streaks=(pattern,today)=>{
   const days=[...pattern].map((mark,i)=>({date:new Date(Date.UTC(2026,1,27+i)).toISOString().slice(0,10),weightG:70000,steps:mark==='.'?null:mark==='h'?8000:7999}));
@@ -140,6 +140,13 @@ test('step streaks count days in a row on target, and an open today or a late im
  a.deepEqual(streaks('hhl','2026-03-02'),[null,['02-27','02-28',2],'03-01'],'a finished day below target ends it');
  a.deepEqual(streaks('hhlhh','2026-03-04')[1],['03-02','03-03',2],'the newer of two equal streaks is the longest');
  a.deepEqual(streaks('l','2026-02-27'),[null,null,'02-26']);
+ // A day at 10,000 under the target carries Momentum on and ends the Target streak.
+ const days=[15000,15000,10000,15000,9999,12000,15000].map((steps,i)=>({date:'2026-03-0'+(i+1),weightG:null,steps}));
+ const lengths=target=>streakRules(target).map(({kind,steps,share})=>{const {current,longest}=stepStreaks(days,steps,'2026-03-08');return [kind,share,current?.days,longest?.days];});
+ a.deepEqual(lengths(15000),[['target',null,1,2],['momentum',67,2,4]]);
+ a.deepEqual(lengths(10000),[['target',null,2,4]],'a target of 10,000 or less needs no second streak');
+ a.deepEqual(lengths(null),[['momentum',null,2,4]]);
+ a.equal(streakRules(10001)[1].share,99);
 });
 test('step marks count single days of the chosen period at or above each mark, also when bars are averages',()=>{
  const day=(date,steps)=>({date,weightG:null,steps}),today='2026-06-30';
