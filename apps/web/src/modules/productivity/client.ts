@@ -14,6 +14,7 @@ export interface ProductivityClient {
  create(kind:Kind,form:FormData,attempt?:MutationAttempt):Promise<Receipt>;
  change(item:Detail,action:Action,attempt?:MutationAttempt):Promise<Receipt>;
  remove(item:Detail,attempt?:MutationAttempt):Promise<Receipt>;
+ get?(kind:Kind,id:string,signal:AbortSignal):Promise<Detail>;
  reconcile?(original:ReceiptLookup,signal:AbortSignal):Promise<Receipt>;
 }
 const getCollectionPath=(kind:Kind)=>controllerPath(kind==='task'?'getTasks':'getGoals');
@@ -37,7 +38,7 @@ export function createProductivityClient(csrf:()=>string,transport:typeof fetch=
   if(signal.aborted||recoveryCsrf()!==token||!receipt||Object.keys(receipt).length!==3||!opaque(receipt.id)||receipt.kind!==x.kind||receipt.revision!==x.expectedRevision||(x.id!==null&&receipt.id!==x.id))throw Error('UNAVAILABLE');
   return receipt;
  };
- return {...(recoveryCsrf?{reconcile}:{}),list:(kind,cursor,signal)=>call<Page<Detail>>(getCollectionPath(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(addCollectionPath(kind),'POST',null,form,attempt),change:(item,action,attempt)=>write(itemPath(item,'update'),'PATCH',item.revision,action,attempt),remove:(item,attempt)=>write(itemPath(item,'delete'),'DELETE',item.revision,undefined,attempt)};
+ return {...(recoveryCsrf?{reconcile}:{}),get:(kind,id,signal)=>call<Detail>(controllerPath(kind==='task'?'getTask':'getGoal',id),{method:'GET',signal}),list:(kind,cursor,signal)=>call<Page<Detail>>(getCollectionPath(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(addCollectionPath(kind),'POST',null,form,attempt),change:(item,action,attempt)=>write(itemPath(item,'update'),'PATCH',item.revision,action,attempt),remove:(item,attempt)=>write(itemPath(item,'delete'),'DELETE',item.revision,undefined,attempt)};
 }
 
 export type ProductivityWriteStatus=Readonly<{writable:boolean;migration:boolean}>;

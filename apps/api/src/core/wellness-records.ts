@@ -141,7 +141,7 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
    }else{
     if(saved.revision!==x.expected)return {refused:'PRECONDITION_FAILED'};
     if(x.command==='delete-day'&&!saved.days.some(day=>day.date===x.date))return {refused:'NOT_FOUND'};
-    days=x.command==='save-day'?withDay(saved.days,x.day):withoutDay(saved.days,x.date);
+    days=x.command==='save-day'?withDay(saved.days,x.day,x.log):withoutDay(saved.days,x.date);
    }
    const next=saved.revision+1,sealed=await seal('health-day',month,next,{days});
    // A full month is refused by name. A delete always fits.
