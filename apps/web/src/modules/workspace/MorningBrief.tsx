@@ -7,6 +7,7 @@ import {useWorthSaying} from '../../core/use-worth-saying';
 import type {DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
 import type {Weather} from '../../../../../packages/shared-core/weather';
 import {HomeIcon} from './HomeIcon';
+import type {FirstTask} from './home-day';
 import {QUIET_MS,useSteadyHeight} from './home-loading';
 import {briefDay,eventFact,finishBrief,finishedBrief,headlinesPart,startFact,weatherFact,type Part} from './morning-brief';
 import type {NewsRefresh} from './public-news';
@@ -45,11 +46,11 @@ const noWeather:Reading<Weather>=Object.freeze({data:null,pending:false,failure:
 type Props={brief:BriefState;now:number;planner:Reading<unknown>|null;data:DailyPriorities|null;news:Reading<View>;refreshing:NewsRefresh;events:CalendarView;
  // The weather card's own client: it is read here, never opened, so the card makes the only request.
  forecast?:WeatherClient|undefined;
- // Id of the task chosen for today in last night's close, if any.
- firstTaskId?:string|null|undefined};
-export function MorningBrief({brief,now,planner,data,news,refreshing,events,forecast,firstTaskId=null}:Props){
+ // The task chosen for today in last night's close, as Today's priorities already looked it up.
+ first:FirstTask|null};
+export function MorningBrief({brief,now,planner,data,news,refreshing,events,forecast,first}:Props){
  const reading=useSyncExternalStore(forecast?.subscribe??idle,forecast?.getSnapshot??(()=>noWeather));
- const weather=weatherFact(forecast?reading:null,now),event=eventFact(events,now),start=startFact(planner,data,firstTaskId,now),headlines=headlinesPart(news,refreshing,now);
+ const weather=weatherFact(forecast?reading:null,now),event=eventFact(events,now),start=startFact(planner,data,first,now),headlines=headlinesPart(news,refreshing,now);
  // Everything appears at once. A slow part is waited for only briefly, then fills its own row.
  const partial=[weather,event,start,headlines].includes('waiting'),late=useWorthSaying(!partial,false,QUIET_MS);
  const [shown,setShown]=useState(false),[expected,setExpected]=useState(false),ready=shown||!partial||late;

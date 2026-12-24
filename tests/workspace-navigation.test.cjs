@@ -5,8 +5,8 @@ const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-f
 const {plannerLines,todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
 const {newsLines}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const {weekLine}=require('../.build/apps/web/src/modules/workspace/home-week.js');
-const admitted=['intelligence','calendar','google-calendar','productivity','health','health-medical','health-doctor','gateway','finance','automation','notes','prompts','github'];
-const expected=['news','festivals','calendar','planner','wellness','wellness-medical','wellness-doctor','applications','finance','notifications','notes','prompts','github'];
+const admitted=['intelligence','calendar','google-calendar','productivity','health','health-medical','health-doctor','gateway','finance','automation','notes','prompts','bills','github'];
+const expected=['news','festivals','calendar','planner','wellness','wellness-medical','wellness-doctor','applications','finance','notifications','notes','prompts','bills','github'];
 const at=address=>{const [pathname,fragment]=address.split('#');return {pathname:pathname||'/',hash:fragment===undefined?'':'#'+fragment};};
 const resolve=(address,ids=admitted)=>resolveWorkspaceRoute(at(address),ids);
 const home=replace=>({id:'',href:'/',replace});
@@ -25,7 +25,7 @@ test('every view and selection has its own path that resolves back to it',()=>{
  for(const id of ['weather','credits'])assert.equal(resolve('/'+id,[id]).id,id);
 });
 test('unknown, malformed and unavailable addresses go home',()=>{
- for(const address of ['/unknown','/Planner','/planner/','/%70lanner','//example.com','/constructor','/__proto__','/notes/record-id','/planner/today/x','/planner/task/','/planner/task/a%20b','/planner/day/2027-02-30','/planner/day/today','/planner/tasks/late','/festivals/today','/festivals/constructor','/calendar/day/2027-01-15','/news/__proto__','/news/other','/news/desk/ai_ml','/wellness/%','/wellness/a.b','/wellness/a%2Fb','/wellness/a/b','/wellness-doctor/sample-person','/applications/unknown','/finance/x','/#/unknown','/#/planner?token=x','/#//example.com','/#/%70lanner'])assert.deepEqual(resolve(address,[...admitted,'constructor','__proto__','toString']),home(true),address);
+ for(const address of ['/unknown','/Planner','/planner/','/%70lanner','//example.com','/constructor','/__proto__','/notes/record-id','/bills/rent','/planner/today/x','/planner/task/','/planner/task/a%20b','/planner/day/2027-02-30','/planner/day/today','/planner/tasks/late','/festivals/today','/festivals/constructor','/calendar/day/2027-01-15','/news/__proto__','/news/other','/news/desk/ai_ml','/wellness/%','/wellness/a.b','/wellness/a%2Fb','/wellness/a/b','/wellness-doctor/sample-person','/applications/unknown','/finance/x','/#/unknown','/#/planner?token=x','/#//example.com','/#/%70lanner'])assert.deepEqual(resolve(address,[...admitted,'constructor','__proto__','toString']),home(true),address);
  for(const id of ['constructor','__proto__','toString','https://example.com','planner?x=1'])assert.equal(workspaceHref(id),null);
  assert.equal(workspaceHref('productivity',{view:'task',id:'Call the bank'}),null);assert.equal(workspaceHref('gateway',{view:'today'}),null);
  for(const path of ['/api/v1/me','/assets/main.js','/_worker.js','/_routes.json','/.well-known/oauth-cimd','/news/../api','/planner/a/b/c/d'])assert.equal(isAppPath(path),false,path);
