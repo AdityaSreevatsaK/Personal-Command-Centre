@@ -5,7 +5,7 @@ const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-reco
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
 const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
 const {weekRecap}=require('../.build/apps/web/src/modules/health/wellness-recap');
-const {visitReport,visitMedicines,countPages}=require('../.build/apps/web/src/modules/health/doctor-visit');
+const {visitReport,ownRangesLine,visitMedicines,countPages}=require('../.build/apps/web/src/modules/health/doctor-visit');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
 // Synthetic owner, session and key only.
@@ -416,12 +416,42 @@ test('the weekly recap counts logged days, compares only with enough of them and
 test('the doctor sheet lists every reading in the chosen dates, both ends included, and nothing outside them',()=>{
  const start=Date.parse('2026-01-01'),days=Array.from({length:400},(_,i)=>({date:new Date(start+i*86400000).toISOString().slice(0,10),weightG:i%2?60000+i:null,steps:i%5?null:i,...(i%3?{}:{fbs:100+i}),...(i%4?{}:{systolic:120,diastolic:40+i%100})}));
  const topics=new Set(['pressure','sugar','weight','steps']),from=days[10].date,to=days[390].date,inside=days.slice(10,391),report=visitReport(days,from,to,topics);
- a.deepEqual(report.columns,['BP (mmHg)','FBS (mg/dL)','Weight (kg)','Steps']);
+ a.deepEqual(report.columns,['BP (mmHg)','FBS (mg/dL)','Weight (kg)','Steps a day']);
  const expected=inside.map(day=>[day.date,day.systolic?day.systolic+'/'+day.diastolic:'',day.fbs?String(day.fbs):'',day.weightG?String(Math.round(day.weightG/10)/100):'',day.steps===null?'':String(day.steps)]).filter(row=>row.slice(1).some(Boolean));
  a.deepEqual(report.rows.map(row=>[row.date,...row.cells]),expected);
- a.deepEqual(report.summary.map(row=>[row.name,row.days]),[['Blood pressure, upper (mmHg)',95],['Blood pressure, lower (mmHg)',95],['Fasting sugar, FBS (mg/dL)',127],['Weight (kg)',190],['Steps a day',77]]);
+ a.deepEqual(report.summary.map(row=>[row.name,row.readings,row.days]),[['Blood pressure, upper (mmHg)',95,95],['Blood pressure, lower (mmHg)',95,95],['Fasting sugar, FBS (mg/dL)',127,127],['Weight (kg)',190,190],['Steps a day',77,77]]);
  a.equal(report.summary[3].average,'Not averaged');
  a.deepEqual(visitReport(days,from,to,new Set(['steps'])).rows.map(row=>row.cells[0]),inside.filter(day=>day.steps!==null).map(day=>String(day.steps)));
+});
+test('the doctor sheet prints every logged reading with a day value its log does not hold, and sums up all of them',()=>{
+ const all=new Set(['pressure','sugar','weight','steps']),report=(days,topics=all)=>visitReport(days,'2026-01-29','2026-01-31',topics),lines=(days,topics)=>report(days,topics).rows.map(row=>[row.date.slice(8),...row.cells]);
+ const plain={date:'2026-01-29',weightG:70500,steps:null,fbs:101},morning={at:'07:10',tags:['fasting','medicine'],fbs:97,bp:[[128,84],[125,80]]},evening={at:'21:15',tags:[],bp:[[141,91]]};
+ const day={date:'2026-01-30',weightG:null,steps:4000,fbs:97,systolic:141,diastolic:91,log:[morning,evening]},twice='128/84, 125/80 (average 127/82)';
+ const {columns,summary,twice:noted}=report([plain,day]);
+ a.deepEqual(columns,['Time','BP (mmHg)','FBS (mg/dL)','Weight (kg)','Steps a day','Tags']);
+ a.deepEqual(lines([plain,day]),[['29','','','101','70.5','',''],['30','07:10',twice,'97','','4,000','Fasting, Medicine taken'],['30','21:15','141/91','','','','']]);
+ a.deepEqual(summary.slice(0,3).map(row=>[row.readings,row.days,row.latest,row.average,row.lowest,row.highest]),[[3,1,'141 on 30 Jan 2026','131','125','141'],[3,1,'91 on 30 Jan 2026','85','80','91'],[2,2,'97 on 30 Jan 2026','99','97','101']]);
+ a.equal(noted,true);
+ // The day's own pressure was changed without its log: it is printed too, without a time.
+ a.deepEqual(lines([{...day,systolic:133,diastolic:86}],new Set(['pressure','steps'])),[['30','','133/86','4,000',''],['30','07:10',twice,'','Fasting, Medicine taken'],['30','21:15','141/91','','']]);
+ // Or removed from the day: the log still prints, and steps never need a reading beside them.
+ const {systolic:_s,diastolic:_d,...cleared}=day;a.deepEqual(report([cleared],new Set(['pressure'])).summary[0].highest,'141');
+ // Values without a time share a line, but two of one kind never do.
+ const untimed=fbs=>({at:null,tags:[],fbs});a.deepEqual(lines([{...day,fbs:99,log:[untimed(95),evening]}],new Set(['sugar','weight'])),[['30','99'],['30','95']]);
+ a.deepEqual(lines([{...day,fbs:95,systolic:133,diastolic:86,log:[untimed(95)]}]),[['30','133/86','95','4,000']]);
+ a.deepEqual(lines([plain,day],new Set(['steps'])),[['30','4,000']]);
+});
+test('each reading is counted and named by its own range on the recap and the doctor sheet',()=>{
+ const range=(low,high)=>({low,high}),own={rbsRange:range(125,140),ranges:{fbs:range(80,110),pp:range(100,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}};
+ // The same number is outside two of the ranges and inside the third.
+ a.deepEqual(['fbs','pp','rbs'].map(metric=>rateSugar(120,metric,own).label),['Above your range','Good','Below your range']);
+ const days=[{date:'2026-12-20',weightG:null,steps:null,fbs:120,pp:120,rbs:120},{date:'2026-12-23',weightG:null,steps:null,fbs:95,systolic:129,diastolic:82,log:[{at:'07:00',tags:[],fbs:112},{at:'08:00',tags:[],fbs:95,bp:[[132,84],[126,80]]}]}];
+ const said=own=>weekRecap(days,'2026-12-24',own).sentences.filter(text=>text.includes('outside'));
+ a.deepEqual(said({}),[]);
+ a.deepEqual(said({ranges:{fbs:own.ranges.fbs}}),['2 of 3 fasting readings were outside your range.']);
+ a.deepEqual(said(own),['2 of 3 fasting, 0 of 1 post meal, 1 of 1 random and 0 of 1 blood pressure readings were outside your ranges.']);
+ a.equal(ownRangesLine(own,new Set(['sugar','pressure'])),'Own ranges, set by the person: FBS 80 to 110, PP 100 to 130, RBS 125 to 140 mg/dL; BP 100/65 to 130/84 mmHg.');
+ a.deepEqual([ownRangesLine(own,new Set(['weight'])),ownRangesLine({},new Set(['sugar']))],['','']);
 });
 test('the doctor sheet keeps current medicines and those stopped since its first date, and counts pages with repeated headings',()=>{
  const medicine=(name,status,start,end)=>({id:name,revision:1,data:{name,dosage:'',schedule:'',start,end,status,notes:''}}),rows=[medicine('current','active',null,null),medicine('during','stopped','2026-01-01','2026-12-01'),medicine('before','stopped',null,'2026-11-30'),medicine('later','active','2026-12-25',null),medicine('undated','stopped',null,null)];

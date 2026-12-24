@@ -26,6 +26,13 @@ export function fromLog(day:WellnessDay|null):ReadonlySet<Logged>{
  if(!day?.log)return new Set();
  const own=ownValues(day);return new Set(GROUPS.flat().filter(key=>(day[key]??null)!==null&&own[key]===undefined));
 }
+// A value without a known time, as a reading.
+function untimed({systolic,diastolic,...others}:Values):readonly Sitting[]{
+ const bp:readonly Pressure[]|null=systolic!==undefined&&diastolic!==undefined?[[systolic,diastolic]]:null;
+ return bp||Object.keys(others).length?[{at:null,tags:[],...others,...(bp?{bp}:{})}]:[];
+}
+// Everything read on a day, oldest first: any value its log does not hold, then the log.
+export const everyReading=(day:WellnessDay):readonly Sitting[]=>[...untimed(ownValues(day)),...(day.log??[])];
 export type DayPlan=Readonly<{day:WellnessDay;log:readonly Sitting[]|null}>;
 function withLog({date,steps}:WellnessDay,own:Values,log:readonly Sitting[]):DayPlan{
  const {weightG,...vitals}:Values={...newestValues(log),...own};
@@ -36,9 +43,7 @@ function withLog({date,steps}:WellnessDay,own:Values,log:readonly Sitting[]):Day
 export function addSitting(saved:WellnessDay|null,date:string,sitting:Sitting):DayPlan|null{
  const day=saved??{date,weightG:null,steps:null},own=ownValues(day),moved:Values={};
  for(const key of Object.keys(sittingValues(sitting)) as Logged[]){const value=own[key];if(value!==undefined){moved[key]=value;delete own[key];}}
- const {systolic,diastolic,...others}=moved,bp:readonly Pressure[]|null=systolic!==undefined&&diastolic!==undefined?[[systolic,diastolic]]:null;
- const earlier:readonly Sitting[]=Object.keys(moved).length?[{at:null,tags:[],...others,...(bp?{bp}:{})}]:[];
- const log=[...earlier,...(day.log??[]),sitting].sort((a,b)=>(a.at??'')<(b.at??'')?-1:(a.at??'')>(b.at??'')?1:0);
+ const log=[...untimed(moved),...(day.log??[]),sitting].sort((a,b)=>(a.at??'')<(b.at??'')?-1:(a.at??'')>(b.at??'')?1:0);
  return log.length>MAX_SITTINGS?null:withLog(day,own,log);
 }
 // Null when nothing is left on the day, which is then deleted.

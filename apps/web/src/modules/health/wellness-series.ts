@@ -1,6 +1,6 @@
 // Turns recorded days into chart points. A point without a record is null, never zero.
 import {bmiOf,date,validValue} from '../../../../api/src/modules/health/domain';
-import {HEIGHT_MM,METRICS,monthOf,RANGE_LIMITS,RBS_RANGE,validReading,type OwnRanges,type PressureRange,type SugarRange,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
+import {HEIGHT_MM,METRICS,monthOf,RANGE_LIMITS,RBS_RANGE,validReading,type OwnRanges,type PressureRange,type SugarRange,type Tag,type Vital,type WellnessDay,type WellnessDays,type WellnessMetric} from '../../../../api/src/modules/health/wellness';
 export type WellnessRange=7|30|90|'all';
 export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
 export type Series=Readonly<{unit:'day'|'week'|'month';points:readonly SeriesPoint[];recorded:number;total:number}>;
@@ -207,6 +207,7 @@ export const kilograms=(grams:number)=>(grams/1000).toLocaleString('en-GB',{maxi
 export function parseReading(text:string,metric:Vital):number|null{const s=text.trim();if(!/^\d{1,4}$/.test(s))return null;const value=Number(s);return validReading(metric,value)?value:null;}
 const UNITS_OF:Readonly<Record<Vital,string>>={fbs:'mg/dL',pp:'mg/dL',rbs:'mg/dL',systolic:'mmHg',diastolic:'mmHg'};
 export const formatValue=(value:number,metric:WellnessMetric)=>metric==='weightG'?kilograms(value)+' kg':metric==='steps'?value.toLocaleString('en-GB')+(value===1?' step':' steps'):value.toLocaleString('en-GB')+' '+UNITS_OF[metric];
+export const TAG_NAMES:Readonly<Record<Tag,string>>={fasting:'Fasting','after-meal':'After meal','poor-sleep':'Poor sleep',medicine:'Medicine taken',unwell:'Unwell',exercise:'Exercise'};
 export const formatPressure=(systolic:number,diastolic:number)=>systolic+'/'+diastolic+' mmHg';
 export const formatDay=(day:string,year=true)=>date(day)?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',...(year?{year:'numeric' as const}:{}),timeZone:'UTC'}).format(new Date(day+'T00:00:00Z')):'';
 export const formatPoint=(point:SeriesPoint,unit:Series['unit'])=>unit==='month'?new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(point.from+'T00:00:00Z')):unit==='week'&&point.from!==point.to?formatDay(point.from,false)+' to '+formatDay(point.to):formatDay(point.from);
