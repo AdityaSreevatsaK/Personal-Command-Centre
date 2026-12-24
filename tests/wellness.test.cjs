@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
-const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,latestPressure,rangeStart,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
+const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,latestPressure,sugarAlert,rangeStart,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
 const {weekRecap}=require('../.build/apps/web/src/modules/health/wellness-recap');
 const {visitReport,ownRangesLine,visitMedicines,countPages}=require('../.build/apps/web/src/modules/health/doctor-visit');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
@@ -314,6 +314,27 @@ test('a lone raised pressure and a recent very high one are marked, and nothing 
  a.deepEqual([marks([day('2026-02-10',120,70)]),marks([day('2026-02-10',135,80)],{ranges:{bp:{systolic:{low:100,high:138},diastolic:{low:60,high:85}}}})],[[false,false],[false,false]]);
  a.deepEqual(['2026-02-10','2026-02-09','2026-02-08'].map(date=>marks([day(date,185,95)])),[[false,true],[false,true],[false,false]]);
  a.equal(latestPressure([],'2026-02-10'),null);
+});
+test('a sugar note starts exactly at its limits, for any kind of reading, and ends with its India day',()=>{
+ const {wellnessToday}=require('../.build/apps/api/src/modules/health/wellness'),day=(date,values)=>({date,weightG:null,steps:null,...values}),kind=(days,today='2026-02-10')=>sugarAlert(days,today)?.kind??null;
+ for(const [metric,high] of [['fbs',250],['pp',300],['rbs',300]])a.deepEqual([69,70,high-1,high].map(value=>kind([day('2026-02-10',{[metric]:value})])),['low',null,null,'veryHigh'],metric);
+ a.deepEqual(['2026-02-10','2026-02-09','2026-02-08'].map(date=>[kind([day(date,{rbs:60})]),kind([day(date,{fbs:260})])]),[['low','veryHigh'],[null,'veryHigh'],[null,null]]);
+ // 18:30 UTC is midnight in India.
+ a.deepEqual(['2026-02-10T18:29:59Z','2026-02-10T18:30:00Z','2026-02-11T18:29:59Z','2026-02-11T18:30:00Z'].map(now=>wellnessToday(Date.parse(now))).map(today=>[kind([day('2026-02-10',{pp:60})],today),kind([day('2026-02-10',{pp:310})],today)]),[['low','veryHigh'],[null,'veryHigh'],[null,'veryHigh'],[null,null]]);
+ a.equal(sugarAlert([],'2026-02-10'),null);
+});
+test('a later timed sugar reading of any kind ends the note, and an unknown order never does',()=>{
+ const date='2026-02-10',at=(time,values)=>({at:time,tags:[],...values}),day=(log,values={})=>({date,weightG:null,steps:null,...Object.assign({},...log.map(({at:_at,tags:_tags,bp:_bp,...read})=>read)),...values,...(log.length?{log}:{})}),found=(...days)=>{const alert=sugarAlert(days,date);return alert&&[alert.kind,alert.metric,alert.value];};
+ const low=at('08:00',{fbs:62}),high=at('08:00',{pp:320});
+ a.deepEqual([found(day([low,at('08:15',{rbs:95})])),found(day([high,at('09:00',{fbs:140})]))],[null,null],'any kind ends it, though the day still shows the earlier value');
+ a.deepEqual(found(day([low,at('08:15',{fbs:66})])),['low','fbs',66]);
+ a.deepEqual([found(day([low,at('09:00',{pp:320})])),found(day([high,at('09:00',{rbs:62})]))],[['veryHigh','pp',320],['low','rbs',62]]);
+ a.deepEqual(found(day([low,at('08:15',{bp:[[120,80]]})])),['low','fbs',62],'a blood pressure is not a sugar reading');
+ // No time, or the same minute: either may be the newest. Low comes first.
+ a.deepEqual([found(day([at('08:15',{pp:95})],{fbs:62})),found(day([low],{rbs:95})),found(day([at(null,{fbs:62}),at('08:15',{fbs:95})])),found(day([low,at('08:00',{rbs:95})]))],Array(4).fill(['low','fbs',62]));
+ a.deepEqual(found(day([],{fbs:62,pp:320})),['low','fbs',62]);
+ a.equal(found(day([low,at('08:15',{fbs:95})],{rbs:100})),null,'an old reading with a later time after it stays settled');
+ a.equal(found({...day([high]),date:'2026-02-09'},day([at('07:00',{fbs:110})])),null,'a newer day ends it');
 });
 test('random sugar is rated only against the person’s own range, inside the general low and high limits',()=>{
  const labels=(low,high)=>[69,70,low-1,low,high,high+1,199,200].map(x=>rateSugar(x,'rbs',{rbsRange:{low,high}}).label);
