@@ -2,7 +2,7 @@
 
 PCC source is public; access, actual configuration and records must be private. See [current state](../PROJECT-STATE.md) for what is actually enabled. A synthetic read-only hosted deployment is not production readiness.
 
-- All protected routes and static assets traverse fail-closed Worker checks. Only fixed neutral sign-in and reviewed callback surface may be anonymous; no SPA API fallback, public private-app assets, alternate origin or preview bypass.
+- All protected routes and static assets traverse fail-closed Worker checks. Only fixed neutral sign-in, reviewed callback surface and the fixed `/join` pages for [a second trusted computer](#a-second-trusted-computer) may be anonymous; no SPA API fallback, public private-app assets, alternate origin or preview bypass.
 - Hosted OIDC verifies RS256 signature, issuer/audience/subject, state/nonce, PKCE and time; owner subject is preverified, never first-login assignment. HttpOnly Secure same-site session cookies, server revocation, exact origin/CSRF and bounded requests. Scope is separately resolved against configured authority, current epochs/expiry and D1. Cookie recognition alone is insufficient.
 - Browser session status and me establish current capability; late results/drafts are discarded on scope change, expired access or logout. Server still checks every request. Native START409 recovery is same-origin read-only current scope only, not a credential or mutation bypass.
 - Bind reads/writes to current independent scope, retention/recovery, completeness and revision. Use canonical original command idempotency, same-primary atomic guards and minimal receipts. Do not infer independent grants from DB mirrors or user input, persist raw credential mirrors, create duplicate ledgers or replay uncertain operations. Reconciliation is distinct from new write permission.
@@ -25,6 +25,22 @@ Owner decision, 23 December 2026: signing in is enough to read private records. 
 - Bills (`modules/library/bills-route.ts`, table `bill_record`; build approved by the owner on 24 December 2026, not activated) are one record of kind `bill` with its own derived key. The database shows that bills exist, when they last changed and their rough total size, not names, amounts or dates. They are typed by hand, with no bank connection. Text that looks like a card or account number is refused on every write; this is a guard against mistakes, not proof that none is stored. The homepage receives three counts only. This does not admit the separate finance module, ledgers or imports.
 - It cannot detect the whole database being restored to an older consistent copy.
 - Losing the key loses the records. The stored format carries a key version so that rotation can be added; rotation is not implemented.
+
+## A second trusted computer
+
+Owner decision, 24 December 2026: one trusted person may use the whole app on their own computer without signing in each time. Source only; nothing works until the owner applies `migrations/optional/0017_remembered_browsers.sql` ([steps](../operations/PAGES-PRODUCTION-CICD.md#switching-on-a-second-computer)). The code is in `auth/remembered-browsers.ts`, `core/remembered-http.ts` and `core/access-route.ts` under `apps/api/src`.
+
+- **Whole access.** That computer reads and changes everything the owner can, and its changes are recorded as the owner's. The one exception: it cannot see, create or cancel access. The server refuses this, not only the page.
+- **The link.** Only the owner can make one, within 15 minutes of signing in. It is 256 random bits, works once, lasts an hour and is shown once. Whoever presses the button first gets the access. Opening the link changes nothing on the server, so a message preview does not use it up; the button does.
+- **`/join` is anonymous.** It shows fixed text only, runs no script, sends no referrer and is never cached. It moves the link's value into a protected cookie at once, so the address bar shows only `/join`. The browser's own history file and Cloudflare's request handling can still have seen the full link; it is worthless once used, cancelled or an hour old.
+- **Staying signed in.** The computer holds a `__Host-` HttpOnly cookie for up to 180 days from its last renewal. It cannot call the API. A page visit exchanges it for an ordinary session of at most eight hours and replaces the cookie's secret. Tabs that open together have 60 seconds to share one replacement.
+- **A copied cookie** is noticed only when an older secret is used after a newer one. Access then ends for both copies. Until then a copy works.
+- **Ending it.** Cancelling in Settings, or signing out on that computer, ends its live sessions in the same transaction, and every later request is refused. Raising the authority epoch ends all of them. A page already open there keeps showing what it had loaded until its next request.
+- **Limits.** Five computers, waiting or in use, and eight live sessions for each. These sessions carry `rb_` in their id and do not count towards the owner's five.
+- **What is stored.** SHA-256 hashes of the random values, times, and the person's name sealed with the sign-in key. No link, cookie, name or id is written to logs, errors, page titles or addresses, apart from the link itself.
+- **The owner's sign-in never reads this table**, so it works the same with the table missing, damaged or full.
+
+It does not protect against anyone who can use that computer while it is unlocked, harmful software on it, or a link sent to the wrong person. The computer's own lock is the main protection.
 
 ## Proposed ordinary-record primary-authoritative mode (decision required)
 
