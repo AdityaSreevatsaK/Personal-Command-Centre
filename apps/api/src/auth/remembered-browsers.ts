@@ -52,17 +52,21 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
  }
  // The database compares hashes, never the secret itself.
  async function find({id,hash}:Held):Promise<Row|null>{
-  const [r]=await run([stmt(`SELECT b.epoch,a.epoch AS current_epoch,a.active,a.reconciled,CASE WHEN b.cancelled_at IS NULL AND b.expires_at>${DB_NOW} THEN 1 ELSE 0 END AS usable,CASE WHEN b.secret_hash=? THEN 'current' WHEN b.previous_hash=? AND b.rotated_at>${DB_NOW}-${ROTATION_GRACE_MS} THEN 'just-replaced' WHEN b.previous_hash=? THEN 'previous' ELSE 'other' END AS match FROM auth_remembered_browser b JOIN auth_owner_authority a ON a.owner=b.owner AND a.issuer=? AND a.subject=? WHERE b.id=? AND b.owner=?`,[hash,hash,hash,issuer,subject,id,owner])]);
+  const [r]=await run([stmt(`SELECT b.epoch,a.epoch AS current_epoch,a.active,a.reconciled,CASE WHEN b.cancelled_at IS NULL AND b.expires_at>${DB_NOW} THEN 1 ELSE 0 END AS usable,CASE WHEN b.secret_hash=? THEN 'current' WHEN b.previous_hash=? AND b.rotated_at>${DB_NOW}-${ROTATION_GRACE_MS} THEN 'just-replaced' WHEN b.previous_hash=? THEN 'previous' WHEN b.rotated_at>${DB_NOW}-${ROTATION_GRACE_MS} THEN 'unsettled' ELSE 'other' END AS match FROM auth_remembered_browser b JOIN auth_owner_authority a ON a.owner=b.owner AND a.issuer=? AND a.subject=? WHERE b.id=? AND b.owner=?`,[hash,hash,hash,issuer,subject,id,owner])]);
   return rows(r)[0]??null;
  }
+ const valid=(row:Row)=>row.usable===1&&(row.match==='current'||row.match==='just-replaced'||row.match==='previous');
  async function open(row:Row):Promise<string|null>{
   try{return typeof row.id==='string'&&typeof row.epoch==='number'?ownerDisplayName(await openText(key,row.sealed_name,nameAAD(row.id,owner,row.epoch))):null;}catch{return null;}
  }
  async function session(id:string,epoch:number,limit:Readonly<{sql:string;args:readonly Value[]}>){
-  const now=clock(),token=randomSecret(),live:OwnerAuthority={...identity,authorityEpoch:epoch,active:true};
-  const record=Object.freeze({...identity,sessionId:sessionPrefix(id)+randomSecret(),authorityEpoch:epoch,issuedAtMs:now,expiresAtMs:now+SESSION_TTL_MS,csrf:randomSecret(),revoked:false});
+  // Dated one second back, whole: a session can be read only once the database's own clock has
+  // reached its start, and that clock may run behind. A session unreadable at first would be
+  // renewed again and again.
+  const now=clock(),issued=earliestDbTime(now),token=randomSecret(),live:OwnerAuthority={...identity,authorityEpoch:epoch,active:true};
+  const record=Object.freeze({...identity,sessionId:sessionPrefix(id)+randomSecret(),authorityEpoch:epoch,issuedAtMs:issued,expiresAtMs:issued+SESSION_TTL_MS,csrf:randomSecret(),revoked:false});
   if(!instant(now)||!deriveOwnerPrincipal(record,live,null,now))throw Error('UNAVAILABLE');
-  return {token,expiresAtMs:record.expiresAtMs,insert:await sessionInsert(db,key,await hashSecret(token),record,live,earliestDbTime(now),limit)};
+  return {token,expiresAtMs:record.expiresAtMs,insert:await sessionInsert(db,key,await hashSecret(token),record,live,issued,limit)};
  }
  return Object.freeze({
   // False until the owner has applied the table.
@@ -109,7 +113,7 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
   },
   /** Whether this cookie would still open the app. Changes nothing. */
   async recognises(cookie:string):Promise<boolean>{
-   const h=await held(cookie),row=h&&await find(h);return !!row&&row.usable===1&&row.match!=='other'&&row.epoch===row.current_epoch;
+   const h=await held(cookie),row=h&&await find(h);return !!row&&valid(row)&&row.epoch===row.current_epoch;
   },
   async renew(cookie:string):Promise<Renewal>{
    const h=await held(cookie);if(!h)return {state:'ended'};
@@ -119,9 +123,12 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
     const row=await find(h);
     if(!row||row.usable!==1||row.epoch!==row.current_epoch)return {state:'ended'};
     if(row.active!==1||row.reconciled!==1||typeof row.epoch!=='number')return {state:'unavailable'};
+    // Requests of one browser can overtake each other just after a renewal, so an older secret
+    // proves nothing yet. It opens nothing either.
+    if(row.match==='unsettled')return {state:'unavailable'};
     if(row.match==='other'){
      // Every newer secret went to one browser only, so an older one means a copied cookie.
-     const out=await run(cancelStatements(id,'copied',' AND secret_hash IS NOT NULL AND secret_hash<>? AND (previous_hash IS NULL OR previous_hash<>?)',[hash,hash]));
+     const out=await run(cancelStatements(id,'copied',` AND secret_hash IS NOT NULL AND rotated_at<=${DB_NOW}-${ROTATION_GRACE_MS} AND secret_hash<>? AND (previous_hash IS NULL OR previous_hash<>?)`,[hash,hash]));
      if(rows(out[2])[0]?.n===1)return {state:'ended'};
      continue;
     }
@@ -142,7 +149,7 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
   },
   /** Cancels the browser this cookie belongs to, when it is still one of its two valid secrets. */
   async forget(cookie:string):Promise<void>{
-   const h=await held(cookie),row=h&&await find(h);if(h&&row&&row.usable===1&&row.match!=='other')await cancel(h.id,'signed-out');
+   const h=await held(cookie),row=h&&await find(h);if(h&&row&&valid(row))await cancel(h.id,'signed-out');
   },
   async name(sessionId:string):Promise<string|null>{
    const id=rememberedBrowserId(sessionId);if(id===null)return null;
