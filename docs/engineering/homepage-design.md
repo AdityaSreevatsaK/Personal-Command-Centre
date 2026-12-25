@@ -82,4 +82,6 @@ From 8 pm IST the page offers to close the day, in its own card under the priori
 
 ## Sign-in page
 
+The sign-in view and "Sign-in is not configured" (`.home`) centre a large "Taiyou Home" in the sky, with the line and the button on the dark front hill. The page is a grid of three rows: sky, mountains and hill. The sun is placed inside its row and the hill grows with its text, so windows of every size need only two exceptions: wide, short ones get lower mountains, and tall ones put the sun under the name. The line follows the greeting ("Good morning. Sign in to start your day."), except that midnight to 5 am says "Welcome back" instead of the homepage's "Good night". The two message pages (`.noted`) keep their words on the left.
+
 `apps/api/src/core/sign-in-page.ts` draws the homepage's sky and mountains in CSS and SVG. The Worker picks dawn, day, dusk or night and the greeting with `packages/shared-core/day-phase.ts`, which the homepage uses too, so a change there moves both. The page never shows a name. The same design carries "Sign-in is not configured", "Sign-in did not work" and "Workspace access unavailable". Text is 4.5:1 or better in all four skies; check short, narrow and tablet windows after any colour or wording change, because the words then sit over a brighter part of the sky. The browser journey recognises the page by its `.entry` element.
