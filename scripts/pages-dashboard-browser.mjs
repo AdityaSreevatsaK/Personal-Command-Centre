@@ -75,7 +75,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
      if(gatewayMutation){
       // A single actual committed response is lost at the synthetic browser boundary.
       // No request or response bodies, credentials or keys are logged.
-      if(dropGatewayAck&&method==='POST'&&url.pathname==='/api/v1/launcher/categories'&&result.status===200){
+      if(dropGatewayAck&&method==='POST'&&['/api/v1/launcher/categories','/api/v1/launcher/import'].includes(url.pathname)&&result.status===200){
        const reply=await result.clone().json();assert.equal(reply.data.outcome,'committed');dropGatewayAck=false;res.writeHead(503).end();return;
       }
      }
@@ -193,16 +193,25 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     const fileData=JSON.stringify({version:1,categories:[{label:'Fixture Imported Category',order:1,links:[{label:'Fixture Imported Link',url:'https://public.invalid/',order:1}]},{label:'Fixture Duplicate Group',order:2,links:[{label:'Fixture Alias',url:'https://public.invalid/',order:1}]}]});
     const selectSeed=async()=>{assert.equal(await b.run('(()=>{const x=document.querySelector(\'section[aria-label="Gateway migration"] input[type=file]\');if(!x)return false;const d=new DataTransfer();d.items.add(new File(['+lit(fileData)+'],"fixture.json",{type:"application/json"}));x.files=d.files;x.dispatchEvent(new Event("change",{bubbles:true}));return true})()'),true);};await selectSeed();
     const confirm='document.querySelector(\'section[aria-label="Gateway migration"] input[aria-label="Confirm non-sensitive import"]\')';
-    await clickExpr(confirm);await button('Import new records');await until(()=>link('Fixture Imported Link'));assert.equal(await heading('Fixture Duplicate Group'),false);assert.equal(await link('Fixture Alias'),false);
+    // The links panel closes only once a save is confirmed: not while the outcome is unknown.
+    const panelOpen=()=>b.run('!!document.querySelector(\'section[aria-label="Gateway migration"]\')');
+    const says=text=>until(()=>b.run('[...('+section+'?.querySelectorAll("p[role=status]")??[])].some(x=>x.textContent.startsWith('+lit(text)+')&&x===document.activeElement)'));
+    dropGatewayAck=true;await clickExpr(confirm);await button('Import new records');await until(()=>b.run('!!('+recover+')'));
+    assert.equal(dropGatewayAck,false);assert.equal(await panelOpen(),true,'an unconfirmed import closed the panel');assert.equal(await b.run('('+section+').textContent.includes("new category added.")'),false);
+    await clickExpr(recover);await until(()=>link('Fixture Imported Link'));
+    await manage();await button('Import / export links');await button('Undo latest unchanged import');await says('Import undone.');assert.equal(await panelOpen(),false);assert.equal(await link('Fixture Imported Link'),false);
+    await button('Import / export links');await clickExpr(skip);await selectSeed();await clickExpr(confirm);await button('Import new records');
+    await says('1 link and 1 new category added.');assert.equal(await panelOpen(),false);await until(()=>b.run('[...('+section+').querySelectorAll("p[role=status] button")].some(x=>x.textContent==="Undo import"&&!x.disabled)'));
+    assert.equal(await link('Fixture Imported Link'),true);assert.equal(await heading('Fixture Duplicate Group'),false);assert.equal(await link('Fixture Alias'),false);
     await b.call('Page.reload');await until(verified);await open();await until(()=>link('Fixture Imported Link'));
     await manage();await button('Import / export links');await clickExpr(skip);
     // A repeated import preview after real reload must not expose a commit action.
     await selectSeed();await until(()=>b.run('document.querySelector(\'section[aria-label="Gateway migration"]\')?.textContent.includes("All destinations already present. Nothing to import.")'));
     assert.equal(await b.run('[...document.querySelectorAll(\'section[aria-label="Gateway migration"] button\')].some(x=>x.textContent==="Import new records")'),false);
-    assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/import').length,1);
+    assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/import').length,2);
     await button('Undo latest unchanged import');await until(async()=>!(await link('Fixture Imported Link')));
-    assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/import'&&x.status===200).length,1);
-    assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/import/rollback'&&x.status===200).length,1);
+    assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/import'&&x.status===200).length,2);
+    assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/import/rollback'&&x.status===200).length,2);
    await b.call('Page.reload');await until(verified);await open();await until(()=>b.run('('+section+')?.textContent.includes("Add a category to get started.")'));
    assert.equal(bridgeError,false);assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_batch_guard').get().n,0);
    console.log('PCC_BROWSER_GATEWAY_OK actual directory category/link CRUD, original receipt recovery without replay, persistent favourite, revision pruning, import and undo across reload');
