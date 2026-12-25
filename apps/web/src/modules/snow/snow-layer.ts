@@ -28,7 +28,8 @@ const MOST_ON_EDGE=4,MOST_RESTING=10,LEAST=4;
 // How far the pointer moves on, in pixels, before it picks up snow again after two balls have broken.
 const AFTER_BREAK=140;
 // How close behind a ball, in pixels beyond its width, the pointer comes to push it and picks up no snow of its own.
-const BEHIND=45;
+// A finger pushes only from close by, so behind that it picks up snow, or it would do nothing there.
+const BEHIND=45,BEHIND_FINGER=12;
 // The speed a tap or a finger gives a ball. A browser soon takes a moving finger for scrolling, so a ball is sent off
 // from a little further away than the pointer has to come.
 const TAPPED=260,FINGER=30;
@@ -407,11 +408,12 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
    else{ball.pushed=x-ledge.x;if(Math.abs(dx)>=1)ball.side+=(Math.sign(dx)-ball.side)*Math.min(1,Math.abs(dx)/9);wake();}
    return;
   }
+  const finger=event.pointerType==='touch';
   // After a pause the pointer gathers snow afresh, but it still comes up against a ball from where it had stopped.
-  for(const ledge of ledges.values())if(ledge.visible&&ledge.box.dataset['away']!=='true'&&(gathers(ledge,from,x,y)||catches(ledge,start,x,y,event.pointerType==='touch')))return;
+  for(const ledge of ledges.values())if(ledge.visible&&ledge.box.dataset['away']!=='true'&&(gathers(ledge,from,x,y,finger)||catches(ledge,start,x,y,finger)))return;
  }
  // Starts a ball where the pointer crosses snow.
- function gathers(ledge:Ledge,from:{x:number;y:number},x:number,y:number){
+ function gathers(ledge:Ledge,from:{x:number;y:number},x:number,y:number,finger:boolean){
   if(!ledge.piles.length)return false;
   const dx=x-from.x,dy=y-from.y,top=ledge.y-LIMITS[ledge.kind].tall[1]-5,bottom=ledge.y+9;
   if(Math.max(from.y,y)<top||Math.min(from.y,y)>bottom||Math.max(from.x,x)<ledge.x||Math.min(from.x,x)>ledge.x+ledge.width){ledge.travel=0;return false;}
@@ -421,7 +423,7 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   ledge.travel+=Math.abs(b-a);if(!side||ledge.travel<5)return false;
   for(let at=Math.round(clamp(a,0,ledge.width-1)),end=clamp(b,0,ledge.width-1);side>0?at<=end:at>=end;at+=side){
    // Close behind a ball the pointer is there to push it, not to make another.
-   for(const {ball} of ledge.balls){const ahead=(ball.x-at)*side;if(onEdge(ball)&&ahead>-ball.radius&&ahead<ball.radius*2+BEHIND)return false;}
+   for(const {ball} of ledge.balls){const ahead=(ball.x-at)*side;if(onEdge(ball)&&ahead>-ball.radius&&ahead<ball.radius*2+(finger?BEHIND_FINGER:BEHIND))return false;}
    if(ledge.bank.now[at]!<1.8)continue;
    const rolling=roll(ledge,at,side);if(rolling){rolling.ball.pushed=x-ledge.x;held={ledge,rolling};rolled=true;if(y<top-20||y>bottom+12)release();}
    return true;
