@@ -1,5 +1,5 @@
 const {test}=require('node:test');const a=require('node:assert/strict');
-const {portableSelection,previewMigration,prepareMissingDestinations}=require('../.build/apps/web/src/modules/gateway/migration');
+const {portableSelection,previewMigration,prepareMissingDestinations,importMessage}=require('../.build/apps/web/src/modules/gateway/migration');
 const category={id:'c',label:'Engineering',order:0,revision:1};
 const link={id:'l',categoryId:'c',label:'Docs',url:'https://example.invalid/',order:0,revision:2};
 const directory={categories:[category],links:[link]};
@@ -36,4 +36,8 @@ test('seed validates the entire file before skipping anything',()=>{
 test('seed canonical host case and implicit root slash cannot cause duplicate',()=>{
  const result=prepareMissingDestinations(directory,portable([{...item,url:'https://EXAMPLE.INVALID'}]));
  a.equal(result.preview.duplicates,1);a.equal(result.preview.linksToAdd,0);
+});
+test('the import message counts what was added, not duplicates',()=>{
+ const said=(d,links)=>importMessage(previewMigration(d,portable(links))),more=[{...item,label:'New',url:'https://other.invalid/'},{...item,label:'Newer',url:'https://third.invalid/'}];
+ a.equal(said(directory,[item,...more]),'2 links added.');a.equal(said({categories:[],links:[]},[item]),'1 link and 1 new category added.');a.equal(said({categories:[],links:[]},[]),'1 new category added.');
 });

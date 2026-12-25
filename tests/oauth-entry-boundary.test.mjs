@@ -72,9 +72,10 @@ test('the sky and greeting follow the India clock, and every state is one hashed
   a.match(r.headers.get('Content-Security-Policy'),/^default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action /);a.ok(r.headers.get('Content-Security-Policy').endsWith("; style-src 'sha256-"+digest+"'"));
   a.doesNotMatch(body,/<script|<link|<img|<iframe|\sstyle=|\son\w+=|\ssrc=|@import|\/\/|https?:|url\((?!#)/i);a.match(r.headers.get('Cache-Control'),/no-store/);
  }
- for(const [minute,greeting] of [[0,'Good night'],[299,'Good night'],[300,'Good morning'],[719,'Good morning'],[720,'Good afternoon'],[1019,'Good afternoon'],[1020,'Good evening'],[1439,'Good evening']]){
-  const body=await (await entryAt(midnight+minute*60000).fetch(new Request(origin+'/'))).text();a.ok(body.includes('<p>'+greeting+'</p>'),greeting+' at '+minute);
+ for(const [minute,line] of [[0,'Welcome back. Sign in to continue.'],[299,'Welcome back. Sign in to continue.'],[300,'Good morning. Sign in to start your day.'],[719,'Good morning. Sign in to start your day.'],[720,'Good afternoon. Sign in to carry on.'],[1019,'Good afternoon. Sign in to carry on.'],[1020,'Good evening. Sign in to wrap up the day.'],[1439,'Good evening. Sign in to wrap up the day.']]){
+  const body=await (await entryAt(midnight+minute*60000).fetch(new Request(origin+'/'))).text();a.equal(body.match(/<p>(.*?)<\/p>/)[1].replace(/<\/?span>/g,''),line,'at '+minute);a.equal(body.match(/<h1>/g).length,1);a.ok(body.includes('<main class="home">'));
  }
+ const disabled=await (await entryAt(midnight+600*60000,{enabled:false}).fetch(new Request(origin+'/'))).text();a.ok(disabled.includes('<main class="home">'));a.match(disabled,/<p>Sign-in is not configured\.<\/p>/);a.doesNotMatch(disabled,/Sign in to|<form/);
 });
 
 test('a failed callback opened by a person gets a page with the same status and cookies; anything else is unchanged',async()=>{
