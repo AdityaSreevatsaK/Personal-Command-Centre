@@ -10,6 +10,8 @@ type Rolling={ball:Ball;beat:number;scale:number;canvas:HTMLCanvasElement;contex
 // A ball that has left its edge no longer belongs to it. It falls from where the edge was, `x` and `y`.
 type Falling=Rolling&{x:number;y:number};
 type Breaking={burst:Burst;scale:number;canvas:HTMLCanvasElement;context:CanvasRenderingContext2D};
+// Where balls have broken: on an edge, or in the air, where there is no snow to land on.
+type Place={x:number;y:number;bank?:Bank;breaking:Set<Breaking>};
 type Ledge={
  host:HTMLElement;kind:SurfaceKind;box:HTMLDivElement;seed:number;x:number;y:number;width:number;height:number;
  bank:Bank;piles:Pile[];planned:boolean;settled:boolean;visible:boolean;stale:boolean;grownAt:number;waitUntil:number;span:number;travel:number;
@@ -25,11 +27,17 @@ const MOST_FALLING=4,LONGEST_FALL=3;
 const MOST_ON_EDGE=4,MOST_RESTING=10,LEAST=4;
 // How far the pointer moves on, in pixels, before it picks up snow again after two balls have broken.
 const AFTER_BREAK=140;
+// How close behind a ball, in pixels beyond its width, the pointer comes to push it and picks up no snow of its own.
+// A finger pushes only from close by, so behind that it picks up snow, or it would do nothing there.
+const BEHIND=45,BEHIND_FINGER=12;
 // The speed a tap or a finger gives a ball. A browser soon takes a moving finger for scrolling, so a ball is sent off
 // from a little further away than the pointer has to come.
 const TAPPED=260,FINGER=30;
 // The share of its speed a ball keeps when it bumps into the side of the page.
 const BUMP=.25;
+// It may break there instead: never at `GENTLE` pixels a second or less, always at `HARD`, and about every second time at the
+// 600 of a brisk roll. A ball leaves an edge with 900 at most, and a bump leaves it too slow to break afterwards.
+const GENTLE=250,HARD=950;
 // Seconds for snow to build up: on arrival, on something that appears later, and where it was rolled away.
 const ARRIVING=6.5,LATER=2,REFILL=24,ARRIVAL_MS=9000,REST_MS=3000;
 // `most` is the radius a ball comes near only after a great deal of snow.
@@ -49,10 +57,14 @@ const sharpness=()=>clamp(window.devicePixelRatio||1,1,2);
 export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  const root=layer.closest<HTMLElement>('.pcc-workspace'),body=root?.querySelector<HTMLElement>('.ws-body');
  if(!root||!body)return()=>{};
+ // Every page is a section of the main area, and only the one that is open is shown.
+ const openPage=()=>body.querySelector('.ws-main>section:not([hidden])');
  const ledges=new Map<HTMLElement,Ledge>(),passed=new WeakSet<HTMLElement>(),falls=new Set<Falling>(),resting=new Map<Rolling,Ledge>(),began=performance.now(),random=seeded(Date.now()|0);
+ // Balls that broke on the side of the page. They belong to no edge, so they are placed on the page itself.
+ const air:Place={x:0,y:0,breaking:new Set()};
  // The arrangement changes from day to day.
  const choose=seeded(Math.floor(Date.now()/DAY)*7919);
- let frame=0,timer=0,scanTimer=0,restTimer=0,followFrame=0,last=0,grewAt=0,scale=1,tone:Tone=TONES.light,pageX=0,pageY=0,pageWidth=0,bottom=0,held:{ledge:Ledge;rolling:Rolling}|null=null,pointer:{x:number;y:number;at:number}|null=null,press:{x:number;y:number}|null=null,rolled=false,outline:Spot|null=null,path=location.pathname;
+ let frame=0,timer=0,scanTimer=0,restTimer=0,followFrame=0,last=0,grewAt=0,scale=1,tone:Tone=TONES.light,pageX=0,pageY=0,pageWidth=0,bottom=0,held:{ledge:Ledge;rolling:Rolling}|null=null,pointer:{x:number;y:number;at:number}|null=null,press:{x:number;y:number}|null=null,rolled=false,outline:Spot|null=null,page=openPage();
  const readTone=()=>{tone=TONES[getComputedStyle(root).colorScheme.includes('dark')?'dark':'light'];};
  const readScale=()=>{scale=sharpness();};
  const readBottom=()=>{bottom=window.scrollY+window.innerHeight-pageY;};
@@ -154,6 +166,9 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   ledge.bank=createBank(width,radiusOf(ledge.host,ledge.kind,width,height),ledge.seed%997);ledge.box.style.width=width+'px';
   // Its balls stay with it, each at the same part of its length.
   for(const rolling of ledge.balls){rolling.ball.x*=part;seat(rolling.ball,ledge.bank);placeBall(ledge,rolling);}
+  // A narrower edge can bring two together where they lie, so one of them melts.
+  const lying=[...ledge.balls].map(({ball})=>ball).filter(({state})=>state==='resting');
+  lying.forEach((ball,i)=>{if(lying.slice(i+1).some(other=>overlap(ball,other)))melt(ball);});
  }
  const radiusOf=(host:HTMLElement,kind:SurfaceKind,width:number,height:number)=>kind==='header'?0:Math.min(parseFloat(getComputedStyle(host).borderTopLeftRadius)||0,width/2,height/2);
  const edgeOf=(spot:Spot,kind:SurfaceKind)=>kind==='header'?spot.y+spot.height-1:spot.y;
@@ -212,16 +227,18 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
    put(ledge);layer.append(box);ledges.set(host,ledge);seen.observe(box);sizes.observe(host);
   }
   follow();planSeen();giveWay();
-  // The header is on every page, but a ball left on it belongs to the page it was made on.
-  const moved=path!==location.pathname;path=location.pathname;
-  for(const [rolling,ledge] of resting)if(moved)melt(rolling.ball);else if(hides(ledge,rolling))meltSoon(rolling.ball);
+  // The header is on every page, but a ball left on it belongs to the page it was made on. Another tab, list or day of
+  // the same page has its own address too, and leaves the balls where they are.
+  const before=page;page=openPage();
+  for(const [rolling,ledge] of resting)if(page!==before)melt(rolling.ball);else if(hides(ledge,rolling))meltSoon(rolling.ball);
   tidy();
  }
  const planSeen=()=>{for(const ledge of ledges.values())if(ledge.visible&&!ledge.planned)plan(ledge);};
  // Not while the tab is hidden: `shown` asks again.
  const later=()=>{window.clearTimeout(scanTimer);if(!document.hidden)scanTimer=window.setTimeout(scan,180);};
+ // Scrolling moves the page under the pointer, so where it was no longer counts.
  // An edge can come into view before the space above it does. It gets another look when scrolling pauses.
- const scrolled=()=>{readBottom();window.clearTimeout(restTimer);for(const ledge of ledges.values())if(ledge.visible&&!ledge.planned){restTimer=window.setTimeout(planSeen,120);return;}};
+ const scrolled=()=>{pointer=null;readBottom();window.clearTimeout(restTimer);for(const ledge of ledges.values())if(ledge.visible&&!ledge.planned){restTimer=window.setTimeout(planSeen,120);return;}};
  const byBox=(box:Element)=>[...ledges.values()].find(ledge=>ledge.box===box);
  const seen=new IntersectionObserver(entries=>{
   for(const {target,isIntersecting} of entries){
@@ -258,7 +275,8 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   for(const {ball:{x:at,radius,state}} of balls)if(state==='resting')for(let x=Math.max(0,Math.ceil(at-radius)),end=Math.min(bank.width-1,at+radius);x<=end;x++)goal[x]=Math.min(goal[x]!,radius-Math.sqrt(Math.max(0,radius*radius-(x-at)**2)));
   ledge.grownAt=performance.now();ledge.waitUntil=ledge.grownAt+REST_MS;ledge.span=REFILL;
  }
- const hides=(ledge:Ledge,{ball}:Rolling)=>{const box=ledge.box.getBoundingClientRect();return !ledge.box.hidden&&hidesContent(body!,ledge.host,box.left+ball.x,box.top+ROOM+ball.y,ball.radius);};
+ // Whether a ball may not stay: it covers something, or its edge is no longer shown.
+ const hides=(ledge:Ledge,{ball}:Rolling)=>{const box=ledge.box.getBoundingClientRect();return ledge.box.hidden||hidesContent(body!,ledge.host,box.left+ball.x,box.top+ROOM+ball.y,ball.radius);};
  // Lets go of the balls that no longer rest. They are pushed, melting or gone.
  function tidy(){for(const [rolling,ledge] of resting)if(rolling.ball.state!=='resting'){resting.delete(rolling);fit(ledge);wake();}}
  function takeAway(ledge:Ledge,rolling:Rolling){rolling.canvas.remove();ledge.balls.delete(rolling);resting.delete(rolling);if(held?.rolling===rolling)held=null;}
@@ -269,11 +287,21 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   if(here.length>MOST_ON_EDGE)melt(here[0]![0].ball);else if(resting.size>MOST_RESTING)melt([...resting.keys()][0]!.ball);
   tidy();
  }
- const met=(ledge:Ledge,rolling:Rolling,before:number)=>{const {ball}=rolling;for(const other of ledge.balls){const {ball:{x,y,radius}}=other;if(other!==rolling&&onEdge(other.ball)&&((before-x)*(ball.x-x)<0||Math.hypot(ball.x-x,ball.y-y)<(ball.radius+radius)*.96))return other;}return null;};
+ const overlap=(a:Ball,b:Ball)=>Math.hypot(a.x-b.x,a.y-b.y)<(a.radius+b.radius)*.96;
+ const met=(ledge:Ledge,rolling:Rolling,before:number)=>{const {ball}=rolling;for(const other of ledge.balls){const {x}=other.ball;if(other!==rolling&&onEdge(other.ball)&&((before-x)*(ball.x-x)<0||overlap(ball,other.ball)))return other;}return null;};
  function smash(ledge:Ledge,a:Rolling,b:Rolling){
-  const burst=breakUp([a,b],tone,random),dots=ballScale(),made=canvasOf(burst.width,burst.height,dots);
-  takeAway(ledge,a);takeAway(ledge,b);fit(ledge);ledge.travel=-AFTER_BREAK;if(!made)return;
-  made.canvas.style.transform='translate('+burst.x+'px,'+(ROOM+burst.y)+'px)';ledge.box.append(made.canvas);ledge.breaking.add({...made,burst,scale:dots});
+  const burst=breakUp(a,b,tone,random);
+  takeAway(ledge,a);takeAway(ledge,b);fit(ledge);ledge.travel=-AFTER_BREAK;scatter(ledge,burst,ledge.box,ROOM);
+ }
+ function smashOnSide(fall:Falling){
+  const {ball}=fall;ball.x+=fall.x;ball.y+=fall.y;
+  const burst=breakUp(fall,null,tone,random);fall.canvas.remove();falls.delete(fall);scatter(air,burst,layer,0);
+ }
+ function scatter(place:Place,burst:Burst,into:HTMLElement,down:number){
+  const dots=ballScale(),made=canvasOf(burst.width,burst.height,dots);if(!made)return;
+  made.canvas.style.transform='translate('+burst.x+'px,'+(down+burst.y)+'px)';into.append(made.canvas);
+  // Painted at once, or there would be a frame with neither the balls nor their pieces.
+  const breaking={...made,burst,scale:dots};place.breaking.add(breaking);shatter(place,breaking,0);
  }
  // Hands a ball over from its edge to the page, just where it is seen: a risen card holds its snow a little higher.
  function letGo(ledge:Ledge,rolling:Rolling){
@@ -282,32 +310,50 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   // The oldest is nearly down. It melts, so that a flurry of balls stays smooth.
   if(falls.size>MOST_FALLING)for(const {ball} of falls)if(ball.state==='falling'){melt(ball);break;}
  }
+ // The first ball on an edge that a falling one touches on the way it has just come, and how far along that is, from 0 to 1.
+ function struck({ball,x:left,y:top}:Falling,fromX:number,fromY:number){
+  const dx=ball.x-fromX,dy=ball.y-fromY,far=dx*dx+dy*dy;let first:{ledge:Ledge;other:Rolling;at:number}|null=null;
+  for(const ledge of ledges.values())if(ledge.visible&&!ledge.box.hidden)for(const other of ledge.balls)if(onEdge(other.ball)){
+   const x=left+fromX-ledge.x-other.ball.x,y=top+fromY-ledge.y-other.ball.y,gap=x*x+y*y-(ball.radius+other.ball.radius)**2,nearer=-x*dx-y*dy,reach=nearer*nearer-far*gap;
+   const at=gap<=0?0:nearer>0&&reach>=0?(nearer-Math.sqrt(reach))/far:Infinity;
+   if(at<=1&&(!first||at<first.at))first={ledge,other,at};
+  }
+  return first;
+ }
  // Moves a falling ball. It is gone once it is below the window, or has met a focus outline.
  function dropOn(fall:Falling,dt:number){
-  const {ball}=fall,before=ball.x,alive=dropBall(ball,dt),side=Math.sign(ball.speed),wall=(side>0?pageWidth-ball.radius:ball.radius)-fall.x;
-  // Cards reach nearly to the side of the page, where a quick ball would be out of sight at once. It bumps softly and falls on.
-  if((ball.x-wall)*side>0){ball.x=side>0?Math.max(before,wall):Math.min(before,wall);ball.speed*=-BUMP;ball.spin*=-BUMP;}
+  const {ball}=fall,before=ball.x,height=ball.y,alive=dropBall(ball,dt),side=Math.sign(ball.speed),wall=(side>0?pageWidth-ball.radius:ball.radius)-fall.x;
+  // Cards reach nearly to the side of the page, where a quick ball would be out of sight at once. The faster it
+  // comes, the likelier it breaks there. Otherwise, and beside a focus outline, it bumps softly and falls on.
+  if((ball.x-wall)*side>0){
+   ball.x=side>0?Math.max(before,wall):Math.min(before,wall);
+   if(random()<(Math.abs(ball.speed)-GENTLE)/(HARD-GENTLE)&&besideOutline(fall,ball)===1){smashOnSide(fall);return;}
+   ball.speed*=-BUMP;ball.spin*=-BUMP;
+  }
+  // A ball lying further down may be in the way. They break where they touch, however far the step went on.
+  const hit=alive?struck(fall,before,height):null;
+  if(hit){
+   const {ledge,other,at}=hit,x=before+(ball.x-before)*at,y=height+(ball.y-height)*at;
+   if(besideOutline(fall,{x,y,radius:ball.radius})===1){ball.x=x+fall.x-ledge.x;ball.y=y+fall.y-ledge.y;falls.delete(fall);smash(ledge,fall,other);return;}
+  }
   const alpha=besideOutline(fall,ball);
   if(!alive||!alpha||ball.age>LONGEST_FALL||fall.y+ball.y-ball.radius*1.2>bottom){fall.canvas.remove();falls.delete(fall);return;}
-  // A ball lying further down may be in the way.
-  for(const [rest,ledge] of resting)if(alpha===1&&!ledge.box.hidden&&Math.hypot(fall.x+ball.x-ledge.x-rest.ball.x,fall.y+ball.y-ledge.y-rest.ball.y)<ball.radius+rest.ball.radius){
-   ball.x+=fall.x-ledge.x;ball.y+=fall.y-ledge.y;falls.delete(fall);smash(ledge,fall,rest);return;
-  }
   fall.beat=1-fall.beat;if(!fall.beat)paintBall(fall.context,ball,fall.scale,tone);
   placeAt(fall,fall.x,fall.y,alpha);
  }
- function shatter(ledge:Ledge,breaking:Breaking,dt:number){
-  const {burst,canvas,context}=breaking;
-  if(!stepBurst(burst,ledge.bank,dt)){canvas.remove();ledge.breaking.delete(breaking);return;}
-  paintBurst(context,burst,breaking.scale);
-  if(besideOutline(ledge,{x:burst.x+burst.width/2,y:burst.y+burst.height/2,radius:burst.width/2})<1)canvas.style.visibility='hidden';
+ function shatter(place:Place,breaking:Breaking,dt:number){
+  const {burst,canvas,context}=breaking,shown=({x,y,size}:Readonly<{x:number;y:number;size:number}>)=>besideOutline(place,{x,y,radius:size});
+  if(!stepBurst(burst,place.bank,dt)){canvas.remove();place.breaking.delete(breaking);return;}
+  // A piece that has met a focus outline is gone for good, or it would show again inside the control.
+  burst.pieces=burst.pieces.filter(piece=>shown(piece)>0);paintBurst(context,burst,breaking.scale,shown);
  }
  function rollOn(ledge:Ledge,rolling:Rolling,dt:number,now:number){
-  const {ball}=rolling,before=ball.x,alive=stepBall(ball,ledge.bank,dt,random);
+  const {ball}=rolling,before=ball.x,fading=ball.state==='melting',alive=stepBall(ball,ledge.bank,dt,random);
   if(held?.rolling===rolling&&ball.state!=='held')held=null;
   if(!alive){paintTrack(ledge);takeAway(ledge,rolling);return;}
   if(ball.state!=='melting'){ledge.grownAt=now;ledge.waitUntil=now+REST_MS;ledge.span=REFILL;}
-  const other=ball.state==='melting'?null:met(ledge,rolling,before);
+  // One that has just reached the end of a button melts there, but may have come up against another on its way.
+  const other=fading?null:met(ledge,rolling,before);
   if(other){
    // A quick ball may already be past the other one. They break where they touched.
    const near=(ball.radius+other.ball.radius)*.9,side=Math.sign(other.ball.x-before);if(side)ball.x=other.ball.x-side*Math.max(near,(other.ball.x-ball.x)*side);
@@ -322,7 +368,8 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  function step(now:number){
   frame=0;const dt=clamp((now-last)/1000,.001,.05);last=now;let oldest:Ledge|null=null;
   for(const fall of falls)dropOn(fall,dt);
-  let moving=falls.size>0;
+  let moving=falls.size+air.breaking.size>0;
+  for(const piece of air.breaking)shatter(air,piece,dt);
   for(const ledge of ledges.values()){
    let busy=ledge.breaking.size>0;
    for(const piece of ledge.breaking)shatter(ledge,piece,dt);
@@ -333,7 +380,8 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   }
   // Settling is slow, so one edge is brought up to date at a time, and seldom while a ball needs the frame.
   if(oldest&&now-grewAt>=(moving?220:40)){grewAt=now;grow(oldest,now);}
-  if(moving)frame=requestAnimationFrame(step);
+  // A ball that had to go may have asked for the next step already.
+  if(moving)frame||=requestAnimationFrame(step);
   else if(oldest&&!timer){const span=oldest.span;timer=window.setTimeout(()=>{timer=0;wake();},span===REFILL?160:45);}
  }
  function wake(){
@@ -353,17 +401,19 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  }
  function release(){const ball=held?.rolling.ball;if(ball?.state==='held')ball.state='free';held=null;wake();}
  function track(event:PointerEvent){
-  const x=event.pageX-pageX,y=event.pageY-pageY,now=event.timeStamp,from=pointer&&now-pointer.at<150?pointer:{x,y,at:now},dx=x-from.x;pointer={x,y,at:now};
+  const x=event.pageX-pageX,y=event.pageY-pageY,now=event.timeStamp,start=pointer??{x,y},from=pointer&&now-pointer.at<150?pointer:{x,y},dx=x-from.x;pointer={x,y,at:now};
   if(held){
    const {ledge,rolling:{ball}}=held,up=y-ledge.y;
    if(up<-Math.max(34,ball.radius*2+12)||up>22)release();
    else{ball.pushed=x-ledge.x;if(Math.abs(dx)>=1)ball.side+=(Math.sign(dx)-ball.side)*Math.min(1,Math.abs(dx)/9);wake();}
    return;
   }
-  for(const ledge of ledges.values())if(ledge.visible&&ledge.box.dataset['away']!=='true'&&(gathers(ledge,from,x,y)||catches(ledge,from,x,y,event.pointerType==='touch')))return;
+  const finger=event.pointerType==='touch';
+  // After a pause the pointer gathers snow afresh, but it still comes up against a ball from where it had stopped.
+  for(const ledge of ledges.values())if(ledge.visible&&ledge.box.dataset['away']!=='true'&&(gathers(ledge,from,x,y,finger)||catches(ledge,start,x,y,finger)))return;
  }
  // Starts a ball where the pointer crosses snow.
- function gathers(ledge:Ledge,from:{x:number;y:number},x:number,y:number){
+ function gathers(ledge:Ledge,from:{x:number;y:number},x:number,y:number,finger:boolean){
   if(!ledge.piles.length)return false;
   const dx=x-from.x,dy=y-from.y,top=ledge.y-LIMITS[ledge.kind].tall[1]-5,bottom=ledge.y+9;
   if(Math.max(from.y,y)<top||Math.min(from.y,y)>bottom||Math.max(from.x,x)<ledge.x||Math.min(from.x,x)>ledge.x+ledge.width){ledge.travel=0;return false;}
@@ -373,7 +423,7 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   ledge.travel+=Math.abs(b-a);if(!side||ledge.travel<5)return false;
   for(let at=Math.round(clamp(a,0,ledge.width-1)),end=clamp(b,0,ledge.width-1);side>0?at<=end:at>=end;at+=side){
    // Close behind a ball the pointer is there to push it, not to make another.
-   for(const {ball} of ledge.balls){const ahead=(ball.x-at)*side;if(onEdge(ball)&&ahead>-ball.radius&&ahead<ball.radius*2+12)return false;}
+   for(const {ball} of ledge.balls){const ahead=(ball.x-at)*side;if(onEdge(ball)&&ahead>-ball.radius&&ahead<ball.radius*2+(finger?BEHIND_FINGER:BEHIND))return false;}
    if(ledge.bank.now[at]!<1.8)continue;
    const rolling=roll(ledge,at,side);if(rolling){rolling.ball.pushed=x-ledge.x;held={ledge,rolling};rolled=true;if(y<top-20||y>bottom+12)release();}
    return true;
@@ -395,7 +445,12 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  }
  // Sets a ball that lies on its edge in motion again.
  function push(ledge:Ledge,rolling:Rolling,state:'held'|'free',side:number){const {ball}=rolling;ball.state=state;ball.side=side;ball.age=1;ball.idle=0;ledge.travel=0;tidy();wake();}
- const down=(event:PointerEvent)=>{pointer=null;rolled=false;press=event.pointerType==='touch'?{x:event.pageX,y:event.pageY}:null;track(event);};
+ const down=(event:PointerEvent)=>{
+  pointer=null;rolled=false;press=event.pointerType==='touch'?{x:event.pageX,y:event.pageY}:null;
+  // A finger that comes down again means to pick up snow, also where two balls have just broken.
+  if(press)for(const ledge of ledges.values())ledge.travel=Math.max(0,ledge.travel);
+  track(event);
+ };
  // A tap on a heap sends a ball off along the longer side of the edge.
  const up=(event:PointerEvent)=>{
   if(event.pointerType!=='touch')return;
@@ -455,5 +510,5 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   document.addEventListener('transitionrun',lifted,{signal});
  }
  later();
- return()=>{off.abort();changes.disconnect();theme.disconnect();sizes.disconnect();seen.disconnect();cancelAnimationFrame(frame);window.clearTimeout(timer);window.clearTimeout(scanTimer);window.clearTimeout(restTimer);cancelAnimationFrame(followFrame);layer.replaceChildren();ledges.clear();falls.clear();resting.clear();};
+ return()=>{off.abort();changes.disconnect();theme.disconnect();sizes.disconnect();seen.disconnect();cancelAnimationFrame(frame);window.clearTimeout(timer);window.clearTimeout(scanTimer);window.clearTimeout(restTimer);cancelAnimationFrame(followFrame);layer.replaceChildren();ledges.clear();falls.clear();air.breaking.clear();resting.clear();};
 }

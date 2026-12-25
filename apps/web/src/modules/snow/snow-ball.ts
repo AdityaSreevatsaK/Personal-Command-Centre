@@ -117,11 +117,13 @@ export function paintBall(context:CanvasRenderingContext2D,ball:Ball,scale:numbe
  }
 }
 
-// ---- Two balls that meet break apart: into chunks cut from the balls as they were last seen, and crumbs.
+// ---- Balls that meet, or one that hits the side of the page, break apart: into chunks cut from them as they were last seen, and crumbs.
 type Piece={x:number;y:number;vx:number;vy:number;turn:number;spin:number;size:number;life:number;readonly fill:CanvasPattern|string;readonly chunk:Readonly<{path:Path2D;x:number;y:number}>|null};
-// `x` and `y` are the corner of the square it is drawn in, on the same scale as the balls.
-export type Burst={readonly x:number;readonly y:number;readonly width:number;readonly height:number;age:number;pieces:Piece[]};
-const BURST_LIFE=1.25,DEEPEST=40,FARTHEST=150,SLOWING=2.2;
+// `x` and `y` are the corner of the box it is drawn in, on the same scale as the balls. `wall` is the side of the page it came
+// from, if any, and which way that lies.
+export type Burst={readonly x:number;readonly y:number;readonly width:number;readonly height:number;readonly wall:Readonly<{x:number;side:number}>|null;age:number;pieces:Piece[]};
+// `DROP` is how far pieces can fall through the air before the last has melted.
+const BURST_LIFE=1.25,DEEPEST=40,DROP=520,FARTHEST=150,SLOWING=2.2;
 // A ball, its painted picture, and how many dots per pixel that has.
 type Torn=Readonly<{ball:Ball;context:CanvasRenderingContext2D;scale:number}>;
 // Cuts a ball into a few uneven chunks: each is the part of it nearest to one of a few scattered points.
@@ -139,15 +141,16 @@ function chunksOf(radius:number,random:()=>number){
   return {path,x,y,size};
  });
 }
-// Both keep some of the way they were going, and fly apart from where they touch.
-export function breakUp(pair:readonly [Torn,Torn],tone:Tone,random:()=>number):Burst{
- const [{ball:a},{ball:b}]=pair,away=Math.atan2(b.y-a.y,b.x-a.x),hitX=a.x+Math.cos(away)*a.radius,hitY=a.y+Math.sin(away)*a.radius;
+// Both keep some of the way they were going, and fly apart from where they touch. Without a second ball it is the side of
+// the page that is hit, which is like meeting a mirror image that leaves no pieces.
+export function breakUp(one:Torn,two:Torn|null,tone:Tone,random:()=>number):Burst{
+ const a=one.ball,ahead=Math.sign(a.speed),b=two?.ball??{...a,x:a.x+ahead*a.radius*2,speed:-a.speed},away=Math.atan2(b.y-a.y,b.x-a.x),hitX=a.x+Math.cos(away)*a.radius,hitY=a.y+Math.sin(away)*a.radius;
  const heavy=a.radius**2+b.radius**2,onX=(a.speed*a.radius**2+b.speed*b.radius**2)/heavy,onY=(a.fall*a.radius**2+b.fall*b.radius**2)/heavy,force=Math.min(Math.hypot(a.speed-b.speed,a.fall-b.fall),900),pieces:Piece[]=[];
  const add=(ball:Ball,x:number,y:number,more:Pick<Piece,'size'|'life'|'fill'|'chunk'>)=>{
   const far=Math.hypot(x-hitX,y-hitY)||1,push=(60+force*.26)*(.5+random())*(1.25-.5*Math.min(1,far/ball.radius/2)),most=FARTHEST*SLOWING*.9;
   pieces.push({x,y,vx:clamp((x-hitX)/far*push+onX*.4+ball.speed*.12,-most,most),vy:clamp((y-hitY)/far*push*.7+onY*.3-(25+force*.13)*random(),-290,290),turn:0,spin:(random()-.5)*(5+force*.02),...more});
  };
- for(const {ball,context,scale} of pair){
+ for(const {ball,context,scale} of two?[one,two]:[one]){
   const middle=ballBox(ball)/2,fill=context.createPattern(context.canvas,'no-repeat');
   if(fill){fill.setTransform(new DOMMatrix([1/scale,0,0,1/scale,-middle,-middle]));for(const {size,...chunk} of chunksOf(ball.radius,random))add(ball,ball.x+chunk.x,ball.y+chunk.y,{size,life:.75+random()*.5,fill,chunk});}
   for(let i=clamp(Math.round(ball.radius*1.1),5,26);i>0;i--){
@@ -156,25 +159,33 @@ export function breakUp(pair:readonly [Torn,Torn],tone:Tone,random:()=>number):B
   }
  }
  const side=a.radius+b.radius+FARTHEST,top=Math.min(a.y-a.radius,b.y-b.radius)-45;
- return {x:hitX-side,y:top,width:side*2,height:DEEPEST-top,age:0,pieces};
+ if(!two)return {x:ahead>0?hitX-side:hitX,y:top,width:side,height:a.y+a.radius+DROP-top,wall:{x:hitX,side:ahead},age:0,pieces};
+ return {x:hitX-side,y:top,width:side*2,height:DEEPEST-top,wall:null,age:0,pieces};
 }
-// How much of a piece is left: it shrinks as it melts, and is gone before it is far below the edge.
-const left=({age}:Burst,{life,y}:Piece)=>Math.sqrt(clamp((life-age)/life*2,0,1)*clamp((DEEPEST-y)/DEEPEST,0,1));
-// Moves the pieces on. Returns false once the last has melted.
-export function stepBurst(burst:Burst,bank:Bank,dt:number):boolean{
- burst.age+=dt;
+// How much of a piece is left: it shrinks as it melts, and is gone before it is far below the edge it lay on.
+const left=({age,wall}:Burst,{life,y}:Piece)=>Math.sqrt(clamp((life-age)/life*2,0,1)*(wall?1:clamp((DEEPEST-y)/DEEPEST,0,1)));
+// Moves the pieces on, above their edge if they have one. Returns false once the last has melted.
+export function stepBurst(burst:Burst,bank:Bank|undefined,dt:number):boolean{
+ const {wall}=burst;burst.age+=dt;
  for(const piece of burst.pieces){
   piece.vy+=1050*dt;piece.vx*=Math.exp(-SLOWING*dt);piece.x+=piece.vx*dt;piece.y+=piece.vy*dt;piece.turn+=piece.spin*dt;
+  if(wall){
+   // With nothing under them they fall on, slowed by the air, and none goes through the side of the page.
+   piece.vy*=Math.exp(-SLOWING*dt);const limit=wall.x-wall.side*piece.size*left(burst,piece)*1.15;
+   if((piece.x-limit)*wall.side>0){piece.x=limit;if(piece.vx*wall.side>0)piece.vx*=-.3;}
+  }
+  if(!bank)continue;
   // Chunks tumble to rest on the edge. Crumbs, and whatever is past the end of the edge, drop a little way in front.
   const floor=edgeDrop(bank,clamp(piece.x,0,bank.width))-piece.size*left(burst,piece)*.8+1;
   if(piece.chunk&&piece.x>0&&piece.x<bank.width&&piece.y>floor){piece.y=floor;piece.vy*=piece.vy>60?-.28:0;piece.vx*=.7;piece.spin*=.5;}
  }
  return burst.age<BURST_LIFE;
 }
-export function paintBurst(context:CanvasRenderingContext2D,burst:Burst,scale:number){
+// `shown` tells how much of a piece may be seen where it is.
+export function paintBurst(context:CanvasRenderingContext2D,burst:Burst,scale:number,shown:(piece:Readonly<Piece>)=>number){
  context.setTransform(1,0,0,1,0,0);context.clearRect(0,0,context.canvas.width,context.canvas.height);
  for(const piece of burst.pieces){
-  const size=left(burst,piece),{chunk}=piece;if(size<=.05)continue;
+  const size=left(burst,piece)*shown(piece),{chunk}=piece;if(size<=.05)continue;
   context.setTransform(scale,0,0,scale,(piece.x-burst.x)*scale,(piece.y-burst.y)*scale);context.fillStyle=piece.fill;
   if(chunk){context.rotate(piece.turn);context.scale(size,size);context.translate(-chunk.x,-chunk.y);context.fill(chunk.path);}
   else{context.beginPath();context.arc(0,0,piece.size*size,0,Math.PI*2);context.fill();}

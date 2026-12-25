@@ -1,21 +1,21 @@
 {
   "version": 2,
-  "base": "34b5b34e47be36457a645efeb76c0575e94d278d77f358fd1491ced0bab68518",
-  "source": "6bbfd5296d12e433a08f259d2e3ebdf7c7e6562f2b597fee1b91d7e5b5b6d893",
-  "tree": "f9c003029d17f98c108be02097a8ae826e59af29f9bc4f8e50928e39c29f8ff2",
+  "base": "cc38524f19a36d1eca35949ed1b8911925a780a267b2edc0fa7940fe240e5d77",
+  "source": "6cdc38a4899e1e01aee878b641617038449149f4d8d9052002ea7824fe64a074",
+  "tree": "335d55adc493c295134ce1b83146c2f7b0a6f6e44e70ff0c8b07832149f4a2a0",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
-    "apps/api/src/auth/auth-storage.ts",
-    "apps/api/src/auth/session-service.ts",
-    "apps/web/src/modules/intelligence/ConnectedPublicIntelligence.tsx",
-    "apps/web/src/modules/intelligence/FestivalYear.tsx",
-    "apps/web/src/modules/workspace/workspace-navigation.ts",
+    "apps/web/src/modules/gateway/GatewayLauncher.tsx",
+    "apps/web/src/modules/gateway/GatewayMigration.tsx",
+    "apps/web/src/modules/gateway/LinkIcons.tsx",
+    "apps/web/src/modules/gateway/gateway.css",
+    "apps/web/src/modules/gateway/migration.ts",
+    "apps/web/src/modules/workspace/workspace-home.css",
     "scripts/pages-dashboard-browser.mjs",
-    "tests/security-auth-http.test.cjs",
-    "tests/workspace-navigation.test.cjs"
+    "tests/gateway-migration.test.cjs"
   ],
-  "releaseParent": "34b5b34e47be36457a645efeb76c0575e94d278d77f358fd1491ced0bab68518",
-  "releasePR": 252,
+  "releaseParent": "cc38524f19a36d1eca35949ed1b8911925a780a267b2edc0fa7940fe240e5d77",
+  "releasePR": 264,
   "reconciliation": {
     "source": "ac756efb7a155d02c9fbc4aae96375cdbe083d2fa026b52c22c4f6a9592c9b45",
     "startedAt": 1797706020000,
