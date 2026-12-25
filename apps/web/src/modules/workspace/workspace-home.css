@@ -125,7 +125,14 @@
 .home-overview>:is(.home-row,.home-apps){animation:home-enter .55s cubic-bezier(.2,.7,.2,1) backwards}.home-overview>.home-apps{animation-delay:.14s}@keyframes home-enter{from{opacity:0;transform:translateY(14px)}}
 
 .pcc-workspace[data-density=compact] .home-greeting{min-height:300px;padding:22px var(--home-padding) 62px}.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;padding-bottom:22px}.pcc-workspace[data-density=compact] .home-greeting h2{font-size:clamp(2rem,3.4vw,3.2rem)}.pcc-workspace[data-density=compact] a.home-destination{padding-block:6px}.pcc-workspace[data-density=compact] .home-panel{border-radius:16px}.pcc-workspace[data-density=compact] .home-note{padding:12px}
-@container (max-width:820px){.home-week ol{grid-template-columns:minmax(0,1fr)}.home-week ol>li{display:grid;grid-template-columns:90px minmax(0,1fr);align-content:start;gap:12px;min-height:0}.home-week ol>li[data-empty=true]:not([data-today=true]){display:none}.home-week .home-week-day{align-self:start;margin:0;justify-content:flex-start;gap:6px}.home-week-name{min-width:52px}}
+/* As a list, a day that holds something has a row of its own and the free days in between share one slim
+   line, so all seven always show. A free day alone on its line starts where the rows do. */
+@container (max-width:820px){.home-week ol{display:flex;flex-wrap:wrap}.home-week ol>li{flex:1 1 100%;display:grid;grid-template-columns:90px minmax(0,1fr);align-items:baseline;gap:12px;min-height:0}
+ .home-week .home-week-day{margin:0;justify-content:flex-start;gap:6px}.home-week li .home-week-name{box-sizing:border-box;min-width:52px;padding:1px 7px}.home-week-number{min-width:20px}
+ .home-week ol>li[data-empty=true]{grid-template-columns:minmax(0,1fr);align-items:center;min-height:30px}.home-week li[data-empty=true] .home-week-number{font-size:16px;text-align:center}
+ .home-week ol>li[data-empty=true]:not([data-today=true]){flex-basis:0;padding:1px 3px;border-color:transparent}.home-week li[data-empty=true]:not([data-today=true]) .home-week-day{flex-wrap:wrap;justify-content:center;gap:0 4px}.home-week li[data-empty=true]:not([data-today=true]) .home-week-name{min-width:30px;padding-inline:0;text-align:center}
+ .home-week ol>li:is([data-empty=false],[data-today=true])+li[data-empty=true]:not(:has(+[data-empty=true])){padding-inline:clamp(8px,.8vw,14px)}.home-week li:is([data-empty=false],[data-today=true])+li[data-empty=true]:not(:has(+[data-empty=true])) .home-week-day{justify-content:flex-start;gap:6px}.home-week li:is([data-empty=false],[data-today=true])+li[data-empty=true]:not(:has(+[data-empty=true])) .home-week-name{min-width:52px;padding-inline:7px;text-align:start}}
+@media(any-pointer:coarse){@container (max-width:820px){.home-week ol>li,.home-week ol>li[data-empty=true]{min-height:40px}}}
 @media(max-width:1100px){.home-rangoli{right:-110px;opacity:.22}.home-destinations{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.pcc-workspace a.home-destination{font-size:12.5px}}
 @media(max-width:900px){
  .home-greeting,.pcc-workspace[data-density=compact] .home-greeting{flex-direction:column;justify-content:flex-start;gap:16px;min-height:600px;padding-bottom:300px}.home-greeting[data-sky=calm],.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;align-items:flex-start;padding-bottom:clamp(24px,3vw,48px)}.home-greeting[data-sky=calm] .home-clock{text-align:left}
@@ -156,6 +163,6 @@
 .home-priority-row.home-hit:has(.home-stretch:hover),.home-festival-more li:has(.home-stretch:hover),.home-stories li:has(.home-stretch:hover){box-shadow:none;background:var(--pale)}
 .home-festival:has(.home-stretch:hover){box-shadow:inset 0 0 0 2px #ffdcae}
 .home-hit-panel:has(>.home-card-heading .home-stretch:hover){border-color:var(--accent)}
-.home-week .home-week-day .home-stretch{display:flex;flex:1;flex-direction:inherit;align-items:inherit;justify-content:inherit;gap:inherit}
+.home-week .home-week-day .home-stretch{display:flex;flex:1;flex-flow:inherit;align-items:inherit;justify-content:inherit;gap:inherit}
 .pcc-workspace .home-panel .home-card-heading h3 a{color:inherit;font:inherit;letter-spacing:inherit}
 .pcc-workspace .home-news .home-desk a{color:var(--accent)}
