@@ -83,7 +83,7 @@ test('native START recovers only a scoped existing session; cookie-only and API 
  const read={Cookie:session};a.equal((await f.req(status,'GET',read)).status,200);a.equal((await f.req('/','GET',read)).status,200);a.equal((await f.req('/api/v1/me','GET',read)).status,200);
  // Keep canonical auth and root readiness intact; independently deny the scoped
  // resolver only. This models a recognised cookie without current scope.
- const DB={...f.env.DB,async batch(stmts){if(stmts.some(s=>s.sql.startsWith('SELECT recipient,authority_epoch,recovery_epoch,config_revision,enabled,reconciled FROM app_owner_scope')))return [{success:true,results:[]}];return f.env.DB.batch(stmts);}};
+ const DB={...f.env.DB,async batch(stmts){const out=await f.env.DB.batch(stmts);return out.map((r,i)=>stmts[i].sql.startsWith('SELECT recipient,authority_epoch,recovery_epoch,config_revision,enabled,reconciled FROM app_owner_scope')?{success:true,results:[]}:r);}};
  const noScope={...f.env,DB};
  const blocked=await f.req(start,'POST',h,noScope);a.equal(blocked.status,403);a.equal(blocked.headers.get('Location'),null);a.equal(blocked.headers.get('Set-Cookie'),null);const body=await blocked.text();a.match(body,/Workspace access unavailable/);a.doesNotMatch(body,/<form|<script|fixture-owner|fixture-subject/);
  a.equal((await f.req(status,'GET',read,noScope)).status,401);a.equal((await f.req('/assets/main.js','GET',read,noScope)).status,401);
@@ -92,6 +92,52 @@ test('native START recovers only a scoped existing session; cookie-only and API 
  const anonymous=await f.req(start,'POST',native);a.equal(anonymous.status,303);a.equal(new URL(anonymous.headers.get('Location')).origin,issuer);a.ok(cookie(anonymous,'__Host-pcc-login'));
 });
 
+// Counts database trips and lets a test change what a trip returns or when time passes.
+async function sessionCheck(t){
+ const f=await fixture(t,true,true),session=cookie(await f.login(),'__Host-pcc-session'),state={trips:0,shift:0,change:out=>out};a.ok(session);
+ f.db.exec('PRAGMA foreign_keys=OFF');
+ const DB={...f.env.DB,async batch(stmts){state.trips++;return state.change(await f.env.DB.batch(stmts));}},pilot=createHostedPilot(()=>{throw Error('no network');},()=>Date.now()+state.shift);
+ const ask=(path='/api/v1/auth/session',headers={Cookie:session},method='GET',body)=>{state.trips=0;return pilot.fetch(new Request(origin+path,{method,headers,body}),{...f.env,DB});};
+ const expect=async(name,status,trips,...request)=>{const r=await ask(...request);a.deepEqual([r.status,state.trips],[status,trips],name);return r;};
+ return {f,session,state,ask,expect};
+}
+const HOURS_8=8*3600000;
+test('the session and scope are checked in one database trip, and a refusal by either one stands',async t=>{
+ const {f,session,state,ask,expect}=await sessionCheck(t),status='/api/v1/auth/session';
+ const {csrf}=await (await expect('live session and scope',200,1)).json();
+ await expect('no cookie',401,0,status,{});await expect('malformed cookie',401,0,status,{Cookie:'__Host-pcc-session=short'});
+ await expect('unknown session',401,1,status,{Cookie:'__Host-pcc-session='+'a'.repeat(64)});
+ // No write route is mounted here, so a write that passes the check is 404.
+ const write=(token,from=origin)=>['/api/v1/tasks',{Cookie:session,Origin:from,'X-CSRF-Token':token},'POST'];
+ await expect('write',404,1,...write(csrf));await expect('write with another token',401,1,...write('b'.repeat(64)));await expect('write from another origin',403,0,...write(csrf,'https://foreign.invalid'));
+ for(const [table,off,on] of [['auth_session','revoked=1','revoked=0'],['auth_session',`issued_at=issued_at-${HOURS_8},expires_at=expires_at-${HOURS_8}`,`issued_at=issued_at+${HOURS_8},expires_at=expires_at+${HOURS_8}`],
+  ['auth_owner_authority','epoch=2','epoch=1'],['auth_owner_authority','active=0','active=1'],['app_owner_scope',"recipient='other'","recipient='fixture-recipient'"],['app_owner_scope','recovery_epoch=2','recovery_epoch=1'],['app_owner_scope','enabled=0','enabled=1'],['app_owner_scope','reconciled=0','reconciled=1']]){
+  f.db.exec(`UPDATE ${table} SET ${off}`);await expect(table+' '+off,401,1);f.db.exec(`UPDATE ${table} SET ${on}`);
+ }
+ // Results are matched to their statements by position, so nothing malformed or misplaced may pass.
+ // The clock starts 2 s ahead so that going back 1 s still leaves it after the sign-in: only the backward step can refuse it.
+ const altered=(index,change)=>out=>out.map((r,i)=>i===index?change(r):r);
+ for(const [name,change] of [['storage error',()=>{throw Error('synthetic storage error');}],['scope result missing',out=>out.slice(0,1)],['extra result',out=>[...out,out[1]]],['results swapped',out=>[out[1],out[0]]],
+  ...[0,1].flatMap(i=>[['failed '+i,altered(i,r=>({...r,success:false}))],['two rows '+i,altered(i,r=>({...r,results:[r.results[0],r.results[0]]}))]]),
+  ['session ended during the trip',out=>{state.shift=HOURS_8;return out;}],['clock went back',out=>{state.shift-=1000;return out;}]]){
+  state.shift=2000;state.change=change;a.equal((await ask()).status,401,name);state.change=out=>out;
+ }
+ state.shift=2000;await expect('live again',200,1);
+});
+test('access withdrawn during a read or a write is refused by the check that follows it',async t=>{
+ const {f,session,state,expect}=await sessionCheck(t),path='/api/v1/preferences';
+ // Trip 1 is the check, trip 2 the read with its own database guard, trip 3 the check that follows it.
+ await expect('live',200,3,path);
+ // A write has one more check, trip 2, before the save in trip 3. A refused save is followed by a read and the last check, never by a second save.
+ const {csrf}=await (await expect('session',200,1)).json(),saved=()=>f.db.prepare('SELECT * FROM app_preferences').all();
+ const write=(revision,theme)=>[path,{Cookie:session,Origin:origin,'X-CSRF-Token':csrf,'If-Match':'"'+revision+'"','Content-Type':'application/json'},'PATCH',JSON.stringify({theme,density:'compact'})];
+ await expect('live write',200,4,...write(1,'light'));const before=saved();a.equal(before[0].revision,2);
+ for(const [off,on] of [['auth_session SET revoked=1','auth_session SET revoked=0'],['app_owner_scope SET enabled=0','app_owner_scope SET enabled=1']])for(const after of [1,2]){
+  state.change=out=>{if(state.trips===after)f.db.exec('UPDATE '+off);return out;};
+  await expect(off+' after trip '+after,503,after+1,path);f.db.exec('UPDATE '+on);
+  await expect('write, '+off+' after trip '+after,503,after===1?2:5,...write(2,'dark'));a.deepEqual(saved(),before);state.change=out=>out;f.db.exec('UPDATE '+on);
+ }
+});
 
 test('PCC-specific CIMD is derived from the exact private lease origin and serves only public registration metadata',async t=>{
  const f=await fixture(t,true),route='/.well-known/oauth-cimd',env={...f.env,PCC_OIDC_CLIENT_SECRET:undefined};
