@@ -380,6 +380,13 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   await b.run('document.querySelector(\'[aria-label="Close settings"]\').click();true');await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.theme==="midnight"'));assert.equal(apiReads.length,beforePreview,'preview and dismiss must not fetch');assert.equal(f.db.prepare('SELECT revision FROM app_preferences').get().revision,priorRevision);
   await b.run('document.querySelector(\'[aria-label="Appearance and settings"]\').click();true');await until(()=>b.run('document.querySelector(".ws-settings")?.open'));
   for(const [label,value] of [['Calm','calm'],['Still','living'],['Living sky','living']]){await b.run('[...document.querySelectorAll(".ws-settings button")].find(x=>x.textContent==='+JSON.stringify(label)+').click();true');await until(()=>b.run('document.querySelector(".home-greeting")?.dataset.sky==='+JSON.stringify(value)+'&&document.querySelector(".sky-scene")?.dataset.still==='+(value==='calm'?'undefined':JSON.stringify(String(label==='Still')))));}assert.equal(apiReads.length,beforePreview,'banner choice is local');
+  // Snow is a December and January decoration (IST) that a device can switch off. Out of season it has no choice and draws nothing.
+  const snowing=()=>b.run('document.querySelectorAll(".pcc-snow canvas").length>0');
+  if([11,0].includes(new Date(Date.now()+19800000).getUTCMonth())){
+   await until(snowing);
+   for(const [label,on] of [['Snow off',false],['Snow on',true]]){await b.run('[...document.querySelectorAll(".ws-settings button")].find(x=>x.textContent==='+JSON.stringify(label)+').click();true');await until(async()=>await snowing()===on);}
+   assert.equal(apiReads.length,beforePreview,'snow choice is local');
+  }else assert.equal(await snowing(),false);
   await b.run('document.querySelector(\'[aria-label="Choose light"]\').click();true');await until(()=>f.db.prepare('SELECT theme FROM app_preferences').get().theme==='light');await until(()=>b.run('document.querySelector(".pcc-workspace")?.dataset.preferences==="verified"&&document.querySelector(".pcc-workspace")?.dataset.theme==="light"'));assert.equal(f.db.prepare('SELECT revision FROM app_preferences').get().revision,priorRevision+1);
   await b.call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});await until(()=>b.run('innerWidth===390'));assert.equal(await b.run('document.documentElement.scrollWidth<=document.documentElement.clientWidth+1'),true);await b.call('Emulation.clearDeviceMetricsOverride');
   // Actual persisted data changed in the isolated test database, not in a mocked API.
