@@ -226,8 +226,9 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  const planSeen=()=>{for(const ledge of ledges.values())if(ledge.visible&&!ledge.planned)plan(ledge);};
  // Not while the tab is hidden: `shown` asks again.
  const later=()=>{window.clearTimeout(scanTimer);if(!document.hidden)scanTimer=window.setTimeout(scan,180);};
+ // Scrolling moves the page under the pointer, so where it was no longer counts.
  // An edge can come into view before the space above it does. It gets another look when scrolling pauses.
- const scrolled=()=>{readBottom();window.clearTimeout(restTimer);for(const ledge of ledges.values())if(ledge.visible&&!ledge.planned){restTimer=window.setTimeout(planSeen,120);return;}};
+ const scrolled=()=>{pointer=null;readBottom();window.clearTimeout(restTimer);for(const ledge of ledges.values())if(ledge.visible&&!ledge.planned){restTimer=window.setTimeout(planSeen,120);return;}};
  const byBox=(box:Element)=>[...ledges.values()].find(ledge=>ledge.box===box);
  const seen=new IntersectionObserver(entries=>{
   for(const {target,isIntersecting} of entries){
@@ -374,14 +375,15 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  }
  function release(){const ball=held?.rolling.ball;if(ball?.state==='held')ball.state='free';held=null;wake();}
  function track(event:PointerEvent){
-  const x=event.pageX-pageX,y=event.pageY-pageY,now=event.timeStamp,from=pointer&&now-pointer.at<150?pointer:{x,y,at:now},dx=x-from.x;pointer={x,y,at:now};
+  const x=event.pageX-pageX,y=event.pageY-pageY,now=event.timeStamp,start=pointer??{x,y},from=pointer&&now-pointer.at<150?pointer:{x,y},dx=x-from.x;pointer={x,y,at:now};
   if(held){
    const {ledge,rolling:{ball}}=held,up=y-ledge.y;
    if(up<-Math.max(34,ball.radius*2+12)||up>22)release();
    else{ball.pushed=x-ledge.x;if(Math.abs(dx)>=1)ball.side+=(Math.sign(dx)-ball.side)*Math.min(1,Math.abs(dx)/9);wake();}
    return;
   }
-  for(const ledge of ledges.values())if(ledge.visible&&ledge.box.dataset['away']!=='true'&&(gathers(ledge,from,x,y)||catches(ledge,from,x,y,event.pointerType==='touch')))return;
+  // After a pause the pointer gathers snow afresh, but it still comes up against a ball from where it had stopped.
+  for(const ledge of ledges.values())if(ledge.visible&&ledge.box.dataset['away']!=='true'&&(gathers(ledge,from,x,y)||catches(ledge,start,x,y,event.pointerType==='touch')))return;
  }
  // Starts a ball where the pointer crosses snow.
  function gathers(ledge:Ledge,from:{x:number;y:number},x:number,y:number){
@@ -416,7 +418,12 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  }
  // Sets a ball that lies on its edge in motion again.
  function push(ledge:Ledge,rolling:Rolling,state:'held'|'free',side:number){const {ball}=rolling;ball.state=state;ball.side=side;ball.age=1;ball.idle=0;ledge.travel=0;tidy();wake();}
- const down=(event:PointerEvent)=>{pointer=null;rolled=false;press=event.pointerType==='touch'?{x:event.pageX,y:event.pageY}:null;track(event);};
+ const down=(event:PointerEvent)=>{
+  pointer=null;rolled=false;press=event.pointerType==='touch'?{x:event.pageX,y:event.pageY}:null;
+  // A finger that comes down again means to pick up snow, also where two balls have just broken.
+  if(press)for(const ledge of ledges.values())ledge.travel=Math.max(0,ledge.travel);
+  track(event);
+ };
  // A tap on a heap sends a ball off along the longer side of the edge.
  const up=(event:PointerEvent)=>{
   if(event.pointerType!=='touch')return;
