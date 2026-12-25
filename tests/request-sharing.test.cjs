@@ -70,6 +70,8 @@ test('a save and a star take three steps, and the reply brings the shortcuts so 
  // The next star uses the revision that came with the save.
  f.log.length=0;const pin=shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});a.equal(shortcuts.getSnapshot().saving,true);await pin;
  a.equal(f.log.length,5);a.equal(steps(f.log),3);a.deepEqual([shortcuts.getSnapshot().saving,shortcuts.getSnapshot().preferences.revision,shortcuts.getSnapshot().preferences.favourites.length],[false,7,0]);
+ // A plain directory read brings no shortcuts, so it must not go on claiming the ones from the save.
+ await controller.refresh();a.deepEqual([controller.getSnapshot().status,controller.getSnapshot().shortcutsIncluded],['ready',false]);
 });
 test('a session or scope that changes during a save is caught by the checks after it',async t=>{
  for(const [path,answered] of [[SESSION,()=>Response.json({ok:false},{status:401})],[SCOPE,()=>({...scope,authorityEpoch:2})],[SCOPE,()=>Response.json({ok:false},{status:403})],[SCOPE,()=>Response.json({ok:false},{status:503})]]){
@@ -101,6 +103,16 @@ test('a save or star whose answer is lost is sent once, is not reported as saved
  const confirmed=saved();for(let press=0;press<2;press++)await shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});
  a.equal(f.log.filter(x=>x.path===SHORTCUTS).length,1);a.deepEqual([shortcuts.getSnapshot().blocked,shortcuts.getSnapshot().canReconcile,shortcuts.getSnapshot().preferences.favourites.length],[true,true,1]);a.deepEqual(saved(),confirmed);
  await shortcuts.reconcile();a.deepEqual([shortcuts.getSnapshot().blocked,shortcuts.getSnapshot().preferences.favourites],[false,[]]);
+});
+test('an old receipt answer that arrives after a newer star settles the save but leaves the star alone',async t=>{
+ const RECEIPT='/api/v1/launcher/reconcile',site=library();let stored,release;const late=new Promise(r=>{release=r;});
+ const f=await open(t,{...site,[LINK]:(usual,init)=>{stored=site[LINK](usual,init);return Response.json({ok:false},{status:503});},[RECEIPT]:async(_usual,init)=>{await late;return {...stored,attemptKey:JSON.parse(init.body).attemptKey};}}),{controller,shortcuts}=f.views;
+ a.equal((await controller.mutate(edit)).ok,false);await shortcuts.refresh();a.equal(shortcuts.getSnapshot().preferences.revision,6);
+ const checking=controller.reconcile();await settle(()=>f.count(RECEIPT)===1);
+ await shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});const newest=shortcuts.getSnapshot().preferences;a.deepEqual([newest.revision,newest.favourites],[7,[]]);
+ release();await checking;a.equal(stored.shortcuts.preferences.revision,6);a.deepEqual(shortcuts.getSnapshot().preferences,newest);
+ // The save itself is confirmed, and the page is told to read the shortcuts again.
+ const state=controller.getSnapshot();a.deepEqual([state.directory.links[0].label,state.writeBlocked,state.shortcutsIncluded],['Edited',false,false]);
 });
 test('a session that ends, or a refusal, during the combined read shows nothing and asks no other route',async t=>{
  let ended=false;

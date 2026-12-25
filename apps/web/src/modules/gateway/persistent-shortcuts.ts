@@ -63,10 +63,12 @@ export function createPersistentShortcuts(scope:Scope,transport:typeof fetch=fet
  // `verified` is an answer the host has already bracketed with session checks. It is still decoded here.
  async function refresh(verified?:unknown){const a=begin(false);if(!a)return;try{const data=verified===undefined?(await call(path,'GET',a)).data:verified;if(active===a&&live())setRead(data);}catch{if(active===a&&live())publish({preferences:null,blocked:true,canReconcile:held!==null,notice:'Saved shortcuts unavailable.'});}finally{end(a);}}
  // Shortcuts that came with a confirmed directory reply. They are newer than a re-read still on its way,
- // which they replace, but never interrupt a shortcut write. False means they still have to be read.
+ // which they replace, but never interrupt a shortcut write. Every write raises the revision, so a lower one
+ // is a late answer from before the star now shown. False means they still have to be read.
  function adopt(x:unknown){
   if(!live()||state.saving)return false;
-  try{read(x);}catch{return false;}
+  let next:Preferences;try{next=read(x).preferences;}catch{return false;}
+  if(state.preferences&&next.revision<state.preferences.revision)return false;
   if(active){active.abort();active=null;publish({busy:false});}
   setRead(x);return true;
  }

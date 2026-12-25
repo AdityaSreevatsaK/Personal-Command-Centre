@@ -119,6 +119,15 @@ test('one save asks twice and queries twice, and a session, scope or directory t
  // A lost reply is settled by one further read, never by a second write.
  f.lose();const receipts=count('tx_receipt'),lost=await trips(()=>edit('lost1','After loss'));a.equal(lost.value.body.data.outcome,'committed');a.deepEqual(lost.used,[2,3]);a.equal(count('tx_receipt'),receipts+1);
 });
+test('a scope read refuses a session revoked, or a scope changed, after the request was verified',async t=>{
+ const f=await fixture(t);a.equal((await f.call('scope')).status,200);
+ // The verified context stays as it was, so only the one guarded statement can see the change.
+ const refused=async why=>{const from=[f.checks(),f.batches()],r=await f.call('scope');a.equal(r.status,503,why);a.equal(Object.hasOwn(r.body,'data'),false,why);a.deepEqual([f.checks()-from[0],f.batches()-from[1]],[0,1],why);};
+ for(const [change,undo] of [['UPDATE app_owner_scope SET config_revision=2','UPDATE app_owner_scope SET config_revision=1'],['UPDATE tx_authority SET config_revision=2','UPDATE tx_authority SET config_revision=1'],['UPDATE tx_authority SET enabled=0','UPDATE tx_authority SET enabled=1']]){
+  f.db().exec(change);await refused(change);f.db().exec(undo);a.equal((await f.call('scope')).status,200,undo);
+ }
+ f.revoke();await refused('revoked');
+});
 test('policy denies mismatched origin or generation and absent policy never enables primary Gateway',()=>{const c=JSON.parse(cfg);a.equal(parseOwnerPrimaryGatewayPolicy(undefined,c),null);a.equal(parseOwnerPrimaryGatewayPolicy(JSON.stringify({mode:'owner-primary-gateway-v1',origin:'https://other.pages.dev',ownerId:owner,recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,importEnabled:true}),c),null);});
 test('link icons: optional table, owner-only writes, image bytes only, exact-address bulk matching',async t=>{
  const f=await fixture(t),{ICON_PATH,ICON_LIMITS,parseIcon}=require('../.build/packages/shared-core/link-icons'),{parseIconFile,planIcons}=require('../.build/apps/web/src/modules/gateway/link-icons');
