@@ -6,9 +6,9 @@ import type {Notification,Policy} from '../jobs/transitions';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {decodeProductivityMutation,type DecodedMutation} from './productivity-command';
 import {prepareProductivityCommit,type RequestBinding,type Snapshot,type WriteProposal} from './productivity-transaction';
-import {commitAdmitted,readRows,readTarget,type Row,type Rows,type Scope,type TargetRows,type Write} from './productivity-d1-batch';
+import {commitAdmitted,readTarget,rowsRead,type Row,type Rows,type Scope,type TargetRows,type Write} from './productivity-d1-batch';
 import {captureAndAdmit,confirmCommitted,resolveAdmission,type AdmissionDatabase,type AdmissionMode,type CanonicalAuthority} from './productivity-admission';
-const fail=(code:ErrorCode):Result<never>=>({ok:false,code});
+const fail=(code:ErrorCode):Readonly<{ok:false;code:ErrorCode}>=>({ok:false,code});
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
 const requireThat=(ok:unknown)=>{if(!ok)throw Error('guard');};
 function text(v:unknown):string{if(typeof v!=='string')throw Error('text');return v;}
@@ -40,15 +40,17 @@ function toWrite(w:WriteProposal,s:Scope):Write {
 // It only allows an early refusal: the reservation and the commit check everything again.
 type CapturedGrant=Readonly<{id:string;deadlineMs:number;authority?:CanonicalAuthority;target?:TargetRows}>;
 type AuthorizeCaptured=(input:DecodedMutation['input'])=>Promise<CapturedGrant|null>;
+// The receipt, and the item exactly as the confirmed commit stored it.
+type Saved=Readonly<{ok:true;data:Receipt;item:Item}>|Readonly<{ok:false;code:ErrorCode}>;
 // Existing direct synthetic acceptance entry; actual canonical route uses the
 // captured-command entry below, never an independently supplied decoded plan.
-export function executeD1Productivity(db:AdmissionDatabase,binding:RequestBinding,request:Request,allocatedId:string,clock:()=>number,policy:Policy,deadlineMs?:number,requireCanonical:AdmissionMode=false):Promise<Result<Receipt>> {
- return execute(db,binding,request,allocatedId,clock,policy,deadlineMs,requireCanonical);
+export async function executeD1Productivity(db:AdmissionDatabase,binding:RequestBinding,request:Request,allocatedId:string,clock:()=>number,policy:Policy,deadlineMs?:number,requireCanonical:AdmissionMode=false):Promise<Result<Receipt>> {
+ const saved=await execute(db,binding,request,allocatedId,clock,policy,deadlineMs,requireCanonical);return saved.ok?{ok:true,data:saved.data}:saved;
 }
-export function executeCapturedD1Productivity(db:AdmissionDatabase,binding:RequestBinding,request:Request,clock:()=>number,policy:Policy,scopeDeadlineMs:number,authorize:AuthorizeCaptured,allowArm=true):Promise<Result<Receipt>> {
+export function executeCapturedD1Productivity(db:AdmissionDatabase,binding:RequestBinding,request:Request,clock:()=>number,policy:Policy,scopeDeadlineMs:number,authorize:AuthorizeCaptured,allowArm=true):Promise<Saved> {
  return execute(db,binding,request,null,clock,policy,scopeDeadlineMs,'canonical-only',authorize,allowArm);
 }
-async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Request,allocatedId:string|null,clock:()=>number,policy:Policy,deadlineMs?:number,requireCanonical:AdmissionMode=false,authorize?:AuthorizeCaptured,allowArm=true):Promise<Result<Receipt>> {
+async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Request,allocatedId:string|null,clock:()=>number,policy:Policy,deadlineMs?:number,requireCanonical:AdmissionMode=false,authorize?:AuthorizeCaptured,allowArm=true):Promise<Saved> {
  try{
   const bound=structuredClone(binding),settings=structuredClone(policy);let deadline=deadlineMs??bound.principal.expiresAtMs;
   const start=clock();if(!Number.isSafeInteger(deadline)||deadline>bound.principal.expiresAtMs||!Number.isSafeInteger(start)||start>=deadline)return fail('UNAVAILABLE');
@@ -67,22 +69,21 @@ async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Reque
    if(!g||!opaque(g.id)||(decoded.data.input.id!==null&&g.id!==decoded.data.input.id)||!Number.isSafeInteger(g.deadlineMs)||g.deadlineMs>deadline||request.signal.aborted||clock()>=g.deadlineMs)return fail('UNAVAILABLE');
    deadline=g.deadlineMs;allocatedId=g.id;grant=g;
   }
+  const i=decoded.data.input,target=i.id??allocatedId;if(!opaque(target))return fail('UNAVAILABLE');
+  const base:Scope={owner:i.ownerScope,recipient:bound.recipientScope,receiptKey:JSON.stringify([i.ownerScope,bound.recipientScope,i.operation,i.key]),sourceKey:keyFor(i.ownerScope,i.kind,target),recoveryEpoch:bound.recoveryEpoch};
   if(!allowArm){
-   const i=decoded.data.input,target=i.id??allocatedId;
-   if(!opaque(target))return fail('UNAVAILABLE');
-   const scope:Scope={owner:i.ownerScope,recipient:bound.recipientScope,receiptKey:JSON.stringify([i.ownerScope,bound.recipientScope,i.operation,i.key]),sourceKey:keyFor(i.ownerScope,i.kind,target),recoveryEpoch:bound.recoveryEpoch};
-   const rows=grant?.target??await readTarget(db,scope),source=sourceFrom(rows.source,scope,i.kind,target);
+   const rows=grant?.target??await readTarget(db,base),source=sourceFrom(rows.source,base,i.kind,target);
    // The ordinary-only mode never adopts prior scheduler generations.
    if((source!==null&&source.generation!==null)||rows.latest!==null||rows.active!==null||!decoded.data.plan(source,null,target).ok)return fail('UNAVAILABLE');
   }
   // Only this invocation can supply its own frozen decoded command; the same
   // planner is admitted and executed without reparsing the original body.
-  const admission=await captureAndAdmit(db,bound,request,async()=>decoded,clock,deadline,requireCanonical,grant?.authority);if(!admission.ok)return fail('UNAVAILABLE');
-  const {input,arm,plan}=admission.decoded,owner=input.ownerScope,recipient=bound.recipientScope,receiptKey=admission.receiptKey;
-  const target=input.id??allocatedId;if(!opaque(target))return fail('UNAVAILABLE');
-  const scope:Scope={owner,recipient,receiptKey,sourceKey:keyFor(owner,input.kind,target),recoveryEpoch:bound.recoveryEpoch,...(requireCanonical?{canonical:canonicalProductivityGuard(bound,deadline,admission.canonicalIssuedAtMs)}:{})};
-  // Read after the reservation, which keeps every other planner write out until it settles.
-  const {authority,receipt:prior,...targetRows}=await readRows(db,scope);
+  // The rows are read in the reservation's own transaction, after it: from there on it keeps
+  // every other planner write out until it settles.
+  const reads=rowsRead(db,base),admission=await captureAndAdmit(db,bound,request,async()=>decoded,clock,deadline,requireCanonical,grant?.authority,reads.statements);if(!admission.ok||!admission.alongside)return fail('UNAVAILABLE');
+  const {input,arm,plan}=admission.decoded,receiptKey=admission.receiptKey;
+  const scope:Scope={...base,receiptKey,...(requireCanonical?{canonical:canonicalProductivityGuard(bound,deadline,admission.canonicalIssuedAtMs)}:{})};
+  const {authority,receipt:prior,...targetRows}=reads.decode(admission.alongside);
   // Replays are handled only by the separate read-only reconciliation boundary.
   // After admission, every non-confirmed outcome stays unresolved, even a planner denial.
   if(authority===null||prior!==null)return fail('UNAVAILABLE');
@@ -105,6 +106,6 @@ async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Reque
   if(clock()>=deadline)return fail('UNAVAILABLE');
   const resolved=await (canonical?confirmCommitted(db,bound,admission,proposal.receipt.data,clock,deadline):resolveAdmission(db,bound,receiptKey,clock,deadline,requireCanonical));
   if(clock()>=deadline||resolved.status!=='committed'||resolved.receipt.id!==proposal.receipt.data.id||resolved.receipt.kind!==proposal.receipt.data.kind||resolved.receipt.revision!==proposal.receipt.data.revision)return fail('UNAVAILABLE');
-  return {ok:true,data:resolved.receipt};
+  return {ok:true,data:resolved.receipt,item:proposal.source};
  }catch{return fail('UNAVAILABLE');}
 }

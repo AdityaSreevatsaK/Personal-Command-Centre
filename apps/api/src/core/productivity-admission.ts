@@ -16,7 +16,7 @@ export interface AdmissionDatabase extends ReadDatabase {
 }
 type Decoder<T extends {input:Input}>=(binding:CurrentBinding,request:Request)=>Promise<{ok:true;data:T}|{ok:false;code:string}>;
 export type AdmissionMode=boolean|'canonical-only';
-export type Admission<T>={ok:true;decoded:T;attempt:CapturedAttempt;receiptKey:string;captureBindingDigest:string;canonicalIssuedAtMs?:number}|{ok:false};
+export type Admission<T>={ok:true;decoded:T;attempt:CapturedAttempt;receiptKey:string;captureBindingDigest:string;canonicalIssuedAtMs?:number;alongside?:Results}|{ok:false};
 // In-process proof of a positively acknowledged reservation. An open row or a
 // reconstructed object is never an execution capability. This is not persisted,
 // transferable, or recoverable; losing the response leaves the durable barrier.
@@ -88,8 +88,10 @@ function withCanonical(b:CurrentBinding,guard:CanonicalAuthority,required:Admiss
 /** Decode the actual request exactly once with the trusted decoder. Reserve the
  * immutable decoded fingerprint before any execution. Caller must pass the same
  * decoded planner (not reparse or accept another command) to the future guarded
- * executor, exactly once. No admission on lost/ambiguous reserve response. */
-export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatabase,binding:CurrentBinding,request:Request,decode:Decoder<T>,clock:()=>number,deadlineMs?:number,requireCanonical:AdmissionMode=false,known?:CanonicalAuthority):Promise<Admission<T>>{
+ * executor, exactly once. No admission on lost/ambiguous reserve response.
+ * `alongside` are reads for the same transaction, after the insert. Their results are
+ * returned only with a positively acknowledged reservation. */
+export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatabase,binding:CurrentBinding,request:Request,decode:Decoder<T>,clock:()=>number,deadlineMs?:number,requireCanonical:AdmissionMode=false,known?:CanonicalAuthority,alongside:readonly Statement[]=[]):Promise<Admission<T>>{
  try{
   const b=structuredClone(binding),r=await decode(b,request);if(!r.ok)return blocked;
   // Real decoder freezes its input and closure. Copy only the minimal fingerprint;
@@ -101,12 +103,12 @@ export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatab
   const guard=known&&requireCanonical==='canonical-only'&&known[8]===deadlineMs?known:await authority(db,b,clock,deadlineMs,requireCanonical);if(!guard)return blocked;
   if(requireCanonical!=='canonical-only'&&typeof guard[5]!=='string')return blocked;
   const captureDigest=requireCanonical==='canonical-only'?await captureCanonicalBindingDigest(a,b,Number(guard[9])):await captureBindingDigest(a,b,String(guard[5])),live=withCanonical(b,guard,requireCanonical);
-  const inserted=await changed(db,`INSERT INTO tx_attempt(receipt_key,owner,recipient,authority_epoch,recovery_epoch,kind,target_id,operation,idem_key,digest,expected_revision,capture_binding_digest,state)
- SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'open' WHERE ${live.sql} AND ${noBlockingAttempts()} AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?) ON CONFLICT DO NOTHING`,
- [key,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,captureDigest,...live.args,x.ownerScope,key]);
-  if(!inserted)return blocked;
+  const [inserted,...read]=await db.batch([db.prepare(`INSERT INTO tx_attempt(receipt_key,owner,recipient,authority_epoch,recovery_epoch,kind,target_id,operation,idem_key,digest,expected_revision,capture_binding_digest,state)
+ SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'open' WHERE ${live.sql} AND ${noBlockingAttempts()} AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?) ON CONFLICT DO NOTHING`)
+ .bind(key,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,captureDigest,...live.args,x.ownerScope,key),...alongside]);
+  if(inserted?.success!==true||inserted.meta?.changes!==1||read.length!==alongside.length)return blocked;
   const after=clock();if(!integer(after,0)||after<Number(guard[7])||after>=Number(guard[8]))return blocked;
-  const admitted=Object.freeze({ok:true as const,decoded:r.data,attempt:a,receiptKey:key,captureBindingDigest:captureDigest,...(requireCanonical==='canonical-only'?{canonicalIssuedAtMs:Number(guard[9])}:{})});
+  const admitted=Object.freeze({ok:true as const,decoded:r.data,attempt:a,receiptKey:key,captureBindingDigest:captureDigest,...(requireCanonical==='canonical-only'?{canonicalIssuedAtMs:Number(guard[9])}:{}),...(alongside.length?{alongside:read}:{})});
   permits.set(admitted,Object.freeze([...guard]));return admitted;
  }catch{return blocked;}
 }

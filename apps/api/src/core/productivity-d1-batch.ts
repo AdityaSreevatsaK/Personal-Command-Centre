@@ -47,10 +47,10 @@ const targetRows=([retention,source,latest,active]:readonly (Row|null)[]):Target
 export const readTarget=async(db:Database,s:Scope):Promise<TargetRows>=>targetRows(await read(db,targetQueries(s)));
 // The same read for a caller to put in its own batch.
 export const targetRead=(db:Database,s:Scope):Readonly<{statements:Statement[];decode:(results:Results)=>TargetRows}>=>({statements:prepareRead(db,targetQueries(s)),decode:results=>targetRows(decodeRead(targetQueries(s),results))});
-// Everything a commit is planned from, in one snapshot.
-export async function readRows(db:Database,s:Scope):Promise<TargetRows&Readonly<{authority:Row|null;receipt:Row|null}>>{
- const k=queries(s),[authority,receipt,...target]=await read(db,[k.authority,k.receipt,...targetQueries(s)]);
- return {authority:authority??null,receipt:receipt??null,...targetRows(target)};
+// Everything a commit is planned from, in one snapshot, for the batch that reserves the attempt.
+export function rowsRead(db:Database,s:Scope):Readonly<{statements:Statement[];decode:(results:Results)=>TargetRows&Readonly<{authority:Row|null;receipt:Row|null}>}>{
+ const k=queries(s),all=[k.authority,k.receipt,...targetQueries(s)];
+ return {statements:prepareRead(db,all),decode(results){const [authority,receipt,...target]=decodeRead(all,results);return {authority:authority??null,receipt:receipt??null,...targetRows(target)};}};
 }
 function baseGuard(s:Scope,r:Rows,notBefore:number,expires:number,due:number|null,replay:boolean):Predicate {
  const k=queries(s);

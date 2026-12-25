@@ -6,6 +6,7 @@ import type {AdmissionDatabase} from './productivity-admission';
 import {canonicalAdmissionRead,canonicalAuthorityRead,resolveAdmission} from './productivity-admission';
 import {emptyBody} from './empty-body';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
+import {noBlockingAttempts} from './productivity-attempt-integrity';
 import {executeCapturedD1Productivity} from './productivity-d1';
 import {targetRead} from './productivity-d1-batch';
 import type {DecodedMutation} from './productivity-command';
@@ -33,6 +34,14 @@ const fail=(code:ErrorCode,id:string)=>Response.json({ok:false,error:{code,corre
 const ok=(data:unknown,status=200,revision?:number)=>Response.json({ok:true,data},{status,headers:revision===undefined?{}:{ETag:revisionHeader(revision)}});
 const ownerGuard='EXISTS(SELECT 1 FROM tx_authority a WHERE a.owner=? AND a.recipient=? AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.session IS NULL AND a.authority IS NULL AND a.enabled=1 AND a.reconciled=1)';
 const cap=200; // includes deleted and reserved targets, per kind; no silent purge
+// The browser refuses a longer reply to a save, so a longer item is left out and read instead.
+const replyLimit=4096;
+// Only fields the planner shows. Stored scope, generation and deletion stay on the server.
+const project=(x:Item)=>({id:x.id,kind:x.kind,title:x.title,due:x.due,priority:x.priority,category:x.category,status:x.status,revision:x.revision,milestones:x.milestones.map(y=>({id:y.id,title:y.title,done:y.done})),...(x.repeat?{repeat:x.repeat}:{})});
+function savedReply(data:Readonly<{revision:number}>,item:Item,status:number){
+ const body=item.deleted?null:JSON.stringify({ok:true,data,item:project(item)});
+ return body!==null&&new TextEncoder().encode(body).length<=replyLimit?new Response(body,{status,headers:{'Content-Type':'application/json',ETag:revisionHeader(data.revision)}}):ok(data,status,data.revision);
+}
 const schedulerPolicy={maxAttempts:3,maxContinuations:0,leaseMs:1000,maxBackoffMs:60000};
 // Deterministic current-date view of validated ordinary rows, never a delivery receipt.
 export function projectDueReminders(items:readonly Item[],now:number){
@@ -69,27 +78,36 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
  }
  // For a planner read: the same guard in the transaction that reads the rows.
  const roundGuard=(c:ApplicationContext):RoundGuard=>({statements:[retained(c)],accept:results=>results.length===1&&holds(results[0])});
+ // Why a save was turned away before anything was reserved, where that is certain: the item
+ // has a newer version, or an unsettled change blocks every write. A reused key, a full
+ // planner or a failed guard names no reason, and stays the same answer as an unknown result.
+ async function refusal(c:ApplicationContext,input:Input,sourceKey:string,receipt:string):Promise<ErrorCode|null>{
+  const g=retainedGuards(c),[found]=await db.batch([db.prepare(`SELECT (${noBlockingAttempts()}) AS clear,(SELECT revision FROM tx_source WHERE source_key=? AND owner=?) AS revision WHERE ${g.sql} AND NOT EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=?) AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?)`).bind(p.ownerId,sourceKey,p.ownerId,...g.args,receipt,receipt)]);
+  const row=found?.success===true&&found.results?.length===1?found.results[0] as {clear?:unknown;revision?:unknown}:null;if(!row)return null;
+  return input.expectedRevision!==null&&positive(row.revision)&&row.revision>input.expectedRevision?'PRECONDITION_FAILED':row.clear===0?'CONFLICT':null;
+ }
  // One transaction checks the authority and reads what the save is planned from.
  // The reservation, the commit and the finalisation each check it again in SQL.
- async function allocate(r:Request,c:ApplicationContext,input:Input){
+ async function allocate(r:Request,c:ApplicationContext,input:Input,refuse:(code:ErrorCode|null)=>void){
   const deadlineMs=c.scopeExpiresAtMs;
   if(!admitted(r,c)||input.ownerScope!==p.ownerId||(input.kind!=='task'&&input.kind!=='goal')||!opaque(input.key))return null;
   const g=retainedGuards(c),receipt=JSON.stringify([p.ownerId,p.recipient,input.operation,input.key]),authority=canonicalAuthorityRead(db,c,clock,deadlineMs);
-  const noAttempt="NOT EXISTS(SELECT 1 FROM tx_attempt WHERE owner=? AND (state='open' OR receipt_key=?))";
+  // The same admission rule as the reservation, asked here so a blocked add leaves no retention row behind.
+  const noAttempt=`NOT EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=?) AND ${noBlockingAttempts()}`;
   if(!authority||(input.id===null?input.operation!=='POST:'+input.kind+':collection'||input.expectedRevision!==null:!opaque(input.id)||!positive(input.expectedRevision)))return null;
   const id=input.id??crypto.randomUUID(),key=JSON.stringify([p.ownerId,input.kind,id]);
   const target=targetRead(db,{owner:p.ownerId,recipient:p.recipient,receiptKey:receipt,sourceKey:key,recoveryEpoch:p.recoveryEpoch});
   const first=input.id!==null
-   ?db.prepare(`SELECT 1 AS ok WHERE ${g.sql} AND ${noAttempt} AND EXISTS(SELECT 1 FROM tx_source s JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner WHERE s.source_key=? AND s.owner=? AND s.kind=? AND s.id=? AND s.revision=? AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1)`).bind(...g.args,p.ownerId,receipt,key,p.ownerId,input.kind,id,input.expectedRevision,p.recipient,p.recoveryEpoch)
+   ?db.prepare(`SELECT 1 AS ok WHERE ${g.sql} AND EXISTS(SELECT 1 FROM tx_source s JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner WHERE s.source_key=? AND s.owner=? AND s.kind=? AND s.id=? AND s.revision=? AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1) AND ${noAttempt}`).bind(...g.args,key,p.ownerId,input.kind,id,input.expectedRevision,p.recipient,p.recoveryEpoch,receipt,p.ownerId)
    // Lost allocation acknowledgement leaves at most a bounded orphan retention
    // row. Never auto-retry a mutation or purge ambiguous allocations.
    :db.prepare(`INSERT INTO tx_retention(source_key,owner,recipient,recovery_epoch,allowed)
-   SELECT ?,?,?,?,1 WHERE ${g.sql} AND ${noAttempt}
+   SELECT ?,?,?,?,1 WHERE ${g.sql}
    AND NOT EXISTS(SELECT 1 FROM tx_source WHERE source_key=?)
-   AND (SELECT COUNT(*) FROM tx_retention WHERE owner=? AND recipient=? AND recovery_epoch=? AND CASE WHEN json_valid(source_key) THEN json_extract(source_key,'$[1]') ELSE NULL END=?)<?
-   ON CONFLICT DO NOTHING`).bind(key,p.ownerId,p.recipient,p.recoveryEpoch,...g.args,p.ownerId,receipt,key,p.ownerId,p.recipient,p.recoveryEpoch,input.kind,cap);
+   AND (SELECT COUNT(*) FROM tx_retention WHERE owner=? AND recipient=? AND recovery_epoch=? AND CASE WHEN json_valid(source_key) THEN json_extract(source_key,'$[1]') ELSE NULL END=?)<? AND ${noAttempt}
+   ON CONFLICT DO NOTHING`).bind(key,p.ownerId,p.recipient,p.recoveryEpoch,...g.args,key,p.ownerId,p.recipient,p.recoveryEpoch,input.kind,cap,receipt,p.ownerId);
   const [allowed,...rest]=await db.batch([first,...authority.statements,...target.statements]);
-  if(!(input.id===null?allowed?.success===true&&allowed.meta?.changes===1:holds(allowed)))return null;
+  if(!(input.id===null?allowed?.success===true&&allowed.meta?.changes===1:holds(allowed))){refuse(await refusal(c,input,key,receipt));return null;}
   const known=authority.accept(rest.slice(0,2)),rows=target.decode(rest.slice(2));
   return known&&await fresh(r,c)?{id,deadlineMs,authority:known,target:rows}:null;
  }
@@ -117,7 +135,6 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(!admitted(r,c))return fail('UNAVAILABLE',id);
   const kind=m[1]==='tasks'?'task' as const:'goal' as const,scope={ownerScope:p.ownerId,kind};
   const storage=createPersistentProductivityRead(db,c,cursorKey,clock);
-  const project=(x:import('../modules/productivity/domain').Item)=>({id:x.id,kind:x.kind,title:x.title,due:x.due,priority:x.priority,category:x.category,status:x.status,revision:x.revision,milestones:x.milestones.map(y=>({id:y.id,title:y.title,done:y.done})),...(x.repeat?{repeat:x.repeat}:{})});
   // The rows and the authority they need come from one transaction, so nothing can change between two reads of them.
   if(target!==null){const found=await storage.read(scope,target,roundGuard(c));if(!found.ok||!await released(r,c))return fail('UNAVAILABLE',id);return found.data?ok(project(found.data),200,found.data.revision):fail('NOT_FOUND',id);}
   const page=await storage.list(scope,limit,cursor,roundGuard(c));if(!page.ok&&page.code==='UNAVAILABLE'||!await released(r,c))return fail('UNAVAILABLE',id);if(!page.ok)return fail(page.code,id);
@@ -128,8 +145,10 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(!m||u.search||!(m[2]?['PATCH','DELETE']:['POST']).includes(r.method))return fail('INVALID_INPUT',id);
   if(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf||!opaque(r.headers.get('Idempotency-Key')))return fail('FORBIDDEN',id);
   if(!admitted(r,c))return fail('UNAVAILABLE',id);
-  const x=await executeCapturedD1Productivity(db,c,r,clock,schedulerPolicy,c.scopeExpiresAtMs,input=>allocate(r,c,input),false);
-  return x.ok&&await released(r,c)?ok(x.data,r.method==='POST'?201:200,x.data.revision):fail('UNAVAILABLE',id);
+  const refused:{code:ErrorCode|null}={code:null};
+  const x=await executeCapturedD1Productivity(db,c,r,clock,schedulerPolicy,c.scopeExpiresAtMs,input=>allocate(r,c,input,code=>{refused.code=code;}),false);
+  if(!x.ok&&refused.code===null||!await released(r,c))return fail('UNAVAILABLE',id);
+  return x.ok?savedReply(x.data,x.item,r.method==='POST'?201:200):fail(refused.code??'UNAVAILABLE',id);
  }catch{return fail('UNAVAILABLE',id)}};
  const reconcile:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url),op=r.headers.get('X-PCC-Productivity-Operation'),key=r.headers.get('Idempotency-Key'),m=op===null?null:/^(POST|PATCH|DELETE):(task|goal):([A-Za-z0-9_-]{1,128})$/.exec(op);
