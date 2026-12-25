@@ -1,7 +1,8 @@
 import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
 import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
-import {findClash,type ProductivityClient,type FormData,type Action,type ReceiptLookup,type MutationAttempt} from './client';
+import {WriteRefused} from '../../core/scoped-write';
+import {readNewer,type ProductivityClient,type FormData,type Action,type ReceiptLookup,type MutationAttempt} from './client';
 import {formOf,rebaseForm} from './task-moves';
 import {WorkloadReviewPanel} from './WorkloadReviewPanel';
 import {quickCaptureCommand} from './quick-capture';
@@ -36,7 +37,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  const [adding,setAdding]=useState(false);
  // The item type, status filter and focused view come from the address.
  const routed=useRouteFocus(),listing=routed.focus?.view==='list'?routed.focus:null,kind:Kind=listing?.kind??'task',filter:PlannerStatus=listing?.status??'all';
- const mutationLock=useRef(false),active=useRef<AbortController|null>(null);
+ const mutationLock=useRef(false),active=useRef<AbortController|null>(null),listReads=useRef(0);
  const [original,setOriginal]=useState<ReceiptLookup|null>(null),[recoveryMessage,setRecoveryMessage]=useState('');
  // What the planner held when a change was refused because someone else got there first.
  const [newer,setNewer]=useState<Detail|null>(null);
@@ -69,7 +70,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  const formOpen=adding||editing!==null;
  useEffect(()=>{titleRef.current?.focus()},[adding,editing]);
  useEffect(()=>{setOriginal(null);setRecoveryMessage('');setBusy(false);mutationLock.current=false;return()=>{active.current?.abort();active.current=null;}},[client]);
- useEffect(()=>{const controller=new AbortController();setLoading(true);setListError(false);
+ useEffect(()=>{const controller=new AbortController();listReads.current++;setLoading(true);setListError(false);
   // Reloading the same view keeps its rows (actions stay disabled); another client, type or page never shows them.
   const view=[client,kind,cursor,focusKey];if(view.some((part,i)=>part!==listed.current[i])){setItems([]);setNext(null);}listed.current=view;
   const read:Promise<{items:readonly Detail[];nextCursor:string|null;complete:boolean}>=focus?loadFocused(client,controller.signal).then(all=>({items:all.items,nextCursor:null,complete:all.complete})):client.list(kind,cursor,controller.signal).then(page=>({...page,complete:true}));
@@ -81,18 +82,30 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  useEffect(()=>{if(!routed.active||focusKey===null){shownFocus.current=null;return;}if(loading||loadedKey!==focusKey||shownFocus.current===focusKey)return;shownFocus.current=focusKey;const node=target.current??top.current;node?.scrollIntoView({block:target.current?'center':'start'});target.current?.focus({preventScroll:true});},[routed.active,focusKey,loadedKey,loading]);
  function reset(){setForm(empty());setEditing(null);setConfirm(false);setMilestoneGoal(null);setMilestoneTitle('');setMilestoneEdit(null);setNewer(null)}
  function reload(){setCursor(null);setRefresh(x=>x+1)}
+ // Shows a confirmed save from the server's own reply. The list is read again only when the
+ // reply cannot say what this page now holds.
+ function settle(ref:Omit<ReceiptLookup,'key'>,saved:Detail|undefined,before:number){
+  const rest=items.filter(item=>item.id!==ref.id),added=ref.method==='POST',removing=ref.method==='DELETE';
+  // A list read that began during the save may hold the older version, or another view.
+  if(listReads.current!==before||!removing&&!saved||added&&(cursor!==null||focus)||removing&&!rest.length&&(cursor!==null||next!==null)){reload();return;}
+  if(added&&saved){const last=items.at(-1);if(next===null||last&&saved.id<last.id)setItems([...items,saved].sort((a,b)=>a.id<b.id?-1:1));}
+  else setItems(removing?rest:items.map(item=>saved&&item.id===saved.id?saved:item));
+ }
  async function run(ref:Omit<ReceiptLookup,'key'>,action:(attempt:MutationAttempt)=>Promise<Receipt>,item?:Detail,success?:string){
-  if(readOnly||loading||listError||mutationLock.current||original)return;const c=new AbortController(),key=crypto.randomUUID();active.current=c;
+  if(readOnly||loading||listError||mutationLock.current||original)return;const c=new AbortController(),key=crypto.randomUUID(),before=listReads.current;active.current=c;
   mutationLock.current=true;setBusy(true);setError('');setRecoveryMessage('');setNewer(null);
-  try{const clash=item?await findClash(client,item,c.signal):null;if(c.signal.aborted)return;if(item&&clash){showClash(item,clash.newer);reload();return;}
-   setOriginal({...ref,key});const receipt=await action({key,signal:c.signal});if(!receipt||Object.keys(receipt).length!==3||receipt.kind!==ref.kind||typeof receipt.id!=='string'||!receipt.id||receipt.id.length>128||/[^A-Za-z0-9_-]/.test(receipt.id)||(ref.id!==null&&receipt.id!==ref.id)||receipt.revision!==ref.expectedRevision)throw Error('UNAVAILABLE');
-   if(!c.signal.aborted){setOriginal(null);reset();reload();if(success)showToast(success);}}
-  catch{if(!c.signal.aborted){setOriginal({...ref,key});setError('We couldn’t confirm that your change was saved. Choose “Check whether it saved” before making another change.');reload();}}
+  try{const reply:{item?:Detail}={};setOriginal({...ref,key});const receipt=await action({key,signal:c.signal,saved:stored=>{reply.item=stored;}});if(!receipt||Object.keys(receipt).length!==3||receipt.kind!==ref.kind||typeof receipt.id!=='string'||!receipt.id||receipt.id.length>128||/[^A-Za-z0-9_-]/.test(receipt.id)||(ref.id!==null&&receipt.id!==ref.id)||receipt.revision!==ref.expectedRevision)throw Error('UNAVAILABLE');
+   if(!c.signal.aborted){setOriginal(null);reset();settle(ref,reply.item,before);if(success)showToast(success);}}
+  catch(error){if(c.signal.aborted)return;
+   if(item&&error instanceof WriteRefused&&error.reason==='changed'){setOriginal(null);const latest=await readNewer(client,item,c.signal);if(!c.signal.aborted){showClash(item,latest);reload();}}
+   else if(error instanceof WriteRefused&&error.reason==='blocked'){setOriginal(null);setError('The planner isn’t accepting changes right now. Nothing was saved, so you can try again.');}
+   else{setOriginal({...ref,key});setError('We couldn’t confirm that your change was saved. Choose “Check whether it saved” before making another change.');reload();}}
   finally{if(active.current===c){active.current=null;mutationLock.current=false;setBusy(false);}}
  }
- // Nothing was sent, so nothing is unconfirmed: what was typed is kept, on top of the newer version.
- function showClash(item:Detail,latest:Detail|null){
+ // The server saved nothing, so nothing is unconfirmed: what was typed is kept, on top of the newer version.
+ function showClash(item:Detail,latest:Detail|null|undefined){
   const name='This '+item.kind,milestone=milestoneEdit?.goal.id===item.id?milestoneEdit.milestone.id:null,renaming=latest?.milestones.find(m=>m.id===milestone)??null,typing=editing?.id===item.id||milestoneGoal===item.id&&(milestone===null||renaming!==null);
+  if(latest===undefined){setError(name+' was changed or deleted in another tab or device, so nothing was overwritten.'+(typing?' What you typed is still here, but the newer version couldn’t be read. Refresh before trying again.':' If your change is still needed, make it again.'));return;}
   if(!latest){if(editing?.id===item.id||milestoneGoal===item.id)reset();setError(name+' was deleted in another tab or device, so nothing was changed.');return;}
   if(editing?.id===item.id){setForm(rebaseForm(form,editing,latest));setEditing(latest);}
   if(milestone!==null){if(renaming)setMilestoneEdit({goal:latest,milestone:renaming});else{setMilestoneGoal(null);setMilestoneTitle('');setMilestoneEdit(null);}}

@@ -5,7 +5,7 @@ import {addedMessage} from './typed-task';
 // A save that failed or was never confirmed, said beside every box that can add a task.
 export function QuickAddStatus({port}:{port:QuickAdd}){
  const {phase,last,checked}=useSyncExternalStore(port.subscribe,port.getSnapshot);
- if(phase==='refused')return <p className="home-quick-status" role="alert">The planner isn’t accepting changes right now. Nothing was sent, so you can try again.</p>;
+ if(phase==='refused')return <p className="home-quick-status" role="alert">The planner isn’t accepting changes right now. Nothing was saved, so you can try again.</p>;
  if(phase!=='unconfirmed'&&phase!=='checking')return null;
  return <div className="home-quick-status" role="alert"><p>{checked&&phase!=='checking'?'Still not confirmed. Look for “'+last?.title+'” in your planner before adding it again. Reloading this page clears this message.':'“'+last?.title+'” was sent, but the planner hasn’t confirmed it. It won’t be sent twice.'}</p><button type="button" disabled={phase==='checking'} onClick={port.check}>{phase==='checking'?'Checking…':'Check if it was saved'}</button></div>;
 }

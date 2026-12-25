@@ -335,7 +335,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    assert.equal(await b.run('(()=>{const x='+section+';return x.scrollWidth<=x.clientWidth+1})()'),true,'planner overflow at 390px');
    await b.call('Emulation.clearDeviceMetricsOverride');
    console.log('PCC_PRODUCTIVITY_LOCAL_FILTER_GETS=0 mobile_width=390');
-   await button('Edit',task);await title(edited);await button('Save changes');await until(()=>visible(edited,'open'));
+   const beforeSave=apiReads.length;await button('Edit',task);await title(edited);await button('Save changes');await until(()=>visible(edited,'open'));
+   assert.deepEqual(apiReads.slice(beforeSave),Array(2).fill('/api/v1/session/getSessionScope'),'a planner save reads only the scope, before and after');
    await button('Complete',edited);await until(()=>visible(edited,'complete'));
    await segment('Goals');await button('Add goal');
    await until(()=>b.run('('+section+')?.querySelector("fieldset:not(:disabled) legend")?.textContent==="New goal"'));
