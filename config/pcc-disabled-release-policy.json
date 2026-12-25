@@ -1,21 +1,16 @@
 {
   "version": 2,
-  "base": "c5521a2338dd2cb61c5a00d68e9a3b1d00c377e538691dea77f77cc74515704a",
-  "source": "670b147f7f906af1f0e2d7e540cbe38fb04f1c064c64e1d639975e8ae72bd079",
-  "tree": "774e0a448a51875cffb9891526a40cdeef4020626851cd8a50e548dbe61ea6b4",
+  "base": "2d0df4f99f3e7dbfa2bfafdcbc022c765d17bbeb01d01ec880f44ff519b73972",
+  "source": "146e593421b4532200f3adf992a6ded08226ee7190c6aa119032e956f8d358b0",
+  "tree": "0cc058a54afd279085d5efe94db49cae7f285b6adec53a713c1c5b152f0a6db0",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
-    "apps/api/src/modules/health/wellness.ts",
-    "apps/web/src/modules/health/WellnessForms.tsx",
-    "apps/web/src/modules/health/WellnessRecords.tsx",
-    "apps/web/src/modules/health/WellnessVitals.tsx",
-    "apps/web/src/modules/health/wellness-log.css",
-    "apps/web/src/modules/health/wellness-series.ts",
-    "apps/web/src/modules/health/wellness.css",
-    "tests/wellness.test.cjs"
+    "apps/api/src/core/sign-in-page.ts",
+    "apps/web/src/modules/workspace/workspace-home.css",
+    "tests/oauth-entry-boundary.test.mjs"
   ],
-  "releaseParent": "c5521a2338dd2cb61c5a00d68e9a3b1d00c377e538691dea77f77cc74515704a",
-  "releasePR": 256,
+  "releaseParent": "2d0df4f99f3e7dbfa2bfafdcbc022c765d17bbeb01d01ec880f44ff519b73972",
+  "releasePR": 260,
   "reconciliation": {
     "source": "ac756efb7a155d02c9fbc4aae96375cdbe083d2fa026b52c22c4f6a9592c9b45",
     "startedAt": 1797706020000,
