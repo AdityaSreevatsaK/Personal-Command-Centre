@@ -171,7 +171,10 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
  function directoryChange(s:Snapshot,command:Readonly<Command>):Change|null{
   if('url' in command&&!ordinary(command.url))return null;
   const result=apply({ownerId:owner,directory:s.directory},owner,command,command.kind.startsWith('create')?crypto.randomUUID():undefined);
-  return result.ok&&result.changed?next(s,result.state.directory,'directory'):null;
+  if(!result.ok||!result.changed)return null;
+  // An edit gives the link its next revision. A favourite moves with it, in the same write, so the star stays.
+  const favourites=command.kind==='editLink'?s.meta.favourites.map(f=>f.id===command.id?{id:f.id,revision:f.revision+1}:f):s.meta.favourites;
+  return next(s,result.state.directory,'directory',[],favourites);
  }
  function shortcutChange(s:Snapshot,raw:unknown):Change|null{
   let favourites=[...s.meta.favourites],recent=[...s.meta.recent];

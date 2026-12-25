@@ -53,7 +53,9 @@ test('full schema Gateway CRUD, shortcuts, atomic import and undo, retained task
  prefs=(await call('shortcuts')).preferences;await committed('shortcuts','PUT',{kind:'launch',link:{id:link.id,revision:link.revision}},'recent1',prefs.revision);
  f.reopen();prefs=(await call('shortcuts')).preferences;a.equal(prefs.favourites[0].id,link.id);a.equal(prefs.recent[0].id,link.id);
  next=await committed('links/'+link.id,'PATCH',{label:'Changed',url:'https://example.invalid/',order:1,categoryId:cat.id},'edit1',link.revision);
- a.equal(next.projection.links[0].revision,2);a.deepEqual((await call('shortcuts')).preferences.favourites,[]);
+ a.equal(next.projection.links[0].revision,2);
+ // The favourite follows the edit. A recent launch records the link as it was opened, so it does not.
+ prefs=(await call('shortcuts')).preferences;a.deepEqual([prefs.favourites,prefs.recent],[[{id:link.id,revision:2}],[]]);
  const expected=[...next.projection.categories,...next.projection.links].map(x=>({id:x.id,revision:x.revision})),portable={version:1,categories:[{label:'New category',order:1,links:[{label:'Public link',url:'https://public.invalid/',order:1}]}]};
  f.lose();const imported=await committed('import','POST',{expected,portable},'import1');a.equal(imported.projection.links.length,2);
  f.reopen();const reopened=await call('directory');a.equal(reopened.rollbackKey,'import1');
@@ -61,7 +63,7 @@ test('full schema Gateway CRUD, shortcuts, atomic import and undo, retained task
  a.equal((await call('reconcile','POST',{attemptKey:'wrong'})).outcome,'unresolved');
  a.equal((await call('import','POST',{expected,portable},'import1')).outcome,'committed');a.equal((await call('directory')).projection.links.length,2);
  const undone=await committed('import/rollback','POST',{originalKey:'import1'},'undo1');a.equal(undone.projection.links.length,1);a.equal(undone.projection.categories.length,1);
- await committed('links/'+link.id,'DELETE',undefined,'delete-link',2);await committed('categories/'+cat.id,'DELETE',undefined,'delete-cat',1);
+ await committed('links/'+link.id,'DELETE',undefined,'delete-link',2);a.deepEqual((await call('shortcuts')).preferences.favourites,[]);await committed('categories/'+cat.id,'DELETE',undefined,'delete-cat',1);
  f.reopen();a.deepEqual((await call('directory')).projection.links,[]);a.equal(f.db().prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='task'").get().n,1);
  a.deepEqual(f.db().prepare('PRAGMA foreign_key_check').all(),[]);a.equal(f.db().prepare('SELECT COUNT(*) n FROM tx_batch_guard').get().n,0);
  f.revoke();a.equal((await f.call('directory')).status,503);
@@ -95,7 +97,7 @@ test('one save asks twice and queries twice, and a session, scope or directory t
  let revision=1;const edit=(key,label,extra)=>f.call('links/'+link.id,'PATCH',{label,url,order:0,categoryId:cat.id},key,revision,extra);
  // One read, one check after it, one write that reads itself back, one check before release.
  const first=await trips(()=>edit('edit1','First',{'X-PCC-Include':'shortcuts'}));a.deepEqual(first.used,[2,2]);revision++;
- a.equal(first.value.body.data.outcome,'committed');a.deepEqual(first.value.body.data.shortcuts,await ok('shortcuts'));a.deepEqual(first.value.body.data.snapshot,await ok('directory'));
+ a.equal(first.value.body.data.outcome,'committed');a.deepEqual(first.value.body.data.shortcuts.preferences.favourites,[{id:link.id,revision:2}]);a.deepEqual(first.value.body.data.shortcuts,await ok('shortcuts'));a.deepEqual(first.value.body.data.snapshot,await ok('directory'));
  a.deepEqual((await trips(()=>ok('getApplications'))).used,[2,1]);
  const scoped=await trips(()=>ok('scope'));a.deepEqual(scoped.used,[0,1]);a.deepEqual(scoped.value,first.value.body.data.snapshot.scope);
  // An open tab with older code accepts exactly these parts, so shortcuts are sent only when asked for.

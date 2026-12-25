@@ -59,7 +59,7 @@ test('native D1 Gateway migration denies active authority, rolls back a failed b
  await saved('shortcuts','PUT',{kind:'toggle-favourite',link:{id:link.id,revision:link.revision}},'native-pin',preferences.revision);
  a.equal((await call('shortcuts')).preferences.favourites[0].id,link.id);
  const edited=await saved('links/'+link.id,'PATCH',{label:'Edited public link',url:link.url,order:1,categoryId:cat.id},'native-edit',link.revision);
- a.deepEqual((await call('shortcuts')).preferences.favourites,[]);
+ a.deepEqual((await call('shortcuts')).preferences.favourites,[{id:link.id,revision:2}]);
  const expected=[...edited.projection.categories,...edited.projection.links].map(x=>({id:x.id,revision:x.revision}));
  const portable={version:1,categories:[{label:'Imported',order:1,links:[{label:'Imported link',url:'https://public.invalid/',order:1}]}]};
  await saved('import','POST',{expected,portable},'native-import');
