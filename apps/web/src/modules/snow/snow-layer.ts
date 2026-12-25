@@ -355,7 +355,8 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   }
   // Settling is slow, so one edge is brought up to date at a time, and seldom while a ball needs the frame.
   if(oldest&&now-grewAt>=(moving?220:40)){grewAt=now;grow(oldest,now);}
-  if(moving)frame=requestAnimationFrame(step);
+  // A ball that had to go may have asked for the next step already.
+  if(moving)frame||=requestAnimationFrame(step);
   else if(oldest&&!timer){const span=oldest.span;timer=window.setTimeout(()=>{timer=0;wake();},span===REFILL?160:45);}
  }
  function wake(){
