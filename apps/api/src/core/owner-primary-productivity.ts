@@ -78,13 +78,14 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
  }
  // For a planner read: the same guard in the transaction that reads the rows.
  const roundGuard=(c:ApplicationContext):RoundGuard=>({statements:[retained(c)],accept:results=>results.length===1&&holds(results[0])});
- // Why a save was turned away before anything was reserved, where that is certain: the item
- // has a newer version, or an unsettled change blocks every write. A reused key, a full
- // planner or a failed guard names no reason, and stays the same answer as an unknown result.
+ // Asked only after the first batch or the reservation has turned this save away, so this
+ // request stores nothing, whatever this later read finds. 412: the item has a newer version.
+ // 409: any other cause, most often an unsettled change, which may have settled since. A key
+ // that was used, or a guard that fails here, stays the same answer as an unknown result.
  async function refusal(c:ApplicationContext,input:Input,sourceKey:string,receipt:string):Promise<ErrorCode|null>{
-  const g=retainedGuards(c),[found]=await db.batch([db.prepare(`SELECT (${noBlockingAttempts()}) AS clear,(SELECT revision FROM tx_source WHERE source_key=? AND owner=?) AS revision WHERE ${g.sql} AND NOT EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=?) AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?)`).bind(p.ownerId,sourceKey,p.ownerId,...g.args,receipt,receipt)]);
-  const row=found?.success===true&&found.results?.length===1?found.results[0] as {clear?:unknown;revision?:unknown}:null;if(!row)return null;
-  return input.expectedRevision!==null&&positive(row.revision)&&row.revision>input.expectedRevision?'PRECONDITION_FAILED':row.clear===0?'CONFLICT':null;
+  const g=retainedGuards(c),[found]=await db.batch([db.prepare(`SELECT (SELECT revision FROM tx_source WHERE source_key=? AND owner=?) AS revision WHERE ${g.sql} AND NOT EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=?) AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?)`).bind(sourceKey,p.ownerId,...g.args,receipt,receipt)]);
+  const row=found?.success===true&&found.results?.length===1?found.results[0] as {revision?:unknown}:null;if(!row)return null;
+  return input.expectedRevision!==null&&positive(row.revision)&&row.revision>input.expectedRevision?'PRECONDITION_FAILED':'CONFLICT';
  }
  // One transaction checks the authority and reads what the save is planned from.
  // The reservation, the commit and the finalisation each check it again in SQL.
@@ -96,7 +97,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   const noAttempt=`NOT EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=?) AND ${noBlockingAttempts()}`;
   if(!authority||(input.id===null?input.operation!=='POST:'+input.kind+':collection'||input.expectedRevision!==null:!opaque(input.id)||!positive(input.expectedRevision)))return null;
   const id=input.id??crypto.randomUUID(),key=JSON.stringify([p.ownerId,input.kind,id]);
-  const target=targetRead(db,{owner:p.ownerId,recipient:p.recipient,receiptKey:receipt,sourceKey:key,recoveryEpoch:p.recoveryEpoch});
+  const turnedAway=async()=>refuse(await refusal(c,input,key,receipt)),target=targetRead(db,{owner:p.ownerId,recipient:p.recipient,receiptKey:receipt,sourceKey:key,recoveryEpoch:p.recoveryEpoch});
   const first=input.id!==null
    ?db.prepare(`SELECT 1 AS ok WHERE ${g.sql} AND EXISTS(SELECT 1 FROM tx_source s JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner WHERE s.source_key=? AND s.owner=? AND s.kind=? AND s.id=? AND s.revision=? AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1) AND ${noAttempt}`).bind(...g.args,key,p.ownerId,input.kind,id,input.expectedRevision,p.recipient,p.recoveryEpoch,receipt,p.ownerId)
    // Lost allocation acknowledgement leaves at most a bounded orphan retention
@@ -107,9 +108,9 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
    AND (SELECT COUNT(*) FROM tx_retention WHERE owner=? AND recipient=? AND recovery_epoch=? AND CASE WHEN json_valid(source_key) THEN json_extract(source_key,'$[1]') ELSE NULL END=?)<? AND ${noAttempt}
    ON CONFLICT DO NOTHING`).bind(key,p.ownerId,p.recipient,p.recoveryEpoch,...g.args,key,p.ownerId,p.recipient,p.recoveryEpoch,input.kind,cap,receipt,p.ownerId);
   const [allowed,...rest]=await db.batch([first,...authority.statements,...target.statements]);
-  if(!(input.id===null?allowed?.success===true&&allowed.meta?.changes===1:holds(allowed))){refuse(await refusal(c,input,key,receipt));return null;}
+  if(!(input.id===null?allowed?.success===true&&allowed.meta?.changes===1:holds(allowed))){await turnedAway();return null;}
   const known=authority.accept(rest.slice(0,2)),rows=target.decode(rest.slice(2));
-  return known&&await fresh(r,c)?{id,deadlineMs,authority:known,target:rows}:null;
+  return known&&await fresh(r,c)?{id,deadlineMs,authority:known,target:rows,turnedAway}:null;
  }
  const read:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url);

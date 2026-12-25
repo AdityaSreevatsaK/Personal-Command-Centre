@@ -98,6 +98,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
    if(!c.signal.aborted){setOriginal(null);reset();settle(ref,reply.item,before);if(success)showToast(success);}}
   catch(error){if(c.signal.aborted)return;
    if(item&&error instanceof WriteRefused&&error.reason==='changed'){setOriginal(null);const latest=await readNewer(client,item,c.signal);if(!c.signal.aborted){showClash(item,latest);reload();}}
+   else if(error instanceof WriteRefused&&error.reason==='blocked'){setOriginal(null);setError('The planner isn’t accepting changes right now. Nothing was saved, so you can try again.');}
    else{setOriginal({...ref,key});setError('We couldn’t confirm that your change was saved. Choose “Check whether it saved” before making another change.');reload();}}
   finally{if(active.current===c){active.current=null;mutationLock.current=false;setBusy(false);}}
  }

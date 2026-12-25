@@ -16,7 +16,7 @@ export interface AdmissionDatabase extends ReadDatabase {
 }
 type Decoder<T extends {input:Input}>=(binding:CurrentBinding,request:Request)=>Promise<{ok:true;data:T}|{ok:false;code:string}>;
 export type AdmissionMode=boolean|'canonical-only';
-export type Admission<T>={ok:true;decoded:T;attempt:CapturedAttempt;receiptKey:string;captureBindingDigest:string;canonicalIssuedAtMs?:number;alongside?:Results}|{ok:false};
+export type Admission<T>={ok:true;decoded:T;attempt:CapturedAttempt;receiptKey:string;captureBindingDigest:string;canonicalIssuedAtMs?:number;alongside?:Results}|{ok:false;alongside?:Results};
 // In-process proof of a positively acknowledged reservation. An open row or a
 // reconstructed object is never an execution capability. This is not persisted,
 // transferable, or recoverable; losing the response leaves the durable barrier.
@@ -90,7 +90,8 @@ function withCanonical(b:CurrentBinding,guard:CanonicalAuthority,required:Admiss
  * decoded planner (not reparse or accept another command) to the future guarded
  * executor, exactly once. No admission on lost/ambiguous reserve response.
  * `alongside` are reads for the same transaction, after the insert. Their results are
- * returned only with a positively acknowledged reservation. */
+ * returned only with an acknowledged answer: a reservation or, on a failure, an insert
+ * that changed nothing. A failure without them may have reserved the attempt. */
 export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatabase,binding:CurrentBinding,request:Request,decode:Decoder<T>,clock:()=>number,deadlineMs?:number,requireCanonical:AdmissionMode=false,known?:CanonicalAuthority,alongside:readonly Statement[]=[]):Promise<Admission<T>>{
  try{
   const b=structuredClone(binding),r=await decode(b,request);if(!r.ok)return blocked;
@@ -103,9 +104,13 @@ export async function captureAndAdmit<T extends {input:Input}>(db:AdmissionDatab
   const guard=known&&requireCanonical==='canonical-only'&&known[8]===deadlineMs?known:await authority(db,b,clock,deadlineMs,requireCanonical);if(!guard)return blocked;
   if(requireCanonical!=='canonical-only'&&typeof guard[5]!=='string')return blocked;
   const captureDigest=requireCanonical==='canonical-only'?await captureCanonicalBindingDigest(a,b,Number(guard[9])):await captureBindingDigest(a,b,String(guard[5])),live=withCanonical(b,guard,requireCanonical);
+  // A change must still find the item at the version it names: once reserved, a stale one could
+  // never commit and would block every later save. Grouped to keep the expression shallow.
+  const unchanged:Readonly<{sql:string;args:Value[]}>=x.id===null?{sql:'',args:[]}:{sql:' AND EXISTS(SELECT 1 FROM tx_source WHERE source_key=? AND owner=? AND revision=?)',args:[JSON.stringify([x.ownerScope,x.kind,x.id]),x.ownerScope,x.expectedRevision]};
   const [inserted,...read]=await db.batch([db.prepare(`INSERT INTO tx_attempt(receipt_key,owner,recipient,authority_epoch,recovery_epoch,kind,target_id,operation,idem_key,digest,expected_revision,capture_binding_digest,state)
- SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'open' WHERE ${live.sql} AND ${noBlockingAttempts()} AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?) ON CONFLICT DO NOTHING`)
- .bind(key,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,captureDigest,...live.args,x.ownerScope,key),...alongside]);
+ SELECT ?,?,?,?,?,?,?,?,?,?,?,?,'open' WHERE ${live.sql} AND ${noBlockingAttempts()} AND (NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?)${unchanged.sql}) ON CONFLICT DO NOTHING`)
+ .bind(key,x.ownerScope,a.recipientScope,a.authorityEpoch,a.recoveryEpoch,x.kind,x.id,x.operation,x.key,x.digest,x.expectedRevision,captureDigest,...live.args,x.ownerScope,key,...unchanged.args),...alongside]);
+  if(inserted?.success===true&&inserted.meta?.changes===0&&alongside.length&&read.length===alongside.length)return Object.freeze({ok:false as const,alongside:read});
   if(inserted?.success!==true||inserted.meta?.changes!==1||read.length!==alongside.length)return blocked;
   const after=clock();if(!integer(after,0)||after<Number(guard[7])||after>=Number(guard[8]))return blocked;
   const admitted=Object.freeze({ok:true as const,decoded:r.data,attempt:a,receiptKey:key,captureBindingDigest:captureDigest,...(requireCanonical==='canonical-only'?{canonicalIssuedAtMs:Number(guard[9])}:{}),...(alongside.length?{alongside:read}:{})});

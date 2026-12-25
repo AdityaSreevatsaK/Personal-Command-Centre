@@ -590,17 +590,18 @@ test('a planner save takes three requests, stays within its D1 trip cap and retu
 test('productivity dispatch performs one fresh status check per batch row, none for an ordinary save, and no automatic replay',async()=>{
  const {decodeProductivityWriteStatus:decode,createProductivityDispatch:dispatch}=require('../.build/apps/web/src/modules/productivity/client');
  a.deepEqual(decode({writable:true,migrationRecoveryReady:true}),{writable:true,migration:true});a.equal(decode({writable:false,migrationRecoveryReady:true}),null);a.equal(decode({writable:true,extra:true}),null);
- let status={writable:true,migration:true},checks=0,writes=0,reads=0,denials=0,lose=0,failWrite=false;
+ let status={writable:true,migration:true},checks=0,writes=0,reads=0,denials=0,lose=0,failWrite=false,refuse=false;const {WriteRefused}=require('../.build/apps/web/src/core/scoped-write');
  const gate={enabled:true,migration:true},signal=new AbortController().signal;
- const options={read:async()=>{reads++;return Response.json({})},write:async()=>{writes++;if(failWrite)throw Error('lost acknowledgement');return Response.json({})},check:async()=>{checks++;return status},current:()=>gate,deny:()=>{denials++;gate.enabled=false;gate.migration=false},loseMigration:()=>{lose++;gate.migration=false}};
+ const options={read:async()=>{reads++;return Response.json({})},write:async()=>{writes++;if(refuse)throw new WriteRefused('blocked');if(failWrite)throw Error('lost acknowledgement');return Response.json({})},check:async()=>{checks++;return status},current:()=>gate,deny:()=>{denials++;gate.enabled=false;gate.migration=false},loseMigration:()=>{lose++;gate.migration=false}};
  const one=dispatch(options),batch=dispatch(options,true),post={method:'POST',signal};
  await one('/api/v1/tasks',post);a.equal(checks,0);a.equal(writes,1);
  await batch('/api/v1/goals',post);a.equal(checks,1);a.equal(writes,2);
  await batch('/api/v1/goals?limit=25',{method:'GET',signal});a.equal(reads,1);a.equal(checks,1);
  status={writable:true,migration:false};await a.rejects(batch('/api/v1/goals',post));a.equal(checks,2);a.equal(writes,2);a.equal(lose,1);a.equal(gate.enabled,true);
- failWrite=true;await a.rejects(one('/api/v1/tasks',post));a.equal(checks,2);a.equal(writes,3);a.equal(denials,1);
- failWrite=false;await one('/api/v1/productivity/reconcile',post);a.equal(checks,2);a.equal(writes,4);
- await a.rejects(one('/api/v1/tasks',post));a.equal(checks,2);a.equal(writes,4);
+ refuse=true;await a.rejects(one('/api/v1/tasks',post),{reason:'blocked'});a.deepEqual([checks,writes,denials],[2,3,0],'a certain refusal leaves the planner usable');refuse=false;
+ failWrite=true;await a.rejects(one('/api/v1/tasks',post));a.equal(checks,2);a.equal(writes,4);a.equal(denials,1);
+ failWrite=false;await one('/api/v1/productivity/reconcile',post);a.equal(checks,2);a.equal(writes,5);
+ await a.rejects(one('/api/v1/tasks',post));a.equal(checks,2);a.equal(writes,5);
 });
 
 const {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_PATH}=require('../.build/packages/shared-core/daily-overview');

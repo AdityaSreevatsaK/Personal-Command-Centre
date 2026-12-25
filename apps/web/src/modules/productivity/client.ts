@@ -86,7 +86,7 @@ export function createProductivityDispatch(options:DispatchOptions,batch=false):
    if(!status.migration)options.loseMigration();
    if(!status.migration||!options.current().migration)throw Error('UNAVAILABLE');
   }
-  // A newer version of one item says nothing against further changes.
-  try{return await options.write(input,init);}catch(e){if(batch||!(e instanceof WriteRefused)||e.reason!=='changed')options.deny();throw e;}
+  // After a certain refusal nothing is unconfirmed, so another save may follow. The server decides it afresh.
+  try{return await options.write(input,init);}catch(e){if(batch||!(e instanceof WriteRefused))options.deny();throw e;}
  };
 }

@@ -38,7 +38,8 @@ function toWrite(w:WriteProposal,s:Scope):Write {
 // A failed/ambiguous D1 response is unavailable; never blindly retry or assume no commit.
 // An authoriser may return what it read in its own guarded batch, so it is not read twice.
 // It only allows an early refusal: the reservation and the commit check everything again.
-type CapturedGrant=Readonly<{id:string;deadlineMs:number;authority?:CanonicalAuthority;target?:TargetRows}>;
+// `turnedAway` runs only when the reservation is known to have changed nothing.
+type CapturedGrant=Readonly<{id:string;deadlineMs:number;authority?:CanonicalAuthority;target?:TargetRows;turnedAway?:()=>Promise<void>}>;
 type AuthorizeCaptured=(input:DecodedMutation['input'])=>Promise<CapturedGrant|null>;
 // The receipt, and the item exactly as the confirmed commit stored it.
 type Saved=Readonly<{ok:true;data:Receipt;item:Item}>|Readonly<{ok:false;code:ErrorCode}>;
@@ -80,7 +81,9 @@ async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Reque
   // planner is admitted and executed without reparsing the original body.
   // The rows are read in the reservation's own transaction, after it: from there on it keeps
   // every other planner write out until it settles.
-  const reads=rowsRead(db,base),admission=await captureAndAdmit(db,bound,request,async()=>decoded,clock,deadline,requireCanonical,grant?.authority,reads.statements);if(!admission.ok||!admission.alongside)return fail('UNAVAILABLE');
+  const reads=rowsRead(db,base),admission=await captureAndAdmit(db,bound,request,async()=>decoded,clock,deadline,requireCanonical,grant?.authority,reads.statements);
+  if(!admission.ok){if(admission.alongside)await grant?.turnedAway?.();return fail('UNAVAILABLE');}
+  if(!admission.alongside)return fail('UNAVAILABLE');
   const {input,arm,plan}=admission.decoded,receiptKey=admission.receiptKey;
   const scope:Scope={...base,receiptKey,...(requireCanonical?{canonical:canonicalProductivityGuard(bound,deadline,admission.canonicalIssuedAtMs)}:{})};
   const {authority,receipt:prior,...targetRows}=reads.decode(admission.alongside);
