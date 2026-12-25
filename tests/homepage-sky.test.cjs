@@ -4,6 +4,8 @@ const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festi
 const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
 const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
 const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle,greetingAt,greetingEms,sunHeight}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
+const {snowShare,besideWords}=require('../.build/apps/web/src/modules/workspace/sky-snow.js');
+const {WEATHER}=require('../.build/apps/web/src/modules/workspace/sky-tones.js');
 const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
 const {createPublicNews}=require('../.build/apps/web/src/modules/workspace/public-news.js');
@@ -23,6 +25,13 @@ test('the banner draws the reported weather, and one rule covers the banner and 
  for(const code of [0,1])assert.equal(weatherCondition(code).sky,'clear');
  // Wind shows only as faster cloud, so it never hides rain, mist or a grey sky.
  assert.equal(drawn(0,27.9),'clear');for(const code of [0,1,2])assert.equal(drawn(code,28),'wind');for(const [code,scene] of [[3,'overcast'],[45,'mist'],[61,'light'],[95,'heavy']])assert.equal(drawn(code,60),scene);
+});
+test('falling snow is never drawn with rain or behind the greeting',()=>{
+ for(const [name,{rain}] of Object.entries(WEATHER))assert.equal(snowShare(rain),name==='light'||name==='heavy'?0:1,name);
+ const words=[{left:40,top:40,right:240,bottom:60},{left:40,top:80,right:540,bottom:130}];
+ // Not even the edge of a flake touches the words, and away from them it is whole.
+ for(const [x,y] of [[100,50],[300,100],[40,130],[245,50],[300,135]])assert.equal(besideWords(x,y,6,words),0,x+','+y);
+ assert.equal(besideWords(300,200,6,words),1);assert.equal(besideWords(300,50,6,[]),1);const beside=besideWords(300,160,6,words);assert.ok(beside>0&&beside<1);
 });
 test('an old, missing or unreadable weather reading gives a clear sky',()=>{
  const now=ist('2026-12-24','12:00'),rain=observedAt=>bannerWeather({observedAt,current:{code:65,wind:5}},now),aged=minutes=>new Date(now-minutes*60000).toISOString();
