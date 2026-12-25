@@ -6,8 +6,8 @@ import type {Notification,Policy} from '../jobs/transitions';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {decodeProductivityMutation,type DecodedMutation} from './productivity-command';
 import {prepareProductivityCommit,type RequestBinding,type Snapshot,type WriteProposal} from './productivity-transaction';
-import {commitAdmitted,readAuthorityReceipt,readTarget,type Row,type Rows,type Scope,type Write} from './productivity-d1-batch';
-import {captureAndAdmit,resolveAdmission,type AdmissionDatabase,type AdmissionMode} from './productivity-admission';
+import {commitAdmitted,readRows,readTarget,type Row,type Rows,type Scope,type TargetRows,type Write} from './productivity-d1-batch';
+import {captureAndAdmit,confirmCommitted,resolveAdmission,type AdmissionDatabase,type AdmissionMode,type CanonicalAuthority} from './productivity-admission';
 const fail=(code:ErrorCode):Result<never>=>({ok:false,code});
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
 const requireThat=(ok:unknown)=>{if(!ok)throw Error('guard');};
@@ -36,7 +36,9 @@ function toWrite(w:WriteProposal,s:Scope):Write {
 }
 // Binding, allocated ID, clock and policy come from a trusted server resolver, not request JSON.
 // A failed/ambiguous D1 response is unavailable; never blindly retry or assume no commit.
-type CapturedGrant=Readonly<{id:string;deadlineMs:number}>;
+// An authoriser may return what it read in its own guarded batch, so it is not read twice.
+// It only allows an early refusal: the reservation and the commit check everything again.
+type CapturedGrant=Readonly<{id:string;deadlineMs:number;authority?:CanonicalAuthority;target?:TargetRows}>;
 type AuthorizeCaptured=(input:DecodedMutation['input'])=>Promise<CapturedGrant|null>;
 // Existing direct synthetic acceptance entry; actual canonical route uses the
 // captured-command entry below, never an independently supplied decoded plan.
@@ -58,32 +60,33 @@ async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Reque
   // before allocating retention and reject semantic/stale updates before
   // reservation. The normal post-reservation planner/CAS still rechecks.
   if(!allowArm&&decoded.data.input.id===null&&!decoded.data.plan(null,null,'preview').ok)return fail('UNAVAILABLE');
+  let grant:CapturedGrant|null=null;
   if(authorize){
    if(requireCanonical!=='canonical-only'||request.signal.aborted||clock()>=deadline)return fail('UNAVAILABLE');
    const g=await authorize(decoded.data.input);
    if(!g||!opaque(g.id)||(decoded.data.input.id!==null&&g.id!==decoded.data.input.id)||!Number.isSafeInteger(g.deadlineMs)||g.deadlineMs>deadline||request.signal.aborted||clock()>=g.deadlineMs)return fail('UNAVAILABLE');
-   deadline=g.deadlineMs;allocatedId=g.id;
+   deadline=g.deadlineMs;allocatedId=g.id;grant=g;
   }
   if(!allowArm){
    const i=decoded.data.input,target=i.id??allocatedId;
    if(!opaque(target))return fail('UNAVAILABLE');
    const scope:Scope={owner:i.ownerScope,recipient:bound.recipientScope,receiptKey:JSON.stringify([i.ownerScope,bound.recipientScope,i.operation,i.key]),sourceKey:keyFor(i.ownerScope,i.kind,target),recoveryEpoch:bound.recoveryEpoch};
-   const rows=await readTarget(db,scope),source=sourceFrom(rows.source,scope,i.kind,target);
+   const rows=grant?.target??await readTarget(db,scope),source=sourceFrom(rows.source,scope,i.kind,target);
    // The ordinary-only mode never adopts prior scheduler generations.
    if((source!==null&&source.generation!==null)||rows.latest!==null||rows.active!==null||!decoded.data.plan(source,null,target).ok)return fail('UNAVAILABLE');
   }
   // Only this invocation can supply its own frozen decoded command; the same
   // planner is admitted and executed without reparsing the original body.
-  const admission=await captureAndAdmit(db,bound,request,async()=>decoded,clock,deadline,requireCanonical);if(!admission.ok)return fail('UNAVAILABLE');
+  const admission=await captureAndAdmit(db,bound,request,async()=>decoded,clock,deadline,requireCanonical,grant?.authority);if(!admission.ok)return fail('UNAVAILABLE');
   const {input,arm,plan}=admission.decoded,owner=input.ownerScope,recipient=bound.recipientScope,receiptKey=admission.receiptKey;
-  const {authority,receipt:prior}=await readAuthorityReceipt(db,owner,receiptKey);
+  const target=input.id??allocatedId;if(!opaque(target))return fail('UNAVAILABLE');
+  const scope:Scope={owner,recipient,receiptKey,sourceKey:keyFor(owner,input.kind,target),recoveryEpoch:bound.recoveryEpoch,...(requireCanonical?{canonical:canonicalProductivityGuard(bound,deadline,admission.canonicalIssuedAtMs)}:{})};
+  // Read after the reservation, which keeps every other planner write out until it settles.
+  const {authority,receipt:prior,...targetRows}=await readRows(db,scope);
   // Replays are handled only by the separate read-only reconciliation boundary.
   // After admission, every non-confirmed outcome stays unresolved, even a planner denial.
   if(authority===null||prior!==null)return fail('UNAVAILABLE');
-  const recoveryEpoch=integer(authority.recovery_epoch,1);
-  const target=input.id??allocatedId;if(!opaque(target))return fail('UNAVAILABLE');
-  const scope:Scope={owner,recipient,receiptKey,sourceKey:keyFor(owner,input.kind,target),recoveryEpoch,...(requireCanonical?{canonical:canonicalProductivityGuard(bound,deadline,admission.canonicalIssuedAtMs)}:{})};
-  const targetRows=await readTarget(db,scope);
+  const recoveryEpoch=integer(authority.recovery_epoch,1);if(recoveryEpoch!==bound.recoveryEpoch)return fail('UNAVAILABLE');
   const rows:Rows={authority,receipt:prior,...targetRows};
   const source=sourceFrom(rows.source,scope,input.kind,target),occurrence=occurrenceFrom(rows.latest,scope,source);
   requireThat(!rows.active||rows.active.record_key===occurrence?.recordKey);
@@ -100,7 +103,7 @@ async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Reque
   const due=proposal.expected.newOccurrenceKeyAbsent===null?null:Date.parse(text(proposal.source.due));
   if(!await commitAdmitted(db,scope,rows,toWrite(proposal,scope),now,Math.min(expires,deadline),due,admission))return fail('UNAVAILABLE');
   if(clock()>=deadline)return fail('UNAVAILABLE');
-  const resolved=await resolveAdmission(db,bound,receiptKey,clock,deadline,requireCanonical);
+  const resolved=await (canonical?confirmCommitted(db,bound,admission,proposal.receipt.data,clock,deadline):resolveAdmission(db,bound,receiptKey,clock,deadline,requireCanonical));
   if(clock()>=deadline||resolved.status!=='committed'||resolved.receipt.id!==proposal.receipt.data.id||resolved.receipt.kind!==proposal.receipt.data.kind||resolved.receipt.revision!==proposal.receipt.data.revision)return fail('UNAVAILABLE');
   return {ok:true,data:resolved.receipt};
  }catch{return fail('UNAVAILABLE');}

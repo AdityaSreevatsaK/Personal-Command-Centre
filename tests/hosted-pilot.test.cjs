@@ -562,6 +562,19 @@ test('ordinary signed productivity survives logout and new sign-in with deadline
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,11);
  a.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+test('planner saves and reads stay within their D1 trip caps',async t=>{
+ const f=await fixture(t,true,true,true),site=f.config.origin;ordinaryTasksFixture(f);
+ const h={Cookie:cookie(await f.login(),'__Host-pcc-session')},csrf=(await (await f.req('/api/v1/auth/session','GET',h)).json()).csrf,signal=new AbortController().signal;
+ const {createProductivityClient}=require('../.build/apps/web/src/modules/productivity/client');
+ const client=createProductivityClient(()=>csrf,async(url,init)=>{const headers=new Headers(init.headers);headers.set('Cookie',h.Cookie);if(init.method!=='GET')headers.set('Origin',site);return f.req(url,init.method,headers,f.env,init.body);},()=>csrf);
+ const used={},count=async(name,work)=>{const start=f.d1Calls(),result=await work();used[name]=f.d1Calls()-start;return result;};
+ const {id}=await count('add',()=>client.create('task',{title:'Synthetic',due:null,priority:'normal',category:null}));
+ const item=await count('item',()=>client.get('task',id,signal));
+ await count('tick',()=>client.change(item,{op:'complete'}));await count('list',()=>client.list('task',null,signal));
+ a.equal((await (await count('status',()=>f.req('/api/v1/productivity/write-status','GET',h))).json()).data.writable,true);
+ console.log('PCC_PLANNER_D1_CALLS='+JSON.stringify(used));
+ for(const [name,cap] of Object.entries({add:12,tick:12,item:6,list:6,status:6}))a.ok(used[name]<=cap,name);
+});
 test('productivity dispatch performs exactly one fresh status check per ordinary or batch mutation and no automatic replay',async()=>{
  const {decodeProductivityWriteStatus:decode,createProductivityDispatch:dispatch}=require('../.build/apps/web/src/modules/productivity/client');
  a.deepEqual(decode({writable:true,migrationRecoveryReady:true}),{writable:true,migration:true});a.equal(decode({writable:false,migrationRecoveryReady:true}),null);a.equal(decode({writable:true,extra:true}),null);

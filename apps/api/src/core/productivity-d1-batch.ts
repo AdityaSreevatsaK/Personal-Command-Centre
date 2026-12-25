@@ -17,8 +17,10 @@ function validRow(table:Table,row:unknown):row is Row {
  return row!==null&&typeof row==='object'&&!Array.isArray(row)&&Object.keys(row).length===cols[table].length&&cols[table].every(k=>Object.hasOwn(row,k)&&((row as Row)[k]===null||typeof (row as Row)[k]==='string'||Number.isSafeInteger((row as Row)[k])));
 }
 function rowValues(table:Table,row:Row):Value[]{if(!validRow(table,row))throw Error('row shape');return cols[table].map(k=>row[k]!);}
-async function read(db:Database,queries:readonly Query[]):Promise<(Row|null)[]> {
- const results=await db.batch(queries.map(x=>bind(db,select(x,cols[x.table].join(',')),x.args)));
+type Results=Awaited<ReturnType<Database['batch']>>;
+const prepareRead=(db:Database,queries:readonly Query[]):Statement[]=>queries.map(x=>bind(db,select(x,cols[x.table].join(',')),x.args));
+const read=async(db:Database,queries:readonly Query[])=>decodeRead(queries,await db.batch(prepareRead(db,queries)));
+function decodeRead(queries:readonly Query[],results:Results):(Row|null)[] {
  if(results.length!==queries.length)throw Error('batch length');
  return results.map((r,i)=>{const query=queries[i]!;if(!r.success||!Array.isArray(r.results)||r.results.length>1)throw Error('read');const row=r.results[0];if(row===undefined)return null;if(!validRow(query.table,row))throw Error('shape');return Object.freeze({...row});});
 }
@@ -39,7 +41,17 @@ export type Rows=Readonly<{authority:Row;retention:Row|null;receipt:Row|null;sou
 const queries=(s:Scope)=>({authority:q('authority','owner=?',[s.owner]),retention:q('retention','source_key=? AND owner=? AND recipient=? AND recovery_epoch=?',[s.sourceKey,s.owner,s.recipient,s.recoveryEpoch]),receipt:q('receipt','record_key=?',[s.receiptKey]),source:q('source','source_key=?',[s.sourceKey]),latest:q('occurrence','source_key=? AND recipient=?',[s.sourceKey,s.recipient],'ORDER BY generation DESC'),active:q('occurrence',"source_key=? AND recipient=? AND state IN('pending','claimed')",[s.sourceKey,s.recipient])});
 export async function readAuthorityReceipt(db:Database,owner:string,receiptKey:string){const [authority,receipt]=await read(db,[q('authority','owner=?',[owner]),q('receipt','record_key=?',[receiptKey])]);return {authority:authority??null,receipt:receipt??null};}
 export async function readRetention(db:Database,s:Scope){const [retention]=await read(db,[queries(s).retention]);return retention??null;}
-export async function readTarget(db:Database,s:Scope){const k=queries(s);const [retention,source,latest,active]=await read(db,[k.retention,k.source,k.latest,k.active]);return {retention:retention??null,source:source??null,latest:latest??null,active:active??null};}
+export type TargetRows=Omit<Rows,'authority'|'receipt'>;
+const targetQueries=(s:Scope)=>{const k=queries(s);return [k.retention,k.source,k.latest,k.active];};
+const targetRows=([retention,source,latest,active]:readonly (Row|null)[]):TargetRows=>({retention:retention??null,source:source??null,latest:latest??null,active:active??null});
+export const readTarget=async(db:Database,s:Scope):Promise<TargetRows>=>targetRows(await read(db,targetQueries(s)));
+// The same read for a caller to put in its own batch.
+export const targetRead=(db:Database,s:Scope):Readonly<{statements:Statement[];decode:(results:Results)=>TargetRows}>=>({statements:prepareRead(db,targetQueries(s)),decode:results=>targetRows(decodeRead(targetQueries(s),results))});
+// Everything a commit is planned from, in one snapshot.
+export async function readRows(db:Database,s:Scope):Promise<TargetRows&Readonly<{authority:Row|null;receipt:Row|null}>>{
+ const k=queries(s),[authority,receipt,...target]=await read(db,[k.authority,k.receipt,...targetQueries(s)]);
+ return {authority:authority??null,receipt:receipt??null,...targetRows(target)};
+}
 function baseGuard(s:Scope,r:Rows,notBefore:number,expires:number,due:number|null,replay:boolean):Predicate {
  const k=queries(s);
  const common=[matches(k.authority,r.authority),matches(k.retention,r.retention),matches(k.receipt,r.receipt),timeGuard(notBefore,expires,due),...(s.canonical?[s.canonical]:[])];
