@@ -552,8 +552,7 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React daily briefing refreshes 
  a.deepEqual(fetched.sort(),Object.keys(FEEDS).filter(s=>s.startsWith('ht-')).flatMap(s=>readerFeedUrls(s)).sort(),'each reader feed is fetched exactly once');
 });
 
-if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway category, application and shortcut persistence across reload',{timeout:120000},async t=>{
- const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
+async function gatewayFixture(t){
  const {ownerPrimaryGatewayOnboarding}=await import('../scripts/owner-primary-onboarding.mjs');
  const f=await fixture(t,true,true,true);ordinaryTasksFixture(f);
  for(const n of ['0005_mvp_intelligence_review','0006_mvp_briefing_acquisition','0007_mvp_public_news_cache','0008_mvp_public_news_expansion'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
@@ -566,7 +565,27 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway ca
  const seed=ownerPrimaryGatewayOnboarding(f.env.PCC_PILOT_CONFIG);atomic(seed.initialiseGateway);
  a.equal(f.db.prepare(seed.verifyGateway).get().exact_gateway_initial_state,1);
  f.env.PCC_OWNER_PRIMARY_GATEWAY_POLICY=JSON.stringify({...JSON.parse(seed.policy),importEnabled:true}); // synthetic acceptance only
- await browserDashboard(f,cookie,{gateway:true});
+ return f;
+}
+if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway category, application and shortcut persistence across reload',{timeout:120000},async t=>{
+ const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
+ await browserDashboard(await gatewayFixture(t),cookie,{gateway:true});
+});
+// Whole signed requests, so the session checks around each handler are counted too.
+test('Applications saves, stars, page reads and scope checks stay within their D1 round trips',async t=>{
+ const f=await gatewayFixture(t),session=cookie(await f.login(),'__Host-pcc-session'),h={Cookie:session};
+ const me=(await (await f.req('/api/v1/me','GET',h)).json()).data,write={...h,Origin:f.config.origin,'X-CSRF-Token':me.csrf,'Content-Type':'application/json'};
+ const measured=async(label,cap,...request)=>{const from=f.d1Calls(),r=await f.req(...request),used=f.d1Calls()-from;a.equal(r.status,200,label);console.log('PCC_GATEWAY_D1_CALLS '+label+'='+used);a.ok(used<=cap,label+' used '+used);return (await r.json()).data;};
+ const save=(label,cap,path,method,key,body,extra={})=>measured(label,cap,'/api/v1/launcher/'+path,method,{...write,'Idempotency-Key':key,...extra},f.env,JSON.stringify(body));
+ const category=(await save('create',8,'categories','POST','cat-1',{label:'Reference',order:0})).snapshot.projection.categories[0];
+ const link=(await save('create',8,'links','POST','link-1',{label:'Example',url:'https://example.invalid/',order:0,categoryId:category.id})).snapshot.projection.links[0];
+ const page=await measured('page',7,'/api/v1/launcher/getApplications','GET',h);a.equal(page.directory.projection.links.length,1);
+ a.equal((await save('star',8,'shortcuts','PUT','pin-1',{kind:'toggle-favourite',link:{id:link.id,revision:1}},{'If-Match':'"'+page.shortcuts.preferences.revision+'"'})).outcome,'committed');
+ a.equal((await save('edit',8,'links/'+link.id,'PATCH','edit-1',{label:'Edited',url:'https://example.invalid/',order:0,categoryId:category.id},{'If-Match':'"1"'})).outcome,'committed');
+ a.deepEqual(await measured('scope',3,'/api/v1/launcher/scope','GET',h),page.directory.scope);
+ // The one scope read still answers only for a current session, scope and write authority.
+ const refused=async(sql,undo)=>{f.db.exec(sql);a.notEqual((await f.req('/api/v1/launcher/scope','GET',h)).status,200,sql);if(undo){f.db.exec(undo);a.equal((await f.req('/api/v1/launcher/scope','GET',h)).status,200);}};
+ await refused('UPDATE tx_authority SET enabled=0','UPDATE tx_authority SET enabled=1');await refused('UPDATE app_owner_scope SET enabled=0','UPDATE app_owner_scope SET enabled=1');await refused('UPDATE auth_session SET revoked=1');
 });
 
 test('ordinary signed productivity survives logout and new sign-in with deadlines, milestones and due reminders',async t=>{

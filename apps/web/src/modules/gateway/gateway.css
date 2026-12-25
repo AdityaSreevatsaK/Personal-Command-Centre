@@ -10,6 +10,8 @@
 .gateway button{cursor:pointer;font-weight:550}
 .gateway button:not(:disabled):hover{border-color:var(--accent,Highlight);background:var(--surface-2,var(--pale,Canvas))}
 .gateway button:disabled{opacity:.55;cursor:not-allowed}
+/* The pressed button keeps its full contrast while it says that it is saving. */
+.gateway button[aria-busy=true]{opacity:1;cursor:progress}
 .gateway .gw-primary{background:var(--accent,Highlight);color:var(--on-accent,var(--accent-ink,HighlightText));border-color:var(--accent,Highlight)}
 .gateway .gw-primary:not(:disabled):hover{background:var(--accent,Highlight);filter:brightness(1.08)}
 .gateway :focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:3px}
@@ -74,6 +76,8 @@
 .gateway .gw-card-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:600;font-size:.8rem;line-height:1.3}
 .pcc-workspace .gateway .gw-card .gw-star{position:absolute;z-index:1;top:2px;right:2px;min-width:28px;min-height:28px;padding:0;border:0;background:transparent;font-size:1rem;line-height:1;opacity:0}
 .pcc-workspace .gateway .gw-card:hover .gw-star,.pcc-workspace .gateway .gw-card .gw-star:is(:focus-visible,[aria-pressed=true]),.pcc-workspace .gateway.gw-managing .gw-card .gw-star{opacity:1}
+/* The star makes room for its message. */
+.pcc-workspace .gateway .gw-card .gw-star[aria-busy=true]{opacity:1;padding:0 .4rem;font-size:.72rem;border:1px solid var(--border,GrayText);background:var(--surface,Canvas)}
 /* Without hover, an unpinned star would be an invisible tap target. */
 @media(hover:none){.pcc-workspace .gateway:not(.gw-managing) .gw-card .gw-star[aria-pressed=false]{display:none}}
 .gateway .gw-card-actions{position:relative;z-index:1;grid-row:-2;justify-content:center}
