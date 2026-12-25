@@ -3,6 +3,7 @@ import {controllerPath} from '../../../../../packages/shared-core/controller-rou
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import {shareQueued} from '../../core/share-queued';
 import type {Directory} from '../../../../api/src/modules/gateway/domain';
+import {createScopedReadTransport} from '../../core/scoped-read';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createDirectoryController,type DirectoryRead,type GatewayPort} from './directory-controller';
 import {readReply} from './transport';
@@ -16,11 +17,15 @@ const equal=(a:ViewScope,b:ViewScope)=>a.ownerId===b.ownerId&&a.viewKey===b.view
 // The directory and the saved shortcuts load together, so their scope checks can share requests.
 export function createGatewayHost(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch){
  const path=controllerPath('getApplicationScope'),read=featureTransport(session,instanceKey,'gateway',p=>p===path,transport);
- const current=shareQueued(async(signal):Promise<ViewScope>=>{
-  const x=await readData(read,path,signal);
+ async function readScope(from:typeof fetch,signal:AbortSignal):Promise<ViewScope>{
+  const x=await readData(from,path,signal);
   if(!projectDirectory(x,{scope:x,complete:true,categories:[],links:[]})||signal.aborted)throw Error('UNAVAILABLE');
   return Object.freeze({...x as ViewScope});
- });
+ }
+ // The same scope read for checks that ask the session at the same time, so it only confirms locally that
+ // the session is still held. It is never used on its own.
+ const confirm=createScopedReadTransport({verify:async()=>session.canAccess(instanceKey,'gateway'),invalidate:()=>session.invalidate(instanceKey)},p=>p===path,transport);
+ const confirmed=shareQueued(signal=>readScope(confirm,signal));
  // One session check, one read of everything the page shows, one session check.
  // The scope is part of the answer, so the lists always belong to the scope they are bound to.
  async function open(signal:AbortSignal):Promise<Opening>{
@@ -38,19 +43,20 @@ export function createGatewayHost(session:FeatureSession,instanceKey:string,tran
     if(!absent||signal.aborted)throw error;
    }
   }
-  return Object.freeze({scope:await current(signal),first:null});
+  return Object.freeze({scope:await readScope(read,signal),first:null});
  }
  function bind(scope:ViewScope){
   const directory={
    currentScope:()=>session.canAccess(instanceKey,'gateway')?scope:null,subscribeScope:session.subscribe,
-   verifyCurrent:async(s:ViewScope,signal:AbortSignal)=>{try{if(equal(s,await current(signal)))return true;}catch{}if(!signal.aborted)session.invalidate(instanceKey);return false;},
+   // Both are asked now, together, and both must agree. Neither answer is older than this call, so a check
+   // made after a write is evidence from after that write.
+   verifyCurrent:async(s:ViewScope,signal:AbortSignal)=>{try{const [held,found]=await Promise.all([session.verifyFeature(instanceKey,'gateway',signal),confirmed(signal)]);if(held&&equal(s,found))return true;}catch{}if(!signal.aborted)session.invalidate(instanceKey);return false;},
    csrfFor:(s:ViewScope)=>equal(s,scope)&&session.canAccess(instanceKey,'gateway')?session.csrfFor(instanceKey):null,invalidate:()=>session.invalidate(instanceKey)
   };
   const shortcuts=session.canAccess(instanceKey,'gateway-shortcuts')?bindShortcutScope({
    ...directory,
    currentScope:()=>session.canAccess(instanceKey,'gateway-shortcuts')?directory.currentScope():null,
    // Both checks are required. Asked together, the two session checks become one request.
-   // The directory check must be asked first: its session check then joins the queued one.
    verifyCurrent:async(s:ViewScope,signal:AbortSignal)=>(await Promise.all([directory.verifyCurrent(s,signal),session.verifyFeature(instanceKey,'gateway-shortcuts',signal)])).every(Boolean),
    csrfFor:()=>session.canAccess(instanceKey,'gateway-shortcuts')?session.csrfFor(instanceKey):null
   },scope):undefined;
@@ -61,12 +67,13 @@ export function createGatewayHost(session:FeatureSession,instanceKey:string,tran
 
 // `first` is shown once, on opening. Every later read or write makes its own checks and requests.
 export function openGatewayViews(port:GatewayPort,shortcutScope:Scope|undefined,first:Opening['first']=null,transport:typeof fetch=fetch){
- const controller=createDirectoryController(port),shortcuts=shortcutScope?createPersistentShortcuts(shortcutScope,transport):null;
+ const shortcuts=shortcutScope?createPersistentShortcuts(shortcutScope,transport):null,controller=createDirectoryController(port,undefined,x=>shortcuts?.adopt(x)??false);
  void controller.refresh(first?.directory);void shortcuts?.refresh(first?.shortcuts);
  return {controller,shortcuts,dispose:()=>{controller.dispose();shortcuts?.dispose();}};
 }
 
 // The shortcuts read made on opening covers the first directory shown (directory null).
-// Each later directory snapshot, or a recovery after a failure, reads them again.
+// A later directory snapshot that brought its shortcuts along (`included`) needs no read of its own.
+// Any other, or a recovery after a failure, reads them again.
 export type ShortcutLoad=Readonly<{client:object;directory:Directory|null}>|null;
-export const shortcutsCover=(last:ShortcutLoad,client:object,directory:Directory|null)=>last?.client===client&&(last.directory===null||last.directory===directory);
+export const shortcutsCover=(last:ShortcutLoad,client:object,directory:Directory|null,included=false)=>included||last?.client===client&&(last.directory===null||last.directory===directory);

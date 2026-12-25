@@ -1,6 +1,6 @@
 # Application shortcuts and link-first views
 
-Open Applications in the authenticated workspace when the directory capability is available. The page opens on a tile grid grouped by category. The header holds search, a category filter and a view selector; All applications is the default view. Pin an approved link with the star on its tile (shown on hover or keyboard focus, and always under Manage), then choose the Favourites view; pressing the star again removes it. Recently launched lists up to 20 distinct deliberately clicked directory links, newest first; Clear recent launches clears that list. Search combines with the selected view. External destinations have their own independent authentication.
+Open Applications in the authenticated workspace when the directory capability is available. The page opens on a tile grid grouped by category. The header holds search, a category filter and a view selector; All applications is the default view. Pin an approved link with the star on its tile (shown on hover or keyboard focus, and always under Manage), then choose the Favourites view; pressing the star again removes it. A favourite stays when its application is edited and goes when it is deleted. Recently launched lists up to 20 distinct deliberately clicked directory links, newest first; Clear recent launches clears that list. Search combines with the selected view. External destinations have their own independent authentication.
 
 ## Persistence and recovery
 

@@ -1,7 +1,7 @@
-import type {GatewayMutation} from './directory-controller';
+import type {AttemptReply,GatewayMutation} from './directory-controller';
 import type {Failure} from '../../../../api/src/modules/gateway/domain';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
-import type {GatewayRead,GatewayReply} from '../../../../api/src/modules/gateway/storage';
+import type {GatewayRead} from '../../../../api/src/modules/gateway/storage';
 import {boundedJson} from '../workspace/session-client';
 import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
 import {ICON_PATH,type IconChange} from '../../../../../packages/shared-core/link-icons';
@@ -27,13 +27,16 @@ export function readReply(scope:ViewScope,value:unknown):GatewayRead|null{
  if(!exact(value.scope,['ownerId','viewKey','authorityEpoch','visibility']))return null;
  return {scope:Object.freeze({...scope}),projection:value.projection,writeAdmission:value.writeAdmission,...(value.importReady===true?{importReady:true as const,rollbackKey:value.rollbackKey as string|null}:{})};
 }
-function attemptReply(scope:ViewScope,key:string,value:unknown):GatewayReply|null{
+// Asks a directory reply to carry the saved shortcuts as well. A server without this ignores it.
+const WITH_SHORTCUTS={'X-PCC-Include':'shortcuts'};
+function attemptReply(scope:ViewScope,key:string,value:unknown):AttemptReply|null{
  if(!object(value)||value.attemptKey!==key)return null;
  if(value.outcome==='unresolved')return exact(value,['attemptKey','outcome'])?{attemptKey:key,outcome:'unresolved'}:null;
  if(value.outcome!=='committed'&&value.outcome!=='not-applied')return null;
- if(!exact(value,['attemptKey','outcome','snapshot'])&&!(value.outcome==='not-applied'&&exact(value,['attemptKey','outcome','snapshot','code'])&&failures.includes(value.code as Failure)))return null;
+ const included=Object.hasOwn(value,'shortcuts'),keys=['attemptKey','outcome','snapshot',...(included?['shortcuts']:[])];
+ if(!exact(value,keys)&&!(value.outcome==='not-applied'&&exact(value,[...keys,'code'])&&failures.includes(value.code as Failure)))return null;
  const snapshot=readReply(scope,value.snapshot);if(!snapshot)return null;
- return {attemptKey:key,outcome:value.outcome,snapshot,...(value.code?{code:value.code as Failure}:{})};
+ return {attemptKey:key,outcome:value.outcome,snapshot,...(value.code?{code:value.code as Failure}:{}),...(included?{shortcuts:value.shortcuts}:{})};
 }
 function commandRequest(command:Readonly<GatewayMutation>){
  if(command.kind==='importPortable')return {path:'/api/v1/launcher/import',method:'POST',revision:null,body:{expected:command.expected,portable:command.portable}};
@@ -62,15 +65,15 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
  }
  const scopeFor=()=>{const s=binding.currentScope();if(!s||!projectDirectory(s,{scope:s,complete:true,categories:[],links:[]}))throw Error('UNAVAILABLE');return Object.freeze({...s});};
  async function read(signal:AbortSignal):Promise<GatewayRead>{const scope=scopeFor(),r=readReply(scope,await call(controllerPath('getApplicationDirectory'),{method:'GET'},scope,signal));if(!r)throw Error('UNAVAILABLE');return r;}
- async function submit(attemptKey:string,command:Readonly<GatewayMutation>,signal:AbortSignal):Promise<GatewayReply>{
-  const unresolved=():GatewayReply=>({attemptKey,outcome:'unresolved'});
-  try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor(),r=commandRequest(Object.freeze({...command}));const headers=new Headers({'Idempotency-Key':attemptKey});if(r.revision!==null)headers.set('If-Match',`"${r.revision}"`);if(r.body)headers.set('Content-Type','application/json');
+ async function submit(attemptKey:string,command:Readonly<GatewayMutation>,signal:AbortSignal):Promise<AttemptReply>{
+  const unresolved=():AttemptReply=>({attemptKey,outcome:'unresolved'});
+  try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor(),r=commandRequest(Object.freeze({...command}));const headers=new Headers({...WITH_SHORTCUTS,'Idempotency-Key':attemptKey});if(r.revision!==null)headers.set('If-Match',`"${r.revision}"`);if(r.body)headers.set('Content-Type','application/json');
    return attemptReply(scope,attemptKey,await call(r.path,{method:r.method,headers,...(r.body?{body:JSON.stringify(r.body)}:{})},scope,signal))??unresolved();
   }catch{return unresolved();}
  }
- async function reconcile(attemptKey:string,signal:AbortSignal):Promise<GatewayReply>{
-  const unresolved=():GatewayReply=>({attemptKey,outcome:'unresolved'});
-  try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor();return attemptReply(scope,attemptKey,await call('/api/v1/launcher/reconcile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attemptKey})},scope,signal))??unresolved();}catch{return unresolved();}
+ async function reconcile(attemptKey:string,signal:AbortSignal):Promise<AttemptReply>{
+  const unresolved=():AttemptReply=>({attemptKey,outcome:'unresolved'});
+  try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor();return attemptReply(scope,attemptKey,await call('/api/v1/launcher/reconcile',{method:'POST',headers:{...WITH_SHORTCUTS,'Content-Type':'application/json'},body:JSON.stringify({attemptKey})},scope,signal))??unresolved();}catch{return unresolved();}
  }
  // Icons are read by their own store. Saving them keeps the full scope check of every write.
  async function saveIcons(changes:readonly IconChange[],signal:AbortSignal):Promise<IconReply>{

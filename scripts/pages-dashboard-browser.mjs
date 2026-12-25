@@ -173,10 +173,10 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await choose('select.gw-view','recent');await until(()=>link('Fixture Public Link'));await button('Clear recent launches');await until(async()=>!(await link('Fixture Public Link')));
    await choose('select.gw-view','all');await button('Remove favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Public Link"]\')'));
    await button('Add favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
-   await manage();await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');await button('Save application');await until(()=>link('Fixture Edited Link'));
-   // The saved directory is followed by a shortcut read, and the star stays disabled until it
-   // ends. Counting requests before then would blame that read on the next action.
-   await until(()=>b.run('(()=>{const x=('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Edited Link"]\');return !!x&&!x.disabled})()'));
+   await manage();await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');const beforeEdit=gatewayRequests.length;await button('Save application');await until(()=>link('Fixture Edited Link'));
+   // The favourite follows the edit, and the reply brings the shortcuts: only the save and its two scope checks are sent.
+   await until(()=>b.run('(()=>{const x=('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Edited Link"]\');return !!x&&!x.disabled})()'));await sleep(200);
+   assert.deepEqual(gatewayRequests.slice(beforeEdit).map(x=>x.method+' '+x.path.replace(/links\/.*/,'links')),['GET /api/v1/launcher/getApplicationScope','PATCH /api/v1/launcher/links','GET /api/v1/launcher/getApplicationScope']);
    const deleteLink=async accept=>{
     const dialog=await b.answerDialog(accept,()=>button('Delete Fixture Edited Link',true));
     assert.deepEqual([dialog?.type,dialog?.message],['confirm','Delete Fixture Edited Link from your applications?']);
@@ -214,7 +214,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/import/rollback'&&x.status===200).length,2);
    await b.call('Page.reload');await until(verified);await open();await until(()=>b.run('('+section+')?.textContent.includes("Add a category to get started.")'));
    assert.equal(bridgeError,false);assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_batch_guard').get().n,0);
-   console.log('PCC_BROWSER_GATEWAY_OK actual directory category/link CRUD, original receipt recovery without replay, persistent favourite, revision pruning, import and undo across reload');
+   console.log('PCC_BROWSER_GATEWAY_OK actual directory category/link CRUD, original receipt recovery without replay, persistent favourite kept through an edit, import and undo across reload');
    return;
   }
   if(briefing){
