@@ -6,6 +6,7 @@ const {createGatewayTransport}=require('../.build/apps/web/src/modules/gateway/t
 const {createLinkIconStore,iconsIn,ICONS_FRESH_MS}=require('../.build/apps/web/src/modules/gateway/link-icons');
 const {createHomeShortcuts}=require('../.build/apps/web/src/modules/workspace/home-shortcuts');
 const {shareQueued}=require('../.build/apps/web/src/core/share-queued');
+const {toastStore}=require('../.build/apps/web/src/core/toast-store');
 const {createCalendarClient,calendarView}=require('../.build/apps/web/src/modules/calendar/calendar-client');
 const {createWeatherClient,weatherStatus}=require('../.build/apps/web/src/modules/weather/weather-client');
 const scope={ownerId:'synthetic-owner',viewKey:'synthetic-view',authorityEpoch:1,visibility:'approved'};
@@ -23,7 +24,7 @@ async function connect(t,override={}){
   await new Promise(r=>setImmediate(r));entry.answered=log.length;
   if(!bodies[path]&&path===ALL)return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:'fixture'}},{status:404});
   if(path==='/api/v1/auth/session')return Response.json({authenticated:true,csrf,expiresAtMs});
-  const data=bodies[path](base[path],init);return data instanceof Response?data:Response.json({ok:true,data});
+  const data=await bodies[path](base[path],init);return data instanceof Response?data:Response.json({ok:true,data});
  };
  const session=createSessionClient(transport);t.after(()=>session.dispose());await session.verify();
  const key=session.getSnapshot().instanceKey;log.length=0;
@@ -81,12 +82,25 @@ test('an older server still needs the shortcuts read, which does not lock editin
  const old=await open(t,library({older:true})),client={},last={client,directory:old.views.controller.getSnapshot().directory};
  a.deepEqual(await old.views.controller.mutate(edit),{ok:true});const state=old.views.controller.getSnapshot();
  a.equal(state.shortcutsIncluded,false);a.equal(shortcutsCover(last,client,state.directory,state.shortcutsIncluded),false);
- const f=await open(t,library()),{controller,shortcuts}=f.views,reading=shortcuts.refresh();a.deepEqual([shortcuts.getSnapshot().busy,shortcuts.getSnapshot().saving],[true,false]);
- // The save is confirmed while that read is still on its way.
- a.equal(shortcuts.adopt({preferences:{revision:9,favourites:[],recent:[]},admission:'clear'}),true);await reading;a.equal(shortcuts.getSnapshot().preferences.revision,9);a.equal(f.session.getSnapshot().status,'ready');
+ // A read that was sent before a save, and is answered after it, does not bring the older shortcuts back.
+ const site=library();let release;const late=new Promise(r=>{release=r;}),f=await open(t,{...site,[SHORTCUTS]:(usual,init)=>init.method==='GET'?late:site[SHORTCUTS](usual,init)}),{controller,shortcuts}=f.views;
+ const older=shortcuts.getSnapshot().preferences,reading=shortcuts.refresh();await settle(()=>f.count(SHORTCUTS)===1);a.deepEqual([shortcuts.getSnapshot().busy,shortcuts.getSnapshot().saving],[true,false]);
+ a.deepEqual(await controller.mutate(edit),{ok:true});release({preferences:older,admission:'clear'});await reading;
+ a.deepEqual([shortcuts.getSnapshot().preferences.revision,shortcuts.getSnapshot().preferences.favourites,shortcuts.getSnapshot().blocked],[6,[{id:'link-1',revision:2}],false]);a.equal(f.session.getSnapshot().status,'ready');
  // Unusable shortcuts are not taken, and a shortcut write is never interrupted.
- a.equal(shortcuts.adopt({preferences:null,admission:'clear'}),false);const pin=shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:1}});
+ a.equal(shortcuts.adopt({preferences:null,admission:'clear'}),false);const pin=shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});
  a.equal(shortcuts.adopt({preferences:{revision:10,favourites:[],recent:[]},admission:'clear'}),false);await pin;a.equal(shortcuts.getSnapshot().blocked,false);a.equal(controller.getSnapshot().status,'ready');
+});
+test('a save or star whose answer is lost is sent once, is not reported as saved, and is settled only by its receipt',async t=>{
+ const RECEIPT='/api/v1/launcher/reconcile',site=library();let stored;const drop=path=>(usual,init)=>{const reply=site[path](usual,init);if(init.method==='GET')return reply;stored=reply;return Response.json({ok:false},{status:503});};
+ const f=await open(t,{...site,[LINK]:drop(LINK),[SHORTCUTS]:drop(SHORTCUTS),[RECEIPT]:(_usual,init)=>({...stored,attemptKey:JSON.parse(init.body).attemptKey}),[SHORTCUTS+'/reconcile']:()=>stored}),{controller,shortcuts}=f.views;
+ t.after(toastStore.subscribe(()=>{}));const saved=()=>toastStore.getSnapshot().map(x=>x.message);
+ for(let press=0;press<2;press++)a.deepEqual(await controller.mutate(edit),{ok:false,code:'UNAVAILABLE'});
+ a.equal(f.count(LINK),1);a.deepEqual([controller.getSnapshot().writeBlocked,controller.getSnapshot().canReconcile,controller.getSnapshot().directory.links[0].label],[true,true,'Example']);
+ await controller.reconcile();a.deepEqual([controller.getSnapshot().writeBlocked,controller.getSnapshot().directory.links[0].label,shortcuts.getSnapshot().preferences.favourites],[false,'Edited',[{id:'link-1',revision:2}]]);
+ const confirmed=saved();for(let press=0;press<2;press++)await shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});
+ a.equal(f.log.filter(x=>x.path===SHORTCUTS).length,1);a.deepEqual([shortcuts.getSnapshot().blocked,shortcuts.getSnapshot().canReconcile,shortcuts.getSnapshot().preferences.favourites.length],[true,true,1]);a.deepEqual(saved(),confirmed);
+ await shortcuts.reconcile();a.deepEqual([shortcuts.getSnapshot().blocked,shortcuts.getSnapshot().preferences.favourites],[false,[]]);
 });
 test('a session that ends, or a refusal, during the combined read shows nothing and asks no other route',async t=>{
  let ended=false;

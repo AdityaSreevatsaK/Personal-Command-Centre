@@ -116,6 +116,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    const clickExpr=async find=>{await until(()=>b.run('!!('+find+')&&!('+find+').matches(":disabled")'));assert.equal(await b.run('(()=>{const x='+find+';if(!x||x.matches(":disabled"))return false;x.click();return true})()'),true);};
    const open=async()=>{await clickExpr('document.querySelector(".ws-menu-toggle")');await clickExpr(nav);await until(()=>b.run('location.pathname==="/applications"&&!document.querySelector(".ws-navigation")?.open'));};
    const button=(name,aria=false)=>clickExpr('[...('+section+'?.querySelectorAll("button")??[])].find(x=>'+(aria?'x.getAttribute("aria-label")':'x.textContent')+'==='+lit(name)+')');
+   // Pressed twice at once. The button and the message for screen readers both say so while the one save runs.
+   const pressTwice=async find=>{await until(()=>b.run('!!('+find+')&&!('+find+').matches(":disabled")'));assert.deepEqual(await b.run('(async()=>{const x='+find+';x.click();x.click();await new Promise(r=>setTimeout(r));return [x.textContent,x.getAttribute("aria-busy"),x.matches(":disabled"),[...'+section+'.querySelectorAll("header [role=status]")].some(s=>s.textContent==="Saving…")]})()'),['Saving…','true',true,true]);};
    const field=legend=>'[...('+section+'?.querySelectorAll("fieldset:not(:disabled)")??[])].find(x=>x.querySelector("legend")?.textContent==='+lit(legend)+')';
    async function input(legend,selector,value,select=false){
     const find='('+field(legend)+')?.querySelector('+lit(selector)+')';
@@ -172,8 +174,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    assert.equal(await b.run('('+section+')?.querySelectorAll(".gw-card-actions,.gw-manage").length'),0,'the directory opens without management controls');
    await choose('select.gw-view','recent');await until(()=>link('Fixture Public Link'));await button('Clear recent launches');await until(async()=>!(await link('Fixture Public Link')));
    await choose('select.gw-view','all');await button('Remove favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Add favourite Fixture Public Link"]\')'));
-   await button('Add favourite Fixture Public Link',true);await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));
-   await manage();await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');const beforeEdit=gatewayRequests.length;await button('Save application');await until(()=>link('Fixture Edited Link'));
+   const beforeStar=writes.length;await pressTwice(section+'?.querySelector(\'button[aria-label="Add favourite Fixture Public Link"]\')');await until(()=>b.run('!!('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Public Link"]\')'));assert.deepEqual(writes.slice(beforeStar),['PUT /api/v1/launcher/shortcuts']);
+   await manage();await button('Edit Fixture Public Link',true);await input('Edit application','input:not([type])','Fixture Edited Link');const beforeEdit=gatewayRequests.length;await pressTwice('[...('+section+'?.querySelectorAll("button")??[])].find(x=>x.textContent==="Save application")');await until(()=>link('Fixture Edited Link'));
    // The favourite follows the edit, and the reply brings the shortcuts: only the save and its two scope checks are sent.
    await until(()=>b.run('(()=>{const x=('+section+')?.querySelector(\'button[aria-label="Remove favourite Fixture Edited Link"]\');return !!x&&!x.disabled})()'));await sleep(200);
    assert.deepEqual(gatewayRequests.slice(beforeEdit).map(x=>x.method+' '+x.path.replace(/links\/.*/,'links')),['GET /api/v1/launcher/getApplicationScope','PATCH /api/v1/launcher/links','GET /api/v1/launcher/getApplicationScope']);

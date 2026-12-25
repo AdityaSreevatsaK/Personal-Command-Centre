@@ -27,7 +27,9 @@ The verified workspace host supplies the current Gateway-scoped CSRF token to th
 Only the owner-primary mount offers this read. Any other mount, or an older server, answers 404, and only then does the browser read the scope, directory and shortcuts separately. Those routes remain for that case and for open tabs running older code. The homepage needs links only, so it keeps the directory read. Data that is optional or can fail on its own, such as application icons, belongs in a separate read that never holds back the list.
 
 ### Saving on the Applications page
-A save takes three steps in a row: the session and scope checks together, the write, then both checks again together. The checks after the write are new requests sent after its answer, so they are evidence from after the write. "Saved." appears only when the reply and those checks agree, and the page can be used again at that moment. While waiting, the Save button says "Saving…".
+A save takes three steps in a row: the session and scope checks together, the write, then both checks again together. The checks after the write are new requests sent after its answer, so they are evidence from after the write. "Saved." appears only when the reply and those checks agree, and the page can be used again at that moment.
+
+While a save runs, the button that was pressed says "Saving…" (Save, Delete, the star, Clear recent launches, import and undo), and a status message says the same to screen readers. A second press is ignored until the save ends. A recorded launch is not announced. A save whose answer is lost is never sent again: it stays unconfirmed, with writes locked, until its receipt is checked.
 
 The page sends `X-PCC-Include: shortcuts` with a directory write or receipt check. The reply then has a `shortcuts` part taken from the same validated snapshot as its directory, so nothing is read again. Without the header the reply keeps its earlier form, which open tabs with older code require. An older server ignores the header; the page then reads the shortcuts separately. That read keeps the stars locked, but not editing. A shortcut write still locks both.
 
