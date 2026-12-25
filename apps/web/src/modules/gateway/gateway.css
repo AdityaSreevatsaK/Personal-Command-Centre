@@ -51,13 +51,19 @@
 .gateway .gateway-category>p{margin:0 .35rem;color:var(--muted,CanvasText)}
 /* At least three tiles in a row, however narrow the screen. */
 .gateway .gateway-category ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(31%,7rem),1fr));gap:var(--gw-tile-gap)}
-.gateway .gw-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:.4rem;padding:.6rem .35rem .5rem;text-align:center;border:1px solid transparent;border-radius:14px;overflow-wrap:anywhere}
+/* Tiles beside each other share their rows (icon, name, address, buttons), so each part starts at one height. */
+.gateway .gateway-category ul:has(small){--gw-rows:3}
+.gateway.gw-managing .gateway-category ul{--gw-rows:4}
+.gateway.gw-managing .gateway-category ul:has(small+small){--gw-rows:5}
+.gateway .gw-card{position:relative;display:grid;grid-template:subgrid/minmax(0,1fr);grid-row:span var(--gw-rows,2);justify-items:center;align-items:start;gap:.4rem;padding:.6rem .35rem .5rem;text-align:center;border:1px solid transparent;border-radius:14px;overflow-wrap:anywhere}
 .gateway .gw-card:hover,.gateway .gw-card:focus-within{border-color:var(--accent,Highlight);background:var(--pale,Canvas)}
 .gateway .gw-card:has(.gw-card-link:focus-visible){outline:2px solid var(--accent,Highlight);outline-offset:2px}
 .gateway .gw-icon{display:grid;place-items:center;width:3rem;height:3rem;border-radius:13px;background:hsl(var(--gw-hue) 55% 30%);color:#fff;font:600 1.15rem/1 system-ui,sans-serif}
-/* Logos sit on white so dark marks stay visible in the dark theme. */
-.gateway .gw-icon.gw-logo{background:#fff}
-.gateway .gw-icon img{width:2.5rem;height:2.5rem;object-fit:contain}
+/* Logos sit on white so dark marks stay visible in the dark theme. The hairline shows the tile on a
+   white panel; it comes from the text colour, which is pale and so unseen in dark themes.
+   A picture keeps clear of the tile's edge, and its corners are rounded in case it has a background of its own. */
+.gateway .gw-icon.gw-logo{background:#fff;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text,CanvasText) 18%,transparent)}
+.gateway .gw-icon img{width:2.5rem;height:2.5rem;object-fit:contain;border-radius:8px}
 .gateway .gw-icon-editor{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-top:.7rem;font-size:.76rem}
 .gateway .gw-icon-preview{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
 .gateway .gw-icon-preview li{display:flex;align-items:center;gap:.6rem}
@@ -70,7 +76,7 @@
 .pcc-workspace .gateway .gw-card:hover .gw-star,.pcc-workspace .gateway .gw-card .gw-star:is(:focus-visible,[aria-pressed=true]),.pcc-workspace .gateway.gw-managing .gw-card .gw-star{opacity:1}
 /* Without hover, an unpinned star would be an invisible tap target. */
 @media(hover:none){.pcc-workspace .gateway:not(.gw-managing) .gw-card .gw-star[aria-pressed=false]{display:none}}
-.gateway .gw-card-actions{position:relative;z-index:1;justify-content:center}
+.gateway .gw-card-actions{position:relative;z-index:1;grid-row:-2;justify-content:center}
 .gateway .gw-card-actions button{font-size:.72rem;padding:.25rem .45rem;min-height:32px}
 /* A category of more than three applications takes two columns. Its tiles keep the width they have in
    one column, and every name has room for two lines, so tiles are the same size in every panel. */
