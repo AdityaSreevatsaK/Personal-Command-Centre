@@ -156,6 +156,9 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   ledge.bank=createBank(width,radiusOf(ledge.host,ledge.kind,width,height),ledge.seed%997);ledge.box.style.width=width+'px';
   // Its balls stay with it, each at the same part of its length.
   for(const rolling of ledge.balls){rolling.ball.x*=part;seat(rolling.ball,ledge.bank);placeBall(ledge,rolling);}
+  // A narrower edge can bring two together where they lie, so one of them melts.
+  const lying=[...ledge.balls].map(({ball})=>ball).filter(({state})=>state==='resting');
+  lying.forEach((ball,i)=>{if(lying.slice(i+1).some(other=>overlap(ball,other)))melt(ball);});
  }
  const radiusOf=(host:HTMLElement,kind:SurfaceKind,width:number,height:number)=>kind==='header'?0:Math.min(parseFloat(getComputedStyle(host).borderTopLeftRadius)||0,width/2,height/2);
  const edgeOf=(spot:Spot,kind:SurfaceKind)=>kind==='header'?spot.y+spot.height-1:spot.y;
@@ -273,7 +276,8 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   if(here.length>MOST_ON_EDGE)melt(here[0]![0].ball);else if(resting.size>MOST_RESTING)melt([...resting.keys()][0]!.ball);
   tidy();
  }
- const met=(ledge:Ledge,rolling:Rolling,before:number)=>{const {ball}=rolling;for(const other of ledge.balls){const {ball:{x,y,radius}}=other;if(other!==rolling&&onEdge(other.ball)&&((before-x)*(ball.x-x)<0||Math.hypot(ball.x-x,ball.y-y)<(ball.radius+radius)*.96))return other;}return null;};
+ const overlap=(a:Ball,b:Ball)=>Math.hypot(a.x-b.x,a.y-b.y)<(a.radius+b.radius)*.96;
+ const met=(ledge:Ledge,rolling:Rolling,before:number)=>{const {ball}=rolling;for(const other of ledge.balls){const {x}=other.ball;if(other!==rolling&&onEdge(other.ball)&&((before-x)*(ball.x-x)<0||overlap(ball,other.ball)))return other;}return null;};
  function smash(ledge:Ledge,a:Rolling,b:Rolling){
   const burst=breakUp([a,b],tone,random),dots=ballScale(),made=canvasOf(burst.width,burst.height,dots);
   takeAway(ledge,a);takeAway(ledge,b);fit(ledge);ledge.travel=-AFTER_BREAK;if(!made)return;
@@ -286,17 +290,29 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   // The oldest is nearly down. It melts, so that a flurry of balls stays smooth.
   if(falls.size>MOST_FALLING)for(const {ball} of falls)if(ball.state==='falling'){melt(ball);break;}
  }
+ // The first ball on an edge that a falling one touches on the way it has just come, and how far along that is, from 0 to 1.
+ function struck({ball,x:left,y:top}:Falling,fromX:number,fromY:number){
+  const dx=ball.x-fromX,dy=ball.y-fromY,far=dx*dx+dy*dy;let first:{ledge:Ledge;other:Rolling;at:number}|null=null;
+  for(const ledge of ledges.values())if(ledge.visible&&!ledge.box.hidden)for(const other of ledge.balls)if(onEdge(other.ball)){
+   const x=left+fromX-ledge.x-other.ball.x,y=top+fromY-ledge.y-other.ball.y,gap=x*x+y*y-(ball.radius+other.ball.radius)**2,nearer=-x*dx-y*dy,reach=nearer*nearer-far*gap;
+   const at=gap<=0?0:nearer>0&&reach>=0?(nearer-Math.sqrt(reach))/far:Infinity;
+   if(at<=1&&(!first||at<first.at))first={ledge,other,at};
+  }
+  return first;
+ }
  // Moves a falling ball. It is gone once it is below the window, or has met a focus outline.
  function dropOn(fall:Falling,dt:number){
-  const {ball}=fall,before=ball.x,alive=dropBall(ball,dt),side=Math.sign(ball.speed),wall=(side>0?pageWidth-ball.radius:ball.radius)-fall.x;
+  const {ball}=fall,before=ball.x,height=ball.y,alive=dropBall(ball,dt),side=Math.sign(ball.speed),wall=(side>0?pageWidth-ball.radius:ball.radius)-fall.x;
   // Cards reach nearly to the side of the page, where a quick ball would be out of sight at once. It bumps softly and falls on.
   if((ball.x-wall)*side>0){ball.x=side>0?Math.max(before,wall):Math.min(before,wall);ball.speed*=-BUMP;ball.spin*=-BUMP;}
+  // A ball lying further down may be in the way. They break where they touch, however far the step went on.
+  const hit=alive?struck(fall,before,height):null;
+  if(hit){
+   const {ledge,other,at}=hit,x=before+(ball.x-before)*at,y=height+(ball.y-height)*at;
+   if(besideOutline(fall,{x,y,radius:ball.radius})===1){ball.x=x+fall.x-ledge.x;ball.y=y+fall.y-ledge.y;falls.delete(fall);smash(ledge,fall,other);return;}
+  }
   const alpha=besideOutline(fall,ball);
   if(!alive||!alpha||ball.age>LONGEST_FALL||fall.y+ball.y-ball.radius*1.2>bottom){fall.canvas.remove();falls.delete(fall);return;}
-  // A ball lying further down may be in the way.
-  for(const [rest,ledge] of resting)if(alpha===1&&!ledge.box.hidden&&Math.hypot(fall.x+ball.x-ledge.x-rest.ball.x,fall.y+ball.y-ledge.y-rest.ball.y)<ball.radius+rest.ball.radius){
-   ball.x+=fall.x-ledge.x;ball.y+=fall.y-ledge.y;falls.delete(fall);smash(ledge,fall,rest);return;
-  }
   fall.beat=1-fall.beat;if(!fall.beat)paintBall(fall.context,ball,fall.scale,tone);
   placeAt(fall,fall.x,fall.y,alpha);
  }
@@ -307,11 +323,12 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   if(besideOutline(ledge,{x:burst.x+burst.width/2,y:burst.y+burst.height/2,radius:burst.width/2})<1)canvas.style.visibility='hidden';
  }
  function rollOn(ledge:Ledge,rolling:Rolling,dt:number,now:number){
-  const {ball}=rolling,before=ball.x,alive=stepBall(ball,ledge.bank,dt,random);
+  const {ball}=rolling,before=ball.x,fading=ball.state==='melting',alive=stepBall(ball,ledge.bank,dt,random);
   if(held?.rolling===rolling&&ball.state!=='held')held=null;
   if(!alive){paintTrack(ledge);takeAway(ledge,rolling);return;}
   if(ball.state!=='melting'){ledge.grownAt=now;ledge.waitUntil=now+REST_MS;ledge.span=REFILL;}
-  const other=ball.state==='melting'?null:met(ledge,rolling,before);
+  // One that has just reached the end of a button melts there, but may have come up against another on its way.
+  const other=fading?null:met(ledge,rolling,before);
   if(other){
    // A quick ball may already be past the other one. They break where they touched.
    const near=(ball.radius+other.ball.radius)*.9,side=Math.sign(other.ball.x-before);if(side)ball.x=other.ball.x-side*Math.max(near,(other.ball.x-ball.x)*side);
