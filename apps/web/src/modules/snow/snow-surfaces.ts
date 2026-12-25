@@ -10,6 +10,8 @@ const BARRED='dialog,[role=dialog],table,fieldset,[role=alert],[role=grid],[role
 // Ordinary button classes are shared, so these are told apart by what they say.
 const SERIOUS=/^\s*(?:delete|remove|discard|erase|clear|reset|revoke|sign out|stop|undo|try again|retry)\b/i;
 const CONTROL='a,button,input,select,textarea,label,summary,[role=alert],[role=status]';
+// What a resting ball may not hide even where it holds no text. Other links are whole cards or plain words, and words are found by themselves.
+const COVERED='svg,img,button,input,select,textarea,summary,[role=slider],a:is(.ws-view,.ws-back,.ws-icon-button,.home-next)';
 export const surfacesIn=(root:HTMLElement)=>root.querySelectorAll<HTMLElement>(SURFACES);
 export function surfaceKind(element:HTMLElement):SurfaceKind|null{
  if(element.matches(HEADER))return 'header';
@@ -49,7 +51,7 @@ export function hidesContent(root:HTMLElement,host:HTMLElement,x:number,y:number
  const under=(box:DOMRect)=>box.width>2&&box.height>2&&Math.hypot(x-Math.max(box.left,Math.min(x,box.right)),y-Math.max(box.top,Math.min(y,box.bottom)))<radius-2;
  const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,node=>node instanceof Element&&(node.matches('dialog,.sky-scene')||!under(node.getBoundingClientRect()))?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT),range=document.createRange();
  for(let node=walker.nextNode();node;node=walker.nextNode()){
-  if(node instanceof Element){if(node!==host&&node.matches('svg,img,button,input,select,textarea,summary,[role=slider]'))return true;}
+  if(node instanceof Element){if(node!==host&&node.matches(COVERED))return true;}
   else if(node.nodeValue?.trim()){range.selectNodeContents(node);for(const line of range.getClientRects())if(under(line))return true;}
  }
  return false;

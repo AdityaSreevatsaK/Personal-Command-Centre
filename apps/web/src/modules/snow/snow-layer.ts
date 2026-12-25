@@ -273,7 +273,9 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  function smash(ledge:Ledge,a:Rolling,b:Rolling){
   const burst=breakUp([a,b],tone,random),dots=ballScale(),made=canvasOf(burst.width,burst.height,dots);
   takeAway(ledge,a);takeAway(ledge,b);fit(ledge);ledge.travel=-AFTER_BREAK;if(!made)return;
-  made.canvas.style.transform='translate('+burst.x+'px,'+(ROOM+burst.y)+'px)';ledge.box.append(made.canvas);ledge.breaking.add({...made,burst,scale:dots});
+  made.canvas.style.transform='translate('+burst.x+'px,'+(ROOM+burst.y)+'px)';ledge.box.append(made.canvas);
+  // Painted at once, or there would be a frame with neither the balls nor their pieces.
+  const breaking={...made,burst,scale:dots};ledge.breaking.add(breaking);shatter(ledge,breaking,0);
  }
  // Hands a ball over from its edge to the page, just where it is seen: a risen card holds its snow a little higher.
  function letGo(ledge:Ledge,rolling:Rolling){
