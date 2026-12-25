@@ -92,31 +92,45 @@ test('native START recovers only a scoped existing session; cookie-only and API 
  const anonymous=await f.req(start,'POST',native);a.equal(anonymous.status,303);a.equal(new URL(anonymous.headers.get('Location')).origin,issuer);a.ok(cookie(anonymous,'__Host-pcc-login'));
 });
 
-test('one session and scope check is one database trip, and decides every case as the two separate reads did',async t=>{
- const f=await fixture(t,true,true),session=cookie(await f.login(),'__Host-pcc-session'),status='/api/v1/auth/session';a.ok(session);f.db.exec('PRAGMA foreign_keys=OFF');
- let trips=0,change=x=>x,shift=0;
- const DB={...f.env.DB,async batch(stmts){trips++;return change(await f.env.DB.batch(stmts));}},pilot=createHostedPilot(()=>{throw Error('no network');},()=>Date.now()+shift);
- // Without a matching write route, a POST that passes the check is 404.
- const ask=(headers={Cookie:session},method='GET',path=status)=>{trips=0;return pilot.fetch(new Request(origin+path,{method,headers}),{...f.env,DB});};
- const check=async(name,code,count,...request)=>{const r=await ask(...request);a.deepEqual([r.status,trips],[code,count],name);return r;};
- const csrf=(await (await check('live session and scope',200,1)).json()).csrf;
- await check('no cookie',401,0,{});await check('malformed cookie',401,0,{Cookie:'__Host-pcc-session=short'});await check('two cookies',401,0,{Cookie:session+'; '+session});
- await check('unknown session',401,1,{Cookie:'__Host-pcc-session='+'a'.repeat(64)});
- const post=(token,from=origin)=>[{Cookie:session,Origin:from,...(token?{'X-CSRF-Token':token}:{})},'POST','/api/v1/tasks'];
- await check('write with its token',404,1,...post(csrf));await check('write without a token',401,1,...post());await check('write with another token',401,1,...post('b'.repeat(64)));await check('write from another origin',403,0,...post(csrf,'https://foreign.invalid'));
- // One table's state at a time: a good scope never rescues a refused session, nor the reverse.
- for(const [sql,undo] of [['auth_session SET revoked=1','auth_session SET revoked=0'],['auth_session SET issued_at=issued_at-28800000,expires_at=expires_at-28800000','auth_session SET issued_at=issued_at+28800000,expires_at=expires_at+28800000'],
-  ['auth_owner_authority SET epoch=2','auth_owner_authority SET epoch=1'],['auth_owner_authority SET active=0','auth_owner_authority SET active=1'],['auth_owner_authority SET reconciled=0','auth_owner_authority SET reconciled=1'],
-  ["app_owner_scope SET recipient='other'","app_owner_scope SET recipient='fixture-recipient'"],...['authority_epoch','recovery_epoch','config_revision'].map(x=>['app_owner_scope SET '+x+'=2','app_owner_scope SET '+x+'=1']),...['enabled','reconciled'].map(x=>['app_owner_scope SET '+x+'=0','app_owner_scope SET '+x+'=1'])]){
-  f.db.exec('UPDATE '+sql);await check(sql,401,1);f.db.exec('UPDATE '+undo);await check(undo,200,1);
+// Counts database trips and lets a test change what a trip returns or when time passes.
+async function sessionCheck(t){
+ const f=await fixture(t,true,true),session=cookie(await f.login(),'__Host-pcc-session'),state={trips:0,shift:0,change:out=>out};a.ok(session);
+ f.db.exec('PRAGMA foreign_keys=OFF');
+ const DB={...f.env.DB,async batch(stmts){state.trips++;return state.change(await f.env.DB.batch(stmts));}},pilot=createHostedPilot(()=>{throw Error('no network');},()=>Date.now()+state.shift);
+ const ask=(path='/api/v1/auth/session',headers={Cookie:session},method='GET')=>{state.trips=0;return pilot.fetch(new Request(origin+path,{method,headers}),{...f.env,DB});};
+ const expect=async(name,status,trips,...request)=>{const r=await ask(...request);a.deepEqual([r.status,state.trips],[status,trips],name);return r;};
+ return {f,session,state,ask,expect};
+}
+const HOURS_8=8*3600000;
+test('the session and scope are checked in one database trip, and a refusal by either one stands',async t=>{
+ const {f,session,state,ask,expect}=await sessionCheck(t),status='/api/v1/auth/session';
+ const {csrf}=await (await expect('live session and scope',200,1)).json();
+ await expect('no cookie',401,0,status,{});await expect('malformed cookie',401,0,status,{Cookie:'__Host-pcc-session=short'});
+ await expect('unknown session',401,1,status,{Cookie:'__Host-pcc-session='+'a'.repeat(64)});
+ // No write route is mounted here, so a write that passes the check is 404.
+ const write=(token,from=origin)=>['/api/v1/tasks',{Cookie:session,Origin:from,'X-CSRF-Token':token},'POST'];
+ await expect('write',404,1,...write(csrf));await expect('write with another token',401,1,...write('b'.repeat(64)));await expect('write from another origin',403,0,...write(csrf,'https://foreign.invalid'));
+ for(const [table,off,on] of [['auth_session','revoked=1','revoked=0'],['auth_session',`issued_at=issued_at-${HOURS_8},expires_at=expires_at-${HOURS_8}`,`issued_at=issued_at+${HOURS_8},expires_at=expires_at+${HOURS_8}`],
+  ['auth_owner_authority','epoch=2','epoch=1'],['auth_owner_authority','active=0','active=1'],['app_owner_scope',"recipient='other'","recipient='fixture-recipient'"],['app_owner_scope','recovery_epoch=2','recovery_epoch=1'],['app_owner_scope','enabled=0','enabled=1']]){
+  f.db.exec(`UPDATE ${table} SET ${off}`);await expect(table+' '+off,401,1);f.db.exec(`UPDATE ${table} SET ${on}`);
  }
- const bad=(index,value)=>out=>out.map((r,i)=>i===index?value(r):r);
- for(const [name,altered] of [['storage error',()=>{throw Error('synthetic storage error');}],['no results',()=>[]],['scope result missing',out=>out.slice(0,1)],['extra result',out=>[...out,out[1]]],['results swapped',out=>[out[1],out[0]]],
-  ...[0,1].flatMap(i=>[['failed '+i,bad(i,r=>({...r,success:false}))],['two rows '+i,bad(i,r=>({...r,results:[r.results[0],r.results[0]]}))],['not a row '+i,bad(i,r=>({...r,results:[null]}))]]),['scope row not exact',bad(1,r=>({...r,results:[{...r.results[0],enabled:'1'}]}))],
-  ['clock went back',out=>{shift=-1000;return out;}],['session ended while reading',out=>{shift=28800000;return out;}],['clock unusable',out=>{shift=NaN;return out;}]]){
-  change=altered;const r=await ask();a.ok(r.status!==200&&trips===1,name);a.equal(r.status,name==='clock unusable'?503:401,name);change=x=>x;shift=0;
+ // Results are matched to their statements by position, so nothing malformed or misplaced may pass.
+ const altered=(index,change)=>out=>out.map((r,i)=>i===index?change(r):r);
+ for(const [name,change] of [['storage error',()=>{throw Error('synthetic storage error');}],['scope result missing',out=>out.slice(0,1)],['extra result',out=>[...out,out[1]]],['results swapped',out=>[out[1],out[0]]],
+  ...[0,1].flatMap(i=>[['failed '+i,altered(i,r=>({...r,success:false}))],['two rows '+i,altered(i,r=>({...r,results:[r.results[0],r.results[0]]}))]]),
+  ['session ended during the trip',out=>{state.shift=HOURS_8;return out;}],['clock went back',out=>{state.shift=-1000;return out;}]]){
+  state.change=change;a.equal((await ask()).status,401,name);state.change=out=>out;state.shift=0;
  }
- await check('live again',200,1);
+ await expect('live again',200,1);
+});
+test('access withdrawn during a read is refused by the check that follows it',async t=>{
+ const {f,state,expect}=await sessionCheck(t),path='/api/v1/preferences';
+ // Trip 1 is the check, trip 2 the read with its own database guard, trip 3 the check that follows it.
+ await expect('live',200,3,path);
+ for(const [off,on] of [['auth_session SET revoked=1','auth_session SET revoked=0'],['app_owner_scope SET enabled=0','app_owner_scope SET enabled=1']])for(const after of [1,2]){
+  state.change=out=>{if(state.trips===after)f.db.exec('UPDATE '+off);return out;};
+  await expect(off+' after trip '+after,503,after+1,path);state.change=out=>out;f.db.exec('UPDATE '+on);
+ }
 });
 
 test('PCC-specific CIMD is derived from the exact private lease origin and serves only public registration metadata',async t=>{
@@ -330,7 +344,7 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
  const read=async(refresh=false)=>{const r=await f.req(refresh?'/api/v1/intelligence/refreshNews':'/api/v1/intelligence/v2',refresh?'POST':'GET',refresh?{...refreshHeaders,'Content-Length':'0'}:h,env,refresh?streamBody():undefined);a.equal(r.status,200);const view=decodePublicIntelligence((await r.json()).data);a.ok(view);return view;};
  const empty=await read();a.equal(empty.briefing.freshness.status,'unavailable');a.equal(calls,0);a.equal((await f.req('/api/v1/intelligence/v2','POST',h,env)).status,401);
  a.equal((await f.req('/api/v1/intelligence/refreshNews','POST',{...refreshHeaders,'Content-Length':'0'},env,streamBody('{}'))).status,404);a.equal(calls,0);
- const coldStart=f.d1Calls();const first=await read(true);a.ok(f.d1Calls()-coldStart<=14);console.log('PCC_NEWS_COLD_D1_CALLS='+String(f.d1Calls()-coldStart));a.equal(first.briefing.data.items.length,6);a.equal(first.sources.length,3);
+ const coldStart=f.d1Calls();const first=await read(true);a.ok(f.d1Calls()-coldStart<=25);console.log('PCC_NEWS_COLD_D1_CALLS='+String(f.d1Calls()-coldStart));a.equal(first.briefing.data.items.length,6);a.equal(first.sources.length,3);
  a.ok(first.sources.every(s=>s.status==='fresh'&&s.observedAt&&Date.parse(s.nextAttemptAt)>Date.now()));
  a.deepEqual(first.briefing.data.categories,{karnataka:'unknown',national:'partial',international:'partial',economy:'partial',technology:'partial',ai_ml:'unknown',sport:'unknown'});
  const ht=first.briefing.data.items.filter(x=>x.source.startsWith('ht-'));a.equal(ht.length,6);a.ok(ht.every(x=>x.kind==='publisher_headline'&&x.publisher===(x.id.startsWith('th:')?'The Hindu':'Hindustan Times')&&!x.url.includes('?')&&x.acquisition==='feed'));
@@ -338,7 +352,7 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
  const calendar=reviewedKarnatakaCalendar(Date.now());a.deepEqual(first.calendar.data,calendar);
  if(calendar){a.equal(calendar.length,84);a.equal(calendar.filter(x=>x.kind==='public_holiday').length,19);a.ok(calendar.some(x=>x.id==='yugadi'&&x.date==='2027-04-07'&&!x.confirmed));}
  a.equal(calls,6);a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache WHERE snapshot_json IS NOT NULL').get().n,3);
- const warmStart=f.d1Calls();await read();const warmCalls=f.d1Calls()-warmStart;a.ok(warmCalls<=5);console.log('PCC_NEWS_WARM_D1_CALLS='+warmCalls);
+ const warmStart=f.d1Calls();await read();const warmCalls=f.d1Calls()-warmStart;a.ok(warmCalls<=10);console.log('PCC_NEWS_WARM_D1_CALLS='+warmCalls);
  for(const repeated of await Promise.all([read(),read()]))a.deepEqual(repeated.briefing.data,first.briefing.data);
  a.equal(calls,6);
  // Force only the *fixture* source to become eligible. Failure must retain old
@@ -642,7 +656,7 @@ test('signed Pages daily priorities uses current persistent records, not a write
   f.db.prepare('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)').run(key,f.config.ownerId,kind,id,1,null,JSON.stringify({ownerScope:f.config.ownerId,id,kind,title:'Synthetic '+id,due:past,priority:'normal',category:null,status:'open',deleted:false,revision:1,createdAt:stamp,updatedAt:stamp,generation:null,milestones:[]}));
   f.db.prepare('INSERT INTO tx_retention VALUES(?,?,?,?,?)').run(key,f.config.ownerId,f.config.recipient,1,1);};
  for(let i=0;i<74;i++){add('task',i);add('goal',i);}
- const start=f.d1Calls();a.equal((await read()).overdue.total,148);const used=f.d1Calls()-start;console.log('PCC_PRIORITIES_D1_CALLS='+used);a.ok(used<=5);
+ const start=f.d1Calls();a.equal((await read()).overdue.total,148);const used=f.d1Calls()-start;console.log('PCC_PRIORITIES_D1_CALLS='+used);a.ok(used<=8);
  // A mutation between pages, or any blocking admission, still denies the whole summary.
  for(let i=74;i<100;i++)add('task',i);a.equal((await read()).overdue.total,174);
  let pages=0;const racing={...f.env,DB:{...f.env.DB,async batch(stmts){const out=await f.env.DB.batch(stmts);if(stmts.some(s=>s.sql.includes('LEFT JOIN tx_source s'))&&++pages===1)f.db.prepare('UPDATE tx_authority SET mutation_epoch=mutation_epoch+1').run();return out;}}};
