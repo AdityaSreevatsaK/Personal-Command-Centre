@@ -562,33 +562,45 @@ test('ordinary signed productivity survives logout and new sign-in with deadline
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,11);
  a.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
-test('planner saves and reads stay within their D1 trip caps',async t=>{
+test('a planner save takes three requests, stays within its D1 trip cap and returns the item it stored',async t=>{
  const f=await fixture(t,true,true,true),site=f.config.origin;ordinaryTasksFixture(f);
- const h={Cookie:cookie(await f.login(),'__Host-pcc-session')},csrf=(await (await f.req('/api/v1/auth/session','GET',h)).json()).csrf,signal=new AbortController().signal;
- const {createProductivityClient}=require('../.build/apps/web/src/modules/productivity/client');
- const client=createProductivityClient(()=>csrf,async(url,init)=>{const headers=new Headers(init.headers);headers.set('Cookie',h.Cookie);if(init.method!=='GET')headers.set('Origin',site);return f.req(url,init.method,headers,f.env,init.body);},()=>csrf);
- const used={},count=async(name,work)=>{const start=f.d1Calls(),result=await work();used[name]=f.d1Calls()-start;return result;};
- const {id}=await count('add',()=>client.create('task',{title:'Synthetic',due:null,priority:'normal',category:null}));
- const item=await count('item',()=>client.get('task',id,signal));
- await count('tick',()=>client.change(item,{op:'complete'}));await count('list',()=>client.list('task',null,signal));
+ const h={Cookie:cookie(await f.login(),'__Host-pcc-session')},signal=new AbortController().signal;
+ // The browser's own session client and scoped transports, so every request of a save is counted.
+ let sent=[];const transport=async(url,init)=>{sent.push(init.method);const headers=new Headers(init.headers);headers.set('Cookie',h.Cookie);if(init.method!=='GET')headers.set('Origin',site);return f.req(url,init.method,headers,f.env,init.body);};
+ const session=require('../.build/apps/web/src/modules/workspace/session-client').createSessionClient(transport);t.after(()=>session.dispose());await session.verify();
+ const key=session.getSnapshot().instanceKey,{createHomeProductivityClient}=require('../.build/apps/web/src/modules/productivity/quick-add');
+ const client=createHomeProductivityClient(session,key,()=>{},transport,()=>true);
+ const used={},count=async(name,work)=>{sent=[];const start=f.d1Calls(),result=await work();used[name]=f.d1Calls()-start;return result;};
+ const save=async(name,method,work)=>{let stored;const receipt=await count(name,()=>work({key:crypto.randomUUID(),signal,saved:x=>{stored=x;}}));a.deepEqual(sent,['GET',method,'GET'],name);return {receipt,stored};};
+ const added=await save('add','POST',x=>client.create('task',{title:'Synthetic',due:'2027-01-05T18:29:59.999Z',priority:'normal',category:'Home',repeat:'day/1//'},x)),{id}=added.receipt;
+ a.deepEqual(added.stored,await count('item',()=>client.get('task',id,signal)));
+ // Two saves in a row, each from the reply to the one before. A ticked repeat is open on its next date.
+ const ticked=(await save('tick','PATCH',x=>client.change(added.stored,{op:'complete'},x))).stored;
+ a.deepEqual([ticked.revision,ticked.status,ticked.due],[2,'open','2027-01-06T18:29:59.999Z']);
+ const {title,due,priority,category}=ticked,edited=(await save('edit','PATCH',x=>client.change(ticked,{op:'edit',title:title+' again',due,priority,category,repeat:'day/1//'},x))).stored;
+ a.equal(edited.revision,3);a.deepEqual((await count('list',()=>client.list('task',null,signal))).items,[edited]);
+ // An older copy is refused for certain, and nothing is written or left unsettled.
+ const receipts=()=>f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,before=receipts();
+ await a.rejects(client.change(ticked,{op:'complete'}),{reason:'changed'});a.equal(receipts(),before);
+ a.equal((await save('delete','DELETE',x=>client.remove(edited,x))).stored,undefined);
  a.equal((await (await count('status',()=>f.req('/api/v1/productivity/write-status','GET',h))).json()).data.writable,true);
  console.log('PCC_PLANNER_D1_CALLS='+JSON.stringify(used));
- for(const [name,cap] of Object.entries({add:12,tick:12,item:6,list:6,status:6}))a.ok(used[name]<=cap,name);
+ for(const [name,cap] of Object.entries({add:15,tick:15,edit:15,delete:15,item:10,list:10,status:6}))a.ok(used[name]<=cap,name);
 });
-test('productivity dispatch performs exactly one fresh status check per ordinary or batch mutation and no automatic replay',async()=>{
+test('productivity dispatch performs one fresh status check per batch row, none for an ordinary save, and no automatic replay',async()=>{
  const {decodeProductivityWriteStatus:decode,createProductivityDispatch:dispatch}=require('../.build/apps/web/src/modules/productivity/client');
  a.deepEqual(decode({writable:true,migrationRecoveryReady:true}),{writable:true,migration:true});a.equal(decode({writable:false,migrationRecoveryReady:true}),null);a.equal(decode({writable:true,extra:true}),null);
  let status={writable:true,migration:true},checks=0,writes=0,reads=0,denials=0,lose=0,failWrite=false;
  const gate={enabled:true,migration:true},signal=new AbortController().signal;
  const options={read:async()=>{reads++;return Response.json({})},write:async()=>{writes++;if(failWrite)throw Error('lost acknowledgement');return Response.json({})},check:async()=>{checks++;return status},current:()=>gate,deny:()=>{denials++;gate.enabled=false;gate.migration=false},loseMigration:()=>{lose++;gate.migration=false}};
  const one=dispatch(options),batch=dispatch(options,true),post={method:'POST',signal};
- await one('/api/v1/tasks',post);a.equal(checks,1);a.equal(writes,1);
- await batch('/api/v1/goals',post);a.equal(checks,2);a.equal(writes,2);
- await batch('/api/v1/goals?limit=25',{method:'GET',signal});a.equal(reads,1);a.equal(checks,2);
- status={writable:true,migration:false};await a.rejects(batch('/api/v1/goals',post));a.equal(checks,3);a.equal(writes,2);a.equal(lose,1);a.equal(gate.enabled,true);
- failWrite=true;await a.rejects(one('/api/v1/tasks',post));a.equal(checks,4);a.equal(writes,3);a.equal(denials,1);
- failWrite=false;await one('/api/v1/productivity/reconcile',post);a.equal(checks,4);a.equal(writes,4);
- await a.rejects(one('/api/v1/tasks',post));a.equal(checks,4);a.equal(writes,4);
+ await one('/api/v1/tasks',post);a.equal(checks,0);a.equal(writes,1);
+ await batch('/api/v1/goals',post);a.equal(checks,1);a.equal(writes,2);
+ await batch('/api/v1/goals?limit=25',{method:'GET',signal});a.equal(reads,1);a.equal(checks,1);
+ status={writable:true,migration:false};await a.rejects(batch('/api/v1/goals',post));a.equal(checks,2);a.equal(writes,2);a.equal(lose,1);a.equal(gate.enabled,true);
+ failWrite=true;await a.rejects(one('/api/v1/tasks',post));a.equal(checks,2);a.equal(writes,3);a.equal(denials,1);
+ failWrite=false;await one('/api/v1/productivity/reconcile',post);a.equal(checks,2);a.equal(writes,4);
+ await a.rejects(one('/api/v1/tasks',post));a.equal(checks,2);a.equal(writes,4);
 });
 
 const {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_PATH}=require('../.build/packages/shared-core/daily-overview');
