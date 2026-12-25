@@ -25,6 +25,8 @@ const MOST_FALLING=4,LONGEST_FALL=3;
 const MOST_ON_EDGE=4,MOST_RESTING=10,LEAST=4;
 // How far the pointer moves on, in pixels, before it picks up snow again after two balls have broken.
 const AFTER_BREAK=140;
+// How close behind a ball, in pixels beyond its width, the pointer comes to push it and picks up no snow of its own.
+const BEHIND=45;
 // The speed a tap or a finger gives a ball. A browser soon takes a moving finger for scrolling, so a ball is sent off
 // from a little further away than the pointer has to come.
 const TAPPED=260,FINGER=30;
@@ -399,7 +401,7 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   ledge.travel+=Math.abs(b-a);if(!side||ledge.travel<5)return false;
   for(let at=Math.round(clamp(a,0,ledge.width-1)),end=clamp(b,0,ledge.width-1);side>0?at<=end:at>=end;at+=side){
    // Close behind a ball the pointer is there to push it, not to make another.
-   for(const {ball} of ledge.balls){const ahead=(ball.x-at)*side;if(onEdge(ball)&&ahead>-ball.radius&&ahead<ball.radius*2+12)return false;}
+   for(const {ball} of ledge.balls){const ahead=(ball.x-at)*side;if(onEdge(ball)&&ahead>-ball.radius&&ahead<ball.radius*2+BEHIND)return false;}
    if(ledge.bank.now[at]!<1.8)continue;
    const rolling=roll(ledge,at,side);if(rolling){rolling.ball.pushed=x-ledge.x;held={ledge,rolling};rolled=true;if(y<top-20||y>bottom+12)release();}
    return true;
