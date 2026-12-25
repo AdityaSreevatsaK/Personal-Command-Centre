@@ -1,10 +1,11 @@
 // The homepage banner's scenery, drawn outside React: one view at four times of day, a sun and moon on
 // one arc, and weather laid between the ridges. Cloud, mist and rain are painted once and then only slid along.
-// With a clear sky, out of sight, in another tab, in Still or with reduced motion, nothing runs.
+// With a clear sky and no snow, out of sight, in another tab, in Still or with reduced motion, nothing runs.
 import type {BannerWeather} from '../../../../../packages/shared-core/weather';
 import {sunHandle,wrapDay} from './sky-drag';
 import {clockLabel,moonLimb,moonPath,moonPhase,skyAt,sunHeight,type SkyPhase} from './sky-model';
 import {RAIN_LIGHT,rainShafts,rainSheets} from './sky-rain';
+import type {SkySnow} from './sky-snow';
 import {LOOK_NAMES,PHASES,TONE,TONE_NAMES,WEATHER,type Colour,type Look,type ToneName} from './sky-tones';
 export type SceneOptions=Readonly<{banner:HTMLElement;host:HTMLElement;handle:HTMLElement;now:number;weather:BannerWeather;still:boolean;
  // The minute being previewed, or null for the real time.
@@ -14,6 +15,8 @@ export type BannerScene=Readonly<{
  // `gently` may change the sky in view. Any other change waits until the banner is out of sight.
  weather:(name:BannerWeather,gently:boolean)=>void;
  still:(on:boolean)=>void;
+ // Seasonal snow. Its code is fetched the first time it will show.
+ snow:(on:boolean)=>void;
  destroy:()=>void;
 }>;
 type Shares=Record<SkyPhase,number>;
@@ -70,6 +73,7 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
  let still=startStill,clock=now,sky=skyAt(now),minute=sky.minute;
  let wanted=first,to:Look=WEATHER[first],look:Look={...to},from:Look|null=null,begun=0,held=false;
  let ready=false,dead=false,seen=true,layered=hazy(to),frame=0,timer=0,last=0,repaintAt=0,stale=false,moved=false,moonDrawn='';
+ let flakes:SkySnow|null=null,snowing=false;
  // While previewing, `minute` is not the time now. `glide` is the way back.
  let previewing=false,glide:{start:number;by:number;span:number;began:number}|null=null,arc={left:0,top:0,width:0,height:0};
  const weights:Shares={dawn:0,day:0,dusk:0,night:0};
@@ -137,7 +141,7 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
   if(previewing&&waiting)stale=true;else{paintColours(tone);if(previewing)repaintAt=performance.now()+110;}
   show(plate,look.plate);show(greyVeil,Math.max(look.plate*(.8-.12*look.fog),look.clouds*.9));show(deck.canvas,look.deck*.62);show(clouds.canvas,look.clouds*.9);
   show(hazeFar,look.hazeFar);show(hazeMid,look.hazeMid);show(hazeNear,look.hazeNear);show(mistFar.canvas,look.mistFar);show(mistNear.canvas,look.mistNear);show(shafts.canvas,look.shafts);
-  paintStrips(tone,waiting);paintRain();paintBodies();
+  paintStrips(tone,waiting);paintRain();paintSnow();paintBodies();
  }
  function paintColours(tone:Record<ToneName,Colour>){
   put(host,'background',`linear-gradient(180deg,${css(tone.skyTop)},${css(tone.skyMid)} 40%,${css(tone.skyLow)} 72%)`);
@@ -157,14 +161,21 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
   }
   if(painted)repaintAt=performance.now()+110;
  }
+ const lightNow=()=>PHASES.reduce((sum,phase)=>sum+weights[phase]*RAIN_LIGHT[phase],0);
  function paintRain(){
-  const light=PHASES.reduce((sum,phase)=>sum+weights[phase]*RAIN_LIGHT[phase],0)*(moving()?1:.8);
+  const light=lightNow()*(moving()?1:.8);
   for(const sheet of sheets){
    const share=sheet.share(look.rain);show(sheet.canvas,share*light);
    if(share>0&&!sheet.painted())sheet.paint(host.clientWidth,host.clientHeight,devicePixelRatio>1?1.25:1);
    // A sheet is several megabytes, so it is not kept once the rain has gone.
    else if(share===0&&sheet.painted()&&!from)sheet.clear();
   }
+ }
+ function paintSnow(){
+  if(!flakes)return;
+  const share=snowing?flakes.share(look.rain):0;show(flakes.canvas,share*lightNow());
+  if(share>0&&!flakes.painted())flakes.paint(host.clientWidth,host.clientHeight,devicePixelRatio>1?1.5:1);
+  else if(share===0&&flakes.painted()&&!from)flakes.clear();
  }
  // Each strip is its texture painted twice side by side in the colour of the hour, so sliding it by one tile never ends.
  function paintStrip(item:Strip,colour:string,shade:string):boolean{
@@ -208,8 +219,8 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
  const arrived=()=>{const target=shares();return PHASES.every(phase=>target[phase]===weights[phase]);};
  const changing=()=>from!==null||glide!==null||moved||stale||hand.running()||!arrived();
  const shown=(item:Strip)=>item.tile>0&&item.canvas.style.display!=='none',drifting=()=>strips.some(shown);
- const raining=()=>look.rain>0;
- const alive=()=>ready&&!dead&&visible()&&(changing()||moving()&&(drifting()||raining()));
+ const raining=()=>look.rain>0,falling=()=>!stopped()&&flakes?.painted()===true;
+ const alive=()=>ready&&!dead&&visible()&&(changing()||falling()||moving()&&(drifting()||raining()));
  function wake(){if(frame||timer||!alive())return;last=0;frame=requestAnimationFrame(tick);}
  function rest(){cancelAnimationFrame(frame);clearTimeout(timer);frame=timer=last=0;}
  function tick(time:number){
@@ -228,9 +239,10 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
    for(const item of strips)if(shown(item)){item.at+=look.drift*item.pace*seconds/item.tile;place(item);}
    for(const sheet of sheets)if(sheet.painted())sheet.slide(seconds);
   }
+  if(falling())flakes?.fall(seconds,look.drift);
   if(!alive()){last=0;return;}
   if(frame||timer)return; // a step of the drag has already asked for the next frame
-  // Rain runs at the screen's own rate; slow drift needs only about 30 frames a second.
+  // Rain runs at the screen's own rate; snow and slow drift need only about 30 frames a second.
   if(changing()||raining())frame=requestAnimationFrame(tick);else timer=window.setTimeout(()=>{timer=0;frame=requestAnimationFrame(tick);},24);
  }
  // ---- Previewing another time of day
@@ -256,7 +268,7 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
  function sighted(){if(visible()){wake();return;}rest();hand.release();if(previewing)arrive();if(held)void change();else if(ready)settle();}
  function measure(){
   arc={left:track.offsetLeft,top:track.offsetTop,width:track.offsetWidth,height:track.offsetHeight};
-  for(const item of strips)item.tile=0;for(const sheet of sheets)if(sheet.painted())sheet.clear();paint();
+  for(const item of strips)item.tile=0;for(const sheet of sheets)if(sheet.painted())sheet.clear();flakes?.clear();paint();
  }
  let width=0,height=0,sizing=0;
  const sight=new IntersectionObserver(entries=>{seen=entries.at(-1)?.isIntersecting??true;sighted();}),size=new ResizeObserver(()=>{
@@ -282,8 +294,13 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
    if(gently||!visible())void change();else held=true;
   },
   still(on:boolean){still=on;host.dataset.still=String(on);if(ready){if(on)rest();settle();}},
+  snow(on:boolean){
+   snowing=on;if(ready){paint();wake();}
+   // Decoration only: if the file cannot be fetched there is simply no snow.
+   if(on&&!flakes)import('./sky-snow').then(({skySnow})=>{if(dead)return;flakes??=skySnow(host,banner);if(ready){paint();wake();}}).catch(()=>{});
+  },
   destroy(){
-   dead=true;hand.destroy();rest();cancelAnimationFrame(sizing);sight.disconnect();size.disconnect();document.removeEventListener('visibilitychange',sighted);reduce.removeEventListener('change',calmer);handheld.removeEventListener('change',calmer);
+   dead=true;hand.destroy();flakes?.destroy();rest();cancelAnimationFrame(sizing);sight.disconnect();size.disconnect();document.removeEventListener('visibilitychange',sighted);reduce.removeEventListener('change',calmer);handheld.removeEventListener('change',calmer);
    host.replaceChildren();delete banner.dataset.preview;onPreview(null);for(const name of ['--veil','--shade','--shade-strength'])banner.style.removeProperty(name);
   }
  });
