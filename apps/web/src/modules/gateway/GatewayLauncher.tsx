@@ -6,6 +6,7 @@ import {workspaceHref} from '../workspace/workspace-navigation';
 import {IconImport,LinkIconEditor,TileIcon,type LinkIcons} from './LinkIcons';
 import type {Snapshot as PersistentSnapshot,Command as PersistentCommand} from './persistent-shortcuts';
 import {GatewayMigration} from './GatewayMigration';
+import {IMPORT_UNDONE} from './migration';
 import type {GatewayMutation} from './directory-controller';
 import './gateway.css';
 import {showToast} from '../../core/toast-store';
@@ -31,7 +32,13 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const [editor,setEditor]=useState<'category'|'link'|null>(null);
  const [sort,setSort]=useState<'saved'|'name'>('name');
  const [pending,setPending]=useState(false);const busy=useRef(false);const [notice,setNotice]=useState('');
- async function run(command:GatewayMutation,after?:()=>void){if(busy.current||writeBlocked)return;busy.current=true;setPending(true);setNotice('');try{const r=await mutate(command);if(r.ok){after?.();showToast('Saved.');}else setNotice(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setPending(false)}}
+ const noticeRef=useRef<HTMLParagraphElement>(null),[imported,setImported]=useState(''),[transfers,setTransfers]=useState(0);
+ // An import panel closes only once its save is confirmed. The message replaces it, and
+ // takes the focus unless that has already moved elsewhere.
+ function confirmed(message:string){setNotice(message);const at=document.activeElement;if(!at||at===document.body||at.closest('.gw-utility'))noticeRef.current?.focus();}
+ async function run(command:GatewayMutation,after?:()=>void,done?:string){if(busy.current||writeBlocked)return;busy.current=true;setPending(true);setNotice('');try{const r=await mutate(command);if(r.ok){after?.();if(done)confirmed(done);else showToast('Saved.');}else setNotice(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setPending(false)}}
+ // The new key closes and clears the links panel.
+ const transfer=(command:GatewayMutation,done:string)=>void run(command,()=>{if(command.kind==='importPortable')setImported(done);setTransfers(n=>n+1);},done);
  const resetCategory=()=>{setEditingCategory(null);setCategory(emptyCategory);setEditor(null)};
  const resetLink=()=>{setEditingLink(null);setLink(emptyLink);setEditor(null)};
  const addCategory=()=>{setEditingLink(null);setEditingCategory(null);setCategory(emptyCategory);setEditor('category')};
@@ -80,12 +87,12 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  <button type="button" aria-expanded={managing} disabled={pending} onClick={toggleManaging}>{managing?'Done':'Manage'}</button>
  <span className="gw-sr-only" role="status">{visible.links.length} shown</span></header>
  {blocked&&persistent&&!pending&&!persistent.state.busy&&<p className="gw-muted" role="status">Shortcut changes are temporarily unavailable. Links can still open without recording a launch.</p>}
- <p role="status" aria-live="polite">{notice}</p>
+ <p ref={noticeRef} tabIndex={-1} role="status" aria-live="polite">{notice}{notice&&notice===imported&&rollbackKey&&<> <button type="button" disabled={!importReady||pending||writeBlocked} onClick={()=>transfer({kind:'rollbackImport',originalKey:rollbackKey},IMPORT_UNDONE)}>Undo import</button></>}</p>
  {managing&&<div className="gw-manage" role="group" aria-label="Manage applications">
  <div className="gateway-actions"><button className="gw-primary" type="button" disabled={pending||writeBlocked||!directory.categories.length} onClick={()=>addLink(categoryNames.has(categoryFilter)?categoryFilter:directory.categories[0]?.id||'')}>Add application</button><button type="button" disabled={pending||writeBlocked} onClick={addCategory}>Add category</button>
  {view!=='recent'&&<label className="gw-sort"><span className="gw-sr-only">Sort applications</span><select value={sort} onChange={e=>setSort(e.target.value==='name'?'name':'saved')}><option value="saved">Saved order</option><option value="name">Name A–Z</option></select></label>}
  {tools}</div>
- <div className="gw-utility"><GatewayMigration directory={directory} commit={importReady&&!writeBlocked&&!pending?(command=>void run(command)):undefined} rollbackKey={rollbackKey}/>{icons?.available?<IconImport directory={directory} icons={icons}/>:icons&&<span>{icons.failed?'Icons could not be loaded.':'Icons are not set up yet.'}</span>}<details><summary>Link and shortcut privacy</summary><p>Use approved public HTTPS destinations only. Never include credentials, private identifiers or sensitive information in labels or URLs. {persistent?'Favourites and recent launches are saved only in the authorised shortcut store.':'Favourites and recent launches are session-only and reset when the session ends.'} Recent launches record directory clicks, not browsing history or successful visits.</p></details></div>
+ <div className="gw-utility"><GatewayMigration key={transfers} directory={directory} commit={importReady&&!writeBlocked&&!pending?transfer:undefined} rollbackKey={rollbackKey}/>{icons?.available?<IconImport directory={directory} icons={icons} onSaved={confirmed}/>:icons&&<span>{icons.failed?'Icons could not be loaded.':'Icons are not set up yet.'}</span>}<details><summary>Link and shortcut privacy</summary><p>Use approved public HTTPS destinations only. Never include credentials, private identifiers or sensitive information in labels or URLs. {persistent?'Favourites and recent launches are saved only in the authorised shortcut store.':'Favourites and recent launches are session-only and reset when the session ends.'} Recent launches record directory clicks, not browsing history or successful visits.</p></details></div>
  </div>}
  {editor&&<div className="gateway-forms" aria-label="Application editor">
  {editor==='category'&&<form onSubmit={e=>{e.preventDefault();void run(editingCategory?{kind:'editCategory',id:editingCategory.id,revision:editingCategory.revision,...category}:{kind:'createCategory',...category},resetCategory)}}>
