@@ -88,6 +88,23 @@ test('Paid moves on by one date, and Undo puts the bill back exactly',async t=>{
  a.equal(await bills.undo(),true);a.deepEqual(now(),before);a.deepEqual((await call('GET')).data.content,before);
  a.equal(bills.notice.getSnapshot().undo,false,'an undo is not undone');a.equal(phase(),'saved');
 });
+test('an amount far outside what this bill has cost is questioned, and a normal change is not',()=>{
+ const fixed=bill('x','2027-01-05',{amount:49900,paid:[['2026-12-05',49900,'2026-12-05']]}),power=bill('p','2027-01-05',{amount:null,paid:[90000,310000,120000,80000].map(paise=>['2026-12-05',paise,'2026-12-05'])});
+ const asks=(b,paise)=>model.amountSlip(paise,b)?.text.replace(/\u00a0/g,'')??null;
+ a.equal(asks(fixed,4990000),'₹49,900? You last paid ₹499 for this bill.','a missing decimal point');a.ok(asks(fixed,499000),'an extra digit');a.ok(asks(fixed,4900),'a missing digit');
+ for(const [b,paise] of [[fixed,49900],[fixed,64900],[power,390000],[power,1200000],[null,45000000]])a.equal(asks(b,paise),null);
+ a.ok(asks(null,60000000),'a new bill: only a very large amount');
+ // The whole form: a value that was already saved is never questioned, whatever it is.
+ const fields=(b,old=null)=>model.billSlips(b,old,TODAY).map(s=>s.field),odd=bill('o','2036-12-24',{amount:90000000,every:99});
+ a.deepEqual(fields(odd),['amount','due','every']);a.deepEqual(fields({...odd,note:'Moved'},odd),[]);
+ a.deepEqual(fields({...fixed,due:'2028-01-05'},fixed),['due']);a.deepEqual(fields({...fixed,due:'2025-01-05'},fixed),['due']);a.deepEqual(fields({...fixed,due:'2026-11-05'},fixed),[]);
+ a.deepEqual(fields(bill('y','2028-06-01',{unit:'year',every:2})),[],'every two years');a.deepEqual(fields({...fixed,unit:'year',amount:598800},fixed),[],'monthly became yearly');
+});
+test('a double press on Save anyway sends one save',async t=>{
+ const {call}=await fixture(t);let writes=0;const {bills,load,doc:now}=tab(t,call,method=>{if(method!=='GET')writes++;return false;});await load();
+ const press=()=>bills.change(d=>model.put(d,bill('rent','2026-12-31',{amount:4990000})),say);
+ a.deepEqual(await Promise.all([press(),press()]),[true,false]);a.equal(writes,1);a.equal(now().bills.length,1);a.equal((await call('GET')).data.revision,1);
+});
 test('two tabs never overwrite each other, and a lost answer is checked instead of sent again',async t=>{
  const {call}=await fixture(t);await call('POST','',{content:doc(bill('rent','2026-12-31'),bill('water','2027-01-05'))});
  let lost=false;const first=tab(t,call),second=tab(t,call,method=>lost&&method!=='GET');await first.load();await second.load();

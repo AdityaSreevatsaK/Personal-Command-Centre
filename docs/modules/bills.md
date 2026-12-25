@@ -1,12 +1,16 @@
 # Bills and renewals
 
-Owner-only page at `/bills`. Signing in is enough. Source candidate: not deployed or activated.
+Owner-only page at `/bills`. Signing in is enough. Live since 24 December 2026 (release PR232); `0016_bill_records.sql` was applied the same day with the owner's approval. The owner has not yet confirmed using it.
 
 ## Behaviour
 
 - Everything is entered by hand. There is no bank connection, and the app never pays or cancels anything with a provider.
 - A bill has a name, a category, a payment label (UPI autopay, card, bank or cash), a next date and an amount in rupees, stored as whole paise. A varying bill has no amount: it is estimated from its last three payments, and "Paid" asks what was paid.
 - Card and account numbers have no place here. A name, category or note holding nine digits together, or groups of four or more digits making twelve, is refused by the page and by the server.
+- A value that looks like a slip is questioned before it is saved, in the browser only: "Save anyway" saves it, "Change it" returns to the field. Only a new or changed value is questioned, and any edit withdraws the question. The rule is `billSlips` in `bills-model.ts`:
+  - an amount more than 5 times the highest, or under a fifth of the lowest, of the bill's kept payments and saved amount. With nothing to compare, or after a change of cycle, only above ₹5,00,000;
+  - a next date more than a year ago, or more than a year ahead and over a month beyond one cycle;
+  - a gap of more than 400 days, 104 weeks, 60 months or 10 years.
 - Dates come from `nextDate` in `packages/shared-core/recurrence.ts`, counted from the first date, so a month end or 29 February returns. "Always the last day of the month" is for a bill that starts in a short month.
 - Paying or skipping moves on by exactly one date, even when late. Starting a paused bill again moves to its next date from today.
 - Undo saves the earlier document again as a new revision. Only the latest change can be undone, until the page is reloaded.
@@ -29,4 +33,4 @@ All bills are one encrypted document in `bill_record`, kind `bill`: see [securit
 
 ## Activation
 
-Until the owner applies `migrations/optional/0016_bill_records.sql` and `PCC_PRIVATE_DATA_KEY` is set, the page says "Not set up yet" and the homepage shows nothing. Follow [switching on bills](../operations/PAGES-PRODUCTION-CICD.md#switching-on-bills); each production step needs owner approval.
+Done in production on 24 December 2026. Without `migrations/optional/0016_bill_records.sql` and `PCC_PRIVATE_DATA_KEY`, the page says "Not set up yet" and the homepage shows nothing. For another site, follow [switching on bills](../operations/PAGES-PRODUCTION-CICD.md#switching-on-bills); each production step needs owner approval.

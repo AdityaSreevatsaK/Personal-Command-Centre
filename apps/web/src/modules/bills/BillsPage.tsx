@@ -3,8 +3,8 @@ import {addDays,BILL_LIMITS,billCounts,decideBy,documentBytes,toDecide,type Bill
 import {failureReason,staleNotice} from '../workspace/resilient-read';
 import {useRouteFocus} from '../workspace/route-focus';
 import {openBills,type Bills,type BillsNotice} from './bills-client';
-import {activeBills,amountText,checked,cycleText,datesUntil,dayMonth,dayOnly,estimate,expected,followingDates,fullDate,homeLine,keep,listed,METHODS,monthOnly,parseAmount,pay,plural,remind,remove,resume,rupees,setAside,skip,totals,typedAmount,when} from './bills-model';
-import {BillFormPanel,described,Field} from './BillFormPanel';
+import {activeBills,amountSlip,amountText,checked,cycleText,datesUntil,dayMonth,dayOnly,estimate,expected,followingDates,fullDate,homeLine,keep,listed,METHODS,monthOnly,parseAmount,pay,plural,remind,remove,resume,rupees,setAside,skip,totals,typedAmount,when,type Slip} from './bills-model';
+import {BillFormPanel,described,Field,SlipQuestion} from './BillFormPanel';
 import '../health/wellness.css';
 import './bills.css';
 // What a row can do. Each change moves focus to a heading that stays, then can be undone.
@@ -15,15 +15,18 @@ const stop=({run}:Actions,b:Bill)=>run(doc=>setAside(doc,b.id,'cancelled'),()=>'
 function Tile({date}:{date:string}){return <span className="home-date-tile bill-tile" aria-hidden="true"><b>{dayOnly(date)}</b>{monthOnly(date)}</span>;}
 
 function PayForm({bill,actions,onClose}:{bill:Bill;actions:Actions;onClose:()=>void}){
- const known=expected(bill),average=estimate(bill),id='pay-'+bill.id,[value,setValue]=useState(known===null?'':typedAmount(known)),[error,setError]=useState<string>();
+ const known=expected(bill),average=estimate(bill),id='pay-'+bill.id,[value,setValue]=useState(known===null?'':typedAmount(known)),[error,setError]=useState<string>(),[slip,setSlip]=useState<Slip|null>(null);
  const hint=bill.amount!==null?'Usually '+rupees(bill.amount)+'.':average?'Filled with the average of the last '+plural(average.from,'payment')+'. Change it to the real amount.':'The first payment starts the estimate.';
- const submit=(event:FormEvent)=>{
-  event.preventDefault();const paise=parseAmount(value);
+ const save=(sure:boolean)=>{
+  const paise=parseAmount(value);
   if(paise===null){setError('Enter an amount above zero, for example 1,249.50.');actions.focus(id);return;}
-  setError(undefined);void paidWith(actions,bill,paise).then(saved=>{if(saved)onClose();});
+  const found=sure?null:amountSlip(paise,bill);setError(undefined);
+  if(found){setSlip(found);actions.focus(id+'-change');return;}
+  void paidWith(actions,bill,paise).then(saved=>{if(saved)onClose();});
  };
- return <form className="wellness-confirm bill-pay" onSubmit={submit} noValidate><Field id={id} label="What was paid, in rupees" error={error} hint={hint}><input {...described(id,error,hint)} inputMode="decimal" autoComplete="off" maxLength={14} value={value} onChange={event=>setValue(event.target.value)}/></Field>
-  <div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={actions.blocked}>Record as paid</button><button type="button" onClick={()=>{onClose();actions.focus('paid-'+bill.id);}}>Cancel</button></div></form>;
+ return <form className="wellness-confirm bill-pay" onSubmit={(event:FormEvent)=>{event.preventDefault();save(false);}} noValidate><Field id={id} label="What was paid, in rupees" error={error} hint={hint}><input {...described(id,error,hint)} inputMode="decimal" autoComplete="off" maxLength={14} value={value} onChange={event=>{setSlip(null);setValue(event.target.value);}}/></Field>
+  {slip&&<SlipQuestion id={id} slips={[slip]} blocked={actions.blocked} onSave={()=>save(true)} onChange={()=>{setSlip(null);actions.focus(id);}}/>}
+  <div className="wellness-actions">{!slip&&<button type="submit" className="wellness-primary" disabled={actions.blocked}>Record as paid</button>}<button type="button" onClick={()=>{onClose();actions.focus('paid-'+bill.id);}}>Cancel</button></div></form>;
 }
 function DeleteBill({bill,actions}:{bill:Bill;actions:Actions}){
  const [asking,setAsking]=useState(false),id='delete-'+bill.id;
