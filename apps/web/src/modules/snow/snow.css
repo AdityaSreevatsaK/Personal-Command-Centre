@@ -1,0 +1,12 @@
+/* A layer above the page and below pop-ups (5), settings (20), toasts and dialogs. Nothing in it can be pointed at. */
+.pcc-workspace:has(>.pcc-snow){position:relative}
+.pcc-snow,.pcc-snow *{pointer-events:none;user-select:none}
+.pcc-snow{position:absolute;inset:0;z-index:2;overflow:clip;contain:strict}
+/* `transform` places a drift; `translate` lifts it together with a card that rises under the pointer. */
+.pcc-snow-ledge{position:absolute;top:0;left:0;transition:translate .2s ease,opacity .25s ease}
+.pcc-snow canvas{position:absolute;top:0;left:0;display:block}
+/* Something under this snow has the keyboard focus: its outline must be seen at once. */
+.pcc-snow-ledge[data-away=true]{opacity:0;transition:none}
+@media(prefers-reduced-motion:reduce){.pcc-snow-ledge{transition:none!important}}
+@media print{.pcc-snow{display:none}}
+@media(forced-colors:active){.pcc-snow{display:none}}
