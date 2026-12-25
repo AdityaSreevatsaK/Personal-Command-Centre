@@ -119,36 +119,37 @@ export function rateBmi(bmi:number):Rating{
  return bmi<BMI_LIMITS.obese?{level:'caution',label:'Overweight'}:{level:'poor',label:'Obese'};
 }
 export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,heightMm));
-// Blood sugar in mg/dL: the value each band starts at. PP is two hours after a meal.
+// Blood sugar in mg/dL: the value each band starts at. PP is two hours after a meal. RBS is
+// taken at any time, whatever was eaten, and uses the same bands.
 // Fasting allows 10% over the 100 mg/dL guide: up to 110 is normal.
-export const SUGAR_LIMITS={fbs:{low:70,raised:111,slight:126,high:180,veryHigh:250},pp:{low:70,raised:140,slight:200,high:250,veryHigh:300}} as const;
-export type Sugar=keyof typeof SUGAR_LIMITS|'rbs';
+const AFTER_MEAL={low:70,raised:140,slight:200,high:250,veryHigh:300} as const;
+export const SUGAR_LIMITS={fbs:{low:70,raised:111,slight:126,high:180,veryHigh:250},pp:AFTER_MEAL,rbs:AFTER_MEAL} as const;
+export type Sugar=keyof typeof SUGAR_LIMITS;
 // Blood pressure in mmHg. Low is under either number; the other bands start at either.
 export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},raised:{systolic:130,diastolic:85},slight:{systolic:140,diastolic:90},high:{systolic:160,diastolic:100},veryHigh:{systolic:180,diastolic:110}} as const;
 // The profile's own ranges, by the names it stores them under.
 export type Own=Readonly<{rbsRange?:SugarRange;ranges?:OwnRanges}>;
-const LOW:Rating={level:'caution',label:'Low'},HIGH:Rating={level:'poor',label:'High'},VERY_HIGH:Rating={level:'poor',label:'Very high'};
+const LOW:Rating={level:'caution',label:'Low'},RAISED:Rating={level:'caution',label:'A little raised'},HIGH:Rating={level:'poor',label:'High'},VERY_HIGH:Rating={level:'poor',label:'Very high'};
 // The general words, highest first, so a raised number outweighs a low one. `inside` is the
 // word against an own range: it takes the place of only "A little raised" and "Normal".
 function grade(from:(band:'raised'|'slight'|'high'|'veryHigh')=>boolean,low:boolean,inside:Rating|null):Rating{
  if(from('veryHigh'))return VERY_HIGH;
  if(from('high'))return HIGH;
  if(from('slight'))return {level:'caution',label:'Slightly high'};
- if(!inside&&from('raised'))return {level:'caution',label:'A little raised'};
+ if(!inside&&from('raised'))return RAISED;
  return low?LOW:inside??{level:'good',label:'Normal'};
 }
 function rateInside(above:boolean,below:boolean):Rating{
  if(above)return {level:'caution',label:'Above your range'};
  return below?{level:'caution',label:'Below your range'}:{level:'good',label:'Good'};
 }
-// RBS is taken at any time, whatever was eaten, so it is rated only against the person's
-// own range and has no label without one. Its Low and High lie outside any range it can have.
-export function rateSugar(value:number,metric:Sugar,own:Own={}):Rating|null{
+export function rateSugar(value:number,metric:Sugar,own:Own={}):Rating{
  const range=metric==='rbs'?own.rbsRange:own.ranges?.[metric],inside=range?rateInside(value>range.high,value<range.low):null;
- if(metric==='rbs')return inside&&(value>RBS_RANGE.max?HIGH:value<RBS_RANGE.min?LOW:inside);
  const limit=SUGAR_LIMITS[metric];
  return grade(band=>value>=limit[band],value<limit.low,inside);
 }
+// A random reading that is a little raised may only follow a meal, so it says so.
+export const afterEating=(value:number,own:Own):string|undefined=>rateSugar(value,'rbs',own)===RAISED?SUGAR_LIMITS.rbs.raised+' to '+(SUGAR_LIMITS.rbs.slight-1)+' can be normal soon after eating.':undefined;
 // The higher band of the two numbers counts.
 export function ratePressure(systolic:number,diastolic:number,own:Own={}):Rating{
  const limits=PRESSURE_LIMITS,range=own.ranges?.bp,inside=range?rateInside(systolic>range.systolic.high||diastolic>range.diastolic.high,systolic<range.systolic.low||diastolic<range.diastolic.low):null;

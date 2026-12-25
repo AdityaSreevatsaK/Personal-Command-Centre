@@ -70,8 +70,8 @@ const optionalDate=(v:unknown):v is string|null=>v===null||date(v);
 export const NO_TARGETS:BodyTargets=Object.freeze({heightMm:null,targetWeightG:null,targetSteps:null});
 // Technical input limits that catch a wrong unit; not clinical ranges.
 export const HEIGHT_MM={min:500,max:3000} as const;
-// Random sugar outside these limits is labelled Low or High for everyone, so a personal
-// range stays inside them.
+// Random sugar outside these limits has a general label, Low or Slightly high and above,
+// for everyone, so a personal range stays inside them.
 export const RBS_RANGE={min:70,max:199} as const;
 export const monthOf=(day:string)=>day.slice(0,7);
 // The day currently in progress in India, which is where the owner's days are counted.

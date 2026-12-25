@@ -315,11 +315,13 @@ test('a lone raised pressure and a recent very high one are marked, and nothing 
  a.deepEqual(['2026-02-10','2026-02-09','2026-02-08'].map(date=>marks([day(date,185,95)])),[[false,true],[false,true],[false,false]]);
  a.equal(latestPressure([],'2026-02-10'),null);
 });
-test('random sugar is rated only against the person’s own range, inside the general low and high limits',()=>{
- const labels=(low,high)=>[69,70,low-1,low,high,high+1,199,200].map(x=>rateSugar(x,'rbs',{rbsRange:{low,high}}).label);
- a.deepEqual(labels(90,120),['Low','Below your range','Below your range','Good','Good','Above your range','Above your range','High']);
- a.deepEqual(labels(70,199),['Low','Good','Low','Good','Good','High','Good','High'],'the widest range never hides Low or High');
- a.deepEqual([45,110,250].map(x=>rateSugar(x,'rbs')),[null,null,null],'without a range there is no label');
+test('random sugar has the after-meal bands, and an own range replaces only Normal and A little raised',()=>{
+ const {afterEating}=require('../.build/apps/web/src/modules/health/wellness-series');
+ a.deepEqual([69,70,139,140,199,200,249,250,299,300].map(x=>rateSugar(x,'rbs').label),['Low','Normal','Normal','A little raised','A little raised','Slightly high','Slightly high','High','High','Very high']);
+ const labels=(low,high)=>[69,70,low-1,low,high,high+1,199,200,250,300].map(x=>rateSugar(x,'rbs',{rbsRange:{low,high}}).label);
+ a.deepEqual(labels(90,120),['Low','Below your range','Below your range','Good','Good','Above your range','Above your range','Slightly high','High','Very high']);
+ a.deepEqual(labels(70,199),['Low','Good','Low','Good','Good','Slightly high','Good','Slightly high','High','Very high'],'the widest range never hides the general labels outside it');
+ a.deepEqual([afterEating(139,{}),afterEating(140,{}),afterEating(199,{}),afterEating(200,{}),afterEating(160,{rbsRange:{low:90,high:120}})].map(Boolean),[false,true,true,false,false]);
 });
 test('a stored random sugar range is read, kept by other saves and never half accepted',async t=>{
  const {decodeProfileContent}=require('../.build/apps/api/src/modules/health/wellness'),{decodeOverview}=require('../.build/apps/web/src/modules/health/wellness-client');
