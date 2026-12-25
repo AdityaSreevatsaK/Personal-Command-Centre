@@ -52,6 +52,14 @@ export function previewMigration(directory:Directory,raw:unknown):Preview{
  return Object.freeze({ok:true,categoriesToAdd,linksToAdd,duplicates,conflicts});
 }
 
+export const IMPORT_UNDONE='Import undone.';
+// The server adds by the preview's own rules to the exact revisions previewed,
+// so a confirmed import added what the preview counted.
+export function importMessage({categoriesToAdd,linksToAdd}:Readonly<{categoriesToAdd:number;linksToAdd:number}>):string{
+ const links=linksToAdd+(linksToAdd===1?' link':' links'),categories=categoriesToAdd+(categoriesToAdd===1?' new category':' new categories');
+ return (!categoriesToAdd?links:!linksToAdd?categories:links+' and '+categories)+' added.';
+}
+
 // Optional owner-selected seed mode. Validate the whole file before omitting
 // existing destinations; never overwrite, move or rename an accepted row.
 // Exact canonical HTTPS URL equality is global across categories, not just
