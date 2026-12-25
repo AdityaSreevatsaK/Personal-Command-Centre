@@ -1,16 +1,21 @@
 {
   "version": 2,
-  "base": "2d0df4f99f3e7dbfa2bfafdcbc022c765d17bbeb01d01ec880f44ff519b73972",
-  "source": "146e593421b4532200f3adf992a6ded08226ee7190c6aa119032e956f8d358b0",
-  "tree": "0cc058a54afd279085d5efe94db49cae7f285b6adec53a713c1c5b152f0a6db0",
+  "base": "cc38524f19a36d1eca35949ed1b8911925a780a267b2edc0fa7940fe240e5d77",
+  "source": "6cdc38a4899e1e01aee878b641617038449149f4d8d9052002ea7824fe64a074",
+  "tree": "335d55adc493c295134ce1b83146c2f7b0a6f6e44e70ff0c8b07832149f4a2a0",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
-    "apps/api/src/core/sign-in-page.ts",
+    "apps/web/src/modules/gateway/GatewayLauncher.tsx",
+    "apps/web/src/modules/gateway/GatewayMigration.tsx",
+    "apps/web/src/modules/gateway/LinkIcons.tsx",
+    "apps/web/src/modules/gateway/gateway.css",
+    "apps/web/src/modules/gateway/migration.ts",
     "apps/web/src/modules/workspace/workspace-home.css",
-    "tests/oauth-entry-boundary.test.mjs"
+    "scripts/pages-dashboard-browser.mjs",
+    "tests/gateway-migration.test.cjs"
   ],
-  "releaseParent": "2d0df4f99f3e7dbfa2bfafdcbc022c765d17bbeb01d01ec880f44ff519b73972",
-  "releasePR": 260,
+  "releaseParent": "cc38524f19a36d1eca35949ed1b8911925a780a267b2edc0fa7940fe240e5d77",
+  "releasePR": 264,
   "reconciliation": {
     "source": "ac756efb7a155d02c9fbc4aae96375cdbe083d2fa026b52c22c4f6a9592c9b45",
     "startedAt": 1797706020000,
