@@ -36,7 +36,7 @@ The owner seed preview explicitly distinguishes unavailable import, conflict and
 
 ### Application icons (optional)
 
-A link may carry one small picture; without one its tile keeps the initials. Pictures are the owner's private data. They live only in the owner's database, in `gateway_link_icon` ([optional migration 0015](../../migrations/optional/0015_gateway_link_icons.sql)), and are never fetched from another site. None belongs in source, tests or documentation.
+A link may carry one small picture; without one its tile keeps the initials. The picture sits on a white tile of the same size as the initials. Pictures are the owner's private data. They live only in the owner's database, in `gateway_link_icon` ([optional migration 0015](../../migrations/optional/0015_gateway_link_icons.sql)), and are never fetched from another site. None belongs in source, tests or documentation.
 
 - Accepted: PNG, ICO or WebP, identified by content. No SVG and no remote address.
 - Limits: 8 KiB per stored icon, 150 stored icons, 40 per save (512 KiB request). A chosen image may be up to 256 KiB; the browser redraws it at 64 px or smaller. A bulk file may be up to 4 MiB and 300 entries.
