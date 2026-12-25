@@ -10,6 +10,8 @@ type Rolling={ball:Ball;beat:number;scale:number;canvas:HTMLCanvasElement;contex
 // A ball that has left its edge no longer belongs to it. It falls from where the edge was, `x` and `y`.
 type Falling=Rolling&{x:number;y:number};
 type Breaking={burst:Burst;scale:number;canvas:HTMLCanvasElement;context:CanvasRenderingContext2D};
+// Where balls have broken: on an edge, or in the air, where there is no snow to land on.
+type Place={x:number;y:number;bank?:Bank;breaking:Set<Breaking>};
 type Ledge={
  host:HTMLElement;kind:SurfaceKind;box:HTMLDivElement;seed:number;x:number;y:number;width:number;height:number;
  bank:Bank;piles:Pile[];planned:boolean;settled:boolean;visible:boolean;stale:boolean;grownAt:number;waitUntil:number;span:number;travel:number;
@@ -32,6 +34,9 @@ const BEHIND=45;
 const TAPPED=260,FINGER=30;
 // The share of its speed a ball keeps when it bumps into the side of the page.
 const BUMP=.25;
+// It may break there instead: never at `GENTLE` pixels a second or less, always at `HARD`, and about every second time at the
+// 600 of a brisk roll. A ball leaves an edge with 900 at most, and a bump leaves it too slow to break afterwards.
+const GENTLE=250,HARD=950;
 // Seconds for snow to build up: on arrival, on something that appears later, and where it was rolled away.
 const ARRIVING=6.5,LATER=2,REFILL=24,ARRIVAL_MS=9000,REST_MS=3000;
 // `most` is the radius a ball comes near only after a great deal of snow.
@@ -54,6 +59,8 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  // Every page is a section of the main area, and only the one that is open is shown.
  const openPage=()=>body.querySelector('.ws-main>section:not([hidden])');
  const ledges=new Map<HTMLElement,Ledge>(),passed=new WeakSet<HTMLElement>(),falls=new Set<Falling>(),resting=new Map<Rolling,Ledge>(),began=performance.now(),random=seeded(Date.now()|0);
+ // Balls that broke on the side of the page. They belong to no edge, so they are placed on the page itself.
+ const air:Place={x:0,y:0,breaking:new Set()};
  // The arrangement changes from day to day.
  const choose=seeded(Math.floor(Date.now()/DAY)*7919);
  let frame=0,timer=0,scanTimer=0,restTimer=0,followFrame=0,last=0,grewAt=0,scale=1,tone:Tone=TONES.light,pageX=0,pageY=0,pageWidth=0,bottom=0,held:{ledge:Ledge;rolling:Rolling}|null=null,pointer:{x:number;y:number;at:number}|null=null,press:{x:number;y:number}|null=null,rolled=false,outline:Spot|null=null,page=openPage();
@@ -282,11 +289,18 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  const overlap=(a:Ball,b:Ball)=>Math.hypot(a.x-b.x,a.y-b.y)<(a.radius+b.radius)*.96;
  const met=(ledge:Ledge,rolling:Rolling,before:number)=>{const {ball}=rolling;for(const other of ledge.balls){const {x}=other.ball;if(other!==rolling&&onEdge(other.ball)&&((before-x)*(ball.x-x)<0||overlap(ball,other.ball)))return other;}return null;};
  function smash(ledge:Ledge,a:Rolling,b:Rolling){
-  const burst=breakUp([a,b],tone,random),dots=ballScale(),made=canvasOf(burst.width,burst.height,dots);
-  takeAway(ledge,a);takeAway(ledge,b);fit(ledge);ledge.travel=-AFTER_BREAK;if(!made)return;
-  made.canvas.style.transform='translate('+burst.x+'px,'+(ROOM+burst.y)+'px)';ledge.box.append(made.canvas);
+  const burst=breakUp(a,b,tone,random);
+  takeAway(ledge,a);takeAway(ledge,b);fit(ledge);ledge.travel=-AFTER_BREAK;scatter(ledge,burst,ledge.box,ROOM);
+ }
+ function smashOnSide(fall:Falling){
+  const {ball}=fall;ball.x+=fall.x;ball.y+=fall.y;
+  const burst=breakUp(fall,null,tone,random);fall.canvas.remove();falls.delete(fall);scatter(air,burst,layer,0);
+ }
+ function scatter(place:Place,burst:Burst,into:HTMLElement,down:number){
+  const dots=ballScale(),made=canvasOf(burst.width,burst.height,dots);if(!made)return;
+  made.canvas.style.transform='translate('+burst.x+'px,'+(down+burst.y)+'px)';into.append(made.canvas);
   // Painted at once, or there would be a frame with neither the balls nor their pieces.
-  const breaking={...made,burst,scale:dots};ledge.breaking.add(breaking);shatter(ledge,breaking,0);
+  const breaking={...made,burst,scale:dots};place.breaking.add(breaking);shatter(place,breaking,0);
  }
  // Hands a ball over from its edge to the page, just where it is seen: a risen card holds its snow a little higher.
  function letGo(ledge:Ledge,rolling:Rolling){
@@ -308,8 +322,13 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  // Moves a falling ball. It is gone once it is below the window, or has met a focus outline.
  function dropOn(fall:Falling,dt:number){
   const {ball}=fall,before=ball.x,height=ball.y,alive=dropBall(ball,dt),side=Math.sign(ball.speed),wall=(side>0?pageWidth-ball.radius:ball.radius)-fall.x;
-  // Cards reach nearly to the side of the page, where a quick ball would be out of sight at once. It bumps softly and falls on.
-  if((ball.x-wall)*side>0){ball.x=side>0?Math.max(before,wall):Math.min(before,wall);ball.speed*=-BUMP;ball.spin*=-BUMP;}
+  // Cards reach nearly to the side of the page, where a quick ball would be out of sight at once. The faster it
+  // comes, the likelier it breaks there. Otherwise, and beside a focus outline, it bumps softly and falls on.
+  if((ball.x-wall)*side>0){
+   ball.x=side>0?Math.max(before,wall):Math.min(before,wall);
+   if(random()<(Math.abs(ball.speed)-GENTLE)/(HARD-GENTLE)&&besideOutline(fall,ball)===1){smashOnSide(fall);return;}
+   ball.speed*=-BUMP;ball.spin*=-BUMP;
+  }
   // A ball lying further down may be in the way. They break where they touch, however far the step went on.
   const hit=alive?struck(fall,before,height):null;
   if(hit){
@@ -321,11 +340,11 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   fall.beat=1-fall.beat;if(!fall.beat)paintBall(fall.context,ball,fall.scale,tone);
   placeAt(fall,fall.x,fall.y,alpha);
  }
- function shatter(ledge:Ledge,breaking:Breaking,dt:number){
-  const {burst,canvas,context}=breaking;
-  if(!stepBurst(burst,ledge.bank,dt)){canvas.remove();ledge.breaking.delete(breaking);return;}
-  paintBurst(context,burst,breaking.scale);
-  if(besideOutline(ledge,{x:burst.x+burst.width/2,y:burst.y+burst.height/2,radius:burst.width/2})<1)canvas.style.visibility='hidden';
+ function shatter(place:Place,breaking:Breaking,dt:number){
+  const {burst,canvas,context}=breaking,shown=({x,y,size}:Readonly<{x:number;y:number;size:number}>)=>besideOutline(place,{x,y,radius:size});
+  if(!stepBurst(burst,place.bank,dt)){canvas.remove();place.breaking.delete(breaking);return;}
+  // A piece that has met a focus outline is gone for good, or it would show again inside the control.
+  burst.pieces=burst.pieces.filter(piece=>shown(piece)>0);paintBurst(context,burst,breaking.scale,shown);
  }
  function rollOn(ledge:Ledge,rolling:Rolling,dt:number,now:number){
   const {ball}=rolling,before=ball.x,fading=ball.state==='melting',alive=stepBall(ball,ledge.bank,dt,random);
@@ -348,7 +367,8 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  function step(now:number){
   frame=0;const dt=clamp((now-last)/1000,.001,.05);last=now;let oldest:Ledge|null=null;
   for(const fall of falls)dropOn(fall,dt);
-  let moving=falls.size>0;
+  let moving=falls.size+air.breaking.size>0;
+  for(const piece of air.breaking)shatter(air,piece,dt);
   for(const ledge of ledges.values()){
    let busy=ledge.breaking.size>0;
    for(const piece of ledge.breaking)shatter(ledge,piece,dt);
@@ -488,5 +508,5 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   document.addEventListener('transitionrun',lifted,{signal});
  }
  later();
- return()=>{off.abort();changes.disconnect();theme.disconnect();sizes.disconnect();seen.disconnect();cancelAnimationFrame(frame);window.clearTimeout(timer);window.clearTimeout(scanTimer);window.clearTimeout(restTimer);cancelAnimationFrame(followFrame);layer.replaceChildren();ledges.clear();falls.clear();resting.clear();};
+ return()=>{off.abort();changes.disconnect();theme.disconnect();sizes.disconnect();seen.disconnect();cancelAnimationFrame(frame);window.clearTimeout(timer);window.clearTimeout(scanTimer);window.clearTimeout(restTimer);cancelAnimationFrame(followFrame);layer.replaceChildren();ledges.clear();falls.clear();air.breaking.clear();resting.clear();};
 }
