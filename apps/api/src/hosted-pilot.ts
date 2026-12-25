@@ -8,7 +8,7 @@ import {beginPilotCallbackDiagnostic,type CallbackStage} from './auth/callback-d
 import {parseOwnerPrimaryPolicy,ownerPrimaryCursorKey} from './core/owner-primary-productivity';
 import {parseOwnerPrimaryGatewayPolicy} from './core/owner-primary-gateway';
 import type {AdmissionDatabase} from './core/productivity-admission';
-import type {CompositionOptions} from './core/authenticated-application';
+import type {BatchedScopeAuthority} from './core/authenticated-application';
 import {createAssembledApplication,type ReadPorts} from './core/assembled-application';
 import {createWeatherRead} from './modules/weather/weather-route';
 import {createCalendarRead} from './modules/calendar/calendar-route';
@@ -81,11 +81,12 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  const verifier=createRs256OidcVerifier({issuer,clientId:c.clientId,redirectUri:oidc.redirectUri,tokenEndpoint,jwksUri,...(secret===undefined?{}:{clientSecret:secret})},transport,clock,diagnostic?(stage=>diagnostic.mark(verifierStages[stage])):undefined);
  // Exact independently configured owner identity and scope must still match D1.
  // Durable identity mode grants only the existing read-only base, never a domain grant.
- const scopeAuthority:CompositionOptions['scopeAuthority']={async resolve(p,epoch,now){
+ const scopeAuthority:BatchedScopeAuthority={
+ statement:()=>env.DB.prepare('SELECT recipient,authority_epoch,recovery_epoch,config_revision,enabled,reconciled FROM app_owner_scope WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND enabled=1 AND reconciled=1').bind(c.ownerId,c.recipient,c.authorityEpoch,c.recoveryEpoch,c.configRevision),
+ decide(p,epoch,now,r){
  if(p.ownerId!==c.ownerId||p.issuer!==issuer||p.subject!==c.subject||p.revoked!==false||epoch!==c.authorityEpoch||!configCurrent(c,now))return null;
- const rows=await env.DB.batch([env.DB.prepare('SELECT recipient,authority_epoch,recovery_epoch,config_revision,enabled,reconciled FROM app_owner_scope WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND enabled=1 AND reconciled=1').bind(c.ownerId,c.recipient,c.authorityEpoch,c.recoveryEpoch,c.configRevision)]);
- const r=rows[0],row=r?.results?.[0],end=clock(),deadline=c.mode==='owner-read-only'?p.expiresAtMs:Math.min(c.expiresAtMs,p.expiresAtMs);
- if(rows.length!==1||r?.success!==true||!Array.isArray(r.results)||r.results.length!==1||!object(row)||row.recipient!==c.recipient||row.authority_epoch!==c.authorityEpoch||row.recovery_epoch!==c.recoveryEpoch||row.config_revision!==c.configRevision||row.enabled!==1||row.reconciled!==1||!integer(end,0)||end<now||end>=deadline)return null;
+ const row=r?.results?.[0],end=clock(),deadline=c.mode==='owner-read-only'?p.expiresAtMs:Math.min(c.expiresAtMs,p.expiresAtMs);
+ if(r?.success!==true||!Array.isArray(r.results)||r.results.length!==1||!object(row)||row.recipient!==c.recipient||row.authority_epoch!==c.authorityEpoch||row.recovery_epoch!==c.recoveryEpoch||row.config_revision!==c.configRevision||row.enabled!==1||row.reconciled!==1||!integer(end,0)||end<now||end>=deadline)return null;
  return Object.freeze({ownerId:c.ownerId,sessionId:p.sessionId,authorityEpoch:c.authorityEpoch,recipientScope:c.recipient,recoveryEpoch:c.recoveryEpoch,configRevision:c.configRevision,expiresAtMs:deadline,...(displayName===null?{}:{displayName})});
  }};
  // A current independent recorded inventory must be explicitly provisioned in
