@@ -36,7 +36,7 @@ export function LinkIconEditor({link,icons}:{link:Link;icons:LinkIcons}){
   {message&&<p role="status">{message}</p>}
  </div>;
 }
-export function IconImport({directory,icons}:{directory:Directory;icons:LinkIcons}){
+export function IconImport({directory,icons,onSaved}:{directory:Directory;icons:LinkIcons;onSaved:(message:string)=>void}){
  const [open,setOpen]=useState(false),[plan,setPlan]=useState<(IconPlan&{invalid:number})|null>(null),[message,setMessage]=useState('');
  const ticket=useRef(0);
  // A preview belongs to the directory it was made from.
@@ -53,10 +53,11 @@ export function IconImport({directory,icons}:{directory:Directory;icons:LinkIcon
   if(mine!==ticket.current)return;
   setPlan({...found,matches,invalid});
  }
+ const close=()=>{ticket.current++;setPlan(null);setMessage('');setOpen(false);};
  async function attach(){
   if(!plan)return;
   setMessage('');
-  if(await icons.save(plan.matches.map(m=>({linkId:m.link.id,icon:m.icon})))){setPlan(null);showToast('Icons saved.');}
+  if(await icons.save(plan.matches.map(m=>({linkId:m.link.id,icon:m.icon})))){close();onSaved('Icons saved.');}
   else setMessage('Not every icon was saved. At most '+ICON_LIMITS.links+' links can have one. Importing the file again is safe.');
  }
  if(!open)return <button type="button" onClick={()=>setOpen(true)}>Import icons</button>;
@@ -67,7 +68,7 @@ export function IconImport({directory,icons}:{directory:Directory;icons:LinkIcon
    {plan.matches.length>0&&<ul className="gw-icon-preview">{plan.matches.map(m=><li key={m.link.id}><TileIcon name={m.link.label} src={m.icon}/>{m.link.label}{icons.icons.has(m.link.id)&&<small> (replaces the current icon)</small>}</li>)}</ul>}
    {plan.unmatched.length>0&&<details><summary>Unmatched addresses</summary><ul>{plan.unmatched.map(url=><li key={url}>{url}</li>)}</ul></details>}
    <button type="button" disabled={icons.busy||!plan.matches.length} onClick={()=>void attach()}>Attach {plan.matches.length} icons</button></>}
-  <button type="button" disabled={icons.busy} onClick={()=>{ticket.current++;setPlan(null);setMessage('');setOpen(false);}}>Close</button>
+  <button type="button" disabled={icons.busy} onClick={close}>Close</button>
   {message&&<p role="status">{message}</p>}
  </section>;
 }
