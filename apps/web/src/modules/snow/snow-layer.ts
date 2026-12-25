@@ -49,10 +49,12 @@ const sharpness=()=>clamp(window.devicePixelRatio||1,1,2);
 export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  const root=layer.closest<HTMLElement>('.pcc-workspace'),body=root?.querySelector<HTMLElement>('.ws-body');
  if(!root||!body)return()=>{};
+ // Every page is a section of the main area, and only the one that is open is shown.
+ const openPage=()=>body.querySelector('.ws-main>section:not([hidden])');
  const ledges=new Map<HTMLElement,Ledge>(),passed=new WeakSet<HTMLElement>(),falls=new Set<Falling>(),resting=new Map<Rolling,Ledge>(),began=performance.now(),random=seeded(Date.now()|0);
  // The arrangement changes from day to day.
  const choose=seeded(Math.floor(Date.now()/DAY)*7919);
- let frame=0,timer=0,scanTimer=0,restTimer=0,followFrame=0,last=0,grewAt=0,scale=1,tone:Tone=TONES.light,pageX=0,pageY=0,pageWidth=0,bottom=0,held:{ledge:Ledge;rolling:Rolling}|null=null,pointer:{x:number;y:number;at:number}|null=null,press:{x:number;y:number}|null=null,rolled=false,outline:Spot|null=null,path=location.pathname;
+ let frame=0,timer=0,scanTimer=0,restTimer=0,followFrame=0,last=0,grewAt=0,scale=1,tone:Tone=TONES.light,pageX=0,pageY=0,pageWidth=0,bottom=0,held:{ledge:Ledge;rolling:Rolling}|null=null,pointer:{x:number;y:number;at:number}|null=null,press:{x:number;y:number}|null=null,rolled=false,outline:Spot|null=null,page=openPage();
  const readTone=()=>{tone=TONES[getComputedStyle(root).colorScheme.includes('dark')?'dark':'light'];};
  const readScale=()=>{scale=sharpness();};
  const readBottom=()=>{bottom=window.scrollY+window.innerHeight-pageY;};
@@ -212,9 +214,10 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
    put(ledge);layer.append(box);ledges.set(host,ledge);seen.observe(box);sizes.observe(host);
   }
   follow();planSeen();giveWay();
-  // The header is on every page, but a ball left on it belongs to the page it was made on.
-  const moved=path!==location.pathname;path=location.pathname;
-  for(const [rolling,ledge] of resting)if(moved)melt(rolling.ball);else if(hides(ledge,rolling))meltSoon(rolling.ball);
+  // The header is on every page, but a ball left on it belongs to the page it was made on. Another tab, list or day of
+  // the same page has its own address too, and leaves the balls where they are.
+  const before=page;page=openPage();
+  for(const [rolling,ledge] of resting)if(page!==before)melt(rolling.ball);else if(hides(ledge,rolling))meltSoon(rolling.ball);
   tidy();
  }
  const planSeen=()=>{for(const ledge of ledges.values())if(ledge.visible&&!ledge.planned)plan(ledge);};
@@ -258,7 +261,8 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   for(const {ball:{x:at,radius,state}} of balls)if(state==='resting')for(let x=Math.max(0,Math.ceil(at-radius)),end=Math.min(bank.width-1,at+radius);x<=end;x++)goal[x]=Math.min(goal[x]!,radius-Math.sqrt(Math.max(0,radius*radius-(x-at)**2)));
   ledge.grownAt=performance.now();ledge.waitUntil=ledge.grownAt+REST_MS;ledge.span=REFILL;
  }
- const hides=(ledge:Ledge,{ball}:Rolling)=>{const box=ledge.box.getBoundingClientRect();return !ledge.box.hidden&&hidesContent(body!,ledge.host,box.left+ball.x,box.top+ROOM+ball.y,ball.radius);};
+ // Whether a ball may not stay: it covers something, or its edge is no longer shown.
+ const hides=(ledge:Ledge,{ball}:Rolling)=>{const box=ledge.box.getBoundingClientRect();return ledge.box.hidden||hidesContent(body!,ledge.host,box.left+ball.x,box.top+ROOM+ball.y,ball.radius);};
  // Lets go of the balls that no longer rest. They are pushed, melting or gone.
  function tidy(){for(const [rolling,ledge] of resting)if(rolling.ball.state!=='resting'){resting.delete(rolling);fit(ledge);wake();}}
  function takeAway(ledge:Ledge,rolling:Rolling){rolling.canvas.remove();ledge.balls.delete(rolling);resting.delete(rolling);if(held?.rolling===rolling)held=null;}
