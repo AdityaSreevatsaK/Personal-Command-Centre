@@ -140,8 +140,8 @@ function grade(from:(band:'raised'|'slight'|'high'|'veryHigh')=>boolean,low:bool
  return low?LOW:inside??{level:'good',label:'Normal'};
 }
 function rateInside(above:boolean,below:boolean):Rating{
- if(above)return {level:'caution',label:'Above your range'};
- return below?{level:'caution',label:'Below your range'}:{level:'good',label:'Good'};
+ if(above)return {level:'caution',label:'Above range'};
+ return below?{level:'caution',label:'Below range'}:{level:'good',label:'Good'};
 }
 export function rateSugar(value:number,metric:Sugar,own:Own={}):Rating{
  const range=metric==='rbs'?own.rbsRange:own.ranges?.[metric],inside=range?rateInside(value>range.high,value<range.low):null;

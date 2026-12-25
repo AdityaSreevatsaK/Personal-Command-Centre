@@ -1,21 +1,23 @@
 // Blood sugar and blood pressure: the latest readings, their trends and their words.
 import React from 'react';
 import type {Vital,WellnessDay} from '../../../../api/src/modules/health/wellness';
-import {afterEating,buildSeries,carriedIn,formatDay,formatPressure,formatValue,latestPressure,ratePressure,rateSugar,rangeStart,summarise,type Own,type Rating,type WellnessRange} from './wellness-series';
+import {afterEating,buildSeries,carriedIn,formatDay,formatPressure,formatValue,latestPressure,ratePressure,rateSugar,rangeStart,summarise,type Own,type Rating,type Sugar,type WellnessRange} from './wellness-series';
 import {WellnessChart} from './WellnessChart';
-const SUGAR=[{metric:'fbs',name:'FBS',full:'Fasting (FBS)'},{metric:'pp',name:'PP',full:'Post meal (PP)'},{metric:'rbs',name:'RBS',full:'Random (RBS)'}] as const,PRESSURE=['systolic','diastolic'] as const;
+export const SUGAR=[{metric:'fbs',name:'FBS',full:'Fasting (FBS)'},{metric:'pp',name:'PP',full:'Post meal (PP)'},{metric:'rbs',name:'RBS',full:'Random (RBS)'}] as const;
+const PRESSURE=['systolic','diastolic'] as const;
 export const hasSugar=(day:WellnessDay)=>SUGAR.some(({metric})=>day[metric]!==undefined);
 export const hasPressure=(day:WellnessDay)=>day.systolic!==undefined;
 export function Level({rating}:{rating:Rating}){return <span className="wellness-level" data-level={rating.level}>{rating.label}</span>;}
 export function Figure({label,value,detail,note,rating=null}:{label:string;value:string;detail?:string|undefined;note?:string|undefined;rating?:Rating|null}){return <div className="wellness-figure"><dt>{label}</dt><dd>{value}{rating&&<Level rating={rating}/>}{detail&&<small>{detail}</small>}{note&&<small>{note}</small>}</dd></div>;}
 // The readings of a day in words, for questions that must name what they change.
 export const vitalsText=(day:WellnessDay)=>SUGAR.map(({metric,name})=>day[metric]===undefined?'':' '+name+': '+formatValue(day[metric]!,metric)+'.').join('')+(hasPressure(day)?' Blood pressure: '+formatPressure(day.systolic!,day.diastolic!)+'.':'')+(day.log?' Readings with a time or tags: '+day.log.length+'.':'');
-export function SugarCell({day,own}:{day:WellnessDay;own:Own}){
- if(!hasSugar(day))return <>Not recorded</>;
- return <>{SUGAR.map(({metric,name})=>{const value=day[metric];if(value===undefined)return null;return <span key={metric} className="wellness-vital">{name} {value}<Level rating={rateSugar(value,metric,own)}/></span>;})}</>;
+// A dash for the eye, words for a screen reader.
+export const Missing=()=><><span aria-hidden="true">–</span><span className="wellness-hidden">Not recorded</span></>;
+export function SugarCell({value,metric,own}:{value:number|undefined;metric:Sugar;own:Own}){
+ return value===undefined?<Missing/>:<span className="wellness-vital">{value}<Level rating={rateSugar(value,metric,own)}/></span>;
 }
 export function PressureCell({day,own}:{day:WellnessDay;own:Own}){
- if(!hasPressure(day))return <>Not recorded</>;
+ if(!hasPressure(day))return <Missing/>;
  return <span className="wellness-vital">{day.systolic}/{day.diastolic}<Level rating={ratePressure(day.systolic!,day.diastolic!,own)}/></span>;
 }
 // Stays on the page, empty, so that a screen reader announces the text when a reading brings it up.

@@ -277,9 +277,9 @@ test('own ranges are saved, kept by an older page, removed on request and refuse
 test('own ranges rate sugar and pressure inside the general limits, which stay the same without them',()=>{
  const {RANGE_LIMITS}=require('../.build/apps/api/src/modules/health/wellness'),{parsePressureRange}=require('../.build/apps/web/src/modules/health/wellness-series');
  const range=(low,high)=>({low,high}),own={ranges:{fbs:range(80,115),pp:range(90,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}};
- a.deepEqual([69,70,80,115,116,125,126,180,250].map(x=>rateSugar(x,'fbs',own).label),['Low','Below your range','Good','Good','Above your range','Above your range','Slightly high','High','Very high']);
- a.deepEqual([69,89,130,131,199,200,250,300].map(x=>rateSugar(x,'pp',own).label),['Low','Below your range','Good','Above your range','Above your range','Slightly high','High','Very high']);
- a.deepEqual([[100,65],[130,84],[131,70],[99,70],[125,59],[135,59],[140,70],[150,55],[160,70],[120,110]].map(([s,d])=>ratePressure(s,d,own).label),['Good','Good','Above your range','Below your range','Low','Low','Slightly high','Slightly high','High','Very high']);
+ a.deepEqual([69,70,80,115,116,125,126,180,250].map(x=>rateSugar(x,'fbs',own).label),['Low','Below range','Good','Good','Above range','Above range','Slightly high','High','Very high']);
+ a.deepEqual([69,89,130,131,199,200,250,300].map(x=>rateSugar(x,'pp',own).label),['Low','Below range','Good','Above range','Above range','Slightly high','High','Very high']);
+ a.deepEqual([[100,65],[130,84],[131,70],[99,70],[125,59],[135,59],[140,70],[150,55],[160,70],[120,110]].map(([s,d])=>ratePressure(s,d,own).label),['Good','Good','Above range','Below range','Low','Low','Slightly high','Slightly high','High','Very high']);
  // The widest allowed range ends exactly where the general Low and Slightly high begin.
  for(const key of ['fbs','pp']){const {min,max}=RANGE_LIMITS[key];a.deepEqual([min-1,min,max,max+1].map(x=>rateSugar(x,key).label),['Low','Normal','A little raised','Slightly high'],key);}
  const {systolic:s,diastolic:d}=RANGE_LIMITS;
@@ -319,7 +319,7 @@ test('random sugar has the after-meal bands, and an own range replaces only Norm
  const {afterEating}=require('../.build/apps/web/src/modules/health/wellness-series');
  a.deepEqual([69,70,139,140,199,200,249,250,299,300].map(x=>rateSugar(x,'rbs').label),['Low','Normal','Normal','A little raised','A little raised','Slightly high','Slightly high','High','High','Very high']);
  const labels=(low,high)=>[69,70,low-1,low,high,high+1,199,200,250,300].map(x=>rateSugar(x,'rbs',{rbsRange:{low,high}}).label);
- a.deepEqual(labels(90,120),['Low','Below your range','Below your range','Good','Good','Above your range','Above your range','Slightly high','High','Very high']);
+ a.deepEqual(labels(90,120),['Low','Below range','Below range','Good','Good','Above range','Above range','Slightly high','High','Very high']);
  a.deepEqual(labels(70,199),['Low','Good','Low','Good','Good','Slightly high','Good','Slightly high','High','Very high'],'the widest range never hides the general labels outside it');
  a.deepEqual([afterEating(139,{}),afterEating(140,{}),afterEating(199,{}),afterEating(200,{}),afterEating(160,{rbsRange:{low:90,high:120}})].map(Boolean),[false,true,true,false,false]);
 });
@@ -466,7 +466,7 @@ test('the doctor sheet prints every logged reading with a day value its log does
 test('each reading is counted and named by its own range on the recap and the doctor sheet',()=>{
  const range=(low,high)=>({low,high}),own={rbsRange:range(125,140),ranges:{fbs:range(80,110),pp:range(100,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}};
  // The same number is outside two of the ranges and inside the third.
- a.deepEqual(['fbs','pp','rbs'].map(metric=>rateSugar(120,metric,own).label),['Above your range','Good','Below your range']);
+ a.deepEqual(['fbs','pp','rbs'].map(metric=>rateSugar(120,metric,own).label),['Above range','Good','Below range']);
  const days=[{date:'2026-12-20',weightG:null,steps:null,fbs:120,pp:120,rbs:120},{date:'2026-12-23',weightG:null,steps:null,fbs:95,systolic:129,diastolic:82,log:[{at:'07:00',tags:[],fbs:112},{at:'08:00',tags:[],fbs:95,bp:[[132,84],[126,80]]}]}];
  const said=own=>weekRecap(days,'2026-12-24',own).blocks.map(({name,notes})=>[name,notes.find(note=>note.includes('outside'))]);
  a.deepEqual(said({}),[['Blood pressure',undefined],['Blood sugar',undefined]]);
