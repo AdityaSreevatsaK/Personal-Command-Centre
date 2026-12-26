@@ -88,6 +88,8 @@ await (async()=>{
 
 It converts 15 items, then the fingerprints of 40 earlier saves, in each request. Every request is one transaction that changes all of its rows or none, is refused while a save is unsettled, and replaces an item only if it is exactly as it was read, so no edit is lost. Stopping is safe: both forms work together, and running it again goes on with what is left. It is done when it ends with `finished` and the address in step 4 shows `"ready":0`. A `problems` count above 0 means that many stored items could not be converted exactly; they were left as they were.
 
+Then open the homepage and the planner a few times. Opening a sealed item takes the Worker about 0.04 ms (measured in the local Workers runtime), and the homepage opens every task and goal that is not deleted, completed ones included. With a few hundred of them, watch the CPU time of these requests against the plan's limit.
+
 A saved change used to keep a SHA-256 fingerprint of what was typed, which would let someone who holds the database test guesses at a title. With the switch on, a mark that depends on the key is stored instead, and the `digests` part replaces the earlier ones.
 
 What stays readable: due date, priority, status, ids, revisions, times, and how long the text roughly is. Backups and D1 Time Travel from before the conversion still hold the plain text until they are deleted or expire.

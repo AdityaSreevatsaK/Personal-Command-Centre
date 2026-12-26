@@ -25,7 +25,9 @@ function encode(bytes:Uint8Array):string{
  return btoa(text).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
 function decode(text:string):Uint8Array{
- const bytes=Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+ // A loop, because Uint8Array.from with a callback costs more here than the decryption itself.
+ const raw=atob(text.replace(/-/g,'+').replace(/_/g,'/')),bytes=new Uint8Array(raw.length);
+ for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
  if(encode(bytes)!==text)throw invalid();return bytes;
 }
 export async function createPrivateRecordBox(rawKey:unknown):Promise<PrivateRecordBox|null>{
