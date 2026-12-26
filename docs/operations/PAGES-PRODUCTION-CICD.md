@@ -70,8 +70,8 @@ Both are off after the release, and **each can be activated without the other**:
 | Step | What happens | Needs the owner's approval |
 | --- | --- | --- |
 | 1 | Release the code once for both. Confirm in production that nothing changed, and that protected master, which runs the gate, lists 0019, 0020 and the four email secret names | The merge and the manual deployment run |
-| 2 | Keep at least one note, then [prove the saved key](#proving-the-saved-key) offline. If the ids differ, stop here; the email can still go ahead while nothing is sealed | None. Only the owner enters the key |
-| 3 | Back up D1, apply only 0019 and run the gate ([steps 4 to 6](#encrypting-planner-text-not-activated)), then the dry run and a sample task | The remote backup and applying 0019 |
+| 2 | Confirm that 0011, the optional table for notes, is live. If not, back up D1 and apply it first ([private records](#switching-on-private-records-notes-prompts-wellness)). Keep at least one note, then [prove the saved key](#proving-the-saved-key) offline. If the ids differ, stop here; the email can still go ahead while nothing is sealed | Any remote read to check for 0011; if it is missing, the remote backup and applying it. Only the owner enters the key |
+| 3 | Back up D1, apply only 0019 and run the gate ([steps 4 to 6](#encrypting-planner-text-not-activated)), then the dry run and a sample task. Without 0011 and a note, new saves would be sealed, but the dry run would say `"keyProven":false` and the conversion would answer 409 | The remote backup and applying 0019 |
 | 4 | Convert the earlier items until `"done":true` ([step 7](#encrypting-planner-text-not-activated)), then decide how long to keep the plain-text backup | The conversion |
 | 5 | Back up D1 again, apply only 0020 in a new folder and run the gate ([step 3](#activation)) | The remote backup and applying 0020 |
 | 6 | Create the Gmail account and app password, enter the four Pages secrets, let the next protected release publish them, and save the Actions secret ([steps 4 to 8](#activation)) | The account, the secrets and that release |
@@ -199,7 +199,7 @@ Keep the backup in the encrypted folder until both pages are confirmed, then del
 
 ### Rolling back
 
-- To switch the features off, run `node $wrangler pages secret delete PCC_PRIVATE_DATA_KEY --project-name taiyou-home`; it applies from the next deployment. Keep the tables and the key: the stored records stay sealed and can be read again with the same key.
+- To switch the features off, run `node $wrangler pages secret delete PCC_PRIVATE_DATA_KEY --project-name taiyou-home`; it applies from the next deployment. Keep the tables and the key: the stored records stay sealed and can be read again with the same key. **Do not delete it once planner items are sealed**, until [they have been opened again](#going-back-to-a-release-without-this-code): any list with a sealed item would answer 503 and every save would be refused. Entering the same key again and redeploying recovers it.
 - If `apply` fails, run the two step 4 queries. The gate accepts a file that is recorded and whose tables exist, and denies a table without its history row or the reverse. Do not rerun until the cause is known.
 - Removing the tables destroys data and needs separate approval. Only while all four are empty: drop `wellness_record`, `wellness_receipt`, `wellness_profile` and `private_record` in that order, then delete the 0011 and 0012 rows from `d1_migrations`.
 - Restoring the backup, or D1 Time Travel, also discards every later write to tasks, goals and links. Treat it as a last resort with separate approval.
@@ -246,7 +246,7 @@ Cost: six runs a day, about 186 a month, each billed as one minute if billing ap
 
 The request cannot choose the recipient, the sender or the content. The Worker speaks SMTP over TLS to `smtp.gmail.com:465` with a Google app password, through Workers TCP sockets and without a new dependency.
 
-The route answers 404 until all four Pages secrets below and `PCC_OWNER_PRIMARY_TASKS_POLICY` are valid. Without the table it sends nothing. Each slot is claimed in `pcc_task_email_slot` before sending, so a repeated or simultaneous call sends nothing. A send that certainly failed releases the claim, so the next attempt can send, unless the database also fails: then the slot stays claimed, nothing is sent twice, and the next slot covers what is still due. A send with an unknown outcome keeps the claim: an email can be missed, but is not sent twice.
+The route answers 404 until all four Pages secrets below and `PCC_OWNER_PRIMARY_TASKS_POLICY` are valid. Without the table it sends nothing. Each slot is claimed in `pcc_task_email_slot` before sending, so a repeated or simultaneous call sends nothing. A send that certainly failed releases the claim, so the next attempt can send, unless the database also fails: then the slot stays claimed, nothing is sent twice, and the next slot covers what is still due. The same happens if the database stores a claim but its reply is lost: that attempt fails without sending, the spare attempts answer 204, and that slot's email is not sent. A send with an unknown outcome keeps the claim: an email can be missed, but is not sent twice.
 
 ### Timing
 
