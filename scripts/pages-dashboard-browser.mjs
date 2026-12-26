@@ -277,6 +277,9 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('document.querySelector("h1")?.textContent==="Overview"'));await nav('News');await until(()=>visible('Synthetic High Court orders river survey'));await nav('Notifications');await until(()=>visible('fixture-deadline-second'));
    await b.run('history.back();true');await until(()=>b.run('location.pathname==="/news"&&document.title==="TH - News"'));await until(()=>visible('Synthetic High Court orders river survey'));
    await b.run('history.forward();true');await until(()=>b.run('location.pathname==="/notifications"&&document.title==="TH - Notifications"'));await until(()=>visible('fixture-deadline-second'));
+   // The arrow leaves the screen in one press, past the tabs chosen on it.
+   await nav('Festivals');for(const tab of ['major','other']){const link='document.querySelector(\'a.ws-view[href="/festivals/'+tab+'"]\')';await until(()=>b.run('!!'+link));await b.run(link+'.click();true');await until(()=>b.run('location.pathname==="/festivals/'+tab+'"'));}
+   await b.run('document.querySelector("a.ws-back").click();true');await until(()=>b.run('location.pathname==="/notifications"&&document.title==="TH - Notifications"'));
    await b.run('document.querySelector("a.ws-back").click();true');await until(()=>b.run('location.pathname==="/news"&&document.title==="TH - News"'));
    await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('location.pathname==="/"&&document.querySelector(".home-overview")?.dataset.overview==="ready"'));
    assert.equal(await b.run('(()=>{const card=document.querySelector(".home-today");return card?.innerText.includes("fixture-deadline-second")&&Number(card.querySelector(".home-priority-counts strong")?.textContent)>0})()'),true);

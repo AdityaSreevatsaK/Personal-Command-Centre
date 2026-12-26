@@ -100,7 +100,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const pageFocus=useRef(new Map<string,RouteFocus|null>());
  if(selected)pageFocus.current.set(selected,route.focus??null);
  const destinations=catalogue.filter(item=>pages.some(page=>page.id===item.id));
- useHistoryDepth();
+ const currentScreen=()=>resolveWorkspaceRoute(address(),views.map(page=>page.id)).id;
+ useHistoryDepth(currentScreen);
  useEffect(()=>{const sync=()=>setLocation(previous=>{const next=address();return next.pathname===previous.pathname&&next.hash===previous.hash?previous:next;});const events=['popstate','hashchange',LOCATION_EVENT];for(const name of events)window.addEventListener(name,sync);sync();return()=>{for(const name of events)window.removeEventListener(name,sync);};},[]);
  useEffect(()=>{if(route.replace&&window.location.pathname===location.pathname&&window.location.hash===location.hash)navigate(route.href,true);},[location,route.href,route.replace]);
  // Retain visited ordinary planner/receipt state. History navigation
@@ -116,7 +117,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
   const link=event.target.closest('a');
   if(!link?.hasAttribute('href')||link.target||link.origin!==window.location.origin||link.search||link.hash||!isAppPath(link.pathname))return;
   event.preventDefault();navigate(link.pathname);
-  if(resolveWorkspaceRoute(address(),views.map(page=>page.id)).id!==selected)window.scrollTo(0,0);
+  if(currentScreen()!==selected)window.scrollTo(0,0);
  };
  // An already selected destination only closes the menu on a plain click.
  const closeCurrent=(id:string,event:React.MouseEvent<HTMLAnchorElement>)=>{if(selected===id&&plainWorkspaceClick(event))navigation.current?.close();};

@@ -27,7 +27,7 @@ Paths carry record ids, dates and filter names. The one exception is `<profile>`
 
 Anything that shows another view is a real link, so it can be opened in a new tab or window; a plain click changes the view without a reload, and controls that only act stay buttons. Tabs and pills use `ViewLink`, which marks the selected one with `aria-current`, so a style for those buttons must also cover `a.ws-view`. Dropdowns cannot offer links.
 
-Inner pages: the header shows only the Taiyou Home link. A Back link above the page content returns to the previous in-app page, or to the homepage when the page was opened directly. The page name remains a level-one heading, visually hidden where the page already shows its own.
+Inner pages: the header shows only the Taiyou Home link. A Back link above the page content returns to the previous screen in one press, however many tabs, filters, people, periods, days or items were chosen since, and that screen opens as it was left. It goes to the homepage when there is no earlier screen, or when the browser has already dropped it from a very long history. The browser's own Back and Forward still step through each choice. The page name remains a level-one heading, visually hidden where the page already shows its own.
 
 
 Follow-on: optional validated owner-scoped presentation configuration supplied through the existing signed session-scope response only. No public identity or new GET, no local persistent name cache. Missing/malformed/foreign scope remains neutral. Production binding must be permitted by exact reviewed release control before provisioning. Footer uses the IST year. Calendar sources are deduplicated by exact URL with per-row numbered references.
