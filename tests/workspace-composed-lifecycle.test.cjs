@@ -10,7 +10,7 @@ function fixture(t){
  const csrf='A'.repeat(43),calls=[],factoriesCalled=[];
  let taskReply=async()=>Response.json({ok:true,data:{items:[{id:'synthetic-task'}],nextCursor:null}});
  const transport=async(path,init)=>{
-  calls.push([path,init.method]);a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');a.ok(init.redirect==='error'||path==='/api/v1/session/getSessionScope'&&init.redirect==='manual');
+  calls.push([path,init.method]);a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');a.equal(init.redirect,'error');
   if(path==='/api/v1/auth/session')return signed?Response.json({authenticated:true,csrf,expiresAtMs}):new Response(null,{status:401});
   if(path==='/api/v1/me')return signed?Response.json({ok:true,data:{csrf,expiresAtMs,capabilities}}):new Response(null,{status:401});
   if(path==='/api/v1/auth/logout'){signed=false;return new Response(null,{status:204});}
