@@ -1,0 +1,9 @@
+/* The fold under a news card: one quiet line, which opens in place. */
+.news-reports{min-width:0;font-size:12px}
+.pcc-workspace .intel-editorial .news-reports button{display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:4px 0;border:0;border-radius:4px;background:none;color:var(--accent);font-size:12px;font-weight:600}
+.news-reports button::before{content:'';flex:none;width:5px;height:5px;margin-inline:2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.news-reports button[aria-expanded=true]::before{transform:rotate(45deg)}
+.pcc-workspace .intel-editorial .news-reports button:hover{text-decoration:underline;text-underline-offset:3px}
+.news-reports ul{display:grid;gap:10px;margin:4px 0 0;padding:2px 0 2px 12px;border-left:2px solid var(--border);list-style:none}
+.news-reports a{font-size:13px;line-height:1.4}
+@media(any-pointer:coarse){.pcc-workspace .intel-editorial .news-reports button{min-height:44px}}
