@@ -4,7 +4,7 @@ const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-reco
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
 const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,latestPressure,rangeStart,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
-const {weightFacts,stepFacts,sugarFacts,pressureFacts,sugarNote,pressureNote}=require('../.build/apps/web/src/modules/health/wellness-facts');
+const {weightFacts,stepFacts,sideFacts,sugarFacts,pressureFacts,sugarNote,pressureNote}=require('../.build/apps/web/src/modules/health/wellness-facts');
 const {findProfile}=require('../.build/apps/web/src/modules/health/wellness-profile');
 const {oddValues,oddTargets,oddImport,slipHint}=require('../.build/apps/web/src/modules/health/wellness-outliers');
 const {createWellnessClient}=require('../.build/apps/web/src/modules/health/wellness-client');
@@ -427,7 +427,7 @@ test('sugar and pressure points are real readings over any period, never weekly 
  a.deepEqual(headline(summarise(days,'systolic','all',today),'systolic'),{value:122,note:'29 Jun 2026',average:125});
 });
 test('the line under each graph states saved facts, names an older day and links to what is not set',()=>{
- const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-12-24',from='2026-12-18',general='Levels follow a general guide, not medical advice',said=facts=>facts.map(({text,link})=>(link?'> ':'')+text),range=(low,high)=>({low,high});
+ const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-12-24',from='2026-12-18',said=facts=>facts.map(({text,link})=>(link?'> ':'')+text),range=(low,high)=>({low,high});
  const body=(heightMm,targetWeightG)=>({heightMm,targetWeightG}),weight=(days,own)=>said(weightFacts(days,own,from,today)),weighed=weightG=>[day('2026-12-20',{weightG})];
  a.deepEqual(weight(weighed(64000),body(1700,62000)),['BMI 22.1, Healthy','2 kg above target']);
  a.deepEqual([61500,62000,62004].map(grams=>weight(weighed(grams),body(1700,62000))[1]),['0.5 kg below target','At target','At target']);
@@ -444,14 +444,27 @@ test('the line under each graph states saved facts, names an older day and links
  // One kind out of range, without a range or read before the period is named by itself, never hidden by the others.
  a.deepEqual(sugar([day('2026-12-02',{pp:120}),day('2026-12-20',{fbs:111,rbs:79})]),['Fasting (FBS): above your range','Latest Post meal (PP), 2 Dec 2026: 120 mg/dL, Good, in your range','Random (RBS): below your range']);
  a.deepEqual(sugar([day('2026-12-20',{fbs:95,pp:120})],{ranges:{fbs:own.ranges.fbs}}),['Fasting (FBS): in your range','Post meal (PP): by the general guide']);
- a.deepEqual([sugar([day('2026-12-20',{fbs:95})],{}),pressure(120,80,{})],[[general],[general]]);
+ a.deepEqual([sugar([day('2026-12-20',{fbs:95})],{}),pressure(120,80,{})],[[],[]]);
  a.deepEqual([pressure(130,84),pressure(131,60),pressure(120,60),pressure(120,80,own,'2026-12-02')],[['Latest reading in your range'],['Latest reading above your range'],['Latest reading below your range'],['Latest blood pressure, 2 Dec 2026: 120/80 mmHg, Good','Latest reading in your range']]);
  // A reading from before the period is stated in full without own ranges too, and a note always names its reading.
  const old=[day('2026-12-02',{fbs:190}),day('2026-12-03',{rbs:150}),day('2026-12-04',{systolic:150,diastolic:95})];
- a.deepEqual(sugar(old,{}),['Latest Fasting (FBS), 2 Dec 2026: 190 mg/dL, High','Latest Random (RBS), 3 Dec 2026: 150 mg/dL, A little raised',general]);
- a.deepEqual(said(pressureFacts(old,{},from,today)),['Latest blood pressure, 4 Dec 2026: 150/95 mmHg, Slightly high',general]);
+ a.deepEqual(sugar(old,{}),['Latest Fasting (FBS), 2 Dec 2026: 190 mg/dL, High','Latest Random (RBS), 3 Dec 2026: 150 mg/dL, A little raised']);
+ a.deepEqual(said(pressureFacts(old,{},from,today)),['Latest blood pressure, 4 Dec 2026: 150/95 mmHg, Slightly high']);
  a.deepEqual([sugarNote(old,{},from,today),sugarNote(old,{},'2026-12-01',today),sugarNote(old.slice(0,1),{},from,today)],['Random (RBS) on 3 Dec 2026: 140 to 199 can be normal soon after eating.','Random (RBS): 140 to 199 can be normal soon after eating.',undefined]);
  a.deepEqual([pressureNote(old,{},from,today),pressureNote(old,{},'2026-12-01',today)],['Blood pressure on 4 Dec 2026: one reading. A few over a week tell you more.','Blood pressure: one reading. A few over a week tell you more.']);
+});
+test('the facts beside the graphs are the last weight, both targets and the streaks, each dated when it is not current',()=>{
+ const day=(date,weightG,steps)=>({date,weightG,steps}),today='2026-12-24',own={targetWeightG:62000,targetSteps:12000},side=(days,profile=own,on=today)=>sideFacts(days,profile,on).map(({value,short,note,link})=>(link?'> ':'')+value+(short?' ('+short+')':'')+(note?', '+note:''));
+ const walked=[day('2026-12-01',70000,9999),day('2026-12-21',null,11999),day('2026-12-22',null,12000),day('2026-12-23',null,12000),day('2026-12-24',64250,300)];
+ a.deepEqual(side(walked),['64.25 kg','62 kg','2 days (2)','3 days (3)']);
+ a.deepEqual(side([day('2025-12-30',64000,null),day('2026-12-20',null,10000)],{targetWeightG:null,targetSteps:null}),['64 kg, 30 Dec 2025','> Set target','> Set step target (Set)','1 day (1), to 20 Dec']);
+ a.deepEqual([side([]),side([day('2026-12-23',61000,9999)])],[['None yet (–)','62 kg','None yet (–)','None yet (–)'],['61 kg, 23 Dec','62 kg','0 days (0)','0 days (0)']]);
+ // Today can count for Momentum while the Target streak still stands at an older day.
+ a.deepEqual(side([day('2026-12-20',null,12000),day('2026-12-24',null,10000)]).slice(2),['1 day (1), to 20 Dec','1 day (1)']);
+ // Early in January a day in December needs no year.
+ a.deepEqual(side([day('2026-12-28',61000,12000)],own,'2027-01-05'),['61 kg, 28 Dec','62 kg','1 day (1), to 28 Dec','1 day (1), to 28 Dec']);
+ // The line under the steps graph gives the same Target streak.
+ for(const days of [walked,[day('2026-12-20',null,12000)]]){const {value,note}=sideFacts(days,own,today)[2];a.equal(stepFacts(days,own.targetSteps,today)[0].text,'Target streak'+(note?' up to '+note.slice(3)+' 2026':'')+': '+value);}
 });
 test('the doctor sheet lists every reading in the chosen dates, both ends included, and nothing outside them',()=>{
  const start=Date.parse('2026-01-01'),days=Array.from({length:400},(_,i)=>({date:new Date(start+i*86400000).toISOString().slice(0,10),weightG:i%2?60000+i:null,steps:i%5?null:i,...(i%3?{}:{fbs:100+i}),...(i%4?{}:{systolic:120,diastolic:40+i%100})}));
