@@ -63,6 +63,18 @@ Rolling back the application code is safe: older code ignores the table and show
 
 Once the table exists, a gate that does not list 0016 stops every release with a history error, so never revert that pin. Rolling back the application code is safe: older code does not know the table or the kind, so bills disappear from view, stay sealed and return with the newer code. Removing the table destroys the bills and needs separate approval.
 
+## Switching on Workouts
+
+[0018_wellness_workouts.sql](../../migrations/optional/0018_wellness_workouts.sql) adds one table and its index, and does not change the release stage. It needs the Wellness tables (0012) and uses the existing `PCC_PRIVATE_DATA_KEY`. Number 0017 is reserved for a change that is not merged, and the gate accepts the gap. The owner runs or approves each step, in this order:
+
+1. Release the code. It is safe before the table exists: Workouts says that it is not set up yet, and the rest of Wellness is unaffected. The release changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once.
+2. Confirm that the release is verified in production and that protected master, which runs the gate, lists 0018. An older gate stops every release once the table exists.
+3. Back up D1, then stage and apply only this file with the steps for [private records](#switching-on-private-records-notes-prompts-wellness) in a new folder. Expect only 0018 as pending, then 0018 in `d1_migrations`, the `wellness_workout` table and the `wellness_workout_month` index.
+4. Run the release gate and expect `PCC_PRODUCTION_SCHEMA_COMPATIBLE`.
+5. Reload Wellness. No new deployment is needed. Add a sample workout, reload, then delete it.
+
+Never revert the pin while the table exists. Rolling back the application code is safe: older code does not know the table or its kinds, so workouts disappear from view, stay sealed and return with the newer code. Removing the table destroys the workouts and needs separate approval; drop it before `wellness_profile`, which it refers to.
+
 ## Switching on private records (Notes, Prompts, Wellness)
 
 [0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.
