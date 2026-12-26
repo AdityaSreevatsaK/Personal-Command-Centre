@@ -10,7 +10,7 @@ import {noBlockingAttempts} from './productivity-attempt-integrity';
 import {executeCapturedD1Productivity} from './productivity-d1';
 import {targetRead} from './productivity-d1-batch';
 import type {DecodedMutation} from './productivity-command';
-import {createPersistentProductivityRead,type RoundGuard} from '../modules/productivity/read-storage';
+import {createPersistentProductivityRead,type RoundGuard,type SealedItems} from '../modules/productivity/read-storage';
 import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import type {Item} from '../modules/productivity/domain';
 import {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_FORM,DAILY_PRIORITIES_PATH} from '../../../../packages/shared-core/daily-overview';
@@ -52,6 +52,15 @@ export function projectDueReminders(items:readonly Item[],now:number){
   .map(x=>({id:x.id,category:x.kind,title:x.title,due:x.due!,state:classifyDeadline(x.due!,now)==='overdue'?'overdue' as const:'due' as const}))
   .sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.category<b.category?-1:a.category>b.category?1:a.id<b.id?-1:a.id>b.id?1:0);
  return {mode:'derived-due-v1' as const,observedAt:new Date(now).toISOString(),total:due.length,items:due.slice(0,25)};
+}
+// The items whose text a reply needs, decided by readable fields alone. The projections above
+// order and count by those fields, so on blank text they already pick the items they will show.
+type Named=Readonly<{kind:string;id:string}>;
+const remindersText=(items:readonly Item[],now:number):Named[]=>projectDueReminders(items,now).items.map(x=>({kind:x.category,id:x.id}));
+function prioritiesText(items:readonly Item[],now:number,ticks:boolean):Named[]{
+ const p=projectDailyPriorities(items,now,ticks);
+ // Whether a goal still has an unfinished milestone, which is counted too, is part of its text.
+ return [...p.overdue.items,...p.today.items,...p.upcoming.items,...(p.done?.items??[]),...items.filter(x=>x.kind==='goal'&&x.status==='open'&&x.due!==null&&classifyDeadline(x.due,now)!=='later')];
 }
 export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Policy,cursorKey:CryptoKey,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now,box:PrivateRecordBox|null=null):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler;reminders?:ModuleHandler}>{
  const p=Object.freeze({...policy});
@@ -124,8 +133,9 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(r.method!=='GET')return fail('INVALID_INPUT',id);
   if(u.pathname===DAILY_PRIORITIES_PATH){
    if(u.search)return fail('INVALID_INPUT',id);
-   const result=await scanCurrentProductivity(r,c);
-   return result?ok(projectDailyPriorities(result.items,result.now,r.headers.get(DAILY_PRIORITIES_FORM)==='2')):fail('UNAVAILABLE',id);
+   const ticks=r.headers.get(DAILY_PRIORITIES_FORM)==='2';
+   const result=await scanCurrentProductivity(r,c,(items,now)=>prioritiesText(items,now,ticks));
+   return result?ok(projectDailyPriorities(result.items,result.now,ticks)):fail('UNAVAILABLE',id);
   }
   if(u.pathname===TASK_SEALING_PATH)return sealing(r,c,id);
   if(u.pathname==='/api/v1/productivity/write-status'){
@@ -174,7 +184,8 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
  // Every page shares one D1 transaction with the owner, session, retention and
  // admission guards and the mutation epoch, so a page is never read apart from
  // its authority. The epoch must match on every page and in the final recheck.
- async function scanCurrentProductivity(r:Request,c:ApplicationContext):Promise<{items:Item[];now:number}|null>{
+ // Opening every sealed item would cost too much CPU, so only those named by `text` are opened.
+ async function scanCurrentProductivity(r:Request,c:ApplicationContext,text:(items:readonly Item[],now:number)=>readonly Named[]):Promise<{items:Item[];now:number}|null>{
   if(!admitted(r,c))return null;
   const g=retainedGuards(c),clear=canonicalAdmissionRead(c,c.scopeExpiresAtMs);let epoch:number|null=null;
   const guard:RoundGuard={
@@ -186,10 +197,10 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
     epoch=v;return true;
    }
   };
-  const storage=createPersistentProductivityRead(db,c,cursorKey,clock,box),items:Item[]=[];
+  const storage=createPersistentProductivityRead(db,c,cursorKey,clock,box),items:Item[]=[],sealed:SealedItems=new Map();
   const remaining=new Map<'task'|'goal',string|null>([['task',null],['goal',null]]),counts={task:0,goal:0};
   for(let round=0;round<Math.ceil(cap/75)&&remaining.size;round++){
-   const page=await storage.reminderRound([...remaining].map(([kind,next])=>({scope:{ownerScope:p.ownerId,kind},next})),guard);
+   const page=await storage.reminderRound([...remaining].map(([kind,next])=>({scope:{ownerScope:p.ownerId,kind},next})),guard,sealed);
    if(!page.ok||page.data.length!==remaining.size)return null;
    for(const {kind,page:result} of page.data){
     if(!remaining.has(kind))return null;
@@ -199,11 +210,16 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   }
   if(remaining.size)return null;
   if(!guard.accept(await db.batch([...guard.statements]))||!await fresh(r,c))return null;
-  const now=clock();return !r.signal.aborted&&Number.isSafeInteger(now)&&now>=c.requestNowMs&&now<c.scopeExpiresAtMs?{items,now}:null;
+  const now=clock(),current=(at:number)=>!r.signal.aborted&&Number.isSafeInteger(at)&&at>=now&&at<c.scopeExpiresAtMs;
+  if(now<c.requestNowMs||!current(now))return null;
+  if(!sealed.size)return {items,now};
+  const key=(x:Named)=>x.kind+':'+x.id,needed=new Set(text(items,now).map(key));
+  const opened=await Promise.all(items.map(x=>needed.has(key(x))?sealed.get(x)?.()??x:x));
+  return current(clock())?{items:opened,now}:null;
  }
  const reminders:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url);if(p.dueReminders!==true||r.method!=='GET'||u.pathname!=='/api/v1/notifications'||u.search!=='?limit=25')return fail('NOT_FOUND',id);
-  const result=await scanCurrentProductivity(r,c);return result?ok(projectDueReminders(result.items,result.now)):fail('UNAVAILABLE',id);
+  const result=await scanCurrentProductivity(r,c,remindersText);return result?ok(projectDueReminders(result.items,result.now)):fail('UNAVAILABLE',id);
  }catch{return fail('UNAVAILABLE',id)}};
  return Object.freeze({read,mutate,reconcile,...(p.dueReminders===true?{reminders}:{})});
 }

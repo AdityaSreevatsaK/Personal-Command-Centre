@@ -25,9 +25,9 @@ async function fixture(t){
  const clock=()=>Date.now()-50,context=()=>({principal,recipientScope:recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2,requestNowMs:clock(),scopeExpiresAtMs:expiry});
  const planner=box=>{
   const handler=createOwnerPrimaryProductivity(D1,policy,cursor,async()=>context(),clock,box);
-  return async(method,target,{body,match,key,operation}={})=>{
+  return async(method,target,{body,match,key,operation,ticks}={})=>{
    const route=target==='productivity/reconcile'?handler.reconcile:target.startsWith('notifications')?handler.reminders:method==='GET'?handler.read:handler.mutate;
-   const r=await route(new Request(origin+'/api/v1/'+target,{method,headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key??crypto.randomUUID(),...(operation?{'X-PCC-Productivity-Operation':operation}:{}),...(match?{'If-Match':'"'+match+'"'}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),context(),'fixture-correlation');
+   const r=await route(new Request(origin+'/api/v1/'+target,{method,headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key??crypto.randomUUID(),...(operation?{'X-PCC-Productivity-Operation':operation}:{}),...(ticks?{'X-PCC-Daily-Priorities':ticks}:{}),...(match?{'If-Match':'"'+match+'"'}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),context(),'fixture-correlation');
    const reply=await r.json();return {status:r.status,data:reply.data,item:reply.item};
   };
  };
@@ -35,8 +35,12 @@ async function fixture(t){
  const dump=()=>JSON.stringify(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(({name})=>[name,db.prepare('SELECT * FROM "'+name+'"').all()]));
  // True or false, so that a failing test does not print the whole database.
  const holds=text=>dump().includes(text);
- return {db,planner,dump,holds,race:(text,work)=>Object.assign(race,{text,work}),on:()=>db.exec(sql('optional/0019_task_sealing.sql')),right:await createPrivateRecordBox('ab'.repeat(32)),wrong:await createPrivateRecordBox('cd'.repeat(32))};
+ // A note sealed with this key, which the conversion wants as proof.
+ const note=async box=>{db.exec(sql('optional/0011_private_records.sql'));db.prepare("INSERT INTO private_record VALUES(?,'note','n1',1,1,1,0,'k',?)").run(owner,await box.seal({owner,kind:'note',id:'n1',revision:1},{title:'Sample'}));};
+ return {db,planner,dump,holds,note,race:(text,work)=>Object.assign(race,{text,work}),on:()=>db.exec(sql('optional/0019_task_sealing.sql')),right:await createPrivateRecordBox('ab'.repeat(32)),wrong:await createPrivateRecordBox('cd'.repeat(32))};
 }
+// Changes one character of the ciphertext.
+const damage=payload=>{const x=JSON.parse(payload),at=x.sealed.length-9;x.sealed=x.sealed.slice(0,at)+(x.sealed[at]==='A'?'B':'A')+x.sealed.slice(at+1);return JSON.stringify(x);};
 const due=new Date(Date.now()-3600000).toISOString(),form=title=>({title:'zebra '+title,due,priority:'high',category:'zebra category'});
 const titles=async call=>[...(await call('GET','tasks?limit=25')).data.items,...(await call('GET','goals?limit=25')).data.items].map(x=>x.title).sort();
 const plainDigests=async bodies=>Promise.all(bodies.map(async([expected,body])=>Buffer.from(await crypto.subtle.digest('SHA-256',Buffer.from(JSON.stringify([expected,Object.keys(body).sort().map(k=>[k,body[k]])])))).toString('hex')));
@@ -82,34 +86,66 @@ test('a missing or wrong key refuses a save before anything is reserved and neve
  a.equal((await right(...tick)).status,200);a.deepEqual(await titles(right),['zebra plain','zebra sealed']);
 });
 test('older rows are converted in resumable steps that never race a save, and can be opened again for a rollback',async t=>{
- const f=await fixture(t),call=f.planner(f.right),made=[],lost='fixture-old-reply';
+ const f=await fixture(t),call=f.planner(f.right),made=[],lost='fixture-old-reply',found={problems:0,changed:0,problemItems:[]};
  for(let i=0;i<17;i++)made.push((await call('POST','tasks',{body:form('old '+i),...(i?{}:{key:lost})})).data);
  await call('DELETE','tasks/'+made[3].id,{match:1});
  const goal=(await call('POST','goals',{body:form('goal')})).data;await call('PATCH','goals/'+goal.id,{match:1,body:{op:'milestone',id:'m1',title:'zebra milestone',done:true}});
  const names=await titles(call),step=async(method,part,after=0,by=call)=>(await by(method,'productivity/sealing?part='+part+'&after='+after)).data;
  a.equal((await step('POST','items')).ready,0,'nothing to do before the switch');
- f.on();const before=f.dump();
- a.deepEqual(await step('GET','items'),{switch:'on',part:'items',ready:15,problems:0,changed:0,next:15});a.equal((await step('GET','items',15)).ready,3);a.ok(f.dump()===before,'a dry run writes nothing');
+ f.on();let before=f.dump();
+ // Nothing proves the key yet, so a dry run says so and nothing is converted.
+ const {keyId,...tried}=await step('GET','items');a.deepEqual(tried,{switch:'on',part:'items',ready:15,next:15,done:false,keyProven:false,...found});a.match(keyId,/^[a-f0-9]{32}$/);
+ for(const part of ['items','digests'])a.equal((await call('POST','productivity/sealing?part='+part)).status,409);a.ok(f.dump()===before);
+ await f.note(f.right);before=f.dump();a.equal((await step('GET','items')).keyProven,true);
+a.equal((await step('GET','items',15)).ready,3);a.ok((await step('GET','digests')).ready>0);a.ok(f.dump()===before,'a dry run writes nothing');
  // An unsettled save holds every step back; so does a key that cannot open a note.
  f.db.exec("UPDATE tx_attempt SET state='open' WHERE rowid=1");a.equal((await call('POST','productivity/sealing?part=items')).status,503);f.db.exec("UPDATE tx_attempt SET state='committed'");a.ok(f.dump()===before);
- f.db.exec(sql('optional/0011_private_records.sql'));f.db.prepare("INSERT INTO private_record VALUES(?,'note','n1',1,1,1,0,'k',?)").run(owner,await f.right.seal({owner,kind:'note',id:'n1',revision:1},{title:'Sample'}));
  a.equal((await f.planner(f.wrong)('POST','productivity/sealing?part=items')).status,503);a.ok(f.holds('zebra old 0'));
  // Stopped after one page: both forms are readable, and starting again finishes the rest.
  a.equal((await step('POST','items')).changed,15);a.deepEqual(await titles(call),names);
  a.deepEqual([(await step('POST','items')).changed,(await step('POST','items')).ready],[3,0]);a.ok(!f.holds('zebra'));
  const [digest]=await plainDigests([[null,{...form('old 0'),kind:'task'}]]);a.ok(f.holds(digest));
- for(let after=0;after!==null;)({next:after}=await step('POST','digests',after));
- a.ok(!f.holds(digest));a.deepEqual([(await step('GET','digests')).ready,(await step('GET','digests')).problems],[0,0]);
+ a.equal((await step('GET','digests')).done,false);for(let after=0;after!==null;)({next:after}=await step('POST','digests',after));
+ a.ok(!f.holds(digest));for(const part of ['items','digests','check'])a.deepEqual(await step('GET',part),{switch:'on',part,ready:0,next:null,done:true,keyId,keyProven:true,...found});
  a.deepEqual((await call('POST','productivity/reconcile',{key:lost,operation:'POST:task:collection'})).data,{id:made[0].id,kind:'task',revision:1},'an old receipt is still found');
  a.equal((await call('PATCH','tasks/'+made[1].id,{match:1,body:{op:'complete'}})).status,200);a.equal((await call('PATCH','tasks/'+made[3].id,{match:2,body:{op:'restore'}})).item.title,'zebra old 3');
- // Switch off, then open everything again: what an older release can read.
+ // An earlier save without its receipt, and an item whose text is damaged, are found and named.
+ const {receipt_key:gone,digest:kept}=f.db.prepare("SELECT receipt_key,digest FROM tx_attempt WHERE target_id=? AND operation LIKE 'DELETE%'").get(made[3].id),receipt=f.db.prepare('SELECT * FROM tx_receipt WHERE record_key=?').get(gone);
+ f.db.prepare('DELETE FROM tx_receipt WHERE record_key=?').run(gone);f.db.prepare('UPDATE tx_attempt SET digest=? WHERE receipt_key=?').run(digest,gone);
+ const orphan=await step('GET','digests');a.deepEqual([orphan.done,orphan.problems,orphan.problemItems],[false,1,[{kind:'task',id:made[3].id}]]);
+ f.db.prepare('UPDATE tx_attempt SET digest=? WHERE receipt_key=?').run(kept,gone);f.db.prepare('INSERT INTO tx_receipt VALUES(?,?,?,?,?,?)').run(...Object.values(receipt));
+ const whole=f.db.prepare('SELECT payload FROM tx_source WHERE id=?').get(made[2].id).payload,store=payload=>f.db.prepare('UPDATE tx_source SET payload=? WHERE id=?').run(payload,made[2].id);
+ store(damage(whole));const bad=await step('GET','check');a.deepEqual([bad.done,bad.problemItems],[false,[{kind:'task',id:made[2].id}]]);store(whole);
+ // Switch off, then open everything again: what an older release can read. No note is needed.
+ f.db.exec('DELETE FROM private_record');
  f.db.exec('DROP TABLE task_sealing');a.equal((await step('POST','items')).changed,15);a.equal((await step('POST','items')).changed,3);
  a.ok(!f.holds('sealedBy'));a.deepEqual(await titles(f.planner(null)),[...names,'zebra old 3'].sort());
+});
+test('homepage and reminders open only the sealed items they show, and answer exactly as for plain ones',async t=>{
+ const f=await fixture(t),call=f.planner(f.right),at=days=>new Date(Date.now()+days*86400000).toISOString(),stamp=at(-30);
+ const add=(id,change)=>{const x={ownerScope:owner,id,kind:'task',title:'zebra '+id,due:null,priority:'normal',category:null,status:'open',deleted:false,revision:2,createdAt:stamp,updatedAt:stamp,generation:null,milestones:[],...change},key=JSON.stringify([owner,x.kind,id]);
+  f.db.prepare('INSERT INTO tx_source VALUES(?,?,?,?,2,NULL,?)').run(key,owner,x.kind,id,JSON.stringify(x));f.db.prepare('INSERT INTO tx_retention VALUES(?,?,?,3,1)').run(key,owner,recipient);};
+ for(let i=0;i<30;i++)add('late-'+i,{due:at(-1-i%7),priority:['low','normal','high'][i%3],...(i%5?{}:{repeat:'day/1///2026-01-01'})});
+ for(let i=0;i<6;i++){add('soon-'+i,{due:at(2+i%3)});add('ticked-'+i,{status:'complete',updatedAt:new Date().toISOString()});}
+ add('far',{due:at(40)});add('undated',{});add('old',{status:'complete',due:at(-3)});
+ const milestones=done=>[{id:'m1',title:'zebra first',done:true},{id:'m2',title:'zebra second',done}];
+ for(let i=0;i<7;i++)add('goal-'+i,{kind:'goal',due:at(i-1.5),milestones:milestones(i%3===0)});add('goal-far',{kind:'goal',due:at(40),milestones:milestones(false)});
+ const answers=async()=>{const out=[];for(const [target,ticks] of [['productivity/getDailyPriorities','2'],['productivity/getDailyPriorities','1'],['notifications?limit=25']]){const {status,data}=await call('GET',target,{ticks});a.equal(status,200);delete data.observedAt;out.push(data);}return out;};
+ const plain=await answers();a.deepEqual([plain[0].overdue.total,plain[0].milestones.total,plain[0].done.total,plain[2].items.length],[32,4,6,25]);
+ const store=(id,change)=>{const {payload}=f.db.prepare('SELECT payload FROM tx_source WHERE id=?').get(id);f.db.prepare('UPDATE tx_source SET payload=? WHERE id=?').run(change(payload),id);return ()=>f.db.prepare('UPDATE tx_source SET payload=? WHERE id=?').run(payload,id);};
+ f.on();await f.note(f.right);a.equal((await call('POST','productivity/sealing?part=items')).data.changed,15);a.deepEqual(await answers(),plain,'both forms together');
+ while((await call('POST','productivity/sealing?part=items')).data.changed);a.ok(!f.holds('zebra'));a.deepEqual(await answers(),plain,'all sealed');
+ // Damaged text matters only where the item is shown; the readable fields and the key always do.
+ const homepage=async(by=call)=>(await by('GET','productivity/getDailyPriorities')).status,hidden=['far','undated','old','goal-far'];
+ const undo=hidden.map(id=>store(id,damage));a.deepEqual(await answers(),plain);a.equal((await call('GET','tasks/far')).status,503);undo.forEach(x=>x());
+ const shown=store(plain[0].overdue.items[0].id,damage);a.equal(await homepage(),503);shown();
+ for(const change of [x=>{x.item.due='soon';},x=>{x.item.revision=9;},x=>{x.item.extra=1;}]){const back=store('far',payload=>{const x=JSON.parse(payload);change(x);return JSON.stringify(x);});a.equal(await homepage(),503);back();}
+ f.db.exec("DELETE FROM tx_source WHERE id<>'far'");a.deepEqual([await homepage(),await homepage(f.planner(f.wrong)),await homepage(f.planner(null))],[200,503,503]);
 });
 test('a save and a conversion that meet never lose the edit, whichever is first',async t=>{
  const f=await fixture(t),call=f.planner(f.right),tasks=[];
  for(let i=0;i<3;i++)tasks.push((await call('POST','tasks',{body:form('old '+i)})).data);
- f.on();const convert=()=>call('POST','productivity/sealing?part=items'),edit=(i,title)=>call('PATCH','tasks/'+tasks[i].id,{match:1,body:{op:'edit',...form(title)}});
+ f.on();await f.note(f.right);const convert=()=>call('POST','productivity/sealing?part=items'),edit=(i,title)=>call('PATCH','tasks/'+tasks[i].id,{match:1,body:{op:'edit',...form(title)}});
  const met=[];
  // An edit commits after the conversion has read its rows and before it writes them.
  f.race('INSERT INTO tx_batch_guard',async()=>met.push((await edit(0,'edited 0')).status));a.equal((await convert()).status,200);
@@ -126,7 +162,7 @@ test('an item too long to store sealed stays as it is, holds back no other item 
  const row=JSON.parse(f.db.prepare("SELECT payload FROM tx_source WHERE kind='goal'").get().payload);
  // Each lone surrogate takes six bytes as JSON: this fits as plain text and not once sealed.
  row.milestones=Array.from({length:46},(_,i)=>({id:'m'+i,title:'\ud800'.repeat(200),done:false}));f.db.prepare("UPDATE tx_source SET payload=? WHERE kind='goal'").run(JSON.stringify(row));
- f.on();const {data}=await call('POST','productivity/sealing?part=items');a.deepEqual([data.changed,data.problems],[1,1]);a.ok(!f.holds('zebra short')&&f.holds('zebra long'));
+ f.on();await f.note(f.right);const {data}=await call('POST','productivity/sealing?part=items');a.deepEqual([data.changed,data.problems],[1,1]);a.ok(!f.holds('zebra short')&&f.holds('zebra long'));
  a.equal((await call('PATCH','goals/'+long.id,{match:1,body:{op:'complete'}})).status,409);
  a.deepEqual((await call('GET','productivity/write-status')).data,{writable:true});a.deepEqual(await titles(call),['zebra long','zebra short']);
 });

@@ -19,7 +19,13 @@ export function sealingFrom(result:Readonly<{success:boolean;results?:unknown[]}
  return n===1;
 }
 // Names the key without revealing it, so SQL can tell that a row belongs to another key.
-export const taskKeyId=async(box:PrivateRecordBox)=>(await box.mark('task-key')).slice(0,32);
+// Calculated once for each box. The owner's offline check is scripts/pcc-private-key-id.mjs.
+const keyIds=new WeakMap<PrivateRecordBox,Promise<string>>();
+export function taskKeyId(box:PrivateRecordBox):Promise<string>{
+ let id=keyIds.get(box);
+ if(!id){id=box.mark('task-key').then(mark=>mark.slice(0,32));keyIds.set(box,id);}
+ return id;
+}
 // Kept in the place of the digest of a command, which would let anyone holding the database
 // test guesses at its text. Nothing recomputes that digest: a lost save is found by its key.
 export const attemptMark=(box:PrivateRecordBox,receiptKey:string)=>box.mark(JSON.stringify(['task-attempt',receiptKey]));
@@ -38,13 +44,19 @@ export async function sealTask(item:Item,box:PrivateRecordBox):Promise<string>{
  const scope:PrivateRecordScope={owner:item.ownerScope,kind:item.kind,id:item.id,revision:item.revision};
  return JSON.stringify({sealedBy:await taskKeyId(box),sealed:await box.seal(scope,{title,category,milestones,...(repeat===undefined?{}:{repeat})}),deleted,item:open});
 }
+// The readable fields of a sealed payload, for a caller that may not need its text. Decrypts
+// nothing, but throws without the key that sealed it, so a wrong key is always noticed.
+export async function sealedFields(stored:Record<string,unknown>,box:PrivateRecordBox|null):Promise<Record<string,unknown>>{
+ const {sealedBy,sealed,deleted,item}=stored;
+ if(!box||Object.keys(stored).length!==4||typeof sealed!=='string'||!record(item)||[...TEXT,'deleted'].some(k=>Object.hasOwn(item,k))||sealedBy!==await taskKeyId(box))throw unreadable();
+ return {...item,deleted};
+}
 // Takes a parsed stored payload and gives back the item for the caller's own validation. A
 // plain one passes unchanged. Throws rather than show a task as empty or in part.
 export async function openTask(stored:unknown,box:PrivateRecordBox|null):Promise<unknown>{
  if(!isSealed(stored))return stored;
- const {sealed,deleted,item}=stored;
- if(!box||Object.keys(stored).length!==4||typeof sealed!=='string'||!record(item)||[...TEXT,'deleted'].some(k=>Object.hasOwn(item,k)))throw unreadable();
- const text=await box.open({owner:item.ownerScope,kind:item.kind,id:item.id,revision:item.revision} as PrivateRecordScope,sealed);
+ const fields=await sealedFields(stored,box);
+ const text=await box!.open({owner:fields.ownerScope,kind:fields.kind,id:fields.id,revision:fields.revision} as PrivateRecordScope,stored.sealed as string);
  if(!record(text)||!Object.keys(text).every(k=>TEXT.includes(k)))throw unreadable();
- return {...item,deleted,...text};
+ return {...fields,...text};
 }
