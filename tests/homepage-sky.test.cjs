@@ -94,13 +94,13 @@ test('the homepage features real news and never buying advice',()=>{
  const top=homeTopStories(view([...real,story('dup','international','Bangladesh bars officials from making unapproved foreign policy remarks'),story('i3','international','Iraq drone strike kills 3, government declares emergency'),story('old','economy','RBI raises interest rates, rupee gains','2027-01-06')]),now);
  assert.equal(top.length,5);assert.equal(top.filter(x=>/^Bangladesh bars/.test(x.title)).length,1);assert.ok(top.filter(x=>x.category==='international').length<=2);assert.ok(!top.some(x=>x.id==='old'));
 });
-test('a full feed is trimmed to the saved size limit, keeps every desk and drops repeats',()=>{
+test('a full feed is trimmed to the saved size limit, keeps every desk and only a few further reports',()=>{
  const observedAt=new Date(now).toISOString(),policy={source:'ht-india',revision:1,validUntil:new Date(now+86400000).toISOString(),display:true,store:true,firstPartyMetadataOnly:true,allowFetch:true,allowAI:false};
- const titles=[...Array.from({length:90},(_,i)=>'Court orders subject'+i+' region'+i+' matter'+i),'Karnataka cabinet approves dam survey','Karnataka cabinet approves dam survey project','RBI imposes penalty on lender','India clinch series in Colombo ODI: captain shines'];
+ const titles=[...Array.from({length:90},(_,i)=>'Court orders subject'+i+' region'+i+' matter'+i),'Karnataka cabinet approves dam survey','Karnataka cabinet approves dam survey project','Karnataka cabinet approves dam survey','Dam survey approved by Karnataka cabinet','Cabinet in Karnataka approves dam survey plan','RBI imposes penalty on lender','India clinch series in Colombo ODI: captain shines'];
  const xml='<rss version="2.0"><channel>'+titles.map((t,i)=>'<item><title>'+t+'</title><link>https://www.hindustantimes.com/india-news/'+'long-slug-'.repeat(12)+'-1017978299'+String(1000+i)+'.html</link><pubDate>Sun, 10 Jan 2027 08:00:00 +0530</pubDate></item>').join('')+'</channel></rss>';
  const batch=importFeed('ht-india',xml,policy,observedAt,observedAt,()=>true),saved=readerSnapshot(batch);
  assert.ok(Buffer.byteLength(saved)<=8192);assert.deepEqual(importReaderSnapshot('ht-india',saved,policy,observedAt),batch);
- const kept=batch.items.map(x=>x.title);assert.equal(kept.filter(t=>t.startsWith('Karnataka')).length,1);assert.ok(kept.includes('RBI imposes penalty on lender'));assert.ok(kept.some(t=>t.startsWith('India clinch')));assert.equal(kept.filter(t=>t.startsWith('Court')).length,8);
+ const kept=batch.items.map(x=>x.title);assert.equal(kept.filter(t=>/dam survey/i.test(t)).length,3,'one report, two further ones and no exact repeat');assert.ok(kept.includes('RBI imposes penalty on lender'));assert.ok(kept.some(t=>t.startsWith('India clinch')));assert.equal(kept.filter(t=>t.startsWith('Court')).length,8);
  assert.equal(importReaderSnapshot('ht-india',saved.replace('hindustantimes.com','example.com'),policy,observedAt),null);
 });
 test('a reader group merges its feeds, needs its primary one and accepts only its own sections',async()=>{

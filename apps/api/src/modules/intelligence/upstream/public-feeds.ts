@@ -1,5 +1,6 @@
 import {CATEGORIES,type Category} from './fixture-adapter.ts';
-import {distinctNews,firstTelling,lowImportance,newsDesk,rankNews,NEWS_DESKS,type NewsDesk} from '../../../../../../packages/shared-core/news-importance.ts';
+import {deskPlaces} from '../../../../../../packages/shared-core/news-groups.ts';
+import {lowImportance,newsDesk,rankNews,NEWS_DESKS,type NewsDesk} from '../../../../../../packages/shared-core/news-importance.ts';
 export const FEEDS = Object.freeze({
  pib:{url:'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=1',publisher:'Press Information Bureau',terms:'https://www.pib.gov.in/ContentPage.aspx?lang=2&menuid=754&reg=48',kind:'official_release',format:'rss'},
  'un-geneva':{url:'https://www.ungeneva.org/news-media/press-releases-list/rss.xml',publisher:'UN Geneva',terms:'https://www.ungeneva.org/en/news-media/rss',kind:'official_release',format:'rss'},
@@ -94,7 +95,7 @@ function classify(s:Source,title:string):Category {if(s==='ht-india')return 'nat
 // Compact reader snapshot. Everything else is derived again from these fields,
 // so a stored row can never carry an unreviewed publisher, link or category.
 export const READER_SNAPSHOT_BYTES=8192;
-const MAX_READER_ITEMS=24,READER_DESK_ITEMS=8,READER_LOW_ITEMS=2,READER_DAYS=3;
+const MAX_READER_ITEMS=24,READER_DESK_ITEMS=8,READER_LOW_ITEMS=2,READER_FURTHER_ITEMS=2,READER_DAYS=3;
 type ReaderRow=readonly [title:string,url:string,date:string,image?:string];
 const readerRow=(h:PublicHeadline):ReaderRow=>h.image===undefined?[h.title,h.url,h.date]:[h.title,h.url,h.date,h.image];
 export function readerSnapshot(b:SourceBatch):string{
@@ -122,8 +123,9 @@ export function importReaderSnapshot(s:Source,json:string,p:SourcePolicy,now:str
   return (earlier?JSON.stringify(batch):readerSnapshot(batch))===json?batch:null;
  }catch{return null;}
 }
-// Most important distinct stories first, spread across desks, within the byte
-// limit. Buying advice fills in only when a feed offers little else.
+// Most important stories first, spread across desks, within the byte limit. A few further
+// reports of the same events are kept, for the reader to fold into one card. Buying
+// advice fills in only when a feed offers little else.
 // A group sharing one row between desks takes each desk's best in turn, so one
 // desk cannot use up the byte limit.
 function takeTurns(ranked:readonly PublicHeadline[]):PublicHeadline[]{
@@ -132,7 +134,7 @@ function takeTurns(ranked:readonly PublicHeadline[]):PublicHeadline[]{
 }
 function selectReaderBatch(items:readonly PublicHeadline[],p:SourcePolicy,observedAt:string,spread=false):PublicHeadline[]{
  const today=localDay(observedAt),oldest=localDay(new Date(Date.parse(observedAt)-READER_DAYS*86400000).toISOString());
- const recent=items.filter(h=>h.date>=oldest),chosen:PublicHeadline[]=[],desks=new Map<NewsDesk|null,number>(),first=firstTelling();
+ const recent=items.filter(h=>h.date>=oldest),chosen:PublicHeadline[]=[],desks=new Map<NewsDesk|null,number>(),place=deskPlaces(READER_FURTHER_ITEMS);
  let bytes=enc.encode(readerSnapshot({policy:p,observedAt,items:[]})).length,low=0;
  const ranked=rankNews(recent.length?recent:items,today);
  for(const h of spread?takeTurns(ranked):ranked){
@@ -140,7 +142,7 @@ function selectReaderBatch(items:readonly PublicHeadline[],p:SourcePolicy,observ
   const desk=newsDesk(h.source,h.title,h.url),used=desks.get(desk)??0,poor=lowImportance(h.title);
   if(used>=READER_DESK_ITEMS||poor&&low>=READER_LOW_ITEMS)continue;
   const size=enc.encode(JSON.stringify(readerRow(h))).length+1;
-  if(bytes+size>READER_SNAPSHOT_BYTES||!first(h.title))continue;
+  if(bytes+size>READER_SNAPSHOT_BYTES||!place(h,desk))continue;
   chosen.push(h);desks.set(desk,used+1);bytes+=size;if(poor)low++;
  }
  return chosen;
@@ -231,7 +233,7 @@ export const readerBatchStale=(b:SourceBatch,now:string)=>localDay(b.observedAt)
 export function projectReader(batches:readonly SourceBatch[],now:string,runFailed=false){
  const seen=new Set<string>(),filed:ReaderHeadline[]=[];
  for(const h of batches.flatMap(b=>b.items)){const category=newsDesk(h.source,h.title,h.url);if(category&&!seen.has(h.id)){seen.add(h.id);filed.push({...h,category});}}
- const ranked=distinctNews(rankNews(filed,localDay(now)));
+ const place=deskPlaces(READER_FURTHER_ITEMS),ranked=rankNews(filed,localDay(now)).filter(h=>place(h,h.category));
  const items=NEWS_DESKS.flatMap(desk=>{let low=0;return ranked.filter(h=>h.category===desk&&(!lowImportance(h.title)||++low<=READER_LOW_ITEMS)).slice(0,READER_DESK_ITEMS);});
  const categories=Object.fromEntries(NEWS_DESKS.map(desk=>[desk,items.some(h=>h.category===desk)?'partial':'unknown'])) as Record<NewsDesk,'partial'|'unknown'>;
  const observedAt=batches.map(b=>b.observedAt).sort()[0]??null;

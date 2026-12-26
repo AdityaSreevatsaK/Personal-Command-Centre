@@ -5,6 +5,7 @@ import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {festivalList,workspaceHref} from '../workspace/workspace-navigation';
 import {ViewLink} from '../workspace/ViewLink';
 import {NewsImage} from './NewsImage';
+import {NewsReports} from './NewsReports';
 import {LABELS,READER_SOURCE_LABELS,buildDailyPublicBrief,filterNews,homeTopStories,newsDay,type Category,type Headline} from './public-intelligence-model';
 import {newsNotice} from '../workspace/home-briefing';
 import type {PublicNews} from '../workspace/public-news';
@@ -35,7 +36,8 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
  const subject=page==='calendar'?'Festival dates':'News',brief=view?.briefing,calendar=view?.calendar,daily=view?buildDailyPublicBrief(view):null;
  const lagging=!failure?null:pending?(view?'Still trying to update…':'Still trying to load '+(page==='calendar'?'festival dates':'news')+'…'):view?'Couldn’t update: '+failureReason(failure)+'. Showing what was loaded earlier.':subject+' couldn’t be loaded: '+failureReason(failure)+'.';
  const notice=page==='briefing'&&view?newsNotice(view,refreshing,Date.now()):null;
- const matches=new Set(filterNews(brief?.data?.items??[],shownCategory,query).map(h=>h.id));
+ // The desk is filtered below: a folded report may have come from another one.
+ const matches=new Set(filterNews(brief?.data?.items??[],'all',query).map(h=>h.id));
  const groups=daily?.categories.filter(g=>shownCategory==='all'||g.category===shownCategory).map(g=>({...g,entries:g.entries.filter(e=>matches.has(e.primary.id)||e.alternatives.some(a=>matches.has(a.id)))}))??[];
  const shown=groups.filter(g=>g.entries.length),entries=shown.flatMap(g=>g.entries),count=entries.length;
  // The lead is the most important story in view, not the first desk's newest.
@@ -43,7 +45,7 @@ export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicN
  const available=view?.sources?.filter(x=>x.status!=='unavailable').length??0;
 
  const about=(h:Headline)=><p>{h.kind==='publisher_headline'?null:h.kind==='official_release'?'Official release · ':'Research preprint · '}{h.publisher} · <time dateTime={h.date}>{newsDay(h.date,daily?.day??h.date)}</time></p>;
- const others=(rows:readonly Headline[])=>rows.length?<details><summary>{rows.length===1?'1 other source':rows.length+' other sources'}</summary>{rows.map(h=><p key={h.id}><a href={h.url} target="_blank" rel="noopener noreferrer">{h.publisher} · {h.title}</a></p>)}</details>:null;
+ const others=(rows:readonly Headline[])=><NewsReports key={rows[0]?.id} reports={rows} about={about}/>;
  return <section ref={pageTop} aria-label="Intelligence" className="intel-editorial">
   <div className="intel-toolbar">{page==='briefing'?<><h2>News</h2><span className="intel-caption">{!brief?(pending?'Loading':'Not loaded'):brief.freshness.status==='fresh'?'Current':brief.freshness.status==='stale'?'Older saved headlines':'No saved headlines'} · {available}/{view?.sources?.length??0} feeds</span><button type="button" disabled={refreshing.running||pending&&!view} onClick={news.refresh}>{refreshing.running?'Refreshing…':'Refresh sources'}</button></>:null}</div>
   {lagging&&<p role={pending?'status':'alert'} className="intel-notice">{lagging}{!pending&&<> <button type="button" onClick={source.load}>Try again</button></>}</p>}
