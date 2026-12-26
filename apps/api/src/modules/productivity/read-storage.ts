@@ -4,6 +4,8 @@ import type {CurrentBinding,ReadDatabase} from '../../core/productivity-reconcil
 import {isUtcInstant,type Page} from '../../../../../packages/shared-core/contracts';
 import {validRepeat,type Item,type Kind,type Result} from './domain';
 import type {Scope} from './handler';
+import type {PrivateRecordBox} from '../../core/private-records';
+import {isSealed,openTask,sealedFields} from '../../core/task-content';
 export type ProductivityReadBinding=Readonly<Omit<CurrentBinding,'principal'>&{principal:Readonly<Pick<CurrentBinding['principal'],'kind'|'ownerId'|'sessionId'|'issuer'|'subject'|'expiresAtMs'|'revoked'>>;scopeExpiresAtMs:number}>;
 export type RoundGuard=Readonly<{statements:Parameters<ReadDatabase['batch']>[0];accept:(results:Awaited<ReturnType<ReadDatabase['batch']>>)=>boolean}>;
 const bad=(code:'INVALID_INPUT'|'UNAVAILABLE'|'FORBIDDEN'):Result<never>=>({ok:false,code});
@@ -31,15 +33,32 @@ const select=(single:boolean)=>`SELECT h.owner AS auth_owner,h.session_id,h.issu
  WHERE h.owner=? AND h.session_id=? AND h.issuer=? AND h.subject=? AND h.epoch=? AND h.expires_at=? AND h.revoked=0 AND h.issued_at>=0 AND h.issued_at<=${dbNow}
  AND a.active=1 AND a.reconciled=1 AND b.recipient=? AND b.recovery_epoch=? AND b.config_revision=? AND b.enabled=1 AND b.reconciled=1
  AND ${dbNow}>=? AND ${dbNow}<h.expires_at AND ${dbNow}<? ORDER BY s.id COLLATE BINARY LIMIT ?`;
-function decodeSource(r:Record<string,unknown>,owner:string,kind:Kind):Item{
- const x=json(r.payload,65536);
- if(!record(x)||!validRepeat(x)||!exact(Object.fromEntries(Object.entries(x).filter(([k])=>k!=='repeat')),['ownerScope','id','kind','title','due','priority','category','status','deleted','revision','createdAt','updatedAt','generation','milestones'])||r.source_owner!==owner||r.kind!==kind||x.ownerScope!==owner||x.kind!==kind||!opaque(x.id)||r.id!==x.id||r.source_key!==JSON.stringify([owner,kind,x.id])||!line(x.title,200)||!(x.due===null||isUtcInstant(x.due))||!(x.priority==='low'||x.priority==='normal'||x.priority==='high')||!(x.category===null||line(x.category,64))||!(x.status==='open'||x.status==='complete')||x.deleted!==false||!integer(x.revision)||r.revision!==x.revision||!isUtcInstant(x.createdAt)||!isUtcInstant(x.updatedAt)||x.updatedAt<x.createdAt||!(x.generation===null||integer(x.generation,0))||r.generation!==x.generation||!Array.isArray(x.milestones)||x.milestones.length>50||(kind==='task'&&x.milestones.length!==0))throw Error('stored item');
+/** Sealed items whose text is not opened yet, each with the way to open it. Until then the
+ * text is blank, so an item listed here may be counted or sorted but never shown. */
+export type SealedItems=Map<Item,()=>Promise<Item>>;
+const readable=['ownerScope','id','kind','due','priority','status','deleted','revision','createdAt','updatedAt','generation'] as const;
+type Readable=Pick<Item,typeof readable[number]>;
+function readableFields(x:Record<string,unknown>,r:Record<string,unknown>,owner:string,kind:Kind):Readable{
+ if(r.source_owner!==owner||r.kind!==kind||x.ownerScope!==owner||x.kind!==kind||!opaque(x.id)||r.id!==x.id||r.source_key!==JSON.stringify([owner,kind,x.id])||!(x.due===null||isUtcInstant(x.due))||!(x.priority==='low'||x.priority==='normal'||x.priority==='high')||!(x.status==='open'||x.status==='complete')||x.deleted!==false||!integer(x.revision)||r.revision!==x.revision||!isUtcInstant(x.createdAt)||!isUtcInstant(x.updatedAt)||x.updatedAt<x.createdAt||!(x.generation===null||integer(x.generation,0))||r.generation!==x.generation)throw Error('stored item');
+ return {ownerScope:owner,id:x.id,kind,due:x.due,priority:x.priority,status:x.status,deleted:false,revision:x.revision,createdAt:x.createdAt,updatedAt:x.updatedAt,generation:x.generation};
+}
+// With `sealed`, a sealed row is only checked and noted there, for the caller to open if needed.
+async function decodeSource(r:Record<string,unknown>,owner:string,kind:Kind,box:PrivateRecordBox|null,sealed?:SealedItems):Promise<Item>{
+ const stored=json(r.payload,65536);
+ if(!sealed||!isSealed(stored))return decodeItem(await openTask(stored,box),r,owner,kind);
+ const fields=await sealedFields(stored,box);if(!exact(fields,readable))throw Error('stored item');
+ const item:Item={...readableFields(fields,r,owner,kind),title:'',category:null,milestones:[]};
+ sealed.set(item,async()=>decodeItem(await openTask(stored,box),r,owner,kind));return item;
+}
+function decodeItem(x:unknown,r:Record<string,unknown>,owner:string,kind:Kind):Item{
+ if(!record(x)||!validRepeat(x)||!exact(Object.fromEntries(Object.entries(x).filter(([k])=>k!=='repeat')),[...readable,'title','category','milestones'])||!line(x.title,200)||!(x.category===null||line(x.category,64))||!Array.isArray(x.milestones)||x.milestones.length>50||(kind==='task'&&x.milestones.length!==0))throw Error('stored item');
+ const fields=readableFields(x,r,owner,kind);
  const ids=new Set<string>();const milestones=x.milestones.map((m:unknown)=>{if(!record(m)||!exact(m,['id','title','done'])||!opaque(m.id)||ids.has(m.id)||!line(m.title,200)||typeof m.done!=='boolean')throw Error('stored milestone');ids.add(m.id);return {id:m.id,title:m.title,done:m.done};});
- return {ownerScope:owner,id:x.id,kind,title:x.title,due:x.due,priority:x.priority,category:x.category,status:x.status,deleted:false,revision:x.revision,createdAt:x.createdAt,updatedAt:x.updatedAt,generation:x.generation,milestones,...(typeof x.repeat==='string'?{repeat:x.repeat}:{})};
+ return {...fields,title:x.title,category:x.category,milestones,...(typeof x.repeat==='string'?{repeat:x.repeat}:{})};
 }
 /** Trusted core must inject a current verified binding, primary DB and independent
  * cursor signing key. No default secret, client-supplied scope or mutation method. */
-export function createPersistentProductivityRead(db:ReadDatabase,binding:ProductivityReadBinding,cursorKey:CryptoKey,clock:()=>number){
+export function createPersistentProductivityRead(db:ReadDatabase,binding:ProductivityReadBinding,cursorKey:CryptoKey,clock:()=>number,box:PrivateRecordBox|null=null){
  // Copy only the canonical metadata; do not retain the caller's raw CSRF.
  const {kind,ownerId:owner,sessionId,issuer,subject,expiresAtMs,revoked}=binding.principal;
  const p={kind,ownerId:owner,sessionId,issuer,subject,expiresAtMs,revoked};
@@ -61,21 +80,21 @@ export function createPersistentProductivityRead(db:ReadDatabase,binding:Product
  // Optional leading guard statements share the transaction and must be accepted
  // before any row is decoded.
  type PageQuery=Readonly<{kind:Kind;id:string;limit:number;single:boolean}>;
- async function queryMany(queries:readonly PageQuery[],guard?:RoundGuard):Promise<readonly {items:Item[];observedAtMs:number}[]>{
+ async function queryMany(queries:readonly PageQuery[],guard?:RoundGuard,sealed?:SealedItems):Promise<readonly {items:Item[];observedAtMs:number}[]>{
   const now=clock();if(!validTime(now)||queries.length<1||queries.length>2)throw Error('authority');
   const leading=guard?.statements??[];
   const batch=await db.batch([...leading,...queries.map(({kind,id,limit,single})=>db.prepare(select(single)).bind(kind,id,owner,p.sessionId,p.issuer,p.subject,b.authorityEpoch,p.expiresAtMs,b.recipientScope,b.recoveryEpoch,b.configRevision,earliestDbTime(b.requestNowMs),b.scopeExpiresAtMs,limit))]);
   const after=clock();if(batch.length!==leading.length+queries.length||!validTime(after)||after<now)throw Error('read');
   if(guard&&!guard.accept(batch.slice(0,leading.length)))throw Error('guard');
-  return queries.map(({kind,id,limit,single},index)=>{
+  return Promise.all(queries.map(async({kind,id,limit,single},index)=>{
    const out=batch[leading.length+index];if(out?.success!==true||!Array.isArray(out.results)||out.results.length<1||out.results.length>limit)throw Error('read');
   const items:Item[]=[];let previous=single?'':id;
   for(const r of out.results){if(!record(r)||r.auth_owner!==owner||r.session_id!==p.sessionId||r.issuer!==p.issuer||r.subject!==p.subject||r.authority_epoch!==b.authorityEpoch||r.expires_at!==p.expiresAtMs||r.revoked!==0||r.auth_active!==1||r.auth_reconciled!==1||r.recipient!==b.recipientScope||r.recovery_epoch!==b.recoveryEpoch||r.config_revision!==b.configRevision||r.enabled!==1||r.scope_reconciled!==1||!integer(r.now_ms,0)||r.now_ms<earliestDbTime(b.requestNowMs)||r.now_ms>=b.scopeExpiresAtMs||!integer(r.issued_at,0)||r.issued_at>r.now_ms)throw Error('authority');
    if(r.source_key===null){if(out.results.length!==1||r.id!==null||r.payload!==null)throw Error('empty');continue;}
-   const item=decodeSource(r,owner,kind);if((single&&item.id!==id)||item.id<=previous)throw Error('order');previous=item.id;items.push(item);
+   const item=await decodeSource(r,owner,kind,box,sealed);if((single&&item.id!==id)||item.id<=previous)throw Error('order');previous=item.id;items.push(item);
   }
    return {items,observedAtMs:after};
-  });
+  }));
  }
  async function query(kind:Kind,id:string,limit:number,single:boolean,guard?:RoundGuard):Promise<{items:Item[];observedAtMs:number}>{
   const result=(await queryMany([{kind,id,limit,single}],guard))[0];if(!result)throw Error('read');return result;
@@ -85,12 +104,13 @@ export function createPersistentProductivityRead(db:ReadDatabase,binding:Product
  const listWindow=(scope:Scope,limit:number,next:string|null,guard?:RoundGuard)=>listWindowAt(scope,limit,next,25,guard);
  return Object.freeze({
   listWindow,
-  // Only the internal ordinary-attention scan may use a two-kind round.
-  async reminderRound(requests:readonly {scope:Scope;next:string|null}[],guard?:RoundGuard):Promise<Result<readonly {kind:Kind;page:Page<Item>}[]>>{try{
+  // Only the internal ordinary-attention scan may use a two-kind round. It passes `sealed`
+  // and opens what it shows; without it every item is opened here.
+  async reminderRound(requests:readonly {scope:Scope;next:string|null}[],guard?:RoundGuard,sealed?:SealedItems):Promise<Result<readonly {kind:Kind;page:Page<Item>}[]>>{try{
    const input=structuredClone(requests);if(input.length<1||input.length>2||new Set(input.map(x=>x.scope.kind)).size!==input.length||input.some(x=>!validScope(x.scope)))return bad('FORBIDDEN');
    const queries:PageQuery[]=[];
    for(const {scope,next} of input){const id=await fromCursor(scope.kind,next);if(id===null)return bad('INVALID_INPUT');queries.push({kind:scope.kind,id,limit:76,single:false});}
-   const results=await queryMany(queries,guard),pages:{kind:Kind;page:Page<Item>}[]=[];
+   const results=await queryMany(queries,guard,sealed),pages:{kind:Kind;page:Page<Item>}[]=[];
    for(const [i,{scope}] of input.entries()){const result=results[i];if(!result)return bad('UNAVAILABLE');const last=result.items[74],nextCursor=result.items.length>75&&last?await cursor(scope.kind,last.id):null;if(!finalTime(result.observedAtMs))return bad('UNAVAILABLE');pages.push({kind:scope.kind,page:{items:result.items.slice(0,75),nextCursor}});}
    return ok(pages);
   }catch{return bad('UNAVAILABLE');}},
