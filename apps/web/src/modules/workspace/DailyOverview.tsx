@@ -13,7 +13,7 @@ import {greetingAt,greetingEms,skyAt,type SkyStyle} from './sky-model';
 import {upcomingFestivals} from './home-briefing';
 import type {HomeShortcuts} from './home-shortcuts';
 import {QUIET_MS,useSteadyHeight,useTroubled} from './home-loading';
-import {weekAhead,weekLine} from './home-week';
+import {emptyDayLine,weekAhead,weekLine} from './home-week';
 import {calendarNotice,TodayEvents} from '../calendar/CalendarViews';
 import {useCalendar,type CalendarClient} from '../calendar/calendar-client';
 import {BillsLine,useBillsLine} from '../bills/BillsLine';
@@ -87,7 +87,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
   {port.evening&&evening&&<EveningPanel evening={port.evening} state={evening} changes={changes} data={data} events={events} now={now}/>}
   {data&&data.milestones.total>0&&<section className="home-panel home-milestones home-hit-panel" aria-label="Next milestones"><div className="home-card-heading"><h3><a className="home-stretch" href={workspaceHref('productivity')!}>Next milestones</a></h3><small>Goal deadlines, not milestone dates</small></div><ul>{data.milestones.items.map(milestone=><li className="home-priority-row home-hit" key={milestone.goalId}><span className="home-priority-mark"/><span><strong><a className="home-stretch" href={workspaceHref('productivity',{view:'goal',id:milestone.goalId})!}>{milestone.title}</a></strong><small>{milestone.goalTitle} · {milestone.remaining} unfinished</small></span><time>{formatPlannerDeadline(milestone.goalDue)}</time></li>)}</ul>{data.milestones.total>data.milestones.items.length&&<p>More dated goals in your planner.</p>}</section>}</div>}
    {(weather||showWeek||wide&&festivalCard)&&<div className="home-column home-side">{weather}
-    {showWeek&&<WeekAhead week={week} line={weekLine(week,{waiting:weekWaiting,known:data!==null,pending,complete})} waiting={weekWaiting} known={data!==null} now={now} planner={port!==undefined} festivals={briefing!==undefined} notice={calendarNotice(events)}/>}
+    {showWeek&&<WeekAhead week={week} line={weekLine(week,{waiting:weekWaiting,known:data!==null,pending,complete})} waiting={weekWaiting} known={data!==null} now={now} planner={port!==undefined} festivals={briefing!==undefined} none={date=>emptyDayLine(data,date,now,complete)} notice={calendarNotice(events)}/>}
     {wide&&festivalCard}</div>}
    {briefing&&(brief.open?<MorningBrief brief={brief} now={now} planner={port?reading:null} data={data} news={news} refreshing={refreshing} events={events} forecast={forecast} first={first}/>:<NewsBriefing port={briefing} reading={news} refreshing={refreshing} troubled={newsTroubled} now={now} foot={brief.finished&&<BriefAgain brief={brief}/>}/>)}
    {!wide&&festivalCard}</div>}

@@ -77,18 +77,29 @@
 .home-quick-due{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.pcc-workspace .home-quick .home-quick-due :is(button[type],input[type]){min-height:34px;padding:5px 14px;border-radius:99px;font-size:13px;background:transparent}.pcc-workspace .home-quick .home-quick-due button[type][aria-pressed=true]{background:var(--pale);border-color:var(--accent);font-weight:600}
 .home-panel .home-quick-status{margin-top:12px;color:var(--text);font-size:14px}.home-quick-status p{margin:0 0 10px;color:inherit}
 
-/* Seven days: seven boxes across a full row, or one row a day, without the empty days, in a narrower column. */
+/* Seven days: the chosen one is a long bar with everything it holds, and the other six are pills below it. */
 .home-side{container-type:inline-size}
-.home-panel ol{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
-.home-week ol>li{min-width:0;min-height:118px;padding:8px clamp(8px,.8vw,14px);border:1px solid var(--line);border-radius:14px}
-.home-week .home-week-day{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:0 0 10px;color:var(--subtext);font-size:13.5px}.home-week-number{font:500 25px/1 Georgia,serif;color:var(--text)}
-.home-week li[data-empty=true] .home-week-number{color:var(--subtext)}
+.home-week ol{list-style:none;margin:20px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px 6px}
+.home-week ol>li{position:relative;box-sizing:border-box;flex:1 1 auto;min-width:0;border:2px solid transparent;border-radius:99px;background:var(--pale)}
+.pcc-workspace .home-week button.home-week-day{position:static;display:flex;align-items:center;justify-content:center;gap:0 5px;width:100%;min-height:38px;padding:2px 8px;border:0;border-radius:inherit;background-color:transparent;color:var(--subtext);font-size:13.5px;line-height:1.3}
+.home-week-number{font:500 17px/1.1 Georgia,serif;color:var(--text)}.home-week li[data-empty=true] .home-week-number{color:var(--subtext)}
+/* A pill's mark: its day holds something, in the festival colour when that includes a festival. */
+.home-week-mark{position:absolute;bottom:3px;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--accent)}.home-week-mark[data-festival=true]{background:var(--warm)}
+.home-week ol>li[data-open=true]{flex-basis:100%;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;align-content:center;gap:4px 14px;min-height:56px;padding:6px 12px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.pcc-workspace .home-week li[data-open=true]>button.home-week-day{width:auto;min-height:0;padding:0;border-radius:0;cursor:default}.pcc-workspace .home-week li[data-open=true]>button.home-week-day[aria-disabled=true]:hover{background-image:none}
+.home-week li[data-open=true] .home-week-number{font-size:25px;line-height:1}
 /* Weekends are tinted. Today keeps that tint and adds its own frame and label, so both show. */
-.home-week ol>li[data-weekend=true]{background:var(--weekend);border-color:var(--weekend-line)}.home-week li[data-weekend=true] .home-week-name{font-weight:700;color:var(--warm)}
-.home-week ol>li[data-today=true]{border:3px solid var(--accent);padding:6px calc(clamp(8px,.8vw,14px) - 2px)}.home-week ol>li[data-today=true]:not([data-weekend=true]){background:var(--pale)}.home-week li[data-today=true] .home-week-name{padding:1px 7px;border-radius:99px;font-weight:700;background:var(--accent);color:var(--accent-ink)}
-.home-week ul{display:grid;gap:7px;margin:0}.home-week ul li{padding-left:10px;border-left:3px solid var(--accent);font-size:13.5px;font-weight:550;line-height:1.38;overflow-wrap:anywhere}.home-week ul li[data-priority=high]{border-color:var(--warm)}.home-week ul li[data-upcoming]{border-left-style:dashed;color:var(--subtext);font-weight:400}.home-week ul time{display:block;color:var(--subtext);font-size:12px;font-weight:400}
-.home-week ul .home-week-event{border-left-style:dotted}.home-week>.calendar-notice{margin:10px 0 0;color:var(--subtext);font-size:13px}
-.home-week ul .home-week-festival{padding:4px 8px;border:1px solid var(--weekend-line);border-radius:8px;background:var(--surface);color:var(--warm);font-size:13px}
+.home-week ol>li[data-weekend=true]{background:var(--weekend)}.home-week ol>li[data-weekend=true][data-open=true]{border-color:var(--weekend-line)}.home-week li[data-weekend=true] .home-week-name{font-weight:700;color:var(--warm)}
+.home-week ol>li[data-today=true]{border-color:var(--accent)}.home-week ol>li[data-today=true][data-open=true]{border:3px solid var(--accent);padding:4px 10px}.home-week ol>li[data-today=true]:not([data-weekend=true]){background:var(--pale)}.home-week li[data-today=true] .home-week-name{padding:1px 7px;border-radius:99px;font-weight:700;background:var(--accent);color:var(--accent-ink)}
+.home-week ul{display:flex;flex-wrap:wrap;gap:6px 10px;margin:0}.home-week ul li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;box-sizing:border-box;min-width:0;max-width:100%;padding:4px 0 4px 9px;border-left:3px solid var(--accent);font-size:13.5px;font-weight:550;line-height:1.38;overflow-wrap:anywhere}.home-week ul li>span:first-child{min-width:0}.home-week ul li[data-priority=high]{border-color:var(--warm)}.home-week ul li[data-upcoming]{border-left-style:dashed;color:var(--subtext);font-weight:400}.home-week ul time{color:var(--subtext);font-size:12.5px;font-weight:400}
+.home-week ul .home-week-event{border-left-style:dotted}.home-week li>p{margin:0}.home-week>.calendar-notice{margin:10px 0 0;color:var(--subtext);font-size:13px}
+.home-week ul .home-week-festival{padding:3px 9px;border:1px solid var(--weekend-line);border-radius:8px;background:var(--surface);color:var(--warm)}
+/* The focus frame goes round the whole pill or bar. */
+.pcc-workspace .home-week-day:focus-visible{outline:none}.home-week-day:focus-visible::after{content:'';position:absolute;inset:-2px;border-radius:inherit;outline:3px solid var(--accent);outline-offset:2px;pointer-events:none}
+.home-week li[data-open=true]>.home-week-day:focus-visible::after{border-radius:16px}
+/* The title is the only way to the Calendar page, so its target is a full 44px. */
+.home-week h3 a{position:relative}.home-week h3 a::after{content:'';position:absolute;inset:-8px -6px}
+@media(prefers-reduced-motion:no-preference){.home-week ol[data-moved=true]>li[data-open=true]{animation:home-week-open .24s cubic-bezier(.2,.7,.2,1)}@keyframes home-week-open{from{opacity:.3;clip-path:inset(0 65% 0 0 round 16px)}to{clip-path:inset(0 round 16px)}}}
 
 /* News: a lead with room to breathe, then up to four more. The frame shape comes from news-image.css. */
 .pcc-workspace .home-news a{color:var(--text);text-decoration:none}.pcc-workspace .home-news a:hover{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
@@ -125,14 +136,13 @@
 .home-overview>:is(.home-row,.home-apps){animation:home-enter .55s cubic-bezier(.2,.7,.2,1) backwards}.home-overview>.home-apps{animation-delay:.14s}@keyframes home-enter{from{opacity:0;transform:translateY(14px)}}
 
 .pcc-workspace[data-density=compact] .home-greeting{min-height:300px;padding:22px var(--home-padding) 62px}.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;padding-bottom:22px}.pcc-workspace[data-density=compact] .home-greeting h2{font-size:clamp(2rem,3.4vw,3.2rem)}.pcc-workspace[data-density=compact] a.home-destination{padding-block:6px}.pcc-workspace[data-density=compact] .home-panel{border-radius:16px}.pcc-workspace[data-density=compact] .home-note{padding:12px}
-/* As a list, a day that holds something has a row of its own and the free days in between share one slim
-   line, so all seven always show. A free day alone on its line starts where the rows do. */
-@container (max-width:820px){.home-week ol{display:flex;flex-wrap:wrap}.home-week ol>li{flex:1 1 100%;display:grid;grid-template-columns:90px minmax(0,1fr);align-items:baseline;gap:12px;min-height:0}
- .home-week .home-week-day{margin:0;justify-content:flex-start;gap:6px}.home-week li .home-week-name{box-sizing:border-box;min-width:52px;padding:1px 7px}.home-week-number{min-width:20px}
- .home-week ol>li[data-empty=true]{grid-template-columns:minmax(0,1fr);align-items:center;min-height:30px}.home-week li[data-empty=true] .home-week-number{font-size:16px;text-align:center}
- .home-week ol>li[data-empty=true]:not([data-today=true]){flex-basis:0;padding:1px 3px;border-color:transparent}.home-week li[data-empty=true]:not([data-today=true]) .home-week-day{flex-wrap:wrap;justify-content:center;gap:0 4px}.home-week li[data-empty=true]:not([data-today=true]) .home-week-name{min-width:30px;padding-inline:0;text-align:center}
- .home-week ol>li:is([data-empty=false],[data-today=true])+li[data-empty=true]:not(:has(+[data-empty=true])){padding-inline:clamp(8px,.8vw,14px)}.home-week li:is([data-empty=false],[data-today=true])+li[data-empty=true]:not(:has(+[data-empty=true])) .home-week-day{justify-content:flex-start;gap:6px}.home-week li:is([data-empty=false],[data-today=true])+li[data-empty=true]:not(:has(+[data-empty=true])) .home-week-name{min-width:52px;padding-inline:7px;text-align:start}}
-@media(any-pointer:coarse){@container (max-width:820px){.home-week ol>li,.home-week ol>li[data-empty=true]{min-height:40px}}}
+/* Where six pills do not fit on a line with the date beside the weekday, it goes below it. The smallest
+   phones get two rows of three, so that no pill is narrower than a finger. */
+@container (max-width:510px){.home-week ol{gap:8px 4px}.home-week ol>li:not([data-open=true]){flex-basis:0;border-radius:14px}
+ .pcc-workspace .home-week li:not([data-open=true])>button.home-week-day{flex-direction:column;gap:3px;min-height:58px;padding:4px 0 10px;font-size:12.5px}.home-week li[data-today=true]:not([data-open=true]) .home-week-name{padding-inline:3px;font-size:12px}}
+@container (max-width:325px){.home-week ol>li:not([data-open=true]){flex-basis:30%}}
+/* A link in the bar keeps its size and gets a 44px target, with room between the rows for it. */
+@media(any-pointer:coarse){.pcc-workspace .home-week button.home-week-day{min-height:44px}.home-week ul:has(.home-hit){row-gap:18px}.home-week .home-stretch::after{inset:-9px -4px}}
 @media(max-width:1100px){.home-rangoli{right:-110px;opacity:.22}.home-destinations{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}.pcc-workspace a.home-destination{font-size:12.5px}}
 @media(max-width:900px){
  .home-greeting,.pcc-workspace[data-density=compact] .home-greeting{flex-direction:column;justify-content:flex-start;gap:16px;min-height:600px;padding-bottom:300px}.home-greeting[data-sky=calm],.pcc-workspace[data-density=compact] .home-greeting[data-sky=calm]{min-height:0;align-items:flex-start;padding-bottom:clamp(24px,3vw,48px)}.home-greeting[data-sky=calm] .home-clock{text-align:left}
@@ -144,7 +154,7 @@
 @media(prefers-contrast:more){.home-greeting[data-sky=living] :is(.home-next,.home-clock){background:#0b1226}}
 /* The device's contrast settings reach every theme: secondary text and boundaries take the strongest colours. */
 @media(prefers-contrast:more){.pcc-workspace[data-theme][data-density]{--subtext:var(--text);--border:var(--text);--line:var(--text);--weekend-line:var(--warm)}}
-@media(forced-colors:active){.home-week ol>li[data-today=true]{border-color:Highlight}}
+@media(forced-colors:active){.home-week ol>li[data-today=true]{border-color:Highlight}.home-week-mark{forced-color-adjust:none;background:Highlight}}
 /* The greeting always takes one line: it shrinks to the width of its column. */
 .home-hello{flex:1 1 auto;align-self:stretch;container-type:inline-size}
 .pcc-workspace[data-density] .home-greeting h2{white-space:nowrap;font-size:min(clamp(2rem,3.4vw,3.2rem),calc(100cqi / var(--greeting-ems,12)))}
@@ -163,6 +173,5 @@
 .home-priority-row.home-hit:has(.home-stretch:hover),.home-festival-more li:has(.home-stretch:hover),.home-stories li:has(.home-stretch:hover){box-shadow:none;background:var(--pale)}
 .home-festival:has(.home-stretch:hover){box-shadow:inset 0 0 0 2px #ffdcae}
 .home-hit-panel:has(>.home-card-heading .home-stretch:hover){border-color:var(--accent)}
-.home-week .home-week-day .home-stretch{display:flex;flex:1;flex-flow:inherit;align-items:inherit;justify-content:inherit;gap:inherit}
 .pcc-workspace .home-panel .home-card-heading h3 a{color:inherit;font:inherit;letter-spacing:inherit}
 .pcc-workspace .home-news .home-desk a{color:var(--accent)}
