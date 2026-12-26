@@ -1,4 +1,4 @@
-import React,{useEffect,useState,useSyncExternalStore} from 'react';
+import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {wellnessToday,type WellnessDays,type WellnessMedical,type WellnessOverview} from '../../../../api/src/modules/health/wellness';
 import {createResilientRead,failureReason} from '../workspace/resilient-read';
 import {HomeIcon} from '../workspace/HomeIcon';
@@ -8,13 +8,17 @@ import {ViewLink} from '../workspace/ViewLink';
 import type {WellnessRange} from './wellness-series';
 import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
 import type {WellnessClient} from './wellness-client';
+import {findProfile,type Asked} from './wellness-profile';
 import {WellnessRecords} from './WellnessRecords';
-import {WellnessRecap} from './WellnessRecap';
+import {WellnessEntries} from './WellnessEntries';
+import {WellnessSetup} from './WellnessSetup';
 import {PressureNotice} from './WellnessVitals';
 import {WellnessMedicalPanel} from './WellnessMedicalPanel';
 import {blocked,ProfileForm,useCheckedSave,WriteNotice} from './WellnessForms';
 import './wellness.css';
-type Page='records'|'medical';
+type Page='records'|'medical'|'entries'|'setup';
+const HEADS:Readonly<Record<Page,readonly [string,string]>>={records:['Wellness','Weight, steps, blood sugar and blood pressure'],medical:['Ailments and medicines','Private records for each profile'],entries:['All entries','Every recorded day, logged reading and run of steps'],setup:['Height, targets and import','Used for BMI, the target lines and your own ranges']};
+const PAGES:Readonly<Record<Page,string>>={records:'health',medical:'health-medical',entries:'health-entries',setup:'health-setup'};
 type Reading<T>=Readonly<{data:T|null;failure:string|null;fresh:boolean}>;
 // Reads again when the version changes and keeps the last values until then. A
 // failed read is retried a bounded number of times and never looks like an empty
@@ -42,34 +46,42 @@ export const withWellnessPage=(modules:readonly WorkspaceModule[]):readonly Work
 export function Failed({reason,retry}:{reason:string;retry:()=>void}){return <div className="wellness-panel wellness-empty"><p role="status">These records could not be loaded just now: {reason}.</p><button type="button" onClick={retry}>Try again</button></div>;}
 export function Loading(){return <div className="wellness-panel wellness-loading"><p role="status">Loading your records…</p></div>;}
 export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
- const {profileId,version,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false)),retry=()=>setAttempt(n=>n+1);
- const overview=useReading<WellnessOverview>(client.overview,'profiles',version,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[];
+ const {profileId,version:newest,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false)),retry=()=>setAttempt(n=>n+1);
+ // A hidden Wellness screen reads changed records when it is opened again, not after every save.
+ const routed=useRouteFocus(),known=useRef(newest),version=routed.active?newest:known.current;
+ useEffect(()=>{known.current=version;},[version]);
+ // A list that does not know who is asked for is read again, although nothing changed here.
+ const [again,setAgain]=useState(0),overview=useReading<WellnessOverview>(client.overview,'profiles',version+again,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[];
  // The address names the profile and period. A save in progress keeps its own profile.
- const routed=useRouteFocus(),linked=routed.focus?.view==='profile'?routed.focus:null,slugs=profileSlugs(profiles),range=linked?.range??'all';
- const asked=write.phase==='saving'?undefined:profiles.find(p=>slugs.get(p.id)===linked?.slug.toLocaleLowerCase('en'));
- const selected=asked??profiles.find(p=>p.id===profileId)??profiles[0]??null,id=selected?.id??null,slug=selected?slugs.get(selected.id)!:null;
- const address=(profile:string,period:WellnessRange=range,shown:Page=page)=>workspaceHref(shown==='records'?'health':'health-medical',{view:'profile',slug:profile,range:period});
+ const linked=routed.focus?.view==='profile'?routed.focus:null,slugs=profileSlugs(profiles),range=linked?.range??'all';
+ const asked:Asked={slug:linked?.slug??null,profileId},put=useRef(asked),{wait,profile:selected}=findProfile(profiles,asked,{fresh:overview.fresh,put:put.current,saving:write.phase==='saving'}),id=selected?.id??null,slug=selected?slugs.get(selected.id)!:null;
+ const address=(profile:string,period:WellnessRange=range,shown:Page=page)=>workspaceHref(PAGES[shown],{view:'profile',slug:profile,range:period});
+ useEffect(()=>{if(!routed.active||!overview.fresh)return;put.current=asked;if(wait)setAgain(n=>n+1);},[routed.active,overview.fresh,asked.slug,profileId]);
+ // Only an up-to-date list may choose a person or correct the address.
  useEffect(()=>{
-  if(!routed.active||id===null||slug===null)return;
+  if(!routed.active||!overview.fresh||id===null||slug===null)return;
   if(id!==profileId)client.choose(id);
   const href=address(slug);
   if(href&&href!==window.location.pathname)navigate(href,true);
- },[routed.active,linked===null,linked?.slug,id,slug,range,write.phase]);
- const days=useReading<WellnessDays>(id?signal=>client.days(id,signal):null,page==='records'?id:null,version,attempt),medical=useReading<WellnessMedical>(id?signal=>client.medical(id,signal):null,page==='medical'?id:null,version,attempt);
+ },[routed.active,overview.fresh,linked===null,linked?.slug,id,slug,range,write.phase]);
+ const days=useReading<WellnessDays>(id?signal=>client.days(id,signal):null,page!=='medical'?id:null,version,attempt),medical=useReading<WellnessMedical>(id?signal=>client.medical(id,signal):null,page==='medical'?id:null,version,attempt);
  if(overview.data?.state==='unavailable')return <WellnessUnavailable retry={retry}/>;
- if(!overview.data)return <div className="wellness">{overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>}</div>;
+ if(!overview.data||wait)return <div className="wellness">{overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>}</div>;
  const free=([1,2] as const).find(slot=>!profiles.some(p=>p.slot===slot)),today=wellnessToday(Date.now()),busy=blocked(write)||!overview.fresh;
  // Only a profile that does not exist yet can be named here.
  const saveName=(slot:1|2,name:string)=>void save({command:'save-profile',profileId:null,slot,name,expected:0});
- const reading=page==='records'?days:medical;
- return <div className="wellness"><header className="wellness-head"><div><h2>{page==='records'?'Wellness':'Ailments and medicines'}</h2><p>{page==='records'?'Weight, steps, blood sugar and blood pressure':'Private records for each profile'}</p></div><div className="wellness-links">{page==='records'&&selected&&<a className="wellness-link" href={workspaceHref('health-doctor')!}>Doctor visit page</a>}<a className="wellness-link" href={slug?address(slug,'all',page==='records'?'medical':'records')!:workspaceHref(page==='records'?'health-medical':'health')!}>{page==='records'?'Ailments and medicines':'Daily records'}</a></div></header>
+ const reading=page==='medical'?medical:days,[title,about]=HEADS[page];
+ const shown=selected&&days.data&&{client,write,profile:selected,data:days.data,today,fresh:days.fresh},periods={range,rangeHref:(period:WellnessRange)=>address(slug!,period)!};
+ return <div className="wellness"><header className="wellness-head"><div><h2>{title}</h2><p>{about}</p></div>{page!=='records'&&<a className="wellness-link" href={slug?address(slug,'all','records')!:workspaceHref('health')!}>Back to Wellness</a>}</header>
   <WriteNotice client={client} write={write}/>
   {!selected?<div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="wellness"/></span><h3>Name the first profile</h3><p>Wellness keeps two separate profiles. Names and records are encrypted before they are stored.</p><ProfileForm slot={1} busy={busy} onSave={name=>saveName(1,name)}/></div>:<>
    <div className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><ViewLink key={profile.id} href={address(slugs.get(profile.id)!)!} selected={profile.id===selected.id} onSelect={()=>{setAdding(false);client.choose(profile.id);}}>{profile.name}</ViewLink>)}</div>{free&&<button type="button" className="wellness-quiet" disabled={busy} onClick={()=>setAdding(true)}>Add second profile</button>}</div>
    {adding&&free&&<div className="wellness-panel"><ProfileForm slot={free} busy={busy} onSave={name=>saveName(free,name)} onCancel={()=>setAdding(false)}/></div>}
    {reading.failure&&<Failed reason={reading.failure} retry={retry}/>}
-   {page==='records'&&<PressureNotice days={days.data?.days??[]} own={selected} today={today}/>}
-   {page==='records'&&days.data&&<WellnessRecap key={'recap'+selected.id} days={days.data.days} own={selected} today={today}/>}
-   {page==='records'?days.data?<WellnessRecords key={selected.id} range={range} rangeHref={period=>address(slug!,period)!} client={client} write={write} profile={selected} data={days.data} today={today} fresh={days.fresh}/>:!days.failure&&<Loading/>:medical.data?<WellnessMedicalPanel key={selected.id} client={client} write={write} data={medical.data} fresh={medical.fresh}/>:!medical.failure&&<Loading/>}</>}
+   {page!=='medical'&&<PressureNotice days={days.data?.days??[]} own={selected} today={today}/>}
+   {/* WORKOUT CARD: its one place, for page==='records', as a direct child of .wellness. Until it is mounted nothing is rendered here. */}
+   {page==='medical'?medical.data?<WellnessMedicalPanel key={selected.id} client={client} write={write} data={medical.data} fresh={medical.fresh}/>:!medical.failure&&<Loading/>
+    :!shown?!days.failure&&<Loading/>:page==='entries'?<WellnessEntries key={selected.id} {...shown} {...periods}/>:page==='setup'?<WellnessSetup key={selected.id} {...shown}/>:<WellnessRecords key={selected.id} {...shown} {...periods} setupHref={address(slug!,'all','setup')!}/>}
+   {page==='records'&&(shown||days.failure)&&<nav className="wellness-links" aria-label="More in Wellness">{(['entries','medical'] as const).map(to=><a key={to} className="wellness-link" href={address(slug!,'all',to)!}>{HEADS[to][0]}</a>)}<a className="wellness-link" href={workspaceHref('health-doctor')!}>Doctor visit</a><a className="wellness-link" href={address(slug!,'all','setup')!}>{HEADS.setup[0]}</a></nav>}</>}
  </div>;
 }
