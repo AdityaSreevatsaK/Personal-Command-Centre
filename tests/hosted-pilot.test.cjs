@@ -806,6 +806,11 @@ test('private notes: unavailable without key or table, sealed in D1, no silent o
  f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0016_bill_records.sql'),'utf8'));
  a.equal((await send(bills,'POST',{'Idempotency-Key':'b1',Origin:'https://foreign.invalid'},{content:none})).status,403);a.equal((await send(bills,'POST',{'Idempotency-Key':'b1'},{content:none})).status,201);
  a.equal((await send(bills,'PATCH',{'Idempotency-Key':'b2','If-Match':'"1"'},{content:none})).status,200);a.deepEqual(await list(env,bills+'/summary'),{week:0,late:0,decide:0});
+ // Outings the same.
+ const outings='/api/v1/library/outings',trip={id,content:{v:1,title:'Synthetic trip',kind:'trip',date:'2009',end:null,who:'',paise:null,again:null,note:'',places:[],details:[]}};a.deepEqual(await list(env,outings),{available:false});
+ f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0021_page_records.sql'),'utf8'));
+ for(const bad of [{Origin:'https://foreign.invalid'},{'X-CSRF-Token':''}])a.ok([401,403].includes((await send(outings,'POST',{'Idempotency-Key':'o1',...bad},trip)).status));a.equal((await send(outings,'POST',{'Idempotency-Key':'o1'},trip)).status,201);
+ a.equal((await send(outings+'/'+id,'DELETE',{'Idempotency-Key':'o2','If-Match':'"1"'})).status,200);a.deepEqual((await list(env,outings)).items,[]);
  const create={id,content:content('Synthetic title')};
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1','X-CSRF-Token':'x'.repeat(43)},create)).status,401);a.equal((await send(notes,'POST',{'Idempotency-Key':'n1',Origin:'https://foreign.invalid'},create)).status,403);a.equal((await send(notes,'POST',{},create)).status,400);
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1'},{id,content:content('Large','x'.repeat(32769))})).status,400);

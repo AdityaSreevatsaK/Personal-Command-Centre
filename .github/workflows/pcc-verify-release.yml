@@ -71,6 +71,7 @@ jobs:
           node --test tests/evening-close.test.cjs
           node --test tests/planner-clash.test.cjs
           node --test tests/bills.test.cjs
+          node --test tests/outings.test.cjs
           node --test tests/google-calendar.test.cjs
           node --test tests/recurrence.test.cjs
           node --test tests/snow-season.test.cjs

@@ -63,6 +63,17 @@ Rolling back the application code is safe: older code ignores the table and show
 
 Once the table exists, a gate that does not list 0016 stops every release with a history error, so never revert that pin. Rolling back the application code is safe: older code does not know the table or the kind, so bills disappear from view, stay sealed and return with the newer code. Removing the table destroys the bills and needs separate approval.
 
+## Switching on outings
+
+[0021_page_records.sql](../../migrations/optional/0021_page_records.sql) adds one table, `page_record`, and does not change the release stage. It uses the existing `PCC_PRIVATE_DATA_KEY`. Its number leaves room for other work; the gate accepts any of the optional files without the others. The owner runs or approves each step of [switching on bills](#switching-on-bills), with these differences:
+
+- Expect 0021 as the only pending file, then 0021 in `d1_migrations` and the `page_record` table.
+- At the end, reload the Outings page, add a sample outing, edit it, delete it and undo, then delete it again.
+
+The same rules hold afterwards: never revert the pin of 0021. Rolling back the application code is safe: outings disappear from view, stay sealed and return with the newer code. Removing the table destroys them and needs separate approval.
+
+A later small page can keep its records in the same table under a new kind, without a migration. It needs its own kind in `core/private-records.ts` and its own limits.
+
 ## Switching on private records (Notes, Prompts, Wellness)
 
 [0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.

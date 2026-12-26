@@ -4,7 +4,7 @@
 // '@tile' is that section's tile colour, used to cut detail out of the glyph.
 export type Shape=readonly [tag:'path'|'rect'|'circle',attributes:Readonly<Record<string,string|number>>];
 export type SectionArt=Readonly<{tile:string;shapes:readonly Shape[]}>;
-export type SectionIconName='overview'|'news'|'festivals'|'calendar'|'planner'|'notes'|'prompts'|'wellness'|'applications'|'finance'|'entertainment'|'notifications'|'weather'|'openitems'|'credits';
+export type SectionIconName='overview'|'news'|'festivals'|'calendar'|'planner'|'notes'|'prompts'|'wellness'|'applications'|'finance'|'outings'|'entertainment'|'notifications'|'weather'|'openitems'|'credits';
 
 const white='#fff',cutout='@tile';
 const path=(d:string,fill=white,more:Shape[1]={}):Shape=>['path',{d,fill,...more}];
@@ -45,6 +45,7 @@ export const sectionArt:Readonly<Record<SectionIconName,SectionArt>>={
   box(7,11,34,27,6),
   path('M20 18.4v12.2a1.2 1.2 0 0 0 1.8 1l10-6.1a1.2 1.2 0 0 0 0-2l-10-6.1a1.2 1.2 0 0 0-1.8 1Z',cutout)]},
  finance:{tile:'#5c7a56',shapes:[box(8,12,32,27,5),box(26,20,15,12,4,cutout),dot(32,26,2.6)]},
+ outings:{tile:'#66774a',shapes:[path('M24 7a13 13 0 0 1 13 13c0 9-8 15-13 21C19 35 11 29 11 20A13 13 0 0 1 24 7Z'),dot(24,20,5,cutout)]},
  notifications:{tile:'#99664f',shapes:[
   path('M24 8a11 11 0 0 1 11 11c0 7 2 9.5 3.5 11a2 2 0 0 1-1.4 3.4H10.9a2 2 0 0 1-1.4-3.4C11 28.5 13 26 13 19A11 11 0 0 1 24 8Z'),
   path('M19.5 36h9a4.5 4.5 0 0 1-9 0Z')]},

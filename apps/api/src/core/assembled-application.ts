@@ -6,6 +6,7 @@ import {envelopeBytes} from '../modules/productivity/note-envelope';
 import type {PrivateRecordBox} from './private-records';
 import {createLibraryRoute} from '../modules/library/library-route';
 import {createBillsRoute,isBillsPath} from '../modules/library/bills-route';
+import {createOutingsRoute,isOutingsPath} from '../modules/library/outings-route';
 import {createNotesSharedPort,type NotesSharedProofPort} from './notes-shared-admission';
 // Explicit authenticated composition. All feature reads use existing services and primary storage.
 // No default authority, provider, credential, mutation admission or scheduler.
@@ -233,8 +234,8 @@ export function createAssembledApplication(options:AssemblyOptions){
   // Notes and Prompts have their own feature and records: nothing here can hold back the planner.
   // Mounted without a key too, so the pages can say they are unavailable.
   const records=privateRecords&&Object.is(privateRecords.db,auth.db)?privateRecords:null,held=async(r:Request,c:ApplicationContext)=>await fresh(resolve,r,binding(c),clock)!==null;
-  const texts=createLibraryRoute(records,held,clock),bills=createBillsRoute(records,held,clock);
-  const library:ModuleHandler|null=ownerNotes?(r,c,id)=>(isBillsPath(new URL(r.url).pathname)?bills:texts)(r,c,id):null;
+  const texts=createLibraryRoute(records,held,clock),bills=createBillsRoute(records,held,clock),outings=createOutingsRoute(records,held,clock);
+  const library:ModuleHandler|null=ownerNotes?(r,c,id)=>{const {pathname}=new URL(r.url);return (isBillsPath(pathname)?bills:isOutingsPath(pathname)?outings:texts)(r,c,id);}:null;
   const financeRoute=finance&&Object.is(finance.db,auth.db)?createFinanceRoute(finance,resolve,auth.origin,clock):null;
   const g=readPorts.gateway;
   const primaryGateway=ownerPrimaryGateway&&!g&&!gatewayDirectory&&!gatewayShortcuts&&Object.is(ownerPrimaryGateway.db,auth.db)?createOwnerPrimaryGateway(ownerPrimaryGateway.db,ownerPrimaryGateway.policy,resolve,clock):null;

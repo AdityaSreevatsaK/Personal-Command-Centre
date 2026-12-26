@@ -5,9 +5,9 @@ import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import type {AdmissionDatabase} from './productivity-admission';
 import type {ApplicationContext} from './application';
 import type {PrivateRecordBox,PrivateRecordKind} from './private-records';
-export type StoredKind=Extract<PrivateRecordKind,'note'|'prompt'|'task-note'|'bill'>;
-// Bills have a table of their own (0016) with the same columns and guards.
-export type RecordTable='private_record'|'bill_record';
+export type StoredKind=Extract<PrivateRecordKind,'note'|'prompt'|'task-note'|'bill'|'outing'>;
+// Bills (0016) and small pages such as Outings (0021) have tables of their own with the same columns and guards.
+export type RecordTable='private_record'|'bill_record'|'page_record';
 export type RecordStamp=Readonly<{id:string;revision:number;createdAt:string;updatedAt:string}>;
 export type RecordPage=Readonly<{items:readonly (RecordStamp&Readonly<{value:unknown|null}>)[];nextCursor:string|null}>;
 export type RecordWrite=Readonly<{kind:StoredKind;id:string;key:string}>&(Readonly<{op:'create';value:unknown}>|Readonly<{op:'replace';expected:number;value:unknown}>|Readonly<{op:'delete';expected:number}>);
@@ -22,7 +22,7 @@ function stamp(id:string,r:Row):RecordStamp{
  if(!whole(r.revision,1)||!whole(r.created_at,1)||!whole(r.updated_at,r.created_at))throw unavailable();
  return Object.freeze({id,revision:r.revision,createdAt:new Date(r.created_at).toISOString(),updatedAt:new Date(r.updated_at).toISOString()});
 }
-export function createPrivateRecordStore(db:AdmissionDatabase,box:PrivateRecordBox,limits:Readonly<{records:number;page:number}>,clock:()=>number=Date.now,table:RecordTable='private_record'){
+export function createPrivateRecordStore(db:AdmissionDatabase,box:PrivateRecordBox,limits:Readonly<{records:number;page:number;bytes?:number}>,clock:()=>number=Date.now,table:RecordTable='private_record'){
  async function run(statements:Parameters<AdmissionDatabase['batch']>[0]){
   const out=await db.batch(statements);if(out.length!==statements.length||out.some(r=>r?.success!==true))throw unavailable();return out;
  }
@@ -34,11 +34,12 @@ export function createPrivateRecordStore(db:AdmissionDatabase,box:PrivateRecordB
    return (r!.results?.[0] as Row|undefined)?.n===1;
   },
   // This and the calls below repeat the planner's session and scope check in SQL.
-  async list(c:ApplicationContext,kind:StoredKind,after:string|null,deadline:number):Promise<RecordPage>{
+  // Ids from after to until, or to the end: '~' sorts behind every character an id may hold.
+  async list(c:ApplicationContext,kind:StoredKind,after:string|null,deadline:number,until:string|null=null):Promise<RecordPage>{
    const owner=c.principal.ownerId,g=canonicalProductivityGuard(c,deadline);
    const [r]=await run([db.prepare(`SELECT CASE WHEN ${g.sql} THEN 1 ELSE 0 END AS current,COALESCE(s.found,0) AS found,r.id,r.revision,r.created_at,r.updated_at,r.sealed FROM (SELECT 1) one
- LEFT JOIN (SELECT id,ROW_NUMBER() OVER (ORDER BY id) AS place,SUM(size) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING) AS total,COUNT(*) OVER () AS found FROM (SELECT id,length(sealed) AS size FROM ${table} WHERE owner=? AND kind=? AND deleted=0 AND id>? ORDER BY id LIMIT ?)) s ON s.place<=? AND (s.place=1 OR s.total<=?)
- LEFT JOIN ${table} r ON r.owner=? AND r.kind=? AND r.id=s.id ORDER BY s.id`).bind(...g.args,owner,kind,after??'',limits.page+1,limits.page,PAGE_BYTES,owner,kind)]);
+ LEFT JOIN (SELECT id,ROW_NUMBER() OVER (ORDER BY id) AS place,SUM(size) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING) AS total,COUNT(*) OVER () AS found FROM (SELECT id,length(sealed) AS size FROM ${table} WHERE owner=? AND kind=? AND deleted=0 AND id>? AND id<=? ORDER BY id LIMIT ?)) s ON s.place<=? AND (s.place=1 OR s.total<=?)
+ LEFT JOIN ${table} r ON r.owner=? AND r.kind=? AND r.id=s.id ORDER BY s.id`).bind(...g.args,owner,kind,after??'',until??'~',limits.page+1,limits.page,limits.bytes??PAGE_BYTES,owner,kind)]);
    const rows=(r!.results??[]) as Row[];if(rows.length<1||rows.length>limits.page)throw unavailable();
    for(const row of rows)single([row]);
    const found=rows[0]!.found;if(!whole(found,0))throw unavailable();
@@ -48,6 +49,14 @@ export function createPrivateRecordStore(db:AdmissionDatabase,box:PrivateRecordB
     const s=stamp(row.id,row);return {...s,value:await box.open({owner,kind,id:s.id,revision:s.revision},row.sealed)};
    }));
    return {items,nextCursor:items.length<found?items[items.length-1]!.id:null};
+  },
+  // The id that ends each full page, so that the rest can be read side by side.
+  async marks(c:ApplicationContext,kind:StoredKind,deadline:number):Promise<readonly string[]>{
+   const g=canonicalProductivityGuard(c,deadline);
+   const [r]=await run([db.prepare(`SELECT CASE WHEN ${g.sql} THEN 1 ELSE 0 END AS current,m.id FROM (SELECT 1) one LEFT JOIN (SELECT id,ROW_NUMBER() OVER (ORDER BY id) AS place FROM ${table} WHERE owner=? AND kind=? AND deleted=0) m ON m.place%?=0 ORDER BY m.id`).bind(...g.args,c.principal.ownerId,kind,limits.page)]);
+   const rows=(r!.results??[]) as Row[];if(rows.length<1)throw unavailable();
+   for(const row of rows)single([row]);
+   return rows[0]!.id===null?[]:rows.map(({id})=>{if(typeof id!=='string')throw unavailable();return id;});
   },
   async get(c:ApplicationContext,kind:StoredKind,id:string,deadline:number):Promise<(RecordStamp&Readonly<{value:unknown|null}>)|null>{
    const owner=c.principal.ownerId,g=canonicalProductivityGuard(c,deadline);

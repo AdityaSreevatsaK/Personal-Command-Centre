@@ -23,6 +23,8 @@ import {createLibrary} from '../library/library-client';
 import {LibraryPage} from '../library/LibraryPage';
 import {createBills} from '../bills/bills-client';
 import {BillsPage} from '../bills/BillsPage';
+import {createOutings} from '../outings/outings-client';
+import {OutingsPage} from '../outings/OutingsPage';
 import {createWellnessClient} from '../health/wellness-client';
 import {WellnessPage} from '../health/WellnessPage';
 import {DoctorVisitPage} from '../health/DoctorVisitPage';
@@ -93,7 +95,7 @@ export function createLiveModuleFactories(session:SessionClient,notes?:NotesDevi
  return Object.freeze({
   intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<ConnectedPublicIntelligence news={news} page="calendar"/>}};},
   productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key),tasks=createHomeTaskActions(session,key),taskNotes=session.canAccess(key,'notes')?createTaskNotes(session,key):undefined;return {id:'productivity',title:'Tasks and goals',quickAdd,tasks,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd} tasks={tasks} taskNotes={taskNotes}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>};},
-  notes:(key:string)=>{const note=createLibrary(session,key,'note'),prompt=createLibrary(session,key,'prompt'),bills=createBills(session,key);return {id:'notes',title:'Notes',content:<LibraryPage library={note}/>,secondary:{id:'prompts',title:'Prompt Library',content:<LibraryPage library={prompt}/>},bills,additional:[{id:'bills',title:'Bills and renewals',content:<BillsPage bills={bills}/>}]};},
+  notes:(key:string)=>{const note=createLibrary(session,key,'note'),prompt=createLibrary(session,key,'prompt'),bills=createBills(session,key),outings=createOutings(session,key);return {id:'notes',title:'Notes',content:<LibraryPage library={note}/>,secondary:{id:'prompts',title:'Prompt Library',content:<LibraryPage library={prompt}/>},bills,additional:[{id:'bills',title:'Bills and renewals',content:<BillsPage bills={bills}/>},{id:'outings',title:'Outings',content:<OutingsPage outings={outings}/>}]};},
   gateway:(key:string)=>{const icons=createLinkIconStore(session,key);return {id:'gateway',title:'Applications',content:<GatewayHost session={session} instanceKey={key} icons={icons}/>,shortcuts:createHomeShortcuts(session,key,icons)};},
   health:(key:string)=>{const client=createWellnessClient(session,key);return {id:'health',title:'Wellness',content:<WellnessPage client={client} page="records"/>,secondary:{id:'health-medical',title:'Ailments and medicines',content:<WellnessPage client={client} page="medical"/>},additional:[{id:'health-doctor',title:'Doctor visit',unlisted:true,content:<DoctorVisitPage client={client}/>}]};},
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),
