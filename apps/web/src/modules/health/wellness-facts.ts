@@ -4,7 +4,7 @@
 // not on the graph, so its date is named.
 import {bmiOf} from '../../../../api/src/modules/health/domain';
 import type {SugarRange,WellnessDay,WellnessProfile} from '../../../../api/src/modules/health/wellness';
-import {addDays,afterEating,formatDay,formatPressure,formatValue,kilograms,latestPressure,ratePressure,rateSugar,rateWeight,STEP_MARKS,stepStreaks,SUGAR,summarise,type Own,type Rating} from './wellness-series';
+import {addDays,afterEating,formatDay,formatPressure,formatValue,kilograms,latestPressure,ratePressure,rateSugar,rateWeight,STEP_MARKS,stepStreaks,SUGAR,summarise,type Own,type Rating,type StreakRule} from './wellness-series';
 export type Fact=Readonly<{text:string;link?:true}>;
 export function weightFacts(days:readonly WellnessDay[],{heightMm,targetWeightG}:Pick<WellnessProfile,'heightMm'|'targetWeightG'>,from:string,today:string):readonly Fact[]{
  const {latest}=summarise(days,'weightG','all',today),facts:Fact[]=[];
@@ -21,24 +21,34 @@ export function weightFacts(days:readonly WellnessDay[],{heightMm,targetWeightG}
 }
 const count=(days:number)=>days.toLocaleString('en-GB')+(days===1?' day':' days');
 // Streaks cover everything logged. After days without a record the current one is given up to
-// the last full day logged, with its date.
+// the last full day logged, which is then `until`.
+function streakFacts(days:readonly WellnessDay[],steps:number,today:string){
+ const {current,longest,asOf}=stepStreaks(days,steps,today);
+ return {days:current?.days??0,longest,until:asOf<addDays(today,-1)?asOf:null};
+}
 export function stepFacts(days:readonly WellnessDay[],target:number|null,today:string):readonly Fact[]{
  if(target===null)return [{text:'Set a step target to see your streak',link:true}];
  if(!days.some(day=>day.steps!==null))return [{text:'Target '+formatValue(target,'steps')+' a day'}];
- const {current,longest,asOf}=stepStreaks(days,target,today);
- return [{text:'Target streak'+(asOf<addDays(today,-1)?' up to '+formatDay(asOf):'')+': '+count(current?.days??0)},{text:'Longest: '+(longest?count(longest.days):'none yet')}];
+ const {days:run,longest,until}=streakFacts(days,target,today);
+ return [{text:'Target streak'+(until?' up to '+formatDay(until):'')+': '+count(run)},{text:'Longest: '+(longest?count(longest.days):'none yet')}];
 }
 // The facts that stay in view beside the graphs. `note` names the day a value is from when that
 // is not today or, for a streak, not yesterday either, with its year only once the day and month
-// alone could be mistaken, as there is little room. The Momentum streak is shown whatever the
-// step target is.
-export type SideFact=Readonly<{kind:'weight'|'target'|'momentum';value:string;note?:string;link?:true}>;
-export function sideFacts(days:readonly WellnessDay[],{targetWeightG}:Pick<WellnessProfile,'targetWeightG'>,today:string):readonly SideFact[]{
- const {latest}=summarise(days,'weightG','all',today),{current,asOf}=stepStreaks(days,STEP_MARKS[0],today),on=(date:string)=>formatDay(date,date<addDays(today,-330));
+// alone could be mistaken, as there is little room. `short` is what is seen of the value on a
+// phone. The Momentum streak is shown whatever the step target is.
+export type SideFact=Readonly<{kind:'weight'|'target-weight'|StreakRule['kind'];value:string;short?:string;note?:string;link?:true}>;
+export function sideFacts(days:readonly WellnessDay[],{targetWeightG,targetSteps}:Pick<WellnessProfile,'targetWeightG'|'targetSteps'>,today:string):readonly SideFact[]{
+ const {latest}=summarise(days,'weightG','all',today),on=(date:string)=>formatDay(date,date<addDays(today,-330)),none={value:'None yet',short:'–'},walked=days.some(day=>day.steps!==null);
+ const streak=(kind:StreakRule['kind'],steps:number):SideFact=>{
+  if(!walked)return {kind,...none};
+  const {days:run,until}=streakFacts(days,steps,today);
+  return {kind,value:count(run),short:run.toLocaleString('en-GB'),...(until?{note:'to '+on(until)}:{})};
+ };
  return [
-  latest?{kind:'weight',value:formatValue(latest.value,'weightG'),...(latest.date===today?{}:{note:on(latest.date)})}:{kind:'weight',value:'None yet'},
-  targetWeightG===null?{kind:'target',value:'Set target',link:true}:{kind:'target',value:formatValue(targetWeightG,'weightG')},
-  days.some(day=>day.steps!==null)?{kind:'momentum',value:count(current?.days??0),...(asOf<addDays(today,-1)?{note:'to '+on(asOf)}:{})}:{kind:'momentum',value:'None yet'}
+  latest?{kind:'weight',value:formatValue(latest.value,'weightG'),...(latest.date===today?{}:{note:on(latest.date)})}:{kind:'weight',...none},
+  targetWeightG===null?{kind:'target-weight',value:'Set target',link:true}:{kind:'target-weight',value:formatValue(targetWeightG,'weightG')},
+  targetSteps===null?{kind:'target',value:'Set step target',short:'Set',link:true}:streak('target',targetSteps),
+  streak('momentum',STEP_MARKS[0])
  ];
 }
 type Place='in'|'above'|'below';

@@ -1,36 +1,44 @@
-/* The selected person's name and three facts, beside or above the graphs, on top of wellness.css. The rail lies over the page
+/* The selected person's name and four facts, beside or above the graphs, on top of wellness.css. The rail lies over the page
    from the profile switch down to the end, so nothing moves when its contents appear, and what is inside it sticks. */
 .wellness{position:relative}.wellness-side{position:absolute;grid-row:2/auto;inset:0;pointer-events:none}
-.wellness .wellness-side dl{margin:0;pointer-events:auto}.wellness .wellness-side dt{display:flex;align-items:center;gap:0 6px}.wellness-side dt>span{display:inline-block}.wellness-side dt>span::first-letter{text-transform:uppercase}.wellness-side dt svg{flex:none;color:var(--accent)}.wellness .wellness-side dt small{font-size:inherit;font-weight:400;line-height:inherit}
+.wellness .wellness-side dl{margin:0;pointer-events:auto}.wellness .wellness-side dt{display:flex;align-items:center;gap:0 6px}.wellness-side :is(dt,dd) svg{flex:none;color:var(--accent)}.wellness-side :is(dd svg,.wellness-side-short){display:none}.wellness .wellness-side dt small{font-size:inherit;font-weight:400;line-height:inherit}
 .pcc-workspace .wellness .wellness-side .wellness-side-name{display:flex;align-items:center;gap:6px;min-width:0;min-height:44px;color:var(--text);text-align:left;pointer-events:auto;transition:opacity .2s}
 .wellness-side-name>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}.wellness-side-name svg{flex:none;width:16px;height:16px;color:var(--accent);transform:rotate(-90deg)}
 /* Until the profile switch has scrolled away, the name cannot be seen or pressed. */
 .wellness-side[data-past=false] .wellness-side-name{visibility:hidden;opacity:0}
-/* The margins are used once each has room for a narrow column beside the 1200px of the page, its gap, a scrollbar and a free edge. */
-@media (min-width:1440px) and (min-height:420px){
+/* The margins are used once each has room for a narrow column beside the 1200px of the page, its gap, a scrollbar and a free edge,
+   and the window is high enough for the four boxes with old dates and long streaks. */
+@media (min-width:1440px) and (min-height:520px){
  .wellness-side{--side:min(50vw - 628px,216px);inset-inline:calc(-14px - var(--side));display:flex;flex-direction:row-reverse;align-items:start;justify-content:space-between}.wellness-side-line{display:contents}
  .wellness-side :is(dl,.wellness-side-name){position:sticky;top:20px;width:var(--side)}.wellness-side dl{order:1;display:grid;gap:10px}
  .wellness .wellness-side .wellness-figure{padding:12px}.wellness .wellness-side dt{flex-wrap:wrap;justify-content:center}.wellness-side dt small{flex-basis:100%}.wellness-side dd a{padding-block:4px;font:600 15px/1.45rem Inter,"Segoe UI",sans-serif}
  .pcc-workspace .wellness .wellness-side .wellness-side-name{justify-content:space-between;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background-color:var(--surface);box-shadow:var(--shadow);font:500 1.2rem/1.3 Georgia,serif}.wellness-side-name>span:first-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 }
-@media (min-width:1440px) and (max-width:1619.98px) and (min-height:420px){
+@media (min-width:1440px) and (max-width:1619.98px) and (min-height:520px){
  .wellness .wellness-side .wellness-figure{padding:10px 5px}.wellness .wellness-side dd{font-size:1.1rem}
  .pcc-workspace .wellness .wellness-side .wellness-side-name{flex-direction:column;padding:10px 5px;font-size:1rem;text-align:center}.wellness-side-name>span:first-child{max-width:100%;-webkit-line-clamp:3}
 }
 /* Elsewhere one line sticks to the top of the window. It is above the snow and below pop-ups, settings and the phone bar. */
-@media not all and (min-width:1440px) and (min-height:420px){
+@media not all and (min-width:1440px) and (min-height:520px){
  .wellness-side-line{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:env(safe-area-inset-top) 14px 0;border:1px solid var(--border);border-top:0;border-radius:0 0 14px 14px;background:var(--surface);box-shadow:var(--shadow);pointer-events:auto;transition:opacity .2s}
  /* Out of sight the facts can still be read out, once, but not pointed at or reached with the keyboard. */
  .wellness-side[data-past=false] .wellness-side-line{opacity:0;pointer-events:none}.wellness .wellness-side[data-past=false] dl{pointer-events:none}.wellness-side[data-past=false] a{visibility:hidden}
  .pcc-workspace .wellness .wellness-side .wellness-side-name{padding:0;border:0;font-size:14.5px;font-weight:650;outline-offset:-2px}.wellness-side-name>span:first-child{white-space:nowrap}
- .wellness .wellness-side dl{flex:none;display:flex;gap:clamp(10px,2.4vw,32px)}.wellness .wellness-side .wellness-figure{padding:0;border:0;background:none;box-shadow:none;text-align:left}.wellness-side .wellness-side-long{display:none}
+ .wellness .wellness-side dl{flex:none;display:flex;gap:clamp(10px,2.4vw,32px)}.wellness .wellness-side .wellness-figure{padding:0;border:0;background:none;box-shadow:none;text-align:left}
  .wellness .wellness-side dt{gap:4px;font-size:12px;line-height:17px;white-space:nowrap}.wellness .wellness-side dd{display:block;font:650 14px/20px Inter,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}.wellness-side dd a{padding-block:6px}
  /* Keyboard focus and in-page links stop below the line, never behind it. */
  html:has(.ws-main>section:not([hidden])>.wellness>.wellness-side){scroll-padding-top:calc(60px + env(safe-area-inset-top))}
  /* It goes behind the high pressure notice and anything being filled in, not over them. */
  .wellness-again:not(:empty),.wellness form.wellness-panel,.wellness-panel:has(form),.wellness-import{position:relative;z-index:4}
 }
-/* On a phone a date takes the place of the word, which stays for screen readers. */
-@media(max-width:480px){.wellness-side [data-noted=true] dt>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
-@media(max-width:359.98px){.wellness-side-line{column-gap:8px}.wellness-side-name svg,.wellness .wellness-side [data-noted=false] dt svg{display:none}}
+/* With less room only the short words are seen, a date takes the place of the label, and the streaks share one heading, each
+   number behind its sign. The full words stay for screen readers. */
+@media(max-width:1023.98px){
+ .wellness .wellness-side dl{display:grid;grid-template-columns:repeat(4,auto);gap:0 clamp(6px,2vw,20px)}.wellness-side .wellness-figure{display:contents}
+ .wellness-side dt{grid-row:1}.wellness-side dd{grid-row:2}.wellness-side [data-kind=momentum] dt{grid-column:3/5}
+ .wellness-side :is(.wellness-side-full,dt small,[data-kind=target] dt){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.wellness-side .wellness-side-short{display:inline}.wellness-side dt>svg{display:none}
+ .wellness-side :is(dd svg,.wellness-side-short svg){display:inline;margin-right:3px;vertical-align:-2px}.wellness-side [data-kind=target] a{margin-inline:-3px;padding-inline:3px}
+}
+@media(max-width:479.98px){.wellness-side-line{padding-inline:10px}.wellness .wellness-side dd{font-size:13px}.wellness-side :is(dd svg,.wellness-side-short svg){width:12px;height:12px;margin-right:2px}}
+@media(max-width:359.98px){.wellness-side-line{column-gap:8px}.wellness-side-name svg{display:none}}
 @media print{.wellness-side{display:none}}
