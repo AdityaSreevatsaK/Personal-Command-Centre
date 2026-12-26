@@ -102,7 +102,7 @@ export function NewsBriefing({port,reading,refreshing,troubled,now,foot}:{foot?:
   {view&&note&&!pending&&!failure&&!refreshing.running&&hasEligibleFeed(view,now)&&<button type="button" onClick={port.refresh}>Fetch headlines</button>}
   {news&&!news.lead&&<Note icon="news">No major stories in the saved headlines. Everything else is on the News page.</Note>}
   {news?.lead&&<div className="home-stories" data-more={news.more.length>0}><article className="home-lead-story home-hit">{news.lead.image?<NewsImage key={news.lead.image} name={news.lead.image}/>:null}<p className="home-desk">{desk(news.lead.category)}</p><p className="home-lead">{link(news.lead)}</p><small>{news.lead.publisher} · {festivalDay(news.lead.date,now)}</small></article>
-   {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id} className="home-hit"><span><small className="home-desk">{desk(h.category)}</small>{link(h)}<small>{h.publisher}</small></span>{h.image?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}
+   {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id} className="home-hit"><span><small className="home-desk">{desk(h.category)}</small>{link(h)}<small>{h.publisher}</small></span>{news.more.some(x=>x.image)?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}
   {/* Below the stories, so a failed update never moves them. */}{stale&&<p className="home-stale" role="status">{stale}</p>}{!pending&&failure&&<button type="button" onClick={port.briefing.load}>Try again</button>}{foot}</section>;
 }
 
