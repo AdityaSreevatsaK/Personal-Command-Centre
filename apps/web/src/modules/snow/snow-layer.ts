@@ -64,7 +64,7 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  const air:Place={x:0,y:0,breaking:new Set()};
  // The arrangement changes from day to day.
  const choose=seeded(Math.floor(Date.now()/DAY)*7919);
- let frame=0,timer=0,scanTimer=0,restTimer=0,followFrame=0,last=0,grewAt=0,scale=1,tone:Tone=TONES.light,pageX=0,pageY=0,pageWidth=0,bottom=0,held:{ledge:Ledge;rolling:Rolling}|null=null,pointer:{x:number;y:number;at:number}|null=null,press:{x:number;y:number}|null=null,rolled=false,outline:Spot|null=null,page=openPage();
+ let frame=0,timer=0,scanTimer=0,restTimer=0,followFrame=0,last=0,grewAt=0,scale=1,tone:Tone=TONES.light,pageX=0,pageY=0,pageWidth=0,bottom=0,held:{ledge:Ledge;rolling:Rolling}|null=null,pointer:{x:number;y:number;at:number}|null=null,press:{x:number;y:number;high:number;sideways:boolean}|null=null,swiping=false,rolled=false,outline:Spot|null=null,page=openPage();
  const readTone=()=>{tone=TONES[getComputedStyle(root).colorScheme.includes('dark')?'dark':'light'];};
  const readScale=()=>{scale=sharpness();};
  const readBottom=()=>{bottom=window.scrollY+window.innerHeight-pageY;};
@@ -400,15 +400,14 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   return rolling;
  }
  function release(){const ball=held?.rolling.ball;if(ball?.state==='held')ball.state='free';held=null;wake();}
- function track(event:PointerEvent){
-  const x=event.pageX-pageX,y=event.pageY-pageY,now=event.timeStamp,start=pointer??{x,y},from=pointer&&now-pointer.at<150?pointer:{x,y},dx=x-from.x;pointer={x,y,at:now};
+ function track(event:Readonly<{pageX:number;pageY:number}>,now:number,finger:boolean){
+  const x=event.pageX-pageX,y=event.pageY-pageY,start=pointer??{x,y},from=pointer&&now-pointer.at<150?pointer:{x,y},dx=x-from.x;pointer={x,y,at:now};
   if(held){
    const {ledge,rolling:{ball}}=held,up=y-ledge.y;
    if(up<-Math.max(34,ball.radius*2+12)||up>22)release();
    else{ball.pushed=x-ledge.x;if(Math.abs(dx)>=1)ball.side+=(Math.sign(dx)-ball.side)*Math.min(1,Math.abs(dx)/9);wake();}
    return;
   }
-  const finger=event.pointerType==='touch';
   // After a pause the pointer gathers snow afresh, but it still comes up against a ball from where it had stopped.
   for(const ledge of ledges.values())if(ledge.visible&&ledge.box.dataset['away']!=='true'&&(gathers(ledge,from,x,y,finger)||catches(ledge,start,x,y,finger)))return;
  }
@@ -445,11 +444,12 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  }
  // Sets a ball that lies on its edge in motion again.
  function push(ledge:Ledge,rolling:Rolling,state:'held'|'free',side:number){const {ball}=rolling;ball.state=state;ball.side=side;ball.age=1;ball.idle=0;ledge.travel=0;tidy();wake();}
+ const move=(event:PointerEvent)=>{const finger=event.pointerType==='touch';if(finger&&press)press.sideways=sideways(press,event);track(event,event.timeStamp,finger);};
  const down=(event:PointerEvent)=>{
-  pointer=null;rolled=false;press=event.pointerType==='touch'?{x:event.pageX,y:event.pageY}:null;
+  pointer=null;rolled=swiping=false;press=event.pointerType==='touch'?{x:event.pageX,y:event.pageY,high:event.clientY,sideways:true}:null;
   // A finger that comes down again means to pick up snow, also where two balls have just broken.
   if(press)for(const ledge of ledges.values())ledge.travel=Math.max(0,ledge.travel);
-  track(event);
+  move(event);
  };
  // A tap on a heap sends a ball off along the longer side of the edge.
  const up=(event:PointerEvent)=>{
@@ -464,7 +464,20 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
   }
   press=null;pointer=null;release();
  };
- const leave=()=>{press=null;pointer=null;release();};
+ const leave=()=>{press=null;pointer=null;swiping=false;release();};
+ // A browser takes any moving finger for scrolling after some 15 pixels, also sideways where nothing scrolls, and then sends
+ // no more pointer events. Touch events go on, so a sideways swipe is followed with those and rolls a ball as a mouse does.
+ // They are only listened to, never held up, and a finger that scrolls up or down lets go at once.
+ const sideways=(from:Readonly<{x:number;high:number}>,to:Readonly<{pageX:number;clientY:number}>)=>Math.abs(to.pageX-from.x)>=Math.abs(to.clientY-from.high);
+ const cancelled=()=>{if(press?.sideways)swiping=true;else leave();};
+ const swipe=(event:TouchEvent)=>{
+  if(!swiping)return;
+  const touch=event.touches[0];if(!press||!touch||event.touches.length>1||!sideways(press,touch)){leave();return;}
+  track(touch,event.timeStamp,false);
+ };
+ const swiped=()=>{if(swiping)leave();};
+ // This also comes after a finger's `pointercancel`, when a swipe goes on.
+ const pointerLeft=(event:PointerEvent)=>{if(event.pointerType!=='touch')leave();};
 
  // ---- What else the page does
  // Rises with a card or button that lifts under the pointer: same distance, same timing.
@@ -504,9 +517,10 @@ export function startSnow(layer:HTMLElement,still:boolean):()=>void{
  // A dialog that covered the page hid what lies above each edge.
  document.addEventListener('close',later,{capture:true,signal});
  if(!still){
-  document.addEventListener('pointermove',track,{...passive,signal});document.addEventListener('pointerdown',down,{...passive,signal});
-  document.addEventListener('pointerup',up,{...passive,signal});document.addEventListener('pointercancel',leave,{...passive,signal});
-  document.documentElement.addEventListener('pointerleave',leave,{...passive,signal});
+  document.addEventListener('pointermove',move,{...passive,signal});document.addEventListener('pointerdown',down,{...passive,signal});
+  document.addEventListener('pointerup',up,{...passive,signal});document.addEventListener('pointercancel',cancelled,{...passive,signal});
+  document.addEventListener('touchmove',swipe,{...passive,signal});document.addEventListener('touchend',swiped,{...passive,signal});document.addEventListener('touchcancel',swiped,{...passive,signal});
+  document.documentElement.addEventListener('pointerleave',pointerLeft,{...passive,signal});
   document.addEventListener('transitionrun',lifted,{signal});
  }
  later();
