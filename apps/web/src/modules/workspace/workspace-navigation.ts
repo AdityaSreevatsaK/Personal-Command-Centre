@@ -6,7 +6,7 @@ import type {WellnessRange} from '../health/wellness-series';
 // names, record ids, dates, filter names and, for Wellness only, a slug of the
 // chosen profile's name. Search text, tags and record content never go in it.
 // `calendar` is the older id of the Festivals page. The owner's Google Calendar is `google-calendar`.
-const routes={intelligence:'news',calendar:'festivals','google-calendar':'calendar',productivity:'planner',health:'wellness','health-medical':'wellness-medical','health-entries':'wellness-entries','health-setup':'wellness-setup','health-doctor':'wellness-doctor',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts',bills:'bills',github:'github',weather:'weather',credits:'credits'} as const;
+const routes={intelligence:'news',calendar:'festivals','google-calendar':'calendar',productivity:'planner',health:'wellness','health-medical':'wellness-medical','health-entries':'wellness-entries','health-setup':'wellness-setup','health-doctor':'wellness-doctor',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts',bills:'bills',outings:'outings',github:'github',weather:'weather',credits:'credits'} as const;
 export type PlannerStatus='all'|'open'|'complete';
 // One view, selection, item or day within a page.
 export type RouteFocus=

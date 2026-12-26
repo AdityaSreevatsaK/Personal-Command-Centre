@@ -1,0 +1,88 @@
+/* Outings. Panels, forms, buttons and the message at the bottom are the ones Wellness and Bills use. */
+.outings{--day:var(--chart-target);--trip:var(--chart-data);--meal:color-mix(in srgb,var(--chart-average) 90%,var(--text));--show:var(--chart-highlight);--visit:var(--chart-second);--other:var(--subtext)}
+.outings [data-kind=day]{--kind:var(--day)}.outings [data-kind=trip]{--kind:var(--trip)}.outings [data-kind=meal]{--kind:var(--meal)}.outings [data-kind=show]{--kind:var(--show)}.outings [data-kind=visit]{--kind:var(--visit)}.outings [data-kind=other]{--kind:var(--other)}
+.pcc-workspace .outings :is(button,input,select,textarea){min-height:44px}.out-plain{margin:0;padding:0;list-style:none}.out-middle{justify-content:center}
+.pcc-workspace .outings button.out-square{display:grid;place-items:center;flex:none;width:44px;padding:0}.out-flip svg{transform:scaleX(-1)}
+.pcc-workspace .outings #out-add{min-height:48px;padding-inline:22px;font-size:15px}
+.out-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pcc-workspace .wellness.outings>section{border-radius:20px}
+
+/* The year: one block for each outing, stacked in its month. The months are the filter. */
+.out-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px}
+.out-years{display:flex;align-items:center;gap:10px}.pcc-workspace .wellness.outings #out-show-year{width:auto;padding-block:4px;font:500 26px/1.2 Georgia,serif;font-variant-numeric:lining-nums;cursor:pointer}
+.out-search{position:relative;flex:0 1 330px;min-width:0}.out-search svg{position:absolute;left:12px;top:11px;color:var(--subtext);pointer-events:none}.pcc-workspace .wellness.outings .out-search input{padding-left:42px}
+.out-months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px}
+.pcc-workspace .outings .out-month{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:8px;width:100%;height:132px;padding:10px 6px 8px;border:1px solid transparent;border-radius:14px;background:transparent;color:var(--text);font-size:14px;font-weight:600;text-align:center}
+.pcc-workspace .outings button.out-month{background:var(--bg);border-color:var(--border)}
+.pcc-workspace .outings div.out-month{color:var(--subtext);font-weight:400}
+.pcc-workspace .outings .out-month[aria-pressed=true]{border-color:var(--accent);background:var(--pale);box-shadow:inset 0 0 0 1px var(--accent)}
+.out-stack{display:flex;flex-direction:column-reverse;align-items:center;gap:4px;min-height:0}.out-stack small{flex:none;line-height:1}
+.out-stack i{flex:0 1 20px;min-height:3px;width:min(100%,64px);border-radius:6px;background:var(--kind);transition:opacity .2s}.out-stack i[data-off]{opacity:.16}
+.out-none{align-self:end;width:18px;height:2px;margin:0 auto;border-radius:2px;background:var(--border)}
+.out-kinds{display:flex;flex-wrap:wrap;gap:8px}
+.pcc-workspace .outings .out-kinds button,.wellness .out-choice span{display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:7px 15px;border:1px solid var(--border);border-radius:999px;background:var(--bg);color:var(--text);font-size:13.5px;font-weight:500}
+.pcc-workspace .outings .out-kinds button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);box-shadow:inset 0 0 0 1px var(--accent);font-weight:650}
+.out-dot{flex:none;width:12px;height:12px;border-radius:4px;background:var(--kind)}
+
+/* The timeline: the month stands at the left on a wide screen and above its outings on a phone. */
+.out-lines{display:grid;gap:var(--wellness-gap);min-width:0}
+.out-result{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}.wellness .out-result p{min-width:0;font-size:15px;overflow-wrap:anywhere}
+.out-group{display:grid;grid-template-columns:132px minmax(0,1fr);gap:0 20px;align-items:start}
+.wellness .out-group>h3{position:sticky;top:14px;padding-top:24px;font-size:23px}.out-group>h3 small{display:block;font-family:Inter,"Segoe UI",sans-serif}
+.out-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.out-card{position:relative;min-width:0;border:1px solid var(--border);border-radius:18px;background:var(--surface);transition:border-color .2s,box-shadow .2s}
+.out-card[data-open=true]{border-color:var(--kind)}
+.out-row{position:relative;display:grid;grid-template-columns:76px minmax(0,1fr) 24px;gap:4px 18px;align-items:center;padding:12px 18px 12px 12px;border-radius:17px}
+.out-tile{display:grid;align-content:center;justify-items:center;align-self:start;min-height:68px;padding:6px 4px;border-radius:13px;background:color-mix(in srgb,var(--kind) 24%,var(--surface));color:var(--text);font-size:12.5px;line-height:1.3;text-align:center}
+.out-tile b{font:500 27px/1.1 Georgia,serif;font-variant-numeric:lining-nums;white-space:nowrap}.out-tile[data-long] b{font-size:22px}
+.out-words{display:grid;gap:3px;min-width:0}.wellness.outings .out-words h4{font:500 19.5px/1.3 Georgia,serif;overflow-wrap:anywhere}
+.pcc-workspace .outings .out-open{position:static;min-height:0;padding:0;border:0;border-radius:4px;background:none;color:inherit;font:inherit;text-align:left;overflow-wrap:anywhere}
+/* The whole row answers through a cover that belongs to the title, so hover-lift.css leaves the title out. */
+.out-open::before{content:'';position:absolute;z-index:0;inset:0;border-radius:17px}
+.pcc-workspace .outings .out-open:focus-visible{outline:none}.out-card:has(.out-open:focus-visible){outline:3px solid var(--accent);outline-offset:3px}
+.out-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;color:var(--subtext);font-size:13.5px}.out-meta span{display:inline-flex;align-items:center;gap:7px;min-width:0;overflow-wrap:anywhere}.out-meta .out-dot{width:10px;height:10px;border-radius:3px}
+.wellness p.out-first{overflow:hidden;font-size:14.5px;text-overflow:ellipsis;white-space:nowrap}
+.out-turn{color:var(--subtext);transition:rotate .2s}.out-card[data-open=true] .out-turn{rotate:180deg}
+.out-more{display:grid;gap:16px;padding:4px 18px 18px 106px}.out-more .out-note{max-width:68ch;font-size:15.5px;line-height:1.65;white-space:pre-line;overflow-wrap:anywhere}
+.out-facts{display:flex;flex-wrap:wrap;gap:10px 34px;margin:0}.out-facts>div{min-width:0}.out-facts dt,.wellness .out-visited h5{color:var(--subtext);font-size:12.5px;font-weight:400;overflow-wrap:anywhere}.out-facts dd{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}.out-facts dd::first-letter{text-transform:uppercase}
+.out-visited ol{display:grid;gap:4px;max-width:68ch;margin:4px 0 0;padding-left:24px;font-size:15px}.out-visited li{overflow-wrap:anywhere}.out-visited li::marker{color:var(--subtext);font-size:13px}.out-visited strong{font-weight:600}.out-visited span{color:var(--subtext)}.out-visited strong+span::before{content:' · '}
+.out-card>form.wellness-form{padding:var(--wellness-padding)}
+@media(hover:hover){.pcc-workspace .outings .out-open:hover{background-image:none}.out-card:has(.out-open:hover){border-color:var(--accent);box-shadow:0 8px 18px -12px var(--lift-shade,#0004)}}
+.out-card[data-new=true]{animation:out-new 2.4s ease-out}@keyframes out-new{0%,55%{border-color:var(--kind);box-shadow:0 0 0 3px color-mix(in srgb,var(--kind) 45%,transparent)}}
+
+/* Coming up: smaller, side by side where there is room. An opened one takes the row. */
+.pcc-workspace .wellness.bills.outings>.out-soon{gap:10px;padding:16px var(--wellness-padding) 18px;background:var(--pale);box-shadow:none}
+.out-soon .out-list{grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr))}.out-soon .out-card[data-open=true]{grid-column:1/-1}.out-soon .out-row{padding-block:8px}.out-soon .out-tile{min-height:60px}.out-soon .out-tile b{font-size:22px}.wellness.outings .out-soon .out-words h4{font-size:18px}
+
+/* The form */
+.wellness.outings fieldset{min-width:0;margin:0;padding:0;border:0}.wellness.outings legend{padding:0 0 6px;font-size:12.5px;font-weight:600}
+.outings .out-form :is(.out-fields,.out-details){display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.out-pair{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px}.out-month-year{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px}
+.wellness small.out-date-hint{display:block;min-height:1.5em;margin-top:5px;text-align:right}
+.out-choices{display:flex;flex-wrap:wrap;gap:8px}.wellness label.out-choice{position:relative;display:inline-block;cursor:pointer}
+.pcc-workspace .wellness.outings .out-choice input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer}
+.wellness .out-choice input:checked+span{border-color:var(--accent);background:var(--pale);box-shadow:inset 0 0 0 1px var(--accent);font-weight:650}.wellness .out-choice input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.pcc-workspace .outings button.out-fold{justify-self:start;display:flex;align-items:center;gap:8px;margin-left:-14px}.out-fold svg{transition:rotate .2s}.out-fold[aria-expanded=true] svg{rotate:180deg}
+.out-details .wellness-fields{gap:14px}
+/* Places and own details: one line each, or two on a phone. */
+.out-rows{display:grid;gap:8px;margin-bottom:10px}.out-cell{display:grid;gap:4px;min-width:0}.out-up{transform:scaleY(-1)}
+.out-place-row{display:grid;grid-template-columns:20px minmax(0,2fr) minmax(0,3fr) auto;gap:8px;align-items:start}.out-number{color:var(--subtext);font-size:13.5px;line-height:44px;text-align:right}
+.out-row-tools{display:flex;gap:4px}
+.out-detail-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:8px;align-items:start}
+.pcc-workspace .outings .bill-notice button{min-height:44px}.pcc-workspace .wellness.outings .bill-notice .bill-dismiss{min-width:44px}
+.out-empty{padding-block:56px}.out-empty .section-icon{width:64px;height:64px}
+@media(max-width:700px){
+ .out-group{grid-template-columns:minmax(0,1fr);gap:10px}.wellness .out-group>h3{position:static;padding:4px 0 0 2px}.out-group>h3 small{display:inline;margin-left:6px}
+ .outings .wellness-head #out-add{width:100%}
+ .out-top{gap:12px}.out-search{flex:1 1 100%}.out-years{width:100%;justify-content:space-between}
+ .out-months{grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}.pcc-workspace .outings .out-month{height:92px;padding:7px 4px 5px;gap:5px;font-size:13px}.out-stack{gap:3px}.out-stack i{flex-basis:14px;min-height:2px;width:min(100%,34px);border-radius:5px}
+ .out-row{grid-template-columns:64px minmax(0,1fr) 20px;gap:4px 12px;padding:10px 12px 10px 10px}.out-tile{min-height:64px}.out-tile[data-long] b{font-size:19px}.wellness.outings .out-words h4{font-size:18px}
+ .wellness p.out-first{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}
+ .out-more{padding:4px 14px 14px}.out-facts{gap:10px 26px}.out-pair{grid-template-columns:minmax(0,1fr)}.wellness small.out-date-hint{text-align:left}
+ .outings .out-soon p.out-first{display:none}
+ .out-kinds{gap:6px}.pcc-workspace .outings .out-kinds button{padding-inline:12px}
+ .out-place-row{grid-template-columns:20px minmax(0,1fr) auto;padding-bottom:6px}.out-place-note{grid-area:2/2/auto/-1}
+ .out-detail-row{grid-template-columns:minmax(0,1fr) auto;padding-bottom:6px}.out-detail-row>.out-cell:nth-child(2){grid-area:2/1/auto/-1}
+}
+@media(max-width:360px){.out-months{grid-template-columns:repeat(4,minmax(0,1fr))}.out-place-row{grid-template-columns:20px minmax(0,1fr)}.out-row-tools{grid-column:2;justify-content:end}.out-place-row .out-place-note{grid-area:auto/2}}
+@media(prefers-reduced-motion:reduce){.outings *{animation:none!important;transition:none!important}}

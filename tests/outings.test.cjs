@@ -1,0 +1,137 @@
+// Outings. All titles, places, people, dates and amounts are invented.
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite');
+const {createPrivateRecordBox,MAX_PRIVATE_RECORD_BYTES}=require('../.build/apps/api/src/core/private-records');
+const {createOutingsRoute}=require('../.build/apps/api/src/modules/library/outings-route');
+const {createOutings,draftChanged,SETTLED_MS}=require('../.build/apps/web/src/modules/outings/outings-client'),model=require('../.build/apps/web/src/modules/outings/outings-model');
+const {decodeOutingsPage,isOutingDate,OUTING_LIMITS:LIMITS,OUTINGS_PATH,outingContent}=require('../.build/packages/shared-core/outings');
+const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8');
+const TODAY='2026-12-26',NOW=Date.parse(TODAY+'T09:00:00+05:30');
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const outing=(title,date,more={})=>({v:1,title,kind:'day',date,end:null,who:'',paise:null,again:null,note:'',places:[],details:[],...more});
+async function fixture(t,table=true){
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec('PRAGMA foreign_keys=ON');
+ for(const n of ['hosted-pilot/0001_auth.sql','hosted-pilot/0002_scope_preferences.sql'])db.exec(sql(n));
+ const activate=()=>db.exec(sql('optional/0021_page_records.sql'));if(table)activate();
+ const now=Date.now(),expires=now+28799000;
+ db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)').run('fixture-owner','https://issuer.invalid','fixture-subject',1,1,1);
+ db.prepare('INSERT INTO app_owner_scope VALUES(?,?,?,?,?,?,?)').run('fixture-owner','fixture-recipient',1,1,1,1,1);
+ db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)').run('fixture-token','fixture-session','fixture-owner','https://issuer.invalid','fixture-subject',1,now-1000,expires,'fixture-csrf',0);
+ const D1={prepare:text=>({bind:(...args)=>({text,args})}),async batch(list){db.exec('BEGIN');try{const out=list.map(({text,args})=>{const q=db.prepare(text);return /^\s*SELECT/i.test(text)?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}};});db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
+ const c={principal:{kind:'owner',ownerId:'fixture-owner',sessionId:'fixture-session',issuer:'https://issuer.invalid',subject:'fixture-subject',csrf:'fixture-csrf',expiresAtMs:expires,revoked:false},recipientScope:'fixture-recipient',authorityEpoch:1,recoveryEpoch:1,configRevision:1,requestNowMs:now,scopeExpiresAtMs:expires};
+ const box=await createPrivateRecordBox('ab'.repeat(32)),route=createOutingsRoute({db:D1,box},async()=>true,()=>NOW);let n=0;
+ const call=async(method,suffix='',{match,body,key='k'+n++}={},context=c)=>{const r=await route(new Request('https://fixture.invalid'+OUTINGS_PATH+suffix,{method,headers:{...(method==='GET'?{}:{'Idempotency-Key':key}),...(match?{'If-Match':'"'+match+'"'}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})}),context,'fixture-correlation');return {status:r.status,text:await r.clone().text(),data:(await r.json()).data};};
+ // Straight into the table, for the tests that need many or odd ones.
+ const store=async(record,content)=>db.prepare('INSERT INTO page_record VALUES(?,?,?,1,1,1,0,?,?)').run('fixture-owner','outing',record,'k',await box.seal({owner:'fixture-owner',kind:'outing',id:record,revision:1},content));
+ return {db,c,call,activate,store};
+}
+test('before its table exists the page is told that outings are not set up, and the table takes any page kind by its pattern',async t=>{
+ const {db,call,activate}=await fixture(t,false),create={body:{id:id(1),content:outing('Sample hill','2019')}};
+ a.deepEqual((await call('GET')).data,{available:false});a.equal((await call('POST','',create)).status,503);
+ activate();a.deepEqual((await call('GET')).data,{available:true,items:[],nextCursor:null,marks:[]});a.equal((await call('POST','',create)).status,201);
+ const insert=kind=>db.prepare("INSERT INTO page_record VALUES('fixture-owner',?,'x',1,1,1,0,'k',?)").run(kind,'pcc1.'+'x'.repeat(60));
+ insert('later-page');for(const kind of ['','Outing','-x','a b','a1','x'.repeat(41)])a.throws(()=>insert(kind),/CHECK/,kind);
+});
+test('an outing is sealed whole, belongs to one owner, and an old copy or a deleted id never overwrites anything',async t=>{
+ const {db,c,call}=await fixture(t),first=outing('Sample hill','2009-03',{who:'Sample friend',paise:123456,note:'Sample note',places:[{name:'Sample fort',note:'Early'}],details:[{label:'Stayed at',value:'Sample lodge'}]});
+ a.deepEqual((await call('POST','',{body:{id:id(1),content:first}})).data,{id:id(1),revision:1});
+ a.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM page_record').all()),/Sample|2009|123456|Stayed|trip/);
+ a.deepEqual((await call('GET')).data.items,[{id:id(1),revision:1,content:first}]);
+ a.equal((await call('POST','',{body:{id:id(1),content:first}})).status,412,'an id is used once');
+ a.equal((await call('POST','',{body:{id:id(2),content:first},key:'twice'})).status,201);a.deepEqual((await call('POST','',{body:{id:id(2),content:first},key:'twice'})).data,{id:id(2),revision:1},'a copy sent by the browser itself');a.deepEqual((await call('DELETE','/'+id(2),{match:1,key:'gone'})).data,(await call('DELETE','/'+id(2),{match:1,key:'gone'})).data);db.exec("DELETE FROM page_record WHERE write_key='gone'");
+ const edit=(match,title)=>call('PATCH','/'+id(1),{match,body:{content:{...first,title}}});
+ a.equal((await edit(1,'Second')).data.revision,2);a.equal((await edit(1,'Old copy')).status,412);a.equal((await edit(0,'Blind')).status,428);
+ for(const context of [{...c,principal:{...c.principal,ownerId:'another-owner'}},{...c,recoveryEpoch:2}])for(const [method,suffix,more] of [['GET',''],['DELETE','/'+id(1),{match:2}],['PATCH','/'+id(1),{match:2,body:{content:first}}]])a.equal((await call(method,suffix,more,context)).status,503);
+ a.equal((await call('GET')).data.items[0].content.title,'Second');
+ a.equal((await call('DELETE','/'+id(1),{match:2})).status,200);a.deepEqual(db.prepare('SELECT revision,deleted,sealed FROM page_record').all().map(x=>({...x})),[{revision:3,deleted:1,sealed:null}]);
+ a.equal((await call('POST','',{body:{id:id(1),content:first}})).status,412);a.deepEqual((await call('GET')).data.items,[]);
+ for(const suffix of ['?q=fort','?cursor=x','?cursor='+id(1)+'&cursor='+id(1)]){const r=await call('GET',suffix);a.equal(r.status,400);a.doesNotMatch(r.text,/fort/);}
+});
+test('limits: the largest outing fits one record, a rough date is kept as rough, and anything else is refused',async t=>{
+ const {db,call}=await fixture(t),ok=v=>outingContent(v)!==null,wide=n=>'€'.repeat(n);
+ const largest=outing(wide(80),'2024-01-01',{end:'2024-12-31',who:wide(80),paise:LIMITS.paise,again:'maybe',note:wide(1000),places:Array(LIMITS.places).fill({name:wide(80),note:wide(200)}),details:Array(LIMITS.details).fill({label:wide(40),value:wide(200)})});
+ a.ok(Buffer.byteLength(JSON.stringify(largest))<MAX_PRIVATE_RECORD_BYTES);a.equal((await call('POST','',{body:{id:id(1),content:largest}})).status,201);a.deepEqual((await call('GET')).data.items[0].content,largest);
+ for(const date of ['1900','2099-12','2024-02-29','1998-07-04'])a.equal(isOutingDate(date),true,date);
+ for(const date of ['1899','2100','2026-13','2026-00','2026-02-30','2026-2-3','26','2026-','',null,2026])a.equal(isOutingDate(date),false,String(date));
+ const base=outing('Sample','2026-03-04');
+ for(const bad of [{v:2},{title:''},{title:' x'},{title:'a\nb'},{title:'x'.repeat(81)},{title:'\ud800'},{kind:'work'},{end:'2026-03-04'},{end:'2027-03-05'},{date:'2026-03',end:'2026-03-09'},{end:'2026-04'},{paise:-1},{paise:.5},{again:'often'},{note:'\u0007'},{places:[{name:'',note:'x'}]},{places:Array(31).fill({name:'x',note:''})},{details:[{label:'x',value:''}]},{details:[{label:'x',value:'y',more:1}]},{extra:1}])a.equal(ok({...base,...bad}),false,JSON.stringify(bad).slice(0,60));
+ a.equal(ok({...base,end:'2027-03-04'}),true,'366 days');a.equal((await call('POST','',{body:{id:id(2),content:{...base,v:2}}})).status,400);
+ // A year of typing by hand never gets here, but the table must still stop.
+ const fill=db.prepare("INSERT INTO page_record VALUES('fixture-owner','outing',?,1,1,1,0,'k',?)");db.exec('BEGIN');for(let i=2;i<=LIMITS.records;i++)fill.run(id(i),'pcc1.'+'x'.repeat(60));db.exec('COMMIT');
+ a.equal((await call('POST','',{body:{id:id(9999),content:base}})).status,409);a.equal((await call('PATCH','/'+id(1),{match:1,body:{content:base}})).status,200,'a full list can still be edited');
+});
+// The page's client over the real route. `lose` drops the answer after the server has worked.
+function tab(t,call,{lose=()=>false,clock=()=>NOW}={}){
+ const sent=[];let active=0,most=0;
+ const transport=async(url,init={})=>{
+  const method=init.method??'GET';sent.push(method+' '+url.slice(OUTINGS_PATH.length));most=Math.max(most,++active);
+  const r=await call(method,url.slice(OUTINGS_PATH.length),{match:init.headers?.['If-Match']?.replaceAll('"',''),key:init.headers?.['Idempotency-Key'],body:init.body?JSON.parse(init.body):undefined});await new Promise(done=>setTimeout(done,2));active--;
+  if(lose(method,url))throw new TypeError('no answer');return new Response(r.text,{status:r.status,headers:{'Content-Type':'application/json'}});
+ };
+ const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},page=createOutings(session,'tab',transport,clock);
+ t.after(()=>page.reading.cancel());
+ const until=async ready=>{for(let i=0;i<400&&!ready();i++)await new Promise(done=>setTimeout(done,5));a.ok(ready());},edit=()=>page.editing.getSnapshot(),phase=()=>edit().notice.phase;
+ return {page,sent,most:()=>most,edit,phase,async load(){page.reading.load();await until(()=>!page.reading.getSnapshot().pending);},settled:()=>until(()=>!['sending','checking'].includes(phase())),
+  items:()=>page.reading.getSnapshot().data.items,titles:()=>page.reading.getSnapshot().data.items.map(x=>x.content?.title).sort(),
+  async write(change,another=false){const {draft}=edit();page.change({...draft.form,...change});page.save(model.readForm(edit().draft.form,TODAY).outing,another);await until(()=>!['sending','checking'].includes(phase()));}};
+}
+test('a thousand outings load in two rounds of requests, and one that a newer release saved is left alone',async t=>{
+ const {call,store}=await fixture(t),count=1000;
+ for(let i=0;i<count;i++)await store(require('node:crypto').randomUUID(),i===0?{v:2,name:'Later shape'}:outing('Sample '+i,String(1990+i%30),{note:'n'.repeat(300)}));
+ const {page,sent,most,load,items}=tab(t,call);await load();
+ a.equal(items().length,count);a.equal(new Set(items().map(x=>x.id)).size,count);a.equal(items().filter(x=>x.content===null).length,1);
+ a.equal(sent.length,6,'five full pages, and one behind the last mark');a.equal(most(),5,'all but the first side by side');
+ a.equal(model.sortOutings(items(),TODAY).done.length,count-1);page.reading.cancel();
+ // A part that repeats or leaves its range is refused rather than shown.
+ const row=n=>({id:id(n),revision:1,content:null}),reply=(...items)=>({available:true,items,nextCursor:null,marks:[]});
+ a.ok(decodeOutingsPage(reply(row(2),row(3)),id(1),id(3)));for(const bad of [reply(row(1)),reply(row(4)),reply(row(3),row(2)),reply(row(2),row(2))])a.equal(decodeOutingsPage(bad,id(1),id(3)),null);
+});
+test('several in a row: each save clears the form and keeps the year or rough date, and Undo takes back a delete, an edit or an addition',async t=>{
+ const {call}=await fixture(t),{page,edit,write,load,titles,items,settled}=tab(t,call);await load();page.add();
+ a.equal(edit().draft.form.date,TODAY);
+ await write({title:'Sample hill',precision:'month',year:'2009',month:'03',places:[{key:0,name:'Fort',note:''}],who:'A friend'},true);
+ const {form}=edit().draft;a.deepEqual([form.title,form.precision,form.year,form.month,form.places,form.who],['','month','2009','03',[],'']);a.equal(draftChanged(edit().draft),false);
+ await write({title:'Sample lake'});a.equal(edit().draft,null);a.deepEqual(titles(),['Sample hill','Sample lake']);
+ const lake=()=>items().find(x=>x.content.title.startsWith('Sample lake')),before=lake().content;
+ page.edit(lake());await write({title:'Sample lake again'});page.undo();await settled();a.deepEqual(lake().content,before);a.equal(edit().notice.undo,false);
+ page.remove(lake());await settled();a.deepEqual(titles(),['Sample hill']);page.undo();await settled();a.deepEqual(lake().content,before);
+ page.add();await write({title:'Mistake'});page.undo();await settled();a.deepEqual(titles(),['Sample hill','Sample lake']);
+});
+test('a lost answer is checked and never sent again, a conflict keeps what was typed, and only one change is sent at a time',async t=>{
+ const {call}=await fixture(t);await call('POST','',{body:{id:id(1),content:outing('First','2020')}});
+ let lost=false,now=NOW;const one=tab(t,call),two=tab(t,call,{lose:()=>lost,clock:()=>now});await one.load();await two.load();
+ // The write and the check both go unanswered; the later check finds the write by its key.
+ two.page.edit(two.items()[0]);lost=true;await two.write({title:'Second'});a.equal(two.phase(),'unconfirmed');
+ two.page.change({...two.edit().draft.form,title:'Typed meanwhile'});a.equal(two.edit().draft.form.title,'Second','nothing can be typed over a change that is still open');
+ two.page.remove(two.items()[0]);a.equal(two.sent.filter(x=>/^(PATCH|DELETE)/.test(x)).length,1);
+ lost=false;two.page.check();await two.settled();a.equal(two.phase(),'saved');a.deepEqual(two.titles(),['Second']);a.equal(two.sent.filter(x=>x.startsWith('PATCH')).length,1);
+ // The first tab still has the older copy.
+ one.page.edit(one.items()[0]);await one.write({title:'Mine'});a.equal(one.phase(),'changed');a.equal(one.edit().draft.form.title,'Mine');
+ await one.load();a.deepEqual(one.titles(),['Second']);one.page.keepTyped(one.items()[0]);await one.write({});a.equal(one.phase(),'saved');a.equal((await call('GET')).data.items[0].content.title,'Mine');
+ // Never arrived: it stays open until it can no longer arrive, then the form can be used again.
+ const never=tab(t,async(method,...rest)=>method==='PATCH'?{status:503,text:'{}'}:call(method,...rest),{clock:()=>now});await never.load();
+ never.page.edit(never.items()[0]);await never.write({title:'Never'});a.equal(never.phase(),'unconfirmed');now+=SETTLED_MS;never.page.check();await never.settled();a.equal(never.phase(),'refused');a.equal(never.edit().draft.form.title,'Never');
+});
+test('rough dates sort last in their month or year, are never given a day, and say what is not known',()=>{
+ const saved=(title,date,more)=>({id:id(title.length),revision:1,content:outing(title,date,more)}),sort=(...rows)=>model.sortOutings(rows.map(([title,date],i)=>({...saved(title,date),id:id(i)})),TODAY);
+ const sorted=sort(['b','2009-03'],['c','2009'],['a','2009-03-01'],['d','2010-01-05'],['now','2026-12'],['this','2026'],['next','2027'],['soon','2027-01'],['dated','2027-01-30'],['old','1931']);
+ a.deepEqual(sorted.done.map(x=>x.content.title),['now','this','d','a','b','c','old']);a.deepEqual(sorted.ahead.map(x=>x.content.title),['dated','soon','next']);a.deepEqual(sorted.years,['2026','2010','2009','1931']);
+ a.deepEqual(model.groupOutings(sorted.done).map(g=>g.key),['2026-12','2026','2010-01','2009-03','2009','1931']);
+ a.deepEqual([null,'2010','2015','1900'].map(year=>model.shownYear(sorted.years,year)),['2026','2010','2010','1931']);
+ a.deepEqual(['2009','2009-03','2009-03-01'].map(model.dateText),['2009','March 2009','Sun, 1 Mar 2009']);
+ const line=(...rows)=>model.summary(sort(...rows),TODAY);
+ a.equal(line(['a','2026-12-13'],['b','2009']),'2 outings, 1 this year. The last was 13 days ago.');
+ a.equal(line(['a','2026-12-13'],['b','2026']),'2 outings this year. The last with a full date was 13 days ago.');
+ a.equal(line(['a','2009-03'],['b','1998']),'2 outings, none this year. The last was in March 2009.');
+ a.equal(line(['a','2015-12-30']),'1 outing, none this year. The last was in December 2015.');
+ // The form
+ const form=model.newForm(TODAY),read=change=>model.readForm({...form,title:'x',...change},TODAY),rough=model.withPrecision({...form,date:'2009-03-14'},'month');
+ a.equal(model.formDate(rough),'2009-03');a.equal(model.formDate(model.withPrecision(rough,'day')),'2009-03-14');
+ a.equal(model.withPrecision({...rough,year:'1998'},'day').date,'','a day is asked for, not made up');
+ a.deepEqual([...read({precision:'year',year:'98'}).errors.keys()],['out-year']);a.deepEqual([...read({title:' ',date:'',cost:'x',end:'2020-01-01'}).errors.keys()],['out-title','out-date','out-cost']);
+ a.equal(read({precision:'year',year:'1998',end:'1998-02-01'}).outing.end,null);a.equal(read({precision:'year',year:'2027',again:'yes'}).outing.again,null);
+ const full=read({date:'2009-03-14',cost:'₹1,250.50',places:[{key:0,name:' Fort ',note:''},{key:1,name:'',note:' '}],details:[{key:0,label:'Stayed at',value:'Sample lodge'}]}).outing;
+ a.deepEqual([full.paise,full.places,full.details],[125050,[{name:'Fort',note:''}],[{label:'Stayed at',value:'Sample lodge'}]]);
+ a.deepEqual([...read({places:[{key:4,name:'',note:'x'}],details:[{key:2,label:'x',value:''}]}).errors.keys()],['out-place-4','out-value-2']);
+ for(const query of ['fort','lodge stayed','march','2009'])a.equal(model.matches({content:full},query),true,query);a.equal(model.foundIn({content:full},'fort'),'Fort');
+});

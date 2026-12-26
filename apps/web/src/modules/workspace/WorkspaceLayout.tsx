@@ -78,7 +78,7 @@ const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather
 // also forgets the name and questions typed into it.
 const discarded=['intelligence','calendar','google-calendar','automation','notes','prompts','github','weather','credits','health-doctor'];
 const address=()=>({pathname:window.location.pathname,hash:window.location.hash});
-const menuIcon=(id:string):SectionIconName=>id==='github'?'openitems':catalogue.find(item=>item.id===(['health-medical','health-entries','health-setup','health-doctor'].includes(id)?'health':id))?.icon??'applications';
+const menuIcon=(id:string):SectionIconName=>id==='github'?'openitems':id==='outings'?'outings':catalogue.find(item=>item.id===(['health-medical','health-entries','health-setup','health-doctor'].includes(id)?'health':id))?.icon??'applications';
 const ENTERTAINMENT='https://taiyous-shared-core.pages.dev/';
 function findPage({id,title}:Readonly<{id:string;title:string}>,icon=menuIcon(id)):FindPage{
  const known=catalogue.find(item=>item.id===id);
