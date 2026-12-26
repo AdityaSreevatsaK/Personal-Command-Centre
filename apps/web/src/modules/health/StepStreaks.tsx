@@ -29,8 +29,8 @@ function StreakTile({rule,days,today}:{rule:StreakRule;days:readonly WellnessDay
 export function StepStreaks({days,target,today}:{days:readonly WellnessDay[];target:number|null;today:string}){
  if(!days.some(day=>day.steps!==null))return null;
  const rules=streakRules(target);
- return <section className="wellness-panel wellness-targets" aria-label="Step streaks"><div className="wellness-heading"><h3>Step streaks</h3></div>
-  {target===null&&<p className="wellness-hint">Set a step target under Height and targets to see your Target streak.</p>}
+ return <section className="wellness-step-streaks" aria-label="Step streaks">
+  {target===null&&<p className="wellness-hint">Set a step target to see your Target streak.</p>}
   <div className="wellness-streaks">{rules.map(rule=><StreakTile key={rule.kind} rule={rule} days={days} today={today}/>)}</div>
   <small>Looks at all your logged days{target===null?'':', using your current target'}.{rules.length>1&&' A day on target counts in both.'} A streak is days in a row, so each day needs its steps logged.</small></section>;
 }

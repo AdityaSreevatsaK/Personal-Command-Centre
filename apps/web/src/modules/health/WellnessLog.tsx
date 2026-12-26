@@ -1,16 +1,18 @@
-// Readings with a time and tags: logging one, and the list of them with its tag filter.
-import React,{useEffect,useRef,useState,type FormEvent} from 'react';
+// Logging a reading, or a whole day at once, and the list of readings with a time or tags.
+import React,{useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {addSitting,averagePressure,readingsIn,removeSitting,timeInIndia,type LoggedReading} from '../../../../api/src/modules/health/wellness-log';
 import {MAX_SITTINGS,monthOf,TAGS,validPressure,type Pressure,type Sitting,type Tag,type WellnessDays} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {formatDay,formatPressure,formatValue,parseReading,parseWeight,ratePressure,rateSugar,TAG_NAMES,type Own} from './wellness-series';
 import {blocked,ConfirmDelete,useCheckedSave,useOpeningFocus} from './WellnessForms';
 import {Level} from './WellnessVitals';
+import {EntryForm} from './WellnessEntryForm';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
 import {oddValues,slipHint,type OddField} from './wellness-outliers';
 import './wellness-log.css';
-const KINDS=[{kind:'bp',name:'Blood pressure'},{kind:'sugar',name:'Blood sugar'},{kind:'weight',name:'Weight'}] as const;
-type Kind=typeof KINDS[number]['kind'];
+const KINDS=[{kind:'bp',name:'Blood pressure'},{kind:'sugar',name:'Blood sugar'},{kind:'weight',name:'Weight'},{kind:'day',name:'Steps or whole day'}] as const;
+type AnyKind=typeof KINDS[number]['kind'];
+type Kind=Exclude<AnyKind,'day'>;
 const SUGARS=[{key:'fbs',name:'Fasting (FBS)'},{key:'pp',name:'After meal (PP)'},{key:'rbs',name:'Random (RBS)'}] as const;
 const QUIET_SECONDS=60,BATCH=30;
 const sugarOf=(tags:readonly Tag[])=>SUGARS[tags.includes('fasting')?0:tags.includes('after-meal')?1:2];
@@ -25,8 +27,15 @@ function parsePressure([upper,lower]:readonly [string,string]):Readonly<{pair:Pr
  return validPressure(systolic,diastolic)?{pair:[systolic,diastolic],error:''}:{pair:null,error:'The upper blood pressure number must be higher than the lower one.'};
 }
 const clock=(seconds:number)=>Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
-export function LogForm({client,write,data,today,onDone}:{client:WellnessClient;write:WellnessWrite;data:WellnessDays;today:string;onDone:()=>void}){
- const [kind,setKind]=useState<Kind>('bp'),[date,setDate]=useState(today),[time,setTime]=useState(()=>timeInIndia(Date.now())),[tags,setTags]=useState<readonly Tag[]>([]),[value,setValue]=useState(''),[error,setError]=useState('');
+type LogProps={client:WellnessClient;write:WellnessWrite;data:WellnessDays;today:string;onDone:()=>void};
+function KindSwitch({kind,disabled=false,onKind}:{kind:AnyKind;disabled?:boolean;onKind:(kind:AnyKind)=>void}){return <div className="wellness-segment" role="group" aria-label="Kind of reading">{KINDS.map(({kind:of,name})=><button key={of} type="button" aria-pressed={kind===of} disabled={disabled} onClick={()=>onKind(of)}>{name}</button>)}</div>;}
+// Steps are a day's total without a time, so they are typed in the form for a whole day, which also takes the other values.
+export function LogReading(props:LogProps){
+ const [form,setForm]=useState<AnyKind>('bp');
+ return form==='day'?<EntryForm {...props} day={null} kinds={<KindSwitch kind="day" onKind={setForm}/>}/>:<LogForm {...props} start={form} onDay={()=>setForm('day')}/>;
+}
+function LogForm({client,write,data,today,start,onDay,onDone}:LogProps&{start:Kind;onDay:()=>void}){
+ const [kind,setKind]=useState<Kind>(start),[date,setDate]=useState(today),[time,setTime]=useState(()=>timeInIndia(Date.now())),[tags,setTags]=useState<readonly Tag[]>([]),[value,setValue]=useState(''),[error,setError]=useState('');
  const [step,setStep]=useState<'first'|'quiet'|'second'>('first'),[one,setOne]=useState<readonly [string,string]>(['','']),[two,setTwo]=useState<readonly [string,string]>(['','']),[left,setLeft]=useState(QUIET_SECONDS);
  const field=useOpeningFocus<HTMLInputElement>(),skip=useRef<HTMLButtonElement>(null),moved=useRef(false),save=useCheckedSave(client,write,onDone);
  // What the question about odd values is for: which button asked, and whether it names the first pressure.
@@ -71,12 +80,12 @@ export function LogForm({client,write,data,today,onDone}:{client:WellnessClient;
  const pressure=(pair:readonly [string,string],set:(pair:readonly [string,string])=>void)=><div className="wellness-log-row">{number('Upper (systolic)','systolic',pair[0],text=>set([text,pair[1]]),field)}{number('Lower (diastolic)','diastolic',pair[1],text=>set([pair[0],text]))}</div>;
  const firstText=first.pair?.join('/')??'';
  return <form className="wellness-panel wellness-form wellness-log" aria-label="Log a reading" onSubmit={submit} onChange={withdraw} noValidate><h3>Log a reading</h3>
-  <div className="wellness-segment" role="group" aria-label="Kind of reading">{KINDS.map(({kind:of,name})=><button key={of} type="button" aria-pressed={kind===of} disabled={step!=='first'} onClick={()=>{setKind(of);setValue('');setError('');withdraw();}}>{name}</button>)}</div>
+  <KindSwitch kind={kind} disabled={step!=='first'} onKind={of=>{if(of==='day'){onDay();return;}setKind(of);setValue('');setError('');withdraw();}}/>
   {kind==='bp'?<>
    {step==='first'?pressure(one,setOne):<div className="wellness-quiet-minute"><div><small>First reading</small><strong>{firstText}</strong></div>{step==='quiet'&&<><div><small>Second reading in</small><strong role="timer" aria-live="off">{clock(left)}</strong></div><button ref={skip} type="button" onClick={()=>{withdraw();go('second');}}>Take it now</button></>}</div>}
    {step==='second'&&pressure(two,setTwo)}
    <p role="status" className="wellness-hint">{step==='first'?'In mmHg. A second reading is optional.':step==='quiet'?'A quiet minute before the second reading. You can skip it.':average?'Average of the two: '+formatPressure(...average)+'. Both readings are kept.':'Enter the second reading to see the average.'}</p>
-  </>:kind==='sugar'?<><div className="wellness-log-row">{number('Reading in mg/dL',sugar.key,value,setValue)}</div><p role="status" className="wellness-hint">Saved as {sugar.name}. The Fasting and After meal tags choose this.</p></>:<div className="wellness-log-row">{number('Weight in kg','weightG',value,setValue)}</div>}
+  </>:kind==='sugar'?<><div className="wellness-log-row">{number('Reading in mg/dL',sugar.key,value,setValue,field)}</div><p role="status" className="wellness-hint">Saved as {sugar.name}. The Fasting and After meal tags choose this.</p></>:<div className="wellness-log-row">{number('Weight in kg','weightG',value,setValue,field)}</div>}
   <div className="wellness-tags" role="group" aria-label="Tags, optional"><span aria-hidden="true">Tags, optional</span>{TAGS.map(tag=><button key={tag} type="button" aria-pressed={tags.includes(tag)} onClick={()=>{setTags(toggled(tags,tag));withdraw();}}>{TAG_NAMES[tag]}</button>)}</div>
   <div className="wellness-fields wellness-log-when"><label>Day<input type="date" value={date} max={today} required onChange={event=>setDate(event.target.value)}/></label><label>Time, optional<input type="time" value={time} onChange={event=>setTime(event.target.value)}/></label></div>
   <p className="wellness-error" role="alert">{error}</p>
@@ -96,12 +105,13 @@ function what({bp,weightG,...sugars}:Sitting,own:Own){
  ];
 }
 const when=({day,sitting}:LoggedReading)=>formatDay(day.date)+(sitting.at?', '+sitting.at:'');
-export function LoggedReadings({client,write,data,own,from,today,period,busy}:{client:WellnessClient;write:WellnessWrite;data:WellnessDays;own:Own;from:string;today:string;period:string;busy:boolean}){
+export function LoggedReadings({client,write,data,own,from,today,period,periods,busy}:{client:WellnessClient;write:WellnessWrite;data:WellnessDays;own:Own;from:string;today:string;period:string;periods:ReactNode;busy:boolean}){
  const [tag,setTag]=useState<Tag|null>(null),[limit,setLimit]=useState(BATCH),[removing,setRemoving]=useState<Sitting|null>(null),save=useCheckedSave(client,write,()=>setRemoving(null));
  if(!data.days.some(day=>day.log))return null;
  const found=readingsIn(data.days,from,today,tag);
  const remove=({day,sitting}:LoggedReading)=>{const plan=removeSitting(day,sitting),expected=data.revisions[monthOf(day.date)]??0;void save(plan?{command:'save-day',profileId:data.profileId,...plan,expected}:{command:'delete-day',profileId:data.profileId,date:day.date,expected});};
  return <section className="wellness-panel" aria-label="Logged readings"><div className="wellness-heading"><h3>Logged readings</h3><small role="status">{found.length.toLocaleString('en-GB')} {found.length===1?'reading':'readings'}{tag&&' tagged '+TAG_NAMES[tag]}</small></div>
+  {periods}
   <div className="wellness-tags" role="group" aria-label="Show readings tagged"><span aria-hidden="true">Show readings tagged</span>{[null,...TAGS].map(of=><button key={of??'all'} type="button" aria-pressed={tag===of} onClick={()=>{setTag(of);setLimit(BATCH);}}>{of===null?'All':TAG_NAMES[of]}</button>)}</div>
   {found.length===0?<p className="wellness-hint">{tag?'No reading with this tag ':'No reading with a time or tags '}{period}.</p>:<ul className="wellness-readings">{found.slice(0,limit).map(reading=>{
    const {day,sitting}=reading,parts=what(sitting,own),title=when(reading);

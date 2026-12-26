@@ -125,6 +125,7 @@ export const rateWeight=(weightG:number,heightMm:number)=>rateBmi(bmiOf(weightG,
 const AFTER_MEAL={low:70,raised:140,slight:200,high:250,veryHigh:300} as const;
 export const SUGAR_LIMITS={fbs:{low:70,raised:111,slight:126,high:180,veryHigh:250},pp:AFTER_MEAL,rbs:AFTER_MEAL} as const;
 export type Sugar=keyof typeof SUGAR_LIMITS;
+export const SUGAR=[{metric:'fbs',name:'FBS',full:'Fasting (FBS)'},{metric:'pp',name:'PP',full:'Post meal (PP)'},{metric:'rbs',name:'RBS',full:'Random (RBS)'}] as const;
 // Blood pressure in mmHg. Low is under either number; the other bands start at either.
 export const PRESSURE_LIMITS={low:{systolic:90,diastolic:60},raised:{systolic:130,diastolic:85},slight:{systolic:140,diastolic:90},high:{systolic:160,diastolic:100},veryHigh:{systolic:180,diastolic:110}} as const;
 // The profile's own ranges, by the names it stores them under.
