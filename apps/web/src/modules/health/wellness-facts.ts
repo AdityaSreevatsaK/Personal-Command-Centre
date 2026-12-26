@@ -4,7 +4,7 @@
 // not on the graph, so its date is named.
 import {bmiOf} from '../../../../api/src/modules/health/domain';
 import type {SugarRange,WellnessDay,WellnessProfile} from '../../../../api/src/modules/health/wellness';
-import {addDays,afterEating,formatDay,formatPressure,formatValue,kilograms,latestPressure,ratePressure,rateSugar,rateWeight,stepStreaks,SUGAR,summarise,type Own,type Rating} from './wellness-series';
+import {addDays,afterEating,formatDay,formatPressure,formatValue,kilograms,latestPressure,ratePressure,rateSugar,rateWeight,STEP_MARKS,stepStreaks,SUGAR,summarise,type Own,type Rating} from './wellness-series';
 export type Fact=Readonly<{text:string;link?:true}>;
 export function weightFacts(days:readonly WellnessDay[],{heightMm,targetWeightG}:Pick<WellnessProfile,'heightMm'|'targetWeightG'>,from:string,today:string):readonly Fact[]{
  const {latest}=summarise(days,'weightG','all',today),facts:Fact[]=[];
@@ -28,10 +28,20 @@ export function stepFacts(days:readonly WellnessDay[],target:number|null,today:s
  const {current,longest,asOf}=stepStreaks(days,target,today);
  return [{text:'Target streak'+(asOf<addDays(today,-1)?' up to '+formatDay(asOf):'')+': '+count(current?.days??0)},{text:'Longest: '+(longest?count(longest.days):'none yet')}];
 }
+// The facts that stay in view beside the graphs. `note` names the day a value is from when that
+// is not today or, for a streak, not yesterday either. The Momentum streak is shown whatever the
+// step target is.
+export type SideFact=Readonly<{kind:'weight'|'target'|'momentum';value:string;note?:string;link?:true}>;
+export function sideFacts(days:readonly WellnessDay[],{targetWeightG}:Pick<WellnessProfile,'targetWeightG'>,today:string):readonly SideFact[]{
+ const {latest}=summarise(days,'weightG','all',today),{current,asOf}=stepStreaks(days,STEP_MARKS[0],today),on=(date:string)=>formatDay(date,date.slice(0,4)!==today.slice(0,4));
+ return [
+  latest?{kind:'weight',value:formatValue(latest.value,'weightG'),...(latest.date===today?{}:{note:on(latest.date)})}:{kind:'weight',value:'None yet'},
+  targetWeightG===null?{kind:'target',value:'Set target',link:true}:{kind:'target',value:formatValue(targetWeightG,'weightG')},
+  days.some(day=>day.steps!==null)?{kind:'momentum',value:count(current?.days??0),...(asOf<addDays(today,-1)?{note:'to '+on(asOf)}:{})}:{kind:'momentum',value:'None yet'}
+ ];
+}
 type Place='in'|'above'|'below';
 const placeIn=(value:number,{low,high}:SugarRange):Place=>value>high?'above':value<low?'below':'in';
-// Own ranges are for people whose doctor gave them one, so nobody is asked to set them here.
-const GENERAL:Fact={text:'Levels follow a general guide, not medical advice'};
 const words=(place:Place)=>place+' your range';
 // A latest reading from before the period is not on the graph, so the line states it in full.
 const stated=(name:string,date:string,value:string,{label}:Rating)=>'Latest '+name+', '+formatDay(date)+': '+value+', '+label;
@@ -41,8 +51,8 @@ const latestSugars=(days:readonly WellnessDay[],own:Own,from:string,today:string
 });
 export function sugarFacts(days:readonly WellnessDay[],own:Own,from:string,today:string):readonly Fact[]{
  const read=latestSugars(days,own,from,today),older=read.flatMap(({older})=>older?[{text:older}]:[]);
- if(read.length===0)return [];
- if(read.every(({place})=>place===null))return [...older,GENERAL];
+ // Own ranges are for people whose doctor gave them one, so nobody is asked to set them here.
+ if(read.every(({place})=>place===null))return older;
  if(read.every(({place})=>place==='in'))return [...older,{text:read.length===1?'Latest reading in your range':'All latest readings in your range'}];
  return read.map(({full,older,place})=>({text:(older?older+', ':full+': ')+(place===null?'by the general guide':words(place))}));
 }
@@ -51,7 +61,7 @@ export function pressureFacts(days:readonly WellnessDay[],own:Own,from:string,to
  const latest=latestPressure(days,today,own),range=own.ranges?.bp;
  if(!latest)return [];
  const {date,systolic,diastolic}=latest,older=date<from?[{text:stated('blood pressure',date,formatPressure(systolic,diastolic),ratePressure(systolic,diastolic,own))}]:[];
- if(!range)return [...older,GENERAL];
+ if(!range)return older;
  const places=[placeIn(systolic,range.systolic),placeIn(diastolic,range.diastolic)],place=places.find(at=>at==='above')??places.find(at=>at==='below')??'in';
  return [...older,{text:'Latest reading '+words(place)}];
 }
