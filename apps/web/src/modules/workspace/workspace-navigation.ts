@@ -6,7 +6,7 @@ import type {WellnessRange} from '../health/wellness-series';
 // names, record ids, dates, filter names and, for Wellness only, a slug of the
 // chosen profile's name. Search text, tags and record content never go in it.
 // `calendar` is the older id of the Festivals page. The owner's Google Calendar is `google-calendar`.
-const routes={intelligence:'news',calendar:'festivals','google-calendar':'calendar',productivity:'planner',health:'wellness','health-medical':'wellness-medical','health-doctor':'wellness-doctor',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts',bills:'bills',outings:'outings',github:'github',weather:'weather',credits:'credits'} as const;
+const routes={intelligence:'news',calendar:'festivals','google-calendar':'calendar',productivity:'planner',health:'wellness','health-medical':'wellness-medical','health-entries':'wellness-entries','health-setup':'wellness-setup','health-doctor':'wellness-doctor',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts',bills:'bills',outings:'outings',github:'github',weather:'weather',credits:'credits'} as const;
 export type PlannerStatus='all'|'open'|'complete';
 // One view, selection, item or day within a page.
 export type RouteFocus=
@@ -19,6 +19,9 @@ const desks:Readonly<Record<Category,string>>={karnataka:'karnataka',national:'n
 const filters:Readonly<Record<FestivalFilter,string>>={major:'major',hindu:'hindu',other:'other',holiday:'holidays',all:'all'};
 const tabs:readonly ShortcutView[]=['all','favourites','recent','entertainment','engineering'];
 const ranges:Readonly<Record<string,WellnessRange>>={'7-days':7,'30-days':30,'90-days':90};
+// The other Wellness pages of one profile live under the same address, each by its own word.
+const sections:Readonly<Record<string,string>>={'health-medical':'medical','health-entries':'entries','health-setup':'setup'};
+const hasPeriod=(id:string)=>id==='health'||id==='health-entries';
 const named=<K extends string>(map:Readonly<Record<K,string>>,segment:string):K|null=>(Object.keys(map) as K[]).find(key=>map[key]===segment)??null;
 const calendarDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const recordId=(value:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -29,10 +32,10 @@ function decoded(segment:string):string|null{try{return decodeURIComponent(segme
 function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
  const [first='',second,third,...rest]=segments;
  if(rest.length>0)return null;
- if(id==='health'||id==='health-medical'){
-  const slug=decoded(first),range=id==='health'&&second!==undefined?ranges[second]:'all';
-  const shaped=id==='health'?third===undefined&&range!==undefined:second==='medical'&&third===undefined;
-  return slug!==null&&slugShape(slug)&&shaped?{view:'profile',slug,range:range??'all'}:null;
+ if(id==='health'||Object.hasOwn(sections,id)){
+  const slug=decoded(first),section=sections[id],[period,extra]=section===undefined?[second,third]:[third];
+  const range=period===undefined?'all':hasPeriod(id)?ranges[period]:undefined;
+  return slug!==null&&slugShape(slug)&&(section===undefined||second===section)&&range!==undefined&&extra===undefined?{view:'profile',slug,range}:null;
  }
  if(id==='gateway'){
   const tab=tabs.find(t=>t===first);
@@ -64,7 +67,7 @@ function focusSegments(id:string,focus:RouteFocus):string[]{
   case 'list':return focus.status==='all'?[focus.kind+'s']:[focus.kind+'s',focus.status];
   case 'filter':return [filters[focus.filter]??''];
   case 'apps':return [...(focus.tab==='all'&&focus.category!==null?[]:[focus.tab]),...(focus.category===null?[]:['category',focus.category])];
-  case 'profile':return [encodeURIComponent(focus.slug),...(id==='health-medical'?['medical']:focus.range==='all'?[]:[focus.range+'-days'])];
+  case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(focus.range==='all'||!hasPeriod(id)?[]:[focus.range+'-days'])];
  }
 }
 export function workspaceHref(id:string,focus?:RouteFocus):string|null{
@@ -74,8 +77,7 @@ export function workspaceHref(id:string,focus?:RouteFocus):string|null{
  if(!focus)return page;
  const segments=focusSegments(id,focus);
  if(!parseFocus(id,segments))return null;
- // Both Wellness pages of one profile live under the same address.
- return (id==='health-medical'?'/wellness':page)+'/'+segments.join('/');
+ return (Object.hasOwn(sections,id)?'/wellness':page)+'/'+segments.join('/');
 }
 // The festival list an address opens. A linked day lists every date, so its festival is always there.
 export const festivalList=(focus:RouteFocus|null|undefined):FestivalFilter=>focus?.view==='filter'?focus.filter:focus?.view==='day'?'all':'hindu';
@@ -87,12 +89,12 @@ export function resolveWorkspaceRoute(location:Readonly<{pathname:string;hash:st
  if(path==='/')return overview(legacy);
  if(path==='/overview')return overview(true);
  let [,page,...segments]=path.split('/');
- const medical=page==='wellness'&&segments.length===2&&segments[1]==='medical';
+ const within=page==='wellness'&&segments[1]!==undefined?named(sections,segments[1]):null;
  // The older desk address carried the internal desk name.
  if(legacy&&page==='news'&&segments.length===2&&segments[0]==='desk')segments=[Object.hasOwn(desks,segments[1]!)?desks[segments[1] as Category]:''];
  for(const id of admitted){
   if(id==='')continue;
-  if(medical?id!=='health-medical':!Object.hasOwn(routes,id)||routes[id as keyof typeof routes]!==page)continue;
+  if(within?id!==within:!Object.hasOwn(routes,id)||routes[id as keyof typeof routes]!==page)continue;
   const focus=segments.length===0?undefined:parseFocus(id,segments);
   if(focus===null)break;
   const href=workspaceHref(id,focus);
