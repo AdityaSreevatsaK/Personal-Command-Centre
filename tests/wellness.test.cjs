@@ -545,7 +545,7 @@ test('pressing Save twice sends one save',async()=>{
 });
 test('a list that does not know who is asked for never falls back to another person',()=>{
  const A={id:'a',name:'Person A',slot:1},B={id:'b',name:'Person B',slot:2},nobody={slug:null,profileId:null},asks=(slug,profileId)=>({slug,profileId});
- const found=(profiles,asked,fresh,put=asked,saving=false)=>{const {wait,profile}=findProfile(profiles,asked,{fresh,put,saving});return wait?'wait':profile?.id??'none';};
+ const found=(profiles,asked,fresh,put=asked,saving=false)=>{const {wait,missing,profile}=findProfile(profiles,asked,{fresh,put,saving});if(wait||missing)a.equal(profile,null);return wait?'wait':missing?'missing':profile?.id??'none';};
  // B was added and chosen while this screen was hidden: by address, by choice, or both.
  for(const asked of [asks('person-b','b'),asks('person-b','a'),asks('person-a','b'),asks(null,'b')]){
   a.equal(found([A],asked,false),'wait');
@@ -553,8 +553,10 @@ test('a list that does not know who is asked for never falls back to another per
   a.equal(found([A],asked,true,asks('person-a','a')),'wait');
  }
  a.deepEqual([found([A,B],asks('person-b','b'),true),found([A,B],asks('person-b','a'),true),found([A,B],asks('person-b','a'),true,nobody,true)],['b','b','a']);
- // Once read again, an unknown name gives way to the person last chosen, then to the first.
- a.deepEqual([found([A,B],asks('gone','b'),true),found([A,B],asks('gone',null),true),found([],nobody,true),found([],nobody,false)],['b','a','none','none']);
+ // Once read again, an unknown name still gives way to nobody, also while something is being saved.
+ a.deepEqual([found([A,B],asks('gone','b'),true),found([A,B],asks('gone',null),true),found([],asks('gone',null),true),found([A,B],asks('gone','b'),true,asks('gone','b'),true)],['missing','missing','missing','missing']);
+ // Only an address without a name leaves the choice open: the person last chosen, then the first.
+ a.deepEqual([found([A,B],asks(null,'b'),true),found([A,B],asks(null,'gone'),true),found([A,B],nobody,true),found([],nobody,true),found([],nobody,false)],['b','a','a','none','none']);
  // An open screen stays through its own refresh. An older list in which the name and the choice differ may predate a rename.
  a.deepEqual([found([A,B],asks('person-b','b'),false),found([A,B],asks(null,'b'),false),found([A,B],asks('person-a','b'),false)],['b','b','wait']);
 });

@@ -78,7 +78,7 @@ const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather
 // also forgets the name and questions typed into it.
 const discarded=['intelligence','calendar','google-calendar','automation','notes','prompts','github','weather','credits','health-doctor'];
 const address=()=>({pathname:window.location.pathname,hash:window.location.hash});
-const menuIcon=(id:string):SectionIconName=>id==='github'?'openitems':catalogue.find(item=>item.id===(['health-medical','health-entries','health-setup','health-doctor'].includes(id)?'health':id))?.icon??'applications';
+const menuIcon=(id:string):SectionIconName=>id==='github'?'openitems':id==='health-workouts'?'workouts':catalogue.find(item=>item.id===(['health-medical','health-entries','health-setup','health-doctor'].includes(id)?'health':id))?.icon??'applications';
 const ENTERTAINMENT='https://taiyous-shared-core.pages.dev/';
 function findPage({id,title}:Readonly<{id:string;title:string}>,icon=menuIcon(id)):FindPage{
  const known=catalogue.find(item=>item.id===id);
@@ -101,7 +101,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  if(selected)pageFocus.current.set(selected,route.focus??null);
  const destinations=catalogue.filter(item=>pages.some(page=>page.id===item.id));
  const currentScreen=()=>resolveWorkspaceRoute(address(),views.map(page=>page.id)).id;
- useHistoryDepth(currentScreen);
+ // A workout being logged is a screen of its own, so Back leads to the tabs around it.
+ useHistoryDepth(()=>{const {id,focus}=resolveWorkspaceRoute(address(),views.map(page=>page.id));return focus?.view==='profile'&&focus.tab==='log'?id+'/log':id;});
  useEffect(()=>{const sync=()=>setLocation(previous=>{const next=address();return next.pathname===previous.pathname&&next.hash===previous.hash?previous:next;});const events=['popstate','hashchange',LOCATION_EVENT];for(const name of events)window.addEventListener(name,sync);sync();return()=>{for(const name of events)window.removeEventListener(name,sync);};},[]);
  useEffect(()=>{if(route.replace&&window.location.pathname===location.pathname&&window.location.hash===location.hash)navigate(route.href,true);},[location,route.href,route.replace]);
  // Retain visited ordinary planner/receipt state. History navigation
