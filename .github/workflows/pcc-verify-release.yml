@@ -73,11 +73,13 @@ jobs:
           node --test tests/bills.test.cjs
           node --test tests/google-calendar.test.cjs
           node --test tests/recurrence.test.cjs
+          node --test tests/task-email-digest.test.cjs
           node --test tests/snow-season.test.cjs
           node --test tests/github-attention.test.cjs
           node --test tests/request-sharing.test.cjs
           node --test tests/wellness.test.cjs
           node --test tests/private-library.test.cjs
+          node --test tests/task-sealing.test.cjs
           node --test --test-name-pattern 'explicit ordinary primary policy|derived due|due reminder' tests/productivity-canonical-only-write.test.cjs
           node --test tests/productivity-migration-recovery.test.cjs tests/gateway-migration.test.cjs tests/gateway-directory-route.test.cjs tests/owner-primary-gateway.test.cjs tests/owner-primary-gateway-native.test.cjs
           node --test --test-name-pattern 'native D1 (held source job|scheduled briefing)' tests/intelligence-v2-shared-native.test.cjs

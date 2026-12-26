@@ -1,0 +1,40 @@
+name: PCC task email
+# Does nothing unless the repository variable PCC_TASK_EMAIL_ENABLED is exactly
+# 'true'. Activation steps: docs/operations/PAGES-PRODUCTION-CICD.md.
+# The log is public: print only the HTTP status. The reply's EMAIL_* codes occur
+# only when a task was due, so they stay out of it.
+on:
+  schedule:
+    # 07:02 and 18:02 IST, then two spare attempts each, because GitHub starts
+    # runs late and drops some. The app sends each email once, whatever arrives.
+    - cron: '32 1,12 * * *'
+    - cron: '17 2,13 * * *'
+    - cron: '47 3,14 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: pcc-task-email-schedule
+  cancel-in-progress: false
+jobs:
+  send:
+    if: >-
+      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      github.ref == 'refs/heads/master' &&
+      vars.PCC_TASK_EMAIL_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Ask the app to send the task email
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.PCC_TASK_EMAIL_SCHEDULER_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$TOKEN" =~ ^[a-f0-9]{64}$ ]] || { echo 'PCC_TASK_EMAIL_TOKEN_INVALID'; exit 1; }
+          # The token goes to curl on standard input, never in its arguments or output.
+          status="$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl -q --config - --proto '=https' --data '' --connect-timeout 10 --max-time 45 --retry 0 --silent --output /dev/null --write-out '%{http_code}' https://taiyou-home.pages.dev/api/v1/scheduler/task-digest)" || status=000
+          if [[ "$status" != 204 ]]; then
+            echo "PCC_TASK_EMAIL_HTTP_$status"
+            exit 1
+          fi
+          echo 'PCC_TASK_EMAIL_OK'

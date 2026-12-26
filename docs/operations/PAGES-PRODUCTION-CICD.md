@@ -63,6 +63,89 @@ Rolling back the application code is safe: older code ignores the table and show
 
 Once the table exists, a gate that does not list 0016 stops every release with a history error, so never revert that pin. Rolling back the application code is safe: older code does not know the table or the kind, so bills disappear from view, stay sealed and return with the newer code. Removing the table destroys the bills and needs separate approval.
 
+## Planner encryption and task email: one activation order
+
+Both are off after the release, and **each can be activated without the other**: only encryption is steps 1 to 4, only the email is steps 1 and 5 to 7. The linked sections hold the exact commands. Every approval is for that step alone.
+
+| Step | What happens | Needs the owner's approval |
+| --- | --- | --- |
+| 1 | Release the code once for both. Confirm in production that nothing changed, and that protected master, which runs the gate, lists 0019, 0020 and the four email secret names | The merge and the manual deployment run |
+| 2 | Confirm that 0011, the optional table for notes, is live. If not, back up D1 and apply it first ([private records](#switching-on-private-records-notes-prompts-wellness)). Keep at least one note, then [prove the saved key](#proving-the-saved-key) offline. If the ids differ, stop here; the email can still go ahead while nothing is sealed | Any remote read to check for 0011; if it is missing, the remote backup and applying it. Only the owner enters the key |
+| 3 | Back up D1, apply only 0019 and run the gate ([steps 4 to 6](#encrypting-planner-text-not-activated)), then the dry run and a sample task. Without 0011 and a note, new saves would be sealed, but the dry run would say `"keyProven":false` and the conversion would answer 409 | The remote backup and applying 0019 |
+| 4 | Convert the earlier items until `"done":true` ([step 7](#encrypting-planner-text-not-activated)), then decide how long to keep the plain-text backup | The conversion |
+| 5 | Back up D1 again, apply only 0020 in a new folder and run the gate ([step 3](#activation)) | The remote backup and applying 0020 |
+| 6 | Create the Gmail account and app password, enter the four Pages secrets, let the next protected release publish them, and save the Actions secret ([steps 4 to 8](#activation)) | The account, the secrets and that release |
+| 7 | Set `PCC_TASK_EMAIL_ENABLED`, run the workflow once and check the inbox ([step 9](#activation)) | The variable and the first real email |
+
+Encryption comes first so that the first real email already proves that sealed tasks can be read, but the order can be reversed. The email itself is always plain text. Once tasks are sealed, it needs the same `PCC_PRIVATE_DATA_KEY`. It opens only the open High priority tasks that are overdue or due by tomorrow, and sends nothing if the key is missing or wrong while any task is sealed.
+
+## Encrypting planner text (not activated)
+
+[0019_task_sealing.sql](../../migrations/optional/0019_task_sealing.sql) adds one empty table that acts as a switch. While it exists, every saved task or goal keeps its title, category, milestones and repeat pattern only as ciphertext, sealed with the existing `PCC_PRIVATE_DATA_KEY`. Items saved earlier stay readable until they are next changed or converted. The release stage does not change. The owner runs or approves each step, in this order:
+
+1. Switch on [private records](#switching-on-private-records-notes-prompts-wellness) first and keep at least one note. The conversion below refuses to start unless the key opens a note.
+2. Release the code. Without the table nothing changes. The release changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once. Confirm that it is verified in production and that protected master, which runs the gate, lists 0019.
+3. [Prove the saved key](#proving-the-saved-key). After the conversion everything depends on it, and Cloudflare never shows it again. If the ids differ, stop here.
+4. Back up D1, then stage and apply only this file with the steps for private records in a new folder. Expect only 0019 as pending, then 0019 in `d1_migrations` and the `task_sealing` table. Run the release gate and expect `PCC_PRODUCTION_SCHEMA_COMPATIBLE`. Keep this backup, which holds the plain text, in the encrypted folder until step 7 is done and the saved key matches.
+5. Before any other change in the planner, sign in and run the command below in the browser's developer console, exactly as it stands. It writes nothing. Expect `"switch":"on"`, `"keyProven":true`, the `keyId` from step 3, and 0 `problems` in every part. `"keyProven":false` means that no note proves the key. Status 503 means a missing or wrong key, or an expired session: correct that first, because until then either no task can be saved or new text is sealed with a key that does not fit the notes.
+6. Add a sample task, edit it, reload and delete it.
+7. Convert the items saved earlier: run the same command with `true` in place of `false` in its last line. Nothing else starts it. It converts, then checks everything again.
+
+```js
+await (async convert=>{
+ const {csrf}=(await (await fetch('/api/v1/me')).json()).data,result={done:true},problemItems=[];
+ for(const write of convert?[true,false]:[false])for(const part of ['items','digests',...(write?[]:['check'])]){
+  let ready=0,problems=0,after=0;
+  while(after!==null){
+   const reply=await fetch(`/api/v1/productivity/sealing?part=${part}&after=${after}`,write?{method:'POST',headers:{'X-CSRF-Token':csrf}}:{}),{data}=await reply.json();
+   if(!reply.ok)return `stopped at ${part} ${after}, status ${reply.status}: nothing is lost`;
+   ready+=data.ready;problems+=data.problems;after=data.next;
+   if(!write){Object.assign(result,{switch:data.switch,keyId:data.keyId,keyProven:data.keyProven});problemItems.push(...data.problemItems);}
+  }
+  if(!write){result[part]={ready,problems,next:after};if(ready||problems)result.done=false;}
+ }
+ return JSON.stringify({...result,problemItems});
+})(false)
+```
+
+**Done** means `"done":true`: `"ready":0`, `"problems":0` and `"next":null` for both `items` and `digests`. Anything else is unfinished. The last part, `check`, opens every sealed item and must show 0 `problems` too. A single page of the route also has `done`, but only for the rows from its `after` on.
+
+It converts 15 items, then the fingerprints of 40 earlier saves, in each request. Every request is one transaction that changes all of its rows or none, is refused while a save is unsettled, and replaces an item only if it is exactly as it was read, so no edit is lost. Stopping is safe: both forms work together, and running it again goes on with what is left. Status 409 means that no note proves the key.
+
+`problemItems` names what was left as it was, by kind and id:
+
+- In `items`, an item that could not be converted exactly.
+- In `digests`, an earlier save whose receipt is missing. It keeps its old fingerprint, because the two can only be replaced together. An add then has no id.
+- In `check`, a sealed item that cannot be opened. The planner's list then answers 503, and so do the homepage priorities when they would show it. Do not delete it. Keep the newer release live and decide with the owner whether to restore that row from the backup. If the command stops with 503 before it gets that far, open `/api/v1/productivity/sealing?part=check` in the signed-in browser: it also names items sealed with another key.
+
+Opening a sealed item takes the Worker about 0.04 ms. The homepage and reminders therefore open only the items they show and the open goals due within the week or overdue; the rest are checked and counted by their readable fields. The planner's own list opens one page of 25.
+
+A saved change used to keep a SHA-256 fingerprint of what was typed, which would let someone who holds the database test guesses at a title. With the switch on, a mark that depends on the key is stored instead, and the `digests` part replaces the earlier ones.
+
+What stays readable: due date, priority, status, ids, revisions, times, and how long the text roughly is. Backups and D1 Time Travel from before the conversion still hold the plain text until they are deleted or expire.
+
+### Proving the saved key
+
+This compares a short id of the key in use with the id of the saved copy. The id is a keyed mark, so it does not reveal the key. The key itself never goes on a command line, into a file or over the network.
+
+1. In the signed-in browser, open `/api/v1/productivity/sealing?part=items` and note `keyId`. This works before 0019 is applied.
+2. On the owner's machine, open PowerShell in the clean control checkout of protected master and run `node scripts/pcc-private-key-id.mjs` with nothing after it. Use the Node version in `package.json`; it may print warnings first.
+3. At the prompt, paste the copy from the password manager and press Enter. Nothing appears while it is entered. The script calculates offline with the app's own code, stores nothing and prints only the id. Windows clipboard history can keep a pasted key and sync it to other devices, so switch both off first, or type the key.
+4. Compare all 32 characters. **If they are equal**, the saved copy is the key in use. **If they differ, stop:** do not apply 0019 or convert anything. Look for the right copy in the password manager and try again. Without it, notes and bills already depend on a key that nobody holds, so tell the owner before anything else changes.
+
+Once something is sealed, `keyId` is also the `sealedBy` value of every sealed row; if one differs, the address answers 503. To see that in D1 itself, with approval for the remote read, run `SELECT DISTINCT json_extract(payload,'$.sealedBy') FROM tx_source WHERE kind IN('task','goal')`. Null stands for plain items.
+
+### Going back to a release without this code
+
+Older code cannot read a sealed item. It answers 503 for any list that holds one, for the homepage priorities and for reminders, and refuses to change or delete it, so it neither shows ciphertext as a title nor overwrites it. It still saves new items, as plain text. Nothing is lost, and the newer release shows everything again. One sealed item left over is enough to make the older release refuse the whole list, so open all of them first, while the newer release is still live:
+
+1. Open `/api/v1/productivity/write-status` in the signed-in browser and require `"writable":true`. If it stays `false`, a save may be unsettled, and then nothing can be opened again. **If a save cannot be settled, the newer release must stay live.**
+2. With approval, run `DELETE FROM d1_migrations WHERE name='0019_task_sealing.sql'` and `DROP TABLE task_sealing` together. From then on new items are plain, and an item that is still sealed stays sealed when it is edited.
+3. Run the same console command with `true`. It now opens the items again. Require `"switch":"off"` and `"done":true`, with `"ready":0` **and** `"problems":0` in `items` and in `check`. If anything is left, do not roll back.
+4. Roll back the code. Keep the gate's pin for 0019, which accepts its absence.
+
+Never remove or replace `PCC_PRIVATE_DATA_KEY` while sealed items exist: the planner then shows as unavailable and refuses every save, and without the key their text cannot be recovered.
+
 ## Switching on private records (Notes, Prompts, Wellness)
 
 [0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.
@@ -116,7 +199,7 @@ Keep the backup in the encrypted folder until both pages are confirmed, then del
 
 ### Rolling back
 
-- To switch the features off, run `node $wrangler pages secret delete PCC_PRIVATE_DATA_KEY --project-name taiyou-home`; it applies from the next deployment. Keep the tables and the key: the stored records stay sealed and can be read again with the same key.
+- To switch the features off, run `node $wrangler pages secret delete PCC_PRIVATE_DATA_KEY --project-name taiyou-home`; it applies from the next deployment. Keep the tables and the key: the stored records stay sealed and can be read again with the same key. **Do not delete it once planner items are sealed**, until [they have been opened again](#going-back-to-a-release-without-this-code): any list with a sealed item would answer 503 and every save would be refused. Entering the same key again and redeploying recovers it.
 - If `apply` fails, run the two step 4 queries. The gate accepts a file that is recorded and whose tables exist, and denies a table without its history row or the reverse. Do not rerun until the cause is known.
 - Removing the tables destroys data and needs separate approval. Only while all four are empty: drop `wellness_record`, `wellness_receipt`, `wellness_profile` and `private_record` in that order, then delete the 0011 and 0012 rows from `d1_migrations`.
 - Restoring the backup, or D1 Time Travel, also discards every later write to tasks, goals and links. Treat it as a last resort with separate approval.
@@ -154,3 +237,62 @@ Activate in this order. Each production step needs the owner's approval.
 To stop, set the variable to anything else. Removing the Pages secret and redeploying returns reads to the six-hour table; leave the new table in place. To change the token, replace both secrets and redeploy.
 
 Cost: six runs a day, about 186 a month, each billed as one minute if billing applied. Standard runners are free for this public repository, and skipped runs use nothing. GitHub can disable schedules in a public repository after 60 days without repository activity. A run fails when every due feed fails, so that GitHub notifies the owner.
+
+## Task email (not activated)
+
+[pcc-task-email-schedule.yml](../../.github/workflows/pcc-task-email-schedule.yml) calls `POST /api/v1/scheduler/task-digest` from 07:00 and from 18:00 IST. The email lists open High priority tasks (not goals) that are overdue or due today or tomorrow in India time, soonest first, at most 50. Nothing is sent when there are none.
+
+**What leaves the app:** the title and due date of each listed task, from the sending Gmail account through Google's mail servers to the address in `PCC_TASK_EMAIL_RECIPIENT`. Google can read them, and they stay in both mailboxes until deleted there. Encryption of tasks in D1 does not cover the email. Notes, categories, goals and all other records are never included, and the subject is always "High priority tasks".
+
+The request cannot choose the recipient, the sender or the content. The Worker speaks SMTP over TLS to `smtp.gmail.com:465` with a Google app password, through Workers TCP sockets and without a new dependency.
+
+The route answers 404 until all four Pages secrets below and `PCC_OWNER_PRIMARY_TASKS_POLICY` are valid. Without the table it sends nothing. Each slot is claimed in `pcc_task_email_slot` before sending, so a repeated or simultaneous call sends nothing. A send that certainly failed releases the claim, so the next attempt can send, unless the database also fails: then the slot stays claimed, nothing is sent twice, and the next slot covers what is still due. The same happens if the database stores a claim but its reply is lost: that attempt fails without sending, the spare attempts answer 204, and that slot's email is not sent. A send with an unknown outcome keeps the claim: an email can be missed, but is not sent twice.
+
+### Timing
+
+GitHub's schedule is not punctual enough for exactly 07:00 and 18:00. It can start late and drop runs. In this repository, between 23 and 26 December 2026, the four-hour news schedule started 9 of 16 runs, and 7 of those 9 were about two to four hours late. Expect the email up to about four hours late, and sometimes not at all.
+
+- The workflow tries three times for each slot, at 07:02, 07:47 and 09:17 and at 18:02, 18:47 and 20:17 IST. The first attempt that arrives sends; the others do nothing.
+- A late attempt still counts: until 17:59 for the morning email and until 23:59 for the evening one. It lists what is due at that moment. Between 00:00 and 06:59 nothing is sent.
+- If no attempt arrives in time, that email is skipped. The next one covers every task that is still open and due.
+- If nothing was due at the first attempt, a later attempt in the same slot sends a task added since.
+
+For punctual emails, another scheduler can call the same route, for example a small separate Cloudflare Worker with a Cron Trigger (Pages has none). That is a new resource, so it needs the owner's approval; the app would not change.
+
+### Activation
+
+In this order. The owner runs or approves each production step.
+
+1. Release the code. It changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once. Nothing changes in the app.
+2. Confirm that the release is verified in production and that protected master, which runs the gate, lists 0020 and the four secret names. An older gate stops every release once the table or a secret exists.
+3. Back up D1, then stage and apply only [0020_task_email_slot.sql](../../migrations/optional/0020_task_email_slot.sql) with the steps for [private records](#switching-on-private-records-notes-prompts-wellness) in a new folder. Expect only 0020 as pending, then 0020 in `d1_migrations` and the `pcc_task_email_slot` table. Run the release gate and expect `PCC_PRODUCTION_SCHEMA_COMPATIBLE`.
+4. Create a Gmail account used only for this app, turn on 2-Step Verification, then create an app password (Google Account, Security, App passwords). Keep both in the password manager.
+5. On the owner's machine, make a token of 64 lowercase hexadecimal characters: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+6. With `node $wrangler pages secret put <name> --project-name taiyou-home` (production only, never preview), enter each value at the prompt: `PCC_TASK_EMAIL_SENDER` (the new Gmail address), `PCC_TASK_EMAIL_APP_PASSWORD`, `PCC_TASK_EMAIL_RECIPIENT` (the owner's address) and `PCC_TASK_EMAIL_SCHEDULER_TOKEN`.
+7. A Pages secret takes effect only with a new deployment. Let the next protected release publish it.
+8. Save the same token as the repository Actions secret `PCC_TASK_EMAIL_SCHEDULER_TOKEN`.
+9. Set the repository variable `PCC_TASK_EMAIL_ENABLED` to `true`. With a High priority task due today, run the workflow by hand between 07:00 and 23:59 IST, expect `PCC_TASK_EMAIL_OK` and check the inbox and its spam folder. `PCC_TASK_EMAIL_OK` alone does not prove a send: nothing due and an already sent slot give the same answer. This run uses up the current slot.
+
+To stop, set the variable to anything else. To remove access as well, delete the app password in the Google account. To change the token, replace both secrets and redeploy. Keep the gate on a revision that lists 0020 while the table exists.
+
+A failed run prints `PCC_TASK_EMAIL_HTTP_<status>`, and GitHub notifies the owner. The log is public, so it shows only the status: an `EMAIL_*` code would reveal that a High priority task was due. Running it again is always safe.
+
+To see the code privately, call the route from PowerShell on the owner's machine and paste the token at the prompt. The token then stays off the command line and out of the shell history. This is a real attempt: it sends the email if one is due and not yet sent.
+
+```powershell
+'data = ""', ('header = "Authorization: Bearer ' + [Net.NetworkCredential]::new('', (Read-Host 'Token' -AsSecureString)).Password + '"') | curl.exe -q --config - --proto '=https' --max-time 45 --silent --show-error --include https://taiyou-home.pages.dev/api/v1/scheduler/task-digest
+```
+
+The codes below come with status 503.
+
+| Status or code | Meaning |
+| --- | --- |
+| `000` | No answer from the site |
+| `404`, no code | The route refused the call. Check that all four Pages secrets and `PCC_OWNER_PRIMARY_TASKS_POLICY` are set and valid, that the Pages and Actions tokens match, and that a deployment followed the last change. Valid but unusual addresses, such as one with an apostrophe, are also refused |
+| `EMAIL_CONNECT` | No connection or greeting from Gmail |
+| `EMAIL_AUTH` | Address or app password refused |
+| `EMAIL_REJECTED` | Gmail refused the sender, recipient or message |
+| `EMAIL_UNCONFIRMED` | Sent without a clear answer; not repeated |
+| `DATA_UNAVAILABLE` | D1 could not be read or written, for example 0020 is missing, or a task is sealed and `PCC_PRIVATE_DATA_KEY` is missing, wrong or cannot open it |
+
+Not verified until the first real run: outbound port 465 from this Pages project, and Gmail accepting the app password from Cloudflare addresses (Google may block the sign-in or raise a security alert). Cost: six short runs a day, free on standard runners for this public repository. GitHub can disable schedules after 60 days without repository activity.
