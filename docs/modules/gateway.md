@@ -35,16 +35,27 @@ The page sends `X-PCC-Include: shortcuts` with a directory write or receipt chec
 
 An edit gives a link its next revision. Its favourite moves to that revision in the same write, so the star stays. A recent launch records the link as it was opened, so an edit still removes it from Recently launched.
 
-On the owner-primary mount the server uses these D1 round trips, counting the current two for each session check, one of which runs before the handler starts:
+On the owner-primary mount the server uses these D1 round trips. A session check reads the session and the owner scope in one trip, and one check runs before the handler starts:
 
 | Request | Session checks | Queries | Total |
 |---|---|---|---|
-| Save, star, import or undo | 3 | 2 | 8 |
-| `getApplications`, directory or shortcuts read | 3 | 1 | 7 |
-| `/launcher/scope` | 1 | 1 | 3 |
+| Save, star, import or undo | 3 | 2 | 5 |
+| `getApplications`, directory or shortcuts read | 3 | 1 | 4 |
+| `/launcher/scope` | 1 | 1 | 2 |
 
 - A write is checked after its body has arrived and its snapshot is read, inside its transaction by the `CHECK` guards, and once more before release. The transaction ends by reading back the snapshot and receipt it stored. If its answer is lost, one separate read settles the outcome; the write is never repeated.
 - `/launcher/scope` returns a fixed value, so one statement proves that the session, owner scope, write authority and directory record are current. It does not validate the directory's contents; every directory read still does.
+
+For the whole action in the browser, these are the D1 trips that must finish one after another. Trips made at the same time count as one. "Before" is `master` at `16009ce`.
+
+| Action | Before | Now | All trips, before and now |
+|---|---|---|---|
+| Applications: add, edit or star, until "Saved." | 59 | 9 | 59, 11 |
+| Applications: shortcuts read again after an add or edit | 41 | 0 | 41, 0 |
+| Preferences save | 11 | 6 | 11, 6 |
+| Homepage, from app start until every card has answered | 28 | 14 | 72, 38 |
+
+They were counted locally on 26 December 2026, with the browser's own clients, the real handlers and synthetic data in SQLite. They are not live timings, and live speed has not been measured. The homepage count follows the page's own order of requests without drawing it. It assumes saved headlines that are not due for a refresh, and no Bills or icon tables. It leaves out the page itself (5 trips before, 3 now) and each protected file (4 before, 2 now). [Planner saves](productivity.md) have their own count.
 
 ### Applications library presentation
 The page leads with applications: a compact header (search, category filter, view selector, Manage) above tiles grouped by category. Tile icons are the initials of each name on a colour derived from that name. Manage holds adding, editing and deleting categories and links, sorting, import/export, the privacy note and the refresh actions; a refresh button moves to the top of the page only after a failure or while the view is stale. All surfaces inherit workspace theme tokens; no external favicon or font retrieval, browser storage or new network destination. Filtering and sorting operate on the accepted in-memory directory. Shortcut refresh is coalesced by accepted directory snapshot and waits for an active shortcut operation; receipt reconciliation, aggregate revision checks and server-side admission remain mandatory. A read-only directory remains readable. Import and undo still require the explicit existing policy and confirmation. A confirmed import, undo or icon import closes its panel and leaves a short message above Manage, with an Undo beside it after a link import; any other outcome leaves the panel open. The signed browser regression must verify persisted CRUD, lost ACK recovery, pin/reload, local navigation without requests, phone-width geometry and import/undo. No migration or production activation is part of this presentation change.

@@ -587,6 +587,24 @@ test('Applications saves, stars, page reads and scope checks stay within their D
  const refused=async(sql,undo)=>{f.db.exec(sql);a.notEqual((await f.req('/api/v1/launcher/scope','GET',h)).status,200,sql);if(undo){f.db.exec(undo);a.equal((await f.req('/api/v1/launcher/scope','GET',h)).status,200);}};
  await refused('UPDATE tx_authority SET enabled=0','UPDATE tx_authority SET enabled=1');await refused('UPDATE app_owner_scope SET enabled=0','UPDATE app_owner_scope SET enabled=1');await refused('UPDATE auth_session SET revoked=1');
 });
+// The Applications and planner handlers with the real session and scope lookup, not a stand-in for it.
+test('access withdrawn at any point of an Applications or planner save is refused by a later check',async t=>{
+ const f=await gatewayFixture(t),h={Cookie:cookie(await f.login(),'__Host-pcc-session')},{csrf}=await (await f.req('/api/v1/auth/session','GET',h)).json();
+ let trips=0,after=0,withdraw='';const DB={...f.env.DB,async batch(stmts){const out=await f.env.DB.batch(stmts);if(++trips===after)f.db.exec('UPDATE '+withdraw);return out;}};
+ const save=async(path,body)=>{trips=0;const r=await f.req(path,'POST',{...h,Origin:f.config.origin,'X-CSRF-Token':csrf,'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},{...f.env,DB},JSON.stringify(body));return {ok:r.ok,...await r.json()};};
+ // `stored` is the trip that saves. Without withdrawn access every trip is made: the exact count shows that no check is missing.
+ for(const [path,body,table,stored,total,saved] of [['/api/v1/launcher/categories',{label:'Synthetic',order:0},"gateway_directory_rows",4,5,x=>x.data?.outcome==='committed'||x.data?.snapshot!==undefined],
+  ['/api/v1/tasks',{title:'Synthetic',due:null,priority:'normal',category:null},"tx_source WHERE kind='task'",5,8,x=>x.ok||x.data!==undefined||x.item!==undefined]]){
+  const count=()=>f.db.prepare('SELECT COUNT(*) n FROM '+table).get().n;
+  after=0;a.equal(saved(await save(path,body)),true,path);a.equal(trips,total,path);
+  for(const [off,on] of [['auth_session SET revoked=1','auth_session SET revoked=0'],['app_owner_scope SET enabled=0','app_owner_scope SET enabled=1']])for(after=1;after<total;after++){
+   const before=count(),name=path+' '+off+' after trip '+after;withdraw=off;
+   a.equal(saved(await save(path,body)),false,name);a.equal(count()-before,after<stored?0:1,name);
+   // An interrupted planner save stays open by design. Clear it, so the next case starts clean.
+   f.db.exec('UPDATE '+on+";DELETE FROM tx_attempt WHERE state='open'");
+  }
+ }
+});
 
 test('ordinary signed productivity survives logout and new sign-in with deadlines, milestones and due reminders',async t=>{
  const f=await fixture(t,true,true,true),site=f.config.origin;ordinaryTasksFixture(f);
