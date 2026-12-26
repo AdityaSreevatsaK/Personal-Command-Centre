@@ -1,5 +1,5 @@
 import React,{useId,useState,type CSSProperties,type KeyboardEvent,type PointerEvent,type ReactNode} from 'react';
-import {axisDate,axisTicks,chartX,dateMarks,formatDay,formatPoint,formatPressure,formatValue,headline,kilograms,lonePoint,longGap,LONG_GAP_DAYS,STRETCH_RULE,TREND_DAYS,type Entry,type Series,type SeriesPoint,type StepMark,type Stretch,type Summary} from './wellness-series';
+import {axisDate,axisTicks,chartX,dateMarks,formatDay,formatPoint,formatPressure,formatValue,headline,kilograms,lonePoint,longGap,LONG_GAP_DAYS,TREND_DAYS,type Entry,type Series,type SeriesPoint,type StepMark,type Stretch,type Summary} from './wellness-series';
 import type {WellnessMetric} from '../../../../api/src/modules/health/wellness';
 // Label distances: a share of the graph's width, and pixels below its point.
 const LABEL_REACH=12,LABEL_DROP=20;
@@ -115,12 +115,4 @@ export function WellnessChart({name,short,level,others=[],series,metric,title,em
   <p className="wellness-hidden" id={id}>{spoken}</p>
   {(legend.length>1||metric==='steps'&&averaged!=='')&&<p className="wellness-legend">{legend.map(({kind,text})=><span key={kind}><Key kind={kind}/>{text}</span>)}</p>}
  </figure>;
-}
-// Chooses the value to highlight and lists the stretches that reach it.
-export function StretchPanel({target,threshold,goal,stretches,onTarget}:{goal:number|null;target:string;threshold:number|null;stretches:readonly Stretch[];onTarget:(value:string)=>void}){
- return <div className="wellness-stretches"><div className="wellness-actions"><label>Highlight stretches at or above<input inputMode="numeric" autoComplete="off" maxLength={7} value={target} placeholder="10000" onChange={event=>onTarget(event.target.value)}/></label><button type="button" aria-pressed={threshold===10000} onClick={()=>onTarget('10000')}>10,000</button>{goal!==null&&goal!==10000&&<button type="button" aria-pressed={threshold===goal} onClick={()=>onTarget(String(goal))}>My target</button>}{target!==''&&<button type="button" onClick={()=>onTarget('')}>Clear</button>}</div>
-  <p role="status">{threshold===null?(target===''?'Pick a number on the graph’s scale, or type one.':'Enter a whole number of steps above zero.'):(stretches.length===0?'No stretch':stretches.length===1?'1 stretch':stretches.length+' stretches')+' at or above '+formatValue(threshold,'steps')+' in this period.'}</p>
-  {stretches.length>0&&<ul tabIndex={0} aria-label="Stretches, newest first">{[...stretches].reverse().map(run=><li key={run.from}><strong>{formatDay(run.from)} to {formatDay(run.to)}</strong><span>{run.days} days{run.days>run.over?', '+(run.days-run.over)+' below or not recorded':''}</span></li>)}</ul>}
-  {threshold!==null&&<small>A stretch starts and ends on a day at or above the value, with at least {STRETCH_RULE.minimum} such days. Any {STRETCH_RULE.window} days in it may hold up to {STRETCH_RULE.breaks} days below the value or not recorded.</small>}
- </div>;
 }
