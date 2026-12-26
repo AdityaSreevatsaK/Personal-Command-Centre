@@ -63,6 +63,22 @@ Rolling back the application code is safe: older code ignores the table and show
 
 Once the table exists, a gate that does not list 0016 stops every release with a history error, so never revert that pin. Rolling back the application code is safe: older code does not know the table or the kind, so bills disappear from view, stay sealed and return with the newer code. Removing the table destroys the bills and needs separate approval.
 
+## Planner encryption and task email: one activation order
+
+Both are off after the release, and **each can be activated without the other**: only encryption is steps 1 to 4, only the email is steps 1 and 5 to 7. The linked sections hold the exact commands. Every approval is for that step alone.
+
+| Step | What happens | Needs the owner's approval |
+| --- | --- | --- |
+| 1 | Release the code once for both. Confirm in production that nothing changed, and that protected master, which runs the gate, lists 0019, 0020 and the four email secret names | The merge and the manual deployment run |
+| 2 | Keep at least one note, then [prove the saved key](#proving-the-saved-key) offline. If the ids differ, stop here; the email can still go ahead while nothing is sealed | None. Only the owner enters the key |
+| 3 | Back up D1, apply only 0019 and run the gate ([steps 4 to 6](#encrypting-planner-text-not-activated)), then the dry run and a sample task | The remote backup and applying 0019 |
+| 4 | Convert the earlier items until `"done":true` ([step 7](#encrypting-planner-text-not-activated)), then decide how long to keep the plain-text backup | The conversion |
+| 5 | Back up D1 again, apply only 0020 in a new folder and run the gate ([step 3](#activation)) | The remote backup and applying 0020 |
+| 6 | Create the Gmail account and app password, enter the four Pages secrets, let the next protected release publish them, and save the Actions secret ([steps 4 to 8](#activation)) | The account, the secrets and that release |
+| 7 | Set `PCC_TASK_EMAIL_ENABLED`, run the workflow once and check the inbox ([step 9](#activation)) | The variable and the first real email |
+
+Encryption comes first so that the first real email already proves that sealed tasks can be read, but the order can be reversed. The email itself is always plain text. Once tasks are sealed, it needs the same `PCC_PRIVATE_DATA_KEY`. It opens only the open High priority tasks that are overdue or due by tomorrow, and sends nothing if the key is missing or wrong while any task is sealed.
+
 ## Encrypting planner text (not activated)
 
 [0019_task_sealing.sql](../../migrations/optional/0019_task_sealing.sql) adds one empty table that acts as a switch. While it exists, every saved task or goal keeps its title, category, milestones and repeat pattern only as ciphertext, sealed with the existing `PCC_PRIVATE_DATA_KEY`. Items saved earlier stay readable until they are next changed or converted. The release stage does not change. The owner runs or approves each step, in this order:
@@ -277,6 +293,6 @@ The codes below come with status 503.
 | `EMAIL_AUTH` | Address or app password refused |
 | `EMAIL_REJECTED` | Gmail refused the sender, recipient or message |
 | `EMAIL_UNCONFIRMED` | Sent without a clear answer; not repeated |
-| `DATA_UNAVAILABLE` | D1 could not be read or written, for example 0020 is missing |
+| `DATA_UNAVAILABLE` | D1 could not be read or written, for example 0020 is missing, or a task is sealed and `PCC_PRIVATE_DATA_KEY` is missing, wrong or cannot open it |
 
 Not verified until the first real run: outbound port 465 from this Pages project, and Gmail accepting the app password from Cloudflare addresses (Google may block the sign-in or raise a security alert). Cost: six short runs a day, free on standard runners for this public repository. GitHub can disable schedules after 60 days without repository activity.

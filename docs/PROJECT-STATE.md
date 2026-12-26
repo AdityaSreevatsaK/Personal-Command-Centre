@@ -46,7 +46,7 @@ Successor integration after the annual calendar: private scoped display name, dy
 
 ### 26 December 2026: task email (source, not activated)
 
-- A token-only route and a GitHub Actions workflow can email open High priority tasks that are overdue or due today or tomorrow, from 07:00 and 18:00 IST. It stays off until the [activation steps](operations/PAGES-PRODUCTION-CICD.md#task-email-not-activated) are approved and completed: optional migration 0020, four Pages secrets, one Actions secret and a flag. GitHub's schedule can be hours late. No real email has been sent.
+- A token-only route and a GitHub Actions workflow can email open High priority tasks that are overdue or due today or tomorrow, from 07:00 and 18:00 IST. It stays off until the [activation steps](operations/PAGES-PRODUCTION-CICD.md#task-email-not-activated) are approved and completed: optional migration 0020, four Pages secrets, one Actions secret and a flag. GitHub's schedule can be hours late. No real email has been sent. It works with plain and sealed tasks; planner encryption and the email share [one activation order](operations/PAGES-PRODUCTION-CICD.md#planner-encryption-and-task-email-one-activation-order), and either can be used without the other.
 
 The material below is retained historical evidence, not the current activation or deployment procedure. Use [Pages production CI/CD](operations/PAGES-PRODUCTION-CICD.md) for current releases.
 
