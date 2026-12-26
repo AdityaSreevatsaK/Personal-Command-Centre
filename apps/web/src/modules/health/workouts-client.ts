@@ -36,10 +36,17 @@ export function decodeMonths(v:unknown,profileId:string,from:string,to:string):W
 export function shiftMonth(month:string,by:number):string{const at=new Date(month+'-01T00:00:00Z');at.setUTCMonth(at.getUTCMonth()+by);return at.toISOString().slice(0,7);}
 // With `auto` a workout is saved in the background, as while it is logged. Otherwise only when asked.
 // `id` is the record's, and a new one once a workout deleted elsewhere is put back. `opening` stays the same.
-export type SessionKeeper=Keeper<Session>&Readonly<{id:string;opening:string;profileId:string;auto:boolean}>;
+// The name and date never change either, and are still known when the workout itself is being deleted.
+export type SessionKeeper=Keeper<Session>&Readonly<{id:string;opening:string;profileId:string;auto:boolean;name:string;date:string}>;
 // `at` orders a read against the saves of this page: what was saved after it began is newer.
 export type MonthsRead=WorkoutMonths&Readonly<{at:number}>;
 export type WorkoutsRead=Extract<WorkoutBase,{state:'unavailable'}>|Extract<WorkoutBase,{state:'ready'}>&Readonly<{months:MonthsRead}>;
+// Two views of one profile each keep their own read. The one that began last knows more, as long as
+// it covers the same months.
+export function newestRead(own:WorkoutsRead|null,latest:WorkoutsRead|null,from:string,to:string):WorkoutsRead|null{
+ if(!own)return latest;
+ return own.state==='ready'&&latest?.state==='ready'&&latest.months.at>own.months.at&&latest.months.from<=from&&latest.months.to>=to?latest:own;
+}
 export type Opened=Readonly<{keeper:SessionKeeper;finish:boolean}>;
 export type WorkoutsClient=Store<number>&Readonly<{
  load(profileId:string,from:string,to:string,signal:AbortSignal):Promise<WorkoutsRead>;
@@ -48,6 +55,10 @@ export type WorkoutsClient=Store<number>&Readonly<{
  // The workout that is being logged or corrected. `finish` opens it on its last step.
  open(profileId:string,start:Saved<Session>|Session,auto:boolean,finish?:boolean):SessionKeeper;
  opened(profileId:string):Opened|null;
+ // Opens a workout again that was left with unsaved changes, also one that is being deleted.
+ reopen(keeper:SessionKeeper):void;
+ // The id of the workout this tab was logging last, also after a reload.
+ lastLogged():string|null;
  close():void;
  // A saved workout to show first in the history.
  show(id:string|null):void;
@@ -62,6 +73,9 @@ export type WorkoutsClient=Store<number>&Readonly<{
  retry():void;
 }>;
 const LOST='A workout is not saved yet.';
+// Only the random id of the workout being logged, in this tab only. It says nothing about the workout.
+const LOGGING='pcc.workouts.logging.v1';
+function rememberLogged(id:string|null):void{try{if(id===null)sessionStorage.removeItem(LOGGING);else sessionStorage.setItem(LOGGING,id);}catch{/* a reload then goes on with the newest open one */}}
 type Held<K>={keeper:K;at:number;stored:unknown};
 // A workout is stored once it holds a confirmed set, or a record of discomfort.
 export const worthStoring=(session:Session)=>session.items.some(item=>item.discomfort.length>0||doneSets(item).length>0);
@@ -116,8 +130,11 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
  // Closing the tab or signing out would lose what is not saved yet, so both ask first.
  const warn=(event:BeforeUnloadEvent)=>{if(active())event.preventDefault();};
  function changed(){
-  store.set(store.getSnapshot()+1);
-  const hold=anyUnsaved();if(hold===held)return;held=hold;
+  store.set(store.getSnapshot()+1);mark();
+ }
+ // Once the session has ended its unsaved work is gone too, so the next session never starts with it.
+ function mark(){
+  const hold=active()&&anyUnsaved();if(hold===held)return;held=hold;
   if(hold)unsavedWork.add(LOST);else unsavedWork.delete(LOST);
   if(typeof window!=='undefined')window[hold?'addEventListener':'removeEventListener']('beforeunload',warn);
  }
@@ -126,16 +143,20 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   if(old?.unsaved())return old;
   let id=opening,existed=false;
   // A deleted workout never comes back under its old id: an old copy of it could then match again.
-  const renew=()=>{const held=sessions.get(id);sessions.delete(id);replaced.set(id,++clock);id=crypto.randomUUID();existed=false;if(held)sessions.set(id,held);};
+  const renew=()=>{const held=sessions.get(id);sessions.delete(id);replaced.set(id,++clock);id=crypto.randomUUID();existed=false;if(held)sessions.set(id,held);if(auto&&opened?.keeper.opening===opening)rememberLogged(id);};
   const port:KeeperPort<Session>={check,active,
    put(next,expected,key){if(expected>0)existed=true;else if(next&&existed)renew();return put(next?{command:'save-workout-session',profileId,id,data:next,expected}:{command:'delete-workout-session',profileId,id,expected},key);},
    newest:()=>newest<Session>(profileId,data.date,found=>{const now=found.sessions.find(x=>x.id===id);return {revision:now?.revision??0,data:now?.data??null};})};
-  return hold<Session,SessionKeeper>(sessions,id,onChange=>Object.freeze({...createKeeper<Session>(port,{...tries,onChange,stored:{revision:saved?.revision??0,data:saved?.data??null},data,auto,ready:worthStoring,mend:withoutClock}),get id(){return id;},opening,profileId,auto}));
+  return hold<Session,SessionKeeper>(sessions,id,onChange=>Object.freeze({...createKeeper<Session>(port,{...tries,onChange,stored:{revision:saved?.revision??0,data:saved?.data??null},data,auto,ready:worthStoring,mend:withoutClock}),get id(){return id;},opening,profileId,auto,name:data.name,date:data.date}));
  }
+ const stop=session.subscribe(()=>{if(!active()){stop();mark();}});
+ const show=(next:Opened|null)=>{opened=next;rememberLogged(next?.keeper.auto?next.keeper.id:null);changed();};
  return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,load,latest:(profileId:string)=>known.get(profileId)??null,
-  open(profileId:string,start:Saved<Session>|Session,auto:boolean,finish=false){const keeper=sessionKeeper(profileId,start,auto);opened={keeper,finish};changed();return keeper;},
+  open(profileId:string,start:Saved<Session>|Session,auto:boolean,finish=false){const keeper=sessionKeeper(profileId,start,auto);show({keeper,finish});return keeper;},
+  reopen(keeper:SessionKeeper){show({keeper,finish:false});},
+  lastLogged(){try{return sessionStorage.getItem(LOGGING);}catch{return null;}},
   opened:(profileId:string)=>opened?.keeper.profileId===profileId?opened:null,
-  close(){opened=null;changed();},
+  close(){show(null);},
   show(id:string|null){shown=id;},shown:()=>shown,
   stairs(profileId:string,date:string,found:MonthsRead){
    const of=({stairs}:WorkoutMonths):Version<number>=>{const month=stairs.find(x=>x.month===monthOf(date));return {revision:month?.revision??0,data:month?.days.find(day=>day.date===date)?.climbs??0};};

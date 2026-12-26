@@ -24,9 +24,9 @@ function OverTime({data:{sessions,library}}:{data:WorkoutsData}){
  const [chosen,setChosen]=useState<string|null>(null),names=new Map(sessions.flatMap(x=>x.data.items).map(item=>[item.exerciseId,library.find(x=>x.id===item.exerciseId)?.data.name??item.name]));
  const used=[...names].filter(([id])=>exerciseHistory(sessions,id).length>0).sort((a,b)=>a[1].localeCompare(b[1],'en-GB')),id=used.find(([x])=>x===chosen)?.[0]??used[0]?.[0];
  if(!id)return null;
- const times=[...exerciseHistory(sessions,id)].reverse().slice(0,BARS),most=Math.max(...times.map(x=>x.total)),several=new Set(times.map(x=>x.session)).size>1;
+ const all=[...exerciseHistory(sessions,id)].reverse(),{unit,side}=all[0]!.item,alike=all.filter(({item})=>item.unit===unit&&item.side===side),times=alike.slice(0,BARS),most=Math.max(...times.map(x=>x.total)),several=new Set(times.map(x=>x.session)).size>1;
  return <section className="wellness-panel" aria-label="One exercise over time"><div className="wellness-heading"><h3>One exercise over time</h3></div><label>Exercise<select value={id} onChange={event=>setChosen(event.target.value)}>{used.map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label>
-  <p className="wellness-hint">Each bar is the total {times[0]!.item.unit} you logged that time. Newest first.</p>
+  <p className="wellness-hint">Each bar is the total {unit}{side&&' each '+side} you logged that time. Newest first.{alike.length<all.length&&' Times that were counted in another way are left out.'}</p>
   <ol className="wk-plain wk-bars">{times.map((time,i)=><li key={i}><div><strong>{shortDate(time.date)}</strong>{several&&<small>{time.session}</small>}</div><div><span className="wk-bar" aria-hidden="true"><i style={{width:Math.round(time.total/most*100)+'%'}}/></span><span>{doneText(time.item)}</span></div></li>)}</ol></section>;
 }
 export function WorkoutsHistory(props:Props){return <div className="wk-columns"><SavedWorkouts key={props.opened??''} {...props}/><OverTime data={props.data}/></div>;}

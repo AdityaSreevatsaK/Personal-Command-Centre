@@ -1,7 +1,7 @@
 // The rules and words of the Workouts page. Pure functions: no storage, network or logging.
 // `confirmSet` is the only place that makes a set done, and only a person's press leads there.
 import type {WellnessDay} from '../../../../api/src/modules/health/wellness';
-import {doneSets,exerciseHistory,plannedOn,sessionResult,setCounts,type Discomfort,type Exercise,type ExerciseTime,type LoggedSet,type Movement,type PlanContent,type Saved,type Session,type SessionItem,type Side,type Target,type Template,type Unit} from '../../../../api/src/modules/health/workouts';
+import {doneSets,exerciseHistory,plannedOn,sessionResult,setCounts,WORKOUT_LIMITS,type Discomfort,type Exercise,type ExerciseTime,type LoggedSet,type Movement,type PlanContent,type Saved,type Session,type SessionItem,type Side,type Target,type Template,type Unit} from '../../../../api/src/modules/health/workouts';
 import {currentLine,movementOf,type LibraryEntry} from './workout-library';
 import {addDays,formatDay,kilograms,summarise} from './wellness-series';
 export const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'] as const;
@@ -76,7 +76,7 @@ export const endItem=(session:Session,at:number)=>withItem(session,at,{ended:don
 export const addExercise=(session:Session,{id,data}:Saved<Exercise>):Session=>({...session,items:[...session.items,newItem(movementOf({id,revision:0,data}),data.target,true,blankSets(data.target.sets,false))]});
 // The open sets move to the new exercise, so what was planned for the day does not change.
 export function swapExercise(session:Session,at:number,{id,data}:Saved<Exercise>):Session{
- const old=session.items[at]!,open=old.sets.filter(set=>set.state==='open'),added=newItem(movementOf({id,revision:0,data}),{...data.target,sets:Math.max(1,open.length)},true,open,old.name);
+ const old=session.items[at]!,open=old.sets.filter(set=>set.state==='open'),added=newItem(movementOf({id,revision:0,data}),{...data.target,sets:Math.min(WORKOUT_LIMITS.targetSets,Math.max(1,open.length))},true,open,old.name);
  const items=[...session.items];items.splice(at,1,{...old,ended:doneSets(old).length?'stopped':'skipped',sets:old.sets.filter(set=>set.state!=='open')},added);
  return {...session,items};
 }

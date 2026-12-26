@@ -44,16 +44,18 @@ export function createKeeper<T>(port:KeeperPort<T>,{stored,data,auto,ready=()=>t
  const set=(change:Partial<KeeperState<T>>)=>{state={...state,...change};onChange();};
  const different=()=>state.data!==state.stored.data;
  const worthKeeping=()=>different()&&(state.stored.revision>0||state.data!==null&&ready(state.data));
+ // Only a save starts the pauses again. A check that is answered while saves go on failing does not.
  const saved=(sent:T|null)=>{failures=0;set({stored:{revision:sent===null?0:state.stored.revision+1,data:sent}});};
  const later=()=>{set({phase:'waiting'});if(port.active())plan(delays[Math.min(failures++,delays.length-1)]!);};
  function plan(ms:number){clearTimeout(timer);timer=setTimeout(()=>void run(),ms);}
- // True when only the revision moved on, as for another day of the same month, so nothing is overwritten.
+ // True when nobody has to choose: only the revision moved on, as for another day of the same month, or
+ // what is to be removed is gone already.
  async function onlyRevision():Promise<boolean>{
   set({phase:'changed',theirs:null});
   let theirs:Version<T>;try{theirs=await port.newest();}catch{return false;/* the person can ask again */}
-  const {revision,data:was}=state.stored,same=theirs.revision!==revision&&JSON.stringify(theirs.data)===JSON.stringify(was);
-  set(same?{phase:'saving',stored:{revision:theirs.revision,data:was}}:{theirs});
-  return same;
+  const {revision,data:was}=state.stored,same=theirs.revision!==revision&&JSON.stringify(theirs.data)===JSON.stringify(was),gone=state.data===null&&theirs.data===null;
+  set(gone?{phase:'saving',stored:theirs}:same?{phase:'saving',stored:{revision:theirs.revision,data:was}}:{theirs});
+  return gone||same;
  }
  async function run():Promise<void>{
   clearTimeout(timer);if(busy)return;busy=true;
@@ -62,7 +64,7 @@ export function createKeeper<T>(port:KeeperPort<T>,{stored,data,auto,ready=()=>t
    if(unclear){
     set({phase:'saving'});const answer=await port.check(unclear.key);
     if(answer===null){later();return;}
-    const {data:sent}=unclear;unclear=null;failures=0;if(answer)saved(sent);
+    const {data:sent}=unclear;unclear=null;if(answer)saved(sent);
    }
    while(asked&&worthKeeping()){
     const sent={data:state.data,key:newKey()};

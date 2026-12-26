@@ -38,8 +38,10 @@ export function PickPanel({swap,library,sessions,today,onPick,onCancel}:{swap:Se
 export function FinishPanel({keeper,session,auto,clockMinutes,onBack,onLeave}:{keeper:SessionKeeper;session:Session;auto:boolean;clockMinutes:number|null;onBack:()=>void;onLeave:(notice:string)=>void}){
  const [minutes,setMinutes]=useState(()=>String(session.minutes??clockMinutes??'')),[effort,setEffort]=useState<Effort>(session.effort),[note,setNote]=useState(session.note),[error,setError]=useState(''),[asking,setAsking]=useState(false),[ending,setEnding]=useState(false);
  const {odd,withdraw,asks}=useOddQuestion(),field=useRef<HTMLInputElement>(null),{phase,data,stored}=keeper.getSnapshot(),{done,planned,extra}=setCounts(session),left=planned-done,nothing=done+extra===0&&session.items.every(item=>item.discomfort.length===0);
- const settled=ending&&phase==='idle'&&!keeper.unsaved();
+ const settled=ending&&phase==='idle'&&!keeper.unsaved()&&stored.data?.status==='finished';
  useEffect(()=>{if(settled)onLeave('Workout saved.');},[settled]);
+ // Another version may be chosen now, so this end no longer counts.
+ useEffect(()=>{if(phase==='changed')setEnding(false);},[phase]);
  function save(sure:boolean){
   const typed=minutes.trim(),count=typed?wholeNumber(typed,1,WORKOUT_LIMITS.minutes):null;
   if(typed&&count===null){setError('Enter the minutes as a whole number, or leave it empty.');field.current?.focus();return;}
@@ -48,7 +50,7 @@ export function FinishPanel({keeper,session,auto,clockMinutes,onBack,onLeave}:{k
  }
  const remove=()=>{keeper.change(null);keeper.save();};
  // Until the end is saved, the person can still go back to an open workout.
- const back=()=>{if(ending&&auto)keeper.change({...session,status:'open'});onBack();};
+ const back=()=>{if(auto&&session.status==='finished')keeper.change({...session,status:'open'});onBack();};
  if(nothing)return <div className="wellness-form"><h3 tabIndex={-1}>Nothing is logged yet</h3><p>There is nothing to save. No exercise will be marked as done.</p><div className="wellness-actions"><button type="button" className="wellness-primary" onClick={onBack}>Go back to the workout</button>{auto?<button type="button" onClick={remove}>Close without saving</button>:<button type="button" onClick={()=>{keeper.change(stored.data);onLeave('');}}>Leave without saving</button>}</div></div>;
  const busy=ending&&(phase==='saving'||phase==='waiting');
  return <form className="wellness-form" noValidate onSubmit={(event:FormEvent)=>{event.preventDefault();if(!busy)save(false);}} onChange={withdraw}><h3 tabIndex={-1}>{auto?'Finish workout':'Review and save'}</h3><p>{setsText(session)} logged.{left>0&&' '+(left===1?'The other one':'The other '+left)+' will be saved as not done or skipped. You can finish at any point.'}</p>

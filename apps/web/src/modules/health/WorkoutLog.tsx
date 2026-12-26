@@ -2,6 +2,7 @@
 // box: a set is done when the person presses its button, and at no other time.
 import React,{useEffect,useRef,useState,type ReactNode} from 'react';
 import {WORKOUT_LIMITS,type Saved,type Session,type SessionItem} from '../../../../api/src/modules/health/workouts';
+import {useRouteFocus} from '../workspace/route-focus';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
 import {ConfirmDelete} from './WellnessForms';
 import type {LibraryEntry} from './workout-library';
@@ -13,12 +14,15 @@ import {SaveChoice,SaveLine} from './WorkoutSaving';
 import type {SessionKeeper} from './workouts-client';
 type Panel=Readonly<{kind:'swap'|'add'|'finish'}>|Readonly<{kind:'hurt';at:number}>|null;
 type Box=Readonly<{id:string;value:string;load:string;weighted:boolean}>;
+// A workout that runs past midnight keeps its clock. One taken up again much later does not.
+const CLOCK_MINUTES=6*60;
 const minutesSince=(from:number)=>Math.max(0,Math.floor((Date.now()-from)/60000));
 const clock=(from:number)=>{const seconds=Math.max(0,Math.floor((Date.now()-from)/1000));return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');};
-// Redraws only itself, so a running clock never disturbs what is being typed.
+// Redraws only itself, so a running clock never disturbs what is being typed. It stands still while the
+// page is hidden behind another one.
 function Ticking({text}:{text:()=>string}){
- const [,tick]=useState(0);
- useEffect(()=>{const timer=setInterval(()=>tick(n=>n+1),1000);return()=>clearInterval(timer);},[]);
+ const [,tick]=useState(0),{active}=useRouteFocus();
+ useEffect(()=>{if(!active)return;tick(n=>n+1);const timer=setInterval(()=>tick(n=>n+1),1000);return()=>clearInterval(timer);},[active]);
  return <>{text()}</>;
 }
 function SetRow({item,at,now,ended,children}:{item:SessionItem;at:number;now:boolean;ended:boolean;children:ReactNode}){
@@ -32,14 +36,15 @@ function Stepper({name,label,value,step,wide,onChange}:{name:string;label:string
 type Props={keeper:SessionKeeper;auto:boolean;library:readonly LibraryEntry[];sessions:readonly Saved<Session>[];today:string;finish:boolean;onLeave:(notice:string)=>void};
 export function WorkoutLog({keeper,auto,library,sessions,today,finish,onLeave}:Props){
  const {data:session,phase,stored}=keeper.getSnapshot();
- const [current,setCurrent]=useState(()=>Math.max(0,session?.items.findIndex(item=>openSet(item)>=0)??0)),[editing,setEditing]=useState<number|null>(null),[typed,setTyped]=useState<Box|null>(null),[panel,setPanel]=useState<Panel>(finish?{kind:'finish'}:null);
+ const [chosen,setCurrent]=useState(()=>Math.max(0,session?.items.findIndex(item=>openSet(item)>=0)??0)),[editing,setEditing]=useState<number|null>(null),[typed,setTyped]=useState<Box|null>(null),[panel,setPanel]=useState<Panel>(finish?{kind:'finish'}:null);
  const [noting,setNoting]=useState(false),[removing,setRemoving]=useState<number|null>(null),[rested,setRested]=useState<number|null>(null),[error,setError]=useState(''),[said,setSaid]=useState(''),[cancelling,setCancelling]=useState(false);
- const {odd,withdraw,asks}=useOddQuestion(),pressed=useRef(0),top=useRef<HTMLElement>(null),heading=useRef<HTMLHeadingElement>(null),dock=useRef<HTMLFormElement>(null),main=useRef<HTMLButtonElement>(null),refocus=useRef(false),shown=useRef('');
- const place=(panel?panel.kind:'item')+' '+current;
+ const {odd,withdraw,asks}=useOddQuestion(),pressed=useRef(0),top=useRef<HTMLElement>(null),heading=useRef<HTMLHeadingElement>(null),aside=useRef<HTMLElement>(null),dock=useRef<HTMLFormElement>(null),main=useRef<HTMLButtonElement>(null),refocus=useRef(false),shown=useRef('');
+ // Another version of the workout may hold fewer exercises.
+ const current=Math.min(chosen,Math.max(0,(session?.items.length??0)-1)),place=(panel?panel.kind:'item')+' '+current;
  // A new exercise or panel starts at its top, with the focus on its heading.
  useEffect(()=>{
   if(shown.current===place)return;const first=shown.current==='';shown.current=place;
-  const target=heading.current??top.current?.querySelector<HTMLElement>('h2,h3');target?.focus({preventScroll:true});
+  const target=aside.current?.querySelector<HTMLElement>('h3')??heading.current??top.current?.querySelector<HTMLElement>('h2,h3');target?.focus({preventScroll:true});
   if(first||(top.current?.getBoundingClientRect().top??0)<0)top.current?.scrollIntoView({block:'start'});
  },[place]);
  // The pressed button may be gone after a change. The focus then goes to the main one, never to the top of the page.
@@ -47,16 +52,17 @@ export function WorkoutLog({keeper,auto,library,sessions,today,finish,onLeave}:P
  const gone=!session&&phase==='idle'&&!keeper.unsaved(),[wasStored]=useState(stored.revision>0||keeper.unsaved());
  useEffect(()=>{if(gone)onLeave(wasStored?'Workout deleted.':'Closed without saving.');},[gone]);
  if(!session)return <><header className="wellness-head"><div><h2 tabIndex={-1}>Deleting the workout</h2><SaveLine keeper={keeper}/></div></header><SaveChoice keeper={keeper} what="This workout" describe={other=>other?setsText(other):'deleted'}/></>;
- const item=session.items[current],ticking=auto&&session.date===today&&session.startedAtMs!==null?session.startedAtMs:null;
+ const item=session.items[current],ticking=auto&&session.startedAtMs!==null&&minutesSince(session.startedAtMs)<CLOCK_MINUTES?session.startedAtMs:null;
  const change=(next:Session,pause=0)=>keeper.change(next,pause),{items}=session;
  const go=(at:number)=>{setCurrent(at);setEditing(null);setTyped(null);setNoting(false);setRemoving(null);setError('');withdraw();};
+ const showOther=(other:Session|null)=>{setPanel(null);go(Math.max(0,other?.items.findIndex(entry=>openSet(entry)>=0)??0));};
  const open=(next:Panel)=>{setPanel(next);setError('');withdraw();};
  const header=<header ref={top} className="wellness-head wk-session-head"><div><h2 tabIndex={-1}>{auto?'':'Editing: '}{session.name}</h2><p>{(auto&&session.date===today?'':shortDate(session.date)+' · ')+setsText(session)}{ticking!==null&&<> · <span className="wk-clock"><Ticking text={()=>minutesSince(ticking)+' min'}/></span></>}</p>{(auto||phase!=='idle')&&(stored.revision>0||keeper.unsaved()?<SaveLine keeper={keeper}/>:<span className="wk-saving">Nothing is saved until you log a set</span>)}</div>
   {!panel&&<div className="wellness-actions">{!auto&&<button type="button" onClick={()=>{if(keeper.unsaved())setCancelling(true);else onLeave('');}}>Cancel</button>}<button type="button" onClick={()=>open({kind:'finish'})}>{auto?'Finish':'Review and save'}</button></div>}</header>;
- const above=<>{header}<p className="wellness-hidden" role="status">{said}</p><SaveChoice keeper={keeper} what="This workout" describe={other=>other?setsText(other)+(other.status==='finished'?', finished':''):'deleted'}/></>;
+ const above=<>{header}<p className="wellness-hidden" role="status">{said}</p><SaveChoice keeper={keeper} what="This workout" describe={other=>other?setsText(other)+(other.status==='finished'?', finished':''):'deleted'} onOther={showOther}/></>;
  if(panel){
   const back=()=>open(null);
-  return <>{above}<section className="wellness-panel wk-panel">{panel.kind==='finish'?<FinishPanel keeper={keeper} session={session} auto={auto} clockMinutes={ticking===null?null:Math.max(1,minutesSince(ticking))} onBack={back} onLeave={onLeave}/>
+  return <>{above}<section ref={aside} className="wellness-panel wk-panel">{panel.kind==='finish'?<FinishPanel keeper={keeper} session={session} auto={auto} clockMinutes={ticking===null?null:Math.max(1,minutesSince(ticking))} onBack={back} onLeave={onLeave}/>
    :panel.kind==='hurt'&&item?<DiscomfortPanel name={item.name} saved={item.discomfort[panel.at]??null} onCancel={back} onSave={entry=>{const list=[...item.discomfort];list[Math.min(panel.at,list.length)]=entry;const next=editItem(session,current,{discomfort:list});change(entry.action==='stopped'&&openSet(item)>=0?endItem(next,current):next);setEditing(null);setSaid('Discomfort recorded');back();}}/>
    :<PickPanel swap={panel.kind==='swap'?item??null:null} library={library} sessions={sessions} today={today} onCancel={back} onPick={entry=>{const swap=panel.kind==='swap';change(swap?swapExercise(session,current,entry):addExercise(session,entry));go(swap?current+1:items.length);setSaid(entry.data.name+' added');back();}}/>}</section></>;
  }
@@ -65,7 +71,8 @@ export function WorkoutLog({keeper,auto,library,sessions,today,finish,onLeave}:P
  if(!item)return <>{above}<div className="wk-session"><section className="wellness-panel wellness-empty" aria-label="Start"><h3 ref={heading} tabIndex={-1}>Add your first exercise</h3><p>Then log each set as you finish it.</p><button type="button" className="wellness-primary wk-big" onClick={()=>open({kind:'add'})}>Add an exercise</button></section></div></>;
  const at=editing??openSet(item),set=item.sets[at],status=itemStatus(session,current,auto),last=lastTime(sessions,item.exerciseId,session.date),seen=repeatedDiscomfort(sessions,item.exerciseId,session.date),known=library.find(x=>x.id===item.exerciseId)?.data,next=nextItem(session,current);
  // The box starts from the low end of the target. It holds only what is typed until the set is confirmed.
- const id=current+' '+at+(editing===null?'':' change'),usualLoad=editing!==null?set?.loadG??null:item.sets.filter(x=>x.state==='done').at(-1)?.loadG??item.target.loadG;
+ // The weight is that of the set before, also when that one was done without.
+ const id=current+' '+at+(editing===null?'':' change'),lastDone=item.sets.filter(x=>x.state==='done').at(-1),usualLoad=editing!==null?set?.loadG??null:lastDone?lastDone.loadG:item.target.loadG;
  const box:Box=typed?.id===id?typed:{id,value:String(set?.value??item.target.low),load:loadInput(usualLoad),weighted:item.load==='weight'||usualLoad!==null};
  const type=(more:Partial<Box>)=>{setTyped({...box,...more});setError('');withdraw();};
  // One press logs one set, also when a thumb lands twice.

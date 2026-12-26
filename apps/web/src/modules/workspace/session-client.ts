@@ -1,4 +1,5 @@
 import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
+import {unsavedWork} from '../../core/unsaved-work';
 import {decodeScope,sameCapabilities,type FeatureId,type ScopeStatus} from './application-scope';
 // Browser transport for the reviewed auth HTTP contract. No identity or authority claims.
 export type SessionState=Readonly<{status:'checking'|'anonymous'|'ready'|'unavailable'|'signing-out';instanceKey:string|null;expiresAtMs:number|null;capabilities:readonly FeatureId[];notice:string;displayName?:string}>;
@@ -69,17 +70,20 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  async function dispatchScope(batch:ScopeBatch){
   if(queued===batch)queued=null;
   const {key,prior,abort}=batch,signal=AbortSignal.any([abort.signal,AbortSignal.timeout(15000)]);
-  let valid=false;
+  let valid=false,answered=false;
   try{
    if(signal.aborted||batch.waiters.size===0||!current(key)||credential!==prior)return;
-   const me=await call(controllerPath('getSessionScope'),{method:'GET',signal});
+   const me=await call(controllerPath('getSessionScope'),{method:'GET',signal});answered=true;
    if(signal.aborted||!current(key)||credential!==prior)return;
    if(me.status!==200)throw Error('UNAVAILABLE');
    const scope=decodeScope(await boundedJson(me),prior,clock());
    if(signal.aborted||!current(key)||credential!==prior)return;
    if(!scope||scope.preferencesWritable!==prior.preferencesWritable||scope.displayName!==prior.displayName||!sameCapabilities(scope.capabilities,prior.capabilities))throw Error('UNAVAILABLE');
    valid=true;
-  }catch{if(!abort.signal.aborted&&current(key)&&credential===prior)retire('unavailable','Session changed or could not be verified.');}
+  // The check fails for its caller either way. No answer at all, as without a connection, says nothing
+  // about the session, so it is not ended while unsaved work would be lost with it. Any answer but a
+  // good one ends it at once: 401, 403, another status, or another scope.
+  }catch{if(!abort.signal.aborted&&current(key)&&credential===prior&&(answered||unsavedWork.size===0))retire('unavailable','Session changed or could not be verified.');}
   finally{
    const approved=valid&&!signal.aborted&&current(key)&&credential===prior;
    for(const waiter of [...batch.waiters])waiter.finish(approved&&!waiter.signal.aborted);

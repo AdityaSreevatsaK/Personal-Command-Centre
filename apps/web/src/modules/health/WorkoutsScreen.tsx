@@ -8,6 +8,7 @@ import {ViewLink} from '../workspace/ViewLink';
 import type {WellnessClient} from './wellness-client';
 import {WriteNotice} from './WellnessForms';
 import {Failed,Loading,useReading,WellnessUnavailable} from './WellnessPage';
+import {WorkoutsBoundary} from './WorkoutsBoundary';
 import {useWorkouts,type WorkoutsEntry} from './workouts-entry';
 const address=(slug:string,tab?:WorkoutView)=>workspaceHref('health-workouts',{view:'profile',slug,range:'all',...(tab?{tab}:{})})!;
 export function WorkoutsScreen({client,workouts}:{client:WellnessClient;workouts:WorkoutsEntry}){
@@ -31,6 +32,6 @@ export function WorkoutsScreen({client,workouts}:{client:WellnessClient;workouts
   <WriteNotice client={client} write={write}/>
   {!selected?<div className="wellness-panel wellness-empty"><p>There is no Wellness profile yet. <a href={wellness}>Open Wellness</a> to add one.</p></div>
    :loaded==='failed'?<div className="wellness-panel wellness-empty"><p role="status">Workouts could not be loaded just now.</p><button type="button" onClick={()=>window.location.reload()}>Load the page again</button></div>
-   :!loaded?<Loading/>:<loaded.views.WorkoutsPage key={selected.id} workouts={loaded.client} client={client} write={write} version={version} attempt={attempt} retry={retry} profile={selected} tab={tab} active={routed.active} href={next=>address(slug!,next)} dailyHref={wellness}/>}
+   :!loaded?<Loading/>:<WorkoutsBoundary key={selected.id} instead={again=><div className="wellness-panel wellness-empty"><p role="alert">Workouts could not be shown. Sets that are not saved yet are still being saved while Taiyou Home stays open.</p><div className="wellness-actions"><button type="button" onClick={again}>Show it again</button><a className="wellness-link wk-tap" href={wellness}>Back to Wellness</a></div></div>}><loaded.views.WorkoutsPage workouts={loaded.client} client={client} write={write} version={version} attempt={attempt} retry={retry} profile={selected} tab={tab} active={routed.active} href={next=>address(slug!,next)} dailyHref={wellness}/></WorkoutsBoundary>}
  </div>;
 }

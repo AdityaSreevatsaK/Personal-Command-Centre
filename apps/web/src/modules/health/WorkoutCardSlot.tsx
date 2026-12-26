@@ -4,11 +4,7 @@ import React,{useState} from 'react';
 import {workspaceHref,type WorkoutView} from '../workspace/workspace-navigation';
 import {keptSpace} from './workout-card-space';
 import {useWorkouts,type WorkoutsEntry} from './workouts-entry';
-class Aside extends React.Component<{children:React.ReactNode},{failed:boolean}>{
- override state={failed:false};
- static getDerivedStateFromError(){return {failed:true};}
- override render(){return this.state.failed?null:this.props.children;}
-}
+import {WorkoutsBoundary} from './WorkoutsBoundary';
 // `ready` is false while the records are read for the first time. The card then stays out of sight,
 // so that a blood pressure notice above it never pushes it away under a finger.
 type Props={workouts:WorkoutsEntry;profileId:string;slug:string;version:number;attempt:number;ready:boolean};
@@ -18,5 +14,5 @@ export function WorkoutCardSlot({workouts,profileId,slug,ready,...reading}:Props
  if(loaded==='failed')return null;
  if(!loaded)return space;
  const href=(tab?:WorkoutView)=>workspaceHref('health-workouts',{view:'profile',slug,range:'all',...(tab?{tab}:{})})!;
- return <Aside><loaded.views.WorkoutCard workouts={loaded.client} profileId={profileId} ready={ready} space={space} href={href} {...reading}/></Aside>;
+ return <WorkoutsBoundary><loaded.views.WorkoutCard workouts={loaded.client} profileId={profileId} ready={ready} space={space} href={href} {...reading}/></WorkoutsBoundary>;
 }

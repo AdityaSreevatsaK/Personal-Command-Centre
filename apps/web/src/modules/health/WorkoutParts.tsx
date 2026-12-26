@@ -1,6 +1,9 @@
 // Small pieces that the Workouts tabs share: marks, status words, choices and lists of facts.
-import React,{type ReactNode} from 'react';
+import React,{useEffect,useSyncExternalStore,type ReactNode} from 'react';
 import {mondayOf,type PlanContent,type PlanLine,type Saved,type Session} from '../../../../api/src/modules/health/workouts';
+import {showToast} from '../../core/toast-store';
+import {useRouteFocus} from '../workspace/route-focus';
+import {createDay} from './workout-day';
 import {currentLine,libraryOf,type LibraryEntry} from './workout-library';
 import type {WorkoutsClient,WorkoutsRead} from './workouts-client';
 import {addDays} from './wellness-series';
@@ -8,6 +11,17 @@ import {DAYS,dayStatus,discomfortText,doneText,FELT,itemStatus,repeatedDiscomfor
 // What was read of one profile. Sessions are oldest first.
 export type WorkoutsData=Readonly<{plan:PlanContent|null;planRevision:number;library:readonly LibraryEntry[];sessions:readonly Saved<Session>[];today:string}>;
 export const workoutsData=({plan,exercises,months}:Extract<WorkoutsRead,{state:'ready'}>,workouts:WorkoutsClient,today:string):WorkoutsData=>({plan:plan?.data??null,planRevision:plan?.revision??0,library:libraryOf(exercises),sessions:workouts.current(months).sessions,today});
+const day=createDay();
+// Moves on by itself while the page stays open, and at once when it is seen again.
+export function useToday():readonly [today:string,still:()=>boolean]{
+ const {active}=useRouteFocus(),today=useSyncExternalStore(day.subscribe,day.getSnapshot,day.getSnapshot);
+ useEffect(()=>{
+  if(!active)return;day.refresh();
+  const timer=setInterval(day.refresh,30000);document.addEventListener('visibilitychange',day.refresh);
+  return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',day.refresh);};
+ },[active]);
+ return [today,()=>{const same=day.still(today);if(!same)showToast('A new day has started, so nothing was saved. Check the page and press again.');return same;}];
+}
 const SHAPES:Readonly<Record<MarkName,ReactNode>>={
  plan:<circle cx="12" cy="12" r="8" strokeDasharray="3.2 3.1"/>,
  done:<><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="m8 12.4 2.8 2.8L16 9.6" className="wk-cut"/></>,

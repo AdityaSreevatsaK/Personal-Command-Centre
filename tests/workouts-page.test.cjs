@@ -6,6 +6,8 @@ const {wellnessToday}=require('../.build/apps/api/src/modules/health/wellness');
 const {createWellnessClient}=require('../.build/apps/web/src/modules/health/wellness-client');
 const {createWorkoutsClient}=require('../.build/apps/web/src/modules/health/workouts-client');
 const {BUILT_IN,libraryOf}=require('../.build/apps/web/src/modules/health/workout-library');
+const {createKeeper}=require('../.build/apps/web/src/modules/health/workout-keeper');
+const {createDay}=require('../.build/apps/web/src/modules/health/workout-day');
 const model=require('../.build/apps/web/src/modules/health/workout-model');
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8'),today=wellnessToday(Date.now()),month=today.slice(0,7),library=libraryOf([]);
 const squats=BUILT_IN.find(({data})=>data.name==='Chair squats'),lines=[{exerciseId:squats.id,name:squats.data.name,unit:'reps',side:'',load:'body',target:{sets:2,low:5,high:9,loadG:null}}],template={id:'t1',name:'Sample A',lines};
@@ -99,6 +101,22 @@ test('a workout deleted elsewhere is put back under a new id, and shown once',as
  const {sessions}=(await f.load()).months;a.equal(sessions.length,1);a.notEqual(sessions[0].id,id);a.equal(keeper.id,sessions[0].id);a.deepEqual(values(sessions[0].data),[['done',8],['done',10]]);
  // Also beside what was read before, and it opens as the same workout again.
  a.deepEqual(f.client.current(before).sessions,sessions);f.done(keeper,0,0,7);a.equal(f.client.open(f.id,sessions[0],true),keeper);await f.settled(keeper);
+});
+test('a workout left while it is being deleted keeps its name and date, and can be opened again',async t=>{
+ const f=await fixture(t),keeper=f.begin();let cut=true;f.after=async call=>{if(cut&&call.method==='PUT')throw Error('Connection lost');};f.before=async call=>{if(cut&&call.method==='POST')throw Error('Connection lost');};
+ f.done(keeper,0,0,8);await until(()=>keeper.getSnapshot().phase==='waiting','the lost reply');keeper.change(null);
+ const {data,stored}=keeper.getSnapshot();a.deepEqual([data,stored.data],[null,null]);f.client.close();
+ const [left]=f.client.unsaved(f.id);a.deepEqual([left.name,left.date],['Sample A',today]);f.client.reopen(left);a.equal(f.client.opened(f.id).keeper,keeper);
+ cut=false;f.client.retry();await f.settled(keeper);a.deepEqual((await f.load()).months.sessions,[]);
+});
+test('after midnight nothing is dated the day that was on the screen',()=>{
+ let now=Date.parse('2026-12-26T18:29:59Z'),drawn=0;const day=createDay(()=>now),shown=day.getSnapshot();day.subscribe(()=>{drawn++;});
+ a.deepEqual([shown,day.still(shown),drawn],['2026-12-26',true,0]);now+=1000;
+ a.deepEqual([day.still(shown),day.getSnapshot(),drawn],[false,'2026-12-27',1]);a.equal(day.still('2026-12-27'),true);
+});
+test('answered checks do not hurry on saves that keep failing',async()=>{
+ let puts=0,answer='unknown';const keeper=createKeeper({put:async()=>{puts++;return answer;},check:async()=>false,newest:async()=>({revision:0,data:null}),active:()=>puts<20},{stored:{revision:0,data:null},data:null,auto:true,delays:[1,1,60000]});
+ keeper.change('x');await new Promise(next=>setTimeout(next,150));const sent=puts;answer='saved';keeper.retry();await until(()=>!keeper.unsaved(),'saved');a.equal(sent,3);
 });
 test('a clock that is far ahead is left out of the workout, and nothing else is lost',async t=>{
  const f=await fixture(t),keeper=f.client.open(f.id,model.startSession(template,today,Date.now()+3600000,library),true);
