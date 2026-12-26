@@ -7,5 +7,3 @@
 .calendar-events{container-type:inline-size;display:grid;gap:8px;margin:0;padding:0;list-style:none}.calendar-events li{display:grid;grid-template-columns:11.5em minmax(0,1fr);gap:2px 10px;font-size:14px;overflow-wrap:anywhere}.calendar-events small{display:block;color:var(--subtext)}.calendar-time{color:var(--subtext);font-size:12.5px;line-height:1.7;white-space:nowrap}
 @container (max-width:26em){.calendar-events li{grid-template-columns:minmax(0,1fr)}.calendar-events li+li{margin-top:4px}}
 .calendar-today{display:grid;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
-/* A day box in Week ahead is narrower than a time range, so it breaks near the middle. */
-.home-week-event time{text-wrap:balance}

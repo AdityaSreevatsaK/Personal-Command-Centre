@@ -1,19 +1,22 @@
 {
   "version": 2,
-  "base": "4fc13ab6c0e179c74fc86265cd178306909ce2730b12cd29d2e9c44d8d4cf23e",
-  "source": "f49b4fc28bdb470c24093cae35379761f9368801f68eb672c33555a4b6aff0f4",
-  "tree": "b557358f60f170dd7a6676400cfd793ca35d7858b08fe4d4d96d70c2b0a35d9a",
+  "base": "d36af8266ff971d5f076671af59120821666dc7386157df23b1aa78ce266a8a3",
+  "source": "918efb7b8ce8a69f4b97b5f50c189f0831dc535d01f413f2797ba4d3be5917f3",
+  "tree": "fae13e391468ee7cdb3137f0c0f2b63a0ca7a22eb9b146def795fecbb4781302",
   "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
   "allowedDelta": [
-    "apps/web/src/modules/workspace/HomeSky.tsx",
-    "apps/web/src/modules/workspace/home-sky.css",
-    "apps/web/src/modules/workspace/sky-scene.ts",
-    "apps/web/src/modules/workspace/sky-snow.ts",
-    "tests/homepage-sky.test.cjs",
-    "tsconfig.local.json"
+    "apps/web/src/modules/calendar/calendar.css",
+    "apps/web/src/modules/workspace/DailyOverview.tsx",
+    "apps/web/src/modules/workspace/HomeCards.tsx",
+    "apps/web/src/modules/workspace/home-loading.css",
+    "apps/web/src/modules/workspace/home-week.ts",
+    "apps/web/src/modules/workspace/hover-lift.css",
+    "apps/web/src/modules/workspace/workspace-home.css",
+    "scripts/pages-dashboard-browser.mjs",
+    "tests/workspace-navigation.test.cjs"
   ],
-  "releaseParent": "4fc13ab6c0e179c74fc86265cd178306909ce2730b12cd29d2e9c44d8d4cf23e",
-  "releasePR": 269,
+  "releaseParent": "d36af8266ff971d5f076671af59120821666dc7386157df23b1aa78ce266a8a3",
+  "releasePR": 289,
   "reconciliation": {
     "source": "ac756efb7a155d02c9fbc4aae96375cdbe083d2fa026b52c22c4f6a9592c9b45",
     "startedAt": 1797706020000,

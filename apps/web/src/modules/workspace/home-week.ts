@@ -21,6 +21,15 @@ export function weekLine({beyond,empty}:Pick<Week,'beyond'|'empty'>,{waiting,kno
  if(beyond>0)return beyond+' more in your planner';
  return empty&&complete?'Nothing is due in the next seven days':'Times in IST';
 }
+// What the open day says when it shows nothing. "Nothing planned" needs every source, and the summary
+// lists only the first few deadlines in date order, so a day after the last one listed may hold more.
+export function emptyDayLine(data:Pick<DailyPriorities,'overdue'|'upcoming'|'carried'>|null,date:string,now:number,complete:boolean):string{
+ if(!data||!complete)return 'Nothing listed here';
+ // One due earlier today is counted as overdue and has left the strip, though the day did hold it.
+ if(date===indiaDateKey(now))return data.overdue.total>(data.carried??0)?'Nothing more today':'Nothing planned';
+ const {total,items}=data.upcoming,last=items.at(-1);
+ return total>items.length&&last&&date>indiaDateKey(Date.parse(last.due))?'Nothing listed here':'Nothing planned';
+}
 export function weekAhead(data:Pick<DailyPriorities,'today'|'upcoming'>|null,festivals:readonly WeekFestival[],now:number,events:readonly CalendarEvent[]=[],finished:readonly DoneTask[]=[]):Week{
  const known=data?[...data.today.items,...data.upcoming.items]:[],total=data?data.today.total+data.upcoming.total:0;
  // One already overdue when it was finished had left the strip by then.

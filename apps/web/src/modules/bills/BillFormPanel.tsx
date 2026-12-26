@@ -2,6 +2,7 @@ import React,{useState,type FormEvent,type ReactNode} from 'react';
 import {BILL_LIMITS,type Bill,type BillMethod,type BillUnit} from '../../../../../packages/shared-core/bills';
 import {asksEvery,billSlips,CATEGORIES,CYCLES,FIELD_ORDER,followingDates,formOf,fullDate,listed,METHODS,newForm,offersLastDay,put,readForm,scheduleOf,UNITS,type BillForm,type Cycle,type FormErrors,type Slip} from './bills-model';
 import type {Bills} from './bills-client';
+import {useDeliberate} from '../health/OddQuestion';
 export function Field({id,label,error,hint,children}:{id:string;label:string;error?:string|undefined;hint?:string|undefined;children:ReactNode}){
  return <label htmlFor={id}>{label}{children}{hint&&<small id={id+'-hint'}>{hint}</small>}{error&&<span className="bill-error" id={id+'-error'}>{error}</span>}</label>;
 }
@@ -9,7 +10,8 @@ export const described=(id:string,error?:string,hint?:string)=>{const ids=[...(e
 // Stands in for the save button until it is answered. Focus starts on "Change it", so a second
 // Enter saves nothing, and that button reads the question out.
 export function SlipQuestion({id,slips,blocked,onSave,onChange}:{id:string;slips:readonly Slip[];blocked:boolean;onSave:()=>void;onChange:()=>void}){
- return <div className="wellness-confirm" role="group" aria-label="Check before saving"><div id={id+'-why'}>{slips.map(({field,text})=><p key={field}>{text}</p>)}</div><div className="wellness-actions"><button type="button" disabled={blocked} onClick={onSave}>Save anyway</button><button type="button" id={id+'-change'} aria-describedby={id+'-why'} onClick={onChange}>Change it</button></div></div>;
+ const save=useDeliberate(onSave);
+ return <div className="wellness-confirm" role="group" aria-label="Check before saving"><div id={id+'-why'}>{slips.map(({field,text})=><p key={field}>{text}</p>)}</div><div className="wellness-actions"><button type="button" disabled={blocked} onClick={save}>Save anyway</button><button type="button" id={id+'-change'} aria-describedby={id+'-why'} onClick={onChange}>Change it</button></div></div>;
 }
 const choices=<K extends string>(items:Readonly<Record<K,string>>)=>(Object.keys(items) as K[]).map(key=><option key={key} value={key}>{items[key]}</option>);
 export function BillFormPanel({bills,base,blocked,onDone,onFocus}:{bills:Bills;base:Bill|null;blocked:boolean;onDone:()=>void;onFocus:(id:string)=>void}){
