@@ -1,6 +1,6 @@
 // Trusted protected master only. Never run uploaded application code with credentials.
 import fs from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';import {spawnSync,execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {verify,verifyBaseline} from './pcc-pages-package.mjs';
-import {exactPromotion,eligibleRun} from './pcc-pages-production.mjs';
+import {exactPromotion,eligibleRun,knownRepository} from './pcc-pages-production.mjs';
 import {api as apiForGate,pinnedFiles,verifyRemote,policyNames,optionalPolicies,target,cloudflareReply,providerFailureCodes} from './pcc-production-schema-gate.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),project='taiyou-home',branch='release-pilot-verified',origin='https://taiyou-home.pages.dev';
 const ok=(x)=>{if(!x)throw Error('PCC_PAGES_PRODUCTION_DENIED');};
@@ -176,7 +176,8 @@ async function main(){
  const files=pinnedFiles(migrationDir,stage),readToken=process.env.PCC_D1_READ_TOKEN;
  ok(typeof readToken==='string'&&readToken!==token);
  const liveSchema=()=>verifyRemote({stage,files,db,pagesRequest:apiForGate(account,token),d1Request:apiForGate(account,readToken)});
- const gh=endpoint=>JSON.parse(execFileSync('gh',['api','repos/AdityaSreevatsaK/Personal-Command-Centre/'+endpoint],{encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:4*1024*1024,timeout:30000}));
+ const repo=process.env.GITHUB_REPOSITORY;ok(knownRepository(repo));
+ const gh=endpoint=>JSON.parse(execFileSync('gh',['api','repos/'+repo+'/'+endpoint],{encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:4*1024*1024,timeout:30000}));
  const policy=JSON.parse(fs.readFileSync(path.join(root,'config/pcc-disabled-release-policy.json'),'utf8')),control=process.env.CONTROL;
  const currentPromotion=()=>ok(exactPromotion(policy,gh('branches/master'),gh('branches/'+branch),gh('git/commits/'+source),gh('pulls/'+policy.releasePR),control)&&policy.tree===tree&&policy.lock===lock&&policy.releaseParent===parent&&eligibleRun(gh('actions/runs/'+process.env.VERIFY_RUN),source,'.github/workflows/pcc-verify-release.yml')&&eligibleRun(gh('actions/runs/'+process.env.SECURITY_RUN),source,'.github/workflows/pcc-release-codeql.yml'));
  currentPromotion();

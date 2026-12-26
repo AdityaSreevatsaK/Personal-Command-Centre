@@ -12,7 +12,7 @@ concurrency:
 jobs:
   refresh:
     if: >-
-      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      (github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' || github.repository == 'AdityaSreevatsaK/Taiyou-Home') &&
       github.ref == 'refs/heads/master' &&
       vars.PCC_NEWS_SCHEDULE_ENABLED == 'true'
     runs-on: ubuntu-24.04
