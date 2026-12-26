@@ -15,6 +15,9 @@ import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../
 import type {Item} from '../modules/productivity/domain';
 import {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_FORM,DAILY_PRIORITIES_PATH} from '../../../../packages/shared-core/daily-overview';
 import type {PilotConfig} from '../auth/pilot-readiness';
+import type {PrivateRecordBox} from './private-records';
+import {isSealed,keyFits,sealingFrom,sealingRead,taskKeyId} from './task-content';
+import {createTaskSealing,TASK_SEALING_PATH} from './task-sealing-route';
 type Policy=Readonly<{mode:'owner-primary-tasks-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;cursorKeyHex:string;dueReminders?:true;migrationRecovery?:true}>;
 type Input=DecodedMutation['input'];
 type Value=string|number|null;
@@ -50,7 +53,7 @@ export function projectDueReminders(items:readonly Item[],now:number){
   .sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.category<b.category?-1:a.category>b.category?1:a.id<b.id?-1:a.id>b.id?1:0);
  return {mode:'derived-due-v1' as const,observedAt:new Date(now).toISOString(),total:due.length,items:due.slice(0,25)};
 }
-export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Policy,cursorKey:CryptoKey,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler;reminders?:ModuleHandler}>{
+export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Policy,cursorKey:CryptoKey,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now,box:PrivateRecordBox|null=null):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler;reminders?:ModuleHandler}>{
  const p=Object.freeze({...policy});
  const scope=[p.ownerId,p.recipient,p.authorityEpoch,p.recoveryEpoch,p.configRevision];
  const matches=(c:ApplicationContext)=>c.principal.kind==='owner'&&c.principal.revoked===false&&c.principal.ownerId===p.ownerId&&c.recipientScope===p.recipient&&c.authorityEpoch===p.authorityEpoch&&c.recoveryEpoch===p.recoveryEpoch&&c.configRevision===p.configRevision;
@@ -96,22 +99,26 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   // The same admission rule as the reservation, asked here so a blocked add leaves no retention row behind.
   const noAttempt=`NOT EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=?) AND ${noBlockingAttempts()}`;
   if(!authority||(input.id===null?input.operation!=='POST:'+input.kind+':collection'||input.expectedRevision!==null:!opaque(input.id)||!positive(input.expectedRevision)))return null;
+  // Turned away with the rest when the key is missing or is not the one the stored text needs.
+  const fits=keyFits(p.ownerId,box&&await taskKeyId(box));
   const id=input.id??crypto.randomUUID(),key=JSON.stringify([p.ownerId,input.kind,id]);
   const turnedAway=async()=>refuse(await refusal(c,input,key,receipt)),target=targetRead(db,{owner:p.ownerId,recipient:p.recipient,receiptKey:receipt,sourceKey:key,recoveryEpoch:p.recoveryEpoch});
   const first=input.id!==null
-   ?db.prepare(`SELECT 1 AS ok WHERE ${g.sql} AND EXISTS(SELECT 1 FROM tx_source s JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner WHERE s.source_key=? AND s.owner=? AND s.kind=? AND s.id=? AND s.revision=? AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1) AND ${noAttempt}`).bind(...g.args,key,p.ownerId,input.kind,id,input.expectedRevision,p.recipient,p.recoveryEpoch,receipt,p.ownerId)
+   ?db.prepare(`SELECT 1 AS ok WHERE ${g.sql} AND EXISTS(SELECT 1 FROM tx_source s JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner WHERE s.source_key=? AND s.owner=? AND s.kind=? AND s.id=? AND s.revision=? AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1) AND ${fits.sql} AND ${noAttempt}`).bind(...g.args,key,p.ownerId,input.kind,id,input.expectedRevision,p.recipient,p.recoveryEpoch,...fits.args,receipt,p.ownerId)
    // Lost allocation acknowledgement leaves at most a bounded orphan retention
    // row. Never auto-retry a mutation or purge ambiguous allocations.
    :db.prepare(`INSERT INTO tx_retention(source_key,owner,recipient,recovery_epoch,allowed)
    SELECT ?,?,?,?,1 WHERE ${g.sql}
    AND NOT EXISTS(SELECT 1 FROM tx_source WHERE source_key=?)
-   AND (SELECT COUNT(*) FROM tx_retention WHERE owner=? AND recipient=? AND recovery_epoch=? AND CASE WHEN json_valid(source_key) THEN json_extract(source_key,'$[1]') ELSE NULL END=?)<? AND ${noAttempt}
-   ON CONFLICT DO NOTHING`).bind(key,p.ownerId,p.recipient,p.recoveryEpoch,...g.args,key,p.ownerId,p.recipient,p.recoveryEpoch,input.kind,cap,receipt,p.ownerId);
-  const [allowed,...rest]=await db.batch([first,...authority.statements,...target.statements]);
+   AND (SELECT COUNT(*) FROM tx_retention WHERE owner=? AND recipient=? AND recovery_epoch=? AND CASE WHEN json_valid(source_key) THEN json_extract(source_key,'$[1]') ELSE NULL END=?)<? AND ${fits.sql} AND ${noAttempt}
+   ON CONFLICT DO NOTHING`).bind(key,p.ownerId,p.recipient,p.recoveryEpoch,...g.args,key,p.ownerId,p.recipient,p.recoveryEpoch,input.kind,cap,...fits.args,receipt,p.ownerId);
+  const [allowed,on,...rest]=await db.batch([first,db.prepare(sealingRead).bind(),...authority.statements,...target.statements]);
   if(!(input.id===null?allowed?.success===true&&allowed.meta?.changes===1:holds(allowed))){await turnedAway();return null;}
-  const known=authority.accept(rest.slice(0,2)),rows=target.decode(rest.slice(2));
-  return known&&await fresh(r,c)?{id,deadlineMs,authority:known,target:rows,turnedAway}:null;
+  const known=authority.accept(rest.slice(0,2)),rows=target.decode(rest.slice(2)),payload=rows.source?.payload;
+  const sealing=sealingFrom(on)||typeof payload==='string'&&isSealed(JSON.parse(payload));
+  return known&&await fresh(r,c)?{id,deadlineMs,authority:known,target:rows,box,sealing,turnedAway}:null;
  }
+ const sealing=createTaskSealing({db,box,owner:p.ownerId,origin:p.origin,guard:retainedGuards,admitted:(r,c)=>admitted(r,c),released});
  const read:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url);
   if(r.method!=='GET')return fail('INVALID_INPUT',id);
@@ -120,9 +127,11 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
    const result=await scanCurrentProductivity(r,c);
    return result?ok(projectDailyPriorities(result.items,result.now,r.headers.get(DAILY_PRIORITIES_FORM)==='2')):fail('UNAVAILABLE',id);
   }
+  if(u.pathname===TASK_SEALING_PATH)return sealing(r,c,id);
   if(u.pathname==='/api/v1/productivity/write-status'){
    if(u.search)return fail('INVALID_INPUT',id);
-   const clear=canonicalAdmissionRead(c,c.scopeExpiresAtMs),state=admitted(r,c)?await db.batch([retained(c),db.prepare(clear.sql).bind(...clear.args)]):[];
+   const g=retainedGuards(c),fits=keyFits(p.ownerId,box&&await taskKeyId(box)),savable=db.prepare(`SELECT 1 AS ok WHERE ${g.sql} AND ${fits.sql}`).bind(...g.args,...fits.args);
+   const clear=canonicalAdmissionRead(c,c.scopeExpiresAtMs),state=admitted(r,c)?await db.batch([savable,db.prepare(clear.sql).bind(...clear.args)]):[];
    const open=state[1],writable=state.length===2&&holds(state[0])&&open?.success===true&&open.results?.length===1&&(open.results[0] as {clear?:unknown})?.clear===1&&await released(r,c);
    // Explicit batch UI admission after reviewed recovery acceptance. Individual
    // owner CRUD remains governed by the same canonical SQL guards and receipts.
@@ -135,7 +144,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(invalid||u.searchParams.getAll('limit').length>1||u.searchParams.getAll('cursor').length>1||limit===null||limit>25||(target!==null&&u.search))return fail('INVALID_INPUT',id);
   if(!admitted(r,c))return fail('UNAVAILABLE',id);
   const kind=m[1]==='tasks'?'task' as const:'goal' as const,scope={ownerScope:p.ownerId,kind};
-  const storage=createPersistentProductivityRead(db,c,cursorKey,clock);
+  const storage=createPersistentProductivityRead(db,c,cursorKey,clock,box);
   // The rows and the authority they need come from one transaction, so nothing can change between two reads of them.
   if(target!==null){const found=await storage.read(scope,target,roundGuard(c));if(!found.ok||!await released(r,c))return fail('UNAVAILABLE',id);return found.data?ok(project(found.data),200,found.data.revision):fail('NOT_FOUND',id);}
   const page=await storage.list(scope,limit,cursor,roundGuard(c));if(!page.ok&&page.code==='UNAVAILABLE'||!await released(r,c))return fail('UNAVAILABLE',id);if(!page.ok)return fail(page.code,id);
@@ -143,6 +152,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
  }catch{return fail('UNAVAILABLE',id)}};
  const mutate:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url),m=/^\/api\/v1\/(tasks|goals)(?:\/([A-Za-z0-9_-]{1,128}))?$/.exec(u.pathname);
+  if(u.pathname===TASK_SEALING_PATH)return sealing(r,c,id);
   if(!m||u.search||!(m[2]?['PATCH','DELETE']:['POST']).includes(r.method))return fail('INVALID_INPUT',id);
   if(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf||!opaque(r.headers.get('Idempotency-Key')))return fail('FORBIDDEN',id);
   if(!admitted(r,c))return fail('UNAVAILABLE',id);
@@ -176,7 +186,7 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
     epoch=v;return true;
    }
   };
-  const storage=createPersistentProductivityRead(db,c,cursorKey,clock),items:Item[]=[];
+  const storage=createPersistentProductivityRead(db,c,cursorKey,clock,box),items:Item[]=[];
   const remaining=new Map<'task'|'goal',string|null>([['task',null],['goal',null]]),counts={task:0,goal:0};
   for(let round=0;round<Math.ceil(cap/75)&&remaining.size;round++){
    const page=await storage.reminderRound([...remaining].map(([kind,next])=>({scope:{ownerScope:p.ownerId,kind},next})),guard);
