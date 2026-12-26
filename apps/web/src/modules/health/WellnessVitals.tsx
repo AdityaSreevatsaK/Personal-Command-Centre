@@ -1,14 +1,22 @@
-// Blood sugar and blood pressure: the latest readings, their trends and their words.
+// Blood sugar and blood pressure graphs, and the small parts that the Wellness screens share.
 import React from 'react';
+import {ViewLink} from '../workspace/ViewLink';
 import type {Vital,WellnessDay} from '../../../../api/src/modules/health/wellness';
-import {afterEating,buildSeries,carriedIn,formatDay,formatPressure,formatValue,latestPressure,ratePressure,rateSugar,rangeStart,summarise,type Own,type Rating,type Sugar,type WellnessRange} from './wellness-series';
+import {buildSeries,carriedIn,formatDay,formatPressure,formatValue,latestPressure,ratePressure,rateSugar,rangeStart,SUGAR,summarise,type Own,type Rating,type Sugar,type WellnessRange} from './wellness-series';
+import {pressureFacts,pressureNote,sugarFacts,sugarNote,type Fact} from './wellness-facts';
 import {WellnessChart} from './WellnessChart';
-export const SUGAR=[{metric:'fbs',name:'FBS',full:'Fasting (FBS)'},{metric:'pp',name:'PP',full:'Post meal (PP)'},{metric:'rbs',name:'RBS',full:'Random (RBS)'}] as const;
+const RANGES:readonly Readonly<{value:WellnessRange;label:string}>[]=[{value:7,label:'7 days'},{value:30,label:'30 days'},{value:90,label:'90 days'},{value:'all',label:'All time'}];
+export const periodText=(range:WellnessRange)=>range==='all'?'since the first record':'in the last '+range+' days';
+export function PeriodSwitch({range,rangeHref}:{range:WellnessRange;rangeHref:(range:WellnessRange)=>string}){return <div className="wellness-segment" role="group" aria-label="Period">{RANGES.map(({value,label})=><ViewLink key={label} href={rangeHref(value)} selected={range===value}>{label}</ViewLink>)}</div>;}
+// The line under a graph. A note is a longer remark that applies only now and then.
+export function FactLine({facts,note,setupHref}:{facts:readonly Fact[];note?:string|undefined;setupHref:string}){
+ if(facts.length===0)return null;
+ return <div className="wellness-facts"><p>{facts.map(({text,link},i)=><span key={text}>{i>0&&' · '}{link?<a href={setupHref}>{text}</a>:text}</span>)}</p>{note&&<small>{note}</small>}</div>;
+}
 const PRESSURE=['systolic','diastolic'] as const;
-export const hasSugar=(day:WellnessDay)=>SUGAR.some(({metric})=>day[metric]!==undefined);
 export const hasPressure=(day:WellnessDay)=>day.systolic!==undefined;
 export function Level({rating}:{rating:Rating}){return <span className="wellness-level" data-level={rating.level}>{rating.label}</span>;}
-export function Figure({label,value,detail,note,rating=null}:{label:string;value:string;detail?:string|undefined;note?:string|undefined;rating?:Rating|null}){return <div className="wellness-figure"><dt>{label}</dt><dd>{value}{rating&&<Level rating={rating}/>}{detail&&<small>{detail}</small>}{note&&<small>{note}</small>}</dd></div>;}
+export function Figure({label,value,detail,rating=null}:{label:string;value:string;detail?:string|undefined;rating?:Rating|null}){return <div className="wellness-figure"><dt>{label}</dt><dd>{value}{rating&&<Level rating={rating}/>}{detail&&<small>{detail}</small>}</dd></div>;}
 // The readings of a day in words, for questions that must name what they change.
 export const vitalsText=(day:WellnessDay)=>SUGAR.map(({metric,name})=>day[metric]===undefined?'':' '+name+': '+formatValue(day[metric]!,metric)+'.').join('')+(hasPressure(day)?' Blood pressure: '+formatPressure(day.systolic!,day.diastolic!)+'.':'')+(day.log?' Readings with a time or tags: '+day.log.length+'.':'');
 // A dash for the eye, words for a screen reader.
@@ -25,24 +33,13 @@ export function PressureNotice({days,today,own}:{days:readonly WellnessDay[];tod
  const latest=latestPressure(days,today,own);
  return <div className="wellness-again" role="status">{latest?.again&&<p><strong>Latest blood pressure: {formatPressure(latest.systolic,latest.diastolic)}, {formatDay(latest.date)}</strong>{' '}Rest for a few minutes and measure again. If it is still this high, contact a doctor promptly. Get emergency help at once for chest pain, breathlessness, weakness, or trouble seeing or speaking.</p>}</div>;
 }
-// Readings are taken now and then, so the latest one is shown whatever its age.
-export function VitalFigures({days,today,own}:{days:readonly WellnessDay[];today:string;own:Own}){
- if(!days.some(day=>hasSugar(day)||hasPressure(day)))return null;
- const latest=(metric:Vital)=>summarise(days,metric,'all',today).latest,pressure=latestPressure(days,today,own);
- return <section className="wellness-panel wellness-targets" aria-label="Blood sugar and pressure"><h3>Blood sugar and pressure</h3>
-  <dl className="wellness-figures">{SUGAR.map(({metric,name})=>{const last=latest(metric);return <Figure key={metric} label={'Latest '+name} value={last?formatValue(last.value,metric):'Not recorded'} rating={last?rateSugar(last.value,metric,own):null} detail={last?formatDay(last.date):'Add an entry to see it'} note={last&&metric==='rbs'?afterEating(last.value,own):undefined}/>;})}
-   <Figure label="Latest blood pressure" value={pressure?formatPressure(pressure.systolic,pressure.diastolic):'Not recorded'} rating={pressure?.rating??null} detail={pressure?formatDay(pressure.date):'Add an entry to see it'} note={pressure?.alone?'One reading. A few over a week tell you more.':undefined}/>
-  </dl></section>;
-}
-export function VitalCharts({days,range,today,period,own}:{days:readonly WellnessDay[];range:WellnessRange;today:string;period:string;own:Own}){
+export function VitalCharts({days,range,today,period,own,setupHref}:{days:readonly WellnessDay[];range:WellnessRange;today:string;period:string;own:Own;setupHref:string}){
  const of=(metric:Vital,together:readonly Vital[])=>({series:buildSeries(days,metric,range,today,together),summary:summarise(days,metric,range,today),enters:carriedIn(days,metric,rangeStart(days,range,today,together),today)});
- const sugar=days.some(hasSugar),pressure=days.some(hasPressure),empty='No reading recorded '+period+'.';
- if(!sugar&&!pressure)return null;
- const level=(rating:Rating)=><Level rating={rating}/>;
+ const empty='No reading recorded '+period+'.',level=(rating:Rating)=><Level rating={rating}/>;
  const sugars=SUGAR.map(({metric,name,full})=>{const line=of(metric,SUGAR.map(kind=>kind.metric)),{latest}=line.summary;return {name:full,short:name,level:latest&&level(rateSugar(latest.value,metric,own)),...line};});
  const systolic=of('systolic',PRESSURE),diastolic=of('diastolic',PRESSURE),upper=systolic.summary.latest,lower=diastolic.summary.latest;
- return <div className="wellness-charts">
-  {sugar&&<section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...sugars[0]!} others={sugars.slice(1)} metric="fbs" title="Blood sugar" empty={empty}/></section>}
-  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...systolic} level={upper&&lower&&level(ratePressure(upper.value,lower.value,own))} metric="systolic" title="Blood pressure" name="Systolic (upper)" others={[{name:'Diastolic (lower)',...diastolic}]} empty={empty}/></section>}
- </div>;
+ const from=rangeStart(days,range,today);
+ return <>
+   <section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...sugars[0]!} others={sugars.slice(1)} metric="fbs" title="Blood sugar" empty={empty}/><FactLine facts={sugarFacts(days,own,from,today)} note={sugarNote(days,own,from,today)} setupHref={setupHref}/></section>
+   <section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...systolic} level={upper&&lower&&level(ratePressure(upper.value,lower.value,own))} metric="systolic" title="Blood pressure" name="Systolic (upper)" others={[{name:'Diastolic (lower)',...diastolic}]} empty={empty}/><FactLine facts={pressureFacts(days,own,from,today)} note={pressureNote(days,own,from,today)} setupHref={setupHref}/></section></>;
 }
