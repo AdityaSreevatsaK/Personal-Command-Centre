@@ -11,7 +11,9 @@ export interface PrivateRecordBox{
 // Serialised JSON bytes: a 32 KB note stays within this even when fully escaped.
 export const MAX_PRIVATE_RECORD_BYTES=72*1024;
 const FORMAT='pcc1',KEY_VERSION='k1',NONCE_BYTES=12,TAG_BYTES=16;
-const MAX_SEALED_CHARS=FORMAT.length+KEY_VERSION.length+2+Math.ceil((MAX_PRIVATE_RECORD_BYTES+NONCE_BYTES+TAG_BYTES)*4/3);
+// The length of the sealed text for this many bytes of JSON.
+export const sealedLength=(bytes:number)=>FORMAT.length+KEY_VERSION.length+2+Math.ceil((bytes+NONCE_BYTES+TAG_BYTES)*4/3);
+const MAX_SEALED_CHARS=sealedLength(MAX_PRIVATE_RECORD_BYTES);
 const KINDS:readonly string[]=['note','prompt','task-note','bill','health-day','health-profile','health-condition','health-medicine','workout-plan','workout-exercise','workout-session','workout-stairs'];
 const encoder=new TextEncoder();
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);

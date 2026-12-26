@@ -21,8 +21,8 @@ async function fixture(t,{table=true}={}){
  const context={principal:{kind:'owner',ownerId:'owner',sessionId:'session',issuer:'issuer',subject:'subject',csrf:'c'.repeat(32),revoked:false,expiresAtMs:expires},recipientScope:'recipient',authorityEpoch:1,recoveryEpoch:1,configRevision:1,requestNowMs:now,scopeExpiresAtMs:expires};
  const records=createWellnessRecords(port,await createPrivateRecordBox('ab'.repeat(32)),()=>Date.parse(f.today+'T06:00:00Z'));
  let serial=0;
- const call=async(handler,method,suffix,body)=>{const response=await records[handler](new Request(ROOT+suffix,{method,headers:{'Idempotency-Key':'key-'+ ++serial,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),context,'correlation');return {status:response.status,...await response.json()};};
- f.get=suffix=>call('read','GET',suffix);f.put=body=>call('mutate','PUT','',body);
+ const call=async(handler,method,suffix,body,key='key-'+ ++serial)=>{const response=await records[handler](new Request(ROOT+suffix,{method,headers:{'Idempotency-Key':key,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),context,'correlation');return {status:response.status,...await response.json()};};
+ f.get=suffix=>call('read','GET',suffix);f.put=(body,key)=>call('mutate','PUT','',body,key);
  for(const slot of [1,2])await f.put({command:'save-profile',profileId:null,slot,name:'Synthetic '+slot,expected:0});
  [f.one,f.two]=(await f.get('')).data.profiles.map(x=>x.id);
  f.save=async(command,more,expected=0,profileId=f.one)=>(await f.put({command:command.replace('-','-workout-'),profileId,...more,expected})).status;
@@ -67,13 +67,14 @@ test('an unconfirmed set can never be stored as done, and nothing else half fill
  const f=await fixture(t),before=f.stored(),put=(sets,more,item)=>f.save('save-session',{id:uuid(1),data:session('2026-03-04',sets,more,item)});
  for(const bad of [set('done'),set('done',0),set('done',null,4000),set('open',9),set('skipped',9),set('open',null,4000),set('planned'),{planned:true,state:'done',value:9}])a.equal(await put([set('done',9),bad]),400,JSON.stringify(bad));
  a.equal(await put([set('done',9)],{date:'2026-03-05'}),400,'tomorrow');
+ const now=Date.parse('2026-03-04T06:00:00Z');for(const startedAtMs of [now+11*60000,8.64e15,8.64e15+1])a.equal(await put([set('done',9)],{startedAtMs}),400,'a start still to come');
  a.equal(await put([set('done',9)],{},{discomfort:[{kind:'joint',place:'',severity:'mild',lasted:'',resolved:'yes',action:'stopped'}]}),400);
  a.equal(await f.save('save-stairs',{date:'2026-03-05',climbs:2}),400);
  // Ids stay readable in the database, so one that says something is refused. A plan sends no versions.
  for(const id of ['2026-03-04','my-knee-exercise'])for(const [command,data] of [['save-session',session('2026-03-04',[])],['save-exercise',exercise('Sample')]])a.equal(await f.save(command,{id,data}),400,id);
  a.equal(await f.save('save-plan',{plan:{...plan(),versions:[]}}),400);a.equal(await f.save('save-plan',{plan:{...plan(),week:[...plan().week.slice(1),'gone']}}),400);
  a.equal(f.stored(),before);
- a.equal(await put([set('done',9,4000),set('open'),set('skipped')]),200);
+ a.equal(await put([set('done',9,4000),set('open'),set('skipped')],{startedAtMs:now+9*60000}),200);
 });
 test('a stale, unknown, withdrawn or overtaken save stores nothing, and each has its own answer',async t=>{
  const f=await fixture(t),data=session('2026-03-04',[set('done',9)]),id=uuid(1);
@@ -91,6 +92,32 @@ test('a stale, unknown, withdrawn or overtaken save stores nothing, and each has
  f.beforeWrite=()=>f.db.exec('UPDATE auth_session SET revoked=1');
  a.equal(await f.save('save-session',{id,data},2),503);same();
  a.equal((await f.get('/'+f.one+'/workouts')).status,503,'a signed-out session reads nothing');
+});
+test('a request delivered twice is answered as saved when its first delivery was',async t=>{
+ const f=await fixture(t),id=uuid(1),data=session('2026-03-04',[set('done',9)]),twice=async(body,key)=>{
+  f.trips=0;const first=await f.put(body,key);a.deepEqual([first.status,f.trips],[200,2],key);
+  const before=f.stored(),again=await f.put(body,key);a.deepEqual([again.status,again.data],[200,{saved:true}],key);a.equal(f.stored(),before);
+  // The same change under a key of its own is still refused.
+  return (await f.put(body)).status;
+ };
+ a.equal(await twice({command:'save-workout-session',profileId:f.one,id,data,expected:0},'create'),412);
+ a.equal(await twice({command:'delete-workout-session',profileId:f.one,id,expected:1},'delete'),404);
+ const day={command:'save-day',profileId:f.one,day:{date:'2026-03-04',weightG:null,steps:4000},expected:0};a.equal(await twice(day,'day'),412);
+ // An import that is refused the second time says saved without counts, because they are not known.
+ const rows={command:'import-days',profileId:f.one,rows:[{date:'2026-03-03',metric:'steps',value:5}]};a.deepEqual((await f.put(rows,'import')).data.imported,{added:1,duplicates:0,conflicts:0});
+ f.db.exec('PRAGMA foreign_keys=OFF');f.db.prepare('DELETE FROM wellness_profile WHERE id=?').run(f.one);
+ a.deepEqual((await f.put(rows,'import')).data,{saved:true});a.equal((await f.put(rows)).status,404);
+ // A key closed by a check never counts as saved, and a signed-out session learns nothing.
+ f.db.exec("UPDATE wellness_receipt SET state='void' WHERE write_key='day'");a.equal((await f.put(day,'day')).status,404);
+ f.db.exec('UPDATE auth_session SET revoked=1');a.equal((await f.put(rows,'import')).status,503);
+});
+test('after a built-in exercise is reset, an old copy never overwrites a newer edit',async t=>{
+ const f=await fixture(t),save=(name,expected)=>f.save('save-exercise',{id:'b01',data:exercise(name)},expected),listed=async()=>(await f.base()).exercises.map(x=>[x.revision,x.data.name]);
+ a.equal(await save('Old',0),200);a.equal(await f.save('delete-exercise',{id:'b01'},1),200);a.deepEqual(await listed(),[]);
+ // Reset reads as absent: nothing to change or delete, and a new edit starts from zero.
+ for(const expected of [1,2]){a.equal(await save('Stale',expected),404);a.equal(await f.save('delete-exercise',{id:'b01'},expected),404);}
+ a.equal(await save('New',0),200);a.deepEqual(await listed(),[[3,'New']]);
+ a.equal(await save('Stale',1),412);a.equal(await f.save('delete-exercise',{id:'b01'},1),412);a.equal(await save('Newer',3),200);a.deepEqual(await listed(),[[4,'Newer']]);
 });
 test('a record of one profile is not listed for the other, and a copied one does not open there',async t=>{
  const f=await fixture(t),data=session('2026-03-04',[set('done',9)]);
@@ -143,6 +170,15 @@ test('a full store is refused by name, and years of plan changes still fit',asyn
  const big=n=>{const templates=Array.from({length:6},(_,i)=>({id:uuid(i),name:'Sample workout with a long name '+i,lines:Array.from({length:8},()=>({...move(uuid(50)),target:target(1+n%3)}))}));return {templates,week:[...templates.map(x=>x.id),'rest']};};
  for(let i=0;i<70;i++){f.today=new Date(Date.UTC(2026,2,4+i)).toISOString().slice(0,10);a.equal(await f.save('save-plan',{plan:big(i)},i),200,String(i));}
  const {data}=(await f.base()).plan;a.equal(data.versions.length,60);a.deepEqual(plannedOn(data,'2026-05-11'),{kind:'workout',templateId:uuid(0),name:'Sample workout with a long name 0',sets:24});
+});
+test('a plan that differs every week keeps saving, and only its oldest versions go',async t=>{
+ const f=await fixture(t),weekly=(n,lines=8)=>{const templates=Array.from({length:7},(_,i)=>({id:uuid(i),name:'Week '+n+' strength and stairs '+i,lines:Array.from({length:lines},()=>({...move(uuid(50)),target:target(3)}))}));return {templates,week:templates.map(x=>x.id)};};
+ const dates=Array.from({length:70},(_,i)=>new Date(Date.UTC(2026,2,4+7*i)).toISOString().slice(0,10));
+ for(const [i,date] of dates.entries()){f.today=date;a.equal(await f.save('save-plan',{plan:weekly(i)},i),200,date);}
+ const {data}=(await f.base()).plan,kept=data.versions.length;a.ok(kept>30&&kept<60,String(kept));
+ a.deepEqual(data.versions.map(x=>x.from),dates.slice(-kept));a.equal(plannedOn(data,dates.at(-kept)).name,'Week '+(70-kept)+' strength and stairs 2');
+ const before=f.stored(),huge=weekly(70,20),lines=huge.templates[0].lines.map(line=>({...line,name:'x'.repeat(40)}));
+ a.equal(await f.save('save-plan',{plan:{...huge,templates:huge.templates.flatMap((x,i)=>[{...x,lines},{...x,lines,id:uuid(20+i)}])}},70),409,'the plan alone is too large');a.equal(f.stored(),before);
 });
 test('a week counts confirmed work only, against what was planned at the time',()=>{
  const content={...plan(),versions:nextVersions(null,plan(),'2026-03-04')},saved=(n,...rest)=>({id:uuid(n),revision:1,data:session(...rest)});

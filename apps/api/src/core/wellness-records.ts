@@ -172,6 +172,13 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
   const guard=session(c),all=[guard,...checks];
   return {sql:'INSERT INTO wellness_receipt(owner,write_key,state,ok,created_at_ms) VALUES(?,?,?,CASE WHEN '+all.map(x=>x.sql).join(' AND ')+' THEN 1 ELSE 0 END,?)'+tail,args:[c.principal.ownerId,key,state,...all.flatMap(x=>x.args),clock()]};
  };
+ // A request can be delivered twice. The second then meets the change of the first and
+ // would be refused, although this very write was saved. The receipt does not hold the counts
+ // of an import, so that answer leaves them out.
+ async function savedBefore(c:ApplicationContext,key:string):Promise<boolean>{
+  const [found]=await select(c,[{sql:"SELECT state FROM wellness_receipt WHERE owner=? AND write_key=? AND state='saved'",args:[c.principal.ownerId,key]}]);
+  return found!.length===1;
+ }
  // A refusal status means nothing was written. Any other failure leaves the outcome
  // unknown here, and the browser asks about its original key instead of resending.
  const mutate:ModuleHandler=async(r,c,id)=>{
@@ -180,12 +187,12 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
   if(url.search||!key)return fail('INVALID_INPUT',id);
   let prepare:(()=>Promise<Plan|Refusal>)|null=null;
   try{
-   const body=await readBody(r),today=wellnessToday(clock()),command=decodeCommand(body,today),workout=command?null:decodeWorkoutCommand(body,today);
+   const body=await readBody(r),now=clock(),today=wellnessToday(now),command=decodeCommand(body,today),workout=command?null:decodeWorkoutCommand(body,today,now);
    prepare=command?()=>plan(c,command):workout?()=>workouts.plan(c,workout,today):null;
   }catch{/* refused below */}
   if(!prepare)return fail('INVALID_INPUT',id);
   try{
-   const next=await prepare();if('refused' in next)return fail(next.refused,id);
+   const next=await prepare();if('refused' in next)return await savedBefore(c,key)?ok({saved:true}):fail(next.refused,id);
    const parts:readonly Part[]=[receipt(c,key,'saved',next.checks),...next.changes,{sql:'DELETE FROM wellness_receipt WHERE owner=? AND created_at_ms<?',args:[c.principal.ownerId,clock()-RECEIPT_DAYS*86400000]}];
    const results=await db.batch(parts.map(part=>db.prepare(part.sql).bind(...part.args)));
    if(results.length!==parts.length||results.some(x=>x.success!==true))throw unavailable();

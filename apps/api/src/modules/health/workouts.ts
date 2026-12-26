@@ -42,6 +42,8 @@ export type WorkoutCommand=
  |Readonly<{command:'save-workout-stairs';profileId:string;date:string;climbs:number;expected:number}>;
 export const WORKOUT_LIMITS={name:80,short:120,note:1200,templates:14,lines:20,items:30,sets:30,targetSets:20,amount:3600,loadG:500000,discomfort:5,climbs:200,minutes:1440,versions:60,exercises:200,months:12} as const;
 const {name:NAME,short:SHORT,note:NOTE}=WORKOUT_LIMITS;
+// The last time a Date can hold, and how far a device's clock may be ahead of the server's.
+const LAST_TIME_MS=8.64e15,CLOCK_AHEAD_MS=10*60000;
 const text=(v:unknown,min:number,max:number,lines=false):v is string=>typeof v==='string'&&v.trim()===v&&v.length>=min&&v.length<=max&&!(lines?/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u:/[\u0000-\u001f\u007f-\u009f]/u).test(v);
 const whole=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
 const oneOf=<T extends string>(v:unknown,all:readonly T[]):v is T=>all.includes(v as T);
@@ -58,7 +60,8 @@ function list<T>(v:unknown,max:number,read:(x:unknown)=>T|null):readonly T[]|nul
 // name are accepted: a random UUID, or the neutral id of a built-in exercise.
 const randomId=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
 export const validSessionId=randomId;
-export const validExerciseId=(v:unknown):v is string=>randomId(v)||typeof v==='string'&&/^b\d{2}$/.test(v);
+export const validBuiltInId=(v:unknown):v is string=>typeof v==='string'&&/^b\d{2}$/.test(v);
+export const validExerciseId=(v:unknown):v is string=>randomId(v)||validBuiltInId(v);
 export const validMonth=(v:unknown):v is string=>typeof v==='string'&&date(v+'-01');
 const MOVEMENT=['exerciseId','name','unit','side','load'] as const;
 type Counting=Readonly<{unit:Unit;side:Side;load:LoadKind}>;
@@ -124,7 +127,7 @@ function decodeItem(v:unknown):SessionItem|null{
  return moved&&target&&discomfort&&sets?Object.freeze({...moved,target,added:v.added,swappedFrom:v.swappedFrom,ended:v.ended,effort:v.effort,note:v.note,discomfort,sets}):null;
 }
 export function decodeSession(v:unknown):Session|null{
- if(!exact(v,['date','name','templateId','status','startedAtMs','minutes','effort','note','items'])||!date(v.date)||!text(v.name,1,NAME)||v.templateId!==null&&!id(v.templateId)||!oneOf(v.status,['open','finished'])||v.startedAtMs!==null&&!whole(v.startedAtMs,1,Number.MAX_SAFE_INTEGER)||v.minutes!==null&&!whole(v.minutes,0,WORKOUT_LIMITS.minutes)||!effort(v.effort)||!text(v.note,0,NOTE,true))return null;
+ if(!exact(v,['date','name','templateId','status','startedAtMs','minutes','effort','note','items'])||!date(v.date)||!text(v.name,1,NAME)||v.templateId!==null&&!id(v.templateId)||!oneOf(v.status,['open','finished'])||v.startedAtMs!==null&&!whole(v.startedAtMs,1,LAST_TIME_MS)||v.minutes!==null&&!whole(v.minutes,0,WORKOUT_LIMITS.minutes)||!effort(v.effort)||!text(v.note,0,NOTE,true))return null;
  const items=list(v.items,WORKOUT_LIMITS.items,decodeItem);
  return items?Object.freeze({date:v.date,name:v.name,templateId:v.templateId,status:v.status,startedAtMs:v.startedAtMs,minutes:v.minutes,effort:v.effort,note:v.note,items}):null;
 }
@@ -134,7 +137,7 @@ export function decodeStairs(month:string,v:unknown):readonly StairDay[]|null{
  const days=list(v.days,31,(x):StairDay|null=>exact(x,['date','climbs'])&&date(x.date)&&monthOf(x.date)===month&&whole(x.climbs,1,WORKOUT_LIMITS.climbs)?Object.freeze({date:x.date,climbs:x.climbs}):null);
  return days&&days.every((day,i)=>i===0||days[i-1]!.date<day.date)?days:null;
 }
-export function decodeWorkoutCommand(v:unknown,today:string):WorkoutCommand|null{
+export function decodeWorkoutCommand(v:unknown,today:string,nowMs:number):WorkoutCommand|null{
  if(!v||typeof v!=='object'||Array.isArray(v))return null;
  const command=(v as Record<string,unknown>).command;
  if(command==='save-workout-plan'){
@@ -147,7 +150,7 @@ export function decodeWorkoutCommand(v:unknown,today:string):WorkoutCommand|null
  }
  if(command==='save-workout-session'){
   if(!exact(v,['command','profileId','id','data','expected'])||!opaque(v.profileId)||!validSessionId(v.id)||!expectedRevision(v.expected))return null;
-  const data=decodeSession(v.data);return data&&data.date<=today?{command,profileId:v.profileId,id:v.id,data,expected:v.expected}:null;
+  const data=decodeSession(v.data);return data&&data.date<=today&&(data.startedAtMs??0)<=nowMs+CLOCK_AHEAD_MS?{command,profileId:v.profileId,id:v.id,data,expected:v.expected}:null;
  }
  if(command==='delete-workout-exercise'||command==='delete-workout-session')return exact(v,['command','profileId','id','expected'])&&opaque(v.profileId)&&(command==='delete-workout-exercise'?validExerciseId:validSessionId)(v.id)&&expectedRevision(v.expected)&&v.expected>0?{command,profileId:v.profileId,id:v.id,expected:v.expected}:null;
  if(command==='save-workout-stairs')return exact(v,['command','profileId','date','climbs','expected'])&&opaque(v.profileId)&&date(v.date)&&v.date<=today&&whole(v.climbs,0,WORKOUT_LIMITS.climbs)&&expectedRevision(v.expected)?{command,profileId:v.profileId,date:v.date,climbs:v.climbs,expected:v.expected}:null;
