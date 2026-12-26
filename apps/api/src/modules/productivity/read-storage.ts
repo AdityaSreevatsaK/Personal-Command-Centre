@@ -100,3 +100,16 @@ export function createPersistentProductivityRead(db:ReadDatabase,binding:Product
   async list(scope:Scope,limit:number,next:string|null,guard?:RoundGuard):Promise<Result<Page<Item>>>{const r=await listWindow(scope,limit,next,guard);return r.ok?ok({items:r.data.items.slice(0,limit),nextCursor:r.data.nextCursor}):r;}
  });
 }
+/** Every kept task, for the unattended task email, which has no session. The caller's
+ * guard proves the current owner scope in the same transaction. If it does not hold this
+ * throws, so a lost scope is never mistaken for an empty list. */
+export async function readTasksWithoutSession(db:ReadDatabase,scope:Readonly<{ownerId:string;recipient:string;recoveryEpoch:number}>,guard:Readonly<{sql:string;args:readonly (string|number)[]}>):Promise<readonly Item[]>{
+ // The planner keeps at most 200 tasks; one more would mean the list is incomplete.
+ const max=200,out=await db.batch([
+  db.prepare('SELECT 1 AS ok WHERE '+guard.sql).bind(...guard.args),
+  db.prepare("SELECT s.source_key,s.owner AS source_owner,s.kind,s.id,s.revision,s.generation,s.payload FROM tx_source s WHERE s.owner=? AND s.kind='task' AND json_type(s.payload,'$.deleted') IS NOT 'true' AND EXISTS(SELECT 1 FROM tx_retention t WHERE t.source_key=s.source_key AND t.owner=s.owner AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1) ORDER BY s.id COLLATE BINARY LIMIT ?").bind(scope.ownerId,scope.recipient,scope.recoveryEpoch,max+1)
+ ]);
+ const [held,rows]=out;
+ if(out.length!==2||held?.success!==true||held.results?.length!==1||rows?.success!==true||!Array.isArray(rows.results)||rows.results.length>max)throw Error('read');
+ return rows.results.map(r=>{if(!record(r))throw Error('read');return decodeSource(r,scope.ownerId,'task');});
+}
