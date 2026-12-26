@@ -123,7 +123,7 @@ export function repeatedDiscomfort(sessions:readonly Saved<Session>[],exerciseId
 }
 // One read-only line from Daily records: the weight trend and the steps, or nothing.
 export function dailyLine(days:readonly WellnessDay[],targetSteps:number|null,today:string):string{
- const {change}=summarise(days,'weightG',30,today),week=summarise(days,'steps',7,today),parts:string[]=[];
+ const weights=days.filter(({date,weightG})=>weightG!==null&&date>addDays(today,-30)&&date<=today),change=weights.length>1?weights.at(-1)!.weightG!-weights[0]!.weightG!:null,week=summarise(days,'steps',7,today),parts:string[]=[];
  if(change!==null)parts.push('Weight: '+(change===0?'the same as at the start of the last 30 days.':kilos(Math.abs(change))+(change<0?' lower':' higher')+' over 30 days.'));
  if(targetSteps!==null&&week.recorded>0)parts.push('Steps: target met on '+days.filter(day=>day.date>addDays(today,-7)&&day.date<=today&&(day.steps??0)>=targetSteps).length+' of the last 7 days.');
  else if(week.average!==null)parts.push('Steps: '+week.average.toLocaleString('en-GB')+' a day, over '+plural(week.recorded,'logged day')+' this past week.');

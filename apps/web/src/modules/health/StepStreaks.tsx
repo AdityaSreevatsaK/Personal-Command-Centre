@@ -1,7 +1,7 @@
-// Current and longest runs of days at the step target, and at 10,000 steps, over everything logged.
-import React,{useId} from 'react';
+// Runs of days at a number of steps: the streaks over everything logged, and the stretches of a period.
+import React,{useId,useState} from 'react';
 import type {WellnessDay} from '../../../../api/src/modules/health/wellness';
-import {addDays,formatDay,formatValue,STEP_MARKS,stepStreaks,streakRules,type StreakRule,type Streaks} from './wellness-series';
+import {addDays,formatDay,formatValue,parseSteps,STEP_MARKS,stepStreaks,stepStretches,streakRules,STRETCH_RULE,type StreakRule,type Streaks} from './wellness-series';
 import {Figure} from './WellnessVitals';
 // Rings for the target, steps going up for momentum.
 const KINDS={
@@ -26,11 +26,22 @@ function StreakTile({rule,days,today}:{rule:StreakRule;days:readonly WellnessDay
    <Figure label="Longest" value={longest?count(longest.days):'None yet'} detail={longest?dates(longest.from,longest.to):undefined}/>
   </dl></div>;
 }
-export function StepStreaks({days,target,today}:{days:readonly WellnessDay[];target:number|null;today:string}){
- if(!days.some(day=>day.steps!==null))return null;
+function StepStreaks({days,target,today}:{days:readonly WellnessDay[];target:number|null;today:string}){
  const rules=streakRules(target);
- return <section className="wellness-panel wellness-targets" aria-label="Step streaks"><div className="wellness-heading"><h3>Step streaks</h3></div>
-  {target===null&&<p className="wellness-hint">Set a step target under Height and targets to see your Target streak.</p>}
+ return <section className="wellness-panel" aria-label="Step streaks"><div className="wellness-heading"><h3>Step streaks</h3></div>
+  {target===null&&<p className="wellness-hint">Set a step target under Height, targets and import to see your Target streak.</p>}
   <div className="wellness-streaks">{rules.map(rule=><StreakTile key={rule.kind} rule={rule} days={days} today={today}/>)}</div>
   <small>Looks at all your logged days{target===null?'':', using your current target'}.{rules.length>1&&' A day on target counts in both.'} A streak is days in a row, so each day needs its steps logged.</small></section>;
+}
+// Lists the stretches of the period that reach a chosen value. Until one is typed, that is the step target.
+function StepStretches({days,goal,from,today,period}:{days:readonly WellnessDay[];goal:number|null;from:string;today:string;period:string}){
+ const [typed,setTyped]=useState<string|null>(null),target=typed??String(goal??''),threshold=parseSteps(target)||null,stretches=threshold===null?[]:stepStretches(days,threshold,from,today);
+ return <section className="wellness-panel wellness-stretches" aria-label="Step stretches"><div className="wellness-heading"><h3>Step stretches</h3></div>
+  <div className="wellness-actions"><label>Show stretches at or above<input inputMode="numeric" autoComplete="off" maxLength={7} value={target} placeholder="10000" onChange={event=>setTyped(event.target.value)}/></label><button type="button" aria-pressed={threshold===10000} onClick={()=>setTyped('10000')}>10,000</button>{goal!==null&&goal!==10000&&<button type="button" aria-pressed={threshold===goal} onClick={()=>setTyped(String(goal))}>My target</button>}{target!==''&&<button type="button" onClick={()=>setTyped('')}>Clear</button>}</div>
+  <p role="status">{threshold===null?(target===''?'Type a number of steps.':'Enter a whole number of steps above zero.'):(stretches.length===0?'No stretch':stretches.length===1?'1 stretch':stretches.length+' stretches')+' at or above '+formatValue(threshold,'steps')+' '+period+'.'}</p>
+  {stretches.length>0&&<ul tabIndex={0} aria-label="Stretches, newest first">{[...stretches].reverse().map(run=><li key={run.from}><strong>{formatDay(run.from)} to {formatDay(run.to)}</strong><span>{run.days} days{run.days>run.over?', '+(run.days-run.over)+' below or not recorded':''}</span></li>)}</ul>}
+  {threshold!==null&&<small>A stretch starts and ends on a day at or above the value, with at least {STRETCH_RULE.minimum} such days. Any {STRETCH_RULE.window} days in it may hold up to {STRETCH_RULE.breaks} days below the value or not recorded.</small>}</section>;
+}
+export function StepRuns({days,goal,from,today,period}:{days:readonly WellnessDay[];goal:number|null;from:string;today:string;period:string}){
+ return <div className="wellness-columns"><StepStreaks days={days} target={goal} today={today}/><StepStretches days={days} goal={goal} from={from} today={today} period={period}/></div>;
 }
