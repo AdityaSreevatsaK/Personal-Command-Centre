@@ -5,6 +5,9 @@ const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-reco
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
 const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,latestPressure,rangeStart,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
 const {weekRecap}=require('../.build/apps/web/src/modules/health/wellness-recap');
+const {oddValues,oddTargets,oddImport,slipHint}=require('../.build/apps/web/src/modules/health/wellness-outliers');
+const {createWellnessClient}=require('../.build/apps/web/src/modules/health/wellness-client');
+const {planImport}=require('../.build/apps/api/src/modules/health/wellness');
 const {visitReport,ownRangesLine,visitMedicines,countPages}=require('../.build/apps/web/src/modules/health/doctor-visit');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8');
@@ -493,4 +496,40 @@ test('a week names every day, longer views name both ends, and every bar stays i
   a.ok(chartX(0,count)-half>0&&chartX(count-1,count)+half<100,String(count));
   a.ok(Math.abs(chartX(0,count)+chartX(count-1,count)-100)<1e-9,String(count));
  }
+});
+const on=(date,more)=>({date,weightG:null,steps:null,...more});
+test('a value in the wrong box or unit is asked about, and says what it is compared with',()=>{
+ const days=[on('2026-01-10',{weightG:61500,steps:7400}),on('2026-01-20',{weightG:61000,steps:9100})],odd=(day,values)=>oddValues(days,day,values,true);
+ a.deepEqual(odd('2026-01-25',{weightG:745000,steps:61}),[
+  {field:'weightG',text:'Weight 745 kg? The last saved weight was 61 kg on 20 Jan 2026. It may be a step count.'},
+  {field:'steps',text:'Steps 61? It is close to the saved weight of 61 kg on 20 Jan 2026.'}]);
+ a.match(odd('2026-01-25',{weightG:610000})[0].text,/decimal point/);a.match(odd('2026-01-25',{weightG:134500})[0].text,/pounds/);
+ a.match(odd('2026-01-05',{weightG:90000})[0].text,/The nearest saved weight is 61\.5 kg on 10 Jan 2026/);
+ a.equal(odd('2026-01-25',{steps:82000}).length,1);
+ a.match(slipHint('weightG','8,200'),/step count/);a.match(slipHint('steps','61.5'),/weight/);a.match(slipHint('heightMm','5.8'),/feet/);a.match(slipHint('heightMm','1.72'),/172 cm/);a.match(slipHint('fbs','5.4'),/mmol/);a.equal(slipHint('weightG','abc'),'');
+ const saved={heightMm:1720,targetWeightG:null,targetSteps:null},typed={heightMm:680,targetWeightG:130000,targetSteps:8};
+ a.deepEqual(oddTargets(days,saved,typed).map(({field})=>field),['heightMm','targetWeightG','targetSteps']);
+ a.deepEqual(oddTargets(days,saved,{heightMm:1725,targetWeightG:55000,targetSteps:8000}),[]);
+});
+test('ordinary changes, a growing child, a new profile and a saved value are never asked about',()=>{
+ const days=[on('2026-01-10',{weightG:61500,steps:900,fbs:92,systolic:118,diastolic:76}),on('2026-01-12',{weightG:615000}),on('2026-01-20',{weightG:61000,steps:14000,fbs:128,systolic:134,diastolic:88})];
+ a.deepEqual(oddValues(days,'2026-01-21',{weightG:63200,steps:240,fbs:171,systolic:158,diastolic:97},true),[]);
+ a.deepEqual(oddValues(days,'2026-01-12',{weightG:615000,steps:5000},true),[],'saved and unchanged');
+ a.deepEqual(oddValues(days,'2026-01-12',{weightG:61200},true),[],'the slip is corrected');
+ a.deepEqual(oddValues([on('2024-01-10',{weightG:14000})],'2026-01-10',{weightG:20500},true),[]);
+ a.deepEqual(oddValues([],'2026-01-21',{weightG:18000,steps:70,fbs:210,systolic:92,diastolic:58},true),[]);
+ a.equal(oddValues([],'2026-01-21',{weightG:745000},true).length,1);
+ // An extreme but true value is only asked about until it has a saved neighbour like it.
+ a.equal(oddValues([],'2026-01-21',{fbs:430},false).length,1);a.deepEqual(oddValues([on('2026-01-20',{fbs:415})],'2026-01-21',{fbs:430},false),[]);
+});
+test('an import names a wrong column or unit once, and lists single odd values',()=>{
+ const saved=[on('2026-01-01',{weightG:61000})],rows=(...values)=>values.map((value,i)=>({date:'2026-01-0'+(i+2),metric:'weightG',value})),check=list=>oddImport(saved,list,planImport(saved,list),[]);
+ a.deepEqual(check(rows(61200,610000,60900,61100)),{columns:[],rows:[{date:'2026-01-03',metric:'weightG',value:610000}]});
+ a.deepEqual(check(rows(134900,134500,135100)),{columns:[{metric:'weightG',odd:3,of:3,example:134900}],rows:[]});
+});
+test('pressing Save twice sends one save',async()=>{
+ let sent=0;const session={canAccess:()=>true,csrfFor:()=>'token',verifyFeature:async()=>true,invalidate(){},subscribe:()=>()=>{}};
+ const client=createWellnessClient(session,'fixture',async()=>{sent++;return Response.json({ok:true,data:{saved:true}});},()=>'key');
+ const press=()=>client.write({command:'save-day',profileId:'p',day:on('2026-01-21',{weightG:180000}),expected:0});
+ a.deepEqual(await Promise.all([press(),press()]),[{saved:true},null]);a.equal(sent,1);
 });

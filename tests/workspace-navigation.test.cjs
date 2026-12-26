@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
-const {festivalList,workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyDepth,profileSlugs}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
+const {festivalList,workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyMark,stepsToPreviousScreen,profileSlugs}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
 const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
 const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
 const {plannerLines,todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
@@ -63,7 +63,32 @@ test('unavailable overview never fabricates zero counts',()=>{assert.equal(today
 test('verified empty overview displays real zero counts',()=>{assert.deepEqual(todayPrioritySummary({overdue:{total:0,items:[]},today:{total:0,items:[]}}),{overdue:0,today:0,items:[],hidden:0});});
 test('counts reflect full bounded summary, overdue rows first, maximum five shown',()=>{const data={overdue:{total:9,items:['o1','o2','o3','o4']},today:{total:7,items:['t1','t2','t3','t4']}};const before=JSON.stringify(data);assert.deepEqual(todayPrioritySummary(data),{overdue:9,today:7,items:['o1','o2','o3','o4','t1'],hidden:11});assert.equal(JSON.stringify(data),before);});
 test('hidden count includes omitted upstream rows even when fewer than five shown',()=>{assert.deepEqual(todayPrioritySummary({overdue:{total:7,items:['a','b','c','d']},today:{total:0,items:[]}}),{overdue:7,today:0,items:['a','b','c','d'],hidden:3});});
-test('Back counts only in-app entries, so a directly opened page goes home instead of leaving',()=>{const first=historyDepth(null,null,'/news');assert.equal(first,0);const next=historyDepth(null,{depth:first,address:'/news'},'/notes');assert.equal(next,1);assert.equal(historyDepth(null,{depth:next,address:'/notes'},'/notes'),1);assert.equal(historyDepth({pccDepth:0},{depth:next,address:'/notes'},'/news'),0);for(const state of [{pccDepth:-1},{pccDepth:'9'},{}])assert.equal(historyDepth(state,null,'/news'),0);});
+// Follows addresses as the app does, keeping each entry's saved state.
+const visit=(addresses,previous=null)=>addresses.map(address=>{previous=historyMark(null,previous,address,resolve(address).id);return {pccDepth:previous.depth,pccStart:previous.start};});
+test('Back leaves the screen in one step, whatever was chosen on it',()=>{
+ const steps=addresses=>stepsToPreviousScreen(visit(addresses).at(-1));
+ assert.equal(steps(['/','/wellness']),1);
+ assert.equal(steps(['/','/news/sport','/wellness','/wellness/sample','/wellness/sample/7-days','/wellness/other/7-days']),4);
+ assert.equal(steps(['/','/planner','/planner/today','/planner/day/2026-12-25','/planner/task/a1']),4);
+ // The medical and doctor pages are screens of their own, although one shares the Wellness address.
+ assert.equal(steps(['/wellness/sample','/wellness/sample/7-days','/wellness/sample/medical']),1);
+ assert.equal(steps(['/wellness/sample','/wellness-doctor']),1);
+ assert.equal(steps(['/','/wellness/sample','/wellness/sample/medical','/wellness/other/medical']),2);
+ // The browser's own Back lands inside a stay, and that entry still knows where the stay began.
+ assert.equal(stepsToPreviousScreen(visit(['/','/news','/news/sport','/news/economy'])[2]),2);
+});
+test('Back goes home instead of leaving when the visitor arrived on this screen',()=>{
+ assert.deepEqual(visit(['/news','/news/sport','/news/economy']).map(stepsToPreviousScreen),[0,0,0]);
+ assert.deepEqual(visit(['#/news','/news','/notes']).map(stepsToPreviousScreen),[0,0,1]);
+ for(const state of [null,{},{pccDepth:-1},{pccDepth:'9'},{pccStart:3}])assert.equal(stepsToPreviousScreen(state),0);
+});
+test('an entry keeps its saved numbers, and one saved without a start steps back once',()=>{
+ const [,,saved]=visit(['/','/news','/news/sport']);
+ assert.deepEqual(historyMark(saved,null,'/news/sport','intelligence'),{depth:2,start:1,address:'/news/sport',screen:'intelligence'});
+ assert.equal(stepsToPreviousScreen({pccDepth:0}),0);assert.equal(stepsToPreviousScreen({pccDepth:4}),1);assert.equal(stepsToPreviousScreen({pccDepth:4,pccStart:9}),1);
+ const older=historyMark({pccDepth:4},null,'/news/sport','intelligence');
+ assert.equal(stepsToPreviousScreen(visit(['/news/economy'],older)[0]),2);
+});
 test('the planner lines stay silent during routine checks and never hide a failure',()=>{
  const none={overdue:{total:0},today:{total:0}},lines=(reading,options={})=>{const {banner,card}=plannerLines({data:none,pending:false,failure:null,...reading},{expired:false,troubled:false,asOf:'10:16 AM IST',...options});return [banner,card];};
  const normal=['Nothing due today.','Open tasks and goals · As of 10:16 AM IST'],trouble={troubled:true};
