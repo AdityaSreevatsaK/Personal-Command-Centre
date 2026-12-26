@@ -1,5 +1,5 @@
 // Logging a reading, or a whole day at once, and the list of readings with a time or tags.
-import React,{useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
+import React,{useEffect,useRef,useState,type FormEvent} from 'react';
 import {addSitting,averagePressure,readingsIn,removeSitting,timeInIndia,type LoggedReading} from '../../../../api/src/modules/health/wellness-log';
 import {MAX_SITTINGS,monthOf,TAGS,validPressure,type Pressure,type Sitting,type Tag,type WellnessDays} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
@@ -105,13 +105,12 @@ function what({bp,weightG,...sugars}:Sitting,own:Own){
  ];
 }
 const when=({day,sitting}:LoggedReading)=>formatDay(day.date)+(sitting.at?', '+sitting.at:'');
-export function LoggedReadings({client,write,data,own,from,today,period,periods,busy}:{client:WellnessClient;write:WellnessWrite;data:WellnessDays;own:Own;from:string;today:string;period:string;periods:ReactNode;busy:boolean}){
+export function LoggedReadings({client,write,data,own,from,today,period,busy}:{client:WellnessClient;write:WellnessWrite;data:WellnessDays;own:Own;from:string;today:string;period:string;busy:boolean}){
  const [tag,setTag]=useState<Tag|null>(null),[limit,setLimit]=useState(BATCH),[removing,setRemoving]=useState<Sitting|null>(null),save=useCheckedSave(client,write,()=>setRemoving(null));
  if(!data.days.some(day=>day.log))return null;
  const found=readingsIn(data.days,from,today,tag);
  const remove=({day,sitting}:LoggedReading)=>{const plan=removeSitting(day,sitting),expected=data.revisions[monthOf(day.date)]??0;void save(plan?{command:'save-day',profileId:data.profileId,...plan,expected}:{command:'delete-day',profileId:data.profileId,date:day.date,expected});};
  return <section className="wellness-panel" aria-label="Logged readings"><div className="wellness-heading"><h3>Logged readings</h3><small role="status">{found.length.toLocaleString('en-GB')} {found.length===1?'reading':'readings'}{tag&&' tagged '+TAG_NAMES[tag]}</small></div>
-  {periods}
   <div className="wellness-tags" role="group" aria-label="Show readings tagged"><span aria-hidden="true">Show readings tagged</span>{[null,...TAGS].map(of=><button key={of??'all'} type="button" aria-pressed={tag===of} onClick={()=>{setTag(of);setLimit(BATCH);}}>{of===null?'All':TAG_NAMES[of]}</button>)}</div>
   {found.length===0?<p className="wellness-hint">{tag?'No reading with this tag ':'No reading with a time or tags '}{period}.</p>:<ul className="wellness-readings">{found.slice(0,limit).map(reading=>{
    const {day,sitting}=reading,parts=what(sitting,own),title=when(reading);

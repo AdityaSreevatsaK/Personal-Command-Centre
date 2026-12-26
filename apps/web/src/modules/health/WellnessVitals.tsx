@@ -10,10 +10,10 @@ export const periodText=(range:WellnessRange)=>range==='all'?'since the first re
 export function PeriodSwitch({range,rangeHref}:{range:WellnessRange;rangeHref:(range:WellnessRange)=>string}){return <div className="wellness-segment" role="group" aria-label="Period">{RANGES.map(({value,label})=><ViewLink key={label} href={rangeHref(value)} selected={range===value}>{label}</ViewLink>)}</div>;}
 // The line under a graph. A note is a longer remark that applies only now and then.
 export function FactLine({facts,note,setupHref}:{facts:readonly Fact[];note?:string|undefined;setupHref:string}){
- return <div className="wellness-facts"><p>{facts.map(({text,link},i)=><span key={text}>{i>0&&' · '}{text}{link&&<>. <a href={setupHref}>{link}</a></>}</span>)}</p>{note&&<small>{note}</small>}</div>;
+ if(facts.length===0)return null;
+ return <div className="wellness-facts"><p>{facts.map(({text,link},i)=><span key={text}>{i>0&&' · '}{link?<a href={setupHref}>{text}</a>:text}</span>)}</p>{note&&<small>{note}</small>}</div>;
 }
 const PRESSURE=['systolic','diastolic'] as const;
-const hasSugar=(day:WellnessDay)=>SUGAR.some(({metric})=>day[metric]!==undefined);
 export const hasPressure=(day:WellnessDay)=>day.systolic!==undefined;
 export function Level({rating}:{rating:Rating}){return <span className="wellness-level" data-level={rating.level}>{rating.label}</span>;}
 export function Figure({label,value,detail,rating=null}:{label:string;value:string;detail?:string|undefined;rating?:Rating|null}){return <div className="wellness-figure"><dt>{label}</dt><dd>{value}{rating&&<Level rating={rating}/>}{detail&&<small>{detail}</small>}</dd></div>;}
@@ -35,14 +35,11 @@ export function PressureNotice({days,today,own}:{days:readonly WellnessDay[];tod
 }
 export function VitalCharts({days,range,today,period,own,setupHref}:{days:readonly WellnessDay[];range:WellnessRange;today:string;period:string;own:Own;setupHref:string}){
  const of=(metric:Vital,together:readonly Vital[])=>({series:buildSeries(days,metric,range,today,together),summary:summarise(days,metric,range,today),enters:carriedIn(days,metric,rangeStart(days,range,today,together),today)});
- const sugar=days.some(hasSugar),pressure=days.some(hasPressure),empty='No reading recorded '+period+'.';
- if(!sugar&&!pressure)return null;
- const level=(rating:Rating)=><Level rating={rating}/>;
+ const empty='No reading recorded '+period+'.',level=(rating:Rating)=><Level rating={rating}/>;
  const sugars=SUGAR.map(({metric,name,full})=>{const line=of(metric,SUGAR.map(kind=>kind.metric)),{latest}=line.summary;return {name:full,short:name,level:latest&&level(rateSugar(latest.value,metric,own)),...line};});
  const systolic=of('systolic',PRESSURE),diastolic=of('diastolic',PRESSURE),upper=systolic.summary.latest,lower=diastolic.summary.latest;
  const from=rangeStart(days,range,today),random=summarise(days,'rbs','all',today).latest,alone=latestPressure(days,today,own)?.alone;
- return <div className="wellness-charts">
-  {sugar&&<section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...sugars[0]!} others={sugars.slice(1)} metric="fbs" title="Blood sugar" empty={empty}/><FactLine facts={sugarFacts(days,own,from,today)} note={random?afterEating(random.value,own):undefined} setupHref={setupHref}/></section>}
-  {pressure&&<section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...systolic} level={upper&&lower&&level(ratePressure(upper.value,lower.value,own))} metric="systolic" title="Blood pressure" name="Systolic (upper)" others={[{name:'Diastolic (lower)',...diastolic}]} empty={empty}/><FactLine facts={pressureFacts(days,own,from,today)} note={alone?'One reading. A few over a week tell you more.':undefined} setupHref={setupHref}/></section>}
- </div>;
+ return <>
+   <section className="wellness-panel" aria-label="Blood sugar graph"><WellnessChart key={'sugar'+range} {...sugars[0]!} others={sugars.slice(1)} metric="fbs" title="Blood sugar" empty={empty}/><FactLine facts={sugarFacts(days,own,from,today)} note={random?afterEating(random.value,own):undefined} setupHref={setupHref}/></section>
+   <section className="wellness-panel" aria-label="Blood pressure graph"><WellnessChart key={'bp'+range} {...systolic} level={upper&&lower&&level(ratePressure(upper.value,lower.value,own))} metric="systolic" title="Blood pressure" name="Systolic (upper)" others={[{name:'Diastolic (lower)',...diastolic}]} empty={empty}/><FactLine facts={pressureFacts(days,own,from,today)} note={alone?'One reading. A few over a week tell you more.':undefined} setupHref={setupHref}/></section></>;
 }

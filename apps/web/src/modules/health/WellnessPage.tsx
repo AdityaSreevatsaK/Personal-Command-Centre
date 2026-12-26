@@ -16,7 +16,7 @@ import {WellnessMedicalPanel} from './WellnessMedicalPanel';
 import {blocked,ProfileForm,useCheckedSave,WriteNotice} from './WellnessForms';
 import './wellness.css';
 type Page='records'|'medical'|'entries'|'setup';
-const HEADS:Readonly<Record<Page,readonly [string,string]>>={records:['Wellness','Weight, steps, blood sugar and blood pressure'],medical:['Ailments and medicines','Private records for each profile'],entries:['All entries','Every recorded day and logged reading'],setup:['Height, targets and import','Used for BMI, the target lines and your own ranges']};
+const HEADS:Readonly<Record<Page,readonly [string,string]>>={records:['Wellness','Weight, steps, blood sugar and blood pressure'],medical:['Ailments and medicines','Private records for each profile'],entries:['All entries','Every recorded day, logged reading and run of steps'],setup:['Height, targets and import','Used for BMI, the target lines and your own ranges']};
 const PAGES:Readonly<Record<Page,string>>={records:'health',medical:'health-medical',entries:'health-entries',setup:'health-setup'};
 type Reading<T>=Readonly<{data:T|null;failure:string|null;fresh:boolean}>;
 // Reads again when the version changes and keeps the last values until then. A
@@ -76,7 +76,7 @@ export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
    {adding&&free&&<div className="wellness-panel"><ProfileForm slot={free} busy={busy} onSave={name=>saveName(free,name)} onCancel={()=>setAdding(false)}/></div>}
    {reading.failure&&<Failed reason={reading.failure} retry={retry}/>}
    {page==='records'&&<PressureNotice days={days.data?.days??[]} own={selected} today={today}/>}
-   {/* The workout card goes here: under the pressure notice, above the period and the graphs. */}
+   {/* WORKOUT CARD: its one place, for page==='records', as a direct child of .wellness. Until it is mounted nothing is rendered here. */}
    {page==='medical'?medical.data?<WellnessMedicalPanel key={selected.id} client={client} write={write} data={medical.data} fresh={medical.fresh}/>:!medical.failure&&<Loading/>
     :!shown?!days.failure&&<Loading/>:page==='entries'?<WellnessEntries key={selected.id} {...shown} {...periods}/>:page==='setup'?<WellnessSetup key={selected.id} {...shown}/>:<WellnessRecords key={selected.id} {...shown} {...periods} setupHref={address(slug!,'all','setup')!}/>}
    {page==='records'&&(shown||days.failure)&&<nav className="wellness-links" aria-label="More in Wellness">{(['entries','medical'] as const).map(to=><a key={to} className="wellness-link" href={address(slug!,'all',to)!}>{HEADS[to][0]}</a>)}<a className="wellness-link" href={workspaceHref('health-doctor')!}>Doctor visit</a><a className="wellness-link" href={address(slug!,'all','setup')!}>{HEADS.setup[0]}</a></nav>}</>}

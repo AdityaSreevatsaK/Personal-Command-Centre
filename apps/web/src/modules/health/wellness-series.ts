@@ -5,7 +5,7 @@ import {HEIGHT_MM,METRICS,monthOf,RANGE_LIMITS,RBS_RANGE,validReading,type OwnRa
 export type WellnessRange=7|30|90|'all';
 export type SeriesPoint=Readonly<{from:string;to:string;value:number|null;recorded:number}>;
 export type Series=Readonly<{unit:'day'|'week'|'month';points:readonly SeriesPoint[];recorded:number;total:number}>;
-export type Summary=Readonly<{latest:Readonly<{date:string;value:number}>|null;change:number|null;average:number|null;recorded:number}>;
+export type Summary=Readonly<{latest:Readonly<{date:string;value:number}>|null;average:number|null;recorded:number}>;
 export const sameDay=(a:WellnessDay|null,b:WellnessDay|null)=>METRICS.every(metric=>(a?.[metric]??null)===(b?.[metric]??null));
 // The save a day form may send. `seen` is the saved day the person had in front
 // of them; if it has changed since, nothing is sent until they have seen it.
@@ -159,11 +159,11 @@ export function ratePressure(systolic:number,diastolic:number,own:Own={}):Rating
 // The newest pressure, whatever its age. `alone`: it is outside the good band and nothing else
 // was read in the 7 days ending on its date; two readings taken together are not alone.
 // `again`: it is very high and from today or yesterday, so measuring again is still useful.
-export type LatestPressure=Readonly<{date:string;systolic:number;diastolic:number;rating:Rating;alone:boolean;again:boolean}>;
+export type LatestPressure=Readonly<{date:string;systolic:number;diastolic:number;alone:boolean;again:boolean}>;
 export function latestPressure(days:readonly WellnessDay[],today:string,own:Own={}):LatestPressure|null{
  const day=days.filter(({systolic})=>systolic!==undefined).at(-1);if(!day)return null;
  const {date,systolic,diastolic}=day,rating=ratePressure(systolic!,diastolic!,own),read=days.filter(x=>x.date>=addDays(date,-6)&&x.date<=date).flatMap(everyReading).flatMap(({bp})=>bp??[]).length;
- return Object.freeze({date,systolic:systolic!,diastolic:diastolic!,rating,alone:rating.level!=='good'&&rating!==VERY_HIGH&&read===1,again:rating===VERY_HIGH&&date>=addDays(today,-1)});
+ return Object.freeze({date,systolic:systolic!,diastolic:diastolic!,alone:rating.level!=='good'&&rating!==VERY_HIGH&&read===1,again:rating===VERY_HIGH&&date>=addDays(today,-1)});
 }
 // Centimetres with at most one decimal, stored as millimetres.
 export function parseHeight(text:string):number|null{const s=text.trim();if(!/^\d{2,3}(?:\.\d)?$/.test(s))return null;const mm=Math.round(Number(s)*10);return mm>=HEIGHT_MM.min&&mm<=HEIGHT_MM.max?mm:null;}
@@ -190,7 +190,7 @@ export const formatPressureRange=({systolic,diastolic}:PressureRange)=>systolic.
 // Plain arithmetic over recorded days only.
 export function summarise(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string):Summary{
  const values=inRange(days,metric,rangeStart(days,range,today),today),latest=values.at(-1)??null;
- return Object.freeze({latest,change:values.length>1?latest!.value-values[0]!.value:null,average:values.length?mean(values.map(x=>x.value)):null,recorded:values.length});
+ return Object.freeze({latest,average:values.length?mean(values.map(x=>x.value)):null,recorded:values.length});
 }
 // Even, round axis marks. Steps start at zero; weight frames the recorded values.
 export function axisTicks(points:readonly SeriesPoint[],metric:WellnessMetric,include:readonly number[]=[]):readonly number[]{

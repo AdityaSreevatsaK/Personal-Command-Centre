@@ -425,24 +425,25 @@ test('sugar and pressure points are real readings over any period, never weekly 
  for(const [metric,value] of [['fbs',x=>x[1]-20],['systolic',x=>x[1]],['diastolic',x=>x[2]]])a.deepEqual(buildSeries(days,metric,'all',today).points.filter(point=>point.value!==null).map(point=>[point.from,point.to,point.value]),read.map(x=>[x[0],x[0],value(x)]),metric);
  a.deepEqual(headline(summarise(days,'systolic','all',today),'systolic'),{value:122,note:'29 Jun 2026',average:125});
 });
-test('the line under each graph states saved facts, names an older day and says what is not set',()=>{
- const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-12-24',from='2026-12-18',said=facts=>facts.map(({text,link})=>link?text+' > '+link:text),range=(low,high)=>({low,high});
+test('the line under each graph states saved facts, names an older day and links to what is not set',()=>{
+ const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-12-24',from='2026-12-18',general='Levels follow a general guide, not medical advice',said=facts=>facts.map(({text,link})=>(link?'> ':'')+text),range=(low,high)=>({low,high});
  const body=(heightMm,targetWeightG)=>({heightMm,targetWeightG}),weight=(days,own)=>said(weightFacts(days,own,from,today)),weighed=weightG=>[day('2026-12-20',{weightG})];
  a.deepEqual(weight(weighed(64000),body(1700,62000)),['BMI 22.1, Healthy','2 kg above target']);
  a.deepEqual([61500,62000,62004].map(grams=>weight(weighed(grams),body(1700,62000))[1]),['0.5 kg below target','At target','At target']);
- a.deepEqual(weight(weighed(64000),body(null,null)),['No height set > Set height to see BMI','No target weight set > Set target weight']);
+ a.deepEqual(weight(weighed(64000),body(null,null)),['> Set height to see BMI','> Set a target weight']);
  a.deepEqual(weight([day('2026-12-01',{weightG:64000}),day('2026-12-20',{steps:1})],body(1700,62000)),['Last weighed on 1 Dec 2026','BMI 22.1, Healthy','2 kg above target']);
  a.deepEqual(weight([day('2026-12-20',{steps:1})],body(1700,62000)),['Add a weight to see BMI','Target 62 kg']);
  const walked=dates=>dates.map(date=>day('2026-12-'+date,{steps:8000})),steps=(days,target=8000)=>said(stepFacts(days,target,today));
  a.deepEqual(steps(walked(['10','11','12','23'])),['Target streak: 1 day','Longest: 3 days']);
  a.deepEqual(steps(walked(['10','11'])),['Target streak up to 11 Dec 2026: 2 days','Longest: 2 days']);
- a.deepEqual([steps(walked(['23']),9000),steps(walked(['23']),null),steps(weighed(64000))],[['Target streak: 0 days','Longest: none yet'],['No step target set > Set step target'],['Target 8,000 steps a day']]);
+ a.deepEqual([steps(walked(['23']),9000),steps(walked(['23']),null),steps(weighed(64000))],[['Target streak: 0 days','Longest: none yet'],['> Set a step target to see your streak'],['Target 8,000 steps a day']]);
  const own={rbsRange:range(80,140),ranges:{fbs:range(80,110),pp:range(100,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}},sugar=(days,mine=own)=>said(sugarFacts(days,mine,from,today)),pressure=(systolic,diastolic,mine=own,date='2026-12-20')=>said(pressureFacts([day(date,{systolic,diastolic})],mine,from,today));
  a.deepEqual([sugar([day('2026-12-20',{fbs:110,pp:100})]),sugar([day('2026-12-20',{fbs:95})]),sugar([])],[['All latest readings in your range'],['Latest reading in your range'],[]]);
+ a.deepEqual(sugar([day('2026-12-02',{pp:120}),day('2026-12-20',{fbs:95})]),['All latest readings in your range','Post meal (PP) from 2 Dec 2026']);
  // One kind out of range, without a range or read before the period is named by itself, never hidden by the others.
  a.deepEqual(sugar([day('2026-12-02',{pp:120}),day('2026-12-20',{fbs:111,rbs:79})]),['Fasting (FBS): above your range','Post meal (PP) on 2 Dec 2026: in your range','Random (RBS): below your range']);
- a.deepEqual(sugar([day('2026-12-20',{fbs:95,pp:120})],{ranges:{fbs:own.ranges.fbs}}),['Fasting (FBS): in your range','Post meal (PP): no range of your own set > Set PP range']);
- a.deepEqual([sugar([day('2026-12-20',{fbs:95})],{}),pressure(120,80,{})],[['No range of your own set > Set your range'],['No range of your own set > Set your range']]);
+ a.deepEqual(sugar([day('2026-12-20',{fbs:95,pp:120})],{ranges:{fbs:own.ranges.fbs}}),['Fasting (FBS): in your range','Post meal (PP): by the general guide']);
+ a.deepEqual([sugar([day('2026-12-20',{fbs:95})],{}),pressure(120,80,{})],[[general],[general]]);
  a.deepEqual([pressure(130,84),pressure(131,60),pressure(120,60),pressure(120,80,own,'2026-12-02')],[['Latest reading in your range'],['Latest reading above your range'],['Latest reading below your range'],['Latest reading, 2 Dec 2026, in your range']]);
 });
 test('the doctor sheet lists every reading in the chosen dates, both ends included, and nothing outside them',()=>{
