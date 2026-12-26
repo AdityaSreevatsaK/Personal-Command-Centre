@@ -2,11 +2,11 @@ import React,{useRef,useState,type FormEvent} from 'react';
 import {WORKOUT_LIMITS,type Exercise} from '../../../../api/src/modules/health/workouts';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
 import {blocked,ChangedNotice,ConfirmDelete,useCheckedSave,useOpeningFocus} from './WellnessForms';
-import {movementOf,type LibraryEntry} from './workout-library';
+import {movementOf,startingTarget,type LibraryEntry} from './workout-library';
 import {FELT,targetText,UNIT_NAMES} from './workout-model';
 import {oddTarget} from './workout-outliers';
 import {readTarget,TargetFields,targetInputs,type PlanProps} from './WorkoutsPlan';
-const BLANK:Exercise={name:'',muscles:'',equipment:'',unit:'reps',side:'',load:'body',target:{sets:2,low:8,high:10,loadG:null},level:'',how:'',safety:'',progression:''};
+const BLANK:Exercise={name:'',muscles:'',equipment:'',unit:'reps',side:'',load:'body',target:startingTarget('reps',''),level:'',how:'',safety:'',progression:''};
 const FACTS=[['muscles','Muscles'],['equipment','Equipment'],['how','How to do it'],['safety','Safety'],['progression','To progress']] as const;
 const SIDE_WORDS={'':'Both together',arm:'Each arm',leg:'Each leg',side:'Each side'},LOADS={body:'No weight',weight:'Weight in kg'},LEVELS={'':'Not noted',...FELT};
 function ExerciseForm({profileId,client,write,fresh,id,entry,onDone}:PlanProps&{id:string;entry:LibraryEntry|null;onDone:(id:string)=>void}){

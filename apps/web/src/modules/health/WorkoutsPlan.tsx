@@ -17,7 +17,7 @@ export function readTarget(typed:TargetText,name:string):Target|Readonly<{wrong:
  if(sets===null)return {wrong:'sets',text:name+': enter the sets as a whole number from 1 to '+WORKOUT_LIMITS.targetSets+'.'};
  if(low===null)return {wrong:'low',text:name+': enter a whole number of 1 or more.'};
  if(high===null||high<low)return {wrong:'high',text:name+': the second number must be '+low+' or more.'};
- if(loadG===undefined)return {wrong:'load',text:name+': enter the weight in kg, for example 4 or 2.5, or leave it empty.'};
+ if(loadG===undefined)return {wrong:'load',text:name+': enter the weight in kg, for example 7.5 or 12, or leave it empty.'};
  return {sets,low,high,loadG};
 }
 export function TargetFields({id,typed,unit,weighted,onChange}:{id:string;typed:TargetText;unit:string;weighted:boolean;onChange:(change:Partial<TargetText>)=>void}){

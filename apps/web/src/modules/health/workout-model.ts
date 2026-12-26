@@ -20,12 +20,12 @@ export const kilos=(grams:number)=>kilograms(grams)+' kg';
 export const rangeText=({low,high}:Target)=>low===high?String(low):low+'–'+high;
 export const aimText=(target:Target,movement:Counted)=>rangeText(target)+' '+counted(target.high,movement);
 export const amountText=(value:number,loadG:number|null,movement:Counted)=>value+' '+counted(value,movement)+(loadG===null?'':', '+kilos(loadG));
-// "2 sets of 10–12 reps each arm, 4 kg", or "2–3 climbs" for a single go.
+// "3 sets of 5–6 reps each leg, 7.5 kg", or "1 climb" for a single go.
 export function targetText({target,...movement}:Readonly<{target:Target}>&Counted&Pick<Movement,'load'>):string{
  const aim=aimText(target,movement),weight=target.loadG!==null?', '+kilos(target.loadG):movement.load==='weight'?', weight not set':'';
  return (movement.unit==='climbs'&&target.sets===1?aim:plural(target.sets,'set')+' of '+aim)+weight;
 }
-// "12 and 11 reps, 4 kg". Differing weights are named set by set.
+// "6 and 5 reps, 7.5 kg". Differing weights are named set by set.
 export function doneText(item:SessionItem):string{
  const sets=doneSets(item),[first]=sets;if(!first)return 'Nothing logged';
  const words=counted(sets.length===1?first.value:2,item),{loadG}=first;
@@ -105,7 +105,7 @@ export const ACTIONS:Readonly<Record<Discomfort['action'],string>>={'carried-on'
 export const FELT={easy:'Easy',right:'About right',hard:'Hard'} as const;
 export const PLACES=['Neck','Shoulder','Upper back','Lower back','Chest','Elbow','Wrist','Hand','Hip','Thigh','Knee','Shin','Calf','Ankle','Foot','Other'] as const;
 export const SIDES=['Left','Right','Both'] as const;
-// One text holds the place and its side, such as "Left wrist".
+// One text holds the place and its side.
 export const placeText=(place:string,side:string)=>side==='Both'?place+', both sides':side?side+' '+place.toLowerCase():place;
 export function readPlace(text:string):Readonly<{place:string;side:string}>{
  for(const place of PLACES)for(const side of ['',...SIDES])if(placeText(place,side)===text)return {place,side};

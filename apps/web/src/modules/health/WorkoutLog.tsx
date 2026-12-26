@@ -74,14 +74,14 @@ export function WorkoutLog({keeper,auto,library,sessions,today,finish,onLeave}:P
  function log(sure:boolean){
   const value=wholeNumber(box.value,1,WORKOUT_LIMITS.amount),load=typedLoad(box.load,WORKOUT_LIMITS.loadG),wrong=(text:string,field:string)=>{setError(text);dock.current?.querySelector<HTMLInputElement>('[data-field='+field+']')?.focus();};
   if(value===null){wrong('Enter a whole number of 1 or more, or skip the set.','value');return;}
-  if(load===undefined){wrong('Enter the weight in kg, for example 4 or 2.5.','load');return;}
+  if(load===undefined){wrong('Enter the weight in kg, for example 7.5 or 12.','load');return;}
   if(!sure&&asks(oddSet(item!,last?.item??null,value,load,{value:'value',load:'load'})))return;
   change(confirmSet(session!,current,at,value,load));settle();
   if(auto&&editing===null)setRested(Date.now());
   setSaid('Set '+(at+1)+' logged: '+amountText(value,load,item!));
  }
  const act=(next:Session,text:string)=>{change(next);settle();setSaid(text);};
- const resting=ticking!==null&&rested!==null&&<span>Resting <b className="wk-clock"><Ticking text={()=>clock(rested)}/></b>, usual 60–90 s</span>;
+ const resting=ticking!==null&&rested!==null&&<span>Resting <b className="wk-clock"><Ticking text={()=>clock(rested)}/></b></span>;
  const finishing=next<0,forward=()=>{if(finishing)open({kind:'finish'});else go(next);};
  return <>{above}<div className="wk-session"><div className="wk-main"><section className="wellness-panel wk-now" aria-label={item.name}><div className="wellness-heading"><h3 ref={heading} tabIndex={-1}>{item.name}</h3><Pill status={status}/></div>
    <div><p className="wk-target">{item.added?'Usual target':'Planned'}: {targetText(item)}</p>{last&&<p className="wellness-hint">Last time, {shortDate(last.date)}: {doneText(last.item)}</p>}</div>

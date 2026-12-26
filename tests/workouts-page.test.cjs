@@ -8,7 +8,7 @@ const {createWorkoutsClient}=require('../.build/apps/web/src/modules/health/work
 const {BUILT_IN,libraryOf}=require('../.build/apps/web/src/modules/health/workout-library');
 const model=require('../.build/apps/web/src/modules/health/workout-model');
 const sql=name=>fs.readFileSync(path.join(__dirname,'..','migrations',name),'utf8'),today=wellnessToday(Date.now()),month=today.slice(0,7),library=libraryOf([]);
-const squats=BUILT_IN[0],lines=[{exerciseId:squats.id,name:squats.data.name,unit:'reps',side:'',load:'body',target:{sets:2,low:8,high:10,loadG:null}}],template={id:'t1',name:'Sample A',lines};
+const squats=BUILT_IN.find(({data})=>data.name==='Chair squats'),lines=[{exerciseId:squats.id,name:squats.data.name,unit:'reps',side:'',load:'body',target:{sets:2,low:5,high:9,loadG:null}}],template={id:'t1',name:'Sample A',lines};
 const until=async(done,what)=>{for(let i=0;i<400;i++){if(done())return;await new Promise(next=>setTimeout(next,5));}a.fail('Timed out: '+what);};
 // The real server records over an in-memory database, behind a connection each test can disturb.
 async function fixture(t,{table=true}={}){
@@ -127,7 +127,7 @@ test('a saved workout and a running one keep their own copy after plan and exerc
  const f=await fixture(t),week=['t1',null,null,null,null,null,'rest'],write=command=>f.wellness.write({profileId:f.id,...command});
  a.ok(await write({command:'save-workout-plan',plan:{templates:[template],week},expected:0}));
  const keeper=f.begin();f.done(keeper,0,0,8);await f.settled(keeper);const [before]=(await f.load()).months.sessions;
- a.ok(await write({command:'save-workout-plan',plan:{templates:[{...template,name:'Renamed',lines:[{...lines[0],target:{sets:5,low:20,high:30,loadG:4000}}]}],week},expected:1}));
+ a.ok(await write({command:'save-workout-plan',plan:{templates:[{...template,name:'Renamed',lines:[{...lines[0],target:{sets:5,low:20,high:30,loadG:7500}}]}],week},expected:1}));
  a.ok(await write({command:'save-workout-exercise',id:squats.id,data:{...squats.data,name:'Own name',unit:'seconds'},expected:0}));
  const read=await f.load();a.deepEqual(read.months.sessions,[before]);a.deepEqual(f.client.current(read.months).sessions,[before]);
  f.done(keeper,0,1,9);await f.settled(keeper);const [{data}]=(await f.load()).months.sessions;

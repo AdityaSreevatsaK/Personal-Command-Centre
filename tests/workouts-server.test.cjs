@@ -32,7 +32,7 @@ async function fixture(t,{table=true}={}){
  return f;
 }
 const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
-const move=(exerciseId='b01',more)=>({exerciseId,name:'Sample move',unit:'reps',side:'',load:'body',...more}),target=(sets=2,loadG=null)=>({sets,low:8,high:10,loadG});
+const move=(exerciseId='b01',more)=>({exerciseId,name:'Sample move',unit:'reps',side:'',load:'body',...more}),target=(sets=2,loadG=null)=>({sets,low:5,high:9,loadG});
 const template=(id,name,sets=2)=>({id,name,lines:[{...move(),target:target(sets)}]});
 const plan=(sets=2)=>({templates:[template('t1','Sample A',sets),template('t2','Sample B')],week:['t1',null,'t1',null,'t2',null,'rest']});
 const exercise=name=>({name,muscles:'',equipment:'',unit:'reps',side:'',load:'body',target:target(),level:'easy',how:'Slowly.\nStop when unsteady.',safety:'',progression:''});
@@ -65,16 +65,16 @@ test('plan versions: one a day, a change taken back leaves none, and the newest 
 });
 test('an unconfirmed set can never be stored as done, and nothing else half filled is accepted',async t=>{
  const f=await fixture(t),before=f.stored(),put=(sets,more,item)=>f.save('save-session',{id:uuid(1),data:session('2026-03-04',sets,more,item)});
- for(const bad of [set('done'),set('done',0),set('done',null,4000),set('open',9),set('skipped',9),set('open',null,4000),set('planned'),{planned:true,state:'done',value:9}])a.equal(await put([set('done',9),bad]),400,JSON.stringify(bad));
+ for(const bad of [set('done'),set('done',0),set('done',null,7500),set('open',9),set('skipped',9),set('open',null,7500),set('planned'),{planned:true,state:'done',value:9}])a.equal(await put([set('done',9),bad]),400,JSON.stringify(bad));
  a.equal(await put([set('done',9)],{date:'2026-03-05'}),400,'tomorrow');
  const now=Date.parse('2026-03-04T06:00:00Z');for(const startedAtMs of [now+11*60000,8.64e15,8.64e15+1])a.equal(await put([set('done',9)],{startedAtMs}),400,'a start still to come');
  a.equal(await put([set('done',9)],{},{discomfort:[{kind:'joint',place:'',severity:'mild',lasted:'',resolved:'yes',action:'stopped'}]}),400);
  a.equal(await f.save('save-stairs',{date:'2026-03-05',climbs:2}),400);
  // Ids stay readable in the database, so one that says something is refused. A plan sends no versions.
- for(const id of ['2026-03-04','my-knee-exercise'])for(const [command,data] of [['save-session',session('2026-03-04',[])],['save-exercise',exercise('Sample')]])a.equal(await f.save(command,{id,data}),400,id);
+ for(const id of ['2026-03-04','my-own-exercise'])for(const [command,data] of [['save-session',session('2026-03-04',[])],['save-exercise',exercise('Sample')]])a.equal(await f.save(command,{id,data}),400,id);
  a.equal(await f.save('save-plan',{plan:{...plan(),versions:[]}}),400);a.equal(await f.save('save-plan',{plan:{...plan(),week:[...plan().week.slice(1),'gone']}}),400);
  a.equal(f.stored(),before);
- a.equal(await put([set('done',9,4000),set('open'),set('skipped')],{startedAtMs:now+9*60000}),200);
+ a.equal(await put([set('done',9,7500),set('open'),set('skipped')],{startedAtMs:now+9*60000}),200);
 });
 test('a stale, unknown, withdrawn or overtaken save stores nothing, and each has its own answer',async t=>{
  const f=await fixture(t),data=session('2026-03-04',[set('done',9)]),id=uuid(1);
@@ -166,17 +166,17 @@ test('a full store is refused by name, and years of plan changes still fit',asyn
  const note='x'.repeat(1200),items=Array.from({length:30},()=>({...session('2026-03-01',Array(10).fill(set('done',9))).items[0],note}));
  a.equal(await f.save('save-session',{id:uuid(2),data:{...session('2026-03-01',[]),items}}),409,'too large for one record');
  f.db.exec("DELETE FROM wellness_workout WHERE id GLOB 'x*'");
- // Six workouts with long names, changed on seventy days.
- const big=n=>{const templates=Array.from({length:6},(_,i)=>({id:uuid(i),name:'Sample workout with a long name '+i,lines:Array.from({length:8},()=>({...move(uuid(50)),target:target(1+n%3)}))}));return {templates,week:[...templates.map(x=>x.id),'rest']};};
+ // Seven workouts with long names, changed on seventy days.
+ const big=n=>{const templates=Array.from({length:7},(_,i)=>({id:uuid(i),name:'Sample workout with a long name '+i,lines:Array.from({length:8},()=>({...move(uuid(50)),target:target(1+n%3)}))}));return {templates,week:templates.map(x=>x.id)};};
  for(let i=0;i<70;i++){f.today=new Date(Date.UTC(2026,2,4+i)).toISOString().slice(0,10);a.equal(await f.save('save-plan',{plan:big(i)},i),200,String(i));}
  const {data}=(await f.base()).plan;a.equal(data.versions.length,60);a.deepEqual(plannedOn(data,'2026-05-11'),{kind:'workout',templateId:uuid(0),name:'Sample workout with a long name 0',sets:24});
 });
 test('a plan that differs every week keeps saving, and only its oldest versions go',async t=>{
- const f=await fixture(t),weekly=(n,lines=8)=>{const templates=Array.from({length:7},(_,i)=>({id:uuid(i),name:'Week '+n+' strength and stairs '+i,lines:Array.from({length:lines},()=>({...move(uuid(50)),target:target(3)}))}));return {templates,week:templates.map(x=>x.id)};};
+ const f=await fixture(t),weekly=(n,lines=8)=>{const templates=Array.from({length:7},(_,i)=>({id:uuid(i),name:'Week '+n+' long sample workout '+i,lines:Array.from({length:lines},()=>({...move(uuid(50)),target:target(3)}))}));return {templates,week:templates.map(x=>x.id)};};
  const dates=Array.from({length:70},(_,i)=>new Date(Date.UTC(2026,2,4+7*i)).toISOString().slice(0,10));
  for(const [i,date] of dates.entries()){f.today=date;a.equal(await f.save('save-plan',{plan:weekly(i)},i),200,date);}
  const {data}=(await f.base()).plan,kept=data.versions.length;a.ok(kept>30&&kept<60,String(kept));
- a.deepEqual(data.versions.map(x=>x.from),dates.slice(-kept));a.equal(plannedOn(data,dates.at(-kept)).name,'Week '+(70-kept)+' strength and stairs 2');
+ a.deepEqual(data.versions.map(x=>x.from),dates.slice(-kept));a.equal(plannedOn(data,dates.at(-kept)).name,'Week '+(70-kept)+' long sample workout 2');
  const before=f.stored(),huge=weekly(70,20),lines=huge.templates[0].lines.map(line=>({...line,name:'x'.repeat(40)}));
  a.equal(await f.save('save-plan',{plan:{...huge,templates:huge.templates.flatMap((x,i)=>[{...x,lines},{...x,lines,id:uuid(20+i)}])}},70),409,'the plan alone is too large');a.equal(f.stored(),before);
 });
