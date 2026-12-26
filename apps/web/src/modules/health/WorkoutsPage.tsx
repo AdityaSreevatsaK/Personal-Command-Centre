@@ -56,7 +56,7 @@ export function WorkoutsPage({workouts,client,write,version,attempt,retry,profil
  const see=(id:string)=>{workouts.show(id);go('history');};
  const leave=(notice:string)=>{leaving.current=true;workouts.close();if(notice)showToast(notice);if(!goBack())navigate(href(),true);};
  if(read?.state==='unavailable'&&!opened)return <div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="workouts"/></span><h3>Workouts is not set up yet</h3><p>Its private storage has not been switched on. Your other Wellness records work as usual.</p><button type="button" onClick={retry}>Try again</button></div>;
- if(opened)return <WorkoutLog key={opened.keeper.id} keeper={opened.keeper} auto={opened.keeper.auto} library={data?.library??libraryOf([])} sessions={data?.sessions??[]} today={today} finish={opened.finish} onLeave={leave}/>;
+ if(opened)return <WorkoutLog key={opened.keeper.opening} keeper={opened.keeper} auto={opened.keeper.auto} library={data?.library??libraryOf([])} sessions={data?.sessions??[]} today={today} finish={opened.finish} onLeave={leave}/>;
  const failed=reading.failure&&<Failed reason={reading.failure} retry={retry}/>;
  if(!data||!ready||tab==='log')return failed||<Loading/>;
  // An earlier week may start in the month before, and its comparison needs the week before it.

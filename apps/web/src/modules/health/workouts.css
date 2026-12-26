@@ -57,7 +57,7 @@
 .wk-body{display:grid;gap:4px;align-content:start;font-size:12.5px}.wk-body span{color:var(--subtext);font-weight:600}.pcc-workspace .workouts .wk-body button{min-height:52px}
 .wk-dock-actions{display:flex;gap:8px}.wk-dock-actions>button.wk-big{flex:1 1 auto;min-width:0;padding-inline:12px}.wk-dock-actions>button{flex:none}
 .wk-panel{max-width:760px;width:100%;justify-self:center}
-.wk-dock form{display:grid;gap:10px;min-width:0}.wk-saving{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 8px;color:var(--subtext);font-size:13px}
+.wk-dock form{display:grid;gap:10px;min-width:0}.wk-saving{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 8px;color:var(--subtext);font-size:13px}.wk-saving>span:empty{margin-right:-8px}
 /* The bar along the bottom makes room for the log controls and returns afterwards. */
 .pcc-workspace:has(main>section:not([hidden])>.workouts[data-logging]) .ws-phone-bar{display:none}.pcc-workspace[data-theme]:has(main>section:not([hidden])>.workouts[data-logging]) .ws-body{padding-bottom:0}
 .wk-now :is(button,summary,textarea){scroll-margin-bottom:240px}
@@ -73,6 +73,8 @@
  .workouts .wellness-figures{grid-template-columns:repeat(2,minmax(0,1fr))}.workouts .wellness-figure:last-child:nth-child(odd){grid-column:1/-1}
 }
 @media(max-width:420px){.wk-bars li{grid-template-columns:92px minmax(0,1fr)}.wk-steppers{gap:8px}.wk-stepper>div{grid-template-columns:46px minmax(0,1fr) 46px}}
+/* The narrowest phones: room for the whole number between its two buttons. */
+@media(max-width:350px){.wk-steppers:has(.wk-body){grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}.wk-steppers:not(:has(.wk-body)){grid-template-columns:minmax(0,1fr)}.wk-steppers:not(:has(.wk-body)) .wk-stepper{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;align-items:center}.pcc-workspace .workouts .wk-body button{padding-inline:6px}.wk-now :is(button,summary,textarea){scroll-margin-bottom:270px}}
 /* The workout card. Its ground, its size and its one filled button set it apart from the white panels of readings. */
 .pcc-workspace main.ws-main>section>.wellness>section.wk-card{container-type:inline-size;gap:clamp(16px,2vw,24px);padding:clamp(16px,2.4vw,30px);border:2px solid var(--accent);border-radius:24px;background:var(--pale)}
 .wk-card p{margin:0}.wk-card-today,.wk-card-week{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;min-width:0}
@@ -89,5 +91,4 @@
 @container (max-width:699.98px){.wk-card-today>button{width:100%}}
 @container (min-width:700px){.wk-card-today>button{justify-self:start}}
 @media(max-width:700px){.wk-card-title .section-icon{width:44px;height:44px}.wk-card-title{gap:12px}.wk-card-today{gap:12px}}
-@media(min-width:900px){.pcc-workspace main.ws-main>section>.wellness>section.wk-card:not([data-state=none]){grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(28px,3.4vw,48px)}.wk-card-week{padding:0 0 0 clamp(28px,3.4vw,48px);border:0;border-left:1px solid var(--line)}
- .wk-card[data-state=none] .wk-card-today{grid-template-columns:minmax(0,1fr) auto;align-items:center}.wk-card[data-state=none] .wk-card-row{grid-column:1/-1}}
+@media(min-width:900px){.pcc-workspace main.ws-main>section>.wellness>section.wk-card{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(28px,3.4vw,48px)}.wk-card-week{padding:0 0 0 clamp(28px,3.4vw,48px);border:0;border-left:1px solid var(--line)}}

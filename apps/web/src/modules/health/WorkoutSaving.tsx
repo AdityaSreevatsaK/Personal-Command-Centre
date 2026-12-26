@@ -1,7 +1,7 @@
 // How far the background saving is, and the question when a record was changed elsewhere.
 import React from 'react';
 import type {Keeper} from './workout-keeper';
-const refusal=(status:number)=>status===409?'Not saved. There is no room for more in this record.':'Not saved. Check the values you entered.';
+const refusal=(status:number)=>status===409?'Not saved. There is no room for more in this record.':'Not saved. Check the values you entered, and the date and time of this device.';
 export function SaveLine<T>({keeper}:{keeper:Keeper<T>}){
  const {phase,refusal:status}=keeper.getSnapshot(),trouble=phase==='waiting'?'Not saved yet':phase==='refused'?refusal(status):'';
  // Only trouble is announced: "Saved" after every set would talk over the person.

@@ -46,7 +46,8 @@ export function decodeReceipt(v:unknown):WellnessReceipt{
  return {saved:true,imported:counts as ImportCounts};
 }
 export const refusals:Readonly<Record<number,string>>={400:'Not saved. Check the values and try again.',404:'Not saved. That record no longer exists, so this page has been refreshed.',409:'Not saved. This month is full: there is no room for more readings in it. Nothing was changed.',412:'Not saved. The record had changed since this page read it, so the page has been refreshed.'};
-const FULL_WORKOUTS='Not saved. There is no more room for this. Nothing was changed.';
+const LARGE_PLAN='Not saved. This plan is too large to store. Use fewer or shorter workouts, then save it again. Nothing was changed.',FULL_EXERCISES='Not saved. There is no room for more exercises of your own. Nothing was changed.';
+const refusalOf=(command:string,status:number)=>status!==409?refusals[status]:command==='save-workout-plan'?LARGE_PLAN:command==='save-workout-exercise'?FULL_EXERCISES:refusals[409];
 export type WellnessSend=(path:string,method:'PUT'|'POST',key:string,onSend:()=>void,body?:string)=>Promise<Readonly<{status:number;data:unknown}>>;
 // `verified` asks for the session scope before each request. Without it a request still carries this
 // session's own token, and the server checks the live session either way.
@@ -76,10 +77,10 @@ export function createWellnessClient(session:FeatureSession,instanceKey:string,t
   async write(command:WellnessCommand|WorkoutCommand){
    const {phase}=store.getSnapshot().write;if(phase!=='idle'&&phase!=='refused')return null;
    const body=JSON.stringify(command);let sent=false;
-   if(new TextEncoder().encode(body).length>MAX_COMMAND_BYTES){settle({phase:'refused',notice:refusals[400]!},false);return null;}
+   if(new TextEncoder().encode(body).length>MAX_COMMAND_BYTES){settle({phase:'refused',notice:command.command==='save-workout-plan'?LARGE_PLAN:refusals[400]!},false);return null;}
    settle({phase:'saving',notice:'Saving…'},false);
    try{
-    const key=newKey(),{status,data}=await send(WELLNESS_PATH,'PUT',key,()=>{sent=true;original=key;},body),refusal=status===409&&command.command.includes('workout')?FULL_WORKOUTS:refusals[status];
+    const key=newKey(),{status,data}=await send(WELLNESS_PATH,'PUT',key,()=>{sent=true;original=key;},body),refusal=refusalOf(command.command,status);
     if(refusal){original=null;settle({phase:'refused',notice:refusal},status!==400);return null;}
     const receipt=decodeReceipt(data);original=null;settle({phase:'idle',notice:'Saved.'},true);return receipt;
    }catch{

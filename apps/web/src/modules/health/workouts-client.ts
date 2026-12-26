@@ -35,7 +35,8 @@ export function decodeMonths(v:unknown,profileId:string,from:string,to:string):W
 }
 export function shiftMonth(month:string,by:number):string{const at=new Date(month+'-01T00:00:00Z');at.setUTCMonth(at.getUTCMonth()+by);return at.toISOString().slice(0,7);}
 // With `auto` a workout is saved in the background, as while it is logged. Otherwise only when asked.
-export type SessionKeeper=Keeper<Session>&Readonly<{id:string;profileId:string;auto:boolean}>;
+// `id` is the record's, and a new one once a workout deleted elsewhere is put back. `opening` stays the same.
+export type SessionKeeper=Keeper<Session>&Readonly<{id:string;opening:string;profileId:string;auto:boolean}>;
 // `at` orders a read against the saves of this page: what was saved after it began is newer.
 export type MonthsRead=WorkoutMonths&Readonly<{at:number}>;
 export type WorkoutsRead=Extract<WorkoutBase,{state:'unavailable'}>|Extract<WorkoutBase,{state:'ready'}>&Readonly<{months:MonthsRead}>;
@@ -64,13 +65,15 @@ const LOST='A workout is not saved yet.';
 type Held<K>={keeper:K;at:number;stored:unknown};
 // A workout is stored once it holds a confirmed set, or a record of discomfort.
 export const worthStoring=(session:Session)=>session.items.some(item=>item.discomfort.length>0||doneSets(item).length>0);
+// The server refuses a start in its future, so the device's clock is wrong and says nothing of use.
+const withoutClock=(session:Session,status:number):Session|null=>status===400&&session.startedAtMs!==null?{...session,startedAtMs:null}:null;
 export function createWorkoutsClient(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch,online:()=>boolean=()=>navigator.onLine,delays?:readonly number[]):WorkoutsClient{
  const store=createStore(0),known=new Map<string,WorkoutsRead>();let clock=0,opened:Opened|null=null,shown:string|null=null,held=false;
  const read=featureTransport(session,instanceKey,'health',path=>path.startsWith(WELLNESS_PATH+'/')&&/^\/[A-Za-z0-9_-]{1,128}\/workouts(?:\/\d{4}-\d{2}_\d{4}-\d{2})?$/.test(path.slice(WELLNESS_PATH.length)),transport);
  // Asking for the scope first would end the whole session, and with it the workout on the screen,
  // whenever the connection drops for a moment. The server still checks the session and its token.
  const send=createWellnessSend(session,instanceKey,transport,false);
- const sessions=new Map<string,Held<SessionKeeper>>(),climbs=new Map<string,Held<Keeper<number>>>();
+ const sessions=new Map<string,Held<SessionKeeper>>(),replaced=new Map<string,number>(),climbs=new Map<string,Held<Keeper<number>>>();
  const get=(profileId:string,suffix:string,signal:AbortSignal)=>readData(read,WELLNESS_PATH+'/'+profileId+'/workouts'+suffix,signal);
  async function months(profileId:string,from:string,to:string,signal:AbortSignal):Promise<MonthsRead>{
   const parts:Promise<WorkoutMonths>[]=[],at=++clock;
@@ -119,12 +122,15 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   if(typeof window!=='undefined')window[hold?'addEventListener':'removeEventListener']('beforeunload',warn);
  }
  function sessionKeeper(profileId:string,start:Saved<Session>|Session,auto:boolean):SessionKeeper{
-  const saved='revision' in start?start:null,data=saved?saved.data:start as Session,id=saved?.id??crypto.randomUUID(),old=sessions.get(id)?.keeper;
+  const saved='revision' in start?start:null,data=saved?saved.data:start as Session,opening=saved?.id??crypto.randomUUID(),old=sessions.get(opening)?.keeper;
   if(old?.unsaved())return old;
+  let id=opening,existed=false;
+  // A deleted workout never comes back under its old id: an old copy of it could then match again.
+  const renew=()=>{const held=sessions.get(id);sessions.delete(id);replaced.set(id,++clock);id=crypto.randomUUID();existed=false;if(held)sessions.set(id,held);};
   const port:KeeperPort<Session>={check,active,
-   put:(next,expected,key)=>put(next?{command:'save-workout-session',profileId,id,data:next,expected}:{command:'delete-workout-session',profileId,id,expected},key),
+   put(next,expected,key){if(expected>0)existed=true;else if(next&&existed)renew();return put(next?{command:'save-workout-session',profileId,id,data:next,expected}:{command:'delete-workout-session',profileId,id,expected},key);},
    newest:()=>newest<Session>(profileId,data.date,found=>{const now=found.sessions.find(x=>x.id===id);return {revision:now?.revision??0,data:now?.data??null};})};
-  return hold<Session,SessionKeeper>(sessions,id,onChange=>Object.freeze({...createKeeper<Session>(port,{...tries,onChange,stored:{revision:saved?.revision??0,data:saved?.data??null},data,auto,ready:worthStoring}),id,profileId,auto}));
+  return hold<Session,SessionKeeper>(sessions,id,onChange=>Object.freeze({...createKeeper<Session>(port,{...tries,onChange,stored:{revision:saved?.revision??0,data:saved?.data??null},data,auto,ready:worthStoring,mend:withoutClock}),get id(){return id;},opening,profileId,auto}));
  }
  return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,load,latest:(profileId:string)=>known.get(profileId)??null,
   open(profileId:string,start:Saved<Session>|Session,auto:boolean,finish=false){const keeper=sessionKeeper(profileId,start,auto);opened={keeper,finish};changed();return keeper;},
@@ -138,9 +144,9 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
    return hold<number,Keeper<number>>(climbs,name,onChange=>createKeeper<number>(port,{...tries,onChange,stored,data:stored.data,auto:true}));
   },
   current(found:MonthsRead){
-   const later=[...sessions.values()].filter(({keeper,at})=>keeper.profileId===found.profileId&&at>found.at).map(({keeper})=>({id:keeper.id,...keeper.getSnapshot().stored})),replaced=new Set(later.map(x=>x.id));
+   const later=[...sessions.values()].filter(({keeper,at})=>keeper.profileId===found.profileId&&at>found.at).map(({keeper})=>({id:keeper.id,...keeper.getSnapshot().stored})),newer=new Set(later.map(x=>x.id));
    const kept=later.flatMap(({id,revision:saved,data})=>data&&monthOf(data.date)>=found.from&&monthOf(data.date)<=found.to?[{id,revision:saved,data}]:[]);
-   return {...found,sessions:[...found.sessions.filter(x=>!replaced.has(x.id)),...kept].sort(bySessionDate)};
+   return {...found,sessions:[...found.sessions.filter(x=>!newer.has(x.id)&&(replaced.get(x.id)??0)<=found.at),...kept].sort(bySessionDate)};
   },
   unsaved:(profileId:string)=>[...sessions.values()].map(({keeper})=>keeper).filter(x=>x.profileId===profileId&&x.unsaved()),
   anyUnsaved,

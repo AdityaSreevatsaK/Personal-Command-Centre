@@ -91,6 +91,31 @@ test('a workout changed on another device stops the saving, loses nothing and wa
   a.deepEqual(values((await f.load()).months.sessions[0].data),choice==='mine'?[['done',10],['done',9]]:[['done',8],['done',5]]);a.deepEqual(values(keeper.getSnapshot().data),values((await f.load()).months.sessions[0].data));
  }
 });
+test('a workout deleted elsewhere is put back under a new id, and shown once',async t=>{
+ const f=await fixture(t),keeper=f.begin();f.done(keeper,0,0,8);await f.settled(keeper);const before=(await f.load()).months,[{id,revision}]=before.sessions;
+ a.ok(await f.wellness.write({command:'delete-workout-session',profileId:f.id,id,expected:revision}));
+ f.done(keeper,0,1,9);await until(()=>keeper.getSnapshot().theirs,'the answer');a.equal(keeper.getSnapshot().theirs.data,null);
+ keeper.choose('mine');await f.settled(keeper);f.done(keeper,0,1,10);await f.settled(keeper);
+ const {sessions}=(await f.load()).months;a.equal(sessions.length,1);a.notEqual(sessions[0].id,id);a.equal(keeper.id,sessions[0].id);a.deepEqual(values(sessions[0].data),[['done',8],['done',10]]);
+ // Also beside what was read before, and it opens as the same workout again.
+ a.deepEqual(f.client.current(before).sessions,sessions);f.done(keeper,0,0,7);a.equal(f.client.open(f.id,sessions[0],true),keeper);await f.settled(keeper);
+});
+test('a clock that is far ahead is left out of the workout, and nothing else is lost',async t=>{
+ const f=await fixture(t),keeper=f.client.open(f.id,model.startSession(template,today,Date.now()+3600000,library),true);
+ f.done(keeper,0,0,8);await f.settled(keeper);
+ a.deepEqual(f.puts().map(x=>x.body.data.startedAtMs!==null),[true,false]);a.notEqual(f.puts()[0].key,f.puts()[1].key);
+ const [{data}]=(await f.load()).months.sessions;a.equal(data.startedAtMs,null);a.deepEqual(values(data),[['done',8],['open',null]]);
+});
+test('a built-in exercise that was reset and changed again is saved from the revision that was read',async t=>{
+ const f=await fixture(t),{id,data}=squats,save=(name,expected)=>f.wellness.write({command:'save-workout-exercise',profileId:f.id,id,data:{...data,name},expected}),saved=async()=>(await f.load()).exercises[0];
+ a.ok(await save('First',0));a.ok(await f.wellness.write({command:'delete-workout-exercise',profileId:f.id,id,expected:1}));a.equal(await saved(),undefined);
+ a.ok(await save('Second',0));const {revision}=await saved();a.equal(revision,3);a.ok(await save('Third',revision));a.equal((await saved()).data.name,'Third');
+});
+test('a plan that is too large says so and suggests what to do',async t=>{
+ const f=await fixture(t),long=[...lines,...lines,...lines,...lines].flatMap(line=>Array(5).fill({...line,name:'x'.repeat(80)})),plan={templates:Array.from({length:14},(_,i)=>({id:'t'+i,name:'Sample '+i,lines:long})),week:Array(7).fill(null)};
+ a.equal(await f.wellness.write({command:'save-workout-plan',profileId:f.id,plan,expected:0}),null);
+ const {phase,notice}=f.wellness.getSnapshot().write;a.equal(phase,'refused');a.match(notice,/plan is too large.*fewer or shorter workouts/);
+});
 test('climbs of two days share a month record, so only its revision moves and no question is asked',async t=>{
  const f=await fixture(t),read=(await f.load()).months,keeper=f.client.stairs(f.id,today,read),day=today.endsWith('-01')?null:month+'-01';
  keeper.change(2);await f.settled(keeper);

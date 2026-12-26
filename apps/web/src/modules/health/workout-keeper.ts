@@ -34,9 +34,11 @@ type Options<T>=Readonly<{
  auto:boolean;
  // A new record is not stored until there is something to keep.
  ready?:(data:T)=>boolean;
+ // What to send instead of data that was refused, or null when nothing can be put right.
+ mend?:(data:T,status:number)=>T|null;
  onChange?:()=>void;newKey?:()=>string;delays?:readonly number[];
 }>;
-export function createKeeper<T>(port:KeeperPort<T>,{stored,data,auto,ready=()=>true,onChange=()=>{},newKey=()=>crypto.randomUUID(),delays=RETRY_AFTER}:Options<T>):Keeper<T>{
+export function createKeeper<T>(port:KeeperPort<T>,{stored,data,auto,ready=()=>true,mend=()=>null,onChange=()=>{},newKey=()=>crypto.randomUUID(),delays=RETRY_AFTER}:Options<T>):Keeper<T>{
  let state:KeeperState<T>={data,stored,phase:'idle',refusal:0,theirs:null},busy=false,asked=auto,failures=0,timer:ReturnType<typeof setTimeout>|undefined;
  let unclear:Readonly<{data:T|null;key:string}>|null=null;
  const set=(change:Partial<KeeperState<T>>)=>{state={...state,...change};onChange();};
@@ -70,6 +72,7 @@ export function createKeeper<T>(port:KeeperPort<T>,{stored,data,auto,ready=()=>t
     if(answer==='unknown'){unclear=sent;later();return;}
     // Certainly not saved. A later change is tried again under a new key.
     if(answer.refused===412||answer.refused===404){if(await onlyRevision())continue;return;}
+    const mended=state.data===null?null:mend(state.data,answer.refused);if(mended){set({data:mended});continue;}
     asked=auto;set({phase:'refused',refusal:answer.refused});return;
    }
    asked=auto;set({phase:'idle',refusal:0});
