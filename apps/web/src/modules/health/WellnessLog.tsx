@@ -6,6 +6,8 @@ import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {formatDay,formatPressure,formatValue,parseReading,parseWeight,ratePressure,rateSugar,TAG_NAMES,type Own} from './wellness-series';
 import {blocked,ConfirmDelete,useCheckedSave,useOpeningFocus} from './WellnessForms';
 import {Level} from './WellnessVitals';
+import {OddQuestion,useOddQuestion} from './OddQuestion';
+import {oddValues,slipHint,type OddField} from './wellness-outliers';
 import './wellness-log.css';
 const KINDS=[{kind:'bp',name:'Blood pressure'},{kind:'sugar',name:'Blood sugar'},{kind:'weight',name:'Weight'}] as const;
 type Kind=typeof KINDS[number]['kind'];
@@ -19,7 +21,7 @@ function toggled(tags:readonly Tag[],tag:Tag):readonly Tag[]{
 }
 function parsePressure([upper,lower]:readonly [string,string]):Readonly<{pair:Pressure|null;error:string}>{
  const systolic=parseReading(upper,'systolic'),diastolic=parseReading(lower,'diastolic');
- if(systolic===null||diastolic===null)return {pair:null,error:'Enter both blood pressure numbers as whole numbers, for example 120 and 80.'};
+ if(systolic===null||diastolic===null)return {pair:null,error:'Enter both blood pressure numbers as whole numbers, for example 120 and 80.'+(slipHint('systolic',upper)||slipHint('diastolic',lower))};
  return validPressure(systolic,diastolic)?{pair:[systolic,diastolic],error:''}:{pair:null,error:'The upper blood pressure number must be higher than the lower one.'};
 }
 const clock=(seconds:number)=>Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
@@ -27,6 +29,8 @@ export function LogForm({client,write,data,today,onDone}:{client:WellnessClient;
  const [kind,setKind]=useState<Kind>('bp'),[date,setDate]=useState(today),[time,setTime]=useState(()=>timeInIndia(Date.now())),[tags,setTags]=useState<readonly Tag[]>([]),[value,setValue]=useState(''),[error,setError]=useState('');
  const [step,setStep]=useState<'first'|'quiet'|'second'>('first'),[one,setOne]=useState<readonly [string,string]>(['','']),[two,setTwo]=useState<readonly [string,string]>(['','']),[left,setLeft]=useState(QUIET_SECONDS);
  const field=useOpeningFocus<HTMLInputElement>(),skip=useRef<HTMLButtonElement>(null),moved=useRef(false),save=useCheckedSave(client,write,onDone);
+ // What the question about odd values is for: which button asked, and whether it names the first pressure.
+ const {odd,withdraw,asks}=useOddQuestion(),[asked,setAsked]=useState({firstOnly:false,inFirst:false});
  const go=(next:typeof step)=>{moved.current=true;setError('');setStep(next);};
  useEffect(()=>{
   if(step!=='quiet')return;
@@ -43,39 +47,45 @@ export function LogForm({client,write,data,today,onDone}:{client:WellnessClient;
    if(!first.pair)return first.error;
    return second.pair?{bp:[first.pair,second.pair]}:second.error;
   }
-  if(kind==='weight'){const weightG=parseWeight(value);return weightG===null?'Enter the weight in kilograms, for example 72.4.':{weightG};}
-  const amount=parseReading(value,sugar.key);return amount===null?'Enter the blood sugar as a whole number in mg/dL, for example 95.':sugar.key==='fbs'?{fbs:amount}:sugar.key==='pp'?{pp:amount}:{rbs:amount};
+  if(kind==='weight'){const weightG=parseWeight(value);return weightG===null?'Enter the weight in kilograms, for example 72.4.'+slipHint('weightG',value):{weightG};}
+  const amount=parseReading(value,sugar.key);return amount===null?'Enter the blood sugar as a whole number in mg/dL, for example 95.'+slipHint(sugar.key,value):sugar.key==='fbs'?{fbs:amount}:sugar.key==='pp'?{pp:amount}:{rbs:amount};
  }
- function send(values:Omit<Sitting,'at'|'tags'>|string){
+ function send(values:Omit<Sitting,'at'|'tags'>|string,firstOnly:boolean,sure:boolean){
   if(typeof values==='string'){setError(values);return;}
   if(!date||date>today){setError('Choose a day that is not in the future.');return;}
   if(date===today&&time>timeInIndia(Date.now())){setError('Choose a time that is not in the future.');return;}
   const plan=addSitting(data.days.find(day=>day.date===date)??null,date,{at:time||null,tags,...values});
   if(!plan){setError('This day already holds '+MAX_SITTINGS+' readings, the most it can. Nothing was saved.');return;}
   setError('');
+  if(!sure){
+   const {bp=[],...others}=values,[inFirst=[],inSecond=[]]=bp.map(([systolic,diastolic])=>oddValues(data.days,date,{systolic,diastolic},false));
+   setAsked({firstOnly,inFirst:inFirst.length>0});
+   if(asks([...inFirst,...inSecond,...oddValues(data.days,date,others,false)]))return;
+  }
   void save({command:'save-day',profileId:data.profileId,...plan,expected:data.revisions[monthOf(date)]??0});
  }
+ const sendAll=(sure:boolean)=>send(reading(),false,sure),sendFirst=(sure:boolean)=>send(first.pair?{bp:[first.pair]}:first.error,true,sure);
  // Enter does what the main button does, so it never saves one reading by accident.
- const submit=(event:FormEvent)=>{event.preventDefault();if(kind==='bp'&&step==='first'){if(first.pair)go('quiet');else setError(first.error);}else send(reading());},firstOnly=()=>send(first.pair?{bp:[first.pair]}:first.error);
- const number=(label:string,text:string,onText:(text:string)=>void,ref?:typeof field)=><label>{label}<input ref={ref} inputMode={kind==='weight'?'decimal':'numeric'} autoComplete="off" maxLength={kind==='weight'?7:4} value={text} onChange={event=>onText(event.target.value)}/></label>;
- const pressure=(pair:readonly [string,string],set:(pair:readonly [string,string])=>void)=><div className="wellness-log-row">{number('Upper (systolic)',pair[0],text=>set([text,pair[1]]),field)}{number('Lower (diastolic)',pair[1],text=>set([pair[0],text]))}</div>;
+ const submit=(event:FormEvent)=>{event.preventDefault();if(kind==='bp'&&step==='first'){if(first.pair)go('quiet');else setError(first.error);}else sendAll(false);};
+ const number=(label:string,name:OddField,text:string,onText:(text:string)=>void,ref?:typeof field)=><label>{label}<input data-field={name} ref={ref} inputMode={kind==='weight'?'decimal':'numeric'} autoComplete="off" maxLength={kind==='weight'?7:4} value={text} onChange={event=>onText(event.target.value)}/></label>;
+ const pressure=(pair:readonly [string,string],set:(pair:readonly [string,string])=>void)=><div className="wellness-log-row">{number('Upper (systolic)','systolic',pair[0],text=>set([text,pair[1]]),field)}{number('Lower (diastolic)','diastolic',pair[1],text=>set([pair[0],text]))}</div>;
  const firstText=first.pair?.join('/')??'';
- return <form className="wellness-panel wellness-form wellness-log" aria-label="Log a reading" onSubmit={submit} noValidate><h3>Log a reading</h3>
-  <div className="wellness-segment" role="group" aria-label="Kind of reading">{KINDS.map(({kind:of,name})=><button key={of} type="button" aria-pressed={kind===of} disabled={step!=='first'} onClick={()=>{setKind(of);setValue('');setError('');}}>{name}</button>)}</div>
+ return <form className="wellness-panel wellness-form wellness-log" aria-label="Log a reading" onSubmit={submit} onChange={withdraw} noValidate><h3>Log a reading</h3>
+  <div className="wellness-segment" role="group" aria-label="Kind of reading">{KINDS.map(({kind:of,name})=><button key={of} type="button" aria-pressed={kind===of} disabled={step!=='first'} onClick={()=>{setKind(of);setValue('');setError('');withdraw();}}>{name}</button>)}</div>
   {kind==='bp'?<>
-   {step==='first'?pressure(one,setOne):<div className="wellness-quiet-minute"><div><small>First reading</small><strong>{firstText}</strong></div>{step==='quiet'&&<><div><small>Second reading in</small><strong role="timer" aria-live="off">{clock(left)}</strong></div><button ref={skip} type="button" onClick={()=>go('second')}>Take it now</button></>}</div>}
+   {step==='first'?pressure(one,setOne):<div className="wellness-quiet-minute"><div><small>First reading</small><strong>{firstText}</strong></div>{step==='quiet'&&<><div><small>Second reading in</small><strong role="timer" aria-live="off">{clock(left)}</strong></div><button ref={skip} type="button" onClick={()=>{withdraw();go('second');}}>Take it now</button></>}</div>}
    {step==='second'&&pressure(two,setTwo)}
    <p role="status" className="wellness-hint">{step==='first'?'In mmHg. A second reading is optional.':step==='quiet'?'A quiet minute before the second reading. You can skip it.':average?'Average of the two: '+formatPressure(...average)+'. Both readings are kept.':'Enter the second reading to see the average.'}</p>
-  </>:kind==='sugar'?<><div className="wellness-log-row">{number('Reading in mg/dL',value,setValue)}</div><p role="status" className="wellness-hint">Saved as {sugar.name}. The Fasting and After meal tags choose this.</p></>:<div className="wellness-log-row">{number('Weight in kg',value,setValue)}</div>}
-  <div className="wellness-tags" role="group" aria-label="Tags, optional"><span aria-hidden="true">Tags, optional</span>{TAGS.map(tag=><button key={tag} type="button" aria-pressed={tags.includes(tag)} onClick={()=>setTags(toggled(tags,tag))}>{TAG_NAMES[tag]}</button>)}</div>
+  </>:kind==='sugar'?<><div className="wellness-log-row">{number('Reading in mg/dL',sugar.key,value,setValue)}</div><p role="status" className="wellness-hint">Saved as {sugar.name}. The Fasting and After meal tags choose this.</p></>:<div className="wellness-log-row">{number('Weight in kg','weightG',value,setValue)}</div>}
+  <div className="wellness-tags" role="group" aria-label="Tags, optional"><span aria-hidden="true">Tags, optional</span>{TAGS.map(tag=><button key={tag} type="button" aria-pressed={tags.includes(tag)} onClick={()=>{setTags(toggled(tags,tag));withdraw();}}>{TAG_NAMES[tag]}</button>)}</div>
   <div className="wellness-fields wellness-log-when"><label>Day<input type="date" value={date} max={today} required onChange={event=>setDate(event.target.value)}/></label><label>Time, optional<input type="time" value={time} onChange={event=>setTime(event.target.value)}/></label></div>
   <p className="wellness-error" role="alert">{error}</p>
-  <div className="wellness-actions">
+  {odd.length>0?<OddQuestion odd={odd} busy={blocked(write)} onSave={()=>asked.firstOnly?sendFirst(true):sendAll(true)} onChange={()=>{withdraw();if(asked.inFirst&&step!=='first')go('first');}}/>:<div className="wellness-actions">
    {step!=='quiet'&&<button type="submit" className="wellness-primary" disabled={blocked(write)}>{kind!=='bp'?'Save reading':step==='first'?'Next: second reading':'Save both readings'}</button>}
-   {kind==='bp'&&<button type="button" disabled={blocked(write)} onClick={firstOnly}>{step==='first'?'Save one reading':'Save the first only'}</button>}
+   {kind==='bp'&&<button type="button" disabled={blocked(write)} onClick={()=>sendFirst(false)}>{step==='first'?'Save one reading':'Save the first only'}</button>}
    {step!=='first'&&<button type="button" onClick={()=>go('first')}>Change the first reading</button>}
    <button type="button" onClick={onDone}>Cancel</button>
-  </div></form>;
+  </div>}</form>;
 }
 function what({bp,weightG,...sugars}:Sitting,own:Own){
  const average=bp&&averagePressure(bp);

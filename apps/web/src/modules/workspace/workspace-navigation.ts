@@ -111,11 +111,22 @@ export function profileSlugs(profiles:readonly Readonly<{id:string;name:string;s
 export function plainWorkspaceClick(event:Readonly<{button:number;ctrlKey:boolean;metaKey:boolean;shiftKey:boolean;altKey:boolean;defaultPrevented:boolean}>):boolean{
  return event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&!event.defaultPrevented;
 }
-export type HistoryMark=Readonly<{depth:number;address:string}>;
-// An entry keeps its number. A new entry counts one on, unless it replaced the same address.
-export function historyDepth(state:unknown,previous:HistoryMark|null,address:string):number{
- const saved=(state as {pccDepth?:unknown}|null)?.pccDepth;
- if(typeof saved==='number'&&Number.isSafeInteger(saved)&&saved>=0)return saved;
- if(!previous)return 0;
- return previous.address===address?previous.depth:previous.depth+1;
+// `start` is the depth at which the current stay on one screen began. A screen is a page id:
+// tabs, filters, people, periods, days and items of one page all belong to the same stay.
+export type HistoryMark=Readonly<{depth:number;start:number;address:string;screen:string}>;
+type SavedMark={pccDepth?:unknown;pccStart?:unknown}|null;
+const isDepth=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0;
+// An entry keeps its numbers. A new entry counts one on, unless it replaced the same address.
+// Entries from before `pccStart` was kept count as a stay of their own.
+export function historyMark(state:unknown,previous:HistoryMark|null,address:string,screen:string):HistoryMark{
+ const saved=state as SavedMark,depth=saved?.pccDepth,start=saved?.pccStart;
+ if(isDepth(depth))return {depth,start:isDepth(start)&&start<=depth?start:depth,address,screen};
+ if(!previous)return {depth:0,start:0,address,screen};
+ const next=previous.address===address?previous.depth:previous.depth+1;
+ return {depth:next,start:previous.screen===screen?previous.start:next,address,screen};
+}
+// How many entries back the previous screen is, or 0 when the visitor arrived on this one.
+export function stepsToPreviousScreen(state:unknown):number{
+ const {depth,start}=historyMark(state,null,'','');
+ return start===0?0:depth-start+1;
 }
