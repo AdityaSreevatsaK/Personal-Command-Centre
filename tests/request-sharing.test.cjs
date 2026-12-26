@@ -6,6 +6,7 @@ const {createGatewayTransport}=require('../.build/apps/web/src/modules/gateway/t
 const {createLinkIconStore,iconsIn,ICONS_FRESH_MS}=require('../.build/apps/web/src/modules/gateway/link-icons');
 const {createHomeShortcuts}=require('../.build/apps/web/src/modules/workspace/home-shortcuts');
 const {shareQueued}=require('../.build/apps/web/src/core/share-queued');
+const {toastStore}=require('../.build/apps/web/src/core/toast-store');
 const {createCalendarClient,calendarView}=require('../.build/apps/web/src/modules/calendar/calendar-client');
 const {createWeatherClient,weatherStatus}=require('../.build/apps/web/src/modules/weather/weather-client');
 const scope={ownerId:'synthetic-owner',viewKey:'synthetic-view',authorityEpoch:1,visibility:'approved'};
@@ -18,12 +19,12 @@ async function connect(t,override={}){
   [SHORTCUTS]:()=>({preferences:{revision:1,favourites:[],recent:[]},admission:'clear'}),
   [ICONS]:()=>({scope,available:true,icons:[{linkId:'link-1',icon}]}),
   [SESSION]:()=>({csrf,expiresAtMs,capabilities:['gateway','gateway-shortcuts']})},bodies={...base,...override};
- const transport=async path=>{
+ const transport=async(path,init)=>{
   const entry={path,sent:log.length,answered:null};log.push(entry);
   await new Promise(r=>setImmediate(r));entry.answered=log.length;
   if(!bodies[path]&&path===ALL)return Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:'fixture'}},{status:404});
   if(path==='/api/v1/auth/session')return Response.json({authenticated:true,csrf,expiresAtMs});
-  const data=bodies[path](base[path]);return data instanceof Response?data:Response.json({ok:true,data});
+  const data=await bodies[path](base[path],init);return data instanceof Response?data:Response.json({ok:true,data});
  };
  const session=createSessionClient(transport);t.after(()=>session.dispose());await session.verify();
  const key=session.getSnapshot().instanceKey;log.length=0;
@@ -43,6 +44,75 @@ test('opening Applications shows both lists from one read, checked before and af
  a.deepEqual(f.log.map(x=>x.path),[SESSION,ALL,SESSION]);
  // Only the first showing uses that answer: the next refresh makes its own checks and read.
  await controller.refresh();a.equal(f.count(DIRECTORY),1);a.ok(f.count(SCOPE)>=2);
+});
+// How many requests had to finish one after another.
+const steps=log=>{const depth=log.map(()=>1);log.forEach((x,i)=>{for(let j=0;j<i;j++)if(log[j].answered<=x.sent)depth[i]=Math.max(depth[i],depth[j]+1);});return Math.max(...depth);};
+const LINK='/api/v1/launcher/links/link-1',edit={kind:'editLink',id:'link-1',revision:1,categoryId:'cat-1',label:'Edited',url:'https://example.invalid/',order:0};
+// One favourite application on a server that answers a save with its shortcuts, unless it is an older one.
+function library({older=false,during=()=>{}}={}){
+ let revision=1,aggregate=5,pinned=true;
+ const row={ownerId:scope.ownerId,visibility:'approved',order:0},directory=()=>({scope,projection:{scope,complete:true,categories:[{...row,id:'cat-1',label:'Reference',revision:1}],links:[{...row,id:'link-1',label:revision===1?'Example':'Edited',revision,categoryId:'cat-1',url:'https://example.invalid/'}]},writeAdmission:'clear'});
+ const shortcuts=()=>({preferences:{revision:aggregate,favourites:pinned?[{id:'link-1',revision}]:[],recent:[]},admission:'clear'});
+ return {[ALL]:()=>({directory:directory(),shortcuts:shortcuts()}),[DIRECTORY]:directory,
+  [LINK]:(_usual,init)=>{revision++;aggregate++;during();return {attemptKey:new Headers(init.headers).get('Idempotency-Key'),outcome:'committed',snapshot:directory(),...(!older&&new Headers(init.headers).get('X-PCC-Include')==='shortcuts'?{shortcuts:shortcuts()}:{})};},
+  [SHORTCUTS]:(_usual,init)=>{if(init.method==='GET')return shortcuts();pinned=!pinned;aggregate++;during();return {attemptKey:new Headers(init.headers).get('Idempotency-Key'),outcome:'committed',snapshot:shortcuts()};}};
+}
+test('a save and a star take three steps, and the reply brings the shortcuts so nothing is read again',async t=>{
+ const f=await open(t,library()),{controller,shortcuts}=f.views,shown=[];
+ controller.subscribe(()=>shown.push([controller.getSnapshot().directory?.links[0].revision,shortcuts.getSnapshot().preferences?.favourites[0]?.revision]));
+ f.log.length=0;a.deepEqual(await controller.mutate(edit),{ok:true});
+ a.deepEqual(f.log.map(x=>x.path).sort(),[LINK,SCOPE,SCOPE,SESSION,SESSION].sort());a.equal(steps(f.log),3);
+ // Each check is made anew: one pair finished before the save was sent, the other was sent after its answer.
+ const save=f.log.find(x=>x.path===LINK);for(const path of [SESSION,SCOPE]){const [before,after]=f.log.filter(x=>x.path===path);a.ok(before.answered<=save.sent,path);a.ok(after.sent>=save.answered,path);}
+ // The page can be used again at once, and the star never went missing in between.
+ const state=controller.getSnapshot();a.equal(state.writeBlocked,false);a.equal(state.busy,false);a.equal(state.shortcutsIncluded,true);a.equal(shortcutsCover(null,{},state.directory,state.shortcutsIncluded),true);
+ a.ok(shown.length);for(const [link,star] of shown)a.equal(star,link);a.equal(shortcuts.getSnapshot().blocked,false);
+ // The next star uses the revision that came with the save.
+ f.log.length=0;const pin=shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});a.equal(shortcuts.getSnapshot().saving,true);await pin;
+ a.equal(f.log.length,5);a.equal(steps(f.log),3);a.deepEqual([shortcuts.getSnapshot().saving,shortcuts.getSnapshot().preferences.revision,shortcuts.getSnapshot().preferences.favourites.length],[false,7,0]);
+ // A plain directory read brings no shortcuts, so it must not go on claiming the ones from the save.
+ await controller.refresh();a.deepEqual([controller.getSnapshot().status,controller.getSnapshot().shortcutsIncluded],['ready',false]);
+});
+test('a session or scope that changes during a save is caught by the checks after it',async t=>{
+ for(const [path,answered] of [[SESSION,()=>Response.json({ok:false},{status:401})],[SCOPE,()=>({...scope,authorityEpoch:2})],[SCOPE,()=>Response.json({ok:false},{status:403})],[SCOPE,()=>Response.json({ok:false},{status:503})]]){
+  let changed=false;const f=await open(t,{...library({during:()=>{changed=true;}}),[path]:usual=>changed?answered():usual()}),{controller,shortcuts}=f.views;
+  const result=await controller.mutate(edit);a.equal(result.ok,false);a.equal(changed,true);
+  a.notEqual(f.session.getSnapshot().status,'ready');a.equal(controller.getSnapshot().directory,null);a.equal(shortcuts.getSnapshot().preferences,null);
+ }
+});
+test('an older server still needs the shortcuts read, which does not lock editing and gives way to a newer reply',async t=>{
+ const old=await open(t,library({older:true})),client={},last={client,directory:old.views.controller.getSnapshot().directory};
+ a.deepEqual(await old.views.controller.mutate(edit),{ok:true});const state=old.views.controller.getSnapshot();
+ a.equal(state.shortcutsIncluded,false);a.equal(shortcutsCover(last,client,state.directory,state.shortcutsIncluded),false);
+ // A read that was sent before a save, and is answered after it, does not bring the older shortcuts back.
+ const site=library();let release;const late=new Promise(r=>{release=r;}),f=await open(t,{...site,[SHORTCUTS]:(usual,init)=>init.method==='GET'?late:site[SHORTCUTS](usual,init)}),{controller,shortcuts}=f.views;
+ const older=shortcuts.getSnapshot().preferences,reading=shortcuts.refresh();await settle(()=>f.count(SHORTCUTS)===1);a.deepEqual([shortcuts.getSnapshot().busy,shortcuts.getSnapshot().saving],[true,false]);
+ a.deepEqual(await controller.mutate(edit),{ok:true});release({preferences:older,admission:'clear'});await reading;
+ a.deepEqual([shortcuts.getSnapshot().preferences.revision,shortcuts.getSnapshot().preferences.favourites,shortcuts.getSnapshot().blocked],[6,[{id:'link-1',revision:2}],false]);a.equal(f.session.getSnapshot().status,'ready');
+ // Unusable shortcuts are not taken, and a shortcut write is never interrupted.
+ a.equal(shortcuts.adopt({preferences:null,admission:'clear'}),false);const pin=shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});
+ a.equal(shortcuts.adopt({preferences:{revision:10,favourites:[],recent:[]},admission:'clear'}),false);await pin;a.equal(shortcuts.getSnapshot().blocked,false);a.equal(controller.getSnapshot().status,'ready');
+});
+test('a save or star whose answer is lost is sent once, is not reported as saved, and is settled only by its receipt',async t=>{
+ const RECEIPT='/api/v1/launcher/reconcile',site=library();let stored;const drop=path=>(usual,init)=>{const reply=site[path](usual,init);if(init.method==='GET')return reply;stored=reply;return Response.json({ok:false},{status:503});};
+ const f=await open(t,{...site,[LINK]:drop(LINK),[SHORTCUTS]:drop(SHORTCUTS),[RECEIPT]:(_usual,init)=>({...stored,attemptKey:JSON.parse(init.body).attemptKey}),[SHORTCUTS+'/reconcile']:()=>stored}),{controller,shortcuts}=f.views;
+ t.after(toastStore.subscribe(()=>{}));const saved=()=>toastStore.getSnapshot().map(x=>x.message);
+ for(let press=0;press<2;press++)a.deepEqual(await controller.mutate(edit),{ok:false,code:'UNAVAILABLE'});
+ a.equal(f.count(LINK),1);a.deepEqual([controller.getSnapshot().writeBlocked,controller.getSnapshot().canReconcile,controller.getSnapshot().directory.links[0].label],[true,true,'Example']);
+ await controller.reconcile();a.deepEqual([controller.getSnapshot().writeBlocked,controller.getSnapshot().directory.links[0].label,shortcuts.getSnapshot().preferences.favourites],[false,'Edited',[{id:'link-1',revision:2}]]);
+ const confirmed=saved();for(let press=0;press<2;press++)await shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});
+ a.equal(f.log.filter(x=>x.path===SHORTCUTS).length,1);a.deepEqual([shortcuts.getSnapshot().blocked,shortcuts.getSnapshot().canReconcile,shortcuts.getSnapshot().preferences.favourites.length],[true,true,1]);a.deepEqual(saved(),confirmed);
+ await shortcuts.reconcile();a.deepEqual([shortcuts.getSnapshot().blocked,shortcuts.getSnapshot().preferences.favourites],[false,[]]);
+});
+test('an old receipt answer that arrives after a newer star settles the save but leaves the star alone',async t=>{
+ const RECEIPT='/api/v1/launcher/reconcile',site=library();let stored,release;const late=new Promise(r=>{release=r;});
+ const f=await open(t,{...site,[LINK]:(usual,init)=>{stored=site[LINK](usual,init);return Response.json({ok:false},{status:503});},[RECEIPT]:async(_usual,init)=>{await late;return {...stored,attemptKey:JSON.parse(init.body).attemptKey};}}),{controller,shortcuts}=f.views;
+ a.equal((await controller.mutate(edit)).ok,false);await shortcuts.refresh();a.equal(shortcuts.getSnapshot().preferences.revision,6);
+ const checking=controller.reconcile();await settle(()=>f.count(RECEIPT)===1);
+ await shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});const newest=shortcuts.getSnapshot().preferences;a.deepEqual([newest.revision,newest.favourites],[7,[]]);
+ release();await checking;a.equal(stored.shortcuts.preferences.revision,6);a.deepEqual(shortcuts.getSnapshot().preferences,newest);
+ // The save itself is confirmed, and the page is told to read the shortcuts again.
+ const state=controller.getSnapshot();a.deepEqual([state.directory.links[0].label,state.writeBlocked,state.shortcutsIncluded],['Edited',false,false]);
 });
 test('a session that ends, or a refusal, during the combined read shows nothing and asks no other route',async t=>{
  let ended=false;

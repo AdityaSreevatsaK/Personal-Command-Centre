@@ -1,6 +1,7 @@
 // Inactive trusted server service. Cookie/HTTP/CSRF transport and persistence not mounted.
 import {deriveOwnerPrincipal} from '../security/session-guard';
 import {hashSecret,identity,instant,opaque,randomSecret,secret,takeVerifiedOwner,type OwnerIdentity,type VerifiedOwner} from './oidc-flow';
+import type {BatchResult,Statement} from './auth-storage';
 export const SESSION_TTL_MS=8*60*60_000;
 export const MAX_ACTIVE_SESSIONS=5;
 export type OwnerAuthority=Readonly<OwnerIdentity & {authorityEpoch:number;active:boolean}>;
@@ -10,21 +11,23 @@ export type SessionRecord=Readonly<OwnerIdentity & {sessionId:string;authorityEp
  * never evict silently); no overwrite. read returns session and current authority
  * in one snapshot. revoke atomically checks exact tokenHash/session/current authority
  * and CSRF, marks revoked, and never resurrects. Persist only hash of bearer.
- * Independent recovery/revocation ledger and guarded mutation checks required. */
+ * Independent recovery/revocation ledger and guarded mutation checks required.
+ * read may carry the caller's own reads (`also`, never writes) in that snapshot;
+ * their results are returned only with a session that passed. */
 export interface SessionStore {
  authority(ownerId:string):Promise<OwnerAuthority|null>;
  create(tokenHash:string,session:SessionRecord,expected:OwnerAuthority,now:number,maxActive:number):Promise<boolean>;
- read(tokenHash:string):Promise<Readonly<{session:SessionRecord;authority:OwnerAuthority}>|null>;
+ read(tokenHash:string,also?:readonly Statement[]):Promise<Readonly<{session:SessionRecord;authority:OwnerAuthority;also:readonly BatchResult[]}>|null>;
  revoke(tokenHash:string,session:SessionRecord,authority:OwnerAuthority,now:number):Promise<boolean>;
 }
 export function createSessionService(store:SessionStore,clock:()=>number){
- async function lookup(token:unknown){
+ async function lookup(token:unknown,also?:readonly Statement[]){
   if(!secret(token))return null;const now=clock();if(!instant(now))return null;
-  const tokenHash=await hashSecret(token),r=await store.read(tokenHash),end=clock();
+  const tokenHash=await hashSecret(token),r=await store.read(tokenHash,also),end=clock();
   if(!r||!instant(end)||end<now)return null;
   const s=structuredClone(r.session),a=structuredClone(r.authority);
   if(!instant(s.issuedAtMs)||!instant(s.expiresAtMs)||s.expiresAtMs-s.issuedAtMs!==SESSION_TTL_MS)return null;
-  const principal=deriveOwnerPrincipal(s,a,null,end);return principal?{tokenHash,session:s,authority:a,principal,now:end}:null;
+  const principal=deriveOwnerPrincipal(s,a,null,end);return principal?{tokenHash,session:s,authority:a,principal,now:end,also:r.also}:null;
  }
  return Object.freeze({
   async issue(proof:VerifiedOwner):Promise<Readonly<{token:string;csrf:string;expiresAtMs:number}>|null>{
@@ -36,7 +39,7 @@ export function createSessionService(store:SessionStore,clock:()=>number){
     const end=clock();return instant(end)&&end>=now&&end<proof.expiresAtMs&&end<session.expiresAtMs?Object.freeze({token,csrf,expiresAtMs:session.expiresAtMs}):null;
    }catch{return null;}
   },
-  async resolve(token:unknown){try{const r=await lookup(token);return r?Object.freeze({principal:r.principal,authorityEpoch:r.authority.authorityEpoch}):null;}catch{return null;}},
+  async resolve(token:unknown,also?:readonly Statement[]){try{const r=await lookup(token,also);return r?Object.freeze({principal:r.principal,authorityEpoch:r.authority.authorityEpoch,also:r.also}):null;}catch{return null;}},
   async logout(token:unknown,csrf:unknown):Promise<boolean>{
    try{const r=await lookup(token);return !!r&&secret(csrf)&&csrf===r.principal.csrf&&await store.revoke(r.tokenHash,r.session,r.authority,r.now);}catch{return false;}
   }

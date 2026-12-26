@@ -11,10 +11,18 @@ export function canonicalProductivityGuard(b:CurrentBinding,deadline:number,issu
  return {sql:`EXISTS(SELECT 1 FROM auth_session h JOIN auth_owner_authority a ON a.owner=h.owner AND a.issuer=h.issuer AND a.subject=h.subject AND a.epoch=h.epoch JOIN app_owner_scope s ON s.owner=h.owner AND s.authority_epoch=h.epoch WHERE h.owner=? AND h.session_id=? AND h.issuer=? AND h.subject=? AND h.epoch=? AND h.expires_at=? AND h.revoked=0 AND h.issued_at<=${dbNow}${issuedAt===undefined?'':' AND h.issued_at=?'} AND a.active=1 AND a.reconciled=1 AND s.recipient=? AND s.recovery_epoch=? AND s.config_revision=? AND s.enabled=1 AND s.reconciled=1 AND ${dbNow}>=? AND ${dbNow}<?)`,args:[p.ownerId,p.sessionId,p.issuer,p.subject,b.authorityEpoch,p.expiresAtMs,...(issuedAt===undefined?[]:[issuedAt]),b.recipientScope,b.recoveryEpoch,b.configRevision,earliestDbTime(b.requestNowMs),deadline]};
 }
 
+// One statement, so a caller can read it inside its own batch.
+export function issuedAtRead(b:CurrentBinding,deadline:number):Readonly<{sql:string;args:Value[]}>{
+ const g=canonicalProductivityGuard(b,deadline);return {sql:'SELECT issued_at FROM auth_session WHERE owner=? AND session_id=? AND '+g.sql,args:[b.principal.ownerId,b.principal.sessionId,...g.args]};
+}
+export function issuedAtFrom(r:Readonly<{success:boolean;results?:unknown[]}>|undefined,b:CurrentBinding):number|null{
+ const issued=(r?.results?.[0] as {issued_at?:unknown}|undefined)?.issued_at;
+ return r?.success===true&&r.results?.length===1&&typeof issued==='number'&&Number.isSafeInteger(issued)&&issued>=0&&issued<=b.requestNowMs?issued:null;
+}
 // Select only non-secret issuance metadata under the canonical session and scope guard.
 export async function canonicalIssuedAt(db:ReadDatabase,b:CurrentBinding,deadline:number,clock:()=>number):Promise<number|null>{
- try{const start=clock(),g=canonicalProductivityGuard(b,deadline);if(!Number.isSafeInteger(start)||start<b.requestNowMs||start>=deadline)return null;
- const r=await db.batch([db.prepare('SELECT issued_at FROM auth_session WHERE owner=? AND session_id=? AND '+g.sql).bind(b.principal.ownerId,b.principal.sessionId,...g.args)]),after=clock(),row=r[0]?.results?.[0] as {issued_at?:unknown}|undefined;
- const issued=row?.issued_at;return r.length===1&&r[0]?.success===true&&r[0]?.results?.length===1&&typeof issued==='number'&&Number.isSafeInteger(issued)&&issued>=0&&issued<=b.requestNowMs&&Number.isSafeInteger(after)&&after>=start&&after<deadline?issued:null;
+ try{const start=clock(),q=issuedAtRead(b,deadline);if(!Number.isSafeInteger(start)||start<b.requestNowMs||start>=deadline)return null;
+ const r=await db.batch([db.prepare(q.sql).bind(...q.args)]),after=clock(),issued=issuedAtFrom(r[0],b);
+ return r.length===1&&issued!==null&&Number.isSafeInteger(after)&&after>=start&&after<deadline?issued:null;
  }catch{return null;}
 }

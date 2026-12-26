@@ -37,6 +37,7 @@ test('the week strip marks later repeats and does not count them',()=>{
  a.equal(week.beyond,0);
 });
 
+const {createScopedProductivityWrite}=require('../.build/apps/web/src/core/scoped-write');
 const owner='fixture-owner',recipient='fixture-recipient',origin='https://fixture.pages.dev',csrf='synthetic-csrf-012345678901234567890123456789';
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot',n),'utf8');
 async function fixture(t){
@@ -57,8 +58,8 @@ async function fixture(t){
  const handler=createOwnerPrimaryProductivity(D1,policy,cursor,async()=>context(),clock);
  const call=async(method,target,{body,match,key,headers}={})=>{const route=target==='productivity/reconcile'?handler.reconcile:method==='GET'?handler.read:handler.mutate;const r=await route(new Request(origin+'/api/v1/'+target,{method,headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key??crypto.randomUUID(),...(match?{'If-Match':'"'+match+'"'}:{}),...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})}),context(),'fixture-correlation');return {status:r.status,data:(await r.json()).data};};
  const stored=()=>db.prepare('SELECT payload FROM tx_source').all().map(x=>JSON.parse(x.payload));
- // The homepage's own client, over the same routes.
- const actions=createTaskActions(onSend=>createProductivityClient(()=>csrf,async(url,init)=>{if(init.method!=='GET')onSend();const request=new Request(origin+url,{...init,cache:'default',headers:{...Object.fromEntries(new Headers(init.headers)),Origin:origin}});return (init.method==='GET'?handler.read:handler.mutate)(new Request(request.url.replace(/productivity\/(?:get|update)Task\b/,'tasks'),request),context(),'fixture-correlation');},()=>csrf));
+ // The homepage's own client and write transport, over the same routes.
+ const actions=createTaskActions(onSend=>{const send=async(url,init)=>{if(init.method!=='GET')onSend();const request=new Request(origin+url,{...init,cache:'default',headers:{...Object.fromEntries(new Headers(init.headers)),Origin:origin}});return (init.method==='GET'?handler.read:handler.mutate)(new Request(request.url.replace(/productivity\/(?:get|update)Task\b/,'tasks'),request),context(),'fixture-correlation');},write=createScopedProductivityWrite({verify:async()=>true,csrf:()=>csrf,invalidate(){}},send);return createProductivityClient(()=>csrf,(url,init)=>(init.method==='GET'?send:write)(url,init),()=>csrf);});
  return {call,stored,actions};
 }
 test('a completion moves the one record forward once, however often it is retried',async t=>{
@@ -98,7 +99,7 @@ test('undoing a homepage tick puts a repeating task back exactly, or does nothin
  const ticked=f.actions.getSnapshot().last;a.equal(ticked.next,endOf(tomorrow));
  a.equal(await f.actions.undo(ticked.task),'saved');
  const {revision,updatedAt,...restored}=f.stored()[0],{revision:_r,updatedAt:_u,...before}=row;a.equal(revision,3);a.deepEqual(restored,before,'date, rule, category and priority are all as they were');
- // Changed elsewhere after the tick: the undo sends nothing and says so.
+ // Changed elsewhere after the tick: the server refuses the undo, and the page says so.
  await f.actions.tick({...target,revision:3});const later=f.actions.getSnapshot().last.task;
  a.equal((await f.call('PATCH','tasks/'+id,{match:4,body:{op:'edit',title:'Renamed elsewhere',due:endOf(tomorrow),priority:'high',category:'Home'}})).status,200);
  a.equal(await f.actions.undo(later),'changed');a.deepEqual([f.stored()[0].revision,f.stored()[0].title],[5,'Renamed elsewhere']);

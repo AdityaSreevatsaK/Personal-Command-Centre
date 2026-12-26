@@ -33,6 +33,6 @@ function GatewayView({controller,shortcuts,source,saveIcons}:{controller:Directo
   {state.notice&&<p role="status">{state.notice}</p>}
   {state.writeBlocked&&state.status==='ready'&&!state.busy&&<p>Directory is read-only until write admission is verified.</p>}
   {/* Keep the persistent controller mounted across temporary directory failures. */}
-  {shortcuts?<PersistentGatewayLauncher directory={state.directory} status={state.status} editorKey={state.resetVersion} directoryBusy={state.busy} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} client={shortcuts} icons={icons} tools={tools}/>:<GatewayLauncher key={state.resetVersion} directory={state.directory} status={state.status} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} icons={icons} tools={tools}/>}
+  {shortcuts?<PersistentGatewayLauncher directory={state.directory} status={state.status} editorKey={state.resetVersion} directoryBusy={state.busy} shortcutsIncluded={state.shortcutsIncluded} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} client={shortcuts} icons={icons} tools={tools}/>:<GatewayLauncher key={state.resetVersion} directory={state.directory} status={state.status} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} icons={icons} tools={tools}/>}
  </section>;
 }
