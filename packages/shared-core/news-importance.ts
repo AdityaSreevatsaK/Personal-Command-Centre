@@ -75,20 +75,6 @@ export function newsDesk(source:string,title:string,url=''):NewsDesk|null{
  return ECONOMY.test(title)?'economy':home;
 }
 
-const COMMON=new Set(['about','after','against','ahead','amid','another','before','between','could','first','from','have','into','latest','more','over','report','reports','says','than','that','their','this','through','under','what','when','where','which','while','will','with','would','years','year','people','minister','government','india','indian']);
-const words=(title:string)=>new Set(title.toLowerCase().normalize('NFKD').replace(/[’']s\b/g,'').replace(/[^\p{L}\p{N}\s-]/gu,' ').split(/[\s-]+/).filter(w=>w.length>=4&&!COMMON.has(w)).map(w=>w.replace(/(?:ies|es|s)$/,'')));
-// The same event told twice: the same headline, or at least three shared
-// significant words that make up half of the shorter one. Different stories about one person stay separate.
-function sameStory(x:ReadonlySet<string>,y:ReadonlySet<string>):boolean{
- const smaller=Math.min(x.size,y.size);let shared=0;for(const w of x)if(y.has(w))shared++;
- return shared>=3&&shared/smaller>=0.5;
-}
-// True for the first telling of each story, so offer the best ranked one first.
-export function firstTelling():(title:string)=>boolean{
- const titles=new Set<string>(),seen:ReadonlySet<string>[]=[];
- return raw=>{const title=raw.toLowerCase();if(titles.has(title))return false;const w=words(title);if(seen.some(x=>sameStory(x,w)))return false;titles.add(title);seen.push(w);return true;};
-}
-export function distinctNews<T extends Readonly<{title:string}>>(items:readonly T[]):T[]{const first=firstTelling();return items.filter(h=>first(h.title));}
 type Rankable=Readonly<{id:string;title:string;date:string}>;
 const age=(date:string,today:string)=>Math.max(0,Math.round((Date.parse(today)-Date.parse(date))/86400000));
 // Most important first, one point lost per day of age, stable on any host. Each
@@ -97,10 +83,12 @@ export function rankNews<T extends Rankable>(items:readonly T[],today:string):T[
  return items.map(h=>({h,score:newsImportance(h.title)-Math.min(age(h.date,today),6)}))
   .sort((a,b)=>b.score-a.score||(a.h.date<b.h.date?1:a.h.date>b.h.date?-1:a.h.id<b.h.id?-1:a.h.id>b.h.id?1:0)).map(x=>x.h);
 }
-// At most five stories, each above the threshold and no more than two days old.
+// At most five events, given in rank order, each with a report above the threshold and no
+// more than two days old. Returns the story that stands for each.
 // The first pass takes one per desk; a second story from a desk only fills gaps.
-export function topNews<T extends Rankable&Readonly<{category:string}>>(items:readonly T[],today:string,limit=HOME_NEWS_LIMIT):readonly T[]{
- const eligible=distinctNews(rankNews(items.filter(h=>h.date<=today&&age(h.date,today)<=2&&newsImportance(h.title)>=HOME_NEWS_THRESHOLD),today)),chosen=new Set<T>();
+export function topNews<T extends Rankable&Readonly<{category:string}>>(events:readonly Readonly<{lead:T;others:readonly T[]}>[],today:string,limit=HOME_NEWS_LIMIT):readonly T[]{
+ const major=(h:T)=>h.date<=today&&age(h.date,today)<=2&&newsImportance(h.title)>=HOME_NEWS_THRESHOLD;
+ const eligible=events.filter(e=>major(e.lead)||e.others.some(major)).map(e=>e.lead),chosen=new Set<T>();
  for(const perDesk of [1,2])for(const h of eligible)if(chosen.size<limit&&[...chosen].filter(x=>x.category===h.category).length<perDesk)chosen.add(h);
  return eligible.filter(h=>chosen.has(h));
 }

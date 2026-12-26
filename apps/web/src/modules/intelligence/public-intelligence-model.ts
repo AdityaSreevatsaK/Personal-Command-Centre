@@ -1,6 +1,7 @@
 // Exact v2 response decoder. No source acquisition, storage, or v1 type coercion.
 import {newsImageKey} from '../../../../../packages/shared-core/news-image';
-import {NEWS_DESKS,topNews} from '../../../../../packages/shared-core/news-importance';
+import {groupNews} from '../../../../../packages/shared-core/news-groups';
+import {NEWS_DESKS,rankNews,topNews} from '../../../../../packages/shared-core/news-importance';
 // The recorded V2 view keeps its six categories; the live reader uses the desks.
 const V2_CATEGORIES=['national','international','politics','ai_ml','technology','economy'] as const;
 export const CATEGORIES=['karnataka','national','international','politics','economy','technology','ai_ml','sport'] as const;
@@ -113,10 +114,11 @@ export function decodePublicIntelligence(v:unknown,now:number=Date.now()):View|n
 export function filterNews(rows:readonly Headline[],cat:Category|'all',query:string):readonly Headline[]{const q=query.trim().toLowerCase().slice(0,120);return rows.filter(x=>(cat==='all'||x.category===cat)&&(!q||`${x.title} ${x.publisher}`.toLowerCase().includes(q)));}
 export function filterCalendar(rows:readonly Festival[],month:string,kind:'all'|Festival['kind']):readonly Festival[]{return CALENDAR_MONTH.test(month)?rows.filter(x=>x.date.startsWith(month+'-')&&(kind==='all'||x.kind===kind)):[];}
 
-// Homepage stories: at most five, only above the importance threshold, no
-// near-duplicates, spread across desks. May be empty on a quiet day.
+// Homepage stories: at most five, only above the importance threshold, one per event as
+// on the News page, spread across desks. May be empty on a quiet day.
 export function homeTopStories(view:View,now:number=Date.now()):readonly Headline[]{
- return topNews(view.briefing.data?.items??[],new Date(now+330*60000).toISOString().slice(0,10));
+ const day=new Date(now+330*60000).toISOString().slice(0,10);
+ return topNews(groupNews(rankNews((view.briefing.data?.items??[]).filter(h=>h.date<=day),day)),day);
 }
 
 const DAY_NAME=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'numeric',month:'long'});
@@ -127,8 +129,8 @@ export function newsDay(date:string,today:string):string{
 }
 
 // Local extractive overview of the already validated reader response. No
-// additional fetch, user data, provider request, inferred facts or fuzzy merge.
-// Exact normalized headline groups retain each publisher's original link.
+// additional fetch, user data, provider request or inferred facts. One entry per event:
+// its other reports stay as alternatives with their own links, so none is lost.
 export function buildDailyPublicBrief(view:View,now:number=Date.now()){
  if(!Number.isSafeInteger(now)||now<0)return null;
  const day=new Date(now+330*60000).toISOString().slice(0,10);
@@ -136,16 +138,9 @@ export function buildDailyPublicBrief(view:View,now:number=Date.now()){
  const input=view.briefing.data?.items??[];
  const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
  const rows=input.filter(h=>Date.parse(h.observedAt)<=now&&Date.parse(h.observedAt)>now-86400000&&h.date<=day).slice();
+ const events=groupNews(rows);
  const categories=CATEGORIES.map(category=>{
-  const groups=new Map<string,Headline[]>();
-  for(const h of rows){
-   if(h.category!==category)continue;
-   const key=JSON.stringify([h.kind,h.date,h.title.normalize('NFC').toLowerCase().replace(/\s+/g,' ').trim()]);
-   const group=groups.get(key);
-   if(group){if(!group.some(x=>x.id===h.id||x.url===h.url))group.push(h);}
-   else groups.set(key,[h]);
-  }
-  const entries=Array.from(groups.values(),members=>({primary:members[0]!,alternatives:members.slice(1)}));
+  const entries=events.filter(e=>e.lead.category===category).map(({lead,others})=>({primary:lead,alternatives:others}));
   return {category,entries,today:entries.filter(e=>e.primary.date===day).length};
  });
  const upcoming=(view.calendar.data??[]).filter(e=>e.date>=day&&e.date<=endDay).slice().sort((a,b)=>compare(a.date,b.date)||compare(a.id,b.id)).slice(0,3);
