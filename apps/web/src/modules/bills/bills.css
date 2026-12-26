@@ -8,7 +8,7 @@
 .bill-name{min-width:0}.bill-name h4{overflow-wrap:anywhere}.bill-name small{display:block;line-height:1.5}.wellness small.bill-late{font-weight:650;color:var(--warm)}.bill-note{white-space:pre-line;overflow-wrap:anywhere}
 .wellness p.bill-amount{font:500 19px/1.25 Georgia,serif;text-align:right;font-variant-numeric:tabular-nums}.bill-amount small{display:block;font-family:Inter,"Segoe UI",sans-serif}
 .bill-actions,.bill-ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.pcc-workspace .wellness .bill-actions button{min-height:40px}
-.bill-pay,.bill-more{grid-column:1/-1;min-width:0}.bill-pay{max-width:440px}
+.bill-pay,.bill-more{grid-column:1/-1;min-width:0}.bill-pay{max-width:440px}.bill-pay .wellness-confirm{padding:0;border:0}
 .bill-more{display:grid;gap:14px;padding:14px 16px;border:1px solid var(--border);border-radius:14px;background:var(--bg)}
 .bill-facts{display:grid;gap:8px;margin:0;font-size:13.5px}.bill-facts>div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px}.bill-facts dt{color:var(--subtext)}.bill-facts dd{min-width:0;margin:0;overflow-wrap:anywhere}.bill-facts ul{max-height:160px;margin:0;padding:0;overflow:auto;list-style:none}
 .wellness label.bill-check{display:flex;align-items:center;gap:10px;min-height:32px;width:fit-content;max-width:100%;font-size:14px;font-weight:500}.pcc-workspace .wellness .bill-check input:not([type=range]){flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--accent)}

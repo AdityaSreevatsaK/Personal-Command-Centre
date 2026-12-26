@@ -100,3 +100,22 @@ export function readForm(form:BillForm,old:Bill|null,id:string):Readonly<{bill:B
  if(!schedule||Object.keys(errors).length>0)return {bill:null,errors};
  return {errors:null,bill:{id,name,category:form.category,method:form.method,amount,...schedule,due:form.due,decideDays,decidedFor:old?.decidedFor??null,state:old?.state??'active',note,paid:old?.paid??[]}};
 }
+
+// A value that is allowed but looks like a slip, so the page asks before it saves.
+export type Slip=Readonly<{field:'amount'|'due'|'every';text:string}>;
+const TIMES=5,VERY_LARGE=5_00_000*100,YEAR_DAYS=366;
+const UNIT_DAYS:Readonly<Record<BillUnit,number>>={day:1,week:7,month:31,year:YEAR_DAYS},LONGEST:Readonly<Record<BillUnit,number>>={day:400,week:104,month:60,year:10};
+// Compared with the whole range of kept payments, not their average, so a yearly peak stays quiet.
+export function amountSlip(paise:number,old:Bill|null):Slip|null{
+ const paid=old?.paid.map(([,amount])=>amount)??[],last=paid[paid.length-1],usual=old?.amount??null,known=usual===null?paid:[...paid,usual];
+ if(known.length?paise<=Math.max(...known)*TIMES&&paise*TIMES>=Math.min(...known):paise<=VERY_LARGE)return null;
+ return {field:'amount',text:rupees(paise)+'? '+(last!==undefined?'You last paid '+rupees(last)+' for this bill.':usual!==null?'This bill is saved as '+rupees(usual)+'.':'That is a very large amount for one bill.')};
+}
+// Only new or changed values. After a change of cycle the old amounts say nothing about the new one.
+export function billSlips(bill:Bill,old:Bill|null,today:string):readonly Slip[]{
+ const {amount,due,unit,every}=bill,sameCycle=old!==null&&old.unit===unit&&old.every===every,ahead=daysBetween(today,due),out:Slip[]=[];
+ const slip=amount===null||amount===old?.amount?null:amountSlip(amount,sameCycle?old:null);if(slip)out.push(slip);
+ if(due!==old?.due&&(ahead<-YEAR_DAYS||ahead>Math.max(YEAR_DAYS,UNIT_DAYS[unit]*every+31)))out.push({field:'due',text:fullDate(due)+'? That is more than a year '+(ahead<0?'ago.':'away.')});
+ if(!sameCycle&&every>LONGEST[unit])out.push({field:'every',text:cycleText(bill)+'? That is a long time between payments.'});
+ return out;
+}
