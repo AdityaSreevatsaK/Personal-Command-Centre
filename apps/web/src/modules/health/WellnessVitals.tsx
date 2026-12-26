@@ -10,8 +10,8 @@ export const periodText=(range:WellnessRange)=>range==='all'?'since the first re
 export function PeriodSwitch({range,rangeHref}:{range:WellnessRange;rangeHref:(range:WellnessRange)=>string}){return <div className="wellness-segment" role="group" aria-label="Period">{RANGES.map(({value,label})=><ViewLink key={label} href={rangeHref(value)} selected={range===value}>{label}</ViewLink>)}</div>;}
 // The line under a graph. A note is a longer remark that applies only now and then.
 export function FactLine({facts,note,setupHref}:{facts:readonly Fact[];note?:string|undefined;setupHref:string}){
- if(facts.length===0)return null;
- return <div className="wellness-facts"><p>{facts.map(({text,link},i)=><span key={text}>{i>0&&' · '}{link?<a href={setupHref}>{text}</a>:text}</span>)}</p>{note&&<small>{note}</small>}</div>;
+ if(facts.length===0&&!note)return null;
+ return <div className="wellness-facts">{facts.length>0&&<p>{facts.map(({text,link},i)=><span key={text}>{i>0&&' · '}{link?<a href={setupHref}>{text}</a>:text}</span>)}</p>}{note&&<small>{note}</small>}</div>;
 }
 const PRESSURE=['systolic','diastolic'] as const;
 export const hasPressure=(day:WellnessDay)=>day.systolic!==undefined;
