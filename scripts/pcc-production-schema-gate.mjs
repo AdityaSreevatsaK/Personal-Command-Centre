@@ -78,7 +78,9 @@ export const optionalMigrationPins=Object.freeze([
  {name:'0012_wellness_records.sql',blob:'b9f58620048e979d512650e8352eb287f817ce061d5648acdf4cf1072aedf73e'},
  {name:'0013_news_schedule_cache.sql',blob:'7180d5ee2691232f0072d4fd996a53cadfaa4af90b8e1a38f2f6982f95d95ac6'},
  {name:'0015_gateway_link_icons.sql',blob:'e3bba436aa2754e785f8c8942fbeeb592aae0db49e85c684c2f346c19ead93b3'},
- {name:'0016_bill_records.sql',blob:'4fa8703303f10fd46d6f93803f3d4b45277401447f6bbc9c9336d183e0b86b89'}
+ {name:'0016_bill_records.sql',blob:'4fa8703303f10fd46d6f93803f3d4b45277401447f6bbc9c9336d183e0b86b89'},
+ // 0017 is reserved for a change that is not merged yet.
+ {name:'0018_wellness_workouts.sql',blob:'c62d537276c1ffc96af7ff744f60c276ee56453f953215cb853722b9abfe5c53'}
 ]);
 export const schemaSQL="SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name,1,7)<>'sqlite_' AND name NOT IN('_cf_KV','d1_migrations') ORDER BY name";
 export const historySQL="SELECT name FROM d1_migrations ORDER BY id";

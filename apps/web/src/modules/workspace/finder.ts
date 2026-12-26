@@ -12,7 +12,7 @@ export type FindKind='task'|'page'|'app'|'event'|'festival';
 export type FindItem=Readonly<{key:string;kind:FindKind;title:string;words:string;detail:string;icon:SectionIconName;href:string}>;
 export type FindPage=Readonly<{id:string;title:string;icon:SectionIconName;href:string;words:string}>;
 // Other words a page may be looked for by.
-export const PAGE_WORDS:Readonly<Record<string,string>>={'':'home',productivity:'todo','google-calendar':'events schedule meetings',gateway:'apps links websites',health:'steps weight sugar pressure','health-medical':'health tablets','health-doctor':'health wellness appointment print report',bills:'finance payments rent subscriptions insurance autopay',github:'pull requests issues',weather:'forecast rain temperature',calendar:'holidays',credits:'sources licences'};
+export const PAGE_WORDS:Readonly<Record<string,string>>={'':'home',productivity:'todo','google-calendar':'events schedule meetings',gateway:'apps links websites',health:'steps weight sugar pressure','health-medical':'health tablets','health-workouts':'wellness health exercise gym fitness training plan strength sets reps stairs','health-doctor':'health wellness appointment print report',bills:'finance payments rent subscriptions insurance autopay',github:'pull requests issues',weather:'forecast rain temperature',calendar:'holidays',credits:'sources licences'};
 export type FindSources=Readonly<{pages:readonly FindPage[];directory:Directory|null;festivals:readonly Festival[];events:readonly CalendarEvent[];priorities:DailyPriorities|null}>;
 const spoken=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'long',month:'long'});
 const dayWords=(date:string)=>spoken.format(new Date(date+'T00:00:00Z'));

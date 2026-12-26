@@ -7,12 +7,15 @@ import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {HTTP_STATUS,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import {opaque} from '../modules/health/domain';
 import {decodeCommand,decodeMedical,decodeMonth,decodeProfileContent,encodeProfileContent,monthOf,planImport,NO_TARGETS,wellnessToday,withTargets,withDay,withoutDay,MAX_COMMAND_BYTES,MAX_MEDICAL_RECORDS,MAX_MONTHS,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessProfile} from '../modules/health/wellness';
+import {decodeWorkoutCommand} from '../modules/health/workouts';
+import {createWorkoutRecords,validMonths,type WorkoutKind} from './workout-records';
 type Value=string|number|null;
-type Part=Readonly<{sql:string;args:readonly Value[]}>;
-type RecordKind='health-day'|MedicalKind;
-type Row=Record<string,unknown>;
-type Plan=Readonly<{checks:readonly Part[];changes:readonly Part[];imported?:ImportCounts}>;
-type Refusal=Readonly<{refused:ErrorCode}>;
+export type Part=Readonly<{sql:string;args:readonly Value[]}>;
+type RecordKind='health-day'|MedicalKind|WorkoutKind;
+export type Row=Record<string,unknown>;
+export type OpenedRecord=Readonly<{id:string;revision:number;value:unknown}>;
+export type Plan=Readonly<{checks:readonly Part[];changes:readonly Part[];imported?:ImportCounts}>;
+export type Refusal=Readonly<{refused:ErrorCode}>;
 const RECEIPT_DAYS=30;
 // The table's own limit on one sealed record (migration 0012).
 export const MAX_SEALED_RECORD=16384;
@@ -22,7 +25,8 @@ class Refused extends Error{
  readonly reason:ReadRefusal;
  constructor(reason:ReadRefusal){super('UNAVAILABLE');this.reason=reason;}
 }
-const why=(error:unknown):ReadRefusal=>error instanceof Refused?error.reason:error instanceof Error&&error.message.includes('no such table: wellness_')?'NOT_SET_UP':'STORAGE_ERROR';
+const missing=(error:unknown,table:string)=>error instanceof Error&&error.message.includes('no such table: '+table);
+const why=(error:unknown):ReadRefusal=>error instanceof Refused?error.reason:missing(error,'wellness_')?'NOT_SET_UP':'STORAGE_ERROR';
 const tagged=(reason:ReadRefusal|undefined):HeadersInit=>reason?{'X-PCC-Reason':reason}:{};
 const fail=(code:ErrorCode,id:string,reason?:ReadRefusal)=>Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code],headers:tagged(reason)});
 const ok=(data:unknown,reason?:ReadRefusal)=>Response.json({ok:true,data},{headers:tagged(reason)});
@@ -55,7 +59,7 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
   if(!content)throw unreadable();
   return {id,slot,revision:row.revision,...content};
  }
- async function openRecord(c:ApplicationContext,profile:string,kind:RecordKind,row:Row):Promise<{id:string;revision:number;value:unknown}>{
+ async function openRecord(c:ApplicationContext,profile:string,kind:RecordKind,row:Row):Promise<OpenedRecord>{
   if(typeof row.id!=='string'||!revision(row.revision)||typeof row.sealed!=='string')throw unreadable();
   const value=await box.open(recordScope(c,profile,kind,row.id,row.revision),row.sealed);if(value===null)throw unreadable();
   return {id:row.id,revision:row.revision,value};
@@ -67,6 +71,17 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
  const profileRow=(c:ApplicationContext,id:string):Part=>({sql:'SELECT id,slot,revision FROM wellness_profile WHERE owner=? AND id=?',args:[c.principal.ownerId,id]});
  const recordRows=(c:ApplicationContext,profile:string,kind:RecordKind,limit:number):Part=>({sql:'SELECT id,revision,sealed FROM wellness_record WHERE owner=? AND profile=? AND kind=? ORDER BY id LIMIT ?',args:[c.principal.ownerId,profile,kind,limit]});
  const recordRow=(c:ApplicationContext,profile:string,kind:RecordKind,id:string):Part=>({sql:'SELECT id,revision,sealed FROM wellness_record WHERE owner=? AND profile=? AND kind=? AND id=?',args:[c.principal.ownerId,profile,kind,id]});
+ const workouts=createWorkoutRecords({select,profileRow,open:openRecord,seal:(c,profile,kind,id,rev,value)=>box.seal(recordScope(c,profile,kind,id,rev),value),unreadable});
+ async function readWorkouts(c:ApplicationContext,id:string,profile:string,range:readonly [string,string]|null){
+  if(range&&!validMonths(...range))return fail('INVALID_INPUT',id);
+  try{
+   const found=range?await workouts.months(c,profile,...range):await workouts.base(c,profile);
+   return found?ok(found):fail('NOT_FOUND',id);
+  }catch(error){
+   // Only this one table missing means that Workouts is not set up. The rest of Wellness still works.
+   return !range&&missing(error,'wellness_workout')?ok({state:'unavailable'},'NOT_SET_UP'):fail('UNAVAILABLE',id,why(error));
+  }
+ }
  const read:ModuleHandler=async(r,c,id)=>{
   const url=new URL(r.url);if(url.search)return fail('INVALID_INPUT',id);
   if(url.pathname===WELLNESS_PATH){
@@ -78,7 +93,9 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
     return ok({state:'ready',profiles:await Promise.all(rows.map(row=>openProfile(c,row)))});
    }catch(error){const reason=why(error);return reason==='NOT_SET_UP'?ok({state:'unavailable'},reason):fail('UNAVAILABLE',id,reason);}
   }
-  const match=/^\/([A-Za-z0-9_-]{1,60})\/(days|medical)$/.exec(url.pathname.startsWith(WELLNESS_PATH)?url.pathname.slice(WELLNESS_PATH.length):'');
+  const path=url.pathname.startsWith(WELLNESS_PATH)?url.pathname.slice(WELLNESS_PATH.length):'',workout=/^\/([A-Za-z0-9_-]{1,60})\/workouts(?:\/(\d{4}-\d{2})_(\d{4}-\d{2}))?$/.exec(path);
+  if(workout)return readWorkouts(c,id,workout[1]!,workout[2]&&workout[3]?[workout[2],workout[3]]:null);
+  const match=/^\/([A-Za-z0-9_-]{1,60})\/(days|medical)$/.exec(path);
   if(!match)return fail('NOT_FOUND',id);
   const profile=match[1]!;
   try{
@@ -155,16 +172,27 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
   const guard=session(c),all=[guard,...checks];
   return {sql:'INSERT INTO wellness_receipt(owner,write_key,state,ok,created_at_ms) VALUES(?,?,?,CASE WHEN '+all.map(x=>x.sql).join(' AND ')+' THEN 1 ELSE 0 END,?)'+tail,args:[c.principal.ownerId,key,state,...all.flatMap(x=>x.args),clock()]};
  };
+ // A request can be delivered twice. The second then meets the change of the first and
+ // would be refused, although this very write was saved. The receipt does not hold the counts
+ // of an import, so that answer leaves them out.
+ async function savedBefore(c:ApplicationContext,key:string):Promise<boolean>{
+  const [found]=await select(c,[{sql:"SELECT state FROM wellness_receipt WHERE owner=? AND write_key=? AND state='saved'",args:[c.principal.ownerId,key]}]);
+  return found!.length===1;
+ }
  // A refusal status means nothing was written. Any other failure leaves the outcome
  // unknown here, and the browser asks about its original key instead of resending.
  const mutate:ModuleHandler=async(r,c,id)=>{
   const url=new URL(r.url),key=keyOf(r);
   if(url.pathname!==WELLNESS_PATH||r.method!=='PUT')return fail('NOT_FOUND',id);
   if(url.search||!key)return fail('INVALID_INPUT',id);
-  let command:WellnessCommand|null=null;try{command=decodeCommand(await readBody(r),wellnessToday(clock()));}catch{/* refused below */}
-  if(!command)return fail('INVALID_INPUT',id);
+  let prepare:(()=>Promise<Plan|Refusal>)|null=null;
   try{
-   const next=await plan(c,command);if('refused' in next)return fail(next.refused,id);
+   const body=await readBody(r),now=clock(),today=wellnessToday(now),command=decodeCommand(body,today),workout=command?null:decodeWorkoutCommand(body,today,now);
+   prepare=command?()=>plan(c,command):workout?()=>workouts.plan(c,workout,today):null;
+  }catch{/* refused below */}
+  if(!prepare)return fail('INVALID_INPUT',id);
+  try{
+   const next=await prepare();if('refused' in next)return await savedBefore(c,key)?ok({saved:true}):fail(next.refused,id);
    const parts:readonly Part[]=[receipt(c,key,'saved',next.checks),...next.changes,{sql:'DELETE FROM wellness_receipt WHERE owner=? AND created_at_ms<?',args:[c.principal.ownerId,clock()-RECEIPT_DAYS*86400000]}];
    const results=await db.batch(parts.map(part=>db.prepare(part.sql).bind(...part.args)));
    if(results.length!==parts.length||results.some(x=>x.success!==true))throw unavailable();

@@ -12,6 +12,8 @@ import {WellnessRecords} from './WellnessRecords';
 import {WellnessRecap} from './WellnessRecap';
 import {PressureNotice} from './WellnessVitals';
 import {WellnessMedicalPanel} from './WellnessMedicalPanel';
+import {WorkoutCardSlot} from './WorkoutCardSlot';
+import type {WorkoutsEntry} from './workouts-entry';
 import {blocked,ProfileForm,useCheckedSave,WriteNotice} from './WellnessForms';
 import './wellness.css';
 type Page='records'|'medical';
@@ -41,7 +43,7 @@ export function WellnessUnavailable({retry}:{retry?:()=>void}){
 export const withWellnessPage=(modules:readonly WorkspaceModule[]):readonly WorkspaceModule[]=>modules.length===0||modules.some(module=>module.id==='health')?modules:[...modules,{id:'health',title:'Wellness',content:<WellnessUnavailable/>}];
 export function Failed({reason,retry}:{reason:string;retry:()=>void}){return <div className="wellness-panel wellness-empty"><p role="status">These records could not be loaded just now: {reason}.</p><button type="button" onClick={retry}>Try again</button></div>;}
 export function Loading(){return <div className="wellness-panel wellness-loading"><p role="status">Loading your records…</p></div>;}
-export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
+export function WellnessPage({client,workouts,page}:{client:WellnessClient;workouts:WorkoutsEntry;page:Page}){
  const {profileId,version,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false)),retry=()=>setAttempt(n=>n+1);
  const overview=useReading<WellnessOverview>(client.overview,'profiles',version,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[];
  // The address names the profile and period. A save in progress keeps its own profile.
@@ -69,6 +71,7 @@ export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
    {adding&&free&&<div className="wellness-panel"><ProfileForm slot={free} busy={busy} onSave={name=>saveName(free,name)} onCancel={()=>setAdding(false)}/></div>}
    {reading.failure&&<Failed reason={reading.failure} retry={retry}/>}
    {page==='records'&&<PressureNotice days={days.data?.days??[]} own={selected} today={today}/>}
+   {page==='records'&&<WorkoutCardSlot key={'workouts'+selected.id} workouts={workouts} profileId={selected.id} slug={slug!} version={version} attempt={attempt} ready={!!days.data||!!days.failure}/>}
    {page==='records'&&days.data&&<WellnessRecap key={'recap'+selected.id} days={days.data.days} own={selected} today={today}/>}
    {page==='records'?days.data?<WellnessRecords key={selected.id} range={range} rangeHref={period=>address(slug!,period)!} client={client} write={write} profile={selected} data={days.data} today={today} fresh={days.fresh}/>:!days.failure&&<Loading/>:medical.data?<WellnessMedicalPanel key={selected.id} client={client} write={write} data={medical.data} fresh={medical.fresh}/>:!medical.failure&&<Loading/>}</>}
  </div>;
