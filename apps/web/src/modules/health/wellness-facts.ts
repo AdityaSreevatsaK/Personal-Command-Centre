@@ -29,11 +29,12 @@ export function stepFacts(days:readonly WellnessDay[],target:number|null,today:s
  return [{text:'Target streak'+(asOf<addDays(today,-1)?' up to '+formatDay(asOf):'')+': '+count(current?.days??0)},{text:'Longest: '+(longest?count(longest.days):'none yet')}];
 }
 // The facts that stay in view beside the graphs. `note` names the day a value is from when that
-// is not today or, for a streak, not yesterday either. The Momentum streak is shown whatever the
+// is not today or, for a streak, not yesterday either, with its year only once the day and month
+// alone could be mistaken, as there is little room. The Momentum streak is shown whatever the
 // step target is.
 export type SideFact=Readonly<{kind:'weight'|'target'|'momentum';value:string;note?:string;link?:true}>;
 export function sideFacts(days:readonly WellnessDay[],{targetWeightG}:Pick<WellnessProfile,'targetWeightG'>,today:string):readonly SideFact[]{
- const {latest}=summarise(days,'weightG','all',today),{current,asOf}=stepStreaks(days,STEP_MARKS[0],today),on=(date:string)=>formatDay(date,date.slice(0,4)!==today.slice(0,4));
+ const {latest}=summarise(days,'weightG','all',today),{current,asOf}=stepStreaks(days,STEP_MARKS[0],today),on=(date:string)=>formatDay(date,date<addDays(today,-330));
  return [
   latest?{kind:'weight',value:formatValue(latest.value,'weightG'),...(latest.date===today?{}:{note:on(latest.date)})}:{kind:'weight',value:'None yet'},
   targetWeightG===null?{kind:'target',value:'Set target',link:true}:{kind:'target',value:formatValue(targetWeightG,'weightG')},

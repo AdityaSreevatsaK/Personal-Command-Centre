@@ -6,15 +6,19 @@
 .wellness-side-name>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}.wellness-side-name svg{flex:none;width:16px;height:16px;color:var(--accent);transform:rotate(-90deg)}
 /* Until the profile switch has scrolled away, the name cannot be seen or pressed. */
 .wellness-side[data-past=false] .wellness-side-name{visibility:hidden;opacity:0}
-/* The margins are used once each has room for a column beside the 1200px of the page, its gap, a scrollbar and a free edge. */
-@media (min-width:1620px) and (min-height:420px){
- .wellness-side{--side:clamp(168px,50vw - 660px,216px);inset-inline:calc(-20px - var(--side));display:flex;flex-direction:row-reverse;align-items:start;justify-content:space-between}.wellness-side-line{display:contents}
+/* The margins are used once each has room for a narrow column beside the 1200px of the page, its gap, a scrollbar and a free edge. */
+@media (min-width:1440px) and (min-height:420px){
+ .wellness-side{--side:min(50vw - 628px,216px);inset-inline:calc(-14px - var(--side));display:flex;flex-direction:row-reverse;align-items:start;justify-content:space-between}.wellness-side-line{display:contents}
  .wellness-side :is(dl,.wellness-side-name){position:sticky;top:20px;width:var(--side)}.wellness-side dl{order:1;display:grid;gap:10px}
  .wellness .wellness-side .wellness-figure{padding:12px}.wellness .wellness-side dt{flex-wrap:wrap;justify-content:center}.wellness-side dt small{flex-basis:100%}.wellness-side dd a{padding-block:4px;font:600 15px/1.45rem Inter,"Segoe UI",sans-serif}
  .pcc-workspace .wellness .wellness-side .wellness-side-name{justify-content:space-between;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background-color:var(--surface);box-shadow:var(--shadow);font:500 1.2rem/1.3 Georgia,serif}.wellness-side-name>span:first-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 }
+@media (min-width:1440px) and (max-width:1619.98px) and (min-height:420px){
+ .wellness .wellness-side .wellness-figure{padding:10px 5px}.wellness .wellness-side dd{font-size:1.1rem}
+ .pcc-workspace .wellness .wellness-side .wellness-side-name{flex-direction:column;padding:10px 5px;font-size:1rem;text-align:center}.wellness-side-name>span:first-child{max-width:100%;-webkit-line-clamp:3}
+}
 /* Elsewhere one line sticks to the top of the window. It is above the snow and below pop-ups, settings and the phone bar. */
-@media not all and (min-width:1620px) and (min-height:420px){
+@media not all and (min-width:1440px) and (min-height:420px){
  .wellness-side-line{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:env(safe-area-inset-top) 14px 0;border:1px solid var(--border);border-top:0;border-radius:0 0 14px 14px;background:var(--surface);box-shadow:var(--shadow);pointer-events:auto;transition:opacity .2s}
  /* Out of sight the facts can still be read out, once, but not pointed at or reached with the keyboard. */
  .wellness-side[data-past=false] .wellness-side-line{opacity:0;pointer-events:none}.wellness .wellness-side[data-past=false] dl{pointer-events:none}.wellness-side[data-past=false] a{visibility:hidden}

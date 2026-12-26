@@ -454,10 +454,12 @@ test('the line under each graph states saved facts, names an older day and links
  a.deepEqual([pressureNote(old,{},from,today),pressureNote(old,{},'2026-12-01',today)],['Blood pressure on 4 Dec 2026: one reading. A few over a week tell you more.','Blood pressure: one reading. A few over a week tell you more.']);
 });
 test('the facts beside the graphs are the last weight, the target and the Momentum streak, each dated when it is not current',()=>{
- const day=(date,weightG,steps)=>({date,weightG,steps}),today='2026-12-24',side=(days,targetWeightG=62000)=>sideFacts(days,{targetWeightG},today).map(({value,note,link})=>(link?'> ':'')+value+(note?', '+note:''));
+ const day=(date,weightG,steps)=>({date,weightG,steps}),today='2026-12-24',side=(days,targetWeightG=62000,on=today)=>sideFacts(days,{targetWeightG},on).map(({value,note,link})=>(link?'> ':'')+value+(note?', '+note:''));
  a.deepEqual(side([day('2026-12-01',70000,9999),day('2026-12-22',null,10000),day('2026-12-23',null,12000),day('2026-12-24',64250,300)]),['64.25 kg','62 kg','2 days']);
  a.deepEqual(side([day('2025-12-30',64000,null),day('2026-12-20',null,10000)],null),['64 kg, 30 Dec 2025','> Set target','1 day, to 20 Dec']);
  a.deepEqual([side([]),side([day('2026-12-23',61000,9999)])],[['None yet','62 kg','None yet'],['61 kg, 23 Dec','62 kg','0 days']]);
+ // Early in January a day in December needs no year.
+ a.deepEqual(side([day('2026-12-28',61000,12000)],62000,'2027-01-05'),['61 kg, 28 Dec','62 kg','1 day, to 28 Dec']);
 });
 test('the doctor sheet lists every reading in the chosen dates, both ends included, and nothing outside them',()=>{
  const start=Date.parse('2026-01-01'),days=Array.from({length:400},(_,i)=>({date:new Date(start+i*86400000).toISOString().slice(0,10),weightG:i%2?60000+i:null,steps:i%5?null:i,...(i%3?{}:{fbs:100+i}),...(i%4?{}:{systolic:120,diastolic:40+i%100})}));
