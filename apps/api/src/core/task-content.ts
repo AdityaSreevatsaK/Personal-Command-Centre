@@ -6,6 +6,9 @@ import type {PrivateRecordBox,PrivateRecordScope} from './private-records';
 type Predicate=Readonly<{sql:string;args:string[]}>;
 const record=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const unreadable=()=>Error('sealed task');
+// The most a stored item may take, by the table's own CHECK.
+export const MAX_STORED_BYTES=65536;
+export const storedBytes=(payload:string)=>new TextEncoder().encode(payload).length;
 const TEXT:readonly string[]=['title','category','milestones','repeat'];
 // Readable from inside any batch, before the table exists as well: 1 when the switch is on.
 export const SEALING_ON="(SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='task_sealing')";

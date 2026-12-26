@@ -1,5 +1,6 @@
 // Encrypted task and goal text over the owner's real write and read path in SQLite:
-// before and after the switch, without the right key, and converting older rows.
+// before and after the switch, without the right key, converting older rows, and saves
+// that meet a conversion.
 // All data is synthetic; every private word below contains "zebra".
 const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
@@ -16,7 +17,9 @@ async function fixture(t){
  db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)').run('fixture-token-hash',session.sessionId,owner,authority.issuer,authority.subject,7,session.issuedAtMs,expiry,'fixture-sealed-csrf',0);
  db.prepare('INSERT INTO app_owner_scope VALUES(?,?,?,?,?,?,?)').run(owner,recipient,7,3,2,1,1);
  db.prepare('INSERT INTO tx_authority VALUES(?,?,?,?,?,?,?,?,?,?)').run(owner,recipient,null,null,7,3,2,0,1,1);
- const D1={prepare:text=>({bind:(...args)=>({text,args})}),async batch(list){db.exec('BEGIN IMMEDIATE');try{const out=list.map(({text,args})=>{const q=db.prepare(text);return /^\s*SELECT/i.test(text)?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}};});db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
+ // `race` runs once, just before the first batch that holds a statement starting with its text.
+ const race={text:null,work:null};
+ const D1={prepare:text=>({bind:(...args)=>({text,args})}),async batch(list){if(race.text!==null&&list.some(x=>x.text.startsWith(race.text))){race.text=null;await race.work();}db.exec('BEGIN IMMEDIATE');try{const out=list.map(({text,args})=>{const q=db.prepare(text);return /^\s*SELECT/i.test(text)?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}};});db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const config={mode:'owner-read-only',origin,ownerId:owner,recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2},policy=parseOwnerPrimaryPolicy(JSON.stringify({...config,mode:'owner-primary-tasks-v1',cursorKeyHex:'12'.repeat(32),dueReminders:true}),config),cursor=await ownerPrimaryCursorKey(policy);
  // Slightly in the past: the SQLite clock can trail Date.now by a few milliseconds.
  const clock=()=>Date.now()-50,context=()=>({principal,recipientScope:recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2,requestNowMs:clock(),scopeExpiresAtMs:expiry});
@@ -32,7 +35,7 @@ async function fixture(t){
  const dump=()=>JSON.stringify(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(({name})=>[name,db.prepare('SELECT * FROM "'+name+'"').all()]));
  // True or false, so that a failing test does not print the whole database.
  const holds=text=>dump().includes(text);
- return {db,planner,dump,holds,on:()=>db.exec(sql('optional/0019_task_sealing.sql')),right:await createPrivateRecordBox('ab'.repeat(32)),wrong:await createPrivateRecordBox('cd'.repeat(32))};
+ return {db,planner,dump,holds,race:(text,work)=>Object.assign(race,{text,work}),on:()=>db.exec(sql('optional/0019_task_sealing.sql')),right:await createPrivateRecordBox('ab'.repeat(32)),wrong:await createPrivateRecordBox('cd'.repeat(32))};
 }
 const due=new Date(Date.now()-3600000).toISOString(),form=title=>({title:'zebra '+title,due,priority:'high',category:'zebra category'});
 const titles=async call=>[...(await call('GET','tasks?limit=25')).data.items,...(await call('GET','goals?limit=25')).data.items].map(x=>x.title).sort();
@@ -102,4 +105,28 @@ test('older rows are converted in resumable steps that never race a save, and ca
  // Switch off, then open everything again: what an older release can read.
  f.db.exec('DROP TABLE task_sealing');a.equal((await step('POST','items')).changed,15);a.equal((await step('POST','items')).changed,3);
  a.ok(!f.holds('sealedBy'));a.deepEqual(await titles(f.planner(null)),[...names,'zebra old 3'].sort());
+});
+test('a save and a conversion that meet never lose the edit, whichever is first',async t=>{
+ const f=await fixture(t),call=f.planner(f.right),tasks=[];
+ for(let i=0;i<3;i++)tasks.push((await call('POST','tasks',{body:form('old '+i)})).data);
+ f.on();const convert=()=>call('POST','productivity/sealing?part=items'),edit=(i,title)=>call('PATCH','tasks/'+tasks[i].id,{match:1,body:{op:'edit',...form(title)}});
+ const met=[];
+ // An edit commits after the conversion has read its rows and before it writes them.
+ f.race('INSERT INTO tx_batch_guard',async()=>met.push((await edit(0,'edited 0')).status));a.equal((await convert()).status,200);
+ a.deepEqual(await titles(call),['zebra edited 0','zebra old 1','zebra old 2']);a.ok(!f.holds('zebra'));
+ // The other way round: opened again, then converted just before an edit reserves, and refused once it has.
+ f.db.exec('DROP TABLE task_sealing');await convert();a.ok(f.holds('zebra old 1'));f.on();
+ f.race('INSERT INTO tx_attempt',async()=>met.push((await convert()).status));a.equal((await edit(1,'edited 1')).status,200);
+ f.db.exec('DROP TABLE task_sealing');await convert();f.on();
+ f.race('INSERT INTO tx_batch_guard',async()=>met.push((await convert()).status));a.equal((await edit(2,'edited 2')).status,200);
+ a.deepEqual(met,[200,200,503]);a.deepEqual(await titles(call),['zebra edited 0','zebra edited 1','zebra edited 2']);
+});
+test('an item too long to store sealed stays as it is, holds back no other item and never leaves a save open',async t=>{
+ const f=await fixture(t),call=f.planner(f.right),long=(await call('POST','goals',{body:form('long')})).data;await call('POST','tasks',{body:form('short')});
+ const row=JSON.parse(f.db.prepare("SELECT payload FROM tx_source WHERE kind='goal'").get().payload);
+ // Each lone surrogate takes six bytes as JSON: this fits as plain text and not once sealed.
+ row.milestones=Array.from({length:46},(_,i)=>({id:'m'+i,title:'\ud800'.repeat(200),done:false}));f.db.prepare("UPDATE tx_source SET payload=? WHERE kind='goal'").run(JSON.stringify(row));
+ f.on();const {data}=await call('POST','productivity/sealing?part=items');a.deepEqual([data.changed,data.problems],[1,1]);a.ok(!f.holds('zebra short')&&f.holds('zebra long'));
+ a.equal((await call('PATCH','goals/'+long.id,{match:1,body:{op:'complete'}})).status,409);
+ a.deepEqual((await call('GET','productivity/write-status')).data,{writable:true});a.deepEqual(await titles(call),['zebra long','zebra short']);
 });

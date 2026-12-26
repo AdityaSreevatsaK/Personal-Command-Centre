@@ -63,6 +63,45 @@ Rolling back the application code is safe: older code ignores the table and show
 
 Once the table exists, a gate that does not list 0016 stops every release with a history error, so never revert that pin. Rolling back the application code is safe: older code does not know the table or the kind, so bills disappear from view, stay sealed and return with the newer code. Removing the table destroys the bills and needs separate approval.
 
+## Encrypting planner text (not activated)
+
+[0019_task_sealing.sql](../../migrations/optional/0019_task_sealing.sql) adds one empty table that acts as a switch. While it exists, every saved task or goal keeps its title, category, milestones and repeat pattern only as ciphertext, sealed with the existing `PCC_PRIVATE_DATA_KEY`. Items saved earlier stay readable until they are next changed or converted. The release stage does not change. The owner runs or approves each step, in this order:
+
+1. Switch on [private records](#switching-on-private-records-notes-prompts-wellness) first and keep at least one note. The conversion below refuses a key that cannot open a note.
+2. Release the code. Without the table nothing changes. The release changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once. Confirm that it is verified in production and that protected master, which runs the gate, lists 0019.
+3. Back up D1, then stage and apply only this file with the steps for private records in a new folder. Expect only 0019 as pending, then 0019 in `d1_migrations` and the `task_sealing` table. Run the release gate and expect `PCC_PRODUCTION_SCHEMA_COMPATIBLE`.
+4. Before any other change in the planner, open `/api/v1/productivity/sealing?part=items` in the signed-in browser. It writes nothing. Expect `"switch":"on"` and `"problems":0`. A 503 means a missing or wrong key, or an expired session: correct that first, because until then either no task can be saved or new text is sealed with a key that does not fit the notes.
+5. Add a sample task, edit it, reload and delete it.
+6. Convert the items saved earlier: on the signed-in page, run this in the browser's developer console. Nothing else starts it.
+
+```js
+await (async()=>{
+ const {csrf}=(await (await fetch('/api/v1/me')).json()).data;
+ for(const part of ['items','digests'])for(let after=0,changed=0;after!==null;){
+  const reply=await fetch(`/api/v1/productivity/sealing?part=${part}&after=${after}`,{method:'POST',headers:{'X-CSRF-Token':csrf}}),{data}=await reply.json();
+  if(!reply.ok)return `${part} stopped after ${changed}: run this again`;
+  changed+=data.changed;after=data.next;console.log(`${part}, switch ${data.switch}: ${changed} changed, ${data.problems} problems`);
+ }
+ return 'finished';
+})()
+```
+
+It converts 15 items, then the fingerprints of 40 earlier saves, in each request. Every request is one transaction that changes all of its rows or none, is refused while a save is unsettled, and replaces an item only if it is exactly as it was read, so no edit is lost. Stopping is safe: both forms work together, and running it again goes on with what is left. It is done when it ends with `finished` and the address in step 4 shows `"ready":0`. A `problems` count above 0 means that many stored items could not be converted exactly; they were left as they were.
+
+A saved change used to keep a SHA-256 fingerprint of what was typed, which would let someone who holds the database test guesses at a title. With the switch on, a mark that depends on the key is stored instead, and the `digests` part replaces the earlier ones.
+
+What stays readable: due date, priority, status, ids, revisions, times, and how long the text roughly is. Backups and D1 Time Travel from before the conversion still hold the plain text until they are deleted or expire.
+
+### Going back to a release without this code
+
+Older code cannot read a sealed item. It answers 503 for any list that holds one, for the homepage priorities and for reminders, and refuses to change or delete it, so it neither shows ciphertext as a title nor overwrites it. It still saves new items, as plain text. Nothing is lost, and the newer release shows everything again. To keep the planner usable in an older release, open the items first, while the newer release is still live:
+
+1. With approval, run `DELETE FROM d1_migrations WHERE name='0019_task_sealing.sql'` and `DROP TABLE task_sealing` together. From then on new items are plain, and an item that is still sealed stays sealed when it is edited.
+2. Run the same console command. It reports `switch off` and opens the items again. Expect `"ready":0` in step 4's address.
+3. Roll back the code. Keep the gate's pin for 0019, which accepts its absence.
+
+Never remove or replace `PCC_PRIVATE_DATA_KEY` while sealed items exist: the planner then shows as unavailable and refuses every save, and without the key their text cannot be recovered.
+
 ## Switching on private records (Notes, Prompts, Wellness)
 
 [0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.

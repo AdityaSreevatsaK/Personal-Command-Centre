@@ -6,7 +6,7 @@ import type {Notification,Policy} from '../jobs/transitions';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {decodeProductivityMutation,type DecodedMutation} from './productivity-command';
 import type {PrivateRecordBox} from './private-records';
-import {attemptMark,isSealed,openTask,sealTask} from './task-content';
+import {attemptMark,isSealed,MAX_STORED_BYTES,openTask,sealTask,storedBytes} from './task-content';
 import {prepareProductivityCommit,type RequestBinding,type Snapshot,type WriteProposal} from './productivity-transaction';
 import {commitAdmitted,readTarget,rowsRead,type Row,type Rows,type Scope,type TargetRows,type Write} from './productivity-d1-batch';
 import {captureAndAdmit,confirmCommitted,resolveAdmission,type AdmissionDatabase,type AdmissionMode,type CanonicalAuthority} from './productivity-admission';
@@ -80,10 +80,15 @@ async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Reque
    if(!box||decoded.data.arm!==null)return fail('UNAVAILABLE');
    decoded={ok:true,data:Object.freeze({...decoded.data,input:Object.freeze({...i,digest:await attemptMark(box,base.receiptKey)})})};
   }
+  // What the save stores. A sealed item stays sealed, even if the switch has been removed.
+  const stored=async(item:Item,old:Row|null)=>box&&(sealing||old!==null&&isSealed(JSON.parse(text(old.payload))))?sealTask(item,box):JSON.stringify(item);
   if(!allowArm){
    const rows=grant?.target??await readTarget(db,base),source=await sourceFrom(rows.source,base,i.kind,target,box);
    // The ordinary-only mode never adopts prior scheduler generations.
-   if((source!==null&&source.generation!==null)||rows.latest!==null||rows.active!==null||!decoded.data.plan(source,null,target).ok)return fail('UNAVAILABLE');
+   if((source!==null&&source.generation!==null)||rows.latest!==null||rows.active!==null)return fail('UNAVAILABLE');
+   const planned=decoded.data.plan(source,null,target);if(!planned.ok)return fail('UNAVAILABLE');
+   // Turned away here: once reserved, an item too large to store would block every later save.
+   if(storedBytes(await stored(planned.data.item,rows.source))>MAX_STORED_BYTES){await grant?.turnedAway?.();return fail('UNAVAILABLE');}
   }
   // Only this invocation can supply its own frozen decoded command; the same
   // planner is admitted and executed without reparsing the original body.
@@ -113,9 +118,7 @@ async function execute(db:AdmissionDatabase,binding:RequestBinding,request:Reque
   if(proposal.kind!=='write')return fail('UNAVAILABLE');
   requireThat(proposal.expected.mutationEpoch===snapshot.mutationEpoch&&proposal.expected.authorityEpoch===bound.authorityEpoch&&proposal.expected.configRevision===bound.configRevision&&proposal.expected.sessionId===bound.principal.sessionId&&proposal.expected.sessionExpiresAtMs===expires);
   const due=proposal.expected.newOccurrenceKeyAbsent===null?null:Date.parse(text(proposal.source.due));
-  // A sealed item stays sealed, even if the switch has been removed.
-  const payload=box&&(sealing||rows.source!==null&&isSealed(JSON.parse(text(rows.source.payload))))?await sealTask(proposal.source,box):JSON.stringify(proposal.source);
-  if(!await commitAdmitted(db,scope,rows,toWrite(proposal,scope,payload),now,Math.min(expires,deadline),due,admission))return fail('UNAVAILABLE');
+  if(!await commitAdmitted(db,scope,rows,toWrite(proposal,scope,await stored(proposal.source,rows.source)),now,Math.min(expires,deadline),due,admission))return fail('UNAVAILABLE');
   if(clock()>=deadline)return fail('UNAVAILABLE');
   const resolved=await (canonical?confirmCommitted(db,bound,admission,proposal.receipt.data,clock,deadline):resolveAdmission(db,bound,receiptKey,clock,deadline,requireCanonical));
   if(clock()>=deadline||resolved.status!=='committed'||resolved.receipt.id!==proposal.receipt.data.id||resolved.receipt.kind!==proposal.receipt.data.kind||resolved.receipt.revision!==proposal.receipt.data.revision)return fail('UNAVAILABLE');
