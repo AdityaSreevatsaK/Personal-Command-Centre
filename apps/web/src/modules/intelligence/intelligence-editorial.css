@@ -8,7 +8,7 @@
 .intel-editorial a:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}.intel-editorial .intel-link{color:var(--accent);font-size:13px;font-weight:650}
 .intel-editorial h3,.intel-editorial h4{font-family:Georgia,serif;letter-spacing:-.015em;margin:0}.intel-editorial summary{cursor:pointer;font-weight:650;color:var(--text)}
 .intel-kicker{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
-.intel-lead p,.intel-story p{font-size:12px;line-height:1.5;color:var(--muted);margin:0}.intel-lead details,.intel-story details{font-size:12px}
+.intel-lead p,.intel-story p{font-size:12px;line-height:1.5;color:var(--muted);margin:0}
 .intel-lead{display:flex;overflow:hidden;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
 /* The picture fills its column. A fixed 16:9 shape would widen with a tall headline and slide under it. */
 .intel-lead-image{flex:0 0 min(46%,550px);min-width:0;display:grid}.intel-lead-image .news-image{border-radius:0;aspect-ratio:auto;min-height:230px}
