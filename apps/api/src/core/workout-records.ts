@@ -2,10 +2,10 @@
 // 0018), so that older code never meets a record it cannot read. The session guard, sealing,
 // receipts and reconcile are those of wellness-records.ts and are passed in, not repeated.
 import type {ApplicationContext} from './application';
-import {MAX_PRIVATE_RECORD_BYTES} from './private-records';
+import {sealedLength} from './private-records';
 import type {OpenedRecord,Part,Plan,Refusal,Row} from './wellness-records';
-import {monthOf} from '../modules/health/wellness';
-import {bySessionDate,decodeExercise,decodePlan,decodeSession,decodeStairs,nextVersions,validMonth,WORKOUT_LIMITS,type Exercise,type PlanContent,type PlannedDay,type Saved,type Session,type StairDay,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../modules/health/workouts';
+import {exact,monthOf} from '../modules/health/wellness';
+import {bySessionDate,decodeExercise,decodePlan,decodeSession,decodeStairs,nextVersions,validBuiltInId,validMonth,WORKOUT_LIMITS,type Exercise,type PlanContent,type PlannedDay,type Saved,type Session,type StairDay,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../modules/health/workouts';
 export type WorkoutKind='workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs';
 export type WorkoutPort=Readonly<{
  select(c:ApplicationContext,parts:readonly Part[]):Promise<readonly (readonly Row[])[]>;
@@ -20,8 +20,14 @@ export const MAX_SEALED_WORKOUT=65536;
 export const MAX_MONTH_SESSIONS=100;
 const PLAN_ID='plan',COLUMNS='SELECT id,month,revision,sealed FROM wellness_workout WHERE owner=? AND profile=? AND kind=?';
 const MAX_ROWS=WORKOUT_LIMITS.months*(MAX_MONTH_SESSIONS+1);
+const fits=(value:unknown)=>sealedLength(new TextEncoder().encode(JSON.stringify(value)).length)<=MAX_SEALED_WORKOUT;
+// A built-in exercise uses the same id again after its edit was removed. This stays in the
+// place of the edit and reads as absent, so that the revisions go on rising and an old copy
+// never matches a newer edit.
+const REMOVED={removed:true} as const;
+const isRemoved=(v:unknown)=>exact(v,['removed'])&&v.removed===true;
 // Plan versions repeat the same few days, so each different day is stored once and a
-// version holds seven places in that list. Sixty versions then fit beside a full plan.
+// version holds seven places in that list.
 function packPlan({templates,week,versions}:PlanContent){
  const days:PlannedDay[]=[],places=new Map<string,number>();
  const place=(day:PlannedDay)=>{const key=JSON.stringify(day),known=places.get(key);if(known!==undefined)return known;places.set(key,days.length);return days.push(day)-1;};
@@ -63,7 +69,8 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   if(owned!.length!==1)return null;
   if(exercises!.length>WORKOUT_LIMITS.exercises)throw unreadable();
   const plan=plans![0]?await openPlan(c,profile,plans![0]):null;
-  return {state:'ready',profileId:profile,plan:plan&&{revision:plan.revision,data:plan.data},exercises:await Promise.all(exercises!.map(row=>openAs<Exercise>(c,profile,'workout-exercise',row,decodeExercise)))};
+  const opened=await Promise.all(exercises!.map(row=>openAs<Exercise|typeof REMOVED>(c,profile,'workout-exercise',row,(value,id)=>validBuiltInId(id)&&isRemoved(value)?REMOVED:decodeExercise(value))));
+  return {state:'ready',profileId:profile,plan:plan&&{revision:plan.revision,data:plan.data},exercises:opened.filter((x):x is Saved<Exercise>=>x.data!==REMOVED)};
  }
  async function months(c:ApplicationContext,profile:string,from:string,to:string):Promise<WorkoutMonths|null>{
   const within=(kind:WorkoutKind)=>rows(c,profile,kind,' AND month BETWEEN ? AND ? ORDER BY month,id LIMIT ?',[from,to,MAX_ROWS]);
@@ -77,7 +84,11 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  async function content(c:ApplicationContext,x:Exclude<WorkoutCommand,{command:`delete-${string}`}>,row:Row|undefined,today:string):Promise<Readonly<{value:unknown}>|Refusal>{
   if(x.command==='save-workout-plan'){
    const saved=row?(await openPlan(c,x.profileId,row)).data:null;
-   return {value:packPlan({...x.plan,versions:nextVersions(saved,x.plan,today)})};
+   let versions=nextVersions(saved,x.plan,today),value=packPlan({...x.plan,versions});
+   // Long names and weeks that all differ can fill the record before sixty versions. The
+   // oldest go first. The newest is the current plan and always stays.
+   while(versions.length>1&&!fits(value)){versions=versions.slice(1);value=packPlan({...x.plan,versions});}
+   return {value};
   }
   if(x.command!=='save-workout-stairs')return {value:x.data};
   const days=row?(await openStairs(c,x.profileId,row)).data:[],others=days.filter(day=>day.date!==x.date);
@@ -91,17 +102,20 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   // Counts the other records, so one that already exists can always be edited.
   const room:Part|null=limit===null?null:{sql:'(SELECT COUNT(*) FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND month IS ? AND id<>?)<?',args:[owner,profile,kind,month,id,limit]};
   const [owned,found,free]=await select(c,[profileRow(c,profile),rows(c,profile,kind,' AND id=?',[id]),...(room?[{sql:'SELECT '+room.sql+' AS free',args:room.args}]:[])]);
-  const row=found![0];
-  if(owned!.length!==1||!row&&x.expected>0)return {refused:'NOT_FOUND'};
-  if((row?.revision??0)!==x.expected)return {refused:'PRECONDITION_FAILED'};
+  if(owned!.length!==1)return {refused:'NOT_FOUND'};
+  const row=found![0],builtIn=kind==='workout-exercise'&&validBuiltInId(id),kept=row&&builtIn?await open(c,profile,kind,row):null;
+  // The revision of a removed edit, which the browser never sees. Zero when there is none.
+  const removed=kept&&isRemoved(kept.value)?kept.revision:0;
+  if((!row||removed)&&x.expected>0)return {refused:'NOT_FOUND'};
+  if(!removed&&(row?.revision??0)!==x.expected)return {refused:'PRECONDITION_FAILED'};
   if(free&&free[0]?.free!==1)return {refused:'CONFLICT'};
-  const checks:readonly Part[]=[{sql:'COALESCE((SELECT revision FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?),0)=?',args:[...key,x.expected]},...(room?[room]:[])];
+  const stored=removed||x.expected,next=stored+1,checks:readonly Part[]=[{sql:'COALESCE((SELECT revision FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?),0)=?',args:[...key,stored]},...(room?[room]:[])];
+  const store=async(value:unknown):Promise<Part>=>({sql:'INSERT INTO wellness_workout(owner,profile,kind,id,month,revision,sealed) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,profile,kind,id) DO UPDATE SET month=excluded.month,revision=excluded.revision,sealed=excluded.sealed',args:[...key,month,next,await seal(c,profile,kind,id,next,value)]});
+  if(x.command==='delete-workout-exercise'&&builtIn)return {checks,changes:[await store(REMOVED)]};
   if(x.command==='delete-workout-exercise'||x.command==='delete-workout-session')return {checks,changes:[{sql:'DELETE FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?',args:key}]};
-  const next=x.expected+1,wanted=await content(c,x,row,today);if('refused' in wanted)return wanted;
-  if(new TextEncoder().encode(JSON.stringify(wanted.value)).length>MAX_PRIVATE_RECORD_BYTES)return {refused:'CONFLICT'};
-  const sealed=await seal(c,profile,kind,id,next,wanted.value);
-  if(sealed.length>MAX_SEALED_WORKOUT)return {refused:'CONFLICT'};
-  return {checks,changes:[{sql:'INSERT INTO wellness_workout(owner,profile,kind,id,month,revision,sealed) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,profile,kind,id) DO UPDATE SET month=excluded.month,revision=excluded.revision,sealed=excluded.sealed',args:[...key,month,next,sealed]}]};
+  const wanted=await content(c,x,row,today);if('refused' in wanted)return wanted;
+  if(!fits(wanted.value))return {refused:'CONFLICT'};
+  return {checks,changes:[await store(wanted.value)]};
  }
  return Object.freeze({base,months,plan});
 }
