@@ -4,7 +4,8 @@ const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-reco
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
 const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,latestPressure,rangeStart,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
-const {weekRecap}=require('../.build/apps/web/src/modules/health/wellness-recap');
+const {weightFacts,stepFacts,sugarFacts,pressureFacts,sugarNote,pressureNote}=require('../.build/apps/web/src/modules/health/wellness-facts');
+const {findProfile}=require('../.build/apps/web/src/modules/health/wellness-profile');
 const {oddValues,oddTargets,oddImport,slipHint}=require('../.build/apps/web/src/modules/health/wellness-outliers');
 const {createWellnessClient}=require('../.build/apps/web/src/modules/health/wellness-client');
 const {planImport}=require('../.build/apps/api/src/modules/health/wellness');
@@ -425,18 +426,32 @@ test('sugar and pressure points are real readings over any period, never weekly 
  for(const [metric,value] of [['fbs',x=>x[1]-20],['systolic',x=>x[1]],['diastolic',x=>x[2]]])a.deepEqual(buildSeries(days,metric,'all',today).points.filter(point=>point.value!==null).map(point=>[point.from,point.to,point.value]),read.map(x=>[x[0],x[0],value(x)]),metric);
  a.deepEqual(headline(summarise(days,'systolic','all',today),'systolic'),{value:122,note:'29 Jun 2026',average:125});
 });
-test('the weekly recap has a block only for what was logged, compares steps only with enough days and never averages weight',()=>{
- const day=(date,values)=>({date,weightG:null,steps:null,...values}),blocks=(days,to='2026-12-24')=>weekRecap(days,to).blocks.map(({name,label,value,change,notes})=>[name,label,value,change,...notes]);
- // The day before the seven days does not count.
- a.deepEqual(blocks([day('2026-12-17',{steps:9000})]),[]);
- a.deepEqual(blocks([day('2026-12-20',{weightG:62000,steps:8000})]),[['Steps','20 Dec','8,000','Too few days logged to compare','1 of 7 days logged'],['Weight','20 Dec','62 kg','No earlier weight to compare']]);
- const steps=(from,count,value)=>Array.from({length:count},(_,i)=>day('2026-12-'+String(from+i).padStart(2,'0'),{steps:value})),change=(before,now)=>blocks([...steps(11,before,7000),...steps(18,now,8000)])[0].slice(3);
- a.deepEqual([change(4,3),change(3,7),change(4,4)],[['Too few days logged to compare','3 of 7 days logged'],['Too few days logged the week before to compare'],['1,000 more a day than the week before','4 of 7 days logged']]);
- // Averaged, these weights would give 61 kg. The change is from the last reading before the week.
- const weights=[['2025-12-30',64000],['2026-12-19',60000],['2026-12-22',62000]].map(([date,weightG])=>day(date,{weightG}));
- a.deepEqual(blocks(weights),[['Weight','22 Dec','62 kg','2 kg less than on 30 Dec 2025']]);
- // The newest kind of sugar leads, and is compared only with its own kind.
- a.deepEqual(blocks([day('2026-12-10',{fbs:110,systolic:128,diastolic:86}),day('2026-12-19',{fbs:104,systolic:130,diastolic:84}),day('2026-12-23',{pp:141,systolic:124,diastolic:80})]),[['Blood pressure','23 Dec','124/80 mmHg','Was 128/86 on 10 Dec','Average 127/82 over 2 logged days'],['Blood sugar','Post meal (PP), 23 Dec','141 mg/dL','No earlier post meal reading to compare','Fasting (FBS) 104 on 19 Dec']]);
+test('the line under each graph states saved facts, names an older day and links to what is not set',()=>{
+ const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-12-24',from='2026-12-18',general='Levels follow a general guide, not medical advice',said=facts=>facts.map(({text,link})=>(link?'> ':'')+text),range=(low,high)=>({low,high});
+ const body=(heightMm,targetWeightG)=>({heightMm,targetWeightG}),weight=(days,own)=>said(weightFacts(days,own,from,today)),weighed=weightG=>[day('2026-12-20',{weightG})];
+ a.deepEqual(weight(weighed(64000),body(1700,62000)),['BMI 22.1, Healthy','2 kg above target']);
+ a.deepEqual([61500,62000,62004].map(grams=>weight(weighed(grams),body(1700,62000))[1]),['0.5 kg below target','At target','At target']);
+ a.deepEqual(weight(weighed(64000),body(null,null)),['> Set height to see BMI','> Set a target weight']);
+ a.deepEqual(weight([day('2026-12-01',{weightG:64000}),day('2026-12-20',{steps:1})],body(1700,62000)),['Last weighed on 1 Dec 2026','BMI 22.1, Healthy','2 kg above target']);
+ a.deepEqual(weight([day('2026-12-20',{steps:1})],body(1700,62000)),['Add a weight to see BMI','Target 62 kg']);
+ const walked=dates=>dates.map(date=>day('2026-12-'+date,{steps:8000})),steps=(days,target=8000)=>said(stepFacts(days,target,today));
+ a.deepEqual(steps(walked(['10','11','12','23'])),['Target streak: 1 day','Longest: 3 days']);
+ a.deepEqual(steps(walked(['10','11'])),['Target streak up to 11 Dec 2026: 2 days','Longest: 2 days']);
+ a.deepEqual([steps(walked(['23']),9000),steps(walked(['23']),null),steps(weighed(64000))],[['Target streak: 0 days','Longest: none yet'],['> Set a step target to see your streak'],['Target 8,000 steps a day']]);
+ const own={rbsRange:range(80,140),ranges:{fbs:range(80,110),pp:range(100,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}},sugar=(days,mine=own)=>said(sugarFacts(days,mine,from,today)),pressure=(systolic,diastolic,mine=own,date='2026-12-20')=>said(pressureFacts([day(date,{systolic,diastolic})],mine,from,today));
+ a.deepEqual([sugar([day('2026-12-20',{fbs:110,pp:100})]),sugar([day('2026-12-20',{fbs:95})]),sugar([])],[['All latest readings in your range'],['Latest reading in your range'],[]]);
+ a.deepEqual(sugar([day('2026-12-02',{pp:120}),day('2026-12-20',{fbs:95})]),['Latest Post meal (PP), 2 Dec 2026: 120 mg/dL, Good','All latest readings in your range']);
+ // One kind out of range, without a range or read before the period is named by itself, never hidden by the others.
+ a.deepEqual(sugar([day('2026-12-02',{pp:120}),day('2026-12-20',{fbs:111,rbs:79})]),['Fasting (FBS): above your range','Latest Post meal (PP), 2 Dec 2026: 120 mg/dL, Good, in your range','Random (RBS): below your range']);
+ a.deepEqual(sugar([day('2026-12-20',{fbs:95,pp:120})],{ranges:{fbs:own.ranges.fbs}}),['Fasting (FBS): in your range','Post meal (PP): by the general guide']);
+ a.deepEqual([sugar([day('2026-12-20',{fbs:95})],{}),pressure(120,80,{})],[[general],[general]]);
+ a.deepEqual([pressure(130,84),pressure(131,60),pressure(120,60),pressure(120,80,own,'2026-12-02')],[['Latest reading in your range'],['Latest reading above your range'],['Latest reading below your range'],['Latest blood pressure, 2 Dec 2026: 120/80 mmHg, Good','Latest reading in your range']]);
+ // A reading from before the period is stated in full without own ranges too, and a note always names its reading.
+ const old=[day('2026-12-02',{fbs:190}),day('2026-12-03',{rbs:150}),day('2026-12-04',{systolic:150,diastolic:95})];
+ a.deepEqual(sugar(old,{}),['Latest Fasting (FBS), 2 Dec 2026: 190 mg/dL, High','Latest Random (RBS), 3 Dec 2026: 150 mg/dL, A little raised',general]);
+ a.deepEqual(said(pressureFacts(old,{},from,today)),['Latest blood pressure, 4 Dec 2026: 150/95 mmHg, Slightly high',general]);
+ a.deepEqual([sugarNote(old,{},from,today),sugarNote(old,{},'2026-12-01',today),sugarNote(old.slice(0,1),{},from,today)],['Random (RBS) on 3 Dec 2026: 140 to 199 can be normal soon after eating.','Random (RBS): 140 to 199 can be normal soon after eating.',undefined]);
+ a.deepEqual([pressureNote(old,{},from,today),pressureNote(old,{},'2026-12-01',today)],['Blood pressure on 4 Dec 2026: one reading. A few over a week tell you more.','Blood pressure: one reading. A few over a week tell you more.']);
 });
 test('the doctor sheet lists every reading in the chosen dates, both ends included, and nothing outside them',()=>{
  const start=Date.parse('2026-01-01'),days=Array.from({length:400},(_,i)=>({date:new Date(start+i*86400000).toISOString().slice(0,10),weightG:i%2?60000+i:null,steps:i%5?null:i,...(i%3?{}:{fbs:100+i}),...(i%4?{}:{systolic:120,diastolic:40+i%100})}));
@@ -466,15 +481,10 @@ test('the doctor sheet prints every logged reading with a day value its log does
  a.deepEqual(lines([{...day,fbs:95,systolic:133,diastolic:86,log:[untimed(95)]}]),[['30','133/86','95','4,000']]);
  a.deepEqual(lines([plain,day],new Set(['steps'])),[['30','4,000']]);
 });
-test('each reading is counted and named by its own range on the recap and the doctor sheet',()=>{
+test('each reading is named by its own range, and the doctor sheet prints the ranges',()=>{
  const range=(low,high)=>({low,high}),own={rbsRange:range(125,140),ranges:{fbs:range(80,110),pp:range(100,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}};
  // The same number is outside two of the ranges and inside the third.
  a.deepEqual(['fbs','pp','rbs'].map(metric=>rateSugar(120,metric,own).label),['Above range','Good','Below range']);
- const days=[{date:'2026-12-20',weightG:null,steps:null,fbs:120,pp:120,rbs:120},{date:'2026-12-23',weightG:null,steps:null,fbs:95,systolic:129,diastolic:82,log:[{at:'07:00',tags:[],fbs:112},{at:'08:00',tags:[],fbs:95,bp:[[132,84],[126,80]]}]}];
- const said=own=>weekRecap(days,'2026-12-24',own).blocks.map(({name,notes})=>[name,notes.find(note=>note.includes('outside'))]);
- a.deepEqual(said({}),[['Blood pressure',undefined],['Blood sugar',undefined]]);
- a.deepEqual(said({ranges:{fbs:own.ranges.fbs}})[1],['Blood sugar','2 of 3 fasting readings outside your range']);
- a.deepEqual(said(own),[['Blood pressure','0 of 1 reading outside your range'],['Blood sugar','2 of 3 fasting, 0 of 1 post meal and 1 of 1 random readings outside your ranges']]);
  a.equal(ownRangesLine(own,new Set(['sugar','pressure'])),'Own ranges, set by the person: FBS 80 to 110, PP 100 to 130, RBS 125 to 140 mg/dL; BP 100/65 to 130/84 mmHg.');
  a.deepEqual([ownRangesLine(own,new Set(['weight'])),ownRangesLine({},new Set(['sugar']))],['','']);
 });
@@ -532,4 +542,19 @@ test('pressing Save twice sends one save',async()=>{
  const client=createWellnessClient(session,'fixture',async()=>{sent++;return Response.json({ok:true,data:{saved:true}});},()=>'key');
  const press=()=>client.write({command:'save-day',profileId:'p',day:on('2026-01-21',{weightG:180000}),expected:0});
  a.deepEqual(await Promise.all([press(),press()]),[{saved:true},null]);a.equal(sent,1);
+});
+test('a list that does not know who is asked for never falls back to another person',()=>{
+ const A={id:'a',name:'Person A',slot:1},B={id:'b',name:'Person B',slot:2},nobody={slug:null,profileId:null},asks=(slug,profileId)=>({slug,profileId});
+ const found=(profiles,asked,fresh,put=asked,saving=false)=>{const {wait,profile}=findProfile(profiles,asked,{fresh,put,saving});return wait?'wait':profile?.id??'none';};
+ // B was added and chosen while this screen was hidden: by address, by choice, or both.
+ for(const asked of [asks('person-b','b'),asks('person-b','a'),asks('person-a','b'),asks(null,'b')]){
+  a.equal(found([A],asked,false),'wait');
+  // The screen's version is unchanged when another device added B, so its list still counts as fresh.
+  a.equal(found([A],asked,true,asks('person-a','a')),'wait');
+ }
+ a.deepEqual([found([A,B],asks('person-b','b'),true),found([A,B],asks('person-b','a'),true),found([A,B],asks('person-b','a'),true,nobody,true)],['b','b','a']);
+ // Once read again, an unknown name gives way to the person last chosen, then to the first.
+ a.deepEqual([found([A,B],asks('gone','b'),true),found([A,B],asks('gone',null),true),found([],nobody,true),found([],nobody,false)],['b','a','none','none']);
+ // An open screen stays through its own refresh. An older list in which the name and the choice differ may predate a rename.
+ a.deepEqual([found([A,B],asks('person-b','b'),false),found([A,B],asks(null,'b'),false),found([A,B],asks('person-a','b'),false)],['b','b','wait']);
 });
