@@ -1,6 +1,6 @@
 // Encryption at rest for private records. The key is a Worker secret, so this
 // protects a leaked database, not the content from whoever runs the Worker.
-export type PrivateRecordKind='note'|'prompt'|'task-note'|'bill'|'health-day'|'health-profile'|'health-condition'|'health-medicine';
+export type PrivateRecordKind='note'|'prompt'|'task-note'|'bill'|'health-day'|'health-profile'|'health-condition'|'health-medicine'|'workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs';
 export type PrivateRecordScope=Readonly<{owner:string;kind:PrivateRecordKind;id:string;revision:number}>;
 export interface PrivateRecordBox{
  // Throws one fixed error for a bad scope or an oversized or non-JSON value.
@@ -12,7 +12,7 @@ export interface PrivateRecordBox{
 export const MAX_PRIVATE_RECORD_BYTES=72*1024;
 const FORMAT='pcc1',KEY_VERSION='k1',NONCE_BYTES=12,TAG_BYTES=16;
 const MAX_SEALED_CHARS=FORMAT.length+KEY_VERSION.length+2+Math.ceil((MAX_PRIVATE_RECORD_BYTES+NONCE_BYTES+TAG_BYTES)*4/3);
-const KINDS:readonly string[]=['note','prompt','task-note','bill','health-day','health-profile','health-condition','health-medicine'];
+const KINDS:readonly string[]=['note','prompt','task-note','bill','health-day','health-profile','health-condition','health-medicine','workout-plan','workout-exercise','workout-session','workout-stairs'];
 const encoder=new TextEncoder();
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
 const validScope=(s:PrivateRecordScope)=>!!s&&opaque(s.owner)&&KINDS.includes(s.kind)&&opaque(s.id)&&Number.isSafeInteger(s.revision)&&s.revision>=1;
