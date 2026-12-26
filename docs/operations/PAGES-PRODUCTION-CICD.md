@@ -163,7 +163,7 @@ Cost: six runs a day, about 186 a month, each billed as one minute if billing ap
 
 The request cannot choose the recipient, the sender or the content. The Worker speaks SMTP over TLS to `smtp.gmail.com:465` with a Google app password, through Workers TCP sockets and without a new dependency.
 
-The route answers 404 until all four Pages secrets below and `PCC_OWNER_PRIMARY_TASKS_POLICY` are valid. Without the table it sends nothing. Each slot is claimed in `pcc_task_email_slot` before sending, so a repeated or simultaneous call sends nothing. A send that certainly failed releases the claim, so the next attempt can send. A send with an unknown outcome keeps the claim: an email can be missed, but is not sent twice.
+The route answers 404 until all four Pages secrets below and `PCC_OWNER_PRIMARY_TASKS_POLICY` are valid. Without the table it sends nothing. Each slot is claimed in `pcc_task_email_slot` before sending, so a repeated or simultaneous call sends nothing. A send that certainly failed releases the claim, so the next attempt can send, unless the database also fails: then the slot stays claimed, nothing is sent twice, and the next slot covers what is still due. A send with an unknown outcome keeps the claim: an email can be missed, but is not sent twice.
 
 ### Timing
 
@@ -192,10 +192,20 @@ In this order. The owner runs or approves each production step.
 
 To stop, set the variable to anything else. To remove access as well, delete the app password in the Google account. To change the token, replace both secrets and redeploy. Keep the gate on a revision that lists 0020 while the table exists.
 
-A failed run prints `PCC_TASK_EMAIL_HTTP_<status> code=<code>`, and GitHub notifies the owner. The log is public but holds no task, address or count. Running it again is always safe.
+A failed run prints `PCC_TASK_EMAIL_HTTP_<status>`, and GitHub notifies the owner. The log is public, so it shows only the status: an `EMAIL_*` code would reveal that a High priority task was due. Running it again is always safe.
 
-| Code | Meaning |
+To see the code privately, call the route from PowerShell on the owner's machine and paste the token at the prompt. The token then stays off the command line and out of the shell history. This is a real attempt: it sends the email if one is due and not yet sent.
+
+```powershell
+'data = ""', ('header = "Authorization: Bearer ' + [Net.NetworkCredential]::new('', (Read-Host 'Token' -AsSecureString)).Password + '"') | curl.exe -q --config - --proto '=https' --max-time 45 --silent --show-error --include https://taiyou-home.pages.dev/api/v1/scheduler/task-digest
+```
+
+The codes below come with status 503.
+
+| Status or code | Meaning |
 | --- | --- |
+| `000` | No answer from the site |
+| `404`, no code | The route refused the call. Check that all four Pages secrets and `PCC_OWNER_PRIMARY_TASKS_POLICY` are set and valid, that the Pages and Actions tokens match, and that a deployment followed the last change. Valid but unusual addresses, such as one with an apostrophe, are also refused |
 | `EMAIL_CONNECT` | No connection or greeting from Gmail |
 | `EMAIL_AUTH` | Address or app password refused |
 | `EMAIL_REJECTED` | Gmail refused the sender, recipient or message |
