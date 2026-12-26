@@ -37,9 +37,9 @@ async function fixture(t){
  const policy=parseOwnerPrimaryGatewayPolicy(JSON.stringify({...JSON.parse(onboard.policy),importEnabled:true}),JSON.parse(cfg));a.ok(policy);
  const context={principal:{kind:'owner',ownerId:owner,sessionId,issuer,subject,expiresAtMs:expiry,revoked:false,csrf,elevation:null},recipientScope:recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,requestNowMs:now,scopeExpiresAtMs:expiry};
  let lose=false,after=null,batches=0,signedIn=context;const port={prepare(sql){return {bind(...args){return {sql,args}}}},async batch(stmts){batches++;db.exec('BEGIN IMMEDIATE');let out;try{out=stmts.map(({sql,args})=>{a.ok(args.length<=100);a.ok(Buffer.byteLength(sql)<=49152);const q=db.prepare(sql);return sql.startsWith('SELECT')?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}}});db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}if(lose&&stmts.some(s=>s.sql.startsWith('INSERT INTO tx_receipt('))){lose=false;throw Error('lost synthetic response');}const then=after;after=null;then?.();return out;}};
- const current=async()=>signedIn;let route=createOwnerPrimaryGateway(port,policy,current);
- const call=async(p,method='GET',body,key,rev)=>{const headers={};if(method!=='GET'){headers.Origin=origin;headers['X-CSRF-Token']=csrf;}if(body!==undefined)headers['Content-Type']='application/json';if(key)headers['Idempotency-Key']=key;if(rev!==undefined)headers['If-Match']='"'+rev+'"';const r=await (p==='getApplications'?route.applications:p.startsWith('shortcuts')?route.shortcuts:route.directory)(new Request(origin+'/api/v1/launcher/'+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),context,'fixture');return {status:r.status,body:await r.json()};};
- return {call,batches:()=>batches,context,signIn:value=>{signedIn=value;},afterNextQuery:fn=>{after=fn;},db:()=>db,lose:()=>{lose=true;},reopen:()=>{db.close();db=new DatabaseSync(file);db.exec('PRAGMA foreign_keys=ON');route=createOwnerPrimaryGateway(port,policy,current);},revoke:()=>db.prepare('UPDATE auth_session SET revoked=1 WHERE session_id=?').run(sessionId)};
+ let checks=0,checked=null;const current=async()=>{checks++;const found=signedIn,then=checked;checked=null;then?.();return found;};let route=createOwnerPrimaryGateway(port,policy,current);
+ const call=async(p,method='GET',body,key,rev,extra={})=>{const headers={...extra};if(method!=='GET'){headers.Origin=origin;headers['X-CSRF-Token']=csrf;}if(body!==undefined)headers['Content-Type']='application/json';if(key)headers['Idempotency-Key']=key;if(rev!==undefined)headers['If-Match']='"'+rev+'"';const r=await (p==='getApplications'?route.applications:p.startsWith('shortcuts')?route.shortcuts:route.directory)(new Request(origin+'/api/v1/launcher/'+p,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),context,'fixture');return {status:r.status,body:await r.json()};};
+ return {call,batches:()=>batches,checks:()=>checks,afterNextCheck:fn=>{checked=fn;},context,signIn:value=>{signedIn=value;},afterNextQuery:fn=>{after=fn;},db:()=>db,lose:()=>{lose=true;},reopen:()=>{db.close();db=new DatabaseSync(file);db.exec('PRAGMA foreign_keys=ON');route=createOwnerPrimaryGateway(port,policy,current);},revoke:()=>db.prepare('UPDATE auth_session SET revoked=1 WHERE session_id=?').run(sessionId)};
 }
 test('full schema Gateway CRUD, shortcuts, atomic import and undo, retained task and exact receipt after reopen',async t=>{
  const f=await fixture(t);
@@ -53,7 +53,9 @@ test('full schema Gateway CRUD, shortcuts, atomic import and undo, retained task
  prefs=(await call('shortcuts')).preferences;await committed('shortcuts','PUT',{kind:'launch',link:{id:link.id,revision:link.revision}},'recent1',prefs.revision);
  f.reopen();prefs=(await call('shortcuts')).preferences;a.equal(prefs.favourites[0].id,link.id);a.equal(prefs.recent[0].id,link.id);
  next=await committed('links/'+link.id,'PATCH',{label:'Changed',url:'https://example.invalid/',order:1,categoryId:cat.id},'edit1',link.revision);
- a.equal(next.projection.links[0].revision,2);a.deepEqual((await call('shortcuts')).preferences.favourites,[]);
+ a.equal(next.projection.links[0].revision,2);
+ // The favourite follows the edit. A recent launch records the link as it was opened, so it does not.
+ prefs=(await call('shortcuts')).preferences;a.deepEqual([prefs.favourites,prefs.recent],[[{id:link.id,revision:2}],[]]);
  const expected=[...next.projection.categories,...next.projection.links].map(x=>({id:x.id,revision:x.revision})),portable={version:1,categories:[{label:'New category',order:1,links:[{label:'Public link',url:'https://public.invalid/',order:1}]}]};
  f.lose();const imported=await committed('import','POST',{expected,portable},'import1');a.equal(imported.projection.links.length,2);
  f.reopen();const reopened=await call('directory');a.equal(reopened.rollbackKey,'import1');
@@ -61,7 +63,7 @@ test('full schema Gateway CRUD, shortcuts, atomic import and undo, retained task
  a.equal((await call('reconcile','POST',{attemptKey:'wrong'})).outcome,'unresolved');
  a.equal((await call('import','POST',{expected,portable},'import1')).outcome,'committed');a.equal((await call('directory')).projection.links.length,2);
  const undone=await committed('import/rollback','POST',{originalKey:'import1'},'undo1');a.equal(undone.projection.links.length,1);a.equal(undone.projection.categories.length,1);
- await committed('links/'+link.id,'DELETE',undefined,'delete-link',2);await committed('categories/'+cat.id,'DELETE',undefined,'delete-cat',1);
+ await committed('links/'+link.id,'DELETE',undefined,'delete-link',2);a.deepEqual((await call('shortcuts')).preferences.favourites,[]);await committed('categories/'+cat.id,'DELETE',undefined,'delete-cat',1);
  f.reopen();a.deepEqual((await call('directory')).projection.links,[]);a.equal(f.db().prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='task'").get().n,1);
  a.deepEqual(f.db().prepare('PRAGMA foreign_key_check').all(),[]);a.equal(f.db().prepare('SELECT COUNT(*) n FROM tx_batch_guard').get().n,0);
  f.revoke();a.equal((await f.call('directory')).status,503);
@@ -84,6 +86,47 @@ test('the combined Applications read equals its parts from one query, and releas
  bad.favourites=[{id:'missing-link',revision:1}];write(JSON.stringify(bad));await denied();write(row);await ok('getApplications');
  f.db().prepare('UPDATE tx_retention SET allowed=0 WHERE source_key=?').run(JSON.stringify([owner,'gateway-link',link.id]));await denied();
  f.revoke();await denied();
+});
+test('one save asks twice and queries twice, and a session, scope or directory that changes on the way is still caught',async t=>{
+ const f=await fixture(t),ok=async(...args)=>{const r=await f.call(...args);a.equal(r.status,200,JSON.stringify(r.body));return r.body.data;};
+ const count=table=>f.db().prepare('SELECT COUNT(*) n FROM '+table).get().n,stored=()=>['tx_receipt','tx_attempt','tx_event'].map(count).join();
+ const trips=async run=>{const from=[f.checks(),f.batches()],value=await run();return {value,used:[f.checks()-from[0],f.batches()-from[1]]};};
+ const cat=(await ok('categories','POST',{label:'Reference',order:0},'cat1')).snapshot.projection.categories[0],url='https://example.invalid/';
+ const link=(await ok('links','POST',{label:'Example',url,order:0,categoryId:cat.id},'link1')).snapshot.projection.links[0];
+ await ok('shortcuts','PUT',{kind:'toggle-favourite',link:{id:link.id,revision:1}},'pin1',(await ok('shortcuts')).preferences.revision);
+ let revision=1;const edit=(key,label,extra)=>f.call('links/'+link.id,'PATCH',{label,url,order:0,categoryId:cat.id},key,revision,extra);
+ // One read, one check after it, one write that reads itself back, one check before release.
+ const first=await trips(()=>edit('edit1','First',{'X-PCC-Include':'shortcuts'}));a.deepEqual(first.used,[2,2]);revision++;
+ a.equal(first.value.body.data.outcome,'committed');a.deepEqual(first.value.body.data.shortcuts.preferences.favourites,[{id:link.id,revision:2}]);a.deepEqual(first.value.body.data.shortcuts,await ok('shortcuts'));a.deepEqual(first.value.body.data.snapshot,await ok('directory'));
+ a.deepEqual((await trips(()=>ok('getApplications'))).used,[2,1]);
+ const scoped=await trips(()=>ok('scope'));a.deepEqual(scoped.used,[0,1]);a.deepEqual(scoped.value,first.value.body.data.snapshot.scope);
+ // An open tab with older code accepts exactly these parts, so shortcuts are sent only when asked for.
+ revision--;a.deepEqual(Object.keys((await edit('edit1','First')).body.data).sort(),['attemptKey','outcome','snapshot']);a.deepEqual((await edit('edit1','Other')).body.data,{attemptKey:'edit1',outcome:'unresolved'});
+ const stale=(await edit('stale1','Stale')).body.data;a.deepEqual([stale.outcome,stale.code,stale.snapshot.projection.links[0].label],['not-applied','CONFLICT','First']);revision++;
+ const wrong=[null,{...f.context,recipientScope:'other'},{...f.context,configRevision:2},{...f.context,principal:{...f.context.principal,ownerId:'other-owner'}},{...f.context,principal:{...f.context.principal,csrf:'t'.repeat(32)}}];
+ for(const [i,changed] of wrong.entries()){
+  // Changed before the write: nothing is stored.
+  const before=stored();f.afterNextQuery(()=>f.signIn(changed));const early=await edit('early'+i,'Early');a.equal(early.status,503);a.equal(Object.hasOwn(early.body,'data'),false);a.equal(stored(),before);f.signIn(f.context);
+  // Changed during the write: the stored save is not released, and its receipt settles it later.
+  f.afterNextQuery(()=>f.afterNextQuery(()=>f.signIn(changed)));a.deepEqual((await edit('late'+i,'Late '+i)).body.data,{attemptKey:'late'+i,outcome:'unresolved'});f.signIn(f.context);revision++;
+  a.equal((await ok('reconcile','POST',{attemptKey:'late'+i})).outcome,'committed');
+ }
+ // Changed between the last check and the write: the guard inside the transaction refuses it.
+ const during=async(key,sql,undo)=>{const before=stored();f.afterNextCheck(()=>f.db().exec(sql));a.deepEqual((await edit(key,'During')).body.data,{attemptKey:key,outcome:'unresolved'});a.equal(stored(),before);f.db().exec(undo);a.equal((await ok('directory')).projection.links[0].label,'Late 4');};
+ await during('during1','UPDATE auth_session SET revoked=1','UPDATE auth_session SET revoked=0');
+ await during('during2','UPDATE tx_authority SET enabled=0','UPDATE tx_authority SET enabled=1');
+ await during('during3','UPDATE tx_authority SET mutation_epoch=mutation_epoch+1','UPDATE tx_authority SET mutation_epoch=mutation_epoch-1');
+ // A lost reply is settled by one further read, never by a second write.
+ f.lose();const receipts=count('tx_receipt'),lost=await trips(()=>edit('lost1','After loss'));a.equal(lost.value.body.data.outcome,'committed');a.deepEqual(lost.used,[2,3]);a.equal(count('tx_receipt'),receipts+1);
+});
+test('a scope read refuses a session revoked, or a scope changed, after the request was verified',async t=>{
+ const f=await fixture(t);a.equal((await f.call('scope')).status,200);
+ // The verified context stays as it was, so only the one guarded statement can see the change.
+ const refused=async why=>{const from=[f.checks(),f.batches()],r=await f.call('scope');a.equal(r.status,503,why);a.equal(Object.hasOwn(r.body,'data'),false,why);a.deepEqual([f.checks()-from[0],f.batches()-from[1]],[0,1],why);};
+ for(const [change,undo] of [['UPDATE app_owner_scope SET config_revision=2','UPDATE app_owner_scope SET config_revision=1'],['UPDATE tx_authority SET config_revision=2','UPDATE tx_authority SET config_revision=1'],['UPDATE tx_authority SET enabled=0','UPDATE tx_authority SET enabled=1']]){
+  f.db().exec(change);await refused(change);f.db().exec(undo);a.equal((await f.call('scope')).status,200,undo);
+ }
+ f.revoke();await refused('revoked');
 });
 test('policy denies mismatched origin or generation and absent policy never enables primary Gateway',()=>{const c=JSON.parse(cfg);a.equal(parseOwnerPrimaryGatewayPolicy(undefined,c),null);a.equal(parseOwnerPrimaryGatewayPolicy(JSON.stringify({mode:'owner-primary-gateway-v1',origin:'https://other.pages.dev',ownerId:owner,recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,importEnabled:true}),c),null);});
 test('link icons: optional table, owner-only writes, image bytes only, exact-address bulk matching',async t=>{

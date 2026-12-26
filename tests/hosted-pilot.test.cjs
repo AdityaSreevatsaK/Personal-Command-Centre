@@ -83,7 +83,7 @@ test('native START recovers only a scoped existing session; cookie-only and API 
  const read={Cookie:session};a.equal((await f.req(status,'GET',read)).status,200);a.equal((await f.req('/','GET',read)).status,200);a.equal((await f.req('/api/v1/me','GET',read)).status,200);
  // Keep canonical auth and root readiness intact; independently deny the scoped
  // resolver only. This models a recognised cookie without current scope.
- const DB={...f.env.DB,async batch(stmts){if(stmts.some(s=>s.sql.startsWith('SELECT recipient,authority_epoch,recovery_epoch,config_revision,enabled,reconciled FROM app_owner_scope')))return [{success:true,results:[]}];return f.env.DB.batch(stmts);}};
+ const DB={...f.env.DB,async batch(stmts){const out=await f.env.DB.batch(stmts);return out.map((r,i)=>stmts[i].sql.startsWith('SELECT recipient,authority_epoch,recovery_epoch,config_revision,enabled,reconciled FROM app_owner_scope')?{success:true,results:[]}:r);}};
  const noScope={...f.env,DB};
  const blocked=await f.req(start,'POST',h,noScope);a.equal(blocked.status,403);a.equal(blocked.headers.get('Location'),null);a.equal(blocked.headers.get('Set-Cookie'),null);const body=await blocked.text();a.match(body,/Workspace access unavailable/);a.doesNotMatch(body,/<form|<script|fixture-owner|fixture-subject/);
  a.equal((await f.req(status,'GET',read,noScope)).status,401);a.equal((await f.req('/assets/main.js','GET',read,noScope)).status,401);
@@ -92,6 +92,52 @@ test('native START recovers only a scoped existing session; cookie-only and API 
  const anonymous=await f.req(start,'POST',native);a.equal(anonymous.status,303);a.equal(new URL(anonymous.headers.get('Location')).origin,issuer);a.ok(cookie(anonymous,'__Host-pcc-login'));
 });
 
+// Counts database trips and lets a test change what a trip returns or when time passes.
+async function sessionCheck(t){
+ const f=await fixture(t,true,true),session=cookie(await f.login(),'__Host-pcc-session'),state={trips:0,shift:0,change:out=>out};a.ok(session);
+ f.db.exec('PRAGMA foreign_keys=OFF');
+ const DB={...f.env.DB,async batch(stmts){state.trips++;return state.change(await f.env.DB.batch(stmts));}},pilot=createHostedPilot(()=>{throw Error('no network');},()=>Date.now()+state.shift);
+ const ask=(path='/api/v1/auth/session',headers={Cookie:session},method='GET',body)=>{state.trips=0;return pilot.fetch(new Request(origin+path,{method,headers,body}),{...f.env,DB});};
+ const expect=async(name,status,trips,...request)=>{const r=await ask(...request);a.deepEqual([r.status,state.trips],[status,trips],name);return r;};
+ return {f,session,state,ask,expect};
+}
+const HOURS_8=8*3600000;
+test('the session and scope are checked in one database trip, and a refusal by either one stands',async t=>{
+ const {f,session,state,ask,expect}=await sessionCheck(t),status='/api/v1/auth/session';
+ const {csrf}=await (await expect('live session and scope',200,1)).json();
+ await expect('no cookie',401,0,status,{});await expect('malformed cookie',401,0,status,{Cookie:'__Host-pcc-session=short'});
+ await expect('unknown session',401,1,status,{Cookie:'__Host-pcc-session='+'a'.repeat(64)});
+ // No write route is mounted here, so a write that passes the check is 404.
+ const write=(token,from=origin)=>['/api/v1/tasks',{Cookie:session,Origin:from,'X-CSRF-Token':token},'POST'];
+ await expect('write',404,1,...write(csrf));await expect('write with another token',401,1,...write('b'.repeat(64)));await expect('write from another origin',403,0,...write(csrf,'https://foreign.invalid'));
+ for(const [table,off,on] of [['auth_session','revoked=1','revoked=0'],['auth_session',`issued_at=issued_at-${HOURS_8},expires_at=expires_at-${HOURS_8}`,`issued_at=issued_at+${HOURS_8},expires_at=expires_at+${HOURS_8}`],
+  ['auth_owner_authority','epoch=2','epoch=1'],['auth_owner_authority','active=0','active=1'],['app_owner_scope',"recipient='other'","recipient='fixture-recipient'"],['app_owner_scope','recovery_epoch=2','recovery_epoch=1'],['app_owner_scope','enabled=0','enabled=1'],['app_owner_scope','reconciled=0','reconciled=1']]){
+  f.db.exec(`UPDATE ${table} SET ${off}`);await expect(table+' '+off,401,1);f.db.exec(`UPDATE ${table} SET ${on}`);
+ }
+ // Results are matched to their statements by position, so nothing malformed or misplaced may pass.
+ // The clock starts 2 s ahead so that going back 1 s still leaves it after the sign-in: only the backward step can refuse it.
+ const altered=(index,change)=>out=>out.map((r,i)=>i===index?change(r):r);
+ for(const [name,change] of [['storage error',()=>{throw Error('synthetic storage error');}],['scope result missing',out=>out.slice(0,1)],['extra result',out=>[...out,out[1]]],['results swapped',out=>[out[1],out[0]]],
+  ...[0,1].flatMap(i=>[['failed '+i,altered(i,r=>({...r,success:false}))],['two rows '+i,altered(i,r=>({...r,results:[r.results[0],r.results[0]]}))]]),
+  ['session ended during the trip',out=>{state.shift=HOURS_8;return out;}],['clock went back',out=>{state.shift-=1000;return out;}]]){
+  state.shift=2000;state.change=change;a.equal((await ask()).status,401,name);state.change=out=>out;
+ }
+ state.shift=2000;await expect('live again',200,1);
+});
+test('access withdrawn during a read or a write is refused by the check that follows it',async t=>{
+ const {f,session,state,expect}=await sessionCheck(t),path='/api/v1/preferences';
+ // Trip 1 is the check, trip 2 the read with its own database guard, trip 3 the check that follows it.
+ await expect('live',200,3,path);
+ // A write has one more check, trip 2, before the save in trip 3. A refused save is followed by a read and the last check, never by a second save.
+ const {csrf}=await (await expect('session',200,1)).json(),saved=()=>f.db.prepare('SELECT * FROM app_preferences').all();
+ const write=(revision,theme)=>[path,{Cookie:session,Origin:origin,'X-CSRF-Token':csrf,'If-Match':'"'+revision+'"','Content-Type':'application/json'},'PATCH',JSON.stringify({theme,density:'compact'})];
+ await expect('live write',200,4,...write(1,'light'));const before=saved();a.equal(before[0].revision,2);
+ for(const [off,on] of [['auth_session SET revoked=1','auth_session SET revoked=0'],['app_owner_scope SET enabled=0','app_owner_scope SET enabled=1']])for(const after of [1,2]){
+  state.change=out=>{if(state.trips===after)f.db.exec('UPDATE '+off);return out;};
+  await expect(off+' after trip '+after,503,after+1,path);f.db.exec('UPDATE '+on);
+  await expect('write, '+off+' after trip '+after,503,after===1?2:5,...write(2,'dark'));a.deepEqual(saved(),before);state.change=out=>out;f.db.exec('UPDATE '+on);
+ }
+});
 
 test('PCC-specific CIMD is derived from the exact private lease origin and serves only public registration metadata',async t=>{
  const f=await fixture(t,true),route='/.well-known/oauth-cimd',env={...f.env,PCC_OIDC_CLIENT_SECRET:undefined};
@@ -506,8 +552,7 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React daily briefing refreshes 
  a.deepEqual(fetched.sort(),Object.keys(FEEDS).filter(s=>s.startsWith('ht-')).flatMap(s=>readerFeedUrls(s)).sort(),'each reader feed is fetched exactly once');
 });
 
-if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway category, application and shortcut persistence across reload',{timeout:120000},async t=>{
- const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
+async function gatewayFixture(t){
  const {ownerPrimaryGatewayOnboarding}=await import('../scripts/owner-primary-onboarding.mjs');
  const f=await fixture(t,true,true,true);ordinaryTasksFixture(f);
  for(const n of ['0005_mvp_intelligence_review','0006_mvp_briefing_acquisition','0007_mvp_public_news_cache','0008_mvp_public_news_expansion'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot/'+n+'.sql'),'utf8'));
@@ -520,7 +565,45 @@ if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway ca
  const seed=ownerPrimaryGatewayOnboarding(f.env.PCC_PILOT_CONFIG);atomic(seed.initialiseGateway);
  a.equal(f.db.prepare(seed.verifyGateway).get().exact_gateway_initial_state,1);
  f.env.PCC_OWNER_PRIMARY_GATEWAY_POLICY=JSON.stringify({...JSON.parse(seed.policy),importEnabled:true}); // synthetic acceptance only
- await browserDashboard(f,cookie,{gateway:true});
+ return f;
+}
+if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary Gateway category, application and shortcut persistence across reload',{timeout:120000},async t=>{
+ const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
+ await browserDashboard(await gatewayFixture(t),cookie,{gateway:true});
+});
+// Whole signed requests, so the session checks around each handler are counted too.
+test('Applications saves, stars, page reads and scope checks stay within their D1 round trips',async t=>{
+ const f=await gatewayFixture(t),session=cookie(await f.login(),'__Host-pcc-session'),h={Cookie:session};
+ const me=(await (await f.req('/api/v1/me','GET',h)).json()).data,write={...h,Origin:f.config.origin,'X-CSRF-Token':me.csrf,'Content-Type':'application/json'};
+ const measured=async(label,cap,...request)=>{const from=f.d1Calls(),r=await f.req(...request),used=f.d1Calls()-from;a.equal(r.status,200,label);console.log('PCC_GATEWAY_D1_CALLS '+label+'='+used);a.ok(used<=cap,label+' used '+used);return (await r.json()).data;};
+ const save=(label,cap,path,method,key,body,extra={})=>measured(label,cap,'/api/v1/launcher/'+path,method,{...write,'Idempotency-Key':key,...extra},f.env,JSON.stringify(body));
+ const category=(await save('create',8,'categories','POST','cat-1',{label:'Reference',order:0})).snapshot.projection.categories[0];
+ const link=(await save('create',8,'links','POST','link-1',{label:'Example',url:'https://example.invalid/',order:0,categoryId:category.id})).snapshot.projection.links[0];
+ const page=await measured('page',7,'/api/v1/launcher/getApplications','GET',h);a.equal(page.directory.projection.links.length,1);
+ a.equal((await save('star',8,'shortcuts','PUT','pin-1',{kind:'toggle-favourite',link:{id:link.id,revision:1}},{'If-Match':'"'+page.shortcuts.preferences.revision+'"'})).outcome,'committed');
+ a.equal((await save('edit',8,'links/'+link.id,'PATCH','edit-1',{label:'Edited',url:'https://example.invalid/',order:0,categoryId:category.id},{'If-Match':'"1"'})).outcome,'committed');
+ a.deepEqual(await measured('scope',3,'/api/v1/launcher/scope','GET',h),page.directory.scope);
+ // The one scope read still answers only for a current session, scope and write authority.
+ const refused=async(sql,undo)=>{f.db.exec(sql);a.notEqual((await f.req('/api/v1/launcher/scope','GET',h)).status,200,sql);if(undo){f.db.exec(undo);a.equal((await f.req('/api/v1/launcher/scope','GET',h)).status,200);}};
+ await refused('UPDATE tx_authority SET enabled=0','UPDATE tx_authority SET enabled=1');await refused('UPDATE app_owner_scope SET enabled=0','UPDATE app_owner_scope SET enabled=1');await refused('UPDATE auth_session SET revoked=1');
+});
+// The Applications and planner handlers with the real session and scope lookup, not a stand-in for it.
+test('access withdrawn at any point of an Applications or planner save is refused by a later check',async t=>{
+ const f=await gatewayFixture(t),h={Cookie:cookie(await f.login(),'__Host-pcc-session')},{csrf}=await (await f.req('/api/v1/auth/session','GET',h)).json();
+ let trips=0,after=0,withdraw='';const DB={...f.env.DB,async batch(stmts){const out=await f.env.DB.batch(stmts);if(++trips===after)f.db.exec('UPDATE '+withdraw);return out;}};
+ const save=async(path,body)=>{trips=0;const r=await f.req(path,'POST',{...h,Origin:f.config.origin,'X-CSRF-Token':csrf,'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},{...f.env,DB},JSON.stringify(body));return {ok:r.ok,...await r.json()};};
+ // `stored` is the trip that saves. Without withdrawn access every trip is made: the exact count shows that no check is missing.
+ for(const [path,body,table,stored,total,saved] of [['/api/v1/launcher/categories',{label:'Synthetic',order:0},"gateway_directory_rows",4,5,x=>x.data?.outcome==='committed'||x.data?.snapshot!==undefined],
+  ['/api/v1/tasks',{title:'Synthetic',due:null,priority:'normal',category:null},"tx_source WHERE kind='task'",5,8,x=>x.ok||x.data!==undefined||x.item!==undefined]]){
+  const count=()=>f.db.prepare('SELECT COUNT(*) n FROM '+table).get().n;
+  after=0;a.equal(saved(await save(path,body)),true,path);a.equal(trips,total,path);
+  for(const [off,on] of [['auth_session SET revoked=1','auth_session SET revoked=0'],['app_owner_scope SET enabled=0','app_owner_scope SET enabled=1']])for(after=1;after<total;after++){
+   const before=count(),name=path+' '+off+' after trip '+after;withdraw=off;
+   a.equal(saved(await save(path,body)),false,name);a.equal(count()-before,after<stored?0:1,name);
+   // An interrupted planner save stays open by design. Clear it, so the next case starts clean.
+   f.db.exec('UPDATE '+on+";DELETE FROM tx_attempt WHERE state='open'");
+  }
+ }
 });
 
 test('ordinary signed productivity survives logout and new sign-in with deadlines, milestones and due reminders',async t=>{
@@ -562,20 +645,46 @@ test('ordinary signed productivity survives logout and new sign-in with deadline
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,11);
  a.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
-test('productivity dispatch performs exactly one fresh status check per ordinary or batch mutation and no automatic replay',async()=>{
+test('a planner save takes three requests, stays within its D1 trip cap and returns the item it stored',async t=>{
+ const f=await fixture(t,true,true,true),site=f.config.origin;ordinaryTasksFixture(f);
+ const h={Cookie:cookie(await f.login(),'__Host-pcc-session')},signal=new AbortController().signal;
+ // The browser's own session client and scoped transports, so every request of a save is counted.
+ let sent=[];const transport=async(url,init)=>{sent.push(init.method);const headers=new Headers(init.headers);headers.set('Cookie',h.Cookie);if(init.method!=='GET')headers.set('Origin',site);return f.req(url,init.method,headers,f.env,init.body);};
+ const session=require('../.build/apps/web/src/modules/workspace/session-client').createSessionClient(transport);t.after(()=>session.dispose());await session.verify();
+ const key=session.getSnapshot().instanceKey,{createHomeProductivityClient}=require('../.build/apps/web/src/modules/productivity/quick-add');
+ const client=createHomeProductivityClient(session,key,()=>{},transport,()=>true);
+ const used={},count=async(name,work)=>{sent=[];const start=f.d1Calls(),result=await work();used[name]=f.d1Calls()-start;return result;};
+ const save=async(name,method,work)=>{let stored;const receipt=await count(name,()=>work({key:crypto.randomUUID(),signal,saved:x=>{stored=x;}}));a.deepEqual(sent,['GET',method,'GET'],name);return {receipt,stored};};
+ const added=await save('add','POST',x=>client.create('task',{title:'Synthetic',due:'2027-01-05T18:29:59.999Z',priority:'normal',category:'Home',repeat:'day/1//'},x)),{id}=added.receipt;
+ a.deepEqual(added.stored,await count('item',()=>client.get('task',id,signal)));
+ // Two saves in a row, each from the reply to the one before. A ticked repeat is open on its next date.
+ const ticked=(await save('tick','PATCH',x=>client.change(added.stored,{op:'complete'},x))).stored;
+ a.deepEqual([ticked.revision,ticked.status,ticked.due],[2,'open','2027-01-06T18:29:59.999Z']);
+ const {title,due,priority,category}=ticked,edited=(await save('edit','PATCH',x=>client.change(ticked,{op:'edit',title:title+' again',due,priority,category,repeat:'day/1//'},x))).stored;
+ a.equal(edited.revision,3);a.deepEqual((await count('list',()=>client.list('task',null,signal))).items,[edited]);
+ // An older copy is refused for certain, and nothing is written or left unsettled.
+ const receipts=()=>f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,before=receipts();
+ await a.rejects(client.change(ticked,{op:'complete'}),{reason:'changed'});a.equal(receipts(),before);
+ a.equal((await save('delete','DELETE',x=>client.remove(edited,x))).stored,undefined);
+ a.equal((await (await count('status',()=>f.req('/api/v1/productivity/write-status','GET',h))).json()).data.writable,true);
+ console.log('PCC_PLANNER_D1_CALLS='+JSON.stringify(used));
+ for(const [name,cap] of Object.entries({add:15,tick:15,edit:15,delete:15,item:10,list:10,status:6}))a.ok(used[name]<=cap,name);
+});
+test('productivity dispatch performs one fresh status check per batch row, none for an ordinary save, and no automatic replay',async()=>{
  const {decodeProductivityWriteStatus:decode,createProductivityDispatch:dispatch}=require('../.build/apps/web/src/modules/productivity/client');
  a.deepEqual(decode({writable:true,migrationRecoveryReady:true}),{writable:true,migration:true});a.equal(decode({writable:false,migrationRecoveryReady:true}),null);a.equal(decode({writable:true,extra:true}),null);
- let status={writable:true,migration:true},checks=0,writes=0,reads=0,denials=0,lose=0,failWrite=false;
+ let status={writable:true,migration:true},checks=0,writes=0,reads=0,denials=0,lose=0,failWrite=false,refuse=false;const {WriteRefused}=require('../.build/apps/web/src/core/scoped-write');
  const gate={enabled:true,migration:true},signal=new AbortController().signal;
- const options={read:async()=>{reads++;return Response.json({})},write:async()=>{writes++;if(failWrite)throw Error('lost acknowledgement');return Response.json({})},check:async()=>{checks++;return status},current:()=>gate,deny:()=>{denials++;gate.enabled=false;gate.migration=false},loseMigration:()=>{lose++;gate.migration=false}};
+ const options={read:async()=>{reads++;return Response.json({})},write:async()=>{writes++;if(refuse)throw new WriteRefused('blocked');if(failWrite)throw Error('lost acknowledgement');return Response.json({})},check:async()=>{checks++;return status},current:()=>gate,deny:()=>{denials++;gate.enabled=false;gate.migration=false},loseMigration:()=>{lose++;gate.migration=false}};
  const one=dispatch(options),batch=dispatch(options,true),post={method:'POST',signal};
- await one('/api/v1/tasks',post);a.equal(checks,1);a.equal(writes,1);
- await batch('/api/v1/goals',post);a.equal(checks,2);a.equal(writes,2);
- await batch('/api/v1/goals?limit=25',{method:'GET',signal});a.equal(reads,1);a.equal(checks,2);
- status={writable:true,migration:false};await a.rejects(batch('/api/v1/goals',post));a.equal(checks,3);a.equal(writes,2);a.equal(lose,1);a.equal(gate.enabled,true);
- failWrite=true;await a.rejects(one('/api/v1/tasks',post));a.equal(checks,4);a.equal(writes,3);a.equal(denials,1);
- failWrite=false;await one('/api/v1/productivity/reconcile',post);a.equal(checks,4);a.equal(writes,4);
- await a.rejects(one('/api/v1/tasks',post));a.equal(checks,4);a.equal(writes,4);
+ await one('/api/v1/tasks',post);a.equal(checks,0);a.equal(writes,1);
+ await batch('/api/v1/goals',post);a.equal(checks,1);a.equal(writes,2);
+ await batch('/api/v1/goals?limit=25',{method:'GET',signal});a.equal(reads,1);a.equal(checks,1);
+ status={writable:true,migration:false};await a.rejects(batch('/api/v1/goals',post));a.equal(checks,2);a.equal(writes,2);a.equal(lose,1);a.equal(gate.enabled,true);
+ refuse=true;await a.rejects(one('/api/v1/tasks',post),{reason:'blocked'});a.deepEqual([checks,writes,denials],[2,3,0],'a certain refusal leaves the planner usable');refuse=false;
+ failWrite=true;await a.rejects(one('/api/v1/tasks',post));a.equal(checks,2);a.equal(writes,4);a.equal(denials,1);
+ failWrite=false;await one('/api/v1/productivity/reconcile',post);a.equal(checks,2);a.equal(writes,5);
+ await a.rejects(one('/api/v1/tasks',post));a.equal(checks,2);a.equal(writes,5);
 });
 
 const {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_PATH}=require('../.build/packages/shared-core/daily-overview');
