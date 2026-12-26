@@ -1,7 +1,7 @@
 import {ownerDisplayName} from '../../../../packages/shared-core/owner-presentation';
 import type {CallbackMark} from '../auth/callback-diagnostic';
 // Explicit real application composition, intentionally not the default Worker.
-import {createAuthStorage,type AuthDatabase} from '../auth/auth-storage';
+import {createAuthStorage,type AuthDatabase,type BatchResult,type Statement} from '../auth/auth-storage';
 import {createAuthHttp} from '../auth/auth-http';
 import type {OidcConfig,OidcVerifier} from '../auth/oidc-flow';
 import type {Principal} from '../auth/context';
@@ -12,7 +12,12 @@ export type OwnerPrincipal=Extract<Principal,{kind:'owner'}>;
 export type ScopeGrant=Readonly<{ownerId:string;sessionId:string;authorityEpoch:number;recipientScope:string;recoveryEpoch:number;configRevision:number;expiresAtMs:number;displayName?:string}>;
 // This must be backed by independent current authority/restore reconciliation,
 // not by untrusted request claims or solely the same restored SQL database.
-export interface ScopeAuthority {resolve(principal:OwnerPrincipal,authorityEpoch:number,now:number):Promise<ScopeGrant|null>}
+export interface SeparateScopeAuthority {resolve(principal:OwnerPrincipal,authorityEpoch:number,now:number):Promise<ScopeGrant|null>}
+// For a scope kept in the same database. `statement` may use configuration only,
+// never the request, because it is read in one batch with the session. `decide`
+// sees the result only after the session, and CSRF for a write, have passed.
+export interface BatchedScopeAuthority {statement():Statement;decide(principal:OwnerPrincipal,authorityEpoch:number,now:number,result:BatchResult|undefined):ScopeGrant|null}
+export type ScopeAuthority=SeparateScopeAuthority|BatchedScopeAuthority;
 export type CompositionOptions=Readonly<{origin:string;oidc:OidcConfig;db:AuthDatabase&PreferencesDatabase;authKey:CryptoKey;verifier:OidcVerifier|null;scopeAuthority:ScopeAuthority;features:FeatureRegistry;featureFactory?:(resolve:(request:Request)=>Promise<ApplicationContext|null>)=>FeatureRegistry;assets:(r:Request)=>Promise<Response>;clock?:()=>number;callbackMark?:CallbackMark;allowPreferenceWrites?:boolean;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler}>;
 const callback='/api/v1/auth/callback';
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
@@ -24,9 +29,10 @@ export function createAuthenticatedApplication(options:CompositionOptions){
  const auth=createAuthHttp({origin:options.origin,oidc:options.oidc},{...storage,verifier:options.verifier},clock,options.callbackMark);
  async function resolve(request:Request):Promise<ApplicationContext|null>{
    try{
-    const session=await auth.resolve(request),now=clock();if(!session||!integer(now,0))return null;
+    const scope=options.scopeAuthority;
+    const session=await auth.resolve(request,'statement' in scope?[scope.statement()]:[]),now=clock();if(!session||!integer(now,0))return null;
     const p=session.principal;if(p.kind!=='owner'||!integer(session.authorityEpoch)||p.revoked!==false||!integer(p.expiresAtMs)||p.expiresAtMs<=now)return null;
-    const grant=await options.scopeAuthority.resolve(p,session.authorityEpoch,now),end=clock();
+    const grant='statement' in scope?scope.decide(p,session.authorityEpoch,now,session.also[0]):await scope.resolve(p,session.authorityEpoch,now),end=clock();
     if(!grant||!integer(end,0)||end<now||end>=p.expiresAtMs||!integer(grant.expiresAtMs)||grant.expiresAtMs<=end||grant.expiresAtMs>p.expiresAtMs||grant.ownerId!==p.ownerId||grant.sessionId!==p.sessionId||grant.authorityEpoch!==session.authorityEpoch||!opaque(grant.recipientScope)||!integer(grant.recoveryEpoch)||!integer(grant.configRevision))return null;
     const displayName=ownerDisplayName(grant.displayName);
     return Object.freeze({...(displayName===null?{}:{displayName}),principal:p,recipientScope:grant.recipientScope,authorityEpoch:session.authorityEpoch,recoveryEpoch:grant.recoveryEpoch,configRevision:grant.configRevision,requestNowMs:end,scopeExpiresAtMs:grant.expiresAtMs});

@@ -3,10 +3,13 @@ import type {ApiResult,Page} from '../../../../../packages/shared-core/contracts
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
 import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
 import {ReadError} from '../../core/scoped-read';
+import {WriteRefused} from '../../core/scoped-write';
 export type FormData = {title:string;due:string|null;priority:Priority;category:string|null;repeat?:string|null};
 export type Action = ({op:'edit'}&FormData)|{op:'complete'|'reopen'|'restore'}|{op:'arm';confirmDuplicateRisk:boolean}|{op:'milestone';id:string;title:string;done:boolean}|{op:'milestone-remove';id:string};
 // Migration captures the attempt key before dispatch. This is not permission to replay.
-export type MutationAttempt=Readonly<{key:string;signal:AbortSignal}>;
+// `saved` gets the item as the confirmed save left it. It is not called when the server sent
+// none (a deletion, or an item too long for the reply), so the caller then reads it.
+export type MutationAttempt=Readonly<{key:string;signal:AbortSignal;saved?:(item:Detail)=>void}>;
 // Original attempt identity is an opaque lookup, not authority or a replay.
 export type ReceiptLookup=Readonly<{key:string;kind:Kind;method:'POST'|'PATCH'|'DELETE';id:string|null;expectedRevision:number}>;
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
@@ -21,15 +24,18 @@ export interface ProductivityClient {
 const getCollectionPath=(kind:Kind)=>controllerPath(kind==='task'?'getTasks':'getGoals');
 const addCollectionPath=(kind:Kind)=>controllerPath(kind==='task'?'addTask':'addGoal');
 function itemPath(item:Detail,operation:'update'|'delete'){return controllerPath(operation==='update'?(item.kind==='task'?'updateTask':'updateGoal'):(item.kind==='task'?'deleteTask':'deleteGoal'),item.id);}
+// Only the version the receipt confirms is ever shown as saved.
+const storedItem=(x:unknown,receipt:Receipt):x is Detail=>{const item=x as Detail|null|undefined;return !!item&&typeof item==='object'&&item.id===receipt?.id&&item.kind===receipt.kind&&item.revision===receipt.revision&&typeof item.title==='string'&&Array.isArray(item.milestones);};
 // No automatic mutation retry. On uncertain response, refresh before any new user action.
 export function createProductivityClient(csrf:()=>string,transport:typeof fetch=fetch,recoveryCsrf?:()=>string):ProductivityClient{
- async function call<T>(url:string,init:RequestInit):Promise<T>{const r=await transport(url,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});const envelope=await r.json() as ApiResult<T>;if(!r.ok||!envelope.ok)throw Error('REQUEST_FAILED');return envelope.data}
+ const call=async<T,>(url:string,init:RequestInit):Promise<T>=>(await reply<T>(url,init)).data;
+ async function reply<T>(url:string,init:RequestInit):Promise<Readonly<{data:T;item?:unknown}>>{const r=await transport(url,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});const envelope=await r.json() as ApiResult<T>;if(!r.ok||!envelope.ok)throw Error('REQUEST_FAILED');return envelope}
  async function write(url:string,method:'POST'|'PATCH'|'DELETE',revision:number|null,body?:unknown,attempt?:MutationAttempt):Promise<Receipt>{
   const key=attempt===undefined?crypto.randomUUID():attempt.key,signal=attempt?.signal;
   if(typeof key!=='string'||key.length<1||key.length>128||/[^A-Za-z0-9_-]/.test(key)||(attempt!==undefined&&(!signal||signal.aborted)))throw Error('UNAVAILABLE');
   const token=csrf();if(!token||signal?.aborted)throw Error('UNAVAILABLE');const headers=new Headers({'X-CSRF-Token':token,'Idempotency-Key':key});if(revision!==null)headers.set('If-Match',`"${revision}"`);if(body!==undefined)headers.set('Content-Type','application/json');
-  const receipt=await call<Receipt>(url,{method,headers,...(signal?{signal}:{}),...(body!==undefined?{body:JSON.stringify(body)}:{})});
-  if(signal?.aborted)throw Error('UNAVAILABLE');return receipt;
+  const {data:receipt,item}=await reply<Receipt>(url,{method,headers,...(signal?{signal}:{}),...(body!==undefined?{body:JSON.stringify(body)}:{})});
+  if(signal?.aborted)throw Error('UNAVAILABLE');if(storedItem(item,receipt))attempt?.saved?.(item);return receipt;
  }
  const reconcile=async(original:ReceiptLookup,signal:AbortSignal):Promise<Receipt>=>{
   const x=structuredClone(original);if(!recoveryCsrf||signal.aborted||!opaque(x.key)||(x.kind!=='task'&&x.kind!=='goal')||!Number.isSafeInteger(x.expectedRevision)||x.expectedRevision<1||(x.method==='POST'?(x.id!==null||x.expectedRevision!==1):((x.method!=='PATCH'&&x.method!=='DELETE')||!opaque(x.id)||x.expectedRevision<2)))throw Error('UNAVAILABLE');
@@ -42,15 +48,12 @@ export function createProductivityClient(csrf:()=>string,transport:typeof fetch=
  return {...(recoveryCsrf?{reconcile}:{}),get:(kind,id,signal)=>call<Detail>(controllerPath(kind==='task'?'getTask':'getGoal',id),{method:'GET',signal}),list:(kind,cursor,signal)=>call<Page<Detail>>(getCollectionPath(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(addCollectionPath(kind),'POST',null,form,attempt),change:(item,action,attempt)=>write(itemPath(item,'update'),'PATCH',item.revision,action,attempt),remove:(item,attempt)=>write(itemPath(item,'delete'),'DELETE',item.revision,undefined,attempt)};
 }
 
-// Someone else changed the item first. `newer` is what the planner holds now, or null once it is deleted.
-export type Clash=Readonly<{newer:Detail|null}>;
-// The server answers a save based on an old version just as it answers one it cannot confirm,
-// so the item is read before anything is sent: a clash found here is certain. When the read
-// fails the save goes ahead, and the server still refuses to write over a newer version.
-export async function findClash(client:ProductivityClient,item:Pick<Detail,'id'|'kind'|'revision'>,signal:AbortSignal,restoring=false):Promise<Clash|null>{
- if(!client.get)return null;
- try{const newer=await client.get(item.kind,item.id,signal);return newer.id===item.id&&newer.kind===item.kind&&newer.revision>item.revision?{newer}:null;}
- catch(error){return !restoring&&error instanceof ReadError&&error.missing?{newer:null}:null;}
+// Read only after the server refused a save because someone else changed the item first: what
+// the planner holds now, null once it is deleted, or undefined when that could not be read.
+export async function readNewer(client:ProductivityClient,item:Pick<Detail,'id'|'kind'|'revision'>,signal:AbortSignal):Promise<Detail|null|undefined>{
+ if(!client.get)return undefined;
+ try{const newer=await client.get(item.kind,item.id,signal);return newer.id===item.id&&newer.kind===item.kind&&newer.revision>item.revision?newer:undefined;}
+ catch(error){return error instanceof ReadError&&error.missing?null:undefined;}
 }
 
 export type ProductivityWriteStatus=Readonly<{writable:boolean;migration:boolean}>;
@@ -66,9 +69,10 @@ type DispatchOptions=Readonly<{
  check:(signal:AbortSignal)=>Promise<ProductivityWriteStatus|null>;
  current:()=>DispatchGate;deny:()=>void;loseMigration:()=>void;
 }>;
-// One fresh status check per dispatched mutation (including every batch row).
-// The write transport still verifies scope before and after; the server still
-// owns canonical admission. No caching, automatic retries or reconciliation replay.
+// A batch row gets one fresh status check, because only that check says an import may still
+// run. An ordinary save needs none: the server decides the same admission in the transaction
+// that reserves the save. The write transport verifies scope before and after either.
+// No caching, automatic retries or reconciliation replay.
 export function createProductivityDispatch(options:DispatchOptions,batch=false):typeof fetch{
  return async(input,init)=>{
   if(init?.method==='GET')return options.read(input,init);
@@ -76,10 +80,13 @@ export function createProductivityDispatch(options:DispatchOptions,batch=false):
   if(!options.current().enabled||batch&&!options.current().migration)throw Error('UNAVAILABLE');
   const signal=init?.signal??new AbortController().signal;
   if(signal.aborted)throw Error('UNAVAILABLE');
-  const status=await options.check(signal);
-  if(signal.aborted||!status?.writable||!options.current().enabled){options.deny();throw Error('UNAVAILABLE');}
-  if(!status.migration)options.loseMigration();
-  if(batch&&(!status.migration||!options.current().migration))throw Error('UNAVAILABLE');
-  try{return await options.write(input,init);}catch(e){options.deny();throw e;}
+  if(batch){
+   const status=await options.check(signal);
+   if(signal.aborted||!status?.writable||!options.current().enabled){options.deny();throw Error('UNAVAILABLE');}
+   if(!status.migration)options.loseMigration();
+   if(!status.migration||!options.current().migration)throw Error('UNAVAILABLE');
+  }
+  // After a certain refusal nothing is unconfirmed, so another save may follow. The server decides it afresh.
+  try{return await options.write(input,init);}catch(e){if(batch||!(e instanceof WriteRefused))options.deny();throw e;}
  };
 }

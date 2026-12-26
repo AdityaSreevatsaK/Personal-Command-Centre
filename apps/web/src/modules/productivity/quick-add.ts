@@ -1,8 +1,7 @@
-import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
-import {createScopedProductivityWrite} from '../../core/scoped-write';
-import {featureTransport,readData,type FeatureSession} from '../workspace/feature-read';
+import {createScopedProductivityWrite,WriteRefused} from '../../core/scoped-write';
+import {featureTransport,type FeatureSession} from '../workspace/feature-read';
 import {createStore,type Store} from '../workspace/resilient-read';
-import {createProductivityClient,createProductivityDispatch,decodeProductivityWriteStatus,type FormData,type ProductivityClient,type ReceiptLookup} from './client';
+import {createProductivityClient,type FormData,type ProductivityClient,type ReceiptLookup} from './client';
 import {plannerDue,plannerToday} from './planner-fields';
 import {quickCaptureCommand} from './quick-capture';
 export type QuickAddDue='none'|'today'|'tomorrow'|'pick';
@@ -12,7 +11,7 @@ export function quickAddCommand(title:unknown,choice:QuickAddDue,picked:string,n
  const today=plannerToday(now),date=choice==='today'?today:choice==='tomorrow'?plannerToday(now+86400000):picked;
  const due=date<today?null:plannerDue(date,choice==='pick'?time:null);return due===null?null:{...command,due};
 }
-// refused: nothing was sent. unconfirmed: it was sent and no receipt came back, so
+// refused: nothing was saved. unconfirmed: it was sent and no receipt came back, so
 // only a receipt check may follow. The task is never sent a second time.
 export type QuickAddState=Readonly<{phase:'idle'|'saving'|'refused'|'unconfirmed'|'checking';saved:number;last:FormData|null;checked:boolean}>;
 export type QuickAdd=Store<QuickAddState>&Readonly<{submit:(form:FormData)=>void;check:()=>void}>;
@@ -28,7 +27,7 @@ export function createQuickAdd(open:(onSend:()=>void)=>ProductivityClient,newKey
    const receipt=await client.create('task',form,{key,signal:new AbortController().signal});
    if(receipt?.kind!=='task'||receipt.revision!==1||typeof receipt.id!=='string'||!receipt.id)throw Error('UNAVAILABLE');
    saved();
-  }catch{set({phase:sent?'unconfirmed':'refused'});}
+  }catch(error){set({phase:sent&&!(error instanceof WriteRefused)?'unconfirmed':'refused'});}
  }
  async function check(){
   if(!original||!client.reconcile||store.getSnapshot().phase!=='unconfirmed')return;
@@ -37,14 +36,13 @@ export function createQuickAdd(open:(onSend:()=>void)=>ProductivityClient,newKey
  }
  return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,submit:(form:FormData)=>{void submit(form);},check:()=>{void check();}});
 }
-// The planner's client, scoped transports and per-write admission check, unchanged.
+// The planner's client and scoped transports. The server decides admission with each save.
 // Nothing is requested until the owner makes a change. `reads` admits further planner reads.
 export function createHomeProductivityClient(session:FeatureSession,instanceKey:string,onSend:()=>void,transport:typeof fetch=fetch,reads:(path:string)=>boolean=()=>false):ProductivityClient{
- const path=controllerPath('getProductivityWriteStatus'),read=featureTransport(session,instanceKey,'productivity',p=>p===path||reads(p),transport);
- const csrf=()=>session.canAccess(instanceKey,'productivity')?session.csrfFor(instanceKey):null,gate=Object.freeze({enabled:true,migration:false});
+ const read=featureTransport(session,instanceKey,'productivity',reads,transport);
+ const csrf=()=>session.canAccess(instanceKey,'productivity')?session.csrfFor(instanceKey):null;
  const write=createScopedProductivityWrite({verify:signal=>session.verifyFeature(instanceKey,'productivity',signal),csrf,invalidate:()=>session.invalidate(instanceKey)},(input,init)=>{onSend();return transport(input,init);});
- const check=async(signal:AbortSignal)=>{try{return decodeProductivityWriteStatus(await readData(read,path,signal));}catch{return null;}};
- return createProductivityClient(()=>csrf()??'',createProductivityDispatch({read,write,check,current:()=>gate,deny(){},loseMigration(){}}),()=>csrf()??'');
+ return createProductivityClient(()=>csrf()??'',(input,init)=>init?.method==='GET'?read(input,init):write(input,init),()=>csrf()??'');
 }
 export function createHomeQuickAdd(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch):QuickAdd{
  return createQuickAdd(onSend=>createHomeProductivityClient(session,instanceKey,onSend,transport));
