@@ -4,7 +4,7 @@
 // '@tile' is that section's tile colour, used to cut detail out of the glyph.
 export type Shape=readonly [tag:'path'|'rect'|'circle',attributes:Readonly<Record<string,string|number>>];
 export type SectionArt=Readonly<{tile:string;shapes:readonly Shape[]}>;
-export type SectionIconName='overview'|'news'|'festivals'|'calendar'|'planner'|'notes'|'prompts'|'wellness'|'applications'|'finance'|'entertainment'|'notifications'|'weather'|'openitems'|'credits';
+export type SectionIconName='overview'|'news'|'festivals'|'calendar'|'planner'|'notes'|'prompts'|'wellness'|'workouts'|'applications'|'finance'|'entertainment'|'notifications'|'weather'|'openitems'|'credits';
 
 const white='#fff',cutout='@tile';
 const path=(d:string,fill=white,more:Shape[1]={}):Shape=>['path',{d,fill,...more}];
@@ -12,6 +12,7 @@ const line=(d:string,stroke:string,width:number):Shape=>['path',{d,fill:'none',s
 const cut=(d:string,width:number):Shape=>line(d,cutout,width);
 const box=(x:number,y:number,width:number,height:number,rx:number,fill=white,more:Shape[1]={}):Shape=>['rect',{x,y,width,height,rx,fill,...more}];
 const dot=(cx:number,cy:number,r:number,fill=white,more:Shape[1]={}):Shape=>['circle',{cx,cy,r,fill,...more}];
+const tilt={transform:'rotate(-45 24 24)'};
 // A tile-coloured edge separates two white shapes that overlap.
 const edged={stroke:cutout,strokeWidth:2.4};
 
@@ -44,6 +45,7 @@ export const sectionArt:Readonly<Record<SectionIconName,SectionArt>>={
  entertainment:{tile:'#87607c',shapes:[
   box(7,11,34,27,6),
   path('M20 18.4v12.2a1.2 1.2 0 0 0 1.8 1l10-6.1a1.2 1.2 0 0 0 0-2l-10-6.1a1.2 1.2 0 0 0-1.8 1Z',cutout)]},
+ workouts:{tile:'#6c7340',shapes:[box(4.5,18,6,12,2.4,white,tilt),box(12,13.5,6.5,21,2.8,white,tilt),box(17,21.6,14,4.8,1,white,tilt),box(29.5,13.5,6.5,21,2.8,white,tilt),box(37.5,18,6,12,2.4,white,tilt)]},
  finance:{tile:'#5c7a56',shapes:[box(8,12,32,27,5),box(26,20,15,12,4,cutout),dot(32,26,2.6)]},
  notifications:{tile:'#99664f',shapes:[
   path('M24 8a11 11 0 0 1 11 11c0 7 2 9.5 3.5 11a2 2 0 0 1-1.4 3.4H10.9a2 2 0 0 1-1.4-3.4C11 28.5 13 26 13 19A11 11 0 0 1 24 8Z'),

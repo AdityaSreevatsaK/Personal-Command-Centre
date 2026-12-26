@@ -6,6 +6,7 @@ import {createPreferencesClient,type PreferencesClient} from './preferences-clie
 import {WorkspaceLayout,startingPalette,type WorkspaceModule} from './WorkspaceLayout';
 import {ReadError} from '../../core/scoped-read';
 import {useWorthSaying} from '../../core/use-worth-saying';
+import {mayLeave} from '../../core/unsaved-work';
 import {featureTransport,readData} from './feature-read';
 import {createResilientRead} from './resilient-read';
 import {decodeDailyPriorities,DAILY_PRIORITIES_FORM,workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
@@ -51,5 +52,5 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={overview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withGitHubPage(withCalendarPage(withWellnessPage(withoutOldFinance(modules))))}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={overview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{if(mayLeave())void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withGitHubPage(withCalendarPage(withWellnessPage(withoutOldFinance(modules))))}/>;
 }

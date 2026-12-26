@@ -1,6 +1,7 @@
 // The one question the Wellness forms ask before saving values that look like a typing slip.
 import React,{useEffect,useId,useRef,useState,type MouseEvent} from 'react';
-import type {Odd} from './wellness-outliers';
+// `field` names the input the question is about.
+export type Odd=Readonly<{field:string;text:string}>;
 // `asks` shows the question and says whether there is one. An answer covers only the values it
 // names, so a form calls `withdraw` when any of them, or the day, changes.
 export function useOddQuestion(){

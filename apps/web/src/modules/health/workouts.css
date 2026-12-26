@@ -1,0 +1,93 @@
+/* Workouts, on top of wellness.css. Every control is at least 44px. */
+.wk-view{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--wellness-gap)}.wk-view:focus{outline:none}
+.pcc-workspace main.ws-main .workouts :is(.wk-view,.wk-columns,.wk-stack,.wk-session,.wk-main)>section{margin:0}
+.pcc-workspace .workouts :is(button,a.ws-view),.wellness.workouts :is(input,select):not([type=range]){min-height:44px}
+.pcc-workspace .workouts .wellness-tags button{min-height:44px}
+.wk-plain{margin:0;padding:0;list-style:none}
+.workouts dl{margin:0}.workouts dd{margin:0}.workouts h5{font-size:15px}.workouts small{line-height:1.45}
+.wellness .wk-tap{display:inline-flex;align-items:center;min-height:44px}
+.workouts .wellness-links{gap:0 4px}.wellness.workouts summary{display:flex;align-items:center;min-height:44px;font-size:14px;font-weight:600}.workouts summary::before{content:"";width:7px;height:7px;margin:0 11px 0 4px;border:solid currentColor;border-width:0 2px 2px 0;rotate:-45deg}.workouts details[open] summary::before{rotate:45deg}.workouts details{font-size:14px}.workouts details p+p{margin-top:8px}
+.wk-tabs{justify-self:start}.wk-tabs a{min-width:84px}
+.wk-columns{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--wellness-gap);align-items:start}.wk-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--wellness-gap);min-width:0}
+@media(min-width:1000px){.wk-columns{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+.pcc-workspace .workouts button.wk-big{min-height:54px;padding-inline:26px;border-radius:14px;font-size:16.5px}
+.pcc-workspace .workouts button.wk-square{display:grid;place-items:center;width:44px;padding:0}
+/* A state always has its own shape and its own word. Dashes mean planned; a filled mark means done. */
+.wk-mark{display:inline-grid;flex:none;color:var(--subtext)}.wk-mark[data-kind=done],.wk-mark[data-kind=part]{color:var(--accent)}.wk-cut{stroke:var(--surface);stroke-width:2.4}
+.wk-pill{display:inline-flex;flex:none;align-items:center;gap:6px;padding:2px 11px 2px 7px;border:1px solid var(--line);border-radius:999px;color:var(--text);font:600 12.5px/1.7 Inter,"Segoe UI",sans-serif;white-space:nowrap}
+.wk-pill[data-kind=plan]{border-style:dashed}.wk-pill[data-kind=done]{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}.wk-pill[data-kind=done] .wk-cut{stroke:var(--accent)}.wk-pill[data-kind=part]{border-color:var(--accent);background:var(--pale)}.wk-pill[data-kind=none]{border-color:transparent;padding-inline:0;color:var(--subtext);font-weight:400}
+/* Today */
+.wk-hero h3{font-size:clamp(25px,3vw,30px)}.wk-hero>button.wk-big{justify-self:start}.wk-hero>button.wellness-quiet{justify-self:start;margin-left:-14px}
+.wk-planned{border-top:1px solid var(--border)}.wk-planned li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}.wk-planned div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px}.wk-planned strong{font-weight:600}.wk-planned span{color:var(--subtext);font-size:14px}.wk-planned small{flex-basis:100%;color:var(--text)}.wk-planned .wk-mark{padding-top:2px}
+.wk-rest{justify-items:center;padding-block:44px;text-align:center}.wk-rest p{max-width:44ch;color:var(--subtext)}.wk-moon{display:grid;color:var(--accent)}.wk-rest>button.wellness-quiet{justify-self:center;margin:0}
+.wk-choose{display:flex;flex-wrap:wrap;gap:8px}.wk-saved{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 0}.wk-saved>div{flex:1 1 180px}.wk-saved small{display:block}
+.wk-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}.wk-strip li{display:grid;justify-items:center;gap:7px;padding:8px 0;border:1px solid transparent;border-radius:12px;font-size:13px}.wk-strip li[data-today]{border-color:var(--accent);background:var(--pale);font-weight:650}
+.wk-key{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--subtext);font-size:12.5px}.wk-key span{display:inline-flex;align-items:center;gap:5px}
+.wk-count{font:500 22px/1.2 Georgia,serif}.wk-daily{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;padding:0 4px;color:var(--subtext);font-size:13.5px}
+.wellness-empty .wellness-actions{justify-content:center}
+/* Week */
+.wk-week-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;text-align:center}.wk-week-nav small{display:block;margin-top:3px;font-family:Inter,"Segoe UI",sans-serif}
+.wk-week li{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:8px 16px;align-items:center;padding:12px;border-top:1px solid var(--border)}.wk-week li[data-today]{border:1px solid var(--accent);border-radius:12px;background:var(--pale)}.wk-week li[data-today]+li{border-top:0}
+.wk-day small{display:block}.wk-week .wk-choose{grid-column:1/-1}.wk-day-end{display:flex;flex-wrap:wrap;align-items:center;justify-content:end;gap:8px}
+.workouts :is(.wk-week,.wk-items) dl>div{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;font-size:14px}.workouts :is(.wk-week,.wk-items) dt{color:var(--subtext)}
+.wk-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:18px;font-size:14px}.wk-facts h4{margin-bottom:6px}.wk-facts ul{display:grid;gap:7px;margin:0;padding-left:18px}
+/* Lists that open */
+.wk-list>li{border-top:1px solid var(--border)}.wk-list>li:first-child{border:0}
+.pcc-workspace .workouts button.wk-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;padding:9px 10px;border-color:transparent;background-color:transparent;text-align:left;font-size:14.5px}.wk-row small{display:block;font-size:13px}.wk-row strong{font-weight:600}.wk-row>span:first-child{min-width:0;overflow-wrap:anywhere}
+.pcc-workspace .workouts button.wk-row[aria-current=true]{border-color:var(--accent);background-color:var(--pale)}
+.pcc-workspace .workouts button.wk-row:hover{translate:none;box-shadow:none}.pcc-workspace .workouts button.wk-row[aria-expanded]:not(:has(.wk-pill))::after{content:"";flex:none;width:8px;height:8px;margin:0 6px;border:solid var(--subtext);border-width:0 2px 2px 0;rotate:45deg}.pcc-workspace .workouts button.wk-row[aria-expanded=true]:not(:has(.wk-pill))::after{rotate:-135deg}
+.wk-detail{display:grid;gap:14px;padding:4px 10px 18px}.wk-items>li{padding:10px 0;border-top:1px solid var(--border)}.wk-item-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}.wk-short>li{padding:7px 0}.wk-short p{color:var(--subtext);font-size:14px}
+.wk-about{display:grid;gap:9px;font-size:14px}.wk-about dt{color:var(--subtext);font-size:12.5px;font-weight:600}
+.wk-bars{display:grid;gap:2px}.wk-bars li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;align-items:center;padding:7px 0;font-size:14px}.wk-bars small{display:block}.wk-bars strong{font-weight:600}.wk-bar{display:block;margin-bottom:3px}.wk-bar i{display:block;height:11px;border-radius:0 5px 5px 0;background:var(--chart-data)}
+/* Plan */
+.wk-days li{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;align-items:center;padding:4px 0}.wellness .wk-days label{font-size:14px}
+.wk-edit{padding:14px 0}.wk-lines{display:grid;gap:12px}.wk-lines>li{display:grid;gap:10px;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--bg)}.wk-numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end;max-width:460px}
+/* Logging. One column with the log controls within the thumb's reach; two columns on wide screens. */
+.workouts .wk-session-head{flex-wrap:nowrap;align-items:flex-start}.workouts .wk-session-head h2{font-size:clamp(1.35rem,3vw,2rem)}.wk-session-head>div:first-child{min-width:0}
+.wk-session,.wk-main{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--wellness-gap);align-items:start;min-width:0}.wk-main{gap:0}
+.wk-now{border-radius:20px 20px 0 0;border-bottom:0;box-shadow:none}.wk-target{font-size:16px}
+.wk-sets{display:grid;gap:8px}.wk-sets li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:56px;padding:5px 8px 5px 12px;border:1px dashed var(--line);border-radius:14px}.wk-sets li>div{display:flex;flex-wrap:wrap;gap:0 10px;font-size:14.5px}.wk-sets li>div>strong{min-width:3.1em}.wk-sets em{flex-basis:100%;color:var(--subtext);font-style:normal}
+.wk-sets li[data-kind=now]{border:2px dashed var(--accent)}.wk-sets li[data-kind=done]{border-style:solid;border-color:var(--accent);background:var(--pale)}.wk-sets li[data-kind=done] .wk-cut{stroke:var(--pale)}.wk-sets li[data-kind=skip]{border-color:var(--border);border-style:solid;color:var(--subtext)}
+.wk-tools{display:flex;flex-wrap:wrap;gap:8px}
+.wk-care{padding:10px 14px;border:1px solid var(--warm);border-radius:12px;background:var(--warm-soft);font-size:14px}
+.wk-hurts li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 0;border-top:1px solid var(--border);font-size:14px}.wk-hurts li>span:first-child{flex:1 1 220px}
+.wk-dock{position:sticky;bottom:0;z-index:5;display:grid;gap:10px;min-width:0;padding:12px var(--wellness-padding) calc(14px + env(safe-area-inset-bottom));border:1px solid var(--border);border-top:2px solid var(--accent);border-radius:0 0 20px 20px;background:var(--surface);box-shadow:0 -10px 26px -14px #0004}
+.wk-dock-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 12px;font-size:14px}.wk-dock-head>strong{font-size:15.5px}.wk-dock-head>span{color:var(--subtext)}.wk-clock{color:var(--text);font-variant-numeric:tabular-nums}
+.wk-steppers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.wk-steppers>:only-child{grid-column:1/-1}.wk-stepper>div{display:grid;grid-template-columns:50px minmax(0,1fr) 50px;gap:4px;margin-top:4px}.pcc-workspace .workouts .wk-stepper button{min-height:52px;padding:0;font-size:24px;line-height:1}.wellness.workouts .wk-stepper input:not([type=range]){min-height:52px;padding:4px 2px;font-size:23px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}
+.wk-body{display:grid;gap:4px;align-content:start;font-size:12.5px}.wk-body span{color:var(--subtext);font-weight:600}.pcc-workspace .workouts .wk-body button{min-height:52px}
+.wk-dock-actions{display:flex;gap:8px}.wk-dock-actions>button.wk-big{flex:1 1 auto;min-width:0;padding-inline:12px}.wk-dock-actions>button{flex:none}
+.wk-panel{max-width:760px;width:100%;justify-self:center}
+.wk-dock form{display:grid;gap:10px;min-width:0}.wk-saving{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 8px;color:var(--subtext);font-size:13px}
+/* The bar along the bottom makes room for the log controls and returns afterwards. */
+.pcc-workspace:has(main>section:not([hidden])>.workouts[data-logging]) .ws-phone-bar{display:none}.pcc-workspace[data-theme]:has(main>section:not([hidden])>.workouts[data-logging]) .ws-body{padding-bottom:0}
+.wk-now :is(button,summary,textarea){scroll-margin-bottom:240px}
+.pcc-workspace .workouts :is(h2,h3,h4)[tabindex="-1"]:focus-visible,.pcc-workspace .ws-main:focus-visible{outline:none}
+/* A short screen, or one on its side: the controls stay in the page instead of covering it. */
+@media(max-height:560px){.wk-dock{position:static}.wk-now :is(button,summary,textarea){scroll-margin-bottom:0}}
+@media(min-width:1000px){.wk-session:has(.wk-others){grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}.wk-dock-actions>button.wk-big{flex:0 1 300px}.wk-steppers{max-width:460px}}
+@media(max-width:700px){
+ .wk-tabs{justify-self:stretch;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}.pcc-workspace .workouts .wk-tabs a{min-width:0;padding-inline:2px;overflow-wrap:normal}
+ .wk-hero>button.wk-big{justify-self:stretch}.wellness.workouts .wk-session-head{gap:8px}
+ .wk-week li{grid-template-columns:minmax(0,1fr) auto;padding-inline:8px}.wk-week li>dl{grid-column:1/-1;grid-row:2}
+ .workouts .wellness-form>.wellness-actions>button.wk-big{flex:1 1 100%}
+ .workouts .wellness-figures{grid-template-columns:repeat(2,minmax(0,1fr))}.workouts .wellness-figure:last-child:nth-child(odd){grid-column:1/-1}
+}
+@media(max-width:420px){.wk-bars li{grid-template-columns:92px minmax(0,1fr)}.wk-steppers{gap:8px}.wk-stepper>div{grid-template-columns:46px minmax(0,1fr) 46px}}
+/* The workout card. Its ground, its size and its one filled button set it apart from the white panels of readings. */
+.pcc-workspace main.ws-main>section>.wellness>section.wk-card{container-type:inline-size;gap:clamp(16px,2vw,24px);padding:clamp(16px,2.4vw,30px);border:2px solid var(--accent);border-radius:24px;background:var(--pale)}
+.wk-card p{margin:0}.wk-card-today,.wk-card-week{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;min-width:0}
+.wk-card-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-height:26px}.wk-card-today .wk-card-row p{font-size:14px;font-weight:600}
+.wk-card .wk-pill{background:var(--surface)}.wk-card .wk-pill[data-kind=done]{background:var(--accent)}
+.wk-card-title{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center}.wk-card-title .section-icon{width:56px;height:56px}.wk-card-title p{margin-top:4px;font-size:15.5px}
+.wellness .wk-card-title h3{font-size:clamp(26px,5cqi,38px);letter-spacing:-.02em;line-height:1.1;overflow-wrap:break-word}
+.pcc-workspace .workouts button.wk-card-go{min-height:60px;padding-inline:36px;border-radius:16px;font-size:19px}.pcc-workspace .workouts button.wk-card-open{min-height:48px;padding-inline:22px;border-color:var(--accent);background:var(--surface);font-size:15.5px;font-weight:600}
+.pcc-workspace .wk-card summary{display:flex;align-items:center;width:fit-content;min-height:44px;margin-bottom:-8px;padding-right:8px;font-size:14px;font-weight:600}.wk-card details li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px;padding:8px 0;border-top:1px solid var(--line)}.wk-card details strong{font-weight:600}
+.wk-card-week{padding-top:14px;border-top:1px solid var(--line);gap:8px}.wellness .wk-card h4{font:500 19px/1.2 Georgia,serif}.wk-card-count{font-size:15px}
+.pcc-workspace .workouts a.wk-card-link{display:inline-flex;align-items:center;min-height:44px;margin:-9px 0;padding:0 2px;border:0;background:none;color:var(--accent);font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.pcc-workspace .wk-card .wk-strip li[data-today]{background:var(--surface)}.wk-card .wk-cut{stroke:var(--pale)}.wk-card li[data-today] .wk-cut{stroke:var(--surface)}.wk-card .wk-pill .wk-cut{stroke:var(--accent)}.wk-card .wk-strip .wk-mark svg{width:24px;height:24px}.wk-card .wk-mark,.wk-card .wk-key{color:var(--text)}
+.wk-card .wk-mark:is([data-kind=done],[data-kind=part]){color:var(--accent)}
+@container (max-width:699.98px){.wk-card-today>button{width:100%}}
+@container (min-width:700px){.wk-card-today>button{justify-self:start}}
+@media(max-width:700px){.wk-card-title .section-icon{width:44px;height:44px}.wk-card-title{gap:12px}.wk-card-today{gap:12px}}
+@media(min-width:900px){.pcc-workspace main.ws-main>section>.wellness>section.wk-card:not([data-state=none]){grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(28px,3.4vw,48px)}.wk-card-week{padding:0 0 0 clamp(28px,3.4vw,48px);border:0;border-left:1px solid var(--line)}
+ .wk-card[data-state=none] .wk-card-today{grid-template-columns:minmax(0,1fr) auto;align-items:center}.wk-card[data-state=none] .wk-card-row{grid-column:1/-1}}

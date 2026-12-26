@@ -23,16 +23,18 @@ function entriesBehind():number{
  return navigation?.currentEntry?.index??window.history.length-1;
 }
 
+let leaving:unknown=null;
+// Returns to the previous screen, or says that the visitor arrived on this one.
+export function goBack():boolean{
+ const state:unknown=window.history.state,steps=stepsToPreviousScreen(state);
+ if(steps===0||steps>entriesBehind())return false;
+ // The jump finishes later, so a quick second press must not add another one to it.
+ if(leaving!==state){leaving=state;window.history.go(-steps);}
+ return true;
+}
+
 export function PageBar({id,title}:{id:string;title:string}){
- const leaving=useRef<unknown>(null);
- const back=(event:React.MouseEvent<HTMLAnchorElement>)=>{
-  const state:unknown=window.history.state,steps=stepsToPreviousScreen(state);
-  // Otherwise the link itself is followed, to the homepage.
-  if(!plainWorkspaceClick(event)||steps===0||steps>entriesBehind())return;
-  event.preventDefault();
-  // The jump finishes later, so a quick second press must not add another one to it.
-  if(leaving.current===state)return;
-  leaving.current=state;window.history.go(-steps);
- };
+ // Otherwise the link itself is followed, to the homepage.
+ const back=(event:React.MouseEvent<HTMLAnchorElement>)=>{if(plainWorkspaceClick(event)&&goBack())event.preventDefault();};
  return <div className="ws-page-bar" data-page={id}><a href={workspaceHref('')!} className="ws-back" aria-label="Back" onClick={back}><HomeIcon name="arrow"/></a><h1 className="ws-page-title">{title}</h1></div>;
 }
