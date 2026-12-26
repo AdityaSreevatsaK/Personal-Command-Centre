@@ -9,8 +9,5 @@
 @media(max-width:759px){.home-wait[data-shape=news]{min-height:820px}}
 @media(max-width:600px){.home-wait[data-shape=apps]{min-height:224px}}
 [data-hold=kept] .home-wait[data-shape]{min-height:0}
-@container (min-width:821px){.home-week[data-hold]>ol{flex:1}}
-/* In the narrow column the week grows by a row for each day, so a first visit keeps room for a few. */
-@media(min-width:1061px){.home-week[data-hold=default][aria-busy=true]{min-height:440px}}
 /* The planner's status line keeps its place when it turns into a warning. */
 .pcc-workspace .home-today>small.home-stale{margin:3px 0 -3px;padding:3px 10px;font-size:12.5px}

@@ -4,7 +4,7 @@ const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
 const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
 const {plannerLines,todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
 const {newsLines}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
-const {weekLine}=require('../.build/apps/web/src/modules/workspace/home-week.js');
+const {emptyDayLine,weekLine}=require('../.build/apps/web/src/modules/workspace/home-week.js');
 const admitted=['intelligence','calendar','google-calendar','productivity','health','health-medical','health-doctor','gateway','finance','automation','notes','prompts','bills','github'];
 const expected=['news','festivals','calendar','planner','wellness','wellness-medical','wellness-doctor','applications','finance','notifications','notes','prompts','bills','github'];
 const at=address=>{const [pathname,fragment]=address.split('#');return {pathname:pathname||'/',hash:fragment===undefined?'':'#'+fragment};};
@@ -119,4 +119,11 @@ test('the week never says nothing is due before every source has answered',()=>{
  const line=(state,week={})=>weekLine({beyond:0,empty:true,...week},{waiting:false,known:true,pending:false,complete:true,...state});
  assert.equal(line({waiting:true}),'');assert.equal(line({complete:false}),'Times in IST');assert.match(line({}),/^Nothing is due/);
  assert.match(line({known:false,pending:true}),/^Still trying/);assert.match(line({known:false}),/can’t be checked/);assert.equal(line({},{beyond:2,empty:false}),'2 more in your planner');
+});
+test('an empty day is called free only when nothing can be missing from it',()=>{
+ const now=Date.parse('2027-01-10T06:30:00Z'),listed=[{kind:'task',id:'a',title:'a',due:'2027-01-12T18:29:59.999Z',priority:'normal'}];
+ const line=(date,{overdue=0,carried=0,upcoming=1,complete=true}={})=>emptyDayLine({overdue:{total:overdue,items:[]},carried,upcoming:{total:upcoming,items:listed}},date,now,complete);
+ assert.equal(line('2027-01-10'),'Nothing planned');assert.equal(line('2027-01-10',{overdue:2,carried:2}),'Nothing planned');assert.equal(line('2027-01-10',{overdue:2,carried:1}),'Nothing more today');
+ assert.equal(line('2027-01-14'),'Nothing planned');assert.equal(line('2027-01-11',{upcoming:5}),'Nothing planned');assert.equal(line('2027-01-14',{upcoming:5}),'Nothing listed here');
+ assert.equal(line('2027-01-11',{complete:false}),'Nothing listed here');assert.equal(emptyDayLine(null,'2027-01-11',now,true),'Nothing listed here');
 });
