@@ -8,6 +8,7 @@ import {ViewLink} from '../workspace/ViewLink';
 import type {WellnessRange} from './wellness-series';
 import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
 import type {WellnessClient} from './wellness-client';
+import {findProfile,type Asked} from './wellness-profile';
 import {WellnessRecords} from './WellnessRecords';
 import {WellnessEntries} from './WellnessEntries';
 import {WellnessSetup} from './WellnessSetup';
@@ -49,21 +50,23 @@ export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
  // A hidden Wellness screen reads changed records when it is opened again, not after every save.
  const routed=useRouteFocus(),known=useRef(newest),version=routed.active?newest:known.current;
  useEffect(()=>{known.current=version;},[version]);
- const overview=useReading<WellnessOverview>(client.overview,'profiles',version,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[];
+ // A list that does not know who is asked for is read again, although nothing changed here.
+ const [again,setAgain]=useState(0),overview=useReading<WellnessOverview>(client.overview,'profiles',version+again,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[];
  // The address names the profile and period. A save in progress keeps its own profile.
  const linked=routed.focus?.view==='profile'?routed.focus:null,slugs=profileSlugs(profiles),range=linked?.range??'all';
- const asked=write.phase==='saving'?undefined:profiles.find(p=>slugs.get(p.id)===linked?.slug.toLocaleLowerCase('en'));
- const selected=asked??profiles.find(p=>p.id===profileId)??profiles[0]??null,id=selected?.id??null,slug=selected?slugs.get(selected.id)!:null;
+ const asked:Asked={slug:linked?.slug??null,profileId},put=useRef(asked),{wait,profile:selected}=findProfile(profiles,asked,{fresh:overview.fresh,put:put.current,saving:write.phase==='saving'}),id=selected?.id??null,slug=selected?slugs.get(selected.id)!:null;
  const address=(profile:string,period:WellnessRange=range,shown:Page=page)=>workspaceHref(PAGES[shown],{view:'profile',slug:profile,range:period});
+ useEffect(()=>{if(!routed.active||!overview.fresh)return;put.current=asked;if(wait)setAgain(n=>n+1);},[routed.active,overview.fresh,asked.slug,profileId]);
+ // Only an up-to-date list may choose a person or correct the address.
  useEffect(()=>{
-  if(!routed.active||id===null||slug===null)return;
+  if(!routed.active||!overview.fresh||id===null||slug===null)return;
   if(id!==profileId)client.choose(id);
   const href=address(slug);
   if(href&&href!==window.location.pathname)navigate(href,true);
- },[routed.active,linked===null,linked?.slug,id,slug,range,write.phase]);
+ },[routed.active,overview.fresh,linked===null,linked?.slug,id,slug,range,write.phase]);
  const days=useReading<WellnessDays>(id?signal=>client.days(id,signal):null,page!=='medical'?id:null,version,attempt),medical=useReading<WellnessMedical>(id?signal=>client.medical(id,signal):null,page==='medical'?id:null,version,attempt);
  if(overview.data?.state==='unavailable')return <WellnessUnavailable retry={retry}/>;
- if(!overview.data)return <div className="wellness">{overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>}</div>;
+ if(!overview.data||wait)return <div className="wellness">{overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>}</div>;
  const free=([1,2] as const).find(slot=>!profiles.some(p=>p.slot===slot)),today=wellnessToday(Date.now()),busy=blocked(write)||!overview.fresh;
  // Only a profile that does not exist yet can be named here.
  const saveName=(slot:1|2,name:string)=>void save({command:'save-profile',profileId:null,slot,name,expected:0});
@@ -75,7 +78,7 @@ export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
    <div className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><ViewLink key={profile.id} href={address(slugs.get(profile.id)!)!} selected={profile.id===selected.id} onSelect={()=>{setAdding(false);client.choose(profile.id);}}>{profile.name}</ViewLink>)}</div>{free&&<button type="button" className="wellness-quiet" disabled={busy} onClick={()=>setAdding(true)}>Add second profile</button>}</div>
    {adding&&free&&<div className="wellness-panel"><ProfileForm slot={free} busy={busy} onSave={name=>saveName(free,name)} onCancel={()=>setAdding(false)}/></div>}
    {reading.failure&&<Failed reason={reading.failure} retry={retry}/>}
-   {page==='records'&&<PressureNotice days={days.data?.days??[]} own={selected} today={today}/>}
+   {page!=='medical'&&<PressureNotice days={days.data?.days??[]} own={selected} today={today}/>}
    {/* WORKOUT CARD: its one place, for page==='records', as a direct child of .wellness. Until it is mounted nothing is rendered here. */}
    {page==='medical'?medical.data?<WellnessMedicalPanel key={selected.id} client={client} write={write} data={medical.data} fresh={medical.fresh}/>:!medical.failure&&<Loading/>
     :!shown?!days.failure&&<Loading/>:page==='entries'?<WellnessEntries key={selected.id} {...shown} {...periods}/>:page==='setup'?<WellnessSetup key={selected.id} {...shown}/>:<WellnessRecords key={selected.id} {...shown} {...periods} setupHref={address(slug!,'all','setup')!}/>}

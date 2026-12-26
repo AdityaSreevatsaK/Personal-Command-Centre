@@ -31,11 +31,12 @@ type LogProps={client:WellnessClient;write:WellnessWrite;data:WellnessDays;today
 function KindSwitch({kind,disabled=false,onKind}:{kind:AnyKind;disabled?:boolean;onKind:(kind:AnyKind)=>void}){return <div className="wellness-segment" role="group" aria-label="Kind of reading">{KINDS.map(({kind:of,name})=><button key={of} type="button" aria-pressed={kind===of} disabled={disabled} onClick={()=>onKind(of)}>{name}</button>)}</div>;}
 // Steps are a day's total without a time, so they are typed in the form for a whole day, which also takes the other values.
 export function LogReading(props:LogProps){
- const [form,setForm]=useState<AnyKind>('bp');
- return form==='day'?<EntryForm {...props} day={null} kinds={<KindSwitch kind="day" onKind={setForm}/>}/>:<LogForm {...props} start={form} onDay={()=>setForm('day')}/>;
+ // The day is kept from one form to the other. While a save is unsettled its form stays, with what was typed.
+ const [form,setForm]=useState<AnyKind>('bp'),[date,setDate]=useState(props.today);
+ return form==='day'?<EntryForm {...props} day={null} start={date} onDate={setDate} kinds={<KindSwitch kind="day" disabled={blocked(props.write)} onKind={setForm}/>}/>:<LogForm {...props} start={form} date={date} setDate={setDate} onDay={()=>setForm('day')}/>;
 }
-function LogForm({client,write,data,today,start,onDay,onDone}:LogProps&{start:Kind;onDay:()=>void}){
- const [kind,setKind]=useState<Kind>(start),[date,setDate]=useState(today),[time,setTime]=useState(()=>timeInIndia(Date.now())),[tags,setTags]=useState<readonly Tag[]>([]),[value,setValue]=useState(''),[error,setError]=useState('');
+function LogForm({client,write,data,today,start,date,setDate,onDay,onDone}:LogProps&{start:Kind;date:string;setDate:(date:string)=>void;onDay:()=>void}){
+ const [kind,setKind]=useState<Kind>(start),[time,setTime]=useState(()=>timeInIndia(Date.now())),[tags,setTags]=useState<readonly Tag[]>([]),[value,setValue]=useState(''),[error,setError]=useState('');
  const [step,setStep]=useState<'first'|'quiet'|'second'>('first'),[one,setOne]=useState<readonly [string,string]>(['','']),[two,setTwo]=useState<readonly [string,string]>(['','']),[left,setLeft]=useState(QUIET_SECONDS);
  const field=useOpeningFocus<HTMLInputElement>(),skip=useRef<HTMLButtonElement>(null),moved=useRef(false),save=useCheckedSave(client,write,onDone);
  // What the question about odd values is for: which button asked, and whether it names the first pressure.
@@ -80,7 +81,7 @@ function LogForm({client,write,data,today,start,onDay,onDone}:LogProps&{start:Ki
  const pressure=(pair:readonly [string,string],set:(pair:readonly [string,string])=>void)=><div className="wellness-log-row">{number('Upper (systolic)','systolic',pair[0],text=>set([text,pair[1]]),field)}{number('Lower (diastolic)','diastolic',pair[1],text=>set([pair[0],text]))}</div>;
  const firstText=first.pair?.join('/')??'';
  return <form className="wellness-panel wellness-form wellness-log" aria-label="Log a reading" onSubmit={submit} onChange={withdraw} noValidate><h3>Log a reading</h3>
-  <KindSwitch kind={kind} disabled={step!=='first'} onKind={of=>{if(of==='day'){onDay();return;}setKind(of);setValue('');setError('');withdraw();}}/>
+  <KindSwitch kind={kind} disabled={step!=='first'||blocked(write)} onKind={of=>{if(of==='day'){onDay();return;}setKind(of);setValue('');setError('');withdraw();}}/>
   {kind==='bp'?<>
    {step==='first'?pressure(one,setOne):<div className="wellness-quiet-minute"><div><small>First reading</small><strong>{firstText}</strong></div>{step==='quiet'&&<><div><small>Second reading in</small><strong role="timer" aria-live="off">{clock(left)}</strong></div><button ref={skip} type="button" onClick={()=>{withdraw();go('second');}}>Take it now</button></>}</div>}
    {step==='second'&&pressure(two,setTwo)}

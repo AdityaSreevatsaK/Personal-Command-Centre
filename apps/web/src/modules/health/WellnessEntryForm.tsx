@@ -11,9 +11,10 @@ import {blocked,ChangedNotice,useCheckedSave,useOpeningFocus} from './WellnessFo
 export const amount=(day:WellnessDay,metric:'weightG'|'steps')=>day[metric]===null?'Not recorded':formatValue(day[metric],metric);
 const typedVitals=(day:WellnessDay|null)=>Object.fromEntries(VITAL_KEYS.map(key=>[key,day?.[key]===undefined?'':String(day[key])])) as Record<Vital,string>;
 const READINGS:readonly Readonly<{key:Vital;label:string}>[]=[{key:'fbs',label:'Fasting sugar (FBS), mg/dL'},{key:'pp',label:'After-meal sugar (PP), mg/dL'},{key:'rbs',label:'Random sugar (RBS), mg/dL'},{key:'systolic',label:'BP systolic (upper)'},{key:'diastolic',label:'BP diastolic (lower)'}];
-// Edits a saved day, or adds values to any day. `kinds` is the choice of what to log, shown when adding.
-export function EntryForm({client,write,data,today,day,kinds,onDone}:{client:WellnessClient;write:WellnessWrite;data:WellnessDays;today:string;day:WellnessDay|null;kinds?:ReactNode;onDone:()=>void}){
- const [date,setDate]=useState(day?.date??today),[weight,setWeight]=useState(day?.weightG==null?'':String(day.weightG/1000)),[steps,setSteps]=useState(day?.steps==null?'':String(day.steps)),[error,setError]=useState(''),[vitals,setVitals]=useState(()=>typedVitals(day));
+// Edits a saved day, or adds values to any day. `kinds` is the choice of what to log, shown when adding,
+// with the day to `start` on.
+export function EntryForm({client,write,data,today,day,kinds,start=today,onDate,onDone}:{client:WellnessClient;write:WellnessWrite;data:WellnessDays;today:string;day:WellnessDay|null;kinds?:ReactNode;start?:string;onDate?:(date:string)=>void;onDone:()=>void}){
+ const [date,setDate]=useState(day?.date??start),[weight,setWeight]=useState(day?.weightG==null?'':String(day.weightG/1000)),[steps,setSteps]=useState(day?.steps==null?'':String(day.steps)),[error,setError]=useState(''),[vitals,setVitals]=useState(()=>typedVitals(day));
  const first=useOpeningFocus<HTMLInputElement>(),save=useCheckedSave(client,write,onDone),current=data.days.find(x=>x.date===date)??null,saved=day?null:current;
  // A value that comes from a logged reading changes only with that reading.
  const locked=fromLog(current),savedText=(key:'weightG'|Vital)=>{const value=current?.[key]??null;return value===null?'':String(key==='weightG'?value/1000:value);};
@@ -21,7 +22,7 @@ export function EntryForm({client,write,data,today,day,kinds,onDone}:{client:Wel
  // The saved day the typed values are based on, taken when the form opened or the day was picked.
  const [seen,setSeen]=useState<WellnessDay|null>(()=>day??current),changed=!sameDay(seen,current);
  const {odd,withdraw,asks}=useOddQuestion(),asking=odd.length>0&&!changed;
- const pick=(next:string)=>{setDate(next);setSeen(data.days.find(x=>x.date===next)??null);};
+ const pick=(next:string)=>{setDate(next);onDate?.(next);setSeen(data.days.find(x=>x.date===next)??null);};
  const load=()=>{setWeight(current?.weightG==null?'':String(current.weightG/1000));setSteps(current?.steps==null?'':String(current.steps));setVitals(typedVitals(current));setError('');setSeen(current);withdraw();};
  // `sure` is the answer to the question about odd values.
  async function send(sure:boolean){

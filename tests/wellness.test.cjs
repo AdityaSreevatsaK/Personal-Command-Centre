@@ -4,7 +4,8 @@ const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-reco
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
 const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,latestPressure,rangeStart,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
-const {weightFacts,stepFacts,sugarFacts,pressureFacts}=require('../.build/apps/web/src/modules/health/wellness-facts');
+const {weightFacts,stepFacts,sugarFacts,pressureFacts,sugarNote,pressureNote}=require('../.build/apps/web/src/modules/health/wellness-facts');
+const {findProfile}=require('../.build/apps/web/src/modules/health/wellness-profile');
 const {oddValues,oddTargets,oddImport,slipHint}=require('../.build/apps/web/src/modules/health/wellness-outliers');
 const {createWellnessClient}=require('../.build/apps/web/src/modules/health/wellness-client');
 const {planImport}=require('../.build/apps/api/src/modules/health/wellness');
@@ -439,12 +440,18 @@ test('the line under each graph states saved facts, names an older day and links
  a.deepEqual([steps(walked(['23']),9000),steps(walked(['23']),null),steps(weighed(64000))],[['Target streak: 0 days','Longest: none yet'],['> Set a step target to see your streak'],['Target 8,000 steps a day']]);
  const own={rbsRange:range(80,140),ranges:{fbs:range(80,110),pp:range(100,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}},sugar=(days,mine=own)=>said(sugarFacts(days,mine,from,today)),pressure=(systolic,diastolic,mine=own,date='2026-12-20')=>said(pressureFacts([day(date,{systolic,diastolic})],mine,from,today));
  a.deepEqual([sugar([day('2026-12-20',{fbs:110,pp:100})]),sugar([day('2026-12-20',{fbs:95})]),sugar([])],[['All latest readings in your range'],['Latest reading in your range'],[]]);
- a.deepEqual(sugar([day('2026-12-02',{pp:120}),day('2026-12-20',{fbs:95})]),['All latest readings in your range','Post meal (PP) from 2 Dec 2026']);
+ a.deepEqual(sugar([day('2026-12-02',{pp:120}),day('2026-12-20',{fbs:95})]),['Latest Post meal (PP), 2 Dec 2026: 120 mg/dL, Good','All latest readings in your range']);
  // One kind out of range, without a range or read before the period is named by itself, never hidden by the others.
- a.deepEqual(sugar([day('2026-12-02',{pp:120}),day('2026-12-20',{fbs:111,rbs:79})]),['Fasting (FBS): above your range','Post meal (PP) on 2 Dec 2026: in your range','Random (RBS): below your range']);
+ a.deepEqual(sugar([day('2026-12-02',{pp:120}),day('2026-12-20',{fbs:111,rbs:79})]),['Fasting (FBS): above your range','Latest Post meal (PP), 2 Dec 2026: 120 mg/dL, Good, in your range','Random (RBS): below your range']);
  a.deepEqual(sugar([day('2026-12-20',{fbs:95,pp:120})],{ranges:{fbs:own.ranges.fbs}}),['Fasting (FBS): in your range','Post meal (PP): by the general guide']);
  a.deepEqual([sugar([day('2026-12-20',{fbs:95})],{}),pressure(120,80,{})],[[general],[general]]);
- a.deepEqual([pressure(130,84),pressure(131,60),pressure(120,60),pressure(120,80,own,'2026-12-02')],[['Latest reading in your range'],['Latest reading above your range'],['Latest reading below your range'],['Latest reading, 2 Dec 2026, in your range']]);
+ a.deepEqual([pressure(130,84),pressure(131,60),pressure(120,60),pressure(120,80,own,'2026-12-02')],[['Latest reading in your range'],['Latest reading above your range'],['Latest reading below your range'],['Latest blood pressure, 2 Dec 2026: 120/80 mmHg, Good','Latest reading in your range']]);
+ // A reading from before the period is stated in full without own ranges too, and a note always names its reading.
+ const old=[day('2026-12-02',{fbs:190}),day('2026-12-03',{rbs:150}),day('2026-12-04',{systolic:150,diastolic:95})];
+ a.deepEqual(sugar(old,{}),['Latest Fasting (FBS), 2 Dec 2026: 190 mg/dL, High','Latest Random (RBS), 3 Dec 2026: 150 mg/dL, A little raised',general]);
+ a.deepEqual(said(pressureFacts(old,{},from,today)),['Latest blood pressure, 4 Dec 2026: 150/95 mmHg, Slightly high',general]);
+ a.deepEqual([sugarNote(old,{},from,today),sugarNote(old,{},'2026-12-01',today),sugarNote(old.slice(0,1),{},from,today)],['Random (RBS) on 3 Dec 2026: 140 to 199 can be normal soon after eating.','Random (RBS): 140 to 199 can be normal soon after eating.',undefined]);
+ a.deepEqual([pressureNote(old,{},from,today),pressureNote(old,{},'2026-12-01',today)],['Blood pressure on 4 Dec 2026: one reading. A few over a week tell you more.','Blood pressure: one reading. A few over a week tell you more.']);
 });
 test('the doctor sheet lists every reading in the chosen dates, both ends included, and nothing outside them',()=>{
  const start=Date.parse('2026-01-01'),days=Array.from({length:400},(_,i)=>({date:new Date(start+i*86400000).toISOString().slice(0,10),weightG:i%2?60000+i:null,steps:i%5?null:i,...(i%3?{}:{fbs:100+i}),...(i%4?{}:{systolic:120,diastolic:40+i%100})}));
@@ -535,4 +542,19 @@ test('pressing Save twice sends one save',async()=>{
  const client=createWellnessClient(session,'fixture',async()=>{sent++;return Response.json({ok:true,data:{saved:true}});},()=>'key');
  const press=()=>client.write({command:'save-day',profileId:'p',day:on('2026-01-21',{weightG:180000}),expected:0});
  a.deepEqual(await Promise.all([press(),press()]),[{saved:true},null]);a.equal(sent,1);
+});
+test('a list that does not know who is asked for never falls back to another person',()=>{
+ const A={id:'a',name:'Person A',slot:1},B={id:'b',name:'Person B',slot:2},nobody={slug:null,profileId:null},asks=(slug,profileId)=>({slug,profileId});
+ const found=(profiles,asked,fresh,put=asked,saving=false)=>{const {wait,profile}=findProfile(profiles,asked,{fresh,put,saving});return wait?'wait':profile?.id??'none';};
+ // B was added and chosen while this screen was hidden: by address, by choice, or both.
+ for(const asked of [asks('person-b','b'),asks('person-b','a'),asks('person-a','b'),asks(null,'b')]){
+  a.equal(found([A],asked,false),'wait');
+  // The screen's version is unchanged when another device added B, so its list still counts as fresh.
+  a.equal(found([A],asked,true,asks('person-a','a')),'wait');
+ }
+ a.deepEqual([found([A,B],asks('person-b','b'),true),found([A,B],asks('person-b','a'),true),found([A,B],asks('person-b','a'),true,nobody,true)],['b','b','a']);
+ // Once read again, an unknown name gives way to the person last chosen, then to the first.
+ a.deepEqual([found([A,B],asks('gone','b'),true),found([A,B],asks('gone',null),true),found([],nobody,true),found([],nobody,false)],['b','a','none','none']);
+ // An open screen stays through its own refresh. An older list in which the name and the choice differ may predate a rename.
+ a.deepEqual([found([A,B],asks('person-b','b'),false),found([A,B],asks(null,'b'),false),found([A,B],asks('person-a','b'),false)],['b','b','wait']);
 });

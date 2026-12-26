@@ -13,6 +13,8 @@ export function WellnessRecords({client,write,profile,data,today,fresh,range,ran
  const [logging,setLogging]=useState(false),[picked,setPicked]=useState<number|null>();
  // Until a value is picked on the graph's scale, the steps highlight follows the profile's step target.
  const threshold=picked===undefined?profile.targetSteps:picked;
+ // Letting go of a value returns to the target, which need not be on the scale. The target itself can be turned off.
+ const pick=(value:number)=>setPicked(value===profile.targetSteps?value===threshold?null:undefined:value===threshold?undefined:value);
  const {days}=data,from=rangeStart(days,range,today),period=range==='all'?'yet':periodText(range),weight=summarise(days,'weightG',range,today),steps=summarise(days,'steps',range,today);
  const stepSeries=buildSeries(days,'steps',range,today),weightSeries=buildSeries(days,'weightG',range,today),stretches=threshold===null?[]:stepStretches(days,threshold,from,today);
  return <>
@@ -20,7 +22,7 @@ export function WellnessRecords({client,write,profile,data,today,fresh,range,ran
   {logging&&<LogReading client={client} write={write} data={data} today={today} onDone={()=>setLogging(false)}/>}
   {days.length===0?!logging&&<div className="wellness-panel wellness-empty"><h3>No entries yet</h3><p>Log today’s weight, steps, blood sugar or blood pressure, or <a href={setupHref}>import your history from a CSV file</a>.</p></div>:<div className="wellness-charts">
    <section className="wellness-panel" aria-label="Weight graph"><WellnessChart key={'w'+range} series={weightSeries} metric="weightG" name="Weight" title="Weight" goal={profile.targetWeightG} summary={weight} enters={carriedIn(days,'weightG',rangeStart(days,range,today,['weightG']),today)} empty={'No weight recorded '+period+'.'}/><FactLine facts={weightFacts(days,profile,from,today)} setupHref={setupHref}/></section>
-   <section className="wellness-panel" aria-label="Steps graph"><WellnessChart key={'s'+range} series={stepSeries} metric="steps" name="Steps" title="Daily steps" goal={profile.targetSteps} summary={steps} empty={'No steps recorded '+period+'.'} trend={trendLine(days,'steps',stepSeries)} marks={stepMarks(days,range,today)} threshold={threshold} stretches={stretches} onThreshold={value=>setPicked(value===threshold?null:value)}/><FactLine facts={stepFacts(days,profile.targetSteps,today)} setupHref={setupHref}/></section>
+   <section className="wellness-panel" aria-label="Steps graph"><WellnessChart key={'s'+range} series={stepSeries} metric="steps" name="Steps" title="Daily steps" goal={profile.targetSteps} summary={steps} empty={'No steps recorded '+period+'.'} trend={trendLine(days,'steps',stepSeries)} marks={stepMarks(days,range,today)} threshold={threshold} stretches={stretches} onThreshold={pick}/><FactLine facts={stepFacts(days,profile.targetSteps,today)} setupHref={setupHref}/></section>
    <VitalCharts days={days} range={range} today={today} period={period} own={profile} setupHref={setupHref}/>
   </div>}
  </>;
