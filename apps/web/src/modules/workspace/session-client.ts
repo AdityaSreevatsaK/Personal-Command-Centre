@@ -32,7 +32,7 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  function retire(status:'anonymous'|'unavailable',notice:string){operation?.abort();operation=null;clear();emit(status,notice);}
  function current(key:string){if(closed||credential?.instanceKey!==key)return false;if(credential.expiresAtMs<=clock()){retire('anonymous','Session expired. Sign in again.');return false;}return true;}
  function schedule(key:string){if(!current(key))return;timer=setTimeout(()=>{if(current(key))schedule(key);},Math.min(2147483647,Math.max(1,credential!.expiresAtMs-clock())));}
- const call=(path:string,init:RequestInit)=>transport(path,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
+ const call=(path:string,init:RequestInit)=>transport(path,{redirect:'error',...init,credentials:'same-origin',cache:'no-store'});
  function verify():Promise<void>{
   if(closed||snapshot.status==='signing-out')return Promise.resolve();
   if(verifying)return verifying;
@@ -73,7 +73,8 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
   let valid=false,answered=false;
   try{
    if(signal.aborted||batch.waiters.size===0||!current(key)||credential!==prior)return;
-   const me=await call(controllerPath('getSessionScope'),{method:'GET',signal});answered=true;
+   // A redirect is an answer too. It is seen as one, never followed, and not taken for a lost connection.
+   const me=await call(controllerPath('getSessionScope'),{method:'GET',redirect:'manual',signal});answered=true;
    if(signal.aborted||!current(key)||credential!==prior)return;
    if(me.status!==200)throw Error('UNAVAILABLE');
    const scope=decodeScope(await boundedJson(me),prior,clock());
@@ -82,7 +83,7 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
    valid=true;
   // The check fails for its caller either way. No answer at all, as without a connection, says nothing
   // about the session, so it is not ended while unsaved work would be lost with it. Any answer but a
-  // good one ends it at once: 401, 403, another status, or another scope.
+  // good one ends it at once: 401, 403, a redirect, another status, or another scope.
   }catch{if(!abort.signal.aborted&&current(key)&&credential===prior&&(answered||unsavedWork.size===0))retire('unavailable','Session changed or could not be verified.');}
   finally{
    const approved=valid&&!signal.aborted&&current(key)&&credential===prior;

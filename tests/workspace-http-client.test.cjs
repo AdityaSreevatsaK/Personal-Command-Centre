@@ -5,7 +5,7 @@ const {featureTransport}=require('../.build/apps/web/src/modules/workspace/featu
 const {createPreferencesClient}=require('../.build/apps/web/src/modules/workspace/preferences-client');
 const csrf='A'.repeat(43),now=100000,expiresAtMs=now+600000;
 function harness(){let capabilities=['gateway','health'],token=csrf,deadline=expiresAtMs,meStatus=200,signed=true,serial=0;const calls=[];
- const transport=async(path,init)=>{calls.push({path,init});a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');a.equal(init.redirect,'error');
+ const transport=async(path,init)=>{calls.push({path,init});a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');a.ok(init.redirect==='error'||path==='/api/v1/session/getSessionScope'&&init.redirect==='manual');
  if(path==='/api/v1/auth/session')return signed?Response.json({authenticated:true,csrf:token,expiresAtMs:deadline}):new Response(null,{status:401});
  if(path==='/api/v1/session/getSessionScope')return meStatus===200?Response.json({ok:true,data:{capabilities,csrf:token,expiresAtMs:deadline}}):new Response(null,{status:meStatus});
  if(path==='/api/v1/auth/logout'){signed=false;return new Response(null,{status:204});}
@@ -48,9 +48,10 @@ test('a stalled first session check ends retryable and admits nothing',async()=>
  try{await s.verify();const state=s.getSnapshot();a.equal(state.status,'unavailable');a.equal(state.instanceKey,null);a.deepEqual(state.capabilities,[]);}finally{clearTimeout(keepAlive);s.dispose();}
 });
 test('only a check without any answer spares a session with unsaved work, and it still fails its caller',async t=>{
- t.after(()=>unsavedWork.clear());const lost=()=>{throw TypeError('Failed to fetch');};
- for(const [answer,unsaved,lives] of [[lost,true,true],[lost,false,false],...[401,403,503].map(status=>[()=>new Response(null,{status}),true,false]),[()=>Response.json({ok:true,data:{capabilities:['health'],csrf,expiresAtMs}}),true,false],[()=>Response.json({}),true,false]]){
-  const h=harness();let broken=false;const s=createSessionClient((path,init)=>broken&&path.endsWith('getSessionScope')?Promise.resolve().then(answer):h.transport(path,init),()=>now,()=>'k');
+ // A browser rejects a redirect like a lost connection unless it is asked to show it. It then has status 0, as Response.error() has.
+ const redirects=new Set();t.after(()=>unsavedWork.clear());const lost=()=>{throw TypeError('Failed to fetch');};
+ for(const [answer,unsaved,lives] of [[lost,true,true],[lost,false,false],...[401,403,503].map(status=>[()=>new Response(null,{status}),true,false]),[()=>Response.json({ok:true,data:{capabilities:['health'],csrf,expiresAtMs}}),true,false],[()=>Response.json({}),true,false],[()=>Response.error(),true,false]]){
+  const h=harness();let broken=false;const s=createSessionClient((path,init)=>broken&&path.endsWith('getSessionScope')?Promise.resolve().then(()=>{redirects.add(init.redirect);return answer();}):h.transport(path,init),()=>now,()=>'k');
   try{
    await s.verify();unsavedWork.clear();if(unsaved)unsavedWork.add('Sets');broken=true;
    let reads=0;const read=featureTransport(s,'k','health',()=>true,async()=>{reads++;return Response.json({});});
@@ -59,4 +60,5 @@ test('only a check without any answer spares a session with unsaved work, and it
    if(lives){a.equal(await s.verifyFeature('k','health',new AbortController().signal),false);broken=false;a.equal(await s.verifyFeature('k','health',new AbortController().signal),true);}
   }finally{s.dispose();h.session.dispose();}
  }
+ a.deepEqual([...redirects],['manual']);
 });
