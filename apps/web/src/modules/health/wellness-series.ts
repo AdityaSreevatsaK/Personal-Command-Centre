@@ -18,7 +18,7 @@ export function planDaySave(data:WellnessDays,seen:WellnessDay|null,typed:Wellne
  return {day:{...kept,...typed,weightG:typed.weightG??kept.weightG??null,steps:typed.steps??kept.steps??null},expected:data.revisions[monthOf(typed.date)]??0};
 }
 export function addDays(day:string,offset:number):string{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);}
-const between=(a:string,b:string)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);
+export const between=(a:string,b:string)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);
 const mean=(values:readonly number[])=>Math.round(values.reduce((a,b)=>a+b,0)/values.length);
 // All time starts on the first day that holds one of `kinds`: a graph names what it draws, and
 // a list of everything leaves it out.
