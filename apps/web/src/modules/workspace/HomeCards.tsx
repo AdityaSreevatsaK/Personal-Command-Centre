@@ -12,7 +12,7 @@ import {awaitingHeadlines,countdown,festivalDay,hasEligibleFeed,homeHeadlines,ne
 import {QUIET_MS,useSteadyHeight,useTroubled} from './home-loading';
 import {firstShortcuts,type HomeShortcuts} from './home-shortcuts';
 import {TileIcon,useSharedIcons} from '../gateway/LinkIcons';
-import type {Week} from './home-week';
+import type {Week,WeekDay} from './home-week';
 import {eventTime} from '../calendar/CalendarViews';
 import {HomeIcon,type HomeIconName} from './HomeIcon';
 import type {NewsRefresh,PublicNews} from './public-news';
@@ -56,16 +56,25 @@ export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSave
  </form>;
 }
 
-// A day opens in the planner, which also shows its calendar events and upcoming repeats;
-// a day with only festivals opens the festivals. Each entry opens itself, or the calendar for an event.
-// The seven days are known at once, so they are their own placeholder and stay when empty.
-export function WeekAhead({week,line,waiting,known,now,planner,festivals,notice}:{week:Week;line:string;waiting:boolean;known:boolean;now:number;planner:boolean;festivals:boolean;notice?:string|null}){
- const today=plannerToday(now),{ref,hold}=useSteadyHeight('week',waiting||!known,known&&!waiting);
- const dayHref=(day:Week['days'][number])=>planner&&(day.items.length+day.events.length>0||day.festivals.length===0)?workspaceHref('productivity',day.date===today?{view:'today'}:{view:'day',date:day.date}):festivals&&day.festivals.length>0?workspaceHref('calendar',{view:'day',date:day.date}):day.events.length>0?workspaceHref('google-calendar'):null;
- return <section ref={ref} {...hold} className={'home-panel home-week'+(planner?' home-hit-panel':'')} aria-label="Week ahead" aria-busy={waiting}><div className="home-card-heading"><h3>{planner?<a className="home-stretch" href={workspaceHref('productivity')!}>Week ahead</a>:'Week ahead'}</h3>{line?<small>{line}</small>:<Loading/>}</div>
-  <ol>{week.days.map(day=>{const href=dayHref(day),label=<><span className="home-week-name" aria-hidden="true">{day.date===today?'Today':weekday(day.date)}</span><span className="home-week-number" aria-hidden="true">{dayNumber(day.date)}</span><time className="home-hidden" dateTime={day.date}>{spoken(day.date)}</time></>;return <li key={day.date} className={href?'home-hit':undefined} data-today={day.date===today} data-weekend={['Sat','Sun'].includes(weekday(day.date))} data-empty={day.items.length+day.festivals.length+day.events.length===0}>
-   <p className="home-week-day">{href?<a className="home-stretch" href={href}>{label}</a>:label}</p>
-   {day.festivals.length+day.events.length+day.items.length>0&&<ul>{day.festivals.map(festival=><li key={festival.id} className="home-week-festival home-hit">{festivals?<a className="home-stretch" href={workspaceHref('calendar',{view:'day',date:festival.date})!}>{festival.title}</a>:festival.title}</li>)}{day.events.map((event,index)=><li key={'event:'+index} className="home-week-event home-hit"><span><a className="home-stretch" href={workspaceHref('google-calendar')!}>{event.title}</a></span>{!event.allDay&&<time dateTime={event.start}>{eventTime(event,day.date)}</time>}</li>)}{day.items.map(item=><li key={item.kind+':'+item.id} className="home-hit" data-priority={item.priority} data-upcoming={item.upcoming} data-done={item.done}><span>{planner?<a className="home-stretch" href={workspaceHref('productivity',{view:item.kind,id:item.id})!}>{item.title}</a>:item.title}{item.repeat&&<><span aria-hidden="true"> ↻</span><span className="home-hidden">{item.upcoming?' Upcoming repeat':' Repeating task'}</span></>}</span>{!isDateOnlyDeadline(item.due)&&<time dateTime={item.due}>{formatPlannerTime(item.due).replace(/ IST$/,'').replace(/^0/,'')}</time>}{item.done?<span className="home-hidden">Done</span>:item.priority==='high'&&<span className="home-hidden">High priority</span>}</li>)}</ul>}
+const counted=(count:number,word:string)=>count>0?[count+' '+word+(count===1?'':'s')]:[];
+// What a pill hides, for its mark and for screen readers.
+const dayCount=(day:WeekDay)=>[...counted(day.festivals.length+day.events.length,'event'),...counted(day.items.length,'deadline')].join(', ');
+// One day at a time is a long bar with everything it holds. The other six are pills below it that
+// take its place when pressed. The choice lasts until the page is left; Today is open to begin with.
+// Only the title opens the Calendar page. A task or festival still opens itself.
+// The seven days are known at once, so they are their own placeholder.
+export function WeekAhead({week,line,waiting,known,now,planner,festivals,none,notice}:{week:Week;line:string;waiting:boolean;known:boolean;now:number;planner:boolean;festivals:boolean;none:(date:string)=>string;notice?:string|null}){
+ const today=plannerToday(now),[chosen,setChosen]=useState<string|null>(null),list=useRef<HTMLOListElement>(null);
+ // A chosen day that has passed is no longer in the week, which then opens on Today again.
+ const open=week.days.find(day=>day.date===chosen)?.date??today,days=[...week.days].sort((a,b)=>Number(b.date===open)-Number(a.date===open));
+ // The height kept for the next visit is Today's, which is how that visit starts.
+ const {ref,hold}=useSteadyHeight('week',waiting||!known,known&&!waiting&&open===today);
+ // The pressed pill moves to the front of the list, and a moved element can lose the focus.
+ useEffect(()=>{if(chosen)list.current?.querySelector('button')?.focus();},[chosen]);
+ return <section ref={ref} {...hold} className="home-panel home-week" aria-label="Week ahead" aria-busy={waiting}><div className="home-card-heading"><h3><a href={workspaceHref('google-calendar')!}>Week ahead</a></h3>{line?<small>{line}</small>:<Loading/>}</div>
+  <ol ref={list} data-moved={chosen!==null}>{days.map(day=>{const isOpen=day.date===open,count=dayCount(day);return <li key={day.date} data-open={isOpen} data-today={day.date===today} data-weekend={['Sat','Sun'].includes(weekday(day.date))} data-empty={count===''}>
+   <button type="button" className="home-week-day" aria-expanded={isOpen} aria-disabled={isOpen} aria-current={day.date===today?'date':undefined} onClick={()=>{if(!isOpen)setChosen(day.date);}}><span className="home-week-name" aria-hidden="true">{day.date===today?'Today':weekday(day.date)}</span><span className="home-week-number" aria-hidden="true">{dayNumber(day.date)}</span><time className="home-hidden" dateTime={day.date}>{spoken(day.date)}</time>{count&&<><span className="home-hidden">, {count}</span>{!isOpen&&<span className="home-week-mark" data-festival={day.festivals.length>0} aria-hidden="true"/>}</>}</button>
+   {isOpen&&(count?<ul>{day.festivals.map(festival=><li key={festival.id} className="home-week-festival home-hit">{festivals?<a className="home-stretch" href={workspaceHref('calendar',{view:'day',date:festival.date})!}>{festival.title}</a>:festival.title}</li>)}{day.events.map((event,index)=><li key={'event:'+index} className="home-week-event"><span>{event.title}</span>{!event.allDay&&<time dateTime={event.start}>{eventTime(event,day.date)}</time>}</li>)}{day.items.map(item=><li key={item.kind+':'+item.id} className="home-hit" data-priority={item.priority} data-upcoming={item.upcoming} data-done={item.done}><span>{planner?<a className="home-stretch" href={workspaceHref('productivity',{view:item.kind,id:item.id})!}>{item.title}</a>:item.title}{item.repeat&&<><span aria-hidden="true"> ↻</span><span className="home-hidden">{item.upcoming?' Upcoming repeat':' Repeating task'}</span></>}</span>{!isDateOnlyDeadline(item.due)&&<time dateTime={item.due}>{formatPlannerTime(item.due).replace(/ IST$/,'').replace(/^0/,'')}</time>}{item.done?<span className="home-hidden">Done</span>:item.priority==='high'&&<span className="home-hidden">High priority</span>}</li>)}</ul>:!waiting&&<p>{none(day.date)}</p>)}
   </li>;})}</ol>{/* Today's priorities already announces the same notice. */}{notice&&<p className="calendar-notice" role={planner?undefined:'status'}>{notice}</p>}</section>;
 }
 
