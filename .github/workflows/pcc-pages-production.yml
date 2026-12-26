@@ -16,7 +16,7 @@ concurrency:
 jobs:
   publish:
     if: >-
-      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      (github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' || github.repository == 'AdityaSreevatsaK/Taiyou-Home') &&
       github.ref == 'refs/heads/master' &&
       github.run_attempt == 1 &&
       vars.PCC_PAGES_DEPLOY_ENABLED == 'true' &&

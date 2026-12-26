@@ -3,7 +3,7 @@
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash,randomBytes} from 'node:crypto';import {spawnSync,execFileSync} from 'node:child_process';import {DatabaseSync} from 'node:sqlite';
 import {verifySource} from './pcc-release-source.mjs';
-import {exactPromotion,eligibleRun,selectArtifact,completeArtifactList} from './pcc-pages-production.mjs';
+import {exactPromotion,eligibleRun,selectArtifact,completeArtifactList,repositories,knownRepository} from './pcc-pages-production.mjs';
 import {initialCatchup,newAttemptAllowed,readHistory,historyFailureCodes} from './pcc-pages-production-publish.mjs';
 import {check,prefix,target,readReply,api,migrationPins,pinnedFiles,referenceSchema,schemaEqual,verifyCompatibleSchema,diagnosticEmptySQL,schemaSQL,historySQL,basePolicies,policyNames,verifyRemote,readD1,providerFailureCodes} from './pcc-production-schema-gate.mjs';
 export function freshReenableSQL(verify){
@@ -94,7 +94,7 @@ async function main(){
  // Owner-confirmed least-privilege scopes; provider token metadata does not
  // establish absence of broader permissions. No owner OAuth bearer in CI.
  step('CREDENTIAL_PREFLIGHT');
- const repo='AdityaSreevatsaK/Personal-Command-Centre',envName='pcc-pages-production';
+ const envName='pcc-pages-production';
  const tokenFile=f=>{const real=fs.realpathSync(f);check(!within(control,real)&&!within(source,real)&&!within(wr,real));if(process.platform!=='win32')check((fs.statSync(real).mode&0o077)===0);return file(real,4096).toString('utf8').trim();};
  const pagesToken=tokenFile(q.pagesTokenFile),d1Token=tokenFile(q.d1ReadTokenFile);
  check(pagesToken!==d1Token&&pagesToken!==auth.token&&d1Token!==auth.token,'PCC_SEPARATE_CREDENTIALS_REQUIRED');
@@ -106,6 +106,8 @@ async function main(){
  await verifyCompatibleSchema(restrictedRead,referenceSchema(files,count),retainedDiagnostic);
  const gh=(args,input)=>{const o=spawnSync('gh',args,{cwd:root,input,encoding:'utf8',stdio:['pipe','pipe','pipe'],maxBuffer:8*1024*1024,timeout:30000,env:{...process.env,GH_PROMPT_DISABLED:'1'}});check(!o.error&&o.status===0,'PCC_GITHUB_OPERATION_DENIED_OR_UNKNOWN');return o.stdout.trim();};
  const ghApi=endpoint=>JSON.parse(gh(['api',endpoint]));
+ // GitHub redirects a renamed repository, so ask it for the current name.
+ const repo=ghApi('repos/'+repositories[0]).full_name;check(knownRepository(repo),'PCC_TARGET_DENIED');
  const ghRepo=endpoint=>ghApi('repos/'+repo+'/'+endpoint);
  const branch='release-pilot-verified',verifyPath='.github/workflows/pcc-verify-release.yml',securityPath='.github/workflows/pcc-release-codeql.yml';
  const promotion=()=>{check(ghApi('user').login==='AdityaSreevatsaK','PCC_GITHUB_OWNER_DENIED');check(exactPromotion(policy,ghRepo('branches/master'),ghRepo('branches/'+branch),ghRepo('git/commits/'+q.releaseSha),ghRepo('pulls/'+policy.releasePR),q.controlSha),'PCC_PROTECTED_PROMOTION_DENIED');const runs=w=>ghRepo('actions/workflows/'+w+'/runs?branch='+branch+'&event=push&per_page=50').workflow_runs.find(x=>x.head_sha===q.releaseSha);const a=runs('pcc-verify-release.yml'),b=runs('pcc-release-codeql.yml');check(eligibleRun(a,q.releaseSha,verifyPath)&&eligibleRun(b,q.releaseSha,securityPath)&&selectArtifact(completeArtifactList(ghRepo('actions/runs/'+a.id+'/artifacts?per_page=100&page=1')),a,q.releaseSha),'PCC_VERIFIED_PACKAGE_REQUIRED');};
