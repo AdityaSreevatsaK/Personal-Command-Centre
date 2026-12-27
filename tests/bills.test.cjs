@@ -3,7 +3,7 @@ const test=require('node:test'),a=require('node:assert/strict'),fs=require('node
 const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox,MAX_PRIVATE_RECORD_BYTES}=require('../.build/apps/api/src/core/private-records');
 const {createBillsRoute}=require('../.build/apps/api/src/modules/library/bills-route');
-const model=require('../.build/apps/web/src/modules/bills/bills-model'),{createBills,withoutOldFinance}=require('../.build/apps/web/src/modules/bills/bills-client');
+const model=require('../.build/apps/web/src/modules/bills/bills-model'),{createBills,SETTLED_MS,withoutOldFinance}=require('../.build/apps/web/src/modules/bills/bills-client');
 const {BILL_LIMITS,BILLS_PATH,billCounts,billsDocument,decodeBillCounts,decodeBills,documentBytes,looksLikeCardNumber,nextBillDate}=require('../.build/packages/shared-core/bills');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8');
 const TODAY='2026-12-24',NOW=Date.parse(TODAY+'T09:00:00+05:30');
@@ -73,9 +73,9 @@ test('dates keep their month end and leap day, and paying late still moves by on
  a.equal(billsDocument(doc(bill('x','2027-02-30'))),null);
 });
 // Two tabs of the page, each with its own copy, over the real route.
-function tab(t,call,lose=()=>false){
+function tab(t,call,lose=()=>false,clock=()=>NOW){
  const transport=async(url,init={})=>{const body=init.body?JSON.parse(init.body).content:undefined,match=init.headers?.['If-Match']?.replaceAll('"',''),r=await call(init.method??'GET',url.slice(BILLS_PATH.length),{match,content:body});if(lose(init.method??'GET'))throw new TypeError('no answer');return new Response(r.text,{status:r.status,headers:{'Content-Type':'application/json'}});};
- const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},bills=createBills(session,'tab',transport,()=>NOW);
+ const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},bills=createBills(session,'tab',transport,clock);
  t.after(()=>{bills.reading.cancel();bills.counts.cancel();});
  return {bills,async load(){bills.reading.load();for(let i=0;i<200&&bills.reading.getSnapshot().pending;i++)await new Promise(r=>setTimeout(r,5));},doc:()=>bills.reading.getSnapshot().data.content,phase:()=>bills.notice.getSnapshot().phase};
 }
@@ -87,6 +87,19 @@ test('Paid moves on by one date, and Undo puts the bill back exactly',async t=>{
  a.equal(now().bills[0].due,'2026-12-31');a.deepEqual(now().bills[0].paid,[['2026-11-30',45000,TODAY]]);a.equal(bills.notice.getSnapshot().text,'Next: 2026-12-31');
  a.equal(await bills.undo(),true);a.deepEqual(now(),before);a.deepEqual((await call('GET')).data.content,before);
  a.equal(bills.notice.getSnapshot().undo,false,'an undo is not undone');a.equal(phase(),'saved');
+});
+test('an Undo that fails is offered again, and it applies once however often it is sent',async t=>{
+ const {call}=await fixture(t);await call('POST','',{content:doc(bill('rent','2026-12-31'))});
+ let status=0,late=null,now=NOW;const serve=async(method,...rest)=>{if(method==='GET'||!status)return call(method,...rest);if(status===504)late=()=>call(method,...rest);return {status,text:'{}'};},revision=async()=>(await call('GET')).data.revision;
+ const {bills,load,doc:shown,phase}=tab(t,serve,undefined,()=>now),offered=()=>bills.notice.getSnapshot().undo;await load();const before=shown();
+ a.equal(await bills.change(d=>model.remove(d,'rent'),say),true);
+ status=400;a.equal(await bills.undo(),false);a.deepEqual([phase(),offered(),shown().bills.length],['refused',true,0]);
+ // No answer, and nothing stored after the wait. It arrives after all, before the second try.
+ status=504;const second=bills.undo();for(let i=0;i<200&&phase()!=='unconfirmed';i++)await new Promise(r=>setTimeout(r,5));a.equal(offered(),false,'not while it is open');
+ now+=SETTLED_MS;bills.check();a.equal(await second,false);a.deepEqual([phase(),offered()],['refused',true]);
+ status=0;await late();a.equal(await revision(),3);a.equal(await bills.undo(),true);a.deepEqual([phase(),offered(),await revision()],['saved',false,3]);a.deepEqual(shown(),before);
+ // A change that is not an Undo offers nothing when it fails.
+ status=400;a.equal(await bills.change(d=>model.remove(d,'rent'),say),false);a.equal(offered(),false);
 });
 test('an amount far outside what this bill has cost is questioned, and a normal change is not',()=>{
  const fixed=bill('x','2027-01-05',{amount:49900,paid:[['2026-12-05',49900,'2026-12-05']]}),power=bill('p','2027-01-05',{amount:null,paid:[90000,310000,120000,80000].map(paise=>['2026-12-05',paise,'2026-12-05'])});
