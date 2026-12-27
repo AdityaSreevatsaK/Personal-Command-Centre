@@ -8,7 +8,7 @@
 .pcc-workspace .ws-main :is(.pd-overline,.gw-overline,.pa-kicker){display:block;margin:0 0 4px;color:var(--accent);font-size:12.5px;font-weight:600;letter-spacing:0;text-transform:none}
 .pcc-workspace .ws-main :is(.pcc-productivity,.gateway,.pcc-automation-live,.intel-editorial,.finance-feature) :is(button,:where(a.ws-view)){border-radius:11px}
 /* Bare loading and failure messages get the same quiet panel as the rest of the page. */
-.pcc-workspace main.ws-main>section>p:is([role=status],[role=alert]),.pcc-workspace .gateway>p:not(.gw-empty,:empty){margin:0;padding:14px 18px;border:1px solid var(--border);border-radius:16px;background:var(--pale);color:var(--text);font-size:14px}
+.pcc-workspace main.ws-main>section>p:is([role=status],[role=alert]),.pcc-workspace .gateway>p:not(.gw-empty,.gw-said,:empty){margin:0;padding:14px 18px;border:1px solid var(--border);border-radius:16px;background:var(--pale);color:var(--text);font-size:14px}
 .pcc-workspace .ws-navigation nav a{display:flex;align-items:center;min-height:44px;border-radius:11px}
 .pcc-workspace .ws-navigation nav a[aria-current=page]{box-shadow:inset 3px 0 var(--accent)}
 .pcc-workspace .ws-nav-title strong{font-weight:500}

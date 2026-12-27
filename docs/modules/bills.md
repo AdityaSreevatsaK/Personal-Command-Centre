@@ -19,7 +19,7 @@ Owner-only page at `/bills`. Signing in is enough. Live since 24 December 2026 (
 
 ## Storage
 
-All bills are one encrypted document in `bill_record`, kind `bill`: see [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server). Every write names the revision it replaces, so a second tab never overwrites the first. The last 24 payments of each bill are kept. The document is limited to 72 KB, about 55 bills with full histories; the page says when it is nearly full, and refuses to save past the limit.
+All bills are one encrypted document in `bill_record`, kind `bill`, id `bills`. The table also holds the list of [festivals hidden from the homepage](feature-tranche.md#festivals-page), id `hidden-festivals`; neither touches the other. See [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server). Every write names the revision it replaces, so a second tab never overwrites the first. The last 24 payments of each bill are kept. The document is limited to 72 KB, about 55 bills with full histories; the page says when it is nearly full, and refuses to save past the limit.
 
 `GET /api/v1/library/bills` returns the document; `POST` creates it and `PATCH` replaces it. These need the same origin, the CSRF token and an idempotency key. The route is served with Notes, so an earlier page that is still open sees no new capability.
 

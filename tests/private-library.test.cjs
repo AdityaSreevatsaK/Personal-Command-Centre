@@ -95,7 +95,8 @@ test('a task note is sealed, stays with its own task, is never overwritten by a 
 });
 test('typed task note text survives a lost answer, a conflict and leaving the planner, and replaces a newer note only when asked',async()=>{
  const {createTaskNotes}=require('../.build/apps/web/src/modules/productivity/task-note-client');
- const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},sent=[];
+ const {ReadError}=require('../.build/apps/web/src/core/scoped-read');
+ let cut=false;const session={verifyFeature:async()=>{if(cut)throw new ReadError('unreached');return true;},invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},sent=[];
  let stored=null,drop=false;const reply=(data,status=200)=>Response.json({ok:true,data},{status}),times={createdAt:'2026-12-24T00:00:00.000Z',updatedAt:'2026-12-24T00:00:00.000Z'};
  const notes=createTaskNotes(session,'instance',async(path,{method,headers,body})=>{
   if(method==='GET')return reply({available:true,note:stored&&{id:id(1),revision:stored.revision,...times,content:{body:stored.body}}});
@@ -106,7 +107,10 @@ test('typed task note text survives a lost answer, a conflict and leaving the pl
  const note=()=>notes.getSnapshot().open.get(id(1)),settle=()=>new Promise(done=>setTimeout(done,20));
  notes.open(id(1),'Sample task');await settle();notes.change(id(1),'First');drop=true;notes.save(id(1));await settle();
  a.equal(note().save,'unconfirmed');a.equal(note().body,'First');
- notes.change(id(1),'First, longer');notes.save(id(1));await settle();
+ // Tried again without a connection: the first save is stored, so it is not called unsaved. Another text is.
+ cut=true;notes.save(id(1));await settle();a.deepEqual([note().save,sent.length],['unconfirmed',1]);
+ notes.change(id(1),'First, longer');notes.save(id(1));await settle();a.equal(note().save,'unreached');
+ cut=false;notes.save(id(1));await settle();
  a.equal(note().save,null);a.deepEqual(stored,{revision:2,body:'First, longer'},'our own lost save is recognised, not reported as a conflict');
  notes.change(id(1),'Mine');stored={revision:3,body:'Theirs'};notes.retire();a.equal(note().body,'Mine','unsaved text is kept when the planner is left');
  notes.save(id(1));await settle();

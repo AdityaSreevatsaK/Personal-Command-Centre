@@ -1,5 +1,6 @@
 const test=require('node:test'),a=require('node:assert/strict');
 const {createApplication,featureFor}=require('../.build/apps/api/src/core/application');
+const {HIDDEN_FESTIVALS_PATH}=require('../.build/packages/shared-core/hidden-festivals'),{ICON_PATH}=require('../.build/packages/shared-core/link-icons');
 const {createApplicationClient}=require('../.build/apps/web/src/core/application-client');
 const origin='https://fixture.invalid',csrf='synthetic-csrf-012345678901234567890123456789';
 const make=({enabled=true,auth=true}={})=>{
@@ -19,3 +20,16 @@ test('actual same-origin route dispatch only uses verified owner and requires CS
 test('persistent preference writes remain server-off until shared admission is bound',async()=>{const f=make(),home=await f.client.home(),s=await f.client.session();const values={theme:'light',density:'compact'};await a.rejects(f.client.updatePreferences(home.preferences,values,s.csrf),/REQUEST_FAILED/);a.deepEqual((await f.client.home()).preferences,home.preferences);a.equal(f.calls.length,0);});
 test('health manual PUT is distinct from device ingest and scheduler writes',async()=>{const f=make();const init={headers:{Origin:origin,'X-CSRF-Token':csrf},body:JSON.stringify({value:2})};a.equal((await f.req('/api/v1/health/profile/manual/2026-12-15/weight',{...init,method:'PUT'})).status,200);a.equal((await f.req('/api/v1/health/ingest',{...init,method:'POST'})).status,404);a.equal((await f.req('/api/v1/health/profile/manual/2026-12-15/weight',{...init,method:'PATCH'})).status,405);a.equal((await f.req('/api/v1/automation',{...init,method:'POST'})).status,404);a.equal(f.calls.length,1);});
 test('expired independently verified scope denies the protected application even while the auth session is live',async()=>{const f=make();f.ctx.scopeExpiresAtMs=Date.now()-1;a.equal((await f.req('/api/v1/home')).status,403);a.equal((await f.req('/api/v1/tasks')).status,403);a.equal(f.calls.length,0);});
+test('a write whose first session check took over ten seconds is answered but never begun, on every write route',async()=>{
+ let at=Date.now(),slow=0;const c=make().ctx,ctx={...c,principal:{...c.principal,expiresAtMs:at+3600000},scopeExpiresAtMs:at+3600000},reached=[],handler=async r=>{reached.push(r.method+' '+new URL(r.url).pathname);return Response.json({ok:true,data:{}});};
+ const port={enabled:true,read:handler,mutate:handler,reconcile:handler,selectProfile:handler};
+ const app=createApplication({origin,clock:()=>at,verify:async()=>{at+=slow;return {...ctx,requestNowMs:at};},features:Object.fromEntries(['gateway','gateway-shortcuts','intelligence','productivity','notes','health','automation','finance'].map(id=>[id,port])),assets:async()=>new Response(null,{status:404}),
+  preferences:{read:async()=>({theme:'dark',density:'comfortable',revision:1}),update:async()=>{reached.push('PATCH /api/v1/preferences');return {ok:true,data:{theme:'dark',density:'comfortable',revision:1}};}}});
+ const send=async(method,path)=>{reached.length=0;const r=await app.fetch(new Request(origin+path,{method,...(method==='GET'?{}:{headers:{Origin:origin,'X-CSRF-Token':csrf,'If-Match':'"1"','Content-Type':'application/json'},body:JSON.stringify({theme:'dark',density:'comfortable'})})}));return [r.status,r.headers.get('X-PCC-Reason'),reached.length];};
+ const writes=['PATCH /api/v1/preferences','POST /api/v1/tasks','PATCH /api/v1/goals/a','DELETE /api/v1/tasks/a','POST /api/v1/productivity/reconcile','POST /api/v1/library/notes','DELETE /api/v1/library/prompts/a','PATCH /api/v1/library/task-notes/a','PATCH /api/v1/library/bills','PATCH '+HIDDEN_FESTIVALS_PATH,'PUT /api/v1/health/wellness','POST /api/v1/health/wellness/reconcile','POST /api/v1/health/profile/select',
+  'POST /api/v1/launcher/categories','PATCH /api/v1/launcher/links/a','POST /api/v1/launcher/import','POST /api/v1/launcher/import/rollback','POST /api/v1/launcher/reconcile','PUT '+ICON_PATH,'PUT /api/v1/launcher/shortcuts','POST /api/v1/launcher/shortcuts/reconcile','POST /api/v1/intelligence/v2','PATCH /api/v1/notifications/a','POST /api/v1/finance/commands'];
+ for(const write of writes){const [method,path]=write.split(' ');
+  slow=10001;a.deepEqual(await send(method,path),[503,'NOT_STARTED',0],write);
+  slow=2000;a.deepEqual(await send(method,path),[200,null,1],write);}
+ slow=10001;a.deepEqual(await send('GET','/api/v1/tasks'),[200,null,1]);
+});

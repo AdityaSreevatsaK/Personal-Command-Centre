@@ -53,6 +53,11 @@ function assetCache(path:string,request:Request,response:Response):string|null{
 const fail=(code:ErrorCode,id:string)=>secure(Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]}));
 const ok=(data:unknown,revision?:number)=>secure(Response.json({ok:true,data},{headers:revision===undefined?{}:{ETag:revisionHeader(revision)}}));
 const method=(allow:string)=>secure(new Response(null,{status:405,headers:{Allow:allow}}));
+// Every time limit of a save starts only when this first check is done, and a page calls a save without an
+// answer "not saved" after 30 seconds. A save whose check took longer than this is therefore not begun.
+// The page still looks the save up: a request can arrive twice, and this speaks for one of the two only.
+const FIRST_CHECK_MS=10000;
+const notStarted=(id:string)=>{const r=fail('UNAVAILABLE',id);r.headers.set('X-PCC-Reason','NOT_STARTED');return r;};
 const writeAllowed=(r:Request,ctx:ApplicationContext,origin:string)=>r.headers.get('Origin')===origin&&ctx.principal.csrf.length>=32&&r.headers.get('X-CSRF-Token')===ctx.principal.csrf;
 function current(ctx:ApplicationContext,now:number){return ctx.principal.kind==='owner'&&opaque(ctx.principal.ownerId)&&opaque(ctx.principal.sessionId)&&opaque(ctx.recipientScope)&&opaque(ctx.principal.csrf)&&ctx.principal.csrf.length>=32&&positive(ctx.authorityEpoch)&&positive(ctx.recoveryEpoch)&&positive(ctx.configRevision)&&Number.isSafeInteger(ctx.requestNowMs)&&ctx.requestNowMs>=0&&ctx.requestNowMs<=now&&positive(ctx.scopeExpiresAtMs)&&now<ctx.scopeExpiresAtMs&&ctx.scopeExpiresAtMs<=ctx.principal.expiresAtMs&&authorize(ctx.principal,{kind:'owner'},{ownerId:ctx.principal.ownerId},now)==='allow';}
 type LauncherRoute='directory'|'scope'|'collection'|'item'|'reconcile'|'icons';
@@ -132,9 +137,10 @@ export function createApplication(ports:ApplicationPorts){
   const id=crypto.randomUUID();try{
    const url=new URL(request.url),headerOrigin=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');let path=url.pathname;
    if(url.origin!==ports.origin||(headerOrigin!==null&&headerOrigin!==ports.origin)||(site!==null&&!['same-origin','none'].includes(site)))return fail('FORBIDDEN',id);
-   const verified=await ports.verify(request);if(!verified)return fail('UNAUTHENTICATED',id);
+   const arrived=clock(),verified=await ports.verify(request);if(!verified)return fail('UNAUTHENTICATED',id);
    const clone=structuredClone(verified),ctx=Object.freeze({...clone,principal:Object.freeze(clone.principal)});
    if(!current(ctx,clock()))return fail('FORBIDDEN',id);
+   if(request.method!=='GET'&&clock()-arrived>FIRST_CHECK_MS)return notStarted(id);
    const controller=resolveControllerRoute(path,request.method);
    if(controller?.kind==='invalid')return fail('INVALID_INPUT',id);
    if(controller?.kind==='method')return method(controller.allow);

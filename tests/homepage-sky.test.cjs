@@ -1,5 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-const {groupFestivalYear,festivalEnglish,festivalLeave,festivalMatches,festivalTitle}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
+const {groupFestivalYear,festivalEnglish,festivalLeave,festivalMatches,festivalTitle,hidingKey,homepageFestivals}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
+const {festivalKey,hiddenFestivals}=require('../.build/packages/shared-core/hidden-festivals.js');
 const {KANNADA_FESTIVAL_NAMES}=require('../.build/apps/web/src/modules/intelligence/festival-names.js');
 const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
 const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
@@ -52,6 +53,20 @@ test('the festival card lists Hindu festivals only: the next of any size, then m
  // The leave row for Ugadi never leads or repeats the festival, and another religion's never joins a shared day.
  assert.deepEqual(card([festival('ugadi-holiday','2027-04-07'),festival('good-friday','2027-04-07'),festival('huttari','2027-04-07'),festival('yugadi','2027-04-07')],now),[['yugadi',87,'ಹುತ್ತರಿ ಹಬ್ಬ']]);
  assert.deepEqual(card([festival('christmas','2027-12-25'),festival('republic-day','2027-01-26')],now),[]);});
+test('a hidden festival leaves the homepage in every year, with its leave row and without its neighbours',()=>{const reviewed=reviewedKarnatakaCalendar(ist('2026-12-24','09:00')),card=(rows,at,...hidden)=>upcomingFestivals(view(null,'fresh',rows),at,3,new Set(hidden)).map(f=>[f.festival.id,...f.sameDay]),names=(date,...hidden)=>homepageFestivals(reviewed,new Set(hidden)).filter(e=>e.date===date).map(e=>e.id);
+ assert.deepEqual(card(reviewed,ist('2026-12-23','09:00'),'datta-jayanti','makara-sankranti'),[['ellu-amavasya'],['maha-shivaratri'],['holi-colours']]);
+ assert.deepEqual([names('2027-04-07'),names('2027-04-07','yugadi')],[['yugadi'],[]]);
+ // The holiday for these two is the day after, under an id of its own. It goes and comes back with the festival, and other festivals on both days stay.
+ for(const [festival,holiday,day,after,others] of [['deepavali-observance','deepavali','2027-10-29','2027-10-30',['bali-padyami']],['dasara-observance','vijaya-dashami','2027-10-09','2027-10-10',['mahanavami']]]){
+  const both=(...hidden)=>[...names(day,...hidden),...names(after,...hidden)].sort(),row=id=>reviewed.find(e=>e.id===id);
+  assert.deepEqual(both(),[festival,holiday,...others].sort());assert.deepEqual(both(festival),others);
+  assert.deepEqual([festival,holiday,...others].map(id=>hidingKey(row(id),reviewed)),[festival,festival,...others]);
+ }
+ // Datta Jayanti comes back a year later under another id. The next festival on a shared day takes the lead.
+ assert.deepEqual(['datta-jayanti-2026','datta-jayanti'].map(festivalKey),['datta-jayanti','datta-jayanti']);assert.equal(reviewed.filter(e=>festivalKey(e.id)==='datta-jayanti').length,2);assert.equal(homepageFestivals(reviewed,new Set(['datta-jayanti'])).some(e=>e.id.startsWith('datta')),false);
+ const shared=[festival('yugadi','2027-04-07'),festival('huttari','2027-04-07')];assert.deepEqual([card(shared,now,'yugadi'),card(shared,now,'huttari'),card(shared,now,'yugadi','huttari')],[[['huttari']],[['yugadi']],[]]);
+ // Dates of one festival share a name, and every id can be saved.
+ const keys=[...new Set(reviewed.map(e=>festivalKey(e.id)))];assert.equal(hiddenFestivals(keys)?.length,keys.length);for(const key of keys)assert.equal(new Set(reviewed.filter(e=>festivalKey(e.id)===key).map(festivalTitle)).size,1,key);});
 test('next festival counts IST days and skips past rows',()=>{const rows=[festival('ratha-saptami','2027-01-12'),festival('madhva-navami','2027-01-13'),festival('makara-sankranti','2027-01-15')],at=when=>upcomingFestivals(view(null,'fresh',rows),when);let r=at(now)[0];assert.equal(r.festival.id,'ratha-saptami');assert.equal(r.days,2);r=at(now)[1];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.title,'ಮಕರ ಸಂಕ್ರಾಂತಿ');assert.equal(r.days,5);r=at(ist('2027-01-15','00:01'));assert.equal(r.length,1);assert.equal(r[0].festival.id,'makara-sankranti');assert.equal(r[0].days,0);assert.equal(at(ist('2027-01-16','00:01')).length,0);});
 test('the festival card names the full date and adds only a different year',()=>{assert.equal(festivalDay('2027-01-15',now),'Friday, 15 January');assert.equal(festivalDay('2027-01-15',ist('2026-12-23','08:00')),'Friday, 15 January 2027');assert.deepEqual([0,1,23].map(countdown),['Today','Tomorrow','in 23 days']);});
 const settled=async(store,done=x=>!x.pending)=>{while(!done(store.getSnapshot()))await new Promise(next=>{const stop=store.subscribe(()=>{stop();next();});});return store.getSnapshot();};

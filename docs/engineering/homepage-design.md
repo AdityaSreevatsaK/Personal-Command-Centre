@@ -49,7 +49,7 @@ The rest of the homepage follows the same rule. While a card has nothing to show
 - Calendar events: a first failed read counts as still loading until it is worth mentioning.
 - News: the page's own first fetch is explained after three seconds. A failed update is noted below the stories.
 - Your apps: the invitation to add one appears only for a directory that was read and is empty. A tile stays blank until the icons have answered or failed, then shows its picture or its letter.
-- Festivals: its placeholder shows only until the first answer. With no festivals to show it goes.
+- Festivals: its placeholder shows only until the first answer. With no festivals to show it goes. No festival is named before it is known which are hidden, for at most three seconds, so a hidden one never flashes up. When every coming one is hidden, the card says so and links to the full list.
 - Weather: the same rule, kept in `modules/weather`.
 
 `home-loading.ts` keeps each finished card's height in session storage (numbers only, per tab and window width), so a refresh reserves the real size; a first visit uses the estimates in `home-loading.css`.
@@ -72,7 +72,7 @@ The planner card is the one list of the coming days; it replaced Week ahead, at 
 - Calendar events stand among the tasks in order of time, with a calendar mark instead of a tick, "Calendar event" and the place. A task without a time is due at the end of its day, so it follows that day's events. An event over several days is listed once, on its first day still ahead, with its last day. The card's other counts are the planner's and leave events out.
 - With Google Calendar not connected nothing is said about it. A failed or old read, or events that cannot be shown, is one line under the tabs. If the planner cannot be read, the events are still listed under what is said about it, without task counts and without calling any day free.
 - A repeating task stands once more, in a short line without a tick below the tasks of the tab its next date falls in, with how often it repeats. A daily task is therefore named once, not on every day, and Next 7 days left empty by that says that tasks repeat.
-- Every reviewed festival and holiday date in the seven days is named beside its tab's dates and opens that date. In Next 7 days its own date stands with it.
+- Every reviewed festival and holiday date in the seven days, except the [hidden ones](../modules/feature-tranche.md#festivals-page), is named beside its tab's dates and opens that date. In Next 7 days its own date stands with it.
 - A long tab shows five tasks and goals, four events and six repeats, then "Show 9 more, 3 of them events", which opens the rest in place, because no planner page lists several days. Each kind has its own places, so a busy calendar hides no task. Carried-over work never takes every place from what is due today, and the events that ended first give way first.
 - A goal's row names its first unfinished milestone and how many are left. This replaced the Next milestones card, which would have repeated the same goals. A milestone has no date of its own.
 - Bills stay a line of counts. Their names and dates are encrypted, and only the Bills page reads them.

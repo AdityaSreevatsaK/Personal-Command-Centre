@@ -21,6 +21,7 @@ test('a tick sends the shown revision once; an unconfirmed one is looked up, nev
  fail='after';assert.equal(await actions.tick({...target,revision:5}),'unconfirmed');assert.equal(state().changed,3,'the list is reread');
  assert.equal(await actions.tick({...target,id:'other'}),'refused');assert.equal(sent.length,3,'nothing else is sent while one change is unconfirmed');
  assert.equal(await actions.check(),false);assert.equal(state().phase,'idle');assert.equal(state().unknown,true);assert.deepEqual(checks,[['key-2','PATCH',6]]);assert.equal(sent.length,3);
+ fail='before';assert.equal(await actions.tick({...target,revision:5}),'refused');assert.equal(state().unknown,true,'the first try may still be stored');fail='after';
  await actions.tick({...target,revision:5});found=true;assert.equal(await actions.check(),true);assert.equal(state().last.task.revision,6);assert.equal(sent.length,4);
 });
 

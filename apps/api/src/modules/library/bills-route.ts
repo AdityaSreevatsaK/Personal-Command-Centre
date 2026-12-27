@@ -10,9 +10,11 @@ import {isWriteKey} from '../../../../../packages/shared-core/private-library';
 import {istDate} from '../../../../../packages/shared-core/recurrence';
 import {BadInput,body,fail,ok,REQUEST_MS,type LibraryPort} from './library-route';
 const KIND='bill',ID='bills';
+// The bills document and the list of hidden festivals (hidden-festivals-route.ts).
+export const BILL_TABLE_RECORDS=2;
 export const isBillsPath=(path:string)=>path===BILLS_PATH||path===BILL_COUNTS_PATH;
 export function createBillsRoute(port:LibraryPort|null,current:(r:Request,c:ApplicationContext)=>Promise<boolean>,clock:()=>number=Date.now):ModuleHandler{
- const store=port?createPrivateRecordStore(port.db,port.box,{records:1,page:1},clock,'bill_record'):null;
+ const store=port?createPrivateRecordStore(port.db,port.box,{records:BILL_TABLE_RECORDS,page:1},clock,'bill_record'):null;
  return async(r,c,id)=>{
   const url=new URL(r.url),counts=url.pathname===BILL_COUNTS_PATH,deadline=Math.min(c.scopeExpiresAtMs,c.requestNowMs+REQUEST_MS);
   if(!isBillsPath(url.pathname)||!(counts?['GET']:['GET','POST','PATCH']).includes(r.method))return fail('NOT_FOUND',id);

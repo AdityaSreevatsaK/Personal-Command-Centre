@@ -809,6 +809,9 @@ test('private notes: unavailable without key or table, sealed in D1, no silent o
  f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0016_bill_records.sql'),'utf8'));
  a.equal((await send(bills,'POST',{'Idempotency-Key':'b1',Origin:'https://foreign.invalid'},{content:none})).status,403);a.equal((await send(bills,'POST',{'Idempotency-Key':'b1'},{content:none})).status,201);
  a.equal((await send(bills,'PATCH',{'Idempotency-Key':'b2','If-Match':'"1"'},{content:none})).status,200);a.deepEqual(await list(env,bills+'/summary'),{week:0,late:0,decide:0});
+ // The festivals hidden from the homepage are a second record in that table, behind the same session, origin and CSRF checks.
+ const festivals='/api/v1/library/festivals',hide={hidden:['yugadi']};a.equal((await f.req(festivals)).status,401);a.equal((await send(festivals,'POST',{'Idempotency-Key':'h1',Origin:'https://foreign.invalid'},hide)).status,403);a.equal((await send(festivals,'POST',{'Idempotency-Key':'h1'},{hidden:['Not an id']})).status,400);
+ a.equal((await send(festivals,'POST',{'Idempotency-Key':'h1'},hide)).status,201);a.equal((await send(festivals,'PATCH',{'Idempotency-Key':'h2'},hide)).status,428);a.deepEqual(await list(env,festivals),{available:true,revision:1,...hide});a.equal((await list(env,bills)).revision,2);
  const create={id,content:content('Synthetic title')};
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1','X-CSRF-Token':'x'.repeat(43)},create)).status,401);a.equal((await send(notes,'POST',{'Idempotency-Key':'n1',Origin:'https://foreign.invalid'},create)).status,403);a.equal((await send(notes,'POST',{},create)).status,400);
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1'},{id,content:content('Large','x'.repeat(32769))})).status,400);
