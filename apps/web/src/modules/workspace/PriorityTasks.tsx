@@ -7,6 +7,7 @@ import {canTick} from '../productivity/task-moves';
 import {describeSeries} from '../../../../../packages/shared-core/recurrence';
 import {eventTime} from '../calendar/CalendarViews';
 import {FestivalNames} from '../intelligence/FestivalNames';
+import {festivalHref} from '../intelligence/festival-year-model';
 import {closedGroups,firstInReply,type DayRow,type DayTotals,type DueGroup,type DueGroups,type EventRow,type FirstTask,type RepeatRow} from './home-day';
 import {DoneBox} from './DoneBox';
 import {HomeIcon} from './HomeIcon';
@@ -89,7 +90,7 @@ type DueListProps=ListProps&Readonly<{href:string|undefined;reading:boolean;grou
 function DueList({href,reading,group:{from,to,rows,unlisted,repeats,festivals,again},empty,children,...list}:DueListProps){
  const [all,setAll]=useState(false),held=rows.filter(row=>row.extra),events=held.filter(row=>row.kind==='event').length,shown=all?rows:rows.filter(row=>!row.extra);
  const few=repeats.length<=REPEATS+1?repeats:repeats.slice(0,REPEATS),extra=held.length+repeats.length-few.length;
- return <><div className="home-due-day">{href?<a className="home-due-date" href={href}>{shortDay(from)}<span className="home-hidden"> in your planner</span></a>:<span className="home-due-date">{from===to?shortDay(from):shortDay(from)+' to '+shortDay(to)}</span>}{festivals.map(({id,title,date})=><a key={id} className="home-due-festival" href={workspaceHref('calendar',{view:'day',date})!}>{from!==to&&shortDay(date)+': '}<FestivalNames names={[title]}/></a>)}{children}</div>
+ return <><div className="home-due-day">{href?<a className="home-due-date" href={href}>{shortDay(from)}<span className="home-hidden"> in your planner</span></a>:<span className="home-due-date">{from===to?shortDay(from):shortDay(from)+' to '+shortDay(to)}</span>}{festivals.map(({id,title,date})=><a key={id} className="home-due-festival" href={festivalHref({id,date})}>{from!==to&&shortDay(date)+': '}<FestivalNames names={[title]}/></a>)}{children}</div>
   {shown.length>0?<PriorityList rows={shown} named={from!==to} {...list}/>:unlisted===0&&repeats.length===0&&<p>{again&&!reading?'Nothing more here, apart from tasks that repeat.':empty}</p>}
   {repeats.length>0&&<Repeats rows={all?repeats:few} named={from!==to}/>}
   {extra>0&&<button type="button" className="home-due-more" aria-expanded={all} onClick={()=>setAll(!all)}>{all?'Show fewer':'Show '+extra+' more'+(events===0?'':events===extra?(events===1?' event':' events'):', '+events+' of them '+(events===1?'an event':'events'))}</button>}

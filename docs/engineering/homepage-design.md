@@ -14,7 +14,7 @@ Addresses are real paths, changed with the History API and parsed strictly by `w
 | --- | --- |
 | `/` | Overview |
 | `/news`, `/news/<desk>` | All desks or one desk (`karnataka`, `national`, `international`, `politics`, `economy`, `technology`, `ai-ml`, `sport`) |
-| `/festivals`, `/festivals/<list>`, `/festivals/day/<date>` | Festival list (`hindu`, `major`, `other`, `holidays`, `all`) or one date. Without a list, `hindu` |
+| `/festivals`, `/festivals/<list>`, `/festivals/<list>/day/<date>` | Festival list (`hindu`, `major`, `other`, `holidays`, `all`), with one date in view and marked. Without a list, `hindu`; the older `/festivals/day/<date>` still opens among all dates |
 | `/calendar` | The owner's Google Calendar events, read only |
 | `/planner`, `/planner/tasks`, `/planner/goals`, each optionally `/open` or `/complete` | Planner list |
 | `/planner/today`, `/planner/day/<date>`, `/planner/task/<id>`, `/planner/goal/<id>` | Focused planner view |
@@ -73,7 +73,7 @@ The planner card is the one list of the coming days; it replaced Week ahead, at 
 - Calendar events stand among the tasks in order of time, with a calendar mark instead of a tick, "Calendar event" and the place. A task without a time is due at the end of its day, so it follows that day's events. An event over several days is listed once, on its first day still ahead, with its last day. The card's other counts are the planner's and leave events out.
 - With Google Calendar not connected nothing is said about it. A failed or old read, or events that cannot be shown, is one line under the tabs. If the planner cannot be read, the events are still listed under what is said about it, without task counts and without calling any day free.
 - A repeating task stands once more, in a short line without a tick below the tasks of the tab its next date falls in, with how often it repeats. A daily task is therefore named once, not on every day, and Next 7 days left empty by that says that tasks repeat.
-- Every reviewed festival and holiday date in the seven days, except the [hidden ones](../modules/feature-tranche.md#festivals-page), is named beside its tab's dates and opens that date. In Next 7 days its own date stands with it.
+- Every reviewed festival and holiday date in the seven days, except the [hidden ones](../modules/feature-tranche.md#festivals-page), is named beside its tab's dates and opens that date in the list of its own kind. In Next 7 days its own date stands with it.
 - A long tab shows five tasks and goals, four events and six repeats, then "Show 9 more, 3 of them events", which opens the rest in place, because no planner page lists several days. Each kind has its own places, so a busy calendar hides no task. Carried-over work never takes every place from what is due today, and the events that ended first give way first.
 - A goal's row names its first unfinished milestone and how many are left. This replaced the Next milestones card, which would have repeated the same goals. A milestone has no date of its own.
 - Bills stay a line of counts. Their names and dates are encrypted, and only the Bills page reads them.
