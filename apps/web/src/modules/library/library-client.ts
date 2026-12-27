@@ -1,5 +1,5 @@
 import {decodeLibraryPage,decodeLibraryStamp,libraryContent,libraryPath,type LibraryContent,type LibraryItem,type LibraryKind,type LibraryPage,type LibraryStamp} from '../../../../../packages/shared-core/private-library';
-import {ReadError} from '../../core/scoped-read';
+import {noAnswer,ReadError} from '../../core/scoped-read';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createResilientRead,createStore,type ResilientRead,type Store} from '../workspace/resilient-read';
 import {showToast} from '../../core/toast-store';
@@ -10,9 +10,10 @@ export type DraftFields=Readonly<{title:string;body:string;tags:string;pinned:bo
 export type Draft=Readonly<{id:string;revision:number|null;base:DraftFields;fields:DraftFields}>;
 type Operation='save'|'pin'|'delete';
 // refused: not saved, or (after a check) possibly saved and since replaced.
+// unreached: not sent, because the server could not be reached.
 // changed: another edit came first. unconfirmed: it was sent and no answer came
 // back, so only a check by its original key may follow.
-export type LibraryWrite=Readonly<{operation:Operation;phase:'sending'|'refused'|'changed'|'full'|'unconfirmed'|'checking';title:string;checked:boolean}>;
+export type LibraryWrite=Readonly<{operation:Operation;phase:'sending'|'refused'|'unreached'|'changed'|'full'|'unconfirmed'|'checking';title:string;checked:boolean}>;
 export type LibraryEditing=Readonly<{openId:string|null;draft:Draft|null;write:LibraryWrite|null}>;
 type Command=Readonly<{operation:Operation;id:string;key:string;expected:number|null;content:LibraryContent|null;title:string}>;
 export type Library=Readonly<{kind:LibraryKind;reading:ResilientRead<LibraryView>;editing:Store<LibraryEditing>;open:(id:string|null)=>void;create:()=>void;edit:(item:OpenItem)=>void;change:(fields:Partial<DraftFields>)=>void;discard:()=>void;save:()=>void;saveAsNew:()=>void;pin:(item:OpenItem)=>void;remove:(item:OpenItem)=>void;check:()=>void}>;
@@ -88,7 +89,7 @@ export function createLibrary(session:FeatureSession,instanceKey:string,kind:Lib
  async function send(command:Command){
   if(busy()||!current())return;
   pending={...command,sentAt:clock()};phase(command,'sending');let sent=false;
-  const {id,key,expected,content}=command,end=(next:'refused'|'changed'|'full')=>{pending=null;phase(command,next);if(next==='changed')reading.load();};
+  const {id,key,expected,content}=command,end=(next:'refused'|'unreached'|'changed'|'full')=>{pending=null;phase(command,next);if(next==='changed')reading.load();};
   try{
    const headers={'Idempotency-Key':key,...(expected===null?{}:{'If-Match':'"'+expected+'"'})};
    const r=await request(expected===null?path:libraryPath(kind,id),expected===null?'POST':content?'PATCH':'DELETE',headers,expected===null?{id,content}:content?{content}:undefined,()=>{sent=true;pending={...command,sentAt:clock()};});
@@ -96,7 +97,7 @@ export function createLibrary(session:FeatureSession,instanceKey:string,kind:Lib
    const stamp=r.ok?decodeLibraryStamp(await data(r)):null;
    if(stamp?.id!==id||stamp.revision!==(expected??0)+1)throw new ReadError('failed');
    if(current())saved(command,stamp);
-  }catch{if(sent)phase(command,'unconfirmed');else end('refused');}
+  }catch(error){if(sent)phase(command,'unconfirmed');else end(noAnswer(error)?'unreached':'refused');}
  }
  async function check(){
   const command=pending;if(!command||editing.getSnapshot().write?.phase!=='unconfirmed')return;

@@ -28,11 +28,11 @@ export function LinkIconEditor({link,icons}:{link:Link;icons:LinkIcons}){
   setMessage('');
   const icon=file.size>ICON_LIMITS.source?null:await shrinkIcon(new Uint8Array(await file.arrayBuffer()));
   if(!icon){setMessage('Choose a PNG, ICO or WebP image of at most 256 KB.');return;}
-  if(await icons.save([{linkId:link.id,icon}]))showToast('Icon saved.');else setMessage('The icon was not saved.');
+  if(await icons.save([{linkId:link.id,icon}]))showToast('Icon saved.');else setMessage('It could not be confirmed that the icon was saved. You can safely try again.');
  }
  return <div className="gw-icon-editor"><TileIcon name={link.label} src={current}/>
   <label>Icon (saved at once) <input type="file" accept=".png,.ico,.webp,image/png,image/x-icon,image/webp" disabled={icons.busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void choose(file);}}/></label>
-  {current&&<button type="button" disabled={icons.busy} onClick={()=>{setMessage('');void icons.save([{linkId:link.id,icon:null}]).then(ok=>{if(!ok)setMessage('The icon was not removed.');});}}>Remove icon</button>}
+  {current&&<button type="button" disabled={icons.busy} onClick={()=>{setMessage('');void icons.save([{linkId:link.id,icon:null}]).then(ok=>{if(!ok)setMessage('It could not be confirmed that the icon was removed. You can safely try again.');});}}>Remove icon</button>}
   {message&&<p role="status">{message}</p>}
  </div>;
 }

@@ -1,3 +1,5 @@
+import {noAnswer} from '../../core/scoped-read';
+import {notSent,WriteRefused} from '../../core/scoped-write';
 import {showToast} from '../../core/toast-store';
 // Scoped shortcut client. Enable only when the reviewed shared persistence route is mounted.
 export type Ref=Readonly<{id:string;revision:number}>;
@@ -46,7 +48,7 @@ export function createPersistentShortcuts(scope:Scope,transport:typeof fetch=fet
  function live(){if(retired)return false;if(!scope.current()){retire();return false;}return true;}
  async function call(p:string,method:'GET'|'PUT'|'POST',abort:AbortController,headers:Record<string,string>={},value?:unknown){
   const signal=AbortSignal.any([abort.signal,AbortSignal.timeout(15000)]);
-  if(!live()||signal.aborted||!await scope.verify(signal)||signal.aborted||!live())throw Error('UNAVAILABLE');
+  if(!live()||signal.aborted||!await scope.verify(signal).catch(notSent)||signal.aborted||!live())throw Error('UNAVAILABLE');
   const csrf=method==='GET'?null:scope.csrf();
   if(method!=='GET'){if(typeof csrf!=='string'||csrf.length<32||!opaque(csrf))throw Error('UNAVAILABLE');headers={...headers,'X-CSRF-Token':csrf,'Content-Type':'application/json'};}
   const r=await transport(p,{method,credentials:'same-origin',cache:'no-store',redirect:'error',headers,signal,...(value===undefined?{}:{body:JSON.stringify(value)})});
@@ -61,7 +63,7 @@ export function createPersistentShortcuts(scope:Scope,transport:typeof fetch=fet
  function end(a:AbortController){if(active===a){active=null;publish({busy:false,saving:false});}}
  function setRead(x:unknown){const r=read(x);publish({preferences:r.preferences,blocked:held!==null||r.admission!=='clear',canReconcile:held!==null||r.admission==='blocked',notice:held?'Previous save is unconfirmed. Check its receipt.':r.admission==='blocked'?'Writes remain blocked. You can check for a pending shortcut save.':''});}
  // `verified` is an answer the host has already bracketed with session checks. It is still decoded here.
- async function refresh(verified?:unknown){const a=begin(false);if(!a)return;try{const data=verified===undefined?(await call(path,'GET',a)).data:verified;if(active===a&&live())setRead(data);}catch{if(active===a&&live())publish({preferences:null,blocked:true,canReconcile:held!==null,notice:'Saved shortcuts unavailable.'});}finally{end(a);}}
+ async function refresh(verified?:unknown){const a=begin(false);if(!a)return;try{const data=verified===undefined?(await call(path,'GET',a)).data:verified;if(active===a&&live())setRead(data);}catch(error){if(active===a&&live())publish({preferences:null,blocked:true,canReconcile:held!==null,notice:error instanceof WriteRefused||noAnswer(error)?'The server could not be reached, so saved shortcuts are not shown.':'Saved shortcuts unavailable.'});}finally{end(a);}}
  // Shortcuts that came with a confirmed directory reply. They are newer than a re-read still on its way,
  // which they replace, but never interrupt a shortcut write. Every write raises the revision, so a lower one
  // is a late answer from before the star now shown. False means they still have to be read.
@@ -79,7 +81,7 @@ export function createPersistentShortcuts(scope:Scope,transport:typeof fetch=fet
   if(announce&&x.outcome==='committed')showToast('Saved.');
  }
  function uncertain(){publish({blocked:true,canReconcile:held!==null||(state.canReconcile&&state.preferences!==null),notice:held?'Save not confirmed. Check the original receipt; do not retry.':'Pending shortcut save not confirmed. Do not retry the change.'});}
- async function submit(raw:unknown){const c=command(raw),p=state.preferences;if(!c||!p||state.blocked||held||!live()||active)return;const key=newKey();if(!opaque(key))return;const a=begin(true);if(!a)return;held=key;publish({canReconcile:true});try{const x=await call(path,'PUT',a,{'If-Match':'"'+p.revision+'"','Idempotency-Key':key},c);if(active===a&&live()){if(x.csrf===null||scope.csrf()!==x.csrf)throw Error('UNAVAILABLE');if(active===a&&live())terminal(x.data,key,c.kind!=='launch');}}catch{if(active===a&&live())uncertain();}finally{end(a);}}
+ async function submit(raw:unknown){const c=command(raw),p=state.preferences;if(!c||!p||state.blocked||held||!live()||active)return;const key=newKey();if(!opaque(key))return;const a=begin(true);if(!a)return;held=key;publish({canReconcile:true});try{const x=await call(path,'PUT',a,{'If-Match':'"'+p.revision+'"','Idempotency-Key':key},c);if(active===a&&live()){if(x.csrf===null||scope.csrf()!==x.csrf)throw Error('UNAVAILABLE');if(active===a&&live())terminal(x.data,key,c.kind!=='launch');}}catch(error){if(active!==a||!live())return;if(error instanceof WriteRefused){held=null;publish({blocked:false,canReconcile:false,notice:'The server could not be reached, so nothing was changed. Try again.'});}else uncertain();}finally{end(a);}}
  async function reconcile(){const key=held;if(key===null&&(!state.canReconcile||!state.blocked||!state.preferences))return;const a=begin(true);if(!a)return;try{const x=await call(reconcilePath,'POST',a,{}, {attemptKey:key});if(active===a&&live()){if(x.csrf===null||scope.csrf()!==x.csrf)throw Error('UNAVAILABLE');if(active===a&&live()){
    if(key!==null)terminal(x.data,key,true);
    else {const r=read(x.data);if(r.admission!=='clear')throw Error('UNAVAILABLE');publish({preferences:r.preferences,blocked:false,canReconcile:false,notice:''});showToast('Pending shortcut save confirmed.');}

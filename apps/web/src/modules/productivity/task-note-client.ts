@@ -1,5 +1,5 @@
 import {decodeLibraryStamp,decodeTaskNote,decodeTaskNoteIndex,taskNoteContent,taskNotePath} from '../../../../../packages/shared-core/private-library';
-import {ReadError} from '../../core/scoped-read';
+import {noAnswer,ReadError} from '../../core/scoped-read';
 import {showToast} from '../../core/toast-store';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createStore,type Store} from '../workspace/resilient-read';
@@ -7,8 +7,8 @@ type Version=Readonly<{revision:number|null;body:string}>;
 // base: the stored text that was opened. body: what is typed. sent: the last text
 // sent, so a save whose answer was lost is later recognised as our own.
 // newer: another device's text, shown beside ours and never written over unasked.
-// save: refused was not saved; unconfirmed was sent and no answer came back.
-export type OpenNote=Readonly<{title:string;read:'loading'|'failed'|'unavailable'|'unreadable'|'ready';revision:number|null;base:string;body:string;sent:string|null;newer:Version|null;save:null|'saving'|'refused'|'unconfirmed'|'changed'}>;
+// save: refused was not saved; unreached was not sent, without a connection; unconfirmed was sent and no answer came back.
+export type OpenNote=Readonly<{title:string;read:'loading'|'failed'|'unavailable'|'unreadable'|'ready';revision:number|null;base:string;body:string;sent:string|null;newer:Version|null;save:null|'saving'|'refused'|'unreached'|'unconfirmed'|'changed'}>;
 export type TaskNotesState=Readonly<{noted:ReadonlySet<string>;open:ReadonlyMap<string,OpenNote>}>;
 export type TaskNotes=Store<TaskNotesState>&Readonly<{refresh:()=>void;open:(id:string,title:string)=>void;reload:(id:string)=>void;change:(id:string,body:string)=>void;save:(id:string)=>void;keepMine:(id:string)=>void;takeNewer:(id:string)=>void;close:(id:string)=>void;retire:()=>void}>;
 const WRITE_TIMEOUT=20000,READ_TIMEOUT=20000;
@@ -55,7 +55,7 @@ export function createTaskNotes(session:FeatureSession,instanceKey:string,transp
  function saved(id:string,revision:number,body:string){
   patch(id,{revision,base:body,body,sent:null,newer:null,save:null});mark(id,body);showToast('Note saved.');
  }
- async function send(id:string,revision:number|null,body:string):Promise<number|'refused'|'unconfirmed'|'changed'>{
+ async function send(id:string,revision:number|null,body:string):Promise<number|'refused'|'unreached'|'unconfirmed'|'changed'>{
   let sent=false;
   try{
    const signal=AbortSignal.timeout(WRITE_TIMEOUT);
@@ -68,7 +68,7 @@ export function createTaskNotes(session:FeatureSession,instanceKey:string,transp
    if(r.status>=400&&r.status<500)return 'refused';
    const reply:unknown=r.ok?await r.json():null,stamp=object(reply)?decodeLibraryStamp(reply.data):null;
    return stamp?.id===id&&stamp.revision===(revision??0)+1?stamp.revision:'unconfirmed';
-  }catch{return sent?'unconfirmed':'refused';}
+  }catch(error){return sent?'unconfirmed':noAnswer(error)?'unreached':'refused';}
  }
  // Sending again after a lost answer is safe: every save names the revision it
  // replaces, so if the first one arrived the second is refused as changed.
