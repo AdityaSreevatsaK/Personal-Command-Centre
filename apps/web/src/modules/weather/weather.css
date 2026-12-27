@@ -32,11 +32,17 @@
 @container (max-width:265px){:is(.weather-body,.weather-waiting){--weather-room:519px}}
 @container (max-width:245px){.weather-card header{min-height:52px}}
 .weather-card footer{margin-top:10px}.weather-card footer a{color:inherit;text-decoration:underline;text-underline-offset:2px}.weather-card footer a:hover{color:var(--accent)}
+/* On the homepage the credit is one small link; its padding makes it easy to touch without taking space. */
+.weather-card.home-hit-panel footer{margin-top:8px;font-size:11px;text-align:right}.weather-card.home-hit-panel footer a{padding:15px 8px;margin-right:-8px}.weather-card.home-hit-panel footer a:not(:hover,:focus-visible){text-decoration:none}
 /* A narrow card keeps them beside the temperature and drops the description below. */
 @container (max-width:520px){.weather-card .weather-today{order:0}.weather-now>div{flex-basis:100%}}
 @container (min-width:341px){.weather-hours{grid-template-columns:repeat(8,minmax(0,1fr))}}
 .weather-card.home-hit-panel:has(.home-stretch:hover){border-color:var(--accent)}
-/* The weather page: the whole forecast, wrapping instead of one short strip. */
-.weather-page .weather-hours{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}
+/* The weather page: the hours in two centred rows, the first one longer when their number is
+   odd, or in rows of six where half of them do not fit. The hair taken off each width keeps
+   rounding from pushing the last hour of a row onto the next. */
+.weather-page .weather-hours{--row:min(var(--hours-half),6);display:flex;flex-wrap:wrap;justify-content:center;gap:18px 0;padding-inline:max(0px,50% - var(--row)*56px)}
+.weather-page .weather-hours li{width:calc(100%/var(--row) - .1px)}
+@container (min-width:600px){.weather-page .weather-hours{--row:var(--hours-half)}}
 .weather-card .weather-days{margin-top:14px}.weather-days li{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));align-items:center;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--border);font-size:14px}.weather-days li>span:nth-child(2){display:flex;align-items:center;gap:8px}
 .weather-air{display:grid;gap:4px;margin-top:14px;font-size:14px}.weather-air a{color:inherit;text-decoration:underline;text-underline-offset:2px}
