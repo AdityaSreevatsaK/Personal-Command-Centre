@@ -5,7 +5,8 @@ import {featureTransport,object,readData,type FeatureSession} from '../workspace
 import {createResilientRead,createStore,type ResilientRead,type Store} from '../workspace/resilient-read';
 import {emptyBills} from './bills-model';
 // saved: done, and `undo` says whether it can be taken back. unconfirmed: it was sent
-// and no answer came back, so only a check may follow. refused, full and changed: not saved.
+// and no answer came back, so only a check may follow. refused, full and changed: not saved;
+// `undo` then means that an Undo failed and can be tried again.
 export type BillsNotice=Readonly<{phase:'idle'|'sending'|'saved'|'refused'|'full'|'changed'|'unconfirmed'|'checking';text:string;undo:boolean}>;
 export type Bills=Readonly<{reading:ResilientRead<BillsReply>;counts:ResilientRead<BillCounts|'unavailable'>;notice:Store<BillsNotice>;
  // True once the change is known to be saved.
@@ -37,7 +38,8 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
   pending=null;show({available:true,revision,content:command.after});
   last=command.undo?{revision,before:command.before}:null;say('saved',command.text,command.undo);command.done(true);
  }
- function failed(command:Pending,phase:'refused'|'full'|'changed',text:string){pending=null;last=null;say(phase,text);command.done(false);}
+ // A failed Undo is offered again, since only `last` still holds the earlier version. It cannot apply twice: it names the revision it replaces.
+ function failed(command:Pending,phase:'refused'|'full'|'changed',text:string){pending=null;if(command.undo||phase==='changed')last=null;say(phase,text,last!==null);command.done(false);}
  async function send({expected,after}:Pending):Promise<number|'refused'|'full'|'changed'|'lost'>{
   let sent=false;
   try{
