@@ -1,7 +1,7 @@
 import React,{memo,useEffect,useState,useSyncExternalStore} from 'react';
 import {bodyBytes,LIBRARY_LIMITS,type LibraryKind} from '../../../../../packages/shared-core/private-library';
-import {plainText} from '../../../../../packages/shared-core/formatted-text';
-import {FormattedText,FormatHint} from '../../core/FormattedText';
+import {plainText,plainTitle} from '../../../../../packages/shared-core/formatted-text';
+import {FormattedText,FormattedTitle,FormatHint} from '../../core/FormattedText';
 import {formatPlannerInstant} from '../productivity/planner-presentation';
 import {failureReason,staleNotice} from '../workspace/resilient-read';
 import {allTags,draftContent,draftDirty,findItems,isOpen,untitled,type Draft,type Library,type LibraryWrite,type OpenItem} from './library-client';
@@ -25,7 +25,7 @@ function problem({fields}:Draft):string|null{
  return 'Use at most '+LIBRARY_LIMITS.tags+' tags of up to '+LIBRARY_LIMITS.tag+' characters each.';
 }
 function message(write:LibraryWrite,kind:LibraryKind,drafting:boolean):string{
- const name='“'+write.title+'”';
+ const name='“'+plainTitle(write.title)+'”';
  if(write.phase==='sending')return (write.operation==='delete'?'Deleting ':'Saving ')+name+'…';
  if(write.phase==='checking')return 'Checking what happened to '+name+'…';
  if(write.phase==='unconfirmed')return 'No answer came back, so '+name+' may or may not have changed.'+(write.checked?' It is still not confirmed. Try the check again shortly.':'');
@@ -64,10 +64,10 @@ function Editor({library,draft,busy,changed}:{library:Library;draft:Draft;busy:b
 }
 function Detail({library,item,busy}:{library:Library;item:OpenItem;busy:boolean}){
  const [deleting,setDeleting]=useState(false),[original,setOriginal]=useState(false);
- const {content}=item,name=content.title||untitled(library.kind);
+ const {content}=item,title=content.title||untitled(library.kind),name=plainTitle(title);
  return <article className="lib-panel lib-detail" aria-label={name}>
   <button type="button" className="lib-back" onClick={()=>library.open(null)}>Back to all {words[library.kind].many}</button>
-  <h3>{name}</h3>
+  <h3><FormattedTitle text={title}/></h3>
   <p className="lib-muted">{content.pinned?'Pinned · ':''}Updated {formatPlannerInstant(item.updatedAt)}</p>
   {content.tags.length>0&&<ul className="lib-tags" aria-label="Tags">{content.tags.map(tag=><li key={tag}>{tag}</li>)}</ul>}
   {content.body&&<label className="lib-original"><input type="checkbox" role="switch" checked={original} onChange={event=>setOriginal(event.target.checked)}/> Show original text</label>}
@@ -98,9 +98,9 @@ export function LibraryPage({library}:{library:Library}){
    {tags.length>0&&<div className="lib-filter" role="group" aria-label="Filter by tag">{tags.map(name=><button key={name} type="button" aria-pressed={activeTag===name} onClick={()=>setTag(activeTag===name?null:name)}>{name}</button>)}</div>}
    {unreadable>0&&<p className="lib-notice" role="alert">{unreadable} saved {unreadable===1?text.one+' cannot':text.many+' cannot'} be opened with the current encryption key. Nothing has been deleted.</p>}
    {found.length===0?(readable.length>0||unreadable===0)&&<div className="lib-panel"><p className="lib-muted">{readable.length===0?'No '+text.many+' yet.':'Nothing matches your search.'}</p></div>
-    :<ul className="lib-grid">{found.map(item=>{const name=item.content.title||untitled(library.kind);return <li key={item.id} className="lib-card" data-pinned={item.content.pinned}>
-      <button type="button" className="lib-open" onClick={()=>library.open(item.id)}><strong>{name}</strong><Preview body={item.content.body}/><span className="lib-muted">{item.content.pinned?'Pinned · ':''}{formatPlannerInstant(item.updatedAt)}{item.content.tags.length>0?' · '+item.content.tags.join(', '):''}</span></button>
-      {library.kind==='prompt'&&<CopyButton text={item.content.body} name={name}/>}
+    :<ul className="lib-grid">{found.map(item=>{const title=item.content.title||untitled(library.kind);return <li key={item.id} className="lib-card" data-pinned={item.content.pinned}>
+      <button type="button" className="lib-open" onClick={()=>library.open(item.id)}><strong><FormattedTitle text={title} links={false}/></strong><Preview body={item.content.body}/><span className="lib-muted">{item.content.pinned?'Pinned · ':''}{formatPlannerInstant(item.updatedAt)}{item.content.tags.length>0?' · '+item.content.tags.join(', '):''}</span></button>
+      {library.kind==='prompt'&&<CopyButton text={item.content.body} name={plainTitle(title)}/>}
      </li>;})}</ul>}
   </>}
  </div>;
