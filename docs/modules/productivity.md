@@ -16,6 +16,10 @@ Task and goal domain, bounded agenda/workload, milestone editing, explicit assem
 - Known gap: a refusal speaks for one delivery of a request. If the network delivers an add twice while the planner has one free slot, one copy can take the slot and save while the other answers 409. The browser may then say that nothing was saved, although the task was. This is why the planner reads the list again, which shows the task. The homepage's quick add does not, so the task appears there at the next refresh. The browser never sends a request twice itself, and the full planner refuses another add.
 - A change is reserved only while the item is still at the version the change names. One overtaken after its first check therefore gets the 412 and leaves no open attempt behind.
 
+## Titles with formatting
+
+Task, goal and milestone titles in the planner show bold, italic, code and links; everywhere else they show the same words without the marks. See [formatting](notes-prompts.md#formatting). The stored title keeps its marks and its 200-character limit, which counts them. Editing, moving a date and exporting all use the stored title. A milestone's title stands beside its checkbox, so only the checkbox and the space around it tick it. The find box also finds a task or goal by the address inside its link.
+
 ## Repeating tasks
 
 - A task with a due date can repeat daily, on chosen weekdays, monthly or yearly, every 1 to 99 periods, with an optional end date. Goals do not repeat. `packages/shared-core/recurrence.ts` does the calendar arithmetic on IST dates and keeps the time of day.

@@ -1,6 +1,7 @@
 import type {CalendarView} from '../calendar/calendar-client';
 import type {Headline,View} from '../intelligence/public-intelligence-model';
 import {formatPlannerInstant,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
+import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
 import {eventCoversDay} from '../../../../../packages/shared-core/calendar';
 import {indiaDateKey,type DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
 import {hourLabel,istDate,umbrellaAdvice,weatherCondition,type Umbrella,type Weather} from '../../../../../packages/shared-core/weather';
@@ -67,7 +68,7 @@ export function startFact(reading:Reading<unknown>|null,data:DailyPriorities|nul
  const chosen=first&&(first.item??[...data.overdue.items,...data.today.items].find(item=>item.kind==='task'&&item.id===first.id)),lead=chosen??list.items[0];
  if(!lead)return {title:'Nothing due today',note:'Your list is clear.',item:null};
  const due=Date.parse(lead.due),when=indiaDateKey(due)<indiaDateKey(now)?'Carried over from '+shortDay.format(due).replace(',',''):isDateOnlyDeadline(lead.due)?'Due today':'Due at '+clock(lead.due);
- return {title:'Start with: '+lead.title,note:(chosen?'Chosen last night · ':'')+when,item:{kind:lead.kind,id:lead.id}};
+ return {title:'Start with: '+plainTitle(lead.title),note:(chosen?'Chosen last night · ':'')+when,item:{kind:lead.kind,id:lead.id}};
 }
 
 // At most five, the same ones as the News briefing, which the brief stands in for.
