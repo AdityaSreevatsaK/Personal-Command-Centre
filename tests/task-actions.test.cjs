@@ -79,6 +79,12 @@ test('what is due is grouped by the day in India, complete, and with no open ite
  const daily=row('daily',endOf('2027-01-10'),{repeat:'day/1///2026-12-01'}),result=settled=>[{task:{id:'daily',title:'daily',due:daily.due,priority:'normal',revision:2,repeat:daily.repeat},state:'done',at:now,next:endOf('2027-01-11'),settled}];
  assert.deepEqual(ids(grouped([daily],now,result(false))),[['daily'],[],[]]);
  const after=grouped([{...daily,due:endOf('2027-01-11'),revision:2}],now,result(true));assert.deepEqual([after.today,after.tomorrow].map(group=>group.rows.map(x=>x.doneAt!==null)),[[true],[false]]);
+ // A second tick would replace that finished row, its Undo and its count, so the next date waits until tomorrow.
+ assert.deepEqual([after.today,after.tomorrow].map(group=>group.rows[0].later===true),[false,true]);
+ const next=grouped([{...daily,due:endOf('2027-01-11'),revision:2}],ist('2027-01-11','09:00'),result(true)).today.rows;assert.deepEqual(next.map(x=>[x.doneAt,x.later===true]),[[null,false]]);
+ // An older server's reply that ends inside Tomorrow says so there too, and not when a later item is listed.
+ const older=days=>{const {tomorrow,week}=dueGroups(projectDailyPriorities(days.map((day,i)=>row('t'+i,endOf('2027-01-'+day))),now),[],now);return [tomorrow,week].map(group=>[group.unlisted,group.cut]);};
+ assert.deepEqual(older([11,11,11,11,11,12]),[[2,true],[2,true]]);assert.deepEqual(older([11,11,11,12,12]),[[0,false],[1,false]]);assert.deepEqual(older([11,11,11,11]),[[0,false],[0,false]]);
 });
 
 test('calendar events, later repeats and festivals stand on their own day, once, and none is hidden without being counted',()=>{

@@ -6,8 +6,9 @@ import {repeatsOn} from '../productivity/planner-focus';
 import type {TaskResult} from '../productivity/task-actions';
 // What is open, and what was finished today, each in its own place. `next` is the date a ticked
 // repeating task has already moved to, `step` a goal's first unfinished milestone, and `extra`
-// marks a row that a long group holds back until it is asked for.
-export type DayRow=DeadlinePriority&Readonly<{doneAt:string|null;next:string|null;first?:true;extra?:true;step?:Readonly<{title:string;remaining:number}>}>;
+// marks a row that a long group holds back until it is asked for. `later` marks the next date of a
+// repeat ticked here today: a second tick would take the finished row, its Undo and its count away.
+export type DayRow=DeadlinePriority&Readonly<{doneAt:string|null;next:string|null;first?:true;extra?:true;later?:true;step?:Readonly<{title:string;remaining:number}>}>;
 // The task chosen last night to lead today. `item` is it, when a reply that is cut short may leave it out.
 export type FirstTask=Readonly<{id:string;item:DeadlinePriority|null}>;
 export type DayTotals=Readonly<{carried:number;open:number;done:number;cleared:boolean}>;
@@ -34,8 +35,9 @@ export type EventRow=Readonly<{kind:'event';id:string;date:string;at:string;even
 export type RepeatRow=Readonly<{id:string;title:string;due:string;repeat:string}>;
 export type DueFestival=Readonly<{id:string;title:string;date:string}>;
 // `rows` holds every row, and `unlisted` counts what the planner's reply left out. `again` says that
-// a repeat named in an earlier group comes round here too.
-export type DueGroup=Readonly<{from:string;to:string;rows:readonly (DayRow|EventRow)[];repeats:readonly RepeatRow[];festivals:readonly DueFestival[];again:boolean;unlisted:number}>;
+// a repeat named in an earlier group comes round here too. `cut` says that the reply ended inside
+// Tomorrow, so what it left out may be due then or later, and neither group can be counted.
+export type DueGroup=Readonly<{from:string;to:string;rows:readonly (DayRow|EventRow)[];repeats:readonly RepeatRow[];festivals:readonly DueFestival[];again:boolean;unlisted:number;cut:boolean}>;
 export type DueGroups=Readonly<{today:DueGroup;tomorrow:DueGroup;week:DueGroup}>;
 const startOf=(date:string)=>new Date(date+'T00:00:00+05:30').toISOString();
 function eventRows(events:readonly CalendarEvent[],dates:readonly string[]):readonly EventRow[]{
@@ -91,18 +93,21 @@ export function dueGroups(reply:typeof noReply|null,results:readonly TaskResult[
  }
  // It leads only while it is still on today's list, ticked or not.
  const leads=(row:DayRow)=>row.kind==='task'&&row.id===first?.id&&dayOf(row.due)<=today;
+ for(const [key,row] of open)if(done.has(key))open.set(key,{...row,later:true});
  const all=[...eventRows(events,dates),...[...open.values(),...done.values()].map((row):DayRow=>leads(row)?{...row,first:true}:row)].sort(inOrder);
  // Once each, however often the task comes round in these days; the row says how often that is.
  const repeats=[...open.values()].flatMap((row):RepeatRow[]=>{const date=dates.find(day=>repeatsOn(row,day,now));return date&&row.repeat?[{id:row.id,title:row.title,due:occurrenceOn(row.due,date),repeat:row.repeat}]:[];}).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:0);
  const named=festivals.map(({id,title,date})=>({id,title:festivalTitle({id,title}),date})).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
- const group=(start:number,end:number,unlisted:number):DueGroup=>{
+ const group=(start:number,end:number,unlisted:number,cut=false):DueGroup=>{
   const from=dates[start]!,to=dates[end]!,within=(date:string)=>date<=to&&(start===0||date>=from),rows=all.filter(row=>within(dayOf(placeOf(row))));
   const shown=shownRows(rows.filter(row=>row.kind!=='event').filter(row=>row.doneAt===null),today),listed=shownEvents(rows.filter(row=>row.kind==='event'),now);
-  return {from,to,unlisted,rows:rows.map(row=>(row.kind==='event'?listed.has(row):row.doneAt!==null||shown.has(row))?row:{...row,extra:true}),
+  return {from,to,unlisted,cut,rows:rows.map(row=>(row.kind==='event'?listed.has(row):row.doneAt!==null||shown.has(row))?row:{...row,extra:true}),
    repeats:repeats.filter(row=>within(dayOf(row.due))),again:repeats.some(row=>dayOf(row.due)<from&&dates.slice(start,end+1).some(date=>repeatsOn(row,date,now))),festivals:named.filter(({title,date},index)=>date>=from&&date<=to&&named.findIndex(x=>x.date===date&&x.title===title)===index)};
  };
  const added=first?.item&&!held.some(item=>keyOf(item)===keyOf(first.item!))?1:0;
- return {today:group(0,0,data.overdue.total+data.today.total-held.length-added),tomorrow:group(1,1,0),week:group(2,DAILY_PRIORITIES_HORIZON,data.upcoming.total-data.upcoming.items.length)};
+ // Only an older server cuts the reply. Its items are in order, so Tomorrow is complete once a later one is listed.
+ const left=data.upcoming.total-data.upcoming.items.length,last=data.upcoming.items.at(-1),cut=left>0&&last!==undefined&&dayOf(last.due)<=dates[1]!;
+ return {today:group(0,0,data.overdue.total+data.today.total-held.length-added),tomorrow:group(1,1,cut?left:0,cut),week:group(2,DAILY_PRIORITIES_HORIZON,left,cut)};
 }
 // Totals cover the items the reply leaves out, goals included, so nothing hidden is ever
 // "All done". Only a reply that lists finished tasks can say so.
