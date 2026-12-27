@@ -22,7 +22,7 @@ concurrency:
 jobs:
   gate:
     if: >-
-      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      (github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' || github.repository == 'AdityaSreevatsaK/Taiyou-Home') &&
       ((github.event_name == 'workflow_run' &&
         vars.PCC_AUTOMATED_DISABLED_RELEASES == 'true' &&
         vars.PCC_DISABLED_TARGETS_CONFIRMED == 'true' &&
@@ -56,7 +56,7 @@ jobs:
           CONTROL: ${{ github.workflow_sha }}
         run: |
           set -euo pipefail
-          test "$GH_REPO" = 'AdityaSreevatsaK/Personal-Command-Centre'
+          test "$GH_REPO" = 'AdityaSreevatsaK/Personal-Command-Centre' || test "$GH_REPO" = 'AdityaSreevatsaK/Taiyou-Home'
           test "$(git rev-parse HEAD)" = "$CONTROL"
           policy=config/pcc-disabled-release-policy.json
           test "$(jq -r '.target // "worker"' "$policy")" = worker
@@ -206,7 +206,7 @@ jobs:
   deploy:
     needs: [gate,build,validate-package]
     if: >-
-      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      (github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' || github.repository == 'AdityaSreevatsaK/Taiyou-Home') &&
       ((github.event_name == 'workflow_run' && github.ref == 'refs/heads/master' &&
         vars.PCC_AUTOMATED_DISABLED_RELEASES == 'true' && vars.PCC_DISABLED_TARGETS_CONFIRMED == 'true') ||
         (github.event_name == 'workflow_dispatch' && inputs.operation == 'publish-reviewed-disabled-release' && github.actor == 'AdityaSreevatsaK' && github.triggering_actor == 'AdityaSreevatsaK' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && vars.PCC_AUTOMATED_DISABLED_RELEASES != 'true' && vars.PCC_DISABLED_TARGETS_CONFIRMED != 'true'))
@@ -282,7 +282,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' &&
       (inputs.operation == 'read-only-scoped-preflight' || inputs.operation == 'read-only-release-reconciliation') &&
-      github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' &&
+      (github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' || github.repository == 'AdityaSreevatsaK/Taiyou-Home') &&
       github.actor == 'AdityaSreevatsaK' &&
       github.triggering_actor == 'AdityaSreevatsaK' &&
       github.ref == 'refs/heads/master' &&

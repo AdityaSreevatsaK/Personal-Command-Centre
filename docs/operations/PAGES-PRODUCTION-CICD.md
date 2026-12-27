@@ -12,6 +12,8 @@ Subsequent verified code-only releases deploy automatically. Future DDL requires
 
 The publisher uploads only when `releaseParent` is the live commit, and a release merge always has the current release tip as its first parent. So deploy each merged release before preparing the next one. If Verify fails on a merged release tip, re-run that Verify run before master changes any pinned file, because the push run and the publisher compare the release with current master. A tip that cannot pass Verify blocks later releases until a reviewed control change.
 
+Repository name: verification, deployment and the news schedule run only in a repository with one of the exact names in `repositories` (`scripts/pcc-pages-production.mjs`), which each workflow condition repeats. Another name is skipped or refused, so release a name here before renaming the repository, and rename only while no run is active. A skipped required check counts as passed.
+
 Package bounds: `scripts/pcc-pages-package.mjs` accepts at most 96 site files, 8 MiB and a 16384-byte manifest; the download step accepts those plus the manifest (97 entries, 9 MiB). Raise them together. If deployment stops before upload for a control-only reason, merge the correction to master and dispatch `PCC Pages production deployment` on master once; re-running the failed run is refused. The Verify artifact is kept for one day.
 
 `PCC_OWNER_PRESENTATION` is an optional, production-only encrypted secret that the release gate accepts at stages 9 and 10; never add or remove it during a release.
