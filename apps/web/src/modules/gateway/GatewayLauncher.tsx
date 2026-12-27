@@ -5,6 +5,7 @@ import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {workspaceHref} from '../workspace/workspace-navigation';
 import {OwnPageTiles} from './OwnPages';
 import {findOwnPages,useOwnPages} from './own-pages';
+import {groupStyles,tileStyle} from './tile-groups';
 import {IconImport,LinkIconEditor,TileIcon,type LinkIcons} from './LinkIcons';
 import type {Snapshot as PersistentSnapshot,Command as PersistentCommand} from './persistent-shortcuts';
 import {GatewayMigration} from './GatewayMigration';
@@ -20,6 +21,7 @@ type Props = {persistent?:Persistent;directory:Directory|null; status:'loading'|
 const emptyCategory={label:'',order:0};
 const emptyLink={label:'',url:'',categoryId:'',order:0};
 const messages:Record<Failure|'UNAVAILABLE'|'UNREACHED'|'UNAUTHENTICATED',string>={INVALID_INPUT:'Check the fields and HTTPS destination.',FORBIDDEN:'Access denied.',NOT_FOUND:'This item is no longer available.',CONFLICT:'The change conflicts with existing items.',PRECONDITION_REQUIRED:'Refresh before editing.',PRECONDITION_FAILED:'The item changed. Refresh and review your draft.',RATE_LIMITED:'Directory limit reached.',UNAVAILABLE:'Save could not be confirmed. Check the directory status before another action.',UNREACHED:'The server could not be reached, so nothing was changed. Try again.',UNAUTHENTICATED:'Sign in again before editing.'};
+const PAGES='Pages in this app';
 const saveName=(command:GatewayMutation)=>command.kind+('id' in command?':'+command.id:'');
 export function GatewayLauncher(props:Props){
  if(props.status==='loading')return <section className="gateway" aria-label="Application directory" aria-busy="true"><div className="gw-empty"><p role="status">Loading application directory…</p><div className="gw-skeleton" aria-hidden="true">{[0,1,2].map(n=><span key={n}/>)}</div></div></section>;
@@ -76,9 +78,9 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const chooseView=(v:ShortcutView)=>select(v,'');
  const toggleManaging=()=>{if(managing){resetCategory();resetLink()}setManaging(!managing)};
  function recordLaunch(l:Link){if(persistent)void save({kind:'launch',link:{id:l.id,revision:l.revision}});else setShortcuts(s=>changeShortcuts(directory,s,{type:'launch',link:l}));}
- function renderLink(l:Link,showCategory=false){
+ function renderLink(l:Link,index:number,showCategory=false){
   const safe=httpsUrl(l.url),pinned=isFavourite(directory,shortcuts,l);
-  return <li className="gw-card" key={l.id}>
+  return <li className="gw-card" key={l.id} style={tileStyle(index)}>
    <TileIcon name={l.label} src={icons?.icons.get(l.id)}/>
    {safe?<a className="gw-card-link" href={safe.url} target="_blank" title={safe.host} rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={e=>{if(!e.defaultPrevented)recordLaunch(l)}} onAuxClick={e=>{if(e.button===1&&!e.defaultPrevented)recordLaunch(l)}}><span className="gw-card-name">{l.label}</span></a>:<span className="gw-card-name">{l.label} (invalid destination)</span>}
    {safe&&managing&&<small>{safe.host}</small>}{showCategory&&<small>{categoryNames.get(l.categoryId)}</small>}
@@ -87,7 +89,9 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
   </li>;
  }
  // Empty categories matter only while managing them or when one is chosen by name.
- const shown=managing||categoryFilter?visible.categories:visible.categories.filter(c=>visibleLinks.has(c.id));
+ const shown=useMemo(()=>managing||categoryFilter?visible.categories:visible.categories.filter(c=>visibleLinks.has(c.id)),[managing,categoryFilter,visible,visibleLinks]);
+ const pageCount=foundPages.length;
+ const panels=useMemo(()=>groupStyles([...(pageCount?[{label:PAGES,count:pageCount}]:[]),...shown.map(c=>({label:c.label,count:visibleLinks.get(c.id)?.length??0}))],managing),[pageCount,shown,visibleLinks,managing]);
  return <section className={'gateway gw-library'+(managing?' gw-managing':'')} aria-label="Application directory">
  <header className="gw-header"><h2>Other applications <span className="gw-count">{directory.links.length}</span></h2>
  <label className="gw-search"><span className="gw-sr-only">Search applications and pages</span><input type="search" placeholder="Search applications and pages…" maxLength={120} value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button type="button" aria-label="Clear search" onClick={()=>setQuery('')}>Clear</button>}</label>
@@ -111,7 +115,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  <fieldset disabled={pending||writeBlocked||!directory.categories.length}><legend>{editingLink?'Edit application':'Add application'}</legend><p className="gw-editor-help">Public HTTPS links only. No credentials or private identifiers.</p><label>Category <select autoFocus required value={link.categoryId} onChange={e=>setLink({...link,categoryId:e.target.value})}><option value="">Choose category</option>{directory.categories.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><label>Name <input required maxLength={LIMITS.linkLabel*2} value={link.label} onChange={e=>setLink({...link,label:e.target.value})}/></label><label>HTTPS URL <input type="url" required maxLength={LIMITS.url} value={link.url} onChange={e=>setLink({...link,url:e.target.value})}/></label><label>Order <input type="number" min={0} max={LIMITS.order} step={1} required value={Number.isNaN(link.order)?'':link.order} onChange={e=>setLink({...link,order:e.target.valueAsNumber})}/></label><button type="submit" {...press(editingLink?'editLink:'+editingLink.id:'createLink','Save application')}/><button type="button" disabled={pending} onClick={resetLink}>Cancel</button></fieldset></form>}
  {editor==='link'&&editingLink&&icons?.available&&<LinkIconEditor key={editingLink.id} link={editingLink} icons={icons}/>}</div>}
  {!shown.length&&!foundPages.length&&<p className="gw-empty">{persistent&&!persistent.state.preferences&&(view==='favourites'||view==='recent')?(persistent.state.busy?'Loading saved shortcuts…':'Saved shortcuts unavailable.'):query.trim()||categoryFilter?(view==='all'&&!categoryFilter?'No matching applications or pages.':'No matching applications.'):view==='favourites'?'Pin applications to see them here.':view==='recent'?'Launch an application to see it here.':view==='entertainment'||view==='engineering'?'Create a category named '+(view==='entertainment'?'Entertainment':'Engineering')+' and add approved links when directory editing is available.':!directory.categories.length?'Add a category to get started.':'No applications yet. Select Manage to add one.'}</p>}
- {view==='recent'?<section className="gateway-category" aria-label="Recent launches"><ul>{visible.links.map(l=>renderLink(l,true))}</ul></section>:<div className="gw-groups">{foundPages.length>0&&<section className="gateway-category"><header className="gw-category-heading"><h3>Pages in this app</h3></header><OwnPageTiles pages={foundPages}/></section>}{shown.map(c=><section key={c.id} className="gateway-category"><header className="gw-category-heading"><h3>{c.label}</h3><CategoryCount count={visibleLinks.get(c.id)?.length??0}/>{managing&&<div className="gateway-actions"><button type="button" disabled={pending||writeBlocked} onClick={()=>addLink(c.id)}>Add link</button><button type="button" disabled={pending||writeBlocked} onClick={()=>{setEditingLink(null);setEditingCategory(c);setCategory({label:c.label,order:c.order});setEditor('category')}}>Edit category</button><button disabled={pending||writeBlocked||directory.links.some(l=>l.categoryId===c.id)} onClick={()=>void run({kind:'deleteCategory',id:c.id,revision:c.revision},()=>{if(editingCategory?.id===c.id)resetCategory()})} {...press('deleteCategory:'+c.id,'Delete empty category')}/></div>}</header>
- {!visibleLinks.get(c.id)?.length&&<p>No applications in this category{query.trim()?' match your search':''}.</p>}<ul>{(visibleLinks.get(c.id)??[]).map(l=>renderLink(l))}</ul></section>)}</div>}
+ {view==='recent'?visible.links.length>0&&<div className="gw-groups"><section className="gateway-category" style={groupStyles([{label:'',count:visible.links.length}],managing)[0]} aria-label="Recent launches"><ul>{visible.links.map((l,i)=>renderLink(l,i,true))}</ul></section></div>:<div className="gw-groups">{pageCount>0&&<section className="gateway-category" style={panels[0]}><header className="gw-category-heading"><h3>{PAGES}</h3></header><OwnPageTiles pages={foundPages}/></section>}{shown.map((c,at)=><section key={c.id} className="gateway-category" style={panels[at+(pageCount?1:0)]}><header className="gw-category-heading"><h3>{c.label}</h3><CategoryCount count={visibleLinks.get(c.id)?.length??0}/>{managing&&<div className="gateway-actions"><button type="button" disabled={pending||writeBlocked} onClick={()=>addLink(c.id)}>Add link</button><button type="button" disabled={pending||writeBlocked} onClick={()=>{setEditingLink(null);setEditingCategory(c);setCategory({label:c.label,order:c.order});setEditor('category')}}>Edit category</button><button disabled={pending||writeBlocked||directory.links.some(l=>l.categoryId===c.id)} onClick={()=>void run({kind:'deleteCategory',id:c.id,revision:c.revision},()=>{if(editingCategory?.id===c.id)resetCategory()})} {...press('deleteCategory:'+c.id,'Delete empty category')}/></div>}</header>
+ {visibleLinks.has(c.id)?<ul>{visibleLinks.get(c.id)!.map((l,i)=>renderLink(l,i))}</ul>:<p>No applications in this category{query.trim()?' match your search':''}.</p>}</section>)}</div>}
  </section>
 }
