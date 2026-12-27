@@ -120,7 +120,6 @@ test('a reader group merges its feeds, needs its primary one and accepts only it
  assert.equal(await read({}),null);assert.equal(readerImage('ht-technology',picture.replace('th-i.thgim.com','th-i.thgim.com.evil.example')),null);
 });
 const {quickAddCommand,createQuickAdd}=require('../.build/apps/web/src/modules/productivity/quick-add.js');
-const {weekAhead}=require('../.build/apps/web/src/modules/workspace/home-week.js');
 test('quick add dates are whole IST days and never in the past',()=>{
  const late=ist('2027-01-10','23:59'),due=(choice,picked,at=late)=>quickAddCommand(' Water plants ',choice,picked??'',at)?.due;
  assert.equal(due('today'),'2027-01-10T18:29:59.999Z');assert.equal(due('today','',late+60000),'2027-01-11T18:29:59.999Z');assert.equal(due('tomorrow'),'2027-01-11T18:29:59.999Z');
@@ -135,12 +134,6 @@ test('an uncertain quick add is only ever checked with its original key, never s
  const unsure=await run(quick.check);assert.equal(unsure.phase,'unconfirmed');assert.equal(unsure.checked,true);assert.equal(unsure.saved,0);
  found=true;const done=await run(quick.check);assert.equal(done.phase,'idle');assert.equal(done.saved,1);assert.deepEqual(checks,['key-1','key-1']);
  fail='';quick.submit(form);quick.submit(form);await run(()=>{});assert.equal(keys.length,3,'a double click sends one task');
-});
-test('the week strip counts every deadline it cannot place',()=>{
- const item=(id,due)=>({kind:'task',id,title:id,due,priority:'normal'}),data={today:{total:1,items:[item('a','2027-01-10T18:29:59.999Z')]},upcoming:{total:9,items:[item('b','2027-01-10T18:30:00.000Z'),item('c','2027-02-01T10:00:00.000Z')]}};
- const week=weekAhead(data,[{id:'f',title:'F',date:'2027-01-15'}],now);assert.equal(week.days.length,7);assert.equal(week.days[0].items[0].id,'a');assert.equal(week.days[1].items[0].id,'b');assert.equal(week.days[5].festivals.length,1);assert.equal(week.beyond,8);assert.equal(week.empty,false);
- // Minor reviewed dates belong in the strip as much as major festivals.
- const today=weekAhead(null,reviewedKarnatakaCalendar(ist('2026-12-23','09:00')),ist('2026-12-23','09:00')).days[0];assert.deepEqual(today.festivals.map(x=>x.title),['ದತ್ತ ಜಯಂತಿ']);
 });
 test('major festivals start at the current IST month and keep earlier dates apart',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),ids=months=>months.flatMap(m=>m.rows.map(e=>e.id));
  let y=groupFestivalYear(rows,'major',ist('2027-01-01','00:30'));assert.deepEqual(ids(y.earlier),['vaikuntha-ekadashi-2026','hanumad-vrata-2026','christmas-2026']);assert.equal(y.upcoming[0].month,'2027-01');assert.equal(y.nextId,'makara-sankranti');
@@ -163,7 +156,7 @@ test('every calendar date has a shipped picture that matches its pinned digest',
  assert.deepEqual(Object.keys(festivalAssets).map(n=>'/assets/'+n).sort(),[...names].sort());assert.deepEqual(fs.readdirSync(path.join(dir,'assets')).filter(n=>n.startsWith('festival-')).sort(),Object.keys(festivalAssets).sort());
  for(const [name,digest] of Object.entries(festivalAssets))assert.equal(createHash('sha256').update(fs.readFileSync(path.join(dir,'assets',name))).digest('hex'),digest,name);
  for(const e of reviewedKarnatakaCalendar(ist('2027-01-01','00:30')))assert.ok(names.includes(festivalImage(e.id)?.src),e.id);assert.equal(festivalImage('unreviewed-date'),null);});
-test('week strip colours stay readable in every theme',()=>{
+test('homepage list colours stay readable in every theme',()=>{
  const css=name=>fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/',name),'utf8'),home=css('workspace-home.css');
  const rgb=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).map(x=>parseInt(x,16));
  const lum=c=>c.reduce((sum,v,i)=>sum+[.2126,.7152,.0722][i]*(v<=10?v/3294.6:((v/255+.055)/1.055)**2.4),0);
@@ -174,9 +167,9 @@ test('week strip colours stay readable in every theme',()=>{
  const palettes=[...css('workspace.css').matchAll(/\.pcc-workspace\[data-theme=(\w+)\]\{([^}]*)\}/g)];assert.ok(palettes.length>=6);
  for(const [,theme,body] of palettes){
   const t=Object.fromEntries([...body.matchAll(/--([\w-]+):(#[0-9a-f]+)/g)].map(x=>[x[1],rgb(x[2])]));
-  const warm=rgb(darkThemes.includes('data-theme='+theme+']')?darkWarm:lightWarm),weekend=mix(warm,t.surface,share('weekend'));
-  for(const [name,fore,back] of [['text',t.text,weekend],['secondary',t.subtext,weekend],['secondary today',t.subtext,t.pale],['weekend name',warm,weekend],['festival chip',warm,t.surface],['today label',t['accent-ink'],t.accent]])assert.ok(ratio(fore,back)>=4.5,theme+' '+name);
-  for(const [name,mark] of [['day box',mix(t.subtext,t.surface,share('line'))],['weekend box',mix(warm,t.surface,share('weekend-line'))],['today box',t.accent]])assert.ok(ratio(mark,t.surface)>=3,theme+' '+name);
+  const warm=rgb(darkThemes.includes('data-theme='+theme+']')?darkWarm:lightWarm);
+  for(const [name,fore,back] of [['repeat',t.text,t.pale],['when it repeats',t.subtext,t.pale],['festival',warm,t.surface],['ticked',t['accent-ink'],t.accent]])assert.ok(ratio(fore,back)>=4.5,theme+' '+name);
+  for(const [name,mark] of [['tick',mix(t.subtext,t.surface,share('line'))],['calendar mark',t.accent]])assert.ok(ratio(mark,t.surface)>=3,theme+' '+name);
  }
 });
 test('graph colours stand out from the panel and from each other, also with colour blindness',()=>{

@@ -1,6 +1,5 @@
 import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
-import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
-import {formatPlannerInstant,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
+import {formatPlannerInstant} from '../productivity/planner-presentation';
 import {plannerToday} from '../productivity/planner-fields';
 import {quickAddCommand,type QuickAdd,type QuickAddDue} from '../productivity/quick-add';
 import {typedTaskCommand} from '../productivity/typed-task';
@@ -14,8 +13,6 @@ import {awaitingHeadlines,countdown,festivalDay,hasEligibleFeed,homeHeadlines,ne
 import {QUIET_MS,useSteadyHeight,useTroubled} from './home-loading';
 import {firstShortcuts,type HomeShortcuts} from './home-shortcuts';
 import {TileIcon,useSharedIcons} from '../gateway/LinkIcons';
-import type {Week,WeekDay} from './home-week';
-import {eventTime} from '../calendar/CalendarViews';
 import {HomeIcon,type HomeIconName} from './HomeIcon';
 import type {NewsRefresh,PublicNews} from './public-news';
 import {failureReason,type Reading} from './resilient-read';
@@ -35,7 +32,7 @@ function Picture({src,className}:{src:string|null|undefined;className:string}){
 const petals=[0,45,90,135,180,225,270,315];
 function Rangoli(){return <svg className="home-rangoli" aria-hidden="true" viewBox="-100 -100 200 200">{petals.map(turn=><g key={turn} transform={'rotate('+turn+')'}><path d="M0 -24C16 -44 16 -62 0 -84C-16 -62 -16 -44 0 -24Z"/><path d="M0 -36C7 -48 7 -58 0 -70C-7 -58 -7 -48 0 -36Z"/><path d="M0 -44C11 -56 11 -68 0 -80C-11 -68 -11 -56 0 -44Z" transform="rotate(22.5)"/><circle cy="-92" r="2.4"/><circle cy="-88" r="1.6" transform="rotate(22.5)"/></g>)}<circle r="22"/><circle r="13"/></svg>;}
 const dayPart=(options:Intl.DateTimeFormatOptions)=>{const format=new Intl.DateTimeFormat('en-GB',{...options,timeZone:'UTC'});return (date:string)=>format.format(new Date(date+'T00:00:00Z'));};
-const weekday=dayPart({weekday:'short'}),dayNumber=dayPart({day:'numeric'}),month=dayPart({month:'short'}),spoken=dayPart({weekday:'long',day:'numeric',month:'long'});
+const dayNumber=dayPart({day:'numeric'}),month=dayPart({month:'short'});
 
 const dueChoices=[['today','Today'],['tomorrow','Tomorrow'],['pick','Pick a date']] as const;
 export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSaved:()=>void}){
@@ -56,28 +53,6 @@ export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSave
   {typed.lapsed&&<p className="home-quick-status" role="alert">{LAPSED}</p>}
   <QuickAddStatus port={port}/>
  </form>;
-}
-
-const counted=(count:number,word:string)=>count>0?[count+' '+word+(count===1?'':'s')]:[];
-// What a pill hides, for its mark and for screen readers.
-const dayCount=(day:WeekDay)=>[...counted(day.festivals.length+day.events.length,'event'),...counted(day.items.length,'deadline')].join(', ');
-// One day at a time is a long bar with everything it holds. The other six are pills below it that
-// take its place when pressed. The choice lasts until the page is left; Today is open to begin with.
-// Only the title opens the Calendar page. A task or festival still opens itself.
-// The seven days are known at once, so they are their own placeholder.
-export function WeekAhead({week,line,waiting,known,now,planner,festivals,none,notice}:{week:Week;line:string;waiting:boolean;known:boolean;now:number;planner:boolean;festivals:boolean;none:(date:string)=>string;notice?:string|null}){
- const today=plannerToday(now),[chosen,setChosen]=useState<string|null>(null),list=useRef<HTMLOListElement>(null);
- // A chosen day that has passed is no longer in the week, which then opens on Today again.
- const open=week.days.find(day=>day.date===chosen)?.date??today,days=[...week.days].sort((a,b)=>Number(b.date===open)-Number(a.date===open));
- // The height kept for the next visit is Today's, which is how that visit starts.
- const {ref,hold}=useSteadyHeight('week',waiting||!known,known&&!waiting&&open===today);
- // The pressed pill moves to the front of the list, and a moved element can lose the focus.
- useEffect(()=>{if(chosen)list.current?.querySelector('button')?.focus();},[chosen]);
- return <section ref={ref} {...hold} className="home-panel home-week" aria-label="Week ahead" aria-busy={waiting}><div className="home-card-heading"><h3><a href={workspaceHref('google-calendar')!}>Week ahead</a></h3>{line?<small>{line}</small>:<Loading/>}</div>
-  <ol ref={list} data-moved={chosen!==null}>{days.map(day=>{const isOpen=day.date===open,count=dayCount(day);return <li key={day.date} data-open={isOpen} data-today={day.date===today} data-weekend={['Sat','Sun'].includes(weekday(day.date))} data-empty={count===''}>
-   <button type="button" className="home-week-day" aria-expanded={isOpen} aria-disabled={isOpen} aria-current={day.date===today?'date':undefined} onClick={()=>{if(!isOpen)setChosen(day.date);}}><span className="home-week-name" aria-hidden="true">{day.date===today?'Today':weekday(day.date)}</span><span className="home-week-number" aria-hidden="true">{dayNumber(day.date)}</span><time className="home-hidden" dateTime={day.date}>{spoken(day.date)}</time>{count&&<><span className="home-hidden">, {count}</span>{!isOpen&&<span className="home-week-mark" data-festival={day.festivals.length>0} aria-hidden="true"/>}</>}</button>
-   {isOpen&&(count?<ul>{day.festivals.map(festival=><li key={festival.id} className="home-week-festival home-hit">{festivals?<a className="home-stretch" href={workspaceHref('calendar',{view:'day',date:festival.date})!}><FestivalNames names={[festival.title]}/></a>:<FestivalNames names={[festival.title]}/>}</li>)}{day.events.map((event,index)=><li key={'event:'+index} className="home-week-event"><span>{event.title}</span>{!event.allDay&&<time dateTime={event.start}>{eventTime(event,day.date)}</time>}</li>)}{day.items.map(item=><li key={item.kind+':'+item.id} className="home-hit" data-priority={item.priority} data-upcoming={item.upcoming} data-done={item.done}><span>{planner?<a className="home-stretch" href={workspaceHref('productivity',{view:item.kind,id:item.id})!}>{plainTitle(item.title)}</a>:plainTitle(item.title)}{item.repeat&&<><span aria-hidden="true"> ↻</span><span className="home-hidden">{item.upcoming?' Upcoming repeat':' Repeating task'}</span></>}</span>{!isDateOnlyDeadline(item.due)&&<time dateTime={item.due}>{formatPlannerTime(item.due).replace(/ IST$/,'').replace(/^0/,'')}</time>}{item.done?<span className="home-hidden">Done</span>:item.priority==='high'&&<span className="home-hidden">High priority</span>}</li>)}</ul>:!waiting&&<p>{none(day.date)}</p>)}
-  </li>;})}</ol>{/* Today's priorities already announces the same notice. */}{notice&&<p className="calendar-notice" role={planner?undefined:'status'}>{notice}</p>}</section>;
 }
 
 // The first festival leads with its picture, or with the drawn rangoli without one.

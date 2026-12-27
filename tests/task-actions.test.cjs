@@ -6,7 +6,6 @@ const {WriteRefused,createScopedProductivityWrite}=require('../.build/apps/web/s
 const {canTick}=require('../.build/apps/web/src/modules/productivity/task-moves.js');
 const {projectDailyPriorities,decodeDailyPriorities}=require('../.build/packages/shared-core/daily-overview.js');
 const {dueGroups,dayTotals}=require('../.build/apps/web/src/modules/workspace/home-day.js');
-const {weekAhead}=require('../.build/apps/web/src/modules/workspace/home-week.js');
 const ist=(day,time)=>Date.parse(day+'T'+time+':00+05:30'),iso=(day,time)=>new Date(ist(day,time)).toISOString(),endOf=day=>day+'T18:29:59.999Z';
 const now=ist('2027-01-10','16:00');
 
@@ -59,7 +58,6 @@ test('an earlier form of the homepage reply still reads, and "All done" counts g
  assert.deepEqual(dayTotals(second,[],now),{carried:1,open:8,done:1,cleared:false});assert.equal(dayTotals(first,[],now).cleared,false);
  const cleared=extra=>dayTotals(projectDailyPriorities([finished('done'),...extra],now,2),[],now).cleared;
  assert.equal(cleared([]),true);assert.equal(cleared([row('goal',{kind:'goal'})]),false,'a goal due today is still open');assert.equal(cleared([row('next',{due:endOf('2027-01-11')})]),true);
- const week=weekAhead(second,[],now,[],second.done.items);assert.deepEqual(week.days.map(d=>d.items.filter(x=>x.done).map(x=>x.id)),[['done'],[],['later'],[],[],[],[]]);assert.equal(week.beyond,2,'finished tasks are not counted as missing');
  // A change shows in its place before the summary is read again.
  const task={id:'b',title:'b',due:endOf('2027-01-10'),priority:'normal',revision:3},result=state=>[{task,state,at:now,next:null,settled:false}];
  assert.deepEqual(dayRows(second,result('done'),now).map(x=>x.id),dayRows(second,[],now).map(x=>x.id));assert.ok(!dayRows(second,result('gone'),now).some(x=>x.id==='b'));
@@ -77,8 +75,26 @@ test('what is due is grouped by the day in India, complete, and with no open ite
  // Nothing is cut from the reply. A long group holds rows back, but not only what is due today.
  const many=[...Array.from({length:20},(_,i)=>row('old'+i,endOf('2027-01-08'))),...Array.from({length:20},(_,i)=>row('new'+i,endOf('2027-01-10')))],{today}=grouped(many,now),shown=today.rows.filter(x=>!x.extra);
  assert.deepEqual([today.rows.length,today.unlisted,shown.length,shown.filter(x=>x.id.startsWith('new')).length],[40,0,5,3]);
- // A repeat ticked today is finished today and open on its next date. Before that it is only mentioned.
+ // A repeat ticked today is finished today and open on its next date.
  const daily=row('daily',endOf('2027-01-10'),{repeat:'day/1///2026-12-01'}),result=settled=>[{task:{id:'daily',title:'daily',due:daily.due,priority:'normal',revision:2,repeat:daily.repeat},state:'done',at:now,next:endOf('2027-01-11'),settled}];
- assert.equal(grouped([daily],now).tomorrow.repeats,true);assert.deepEqual(ids(grouped([daily],now,result(false))),[['daily'],[],[]]);
+ assert.deepEqual(ids(grouped([daily],now,result(false))),[['daily'],[],[]]);
  const after=grouped([{...daily,due:endOf('2027-01-11'),revision:2}],now,result(true));assert.deepEqual([after.today,after.tomorrow].map(group=>group.rows.map(x=>x.doneAt!==null)),[[true],[false]]);
+});
+
+test('calendar events, later repeats and festivals stand on their own day, once, and none is hidden without being counted',()=>{
+ const row=(id,due,extra)=>({id,kind:'task',title:id,due,priority:'normal',status:'open',deleted:false,revision:1,updatedAt:iso('2027-01-09','09:00'),milestones:[],...extra});
+ const event=(title,start,end,allDay=false)=>({title,start,end,allDay,location:null}),timed=(title,day,from,to)=>event(title,iso(day,from),iso(day,to));
+ const due=(rows,also)=>dueGroups(rows&&projectDailyPriorities(rows,now,3),[],now,null,also),names=group=>group.rows.map(x=>x.kind==='event'?x.event.title:x.id);
+ const events=[timed('lunch','2027-01-11','13:00','14:00'),event('trip','2027-01-08','2027-01-13',true),event('fair','2027-01-13','2027-01-15',true),timed('last','2027-01-17','23:00','23:59'),timed('beyond','2027-01-18','00:00','01:00'),timed('over','2027-01-09','10:00','11:00')];
+ const tasks=[row('today',endOf('2027-01-10')),row('early',iso('2027-01-11','09:00')),row('any time',endOf('2027-01-11'))];
+ for(const [rows,expected] of [[tasks,[['trip','today'],['early','lunch','any time'],['fair','last']]],[null,[['trip'],['lunch'],['fair','last']]]]){const {today,tomorrow,week}=due(rows,{events});assert.deepEqual([today,tomorrow,week].map(names),expected);}
+ // A busy calendar takes no task's place, and what ended first is held back first.
+ const busy=due(Array.from({length:9},(_,i)=>row('t'+i,endOf('2027-01-10'))),{events:Array.from({length:9},(_,i)=>timed('e'+i,'2027-01-10','1'+i+':00','1'+i+':30'))}).today;
+ assert.deepEqual([busy.rows.length,names({rows:busy.rows.filter(x=>!x.extra)})],[18,['e5','e6','e7','e8','t0','t1','t2','t3','t4']]);
+ // Each repeat once, on its next date after the open one, and only within the seven days.
+ const repeats=due([row('daily',iso('2027-01-10','19:00'),{repeat:'day/1///2026-12-01'}),row('late',endOf('2027-01-08'),{repeat:'week/1/15//2026-12-28'}),row('monthly',endOf('2027-01-10'),{repeat:'month/1///2027-01-10'}),row('ends',endOf('2027-01-10'),{repeat:'day/1//2027-01-10/2027-01-01'})],{});
+ assert.deepEqual([repeats.today,repeats.tomorrow,repeats.week].map(group=>group.repeats.map(x=>[x.id,x.due])),[[],[['daily',iso('2027-01-11','19:00')],['late',endOf('2027-01-11')]],[]]);assert.equal(repeats.week.again,true,'the days after tomorrow are not called free');
+ // Minor reviewed dates as much as major festivals, and a date listed twice under one name once.
+ const named=due([],{festivals:[{id:'republic-day',title:'Republic Day',date:'2027-01-16'},{id:'datta-jayanti',title:'Datta Jayanti',date:'2027-01-11'},{id:'x',title:'Sample day',date:'2027-01-11'},{id:'y',title:'Sample day',date:'2027-01-11'},{id:'z',title:'Later',date:'2027-01-18'}]});
+ assert.deepEqual([named.today,named.tomorrow,named.week].map(group=>group.festivals.length),[0,2,1]);
 });

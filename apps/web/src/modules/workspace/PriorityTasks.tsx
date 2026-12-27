@@ -4,7 +4,10 @@ import {beforeToday,indiaDateKey,type DailyPriorities} from '../../../../../pack
 import {formatPlannerDeadline,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
 import type {TaskActions,TaskActionState,TaskResult} from '../productivity/task-actions';
 import {canTick} from '../productivity/task-moves';
-import {firstInReply,type DayRow,type DayTotals,type DueGroup,type dueGroups,type FirstTask} from './home-day';
+import {describeSeries} from '../../../../../packages/shared-core/recurrence';
+import {eventTime} from '../calendar/CalendarViews';
+import {FestivalNames} from '../intelligence/FestivalNames';
+import {firstInReply,type DayRow,type DayTotals,type DueGroup,type DueGroups,type EventRow,type FirstTask,type RepeatRow} from './home-day';
 import {HomeIcon} from './HomeIcon';
 import type {Reading} from './resilient-read';
 import {workspaceHref} from './workspace-navigation';
@@ -53,10 +56,19 @@ const Tick=()=><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="c
 // The day goes without saying in Today and Tomorrow, so only a time is given there.
 const whenDue=(due:string,now:number,named:boolean)=>beforeToday(due,now)?'Carried over · '+formatPlannerDeadline(due):named?dueDay(due):isDateOnlyDeadline(due)?null:clockTime(due);
 type ListProps=Readonly<{tasks:TaskActions|undefined;state:TaskActionState;now:number}>;
+// An event has no tick: only its calendar can change it.
+function EventItem({row:{event,date},named}:{row:EventRow;named:boolean}){
+ const time=eventTime(event,date);
+ return <li className="home-priority-row home-hit home-task"><span className="home-event-mark"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V8M15.5 3.5V8"/></svg></span>
+  <span><strong><a className="home-stretch" href={workspaceHref('google-calendar')!}>{event.title}</a></strong><small>{['Calendar event',...(event.location?[event.location]:[])].join(' · ')}</small></span>
+  <time dateTime={event.start}>{named?shortDay(date)+', '+time.replace(/^All/,'all'):time}</time></li>;
+}
 // `tasks` is absent when this page cannot tick: an older reply carries no revisions.
-function PriorityList({rows,named,tasks,state,now}:ListProps&Readonly<{rows:readonly DayRow[];named:boolean}>){
+function PriorityList({rows,named,tasks,state,now}:ListProps&Readonly<{rows:DueGroup['rows'];named:boolean}>){
  const busy=!['idle','refused','changed'].includes(state.phase);
- return <ul>{rows.map(({doneAt,next,first,step,extra:_,revision,...item})=>{
+ return <ul>{rows.map(row=>{
+  if(row.kind==='event')return <EventItem key={'event:'+row.id} row={row} named={named}/>;
+  const {doneAt,next,first,step,extra:_,revision,...item}:DayRow=row;
   const done=doneAt!==null,name=plainTitle(item.title),task=item.kind==='task'&&revision!==undefined?{...item,revision}:null,offered=tasks!==undefined&&task!==null&&(done||canTick(item,now)),when=whenDue(item.due,now,named);
   const change=()=>{if(tasks&&task&&!busy)void (done?tasks.undo(task):tasks.tick(task));};
   const notes=[first?'First today, chosen last night':item.kind==='task'?'Task':'Goal',...(item.priority==='high'?['High priority']:[]),...(item.repeat?['Repeats']:[]),...(step?['Next: '+plainTitle(step.title)+' ('+step.remaining+' unfinished)']:[]),...(tasks&&task&&!offered?['Finish it in the planner']:[])];
@@ -68,17 +80,26 @@ function PriorityList({rows,named,tasks,state,now}:ListProps&Readonly<{rows:read
    :when&&<time dateTime={item.due}>{when}</time>}
   </li>;})}</ul>;
 }
-function DueSection({title,href,group:{from,to,rows,unlisted,repeats},empty,children,...list}:ListProps&Readonly<{title:string;href?:string;group:DueGroup;empty:string;children?:ReactNode}>){
- const id=useId(),[all,setAll]=useState(false),extra=rows.filter(row=>row.extra).length,shown=all?rows:rows.filter(row=>!row.extra);
- return <section className="home-due" aria-labelledby={id}><div className="home-due-heading"><h4 id={id}>{href?<a href={href}>{title}</a>:title}</h4><small>{from===to?shortDay(from):shortDay(from)+' to '+shortDay(to)}</small>{children}</div>
-  {shown.length>0?<PriorityList rows={shown} named={from!==to} {...list}/>:unlisted===0&&<p>{repeats?'Only repeats, shown in Week ahead.':empty}</p>}
-  {extra>0&&<button type="button" className="home-due-more" aria-expanded={all} onClick={()=>setAll(!all)}>{all?'Show fewer':'Show '+extra+' more'}</button>}
+// A repeating task's next date, in one short line without a tick, because it is not open yet.
+function Repeats({rows,named}:{rows:readonly RepeatRow[];named:boolean}){
+ return <ul className="home-due-repeats" aria-label="Coming up again">{rows.map(({id,title,due,repeat})=><li key={id}><a href={workspaceHref('productivity',{view:'task',id})!}><span aria-hidden="true">↻</span> <strong>{plainTitle(title)}</strong> <small>{[...(named?[shortDay(indiaDateKey(Date.parse(due)))]:[]),...(isDateOnlyDeadline(due)?[]:[clockTime(due)]),describeSeries(repeat).replace(/^R/,'r')].join(', ')}</small></a></li>)}</ul>;
+}
+const REPEATS=6;
+function DueSection({title,href,group:{from,to,rows,unlisted,repeats,festivals,again},empty,children,...list}:ListProps&Readonly<{title:string;href?:string|undefined;group:DueGroup;empty:string|null;children?:ReactNode}>){
+ const id=useId(),[all,setAll]=useState(false),held=rows.filter(row=>row.extra),events=held.filter(row=>row.kind==='event').length,shown=all?rows:rows.filter(row=>!row.extra);
+ const few=repeats.length<=REPEATS+1?repeats:repeats.slice(0,REPEATS),extra=held.length+repeats.length-few.length;
+ return <section className="home-due" aria-labelledby={id}><div className="home-due-heading"><h4 id={id}>{href?<a href={href}>{title}</a>:title}</h4><small>{from===to?shortDay(from):shortDay(from)+' to '+shortDay(to)}</small>{festivals.map(({id,title,date})=><a key={id} className="home-due-festival" href={workspaceHref('calendar',{view:'day',date})!}>{from!==to&&shortDay(date)+': '}<FestivalNames names={[title]}/></a>)}{children}</div>
+  {shown.length>0?<PriorityList rows={shown} named={from!==to} {...list}/>:empty!==null&&unlisted===0&&repeats.length===0&&<p>{again?'Nothing more here, apart from tasks that repeat.':empty}</p>}
+  {repeats.length>0&&<Repeats rows={all?repeats:few} named={from!==to}/>}
+  {extra>0&&<button type="button" className="home-due-more" aria-expanded={all} onClick={()=>setAll(!all)}>{all?'Show fewer':'Show '+extra+' more'+(events===0?'':events===extra?(events===1?' event':' events'):', '+events+' of them '+(events===1?'an event':'events'))}</button>}
   {unlisted>0&&<p><a href={workspaceHref('productivity')!}>{unlisted} more in your planner</a></p>}</section>;
 }
-export function DueList({groups:{today,tomorrow,week},totals,...list}:ListProps&Readonly<{groups:ReturnType<typeof dueGroups>;totals:DayTotals}>){
- return <><DueSection {...list} title="Today" href={workspaceHref('productivity',{view:'today'})!} group={today} empty="Nothing due today, and nothing carried over."><DayCounts totals={totals}/></DueSection>
-  <DueSection {...list} title="Tomorrow" href={workspaceHref('productivity',{view:'day',date:tomorrow.from})!} group={tomorrow} empty="Nothing due tomorrow."/>
-  <DueSection {...list} title="Next 7 days" group={week} empty="Nothing more in the next 7 days."/></>;
+// Without `totals` the planner has not answered. Only days with an event are then shown, and nothing is said to be free.
+export function DueList({groups:{today,tomorrow,week},totals,planner,...list}:ListProps&Readonly<{groups:DueGroups;totals:DayTotals|null;planner:boolean}>){
+ const shown=(group:DueGroup)=>totals!==null||group.rows.length>0,empty=(text:string)=>totals&&text,link=(focus:Parameters<typeof workspaceHref>[1])=>planner?workspaceHref('productivity',focus)!:undefined;
+ return <>{shown(today)&&<DueSection {...list} title="Today" href={link({view:'today'})} group={today} empty={empty('Nothing due today, and nothing carried over.')}>{totals&&<DayCounts totals={totals}/>}</DueSection>}
+  {shown(tomorrow)&&<DueSection {...list} title="Tomorrow" href={link({view:'day',date:tomorrow.from})} group={tomorrow} empty={empty('Nothing due tomorrow.')}/>}
+  {shown(week)&&<DueSection {...list} title="Next 7 days" group={week} empty={empty('Nothing more due in the next 7 days.')}/>}</>;
 }
 // Confirmed changes are only spoken, because the row already shows them. Anything else is said in words and stays.
 export function TaskNotice({tasks,state:{phase,title:stored,last,unknown,unreached},cleared}:{tasks:TaskActions;state:TaskActionState;cleared:boolean}){

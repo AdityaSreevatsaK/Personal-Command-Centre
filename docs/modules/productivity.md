@@ -25,7 +25,7 @@ Task, goal and milestone titles in the planner show bold, italic, code and links
 - A task with a due date can repeat daily, on chosen weekdays, monthly or yearly, every 1 to 99 periods, with an optional end date. Goals do not repeat. `packages/shared-core/recurrence.ts` does the calendar arithmetic on IST dates and keeps the time of day.
 - A series is one record with one open occurrence. Completing it moves the same record to the first scheduled date after both today and its current date, so missed dates do not pile up and one revision check prevents a second move. It completes for good when the schedule has ended. No completed copy is kept for each occurrence, so a series uses one of the 200 records allowed per kind.
 - Month ends clamp (31 January, 28 February, 31 March). Changing the due date or the pattern restarts the schedule from the new date. Choosing Never stops it; deleting the task removes the series, and restoring it brings the series back.
-- The planner export leaves repeating tasks out. Week ahead marks later repeats of the tasks it already lists due today or in the next seven days.
+- The planner export leaves repeating tasks out. The homepage's [What is due](../engineering/homepage-design.md#what-is-due) names the next repeat of the tasks it already lists, when that falls within seven days.
 - Storage is an optional `repeat` value in the existing task payload, with no migration. A release older than this one cannot list a planner that holds a repeating task. Before rolling back, set every repeating task to Never.
 
 ## Migration and acceptance

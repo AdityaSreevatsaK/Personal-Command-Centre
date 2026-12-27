@@ -1,4 +1,7 @@
+import {calendarDates,eventCoversDay,type CalendarEvent} from '../../../../../packages/shared-core/calendar';
 import {DAILY_PRIORITIES_HORIZON,comparePriorities,indiaDateKey,type DailyPriorities,type DeadlinePriority,type DoneTask} from '../../../../../packages/shared-core/daily-overview';
+import {occurrenceOn} from '../../../../../packages/shared-core/recurrence';
+import {festivalTitle} from '../intelligence/festival-year-model';
 import {repeatsOn} from '../productivity/planner-focus';
 import type {TaskResult} from '../productivity/task-actions';
 // What is open, and what was finished today, each in its own place. `next` is the date a ticked
@@ -9,7 +12,7 @@ export type DayRow=DeadlinePriority&Readonly<{doneAt:string|null;next:string|nul
 export type FirstTask=Readonly<{id:string;item:DeadlinePriority|null}>;
 export type DayTotals=Readonly<{carried:number;open:number;done:number;cleared:boolean}>;
 type Summary=Pick<DailyPriorities,'overdue'|'today'|'done'|'carried'>;
-const DAY=86400000,SHOWN=5;
+const SHOWN=5,EVENTS=4;
 const dayOf=(due:string)=>indiaDateKey(Date.parse(due)),keyOf=(item:Readonly<{kind:string;id:string}>)=>item.kind+':'+item.id;
 // A ticked repeating task is open again on its next date, so the reply never lists it as
 // finished. This page knows of it until it is reloaded.
@@ -24,9 +27,37 @@ export function firstInReply(data:DailyPriorities,id:string):DeadlinePriority|nu
  if([...data.upcoming.items,...(data.done?.items??[])].some(its))return null;
  return held.find(its)??(data.overdue.total+data.today.total===held.length?null:undefined);
 }
-// `rows` holds every row. `unlisted` counts what the reply left out, and `repeats` says that an
-// empty group still has later repeats of listed tasks, which only Week ahead shows.
-export type DueGroup=Readonly<{from:string;to:string;rows:readonly DayRow[];unlisted:number;repeats:boolean}>;
+// A calendar event stands once, on its first day still ahead (`date`). `at` places it among the
+// tasks: its start, or the beginning of that day when it lasts all day or began earlier.
+export type EventRow=Readonly<{kind:'event';id:string;date:string;at:string;event:CalendarEvent;extra?:true}>;
+// The next later date of a listed repeating task. It is not open yet, so it cannot be ticked.
+export type RepeatRow=Readonly<{id:string;title:string;due:string;repeat:string}>;
+export type DueFestival=Readonly<{id:string;title:string;date:string}>;
+// `rows` holds every row, and `unlisted` counts what the planner's reply left out. `again` says that
+// a repeat named in an earlier group comes round here too.
+export type DueGroup=Readonly<{from:string;to:string;rows:readonly (DayRow|EventRow)[];repeats:readonly RepeatRow[];festivals:readonly DueFestival[];again:boolean;unlisted:number}>;
+export type DueGroups=Readonly<{today:DueGroup;tomorrow:DueGroup;week:DueGroup}>;
+const startOf=(date:string)=>new Date(date+'T00:00:00+05:30').toISOString();
+function eventRows(events:readonly CalendarEvent[],dates:readonly string[]):readonly EventRow[]{
+ return events.flatMap((event,index):EventRow[]=>{
+  const date=dates.find(day=>eventCoversDay(event,day));if(date===undefined)return [];
+  const start=startOf(date);
+  return [{kind:'event',id:String(index),date,at:event.allDay||event.start<start?start:event.start,event}];
+ });
+}
+// Events have places of their own, so a busy calendar never hides a task. The first to have ended give way first.
+function shownEvents(events:readonly EventRow[],now:number):ReadonlySet<EventRow>{
+ if(events.length<=EVENTS+1)return new Set(events);
+ const over=events.filter(({event})=>!event.allDay&&Date.parse(event.end)<=now);
+ return new Set([...events.filter(row=>!over.includes(row)),...over.reverse()].slice(0,EVENTS));
+}
+const placeOf=(row:DayRow|EventRow)=>row.kind==='event'?row.at:row.due;
+// In order of time, with last night's first task leading. A task without a time is due at the
+// end of its day, so it follows that day's events.
+function inOrder(a:DayRow|EventRow,b:DayRow|EventRow):number{
+ const leads=(row:DayRow|EventRow)=>Number(row.kind!=='event'&&row.first===true),x=placeOf(a),y=placeOf(b);
+ return leads(b)-leads(a)||(x<y?-1:x>y?1:a.kind==='event'?(b.kind==='event'?0:-1):b.kind==='event'?1:comparePriorities(a,b));
+}
 // Keeps the earliest rows of a long group. Carried-over work never takes every place from what is due today.
 function shownRows(open:readonly DayRow[],today:string):ReadonlySet<DayRow>{
  // One more is no longer than the button that would offer it.
@@ -36,9 +67,11 @@ function shownRows(open:readonly DayRow[],today:string):ReadonlySet<DayRow>{
 }
 // Three groups by the day in India: today with whatever is carried over, tomorrow, and the days
 // after it up to seven days from today. An open item has one date, so it is in one group only. A
-// repeating task ticked today is there twice, as finished and as open on its next date.
-export function dueGroups(data:Summary&Pick<DailyPriorities,'upcoming'|'milestones'>,results:readonly TaskResult[],now:number,first:FirstTask|null=null):Readonly<{today:DueGroup;tomorrow:DueGroup;week:DueGroup}>{
- const day=(offset:number)=>indiaDateKey(now+offset*DAY),today=day(0),held=[...data.overdue.items,...data.today.items];
+// repeating task ticked today is there twice, as finished and as open on its next date. Without
+// a planner reply only the events and festivals are placed.
+const noReply:Summary&Pick<DailyPriorities,'upcoming'|'milestones'>={overdue:{total:0,items:[]},today:{total:0,items:[]},upcoming:{total:0,items:[]},milestones:{total:0,items:[]}};
+export function dueGroups(reply:typeof noReply|null,results:readonly TaskResult[],now:number,first:FirstTask|null=null,{events=[],festivals=[]}:Readonly<{events?:readonly CalendarEvent[]|undefined;festivals?:readonly DueFestival[]|undefined}>={}):DueGroups{
+ const data=reply??noReply,dates=calendarDates(now,DAILY_PRIORITIES_HORIZON+1),today=dates[0]!,held=[...data.overdue.items,...data.today.items];
  const steps=new Map(data.milestones.items.map(({goalId,title,remaining})=>[goalId,{title,remaining}])),open=new Map<string,DayRow>(),done=new Map<string,DayRow>();
  for(const item of [...(first?.item?[first.item]:[]),...held,...data.upcoming.items]){
   const step=item.kind==='goal'?steps.get(item.id):undefined;
@@ -58,11 +91,15 @@ export function dueGroups(data:Summary&Pick<DailyPriorities,'upcoming'|'mileston
  }
  // It leads only while it is still on today's list, ticked or not.
  const leads=(row:DayRow)=>row.kind==='task'&&row.id===first?.id&&dayOf(row.due)<=today;
- const all=[...open.values(),...done.values()].map((row):DayRow=>leads(row)?{...row,first:true}:row).sort((a,b)=>Number(b.first??false)-Number(a.first??false)||comparePriorities(a,b));
+ const all=[...eventRows(events,dates),...[...open.values(),...done.values()].map((row):DayRow=>leads(row)?{...row,first:true}:row)].sort(inOrder);
+ // Once each, however often the task comes round in these days; the row says how often that is.
+ const repeats=[...open.values()].flatMap((row):RepeatRow[]=>{const date=dates.find(day=>repeatsOn(row,day,now));return date&&row.repeat?[{id:row.id,title:row.title,due:occurrenceOn(row.due,date),repeat:row.repeat}]:[];}).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:0);
+ const named=festivals.map(({id,title,date})=>({id,title:festivalTitle({id,title}),date})).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
  const group=(start:number,end:number,unlisted:number):DueGroup=>{
-  const from=day(start),to=day(end),rows=all.filter(row=>dayOf(row.due)<=to&&(start===0||dayOf(row.due)>=from)),shown=shownRows(rows.filter(row=>row.doneAt===null),today);
-  const dates=Array.from({length:end-start+1},(_,i)=>day(start+i));
-  return {from,to,unlisted,rows:rows.map(row=>row.doneAt!==null||shown.has(row)?row:{...row,extra:true}),repeats:rows.length===0&&[...open.values()].some(row=>dates.some(date=>repeatsOn(row,date,now)))};
+  const from=dates[start]!,to=dates[end]!,within=(date:string)=>date<=to&&(start===0||date>=from),rows=all.filter(row=>within(dayOf(placeOf(row))));
+  const shown=shownRows(rows.filter(row=>row.kind!=='event').filter(row=>row.doneAt===null),today),listed=shownEvents(rows.filter(row=>row.kind==='event'),now);
+  return {from,to,unlisted,rows:rows.map(row=>(row.kind==='event'?listed.has(row):row.doneAt!==null||shown.has(row))?row:{...row,extra:true}),
+   repeats:repeats.filter(row=>within(dayOf(row.due))),again:repeats.some(row=>dayOf(row.due)<from&&dates.slice(start,end+1).some(date=>repeatsOn(row,date,now))),festivals:named.filter(({title,date},index)=>date>=from&&date<=to&&named.findIndex(x=>x.date===date&&x.title===title)===index)};
  };
  const added=first?.item&&!held.some(item=>keyOf(item)===keyOf(first.item!))?1:0;
  return {today:group(0,0,data.overdue.total+data.today.total-held.length-added),tomorrow:group(1,1,0),week:group(2,DAILY_PRIORITIES_HORIZON,data.upcoming.total-data.upcoming.items.length)};
