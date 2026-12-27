@@ -74,7 +74,9 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
  }
  async function reconcile(attemptKey:string,signal:AbortSignal):Promise<AttemptReply>{
   const unresolved=():AttemptReply=>({attemptKey,outcome:'unresolved'});
-  try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor();return attemptReply(scope,attemptKey,await call('/api/v1/launcher/reconcile',{method:'POST',headers:{...WITH_SHORTCUTS,'Content-Type':'application/json'},body:JSON.stringify({attemptKey})},scope,signal))??unresolved();}catch{return unresolved();}
+  try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor(),reply=attemptReply(scope,attemptKey,await call('/api/v1/launcher/reconcile',{method:'POST',headers:{...WITH_SHORTCUTS,'Content-Type':'application/json'},body:JSON.stringify({attemptKey})},scope,signal));
+   // Told apart from a check without an answer: here the server did look, and has no record of the save.
+   return reply?.outcome==='unresolved'?{attemptKey,outcome:'unrecorded'}:reply??unresolved();}catch{return unresolved();}
  }
  // Icons are read by their own store. Saving them keeps the full scope check of every write.
  async function saveIcons(changes:readonly IconChange[],signal:AbortSignal):Promise<IconReply>{

@@ -3,6 +3,7 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {DatabaseSync}=require('node:sqlite'),{tmpdir}=require('node:os');
 const {createOwnerPrimaryGateway,parseOwnerPrimaryGatewayPolicy}=require('../.build/apps/api/src/core/owner-primary-gateway');
+const {quickWaits}=require('../packages/testing/quick-waits.cjs');
 const origin='https://fixture.pages.dev',owner='fixture-owner',recipient='fixture-recipient',csrf='s'.repeat(32);
 const mig=n=>fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot',n),'utf8');
 const cfg=JSON.stringify({mode:'owner-read-only',origin,ownerId:owner,subject:'fixture-subject',recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1});
@@ -159,4 +160,54 @@ test('link icons: optional table, owner-only writes, image bytes only, exact-add
  a.equal(parseIconFile([{url:'https://example.invalid/',icon:good,label:'x'}]),null);a.equal(parseIconFile({}),null);
  const plan=planIcons(d,parseIconFile([{url:'https://example.invalid',icon:good},{url:'https://example.invalid/',icon:good},{url:'https://example.invalid/B',icon:good}]));
  a.deepEqual([plan.matches.map(x=>x.link.id),plan.unmatched,plan.repeated],[['l'],['https://example.invalid/B'],1]);
+});
+// The page's own clients on the real server code. `via` stands in for the network: it may lose or refuse a request.
+async function page(t,f,via=(_write,_path,go)=>go()){
+ const web='../.build/apps/web/src/modules/',{createSessionClient}=require(web+'workspace/session-client'),{createGatewayHost,openGatewayViews}=require(web+'gateway/gateway-host'),{createGatewayTransport}=require(web+'gateway/transport');
+ const names={getApplicationScope:'scope',getApplicationDirectory:'directory'},expiresAtMs=f.context.scopeExpiresAtMs,sent=[];
+ const transport=async(path,init)=>{const write=!['GET',undefined].includes(init.method)&&!path.endsWith('/reconcile');if(write)sent.push(path);return via(write,path,async()=>{
+  if(path==='/api/v1/auth/session')return Response.json({authenticated:true,csrf,expiresAtMs});
+  if(path==='/api/v1/session/getSessionScope')return Response.json({ok:true,data:{csrf,expiresAtMs,capabilities:['gateway','gateway-shortcuts']}});
+  const h=new Headers(init.headers),p=path.replace('/api/v1/launcher/',''),rev=h.get('If-Match');
+  const r=await f.call(names[p]??p,init.method,init.body===undefined?undefined:JSON.parse(init.body),h.get('Idempotency-Key')??undefined,rev?Number(rev.slice(1,-1)):undefined,h.has('X-PCC-Include')?{'X-PCC-Include':'shortcuts'}:{});
+  return Response.json(r.body,{status:r.status});
+ });};
+ const session=createSessionClient(transport);await session.verify();const host=createGatewayHost(session,session.getSnapshot().instanceKey,transport),opening=await host.open(new AbortController().signal),bound=host.bind(opening.scope);
+ const views=openGatewayViews(createGatewayTransport(bound.directory,transport),bound.shortcuts,opening.first,transport);t.after(()=>{views.dispose();session.dispose();});
+ const state=()=>{const d=views.controller.getSnapshot(),s=views.shortcuts.getSnapshot();return [d.writeBlocked,d.notice,s.blocked,s.notice];};
+ return {...views,sent,state,labels:()=>views.controller.getSnapshot().directory.categories.map(x=>x.label)};
+}
+const clear=[false,'',false,''],lost=()=>{throw new TypeError('Failed to fetch');},busy=()=>Response.json({ok:false},{status:503}),limit=()=>new Response('<html>limit</html>',{status:503,headers:{'Content-Type':'text/html'}});
+test('a save without an answer is found or called not saved, once, and the page can save again',async t=>{
+ quickWaits(t);const f=await fixture(t),create=label=>({kind:'createCategory',label,order:0}),rows=()=>f.db().prepare("SELECT COUNT(*) n FROM gateway_directory_rows").get().n;
+ let fail=null;const p=await page(t,f,async(write,_path,go)=>write&&fail?fail(go):go());
+ fail=async go=>{await go();lost();};a.deepEqual(await p.controller.mutate(create('Stored')),{ok:true});a.deepEqual([p.state(),p.labels(),rows(),p.sent.length],[clear,['Stored'],1,1]);
+ for(const [i,answer] of [busy,limit,lost].entries()){
+  p.sent.length=0;fail=answer;a.deepEqual(await p.controller.mutate(create('Never '+i)),{ok:false,code:'UNSAVED'});a.deepEqual([p.state(),rows(),p.sent.length],[clear,i+1,1]);
+  fail=null;a.deepEqual(await p.controller.mutate(create('Again '+i)),{ok:true});a.equal(rows(),i+2);
+ }
+});
+test('an old page: other rows do not matter, a changed item is refused with its reason, and nothing newer is overwritten',async t=>{
+ const f=await fixture(t),ok=async(...args)=>(await f.call(...args)).body.data.snapshot;
+ const cat=(await ok('categories','POST',{label:'Reference',order:0},'cat1')).projection.categories[0],fields={label:'Example',url:'https://example.invalid/',order:0,categoryId:cat.id},link=(await ok('links','POST',fields,'link1')).projection.links[0];
+ const p=await page(t,f),mine={kind:'editLink',id:link.id,revision:1,...fields,label:'Mine'};
+ await ok('categories','POST',{label:'Added elsewhere',order:1},'cat2');await ok('links/'+link.id,'PATCH',{...fields,label:'Theirs'},'edit1',1);
+ // The star and the edit both name the older link. Neither lands on the newer one, and each brings the newer list.
+ await p.shortcuts.submit({kind:'toggle-favourite',link:{id:link.id,revision:1}});a.match(p.state()[3],/was not saved/);for(let i=0;i<200&&p.labels().length<2;i++)await new Promise(r=>setImmediate(r));a.deepEqual(p.labels(),['Reference','Added elsewhere']);
+ a.deepEqual(await p.controller.mutate(mine),{ok:false,code:'PRECONDITION_FAILED'});a.deepEqual([p.controller.getSnapshot().directory.links[0].label,...p.state().slice(0,2)],['Theirs',false,'']);
+ await ok('links/'+link.id,'DELETE',undefined,'delete1',2);a.deepEqual(await p.controller.mutate({...mine,revision:2}),{ok:false,code:'NOT_FOUND'});
+ a.deepEqual(await p.controller.mutate({kind:'createCategory',label:'New',order:2}),{ok:true});
+});
+test('opening a link never blocks the page or says anything, whatever becomes of its record',async t=>{
+ quickWaits(t);const f=await fixture(t),ok=async(...args)=>(await f.call(...args)).body.data,cat=(await ok('categories','POST',{label:'Reference',order:0},'cat1')).snapshot.projection.categories[0];
+ const link=(await ok('links','POST',{label:'Example',url:'https://example.invalid/',order:0,categoryId:cat.id},'link1')).snapshot.projection.links[0],ref={id:link.id,revision:1},launch={kind:'launch',link:ref},star={kind:'toggle-favourite',link:ref};
+ let fail=null;const p=await page(t,f,async(write,_path,go)=>write&&fail?fail(go):go()),seen=new Set(),note=()=>seen.add(JSON.stringify(p.state()));p.shortcuts.subscribe(note);p.controller.subscribe(note);
+ for(const answer of [async go=>{await go();lost();},busy,limit,lost]){p.sent.length=0;fail=answer;await p.shortcuts.submit(launch);a.equal(p.sent.length,1);}
+ fail=null;await p.shortcuts.submit(launch);a.deepEqual([...seen],[JSON.stringify(clear)]);
+ // The next star works at once, though launches here and in another tab have moved the saved revision on.
+ await ok('shortcuts','PUT',launch,'other-tab',(await ok('shortcuts')).preferences.revision);await p.shortcuts.submit(star);a.deepEqual(p.state(),clear);a.deepEqual((await ok('shortcuts')).preferences.favourites,[ref]);
+ // A save made while a launch is still on its way waits for it, so neither pushes the other out.
+ const [,saved]=await Promise.all([p.shortcuts.submit(launch),p.controller.mutate({kind:'createCategory',label:'Next',order:1})]);a.deepEqual([saved,p.state()],[{ok:true},clear]);
+ // A star that another tab has already changed is not flipped back.
+ const now=(await ok('shortcuts')).preferences.revision;await ok('shortcuts','PUT',star,'other-star',now);await p.shortcuts.submit(star);a.deepEqual((await ok('shortcuts')).preferences.favourites,[]);a.match(p.state()[3],/was not saved/);
 });

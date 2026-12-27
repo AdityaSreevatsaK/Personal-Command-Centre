@@ -1,6 +1,7 @@
 const {test}=require('node:test');const a=require('node:assert/strict');
 const {createSessionClient,UNANSWERED_LIMIT_MS}=require('../.build/apps/web/src/modules/workspace/session-client');
 const {createPreferencesClient}=require('../.build/apps/web/src/modules/workspace/preferences-client');
+const {quickWaits}=require('../packages/testing/quick-waits.cjs');
 const csrf='A'.repeat(43),now=100000,expiresAtMs=now+600000;
 function harness(){let capabilities=['gateway','health'],token=csrf,deadline=expiresAtMs,meStatus=200,signed=true,serial=0;const calls=[];
  const transport=async(path,init)=>{calls.push({path,init});a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');// The recheck must see a redirect as the answer it is; everything else refuses one. No request follows it.
@@ -109,4 +110,17 @@ test('a page left alone asks again by itself, and closes itself at the limit',as
  const before=f.checks;await spend(60000);a.equal(f.checks,before,'nothing is asked while all is well');
  f.reply=f.down;await a.rejects(f.check(),unreached);await spend(179000);a.equal(f.open(),true);a.ok(f.checks-before<=20);await spend(1000);a.equal(f.open(),false);
  const last=f.checks;await spend(30000);a.equal(f.checks,last);
+});
+test('a theme save without an answer is looked up, not sent again, and ends as saved, not saved or changed elsewhere',async t=>{
+ quickWaits(t);const token='A'.repeat(43),deadline=Date.now()+600000;let stored={theme:'light',density:'comfortable',revision:1},patches=0,patch,down=false;
+ const s=createSessionClient(async(path,init)=>{
+  if(path.endsWith('/session'))return Response.json({authenticated:true,csrf:token,expiresAtMs:deadline});
+  if(path.endsWith('/getSessionScope'))return Response.json({ok:true,data:{capabilities:[],csrf:token,expiresAtMs:deadline,preferencesWritable:true}});throw Error('unexpected');});
+ t.after(()=>s.dispose());await s.verify();
+ const p=createPreferencesClient(s,s.getSnapshot().instanceKey,()=>true,async(_path,init)=>{if(init.method==='PATCH'){patches++;return patch(JSON.parse(init.body));}if(down)return new Response(null,{status:503});return Response.json({ok:true,data:stored});});t.after(()=>p.dispose());await p.refresh();
+ const save=async(answer,theme='dark')=>{patch=answer;patches=0;await p.change({theme,density:'comfortable'},p.getSnapshot().preferences.revision);a.equal(patches,1);const x=p.getSnapshot();return [x.preferences?.theme,x.preferences?.revision,x.writeBlocked,x.notice];};
+ a.deepEqual(await save(next=>{stored={...next,revision:2};throw new TypeError('Failed to fetch');}),['dark',2,false,'']);
+ a.deepEqual(await save(()=>new Response(null,{status:503}),'light'),['dark',2,false,'Your settings were not saved. Try again.']);
+ a.match((await save(()=>{stored={...stored,density:'compact',revision:3};return new Response(null,{status:412});},'light'))[3],/changed somewhere else/);a.equal(p.getSnapshot().preferences.revision,3);
+ down=true;const [theme,,blocked,notice]=await save(()=>new Response(null,{status:503}),'light');a.deepEqual([theme,blocked],[undefined,true]);a.match(notice,/could not find out/);
 });
