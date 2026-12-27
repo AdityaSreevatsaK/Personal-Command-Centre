@@ -27,10 +27,11 @@ function decode(x:unknown,now:number):Readonly<{csrf:string;expiresAtMs:number}>
 }
 export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,newKey=()=>crypto.randomUUID(),verifyTimeoutMs=15000,steady=()=>performance.now()){
  let credential:Credential|null=null,closed=false,operation:AbortController|null=null,timer:ReturnType<typeof setTimeout>|null=null,verifying:Promise<void>|null=null;
- // The oldest check without an answer since the last success. Both clocks are kept: the wall clock runs on
- // while the device sleeps, and the steady one cannot be set.
+ // Both clocks are kept: the wall clock runs on while the device sleeps, and the steady one cannot be set.
  type Sent=Readonly<{order:number;wall:number;steady:number}>;
- let silence:Sent|null=null,rechecks=0,sent=0,answered=0,watch:ReturnType<typeof setTimeout>|null=null;
+ // Every check without an answer that was sent after the newest successful one, oldest first. The limit runs
+ // from the first. The list is dropped when the workspace closes, so it never holds more than the limit's worth.
+ let silence:readonly Sent[]=[],rechecks=0,sent=0,answered=0,watch:ReturnType<typeof setTimeout>|null=null;
  function silentFor(since:Sent){const wall=clock()-since.wall,run=steady()-since.steady;return wall<run-CLOCK_SLACK_MS?Infinity:Math.max(wall,run);}
  // Only callers queued before the same network dispatch share a fresh scope check.
  // A later pre/post check must never join an already-dispatched request.
@@ -40,25 +41,29 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  function cancelScopeBatches(){queued=null;for(const b of scopeBatches){b.abort.abort();for(const w of [...b.waiters])w.finish(false);}scopeBatches.clear();}
  let snapshot:SessionState=Object.freeze({status:'checking',instanceKey:null,expiresAtMs:null,capabilities:Object.freeze([]),notice:'',closesAtMs:null});
  const listeners=new Set<()=>void>();
- function emit(status:SessionState['status'],notice=''){snapshot=Object.freeze({...(credential?.displayName===undefined?{}:{displayName:credential.displayName}),status,instanceKey:credential?.instanceKey??null,expiresAtMs:credential?.expiresAtMs??null,capabilities:credential?.capabilities??Object.freeze([]),notice,closesAtMs:silence?silence.wall+UNANSWERED_LIMIT_MS:null});for(const fn of listeners)fn();}
+ function emit(status:SessionState['status'],notice=''){snapshot=Object.freeze({...(credential?.displayName===undefined?{}:{displayName:credential.displayName}),status,instanceKey:credential?.instanceKey??null,expiresAtMs:credential?.expiresAtMs??null,capabilities:credential?.capabilities??Object.freeze([]),notice,closesAtMs:silence[0]?silence[0].wall+UNANSWERED_LIMIT_MS:null});for(const fn of listeners)fn();}
  function clear(){credential=null;cancelScopeBatches();if(timer!==null)clearTimeout(timer);timer=null;endSilence();}
- function endSilence(){silence=null;rechecks=0;if(watch!==null)clearTimeout(watch);watch=null;}
+ function endSilence(){silence=[];rechecks=0;if(watch!==null)clearTimeout(watch);watch=null;}
  function retire(status:'anonymous'|'unavailable',notice:string){operation?.abort();operation=null;clear();emit(status,notice);}
  function current(key:string){if(closed||credential?.instanceKey!==key)return false;if(credential.expiresAtMs<=clock()){retire('anonymous','Session expired. Sign in again.');return false;}
-  if(silence&&silentFor(silence)>=UNANSWERED_LIMIT_MS){retire('unavailable','The server could not be reached for 3 minutes, so this workspace was closed.');return false;}return true;}
+  if(silence[0]&&silentFor(silence[0])>=UNANSWERED_LIMIT_MS){retire('unavailable','The server could not be reached for 3 minutes, so this workspace was closed.');return false;}return true;}
  function schedule(key:string){if(!current(key))return;timer=setTimeout(()=>{if(current(key))schedule(key);},Math.min(2147483647,Math.max(1,credential!.expiresAtMs-clock())));}
- // Failures only ever move the start of the silence back, never forward, so they cannot extend the limit.
+ // A failure can only move the start of the silence back, never forward, so it cannot extend the limit.
  function unanswered(check:Sent,key:string){
-  if(check.order<answered||silence&&silence.order<=check.order)return;
-  const first=!silence;silence=check;emit('ready');if(first&&silence===check)pace(key);
+  if(check.order<answered)return;
+  const first=!silence[0];silence=[...silence,check].sort((a,b)=>a.order-b.order);if(silence[0]!==check)return;
+  emit('ready');if(first&&silence[0]===check)pace(key);
  }
  function pace(key:string){
-  if(!silence)return;
-  watch=setTimeout(()=>{if(!current(key)||!silence)return;recheck();pace(key);},Math.max(1,Math.min(UNANSWERED_LIMIT_MS-silentFor(silence),RECHECK_MS[rechecks++]??RECHECK_LATER_MS)));
+  if(!silence[0])return;
+  watch=setTimeout(()=>{if(!current(key)||!silence[0])return;recheck();pace(key);},Math.max(1,Math.min(UNANSWERED_LIMIT_MS-silentFor(silence[0]),RECHECK_MS[rechecks++]??RECHECK_LATER_MS)));
  }
- // Only a check sent after the silence began ends it.
- function succeeded(check:Sent){answered=Math.max(answered,check.order);if(silence&&check.order>silence.order){endSilence();emit('ready');}}
- function recheck(){const key=credential?.instanceKey;if(silence&&key&&current(key))void verifyCurrent(key,new AbortController().signal).catch(()=>{});}
+ // A success settles only the checks sent before it. A newer one without an answer keeps the limit, from its own time.
+ function succeeded(check:Sent){
+  answered=Math.max(answered,check.order);if(!silence[0]||check.order<silence[0].order)return;
+  silence=silence.filter(lost=>lost.order>check.order);if(!silence[0])endSilence();emit('ready');
+ }
+ function recheck(){const key=credential?.instanceKey;if(silence[0]&&key&&current(key))void verifyCurrent(key,new AbortController().signal).catch(()=>{});}
  const call=(path:string,init:RequestInit)=>transport(path,{redirect:'error',...init,credentials:'same-origin',cache:'no-store'});
  function verify():Promise<void>{
   if(closed||snapshot.status==='signing-out')return Promise.resolve();

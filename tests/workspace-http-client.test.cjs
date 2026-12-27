@@ -94,6 +94,14 @@ test('three minutes without a successful check close the workspace, however ofte
  const late=await silent();let send;late.reply=()=>new Promise(r=>{send=r;});const waiting=late.check();await Promise.resolve();late.pass(UNANSWERED_LIMIT_MS);send(late.me());a.equal(await waiting,false);shut(late);
  const back=await silent();back.pass(170000);back.reply=()=>back.me();a.equal(await back.check(),true);back.pass(170000);back.reply=back.down;await a.rejects(back.check(),unreached);back.pass(170000);a.equal(back.session.current(back.key),true);
 });
+test('a late answer to an older check does not end the limit while a newer check is unanswered',async t=>{
+ const f=await dropping(t);let send;
+ f.reply=f.down;await a.rejects(f.check(),unreached);
+ f.pass(1000);f.reply=()=>new Promise(r=>{send=r;});const slow=f.check();await Promise.resolve();
+ f.pass(1000);f.reply=f.down;await a.rejects(f.check(),unreached);
+ send(f.me());a.equal(await slow,true);a.equal(f.session.getSnapshot().closesAtMs,now+2000+UNANSWERED_LIMIT_MS,'the limit runs from the newer check');
+ f.pass(UNANSWERED_LIMIT_MS-1);a.equal(f.session.current(f.key),true);f.pass(1);a.equal(f.session.current(f.key),false);a.match(f.session.getSnapshot().notice,/3 minutes/);
+});
 test('a page left alone asks again by itself, and closes itself at the limit',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const f=await dropping(t),spend=async ms=>{for(let i=0;i<ms/1000;i++){f.pass(1000);t.mock.timers.tick(1000);await new Promise(r=>setImmediate(r));}};
