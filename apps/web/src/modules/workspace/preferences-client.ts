@@ -1,4 +1,5 @@
 import {noAnswer} from '../../core/scoped-read';
+import {settleWrite,steadyNow} from '../../core/settle-write';
 import {boundedJson,type SessionClient} from './session-client';
 import {workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
 import {showToast} from '../../core/toast-store';
@@ -33,20 +34,34 @@ export function createPreferencesClient(session:SessionClient,instanceKey:string
  function start(){const a=new AbortController();active=a;busy=true;notice='';publish();return a;}
  function finish(a:AbortController){if(active!==a)return;active=null;busy=false;publish();}
  const call=(init:RequestInit)=>transport((init.method==='PATCH'?workspaceOperations.updatePreferences:workspaceOperations.getPreferences).path,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
+ // The saved values, checked before and after. Null when the session has ended or the caller left.
+ async function read(a:AbortController):Promise<WorkspacePreferences|null>{
+  if(!await session.verifyCurrent(instanceKey,a.signal)||!current(a))return null;
+  const r=await call({method:'GET',signal:a.signal});if(!current(a))return null;
+  if(r.status===401||r.status===403){session.invalidate(instanceKey);return null;}
+  if(r.status!==200)throw Error('UNAVAILABLE');const result=decode(await boundedJson(r),r.headers.get('ETag'));
+  if(!result||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');return result;
+ }
  async function refresh(){
   if(closed||busy||!session.current(instanceKey))return;const a=start();prefs=null;publish();
   try{for(let attempt=0;;attempt++){
-   try{if(!await session.verifyCurrent(instanceKey,a.signal)||!current(a))return;
-    const r=await call({method:'GET',signal:a.signal});if(!current(a))return;
-    if(r.status===401||r.status===403){session.invalidate(instanceKey);return;}
-    if(r.status!==200)throw Error('UNAVAILABLE');const result=decode(await boundedJson(r),r.headers.get('ETag'));
-    if(!result||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');prefs=result;notice=permitted()?'Saved preferences loaded.':'Preferences are read-only.';return;
+   try{const result=await read(a);if(!result)return;prefs=result;notice=permitted()?'Saved preferences loaded.':'Preferences are read-only.';return;
    }catch(error){
     const delay=RETRY_DELAYS[attempt];if(!current(a))return;
     if(delay===undefined){prefs=null;notice=noAnswer(error)?'The server could not be reached, so your saved preferences are not shown.':'Preferences unavailable.';return;}
     await pause(delay,a.signal);if(!current(a))return;
    }
   }}finally{finish(a);}
+ }
+ // Reads what is saved after a save that was refused or got no answer, and says which of the two values it is.
+ // The save names the revision it replaces, so it can never land on top of a later one.
+ async function settle(next:Readonly<Omit<WorkspacePreferences,'revision'>>,expected:number,refused:boolean,a:AbortController){
+  const found=await settleWrite(async settled=>{const now=await read(a);return now&&(refused||settled||now.revision!==expected)?now:null;},steadyNow(),a.signal);
+  if(!current(a))return;
+  prefs=found;
+  if(!found)notice='We could not find out whether your settings were saved. Open settings and choose Reload saved settings.';
+  else if(!refused&&found.theme===next.theme&&found.density===next.density)showToast('Preferences saved.');
+  else notice=found.revision===expected?'Your settings were not saved. Try again.':'Your settings were changed somewhere else, so this change was not saved.';
  }
  // Never optimistically claim persistence or replay an uncertain PATCH.
  async function change(next:Readonly<Omit<WorkspacePreferences,'revision'>>,expectedRevision:number):Promise<void>{
@@ -59,12 +74,16 @@ export function createPreferencesClient(session:SessionClient,instanceKey:string
    const r=await call({method:'PATCH',headers:{'Content-Type':'application/json','If-Match':'"'+expectedRevision+'"','X-CSRF-Token':csrf},body:JSON.stringify(next),signal:a.signal});
    if(!current(a))return;
    if(r.status===401){session.invalidate(instanceKey);return;}
-   if(r.status===412){prefs=null;notice='Preferences changed elsewhere. Refresh before saving.';return;}
+   if(r.status===412){await settle(next,expectedRevision,true,a);return;}
    if(r.status!==200)throw Error('UNAVAILABLE');
    const saved=decode(await boundedJson(r),r.headers.get('ETag'));
    if(!saved||saved.theme!==next.theme||saved.density!==next.density||![expectedRevision,expectedRevision+1].includes(saved.revision)||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');
    prefs=saved;showToast('Preferences saved.');
-  }catch(error){if(current(a)&&!sent&&noAnswer(error))notice='The server could not be reached, so nothing was changed. Try again.';else if(current(a)){prefs=null;notice='Save could not be confirmed. Refresh preferences before another change.';}}finally{finish(a);}
+  }catch(error){
+   if(!current(a))return;
+   if(sent)await settle(next,expectedRevision,false,a);
+   else notice=noAnswer(error)?'The server could not be reached, so nothing was changed. Try again.':'Your settings were not saved. Try again.';
+  }finally{finish(a);}
  }
  return Object.freeze({getSnapshot:()=>snapshot,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},refresh,change,dispose:()=>{retire();unsubscribe();listeners.clear();}});
 }

@@ -9,6 +9,7 @@ const {shareQueued}=require('../.build/apps/web/src/core/share-queued');
 const {toastStore}=require('../.build/apps/web/src/core/toast-store');
 const {createCalendarClient,calendarView}=require('../.build/apps/web/src/modules/calendar/calendar-client');
 const {createWeatherClient,weatherStatus}=require('../.build/apps/web/src/modules/weather/weather-client');
+const {quickWaits}=require('../packages/testing/quick-waits.cjs');
 const scope={ownerId:'synthetic-owner',viewKey:'synthetic-view',authorityEpoch:1,visibility:'approved'};
 const SESSION='/api/v1/session/getSessionScope',ALL='/api/v1/launcher/getApplications',SCOPE='/api/v1/launcher/getApplicationScope',DIRECTORY='/api/v1/launcher/getApplicationDirectory',SHORTCUTS='/api/v1/launcher/shortcuts',ICONS='/api/v1/launcher/icons';
 const icon='data:image/png;base64,'+Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),Buffer.alloc(56)]).toString('base64');
@@ -94,21 +95,21 @@ test('an older server still needs the shortcuts read, which does not lock editin
  a.equal(shortcuts.adopt({preferences:{revision:10,favourites:[],recent:[]},admission:'clear'}),false);await pin;a.equal(shortcuts.getSnapshot().blocked,false);a.equal(controller.getSnapshot().status,'ready');
 });
 test('a save or star whose answer is lost is sent once, is not reported as saved, and is settled only by its receipt',async t=>{
- const RECEIPT='/api/v1/launcher/reconcile',site=library();let stored;const drop=path=>(usual,init)=>{const reply=site[path](usual,init);if(init.method==='GET')return reply;stored=reply;return Response.json({ok:false},{status:503});};
- const f=await open(t,{...site,[LINK]:drop(LINK),[SHORTCUTS]:drop(SHORTCUTS),[RECEIPT]:(_usual,init)=>({...stored,attemptKey:JSON.parse(init.body).attemptKey}),[SHORTCUTS+'/reconcile']:()=>stored}),{controller,shortcuts}=f.views;
- t.after(toastStore.subscribe(()=>{}));const saved=()=>toastStore.getSnapshot().map(x=>x.message);
+ quickWaits(t);const RECEIPT='/api/v1/launcher/reconcile',site=library();let stored,answers=false;const drop=path=>(usual,init)=>{const reply=site[path](usual,init);if(init.method==='GET')return reply;stored=reply;return Response.json({ok:false},{status:503});};
+ const f=await open(t,{...site,[LINK]:drop(LINK),[SHORTCUTS]:drop(SHORTCUTS),[RECEIPT]:(_usual,init)=>answers?{...stored,attemptKey:JSON.parse(init.body).attemptKey}:Response.json({ok:false},{status:503}),[SHORTCUTS+'/reconcile']:()=>answers?stored:Response.json({ok:false},{status:503})}),{controller,shortcuts}=f.views;
+ t.after(toastStore.subscribe(()=>{}));const saved=()=>toastStore.getSnapshot().map(x=>x.message),earlier=saved();
  for(let press=0;press<2;press++)a.deepEqual(await controller.mutate(edit),{ok:false,code:'UNAVAILABLE'});
  a.equal(f.count(LINK),1);a.deepEqual([controller.getSnapshot().writeBlocked,controller.getSnapshot().canReconcile,controller.getSnapshot().directory.links[0].label],[true,true,'Example']);
- await controller.reconcile();a.deepEqual([controller.getSnapshot().writeBlocked,controller.getSnapshot().directory.links[0].label,shortcuts.getSnapshot().preferences.favourites],[false,'Edited',[{id:'link-1',revision:2}]]);
- const confirmed=saved();for(let press=0;press<2;press++)await shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});
+ a.deepEqual(saved(),earlier);answers=true;await controller.reconcile();a.deepEqual([controller.getSnapshot().writeBlocked,controller.getSnapshot().directory.links[0].label,shortcuts.getSnapshot().preferences.favourites],[false,'Edited',[{id:'link-1',revision:2}]]);
+ const confirmed=saved();answers=false;for(let press=0;press<2;press++)await shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});
  a.equal(f.log.filter(x=>x.path===SHORTCUTS).length,1);a.deepEqual([shortcuts.getSnapshot().blocked,shortcuts.getSnapshot().canReconcile,shortcuts.getSnapshot().preferences.favourites.length],[true,true,1]);a.deepEqual(saved(),confirmed);
- await shortcuts.reconcile();a.deepEqual([shortcuts.getSnapshot().blocked,shortcuts.getSnapshot().preferences.favourites],[false,[]]);
+ answers=true;await shortcuts.reconcile();a.deepEqual([shortcuts.getSnapshot().blocked,shortcuts.getSnapshot().preferences.favourites],[false,[]]);
 });
 test('an old receipt answer that arrives after a newer star settles the save but leaves the star alone',async t=>{
- const RECEIPT='/api/v1/launcher/reconcile',site=library();let stored,release;const late=new Promise(r=>{release=r;});
- const f=await open(t,{...site,[LINK]:(usual,init)=>{stored=site[LINK](usual,init);return Response.json({ok:false},{status:503});},[RECEIPT]:async(_usual,init)=>{await late;return {...stored,attemptKey:JSON.parse(init.body).attemptKey};}}),{controller,shortcuts}=f.views;
+ quickWaits(t);const RECEIPT='/api/v1/launcher/reconcile',site=library();let stored,release,answers=false;const late=new Promise(r=>{release=r;});
+ const f=await open(t,{...site,[LINK]:(usual,init)=>{stored=site[LINK](usual,init);return Response.json({ok:false},{status:503});},[RECEIPT]:async(_usual,init)=>{if(!answers)return Response.json({ok:false},{status:503});await late;return {...stored,attemptKey:JSON.parse(init.body).attemptKey};}}),{controller,shortcuts}=f.views;
  a.equal((await controller.mutate(edit)).ok,false);await shortcuts.refresh();a.equal(shortcuts.getSnapshot().preferences.revision,6);
- const checking=controller.reconcile();await settle(()=>f.count(RECEIPT)===1);
+ answers=true;const before=f.count(RECEIPT),checking=controller.reconcile();await settle(()=>f.count(RECEIPT)===before+1);
  await shortcuts.submit({kind:'toggle-favourite',link:{id:'link-1',revision:2}});const newest=shortcuts.getSnapshot().preferences;a.deepEqual([newest.revision,newest.favourites],[7,[]]);
  release();await checking;a.equal(stored.shortcuts.preferences.revision,6);a.deepEqual(shortcuts.getSnapshot().preferences,newest);
  // The save itself is confirmed, and the page is told to read the shortcuts again.
@@ -237,7 +238,7 @@ test('Applications keeps its lists, shortcuts and session through a dropped conn
  a.equal(f.count(LINK)+f.count(SHORTCUTS),0);a.equal(f.session.getSnapshot().status,'ready');
  const shown=controller.getSnapshot(),stars=shortcuts.getSnapshot();a.deepEqual([shown.directory.links.length,shown.writeBlocked,shown.canReconcile,stars.blocked,stars.canReconcile],[1,false,false,false,false]);a.match(stars.notice,/could not be reached, so nothing was changed/);
  // Sent, then no answer: unknown, so only its original key may be checked.
- scopeLost=false;a.equal((await controller.mutate(edit)).code,'UNAVAILABLE');a.equal(f.count(LINK),1);a.equal(controller.getSnapshot().canReconcile,true);
+ quickWaits(t);scopeLost=false;a.equal((await controller.mutate(edit)).code,'UNAVAILABLE');a.equal(f.count(LINK),1);a.equal(controller.getSnapshot().canReconcile,true);
 });
 test('another scope closes Applications at once, even when the other check had no answer',async t=>{
  let moved=false;const f=await open(t,{[ALL]:()=>answer(),[SCOPE]:body=>moved?{...scope,authorityEpoch:2}:body(),[SESSION]:body=>{if(moved)throw new TypeError('Failed to fetch');return body();}});

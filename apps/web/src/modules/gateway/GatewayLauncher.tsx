@@ -1,5 +1,5 @@
 import React,{useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {httpsUrl,searchDirectory,LIMITS,type Category,type Link,type Command,type Directory,type Failure} from '../../../../api/src/modules/gateway/domain';
+import {httpsUrl,searchDirectory,LIMITS,type Category,type Link,type Command,type Directory} from '../../../../api/src/modules/gateway/domain';
 import {VIEWS,emptyShortcuts,changeShortcuts,pruneShortcuts,isFavourite,shortcutView,filterShortcutCategory,type ShortcutView} from './shortcuts';
 import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {workspaceHref} from '../workspace/workspace-navigation';
@@ -10,22 +10,23 @@ import {IconImport,LinkIconEditor,TileIcon,type LinkIcons} from './LinkIcons';
 import type {Snapshot as PersistentSnapshot,Command as PersistentCommand} from './persistent-shortcuts';
 import {GatewayMigration} from './GatewayMigration';
 import {IMPORT_UNDONE} from './migration';
-import type {GatewayMutation} from './directory-controller';
+import type {GatewayMutation,MutationResult} from './directory-controller';
 import './gateway.css';
 import {showToast} from '../../core/toast-store';
 // Integration supplies an authorised complete bounded snapshot and mutation adapter.
 // No default links, network requests, browser storage, or production route here.
-type MutationResult = {ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNREACHED'|'UNAUTHENTICATED'};
 type Persistent=Readonly<{state:PersistentSnapshot;submit:(command:PersistentCommand)=>Promise<void>}>;
 type Props = {persistent?:Persistent;directory:Directory|null; status:'loading'|'ready'|'unavailable'; writeBlocked:boolean; mutate:(command:GatewayMutation)=>Promise<MutationResult>;importReady?:boolean|undefined;rollbackKey?:string|null|undefined;icons?:LinkIcons|undefined;tools?:React.ReactNode};
 const emptyCategory={label:'',order:0};
 const emptyLink={label:'',url:'',categoryId:'',order:0};
-const messages:Record<Failure|'UNAVAILABLE'|'UNREACHED'|'UNAUTHENTICATED',string>={INVALID_INPUT:'Check the fields and HTTPS destination.',FORBIDDEN:'Access denied.',NOT_FOUND:'This item is no longer available.',CONFLICT:'The change conflicts with existing items.',PRECONDITION_REQUIRED:'Refresh before editing.',PRECONDITION_FAILED:'The item changed. Refresh and review your draft.',RATE_LIMITED:'Directory limit reached.',UNAVAILABLE:'Save could not be confirmed. Check the directory status before another action.',UNREACHED:'The server could not be reached, so nothing was changed. Try again.',UNAUTHENTICATED:'Sign in again before editing.'};
+// UNAVAILABLE is empty because the page says it, with its button.
+const messages:Record<Extract<MutationResult,{ok:false}>['code'],string>={INVALID_INPUT:'Check the fields and HTTPS destination.',FORBIDDEN:'Access denied.',NOT_FOUND:'This was deleted somewhere else, so your change was not saved.',CONFLICT:'Your change was not saved. Check what you entered and try again.',PRECONDITION_REQUIRED:'Refresh before editing.',PRECONDITION_FAILED:'This was changed somewhere else, so your change was not saved. The page now shows the latest version. Start your change again from there.',RATE_LIMITED:'There is no room for more, so your change was not saved.',UNSAVED:'Your change was not saved. Try again.',UNAVAILABLE:'',UNREACHED:'The server could not be reached, so nothing was changed. Try again.',UNAUTHENTICATED:'Sign in again before editing.'};
 const PAGES='Pages in this app';
 const saveName=(command:GatewayMutation)=>command.kind+('id' in command?':'+command.id:'');
 export function GatewayLauncher(props:Props){
  if(props.status==='loading')return <section className="gateway" aria-label="Application directory" aria-busy="true"><div className="gw-empty"><p role="status">Loading application directory…</p><div className="gw-skeleton" aria-hidden="true">{[0,1,2].map(n=><span key={n}/>)}</div></div></section>;
- if(props.status!=='ready'||!props.directory)return <section className="gateway" aria-label="Application directory"><div className="gw-empty"><h2>Directory unavailable</h2><p role="alert">Refresh the directory to check your access. No records have been substituted.</p></div></section>;
+ // The page above says why, with a button to try again.
+ if(props.status!=='ready'||!props.directory)return <section className="gateway" aria-label="Application directory"/>;
  return <ReadyLauncher directory={props.directory} mutate={props.mutate} writeBlocked={props.writeBlocked!==false} persistent={props.persistent} importReady={props.importReady} rollbackKey={props.rollbackKey} icons={props.icons} tools={props.tools}/>;
 }
 // Outside the heading, so the heading stays the category's exact name.
@@ -60,8 +61,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const [local,setShortcuts]=useState(emptyShortcuts);
  const shortcuts=useMemo(()=>persistent?pruneShortcuts(directory,persistent.state.preferences??emptyShortcuts()):local,[directory,persistent?.state.preferences,!!persistent,local]);
  const blocked=!!persistent&&(pending||!persistent.state.preferences||persistent.state.blocked||persistent.state.busy);
- // A launch is recorded quietly, without a name.
- async function save(command:PersistentCommand,name=''){if(!persistent||blocked||pinBusy.current)return;pinBusy.current=true;setPinning(name);try{await persistent.submit(command);}finally{pinBusy.current=false;setPinning('');}}
+ async function save(command:PersistentCommand,name:string){if(!persistent||blocked||pinBusy.current)return;pinBusy.current=true;setPinning(name);try{await persistent.submit(command);}finally{pinBusy.current=false;setPinning('');}}
  useLayoutEffect(()=>{setShortcuts(s=>pruneShortcuts(directory,s));},[directory]);
  const categorySelectable=view==='all'||view==='favourites'||view==='recent';
  const visible=useMemo(()=>{
@@ -77,7 +77,8 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const ownPages=useOwnPages(),foundPages=useMemo(()=>view==='all'&&!categoryFilter?findOwnPages(ownPages,query):[],[ownPages,query,view,categoryFilter]);
  const chooseView=(v:ShortcutView)=>select(v,'');
  const toggleManaging=()=>{if(managing){resetCategory();resetLink()}setManaging(!managing)};
- function recordLaunch(l:Link){if(persistent)void save({kind:'launch',link:{id:l.id,revision:l.revision}});else setShortcuts(s=>changeShortcuts(directory,s,{type:'launch',link:l}));}
+ // Its result is never shown, so it does not hold up the next star either.
+ function recordLaunch(l:Link){if(persistent){if(!blocked)void persistent.submit({kind:'launch',link:{id:l.id,revision:l.revision}});}else setShortcuts(s=>changeShortcuts(directory,s,{type:'launch',link:l}));}
  function renderLink(l:Link,index:number,showCategory=false){
   const safe=httpsUrl(l.url),pinned=isFavourite(directory,shortcuts,l);
   return <li className="gw-card" key={l.id} style={tileStyle(index)}>
@@ -100,7 +101,6 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  {view==='recent'&&<button type="button" disabled={blocked||!shortcuts.recent.length} onClick={()=>persistent?void save({kind:'clear-recent'},'clear-recent'):setShortcuts(s=>changeShortcuts(directory,s,{type:'clear-recent'}))} {...press('clear-recent','Clear recent launches')}/>}
  <button type="button" aria-expanded={managing} disabled={pending} onClick={toggleManaging}>{managing?'Done':'Manage'}</button>
  <span className="gw-sr-only" role="status">{visible.links.length+foundPages.length} shown</span><span className="gw-sr-only" role="status">{pending||pinning?'Saving…':''}</span></header>
- {blocked&&persistent&&!pending&&!persistent.state.busy&&<p className="gw-muted" role="status">Shortcut changes are temporarily unavailable. Links can still open without recording a launch.</p>}
  <p ref={noticeRef} tabIndex={-1} role="status" aria-live="polite">{notice}{notice&&notice===imported&&rollbackKey&&<> <button type="button" disabled={!importReady||pending||writeBlocked} onClick={()=>transfer({kind:'rollbackImport',originalKey:rollbackKey},IMPORT_UNDONE)} {...press('rollbackImport','Undo import')}/></>}</p>
  {managing&&<div className="gw-manage" role="group" aria-label="Manage applications">
  <div className="gateway-actions"><button className="gw-primary" type="button" disabled={pending||writeBlocked||!directory.categories.length} onClick={()=>addLink(categoryNames.has(categoryFilter)?categoryFilter:directory.categories[0]?.id||'')}>Add application</button><button type="button" disabled={pending||writeBlocked} onClick={addCategory}>Add category</button>
@@ -114,7 +114,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  {editor==='link'&&<form onSubmit={e=>{e.preventDefault();if(!httpsUrl(link.url)){setNotice(messages.INVALID_INPUT);return}void run(editingLink?{kind:'editLink',id:editingLink.id,revision:editingLink.revision,...link}:{kind:'createLink',...link},resetLink)}}>
  <fieldset disabled={pending||writeBlocked||!directory.categories.length}><legend>{editingLink?'Edit application':'Add application'}</legend><p className="gw-editor-help">Public HTTPS links only. No credentials or private identifiers.</p><label>Category <select autoFocus required value={link.categoryId} onChange={e=>setLink({...link,categoryId:e.target.value})}><option value="">Choose category</option>{directory.categories.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><label>Name <input required maxLength={LIMITS.linkLabel*2} value={link.label} onChange={e=>setLink({...link,label:e.target.value})}/></label><label>HTTPS URL <input type="url" required maxLength={LIMITS.url} value={link.url} onChange={e=>setLink({...link,url:e.target.value})}/></label><label>Order <input type="number" min={0} max={LIMITS.order} step={1} required value={Number.isNaN(link.order)?'':link.order} onChange={e=>setLink({...link,order:e.target.valueAsNumber})}/></label><button type="submit" {...press(editingLink?'editLink:'+editingLink.id:'createLink','Save application')}/><button type="button" disabled={pending} onClick={resetLink}>Cancel</button></fieldset></form>}
  {editor==='link'&&editingLink&&icons?.available&&<LinkIconEditor key={editingLink.id} link={editingLink} icons={icons}/>}</div>}
- {!shown.length&&!foundPages.length&&<p className="gw-empty">{persistent&&!persistent.state.preferences&&(view==='favourites'||view==='recent')?(persistent.state.busy?'Loading saved shortcuts…':'Saved shortcuts unavailable.'):query.trim()||categoryFilter?(view==='all'&&!categoryFilter?'No matching applications or pages.':'No matching applications.'):view==='favourites'?'Pin applications to see them here.':view==='recent'?'Launch an application to see it here.':view==='entertainment'||view==='engineering'?'Create a category named '+(view==='entertainment'?'Entertainment':'Engineering')+' and add approved links when directory editing is available.':!directory.categories.length?'Add a category to get started.':'No applications yet. Select Manage to add one.'}</p>}
+ {!shown.length&&!foundPages.length&&<p className="gw-empty">{persistent&&!persistent.state.preferences&&(view==='favourites'||view==='recent')?(persistent.state.busy?'Loading saved shortcuts…':'These appear once they can be loaded.'):query.trim()||categoryFilter?(view==='all'&&!categoryFilter?'No matching applications or pages.':'No matching applications.'):view==='favourites'?'Pin applications to see them here.':view==='recent'?'Launch an application to see it here.':view==='entertainment'||view==='engineering'?'Create a category named '+(view==='entertainment'?'Entertainment':'Engineering')+' and add approved links when directory editing is available.':!directory.categories.length?'Add a category to get started.':'No applications yet. Select Manage to add one.'}</p>}
  {view==='recent'?visible.links.length>0&&<div className="gw-groups"><section className="gateway-category" style={groupStyles([{label:'',count:visible.links.length}],managing)[0]} aria-label="Recent launches"><ul>{visible.links.map((l,i)=>renderLink(l,i,true))}</ul></section></div>:<div className="gw-groups">{pageCount>0&&<section className="gateway-category" style={panels[0]}><header className="gw-category-heading"><h3>{PAGES}</h3></header><OwnPageTiles pages={foundPages}/></section>}{shown.map((c,at)=><section key={c.id} className="gateway-category" style={panels[at+(pageCount?1:0)]}><header className="gw-category-heading"><h3>{c.label}</h3><CategoryCount count={visibleLinks.get(c.id)?.length??0}/>{managing&&<div className="gateway-actions"><button type="button" disabled={pending||writeBlocked} onClick={()=>addLink(c.id)}>Add link</button><button type="button" disabled={pending||writeBlocked} onClick={()=>{setEditingLink(null);setEditingCategory(c);setCategory({label:c.label,order:c.order});setEditor('category')}}>Edit category</button><button disabled={pending||writeBlocked||directory.links.some(l=>l.categoryId===c.id)} onClick={()=>void run({kind:'deleteCategory',id:c.id,revision:c.revision},()=>{if(editingCategory?.id===c.id)resetCategory()})} {...press('deleteCategory:'+c.id,'Delete empty category')}/></div>}</header>
  {visibleLinks.has(c.id)?<ul>{visibleLinks.get(c.id)!.map((l,i)=>renderLink(l,i))}</ul>:<p>No applications in this category{query.trim()?' match your search':''}.</p>}</section>)}</div>}
  </section>
