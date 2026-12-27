@@ -13,6 +13,7 @@ import {WellnessRecords} from './WellnessRecords';
 import {WellnessEntries} from './WellnessEntries';
 import {WellnessSetup} from './WellnessSetup';
 import {PressureNotice} from './WellnessVitals';
+import {WellnessAside} from './WellnessAside';
 import {WellnessMedicalPanel} from './WellnessMedicalPanel';
 import {blocked,ProfileForm,useCheckedSave,WriteNotice} from './WellnessForms';
 import './wellness.css';
@@ -48,7 +49,7 @@ export function Loading(){return <div className="wellness-panel wellness-loading
 export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
  const {profileId,version:newest,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false)),retry=()=>setAttempt(n=>n+1);
  // A hidden Wellness screen reads changed records when it is opened again, not after every save.
- const routed=useRouteFocus(),known=useRef(newest),version=routed.active?newest:known.current;
+ const routed=useRouteFocus(),known=useRef(newest),people=useRef<HTMLDivElement>(null),version=routed.active?newest:known.current;
  useEffect(()=>{known.current=version;},[version]);
  // A list that does not know who is asked for is read again, although nothing changed here.
  const [again,setAgain]=useState(0),overview=useReading<WellnessOverview>(client.overview,'profiles',version+again,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[];
@@ -75,7 +76,8 @@ export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
  return <div className="wellness"><header className="wellness-head"><div><h2>{title}</h2><p>{about}</p></div>{page!=='records'&&<a className="wellness-link" href={slug?address(slug,'all','records')!:workspaceHref('health')!}>Back to Wellness</a>}</header>
   <WriteNotice client={client} write={write}/>
   {!selected?<div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="wellness"/></span><h3>Name the first profile</h3><p>Wellness keeps two separate profiles. Names and records are encrypted before they are stored.</p><ProfileForm slot={1} busy={busy} onSave={name=>saveName(1,name)}/></div>:<>
-   <div className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><ViewLink key={profile.id} href={address(slugs.get(profile.id)!)!} selected={profile.id===selected.id} onSelect={()=>{setAdding(false);client.choose(profile.id);}}>{profile.name}</ViewLink>)}</div>{free&&<button type="button" className="wellness-quiet" disabled={busy} onClick={()=>setAdding(true)}>Add second profile</button>}</div>
+   <div ref={people} className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><ViewLink key={profile.id} href={address(slugs.get(profile.id)!)!} selected={profile.id===selected.id} onSelect={()=>{setAdding(false);client.choose(profile.id);}}>{profile.name}</ViewLink>)}</div>{free&&<button type="button" className="wellness-quiet" disabled={busy} onClick={()=>setAdding(true)}>Add second profile</button>}</div>
+   <WellnessAside profile={selected} days={page==='records'&&shown?shown.data.days:null} today={today} setupHref={address(slug!,'all','setup')!} people={people}/>
    {adding&&free&&<div className="wellness-panel"><ProfileForm slot={free} busy={busy} onSave={name=>saveName(free,name)} onCancel={()=>setAdding(false)}/></div>}
    {reading.failure&&<Failed reason={reading.failure} retry={retry}/>}
    {page!=='medical'&&<PressureNotice days={days.data?.days??[]} own={selected} today={today}/>}
