@@ -18,6 +18,8 @@ import {calendarNotice,TodayEvents} from '../calendar/CalendarViews';
 import {useCalendar,type CalendarClient} from '../calendar/calendar-client';
 import {BillsLine,useBillsLine} from '../bills/BillsLine';
 import type {Bills} from '../bills/bills-client';
+import {PullRequestCard} from '../github/PullRequestCard';
+import type {GitHubClient} from '../github/github-client';
 import {HomeIcon,type HomeIconName} from './HomeIcon';
 import {HomeClock,SkyScene} from './HomeSky';
 import {Festivals,NewsBriefing,Note,Placeholder,QuickAddTask,Shortcuts,WeekAhead} from './HomeCards';
@@ -38,7 +40,7 @@ const notConnected:Reading<DailyOverviewData>=Object.freeze({data:null,pending:f
 const idle=()=>()=>{};
 // The same width as the two columns in workspace-home.css.
 const columnQuery=()=>matchMedia('(min-width:1061px)'),twoColumns=()=>columnQuery().matches,onColumns=(changed:()=>void)=>{const query=columnQuery();query.addEventListener('change',changed);return()=>query.removeEventListener('change',changed);};
-export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festivalImage,sky:style='living',destinations,displayName,calendar,forecast,bills}:{bills?:Bills|undefined;forecast?:WeatherClient|undefined;calendar?:CalendarClient|undefined;displayName?:string|undefined;port?:DailyOverviewPort|undefined;briefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;weather?:ReactNode;festivalImage?:FestivalPicture|undefined;sky?:SkyStyle;destinations:readonly Destination[]}){
+export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festivalImage,sky:style='living',destinations,displayName,calendar,forecast,bills,github}:{github?:GitHubClient|undefined;bills?:Bills|undefined;forecast?:WeatherClient|undefined;calendar?:CalendarClient|undefined;displayName?:string|undefined;port?:DailyOverviewPort|undefined;briefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;weather?:ReactNode;festivalImage?:FestivalPicture|undefined;sky?:SkyStyle;destinations:readonly Destination[]}){
  const [now,setNow]=useState(Date.now),[preview]=useState(()=>createStore<number|null>(null)),reading=useSyncExternalStore(port?.subscribe??idle,port?.getSnapshot??(()=>notConnected));
  const news=useSyncExternalStore(briefing?.briefing.subscribe??idle,briefing?.briefing.getSnapshot??(()=>noBriefing)),refreshing=useSyncExternalStore(briefing?.refreshing.subscribe??idle,briefing?.refreshing.getSnapshot??(()=>notRefreshing));
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),60000);return()=>clearInterval(timer)},[]);
@@ -91,6 +93,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
     {wide&&festivalCard}</div>}
    {briefing&&(brief.open?<MorningBrief brief={brief} now={now} planner={port?reading:null} data={data} news={news} refreshing={refreshing} events={events} forecast={forecast} first={first}/>:<NewsBriefing port={briefing} reading={news} refreshing={refreshing} troubled={newsTroubled} now={now} foot={brief.finished&&<BriefAgain brief={brief}/>}/>)}
    {!wide&&festivalCard}</div>}
+  {github&&<PullRequestCard client={github} quiet={settled&&!news.pending}/>}
   {shortcuts&&<Shortcuts port={shortcuts} quiet={settled&&!news.pending}/>}
  </section>;
 }

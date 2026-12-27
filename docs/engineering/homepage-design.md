@@ -38,7 +38,7 @@ Other signed-in screens (Planner, News, Festivals, Calendar, Applications, Notif
 
 The greeting follows the IST clock: Good night from midnight, Good morning from 5 am, Good afternoon from noon and Good evening from 5 pm. It stays on one line at every width: its size follows the width of its column and an estimate of the text length, so a very long name gets small type rather than a second line. From sunrise to sunset the sun follows the same arc as the moon, pale when high and orange near the horizon, and passes behind a copy of the scenery clipped to its ridge. The veil that darkens the photo behind the greeting lies under the sun, so the sun is equally bright on both sides; the words carry their own shade above it, which only darkens anything brighter than itself. Text over the sun or its glow is held at 4.5:1 or better, and the large greeting at 3:1 or better.
 
-From 1061 px the cards below the menu stand in two columns that stack on their own: Today's priorities, the evening close, milestones and News on the left, and weather, Week ahead and festivals on the right. Each card is as tall as its content, so a long list of tasks never stretches the weather or the week. The columns still end together where they can: on a light day the News lead picture and rows take up the difference, and on a full one the festival picture does, up to 700 px. Narrower screens have one column, with the festivals after News. `DailyOverview.tsx` moves that card in the page itself, so the reading and Tab order always match what is seen; its width and the one in `workspace-home.css` must stay the same.
+From 1061 px the cards below the menu stand in two columns that stack on their own: Today's priorities, the evening close, milestones and News on the left, and weather, Week ahead and festivals on the right. Each card is as tall as its content, so a long list of tasks never stretches the weather or the week. The columns still end together where they can: on a light day the News lead picture and rows take up the difference, and on a full one the festival picture does, up to 700 px. Narrower screens have one column, with the festivals after News. Open pull requests and Your apps follow at full width at every size. `DailyOverview.tsx` moves that card in the page itself, so the reading and Tab order always match what is seen; its width and the one in `workspace-home.css` must stay the same.
 
 From 5 am to noon IST the News briefing card is the morning brief (`MorningBrief.tsx`, rules in `morning-brief.ts`): the weather now and later, the first calendar event, what to start with, the News briefing's own headlines, then "That's all for today" with Done. It uses only what the homepage has already read, and says nothing that is not in that data. While it is open, the banner's Next line links to it. It appears whole once its parts have answered, or after three seconds; a part that is late or failed says so in its own row, and one that is not set up is left out. Done or Skip brings back the News briefing, with a button to open the brief again until noon. Only the date is kept, in this browser. What to start with is the task chosen in last night's close, while it is still open and due, and otherwise the first of Today's priorities. The brief shares the lookup that Today's priorities makes for that task, so it adds no request, and its row says it is checking until that lookup answers.
 
@@ -51,6 +51,7 @@ The rest of the homepage follows the same rule. While a card has nothing to show
 - Calendar events: a first failed read counts as still loading until it is worth mentioning.
 - Week ahead: all seven days are the placeholder and always stay. A first visit starts at the height of a day with one line, and later ones keep the last height the card had with Today open. The days fill once the planner, festivals and calendar have all answered, waiting at most three seconds for the last two after the planner. "Nothing is due" needs an answer from every source.
 - News: the page's own first fetch is explained after three seconds. A failed update is noted below the stories.
+- Open pull requests: its first read starts only when the planner and News have answered or given up. A failure is one line in the card, with Try again.
 - Your apps: the invitation to add one appears only for a directory that was read and is empty. A tile stays blank until the icons have answered or failed, then shows its picture or its letter.
 - Festivals: its placeholder shows only until the first answer. With no festivals to show it goes.
 - Weather: the same rule, kept in `modules/weather`.
@@ -79,6 +80,16 @@ From 8 pm IST the page offers to close the day, in its own card under the priori
 - A repeating task always needs a date, so it has no Later, and it is not moved when that would change its later dates.
 - The device keeps ids, dates and choices for the evening, never a title (`pcc.home.evening.v1`). Another day's choices are forgotten.
 - The first task chosen for tomorrow leads Today's priorities that day if it is still open. Another device does not know of it.
+
+## Open pull requests
+
+The card (`modules/github/PullRequestCard.tsx`) shows the owner's open public pull requests in two lists, in the owner's repositories and in other people's: the count and the four most recently updated of each. They stand side by side from 760 px. Its heading and "All pull requests" open `/github`. The words, marks and counting rules are the GitHub page's own (`github-client.ts`).
+
+- It appears under the same condition as the weather card, a sign-in with the planner or News, and only where the GitHub page exists.
+- A count, "and N more" and "Nothing open" are exact only when the whole list was read. Otherwise they say "at least", or "None among those read". A list that was never read is said to be missing, never empty.
+- Reviews are mentioned only when at least one is known to wait. A review list that could not be read is explained on the GitHub page, not here.
+- The card and the page share one client for each session, so a homepage visit sends at most one `/api/v1/github-attention` request, not counting retries, and opening the page afterwards sends none while the answer is under five minutes old. A read under way is handed to the next view, not cancelled. An open card asks again after five minutes, when the tab is visible or shown again; a failed answer is asked for again when the next view opens. The server keeps its own answer for five minutes too, and one refresh there is at most three GitHub searches.
+- Like the weather card, it retries by itself after a connection drop, keeps the lists it has with a note, and never ends the session.
 
 ## Sign-in page
 
