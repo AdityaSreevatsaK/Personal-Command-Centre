@@ -10,8 +10,17 @@ try{
  if(insideRepository(target))throw Error('PCC_BACKUP_FOLDER_IS_IN_A_REPOSITORY');
  const pair=createECDH('prime256v1');pair.generateKeys();
  const files={'RECOVERY-KEY-keep-offline.txt':pair.getPrivateKey('hex').padStart(64,'0'),'PCC_BACKUP_PUBLIC_KEY.txt':pair.getPublicKey('hex'),'PCC_BACKUP_SCHEDULER_TOKEN.txt':randomBytes(32).toString('hex')};
- // Replacing a recovery key would make every earlier backup unreadable.
- if(Object.keys(files).some(file=>fs.existsSync(path.join(target,file))))throw Error('PCC_BACKUP_KEYS_EXIST');
- for(const [file,value] of Object.entries(files))fs.writeFileSync(path.join(target,file),value+'\n',{flag:'wx',mode:0o600});
+ // Replacing a recovery key would make every earlier backup unreadable, and keys of two runs do
+ // not fit together. So all three files are created as new before any key is written, and if
+ // that fails, only the files of this run are removed.
+ const made=[];
+ try{
+  for(const file of Object.keys(files)){const at=path.join(target,file);made.push({file,at,handle:fs.openSync(at,'wx',0o600)});}
+  for(const {file,handle} of made)fs.writeFileSync(handle,files[file]+'\n');
+ }catch(error){
+  for(const x of made){fs.closeSync(x.handle);fs.rmSync(x.at,{force:true});}
+  throw error?.code==='EEXIST'?Error('PCC_BACKUP_KEYS_EXIST'):error;
+ }
+ for(const {handle} of made)fs.closeSync(handle);
  console.log('PCC_BACKUP_KEYS_WRITTEN '+Object.keys(files).join(' '));
 }catch(error){console.error(/^PCC_BACKUP_/.test(error?.message??'')?error.message:'PCC_BACKUP_KEYS_FAILED');process.exitCode=1;}

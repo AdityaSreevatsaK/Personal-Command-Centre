@@ -4,23 +4,31 @@
 //   node scripts/pcc-backup-way-back.mjs read     <restored.sqlite> <new file.json>
 //   node scripts/pcc-backup-way-back.mjs sql      <restored.sqlite> <new file.sql> <day of the backup> [--replace]
 //   node scripts/pcc-backup-way-back.mjs settings <restored.sqlite> <new folder> <https site address>
-import fs from 'node:fs';import path from 'node:path';import {randomBytes} from 'node:crypto';import {DatabaseSync} from 'node:sqlite';
-import {createPrivateRecordBox} from '../apps/api/src/core/private-records.ts';
-import {readPilotConfig} from '../apps/api/src/auth/pilot-readiness.ts';
-import {ownerPrimaryGatewayOnboarding} from './owner-primary-onboarding.mjs';
+import fs from 'node:fs';import path from 'node:path';import {randomBytes} from 'node:crypto';
+// The guides say to stop at anything they do not describe, so two notices of Node are left out:
+// that SQLite is experimental, and that package.json names no module type for the .ts files.
+// Every other warning still shows. The modules that cause them must load after this line.
+const warn=process.emitWarning;process.emitWarning=(warning,...rest)=>{if(!/^SQLite is an experimental feature/.test(warning)&&rest[0]?.code!=='MODULE_TYPELESS_PACKAGE_JSON')warn.call(process,warning,...rest);};
+const {DatabaseSync}=await import('node:sqlite');
+const {createPrivateRecordBox}=await import('../apps/api/src/core/private-records.ts');
+const {readPilotConfig}=await import('../apps/api/src/auth/pilot-readiness.ts');
+const {ownerPrimaryGatewayOnboarding}=await import('./owner-primary-onboarding.mjs');
 const stop=code=>{throw Error('PCC_WAY_BACK_'+code);};
 const name=x=>/^[A-Za-z0-9_]{1,128}$/.test(x)?`"${x}"`:stop('CONTENT');
 const tables=db=>db.prepare("SELECT name,sql FROM sqlite_schema WHERE type='table' AND substr(name,1,7)<>'sqlite_' ORDER BY name").all();
 const columns=(db,table)=>db.prepare(`SELECT name,pk FROM pragma_table_info(?)`).all(table);
-// The output is readable, so it must not land in a repository, which may be public.
+const outputExists=()=>stop('OUTPUT_EXISTS STOP: that file is from an earlier run. Nothing was written.');
+// The output is readable, so it must not land in a repository, which may be public. An existing
+// file is reported here before a key is asked for; createNew decides that none is replaced.
 function newPath(output){
- const target=path.resolve(output);if(fs.existsSync(target))stop('OUTPUT_EXISTS STOP: that file is from an earlier run. Nothing was written.');
+ const target=path.resolve(output);if(fs.existsSync(target))outputExists();
  if(!fs.existsSync(path.dirname(target)))stop('FOLDER_NOT_FOUND');
  for(let at=fs.realpathSync(path.dirname(target));;at=path.dirname(at)){if(fs.existsSync(path.join(at,'.git')))stop('OUTPUT_IS_IN_A_REPOSITORY');if(path.dirname(at)===at)return target;}
 }
 // The restore keeps the moment of the backup in the file. In India, like the date in its name.
 function madeAt(db){const seconds=db.prepare('PRAGMA user_version').get().user_version>>>0;return seconds?new Date((seconds+19800)*1000).toISOString().slice(0,19)+'+05:30':'unknown';}
-const save=(file,text)=>fs.writeFileSync(file,text,{flag:'wx',mode:0o600});
+const createNew=create=>{try{create();}catch(error){if(error?.code==='EEXIST')outputExists();throw error;}};
+const save=(file,text)=>createNew(()=>fs.writeFileSync(file,text,{flag:'wx',mode:0o600}));
 
 // The key comes only from a hidden prompt, or from standard input when that is not a terminal.
 async function readKey(){
@@ -123,7 +131,7 @@ function settings(db,folder,origin){
   PCC_OWNER_PRIMARY_TASKS_POLICY:JSON.stringify({mode:'owner-primary-tasks-v1',...scope,cursorKeyHex:key(),dueReminders:true}),
   PCC_OWNER_PRIMARY_GATEWAY_POLICY:ownerPrimaryGatewayOnboarding(config).policy,
   PCC_PUBLIC_NEWS_POLICY:JSON.stringify({mode:'public-metadata-cache-v1',...scope,revision:1,validUntil:new Date(Date.now()+89*86400000).toISOString()})};
- fs.mkdirSync(target,{mode:0o700});for(const [file,value] of Object.entries(values))save(path.join(target,file+'.txt'),value);
+ createNew(()=>fs.mkdirSync(target,{mode:0o700}));for(const [file,value] of Object.entries(values))save(path.join(target,file+'.txt'),value);
  console.log('PCC_WAY_BACK_SETTINGS '+Object.keys(values).join(' '));
  console.log('WARNING: these files are secrets. Delete the folder after you have entered them.');
 }

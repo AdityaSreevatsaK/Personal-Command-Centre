@@ -8,6 +8,8 @@ const {decodeBackupStatus}=require('../.build/packages/shared-core/backup-status
 const {backupLine}=require('../.build/apps/web/src/modules/backup/backup-client');
 const origin='https://fixture-pcc.pages.dev',dataset='sample-owner/sample-store',night=Date.parse('2027-01-31T20:47:00Z');
 const script=(name,...args)=>spawnSync(process.execPath,[path.join(__dirname,'../scripts/'+name),...args],{encoding:'utf8'});
+// The same script, but a file that is there is not seen beforehand, as if it appeared a moment later.
+const lateScript=(name,...args)=>spawnSync(process.execPath,['--import',"data:text/javascript,import fs from 'node:fs';fs.existsSync=()=>false",path.join(__dirname,'../scripts/'+name),...args],{encoding:'utf8'});
 const schema=db=>db.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name,1,7)<>'sqlite_' ORDER BY name").all();
 // The real tables with invented rows. Nothing here comes from the live site.
 async function database(box){
@@ -76,7 +78,7 @@ test('a backup made by the app restores to the same database, sealed records inc
  for(const word of ['zebra','Zebra','sample-subject','pcc1.',...names])a.ok(!sent.includes(word),word);
  // 256 KiB steps plus a 16-byte tag, whatever is inside.
  a.equal((Buffer.from(sealed.split('.')[3],'base64url').length)%(256*1024),0);
- fs.writeFileSync(f.file('2027-02-01.jwe'),sealed);const out=f.restore('2027-02-01.jwe','restored.sqlite');a.equal(out.status,0,out.stderr);a.match(out.stdout,/^PCC_BACKUP_RESTORED made=2027-02-01T02:17:00\+05:30 tables=\d+ rows=\d+\nWARNING: the new file is NOT encrypted\./);
+ fs.writeFileSync(f.file('2027-02-01.jwe'),sealed);const out=f.restore('2027-02-01.jwe','restored.sqlite');a.equal(out.status,0,out.stderr);a.equal(out.stderr,'','no notice of Node that the guide does not describe');a.match(out.stdout,/^PCC_BACKUP_RESTORED made=2027-02-01T02:17:00\+05:30 tables=\d+ rows=\d+\nWARNING: the new file is NOT encrypted\./);
  a.match(spawnSync(process.execPath,[path.join(__dirname,'../scripts/pcc-backup-way-back.mjs'),'read',f.file('restored.sqlite'),f.file('readable.json')],{encoding:'utf8',input:''}).stdout,/^PCC_WAY_BACK_READ made=2027-02-01T02:17:00\+05:30 opened=0 not_opened=1 /);
  const copy=new DatabaseSync(f.file('restored.sqlite'));a.deepEqual(schema(copy),schema(f.db));
  for(const {name,type} of schema(f.db))if(type==='table'){
@@ -96,10 +98,15 @@ test('a changed backup or another recovery key opens nothing and leaves no file,
  }
  a.equal(f.restore('good.jwe','bad.sqlite','other.txt').stderr.trim(),'PCC_BACKUP_WRONG_KEY_OR_DAMAGED_FILE');
  fs.writeFileSync(f.file('kept.sqlite'),'kept');a.equal(f.restore('good.jwe','kept.sqlite').status,1);a.equal(f.text('kept.sqlite'),'kept');
+ const late=lateScript('pcc-backup-restore.mjs',f.file('good.jwe'),f.file('RECOVERY-KEY-keep-offline.txt'),f.file('kept.sqlite'));a.equal(late.status,1);a.match(late.stderr,/^PCC_BACKUP_OUTPUT_EXISTS /);a.equal(f.text('kept.sqlite'),'kept');
+ a.deepEqual(fs.readdirSync(f.file('.')).filter(x=>x.endsWith('.sqlite')),['kept.sqlite'],'no unfinished copy stays behind');
  fs.mkdirSync(f.file('.git'));a.equal(f.restore('good.jwe','bad.sqlite').stderr.trim(),'PCC_BACKUP_OUTPUT_IS_IN_A_REPOSITORY');a.ok(!fs.existsSync(f.file('bad.sqlite')));fs.rmdirSync(f.file('.git'));
  // An old backup under a later name is refused, with the real date.
  fs.writeFileSync(f.file('2027-03-01.jwe'),sealed);const renamed=f.restore('2027-03-01.jwe','bad.sqlite');a.equal(renamed.status,1);a.equal(renamed.stderr.trim(),'PCC_BACKUP_NAME_HAS_ANOTHER_DATE made=2027-02-01T02:17:00+05:30');a.ok(!fs.existsSync(f.file('bad.sqlite')));
  const before=f.text('RECOVERY-KEY-keep-offline.txt');a.equal(script('pcc-backup-keys.mjs',f.file('.')).status,1);a.equal(f.text('RECOVERY-KEY-keep-offline.txt'),before);
+ // One key file that is still there stops the run, and no new recovery key is left next to it.
+ fs.mkdirSync(f.file('keys'));fs.writeFileSync(f.file('keys/PCC_BACKUP_PUBLIC_KEY.txt'),'kept');const keys=script('pcc-backup-keys.mjs',f.file('keys'));
+ a.equal(keys.stderr.trim(),'PCC_BACKUP_KEYS_EXIST');a.deepEqual(fs.readdirSync(f.file('keys')),['PCC_BACKUP_PUBLIC_KEY.txt']);a.equal(f.text('keys/PCC_BACKUP_PUBLIC_KEY.txt'),'kept');
 });
 test('a dataset that is not private gets nothing, and an unproven save is a failure the owner sees',async t=>{
  const f=await fixture(t);f.store.private=false;

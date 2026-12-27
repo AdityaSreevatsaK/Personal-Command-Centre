@@ -2,7 +2,11 @@
 // Uses only Node, nothing from this repository and no network, so a copy kept next to
 // the recovery key still works if everything else is gone. It prints no records.
 //   node pcc-backup-restore.mjs <backup.jwe> <recovery key file> <new file.sqlite>
-import fs from 'node:fs';import path from 'node:path';import {createDecipheriv,createECDH,createHash} from 'node:crypto';import {DatabaseSync} from 'node:sqlite';
+import fs from 'node:fs';import path from 'node:path';import {createDecipheriv,createECDH,createHash,randomBytes} from 'node:crypto';
+// The guides say to stop at anything they do not describe, so Node's notice that SQLite is
+// experimental is left out. Every other warning still shows. SQLite must load after this line.
+const warn=process.emitWarning;process.emitWarning=(warning,...rest)=>{if(!/^SQLite is an experimental feature/.test(warning))warn.call(process,warning,...rest);};
+const {DatabaseSync}=await import('node:sqlite');
 const stop=code=>{throw Error(code);};
 const name=x=>typeof x==='string'&&/^[A-Za-z0-9_]{1,128}$/.test(x)?`"${x}"`:stop('PCC_BACKUP_CONTENT');
 const uint32=n=>{const b=Buffer.alloc(4);b.writeUInt32BE(n);return b;};
@@ -56,21 +60,29 @@ function restore(backup,db){
 }
 // A whole number keeps every digit; JSON.parse alone would round a large one.
 const exact=(_key,value,context)=>typeof value==='number'&&/^-?\d+$/.test(context?.source??'')?BigInt(context.source):value;
-const [file,keyFile,output,...extra]=process.argv.slice(2);let made=false;
+// The copy is built under a new private name, so a half-written one is never mistaken for a
+// good one. The name ends in .sqlite so that the guide's clean-up finds it after a power cut.
+function build(backup,output){
+ const partial=output+'.'+randomBytes(8).toString('hex')+'.partial.sqlite';fs.closeSync(fs.openSync(partial,'wx',0o600));
+ try{
+  const db=new DatabaseSync(partial);let result;
+  try{result=restore(backup,db);}finally{db.close();}
+  // This, and not the earlier check, decides that no existing file is replaced.
+  try{fs.copyFileSync(partial,output,fs.constants.COPYFILE_EXCL);}catch(error){if(error?.code==='EEXIST')outputExists();throw error;}
+  return result;
+ }finally{fs.rmSync(partial,{force:true,recursive:true,maxRetries:5});}
+}
+const outputExists=()=>stop('PCC_BACKUP_OUTPUT_EXISTS STOP: that file is from an earlier run. Nothing was restored.');
+const [file,keyFile,output,...extra]=process.argv.slice(2);
 try{
  if(!output||extra.length)stop('PCC_BACKUP_USAGE: <backup.jwe> <recovery key file> <new file.sqlite>');
- if(fs.existsSync(output))stop('PCC_BACKUP_OUTPUT_EXISTS STOP: that file is from an earlier run. Nothing was restored.');
+ if(fs.existsSync(output))outputExists();
  if(insideRepository(output))stop('PCC_BACKUP_OUTPUT_IS_IN_A_REPOSITORY');
  const text=open(fs.readFileSync(file,'utf8').trim(),fs.readFileSync(keyFile,'utf8').trim());
- const backup=JSON.parse(text,exact),when=madeAt(backup,file);
- fs.closeSync(fs.openSync(output,'wx',0o600));made=true;
- const db=new DatabaseSync(output);let result;
- try{result=restore(backup,db);}finally{db.close();}
+ const backup=JSON.parse(text,exact),when=madeAt(backup,file),result=build(backup,output);
  console.log('PCC_BACKUP_RESTORED made='+when+' tables='+result.tables+' rows='+result.rows);
  console.log('WARNING: the new file is NOT encrypted. Keep it private and delete it when you no longer need it.');
  if(result.broken.length){console.error('PCC_BACKUP_WARNING_BROKEN_LINKS rows='+result.broken.length+' tables='+[...new Set(result.broken.map(x=>x.table))].join(',')+' The file was kept, but these rows point to rows that are missing.');process.exitCode=2;}
 }catch(error){
- // A half-written copy must never be mistaken for a good one.
- if(made)fs.rmSync(output,{force:true});
  const known=/^PCC_BACKUP_/.test(error?.message??'');console.error(known?error.message:error?.code==='ENOENT'?'PCC_BACKUP_FILE_NOT_FOUND':'PCC_BACKUP_RESTORE_FAILED');process.exitCode=1;
 }

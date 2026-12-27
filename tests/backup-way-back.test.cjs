@@ -30,15 +30,17 @@ async function fixture(t){
  const put=async body=>a.equal((await wellness.mutate(new Request('https://fixture.invalid/api/v1/health/wellness',{method:'PUT',headers:{'Idempotency-Key':'key-'+serial++,'Content-Type':'application/json'},body:JSON.stringify(body)}),context,'id')).status,200);
  await put({command:'save-profile',profileId:null,slot:1,name:'Sample person',expected:0});
  await put({command:'import-days',profileId:db.prepare('SELECT id FROM wellness_profile').get().id,rows:[{date:'2026-01-30',metric:'steps',value:4321}]});
- const run=(args,input='')=>spawnSync(process.execPath,[path.join(__dirname,'../scripts/pcc-backup-way-back.mjs'),args[0],file('restored.sqlite'),...args.slice(1)],{encoding:'utf8',input});
+ const run=(args,input='',options=[])=>spawnSync(process.execPath,[...options,path.join(__dirname,'../scripts/pcc-backup-way-back.mjs'),args[0],file('restored.sqlite'),...args.slice(1)],{encoding:'utf8',input});
  return {db,file,note,run};
 }
 test('the offline reader opens every sealed record, never shows the key and never replaces or half-writes a file',async t=>{
  const f=await fixture(t),read=(name,key)=>f.run(['read',f.file(name)],key),good=read('open.json',KEY+'\n');
- a.equal(good.status,0,good.stderr);const text=fs.readFileSync(f.file('open.json'),'utf8'),{opened,notOpened}=JSON.parse(text);
+ a.equal(good.status,0,good.stderr);a.equal(good.stderr,'','no notice of Node that the guide does not describe');const text=fs.readFileSync(f.file('open.json'),'utf8'),{opened,notOpened}=JSON.parse(text);
  a.equal(opened.note[0].content.title,tricky);a.equal(opened['health-profile'][0].content.name,'Sample person');a.equal(opened['health-day'][0].content.days[0].steps,4321);a.deepEqual(notOpened,[]);
  for(const out of [good.stdout,good.stderr,text])a.ok(!out.includes(KEY));
  a.match(read('open.json',KEY).stderr,/PCC_WAY_BACK_OUTPUT_EXISTS/);a.equal(fs.readFileSync(f.file('open.json'),'utf8'),text);
+ // The same if the file is not seen beforehand, as if it appeared a moment later.
+ a.match(f.run(['read',f.file('open.json')],KEY,['--import',"data:text/javascript,import fs from 'node:fs';const seen=fs.existsSync;fs.existsSync=x=>!String(x).endsWith('open.json')&&seen(x)"]).stderr,/^PCC_WAY_BACK_OUTPUT_EXISTS/);a.equal(fs.readFileSync(f.file('open.json'),'utf8'),text);
  a.match(read('wrong.json','cd'.repeat(32)).stderr,/PCC_WAY_BACK_PRIVATE_DATA_KEY_WRONG/);a.ok(!fs.existsSync(f.file('wrong.json')));
  const lost=read('lost.json','');a.equal(lost.status,0,lost.stderr);a.equal(JSON.parse(fs.readFileSync(f.file('lost.json'),'utf8')).notOpened.length,3);
 });
