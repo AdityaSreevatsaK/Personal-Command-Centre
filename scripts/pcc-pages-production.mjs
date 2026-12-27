@@ -2,14 +2,18 @@
 import fs from 'node:fs';import path from 'node:path';
 import {createHash} from 'node:crypto';import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-const repo='AdityaSreevatsaK/Personal-Command-Centre',branch='release-pilot-verified',project='taiyou-home',origin='https://taiyou-home.pages.dev';
+const branch='release-pilot-verified',project='taiyou-home',origin='https://taiyou-home.pages.dev';
 const hex=x=>typeof x==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(x),digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),sha=x=>createHash('sha256').update(x).digest('hex'),id=x=>Number.isSafeInteger(x)&&x>0;
 const requireOk=(x,code)=>{if(!x)throw Error(code);};
 const deny=()=>{throw Error('PCC_PAGES_DEPLOY_DENIED');};
 const verifyPath='.github/workflows/pcc-verify-release.yml',securityPath='.github/workflows/pcc-release-codeql.yml';
-export function eligibleRun(run,source,workflow){return !!run&&id(run.id)&&run.repository?.full_name===repo&&run.head_repository?.full_name===repo&&run.head_sha===source&&run.head_branch===branch&&run.event==='push'&&run.path===workflow&&run.status==='completed'&&run.conclusion==='success';}
+// Exact names only, so that forks can never deploy: the present name and the one
+// the repository is renamed to. The workflow conditions must list the same names.
+export const repositories=Object.freeze(['AdityaSreevatsaK/Personal-Command-Centre','AdityaSreevatsaK/Taiyou-Home']);
+export const knownRepository=name=>repositories.includes(name);
+export function eligibleRun(run,source,workflow){return !!run&&id(run.id)&&knownRepository(run.repository?.full_name)&&run.head_repository?.full_name===run.repository.full_name&&run.head_sha===source&&run.head_branch===branch&&run.event==='push'&&run.path===workflow&&run.status==='completed'&&run.conclusion==='success';}
 export function exactPromotion(p,master,release,commit,pr,control){
- return p?.target==='pages'&&p.version===2&&hex(control)&&master?.protected===true&&master.commit?.sha===control&&release?.protected===true&&hex(release.commit?.sha)&&hex(p.source)&&hex(p.releaseParent)&&p.source!==p.releaseParent&&hex(p.tree)&&digest(p.lock)&&id(p.releasePR)&&pr?.number===p.releasePR&&pr.merged===true&&pr.merge_commit_sha===release.commit.sha&&pr.head?.sha===p.source&&pr.head?.repo?.full_name===repo&&pr.base?.ref===branch&&pr.base?.repo?.full_name===repo&&commit?.sha===release.commit.sha&&commit.tree?.sha===p.tree&&JSON.stringify(commit.parents?.map(x=>x.sha))===JSON.stringify([p.releaseParent,p.source]);
+ return p?.target==='pages'&&p.version===2&&hex(control)&&master?.protected===true&&master.commit?.sha===control&&release?.protected===true&&hex(release.commit?.sha)&&hex(p.source)&&hex(p.releaseParent)&&p.source!==p.releaseParent&&hex(p.tree)&&digest(p.lock)&&id(p.releasePR)&&pr?.number===p.releasePR&&pr.merged===true&&pr.merge_commit_sha===release.commit.sha&&pr.head?.sha===p.source&&knownRepository(pr.base?.repo?.full_name)&&pr.head?.repo?.full_name===pr.base.repo.full_name&&pr.base.ref===branch&&commit?.sha===release.commit.sha&&commit.tree?.sha===p.tree&&JSON.stringify(commit.parents?.map(x=>x.sha))===JSON.stringify([p.releaseParent,p.source]);
 }
 export function completeArtifactList(body){
  return Number.isSafeInteger(body?.total_count)&&body.total_count>=0&&body.total_count<=100&&Array.isArray(body.artifacts)&&body.artifacts.length===body.total_count?body.artifacts:null;
@@ -27,10 +31,10 @@ export function migrationFingerprint(entries){
 }
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:30000}).trim();
-const gh=endpoint=>JSON.parse(execFileSync('gh',['api','repos/'+repo+'/'+endpoint],{encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:4*1024*1024,timeout:30000}));
+const gh=endpoint=>JSON.parse(execFileSync('gh',['api','repos/'+process.env.GITHUB_REPOSITORY+'/'+endpoint],{encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:4*1024*1024,timeout:30000}));
 async function gate(){
  const control=process.env.GITHUB_WORKFLOW_SHA,p=JSON.parse(fs.readFileSync(path.join(root,'config/pcc-disabled-release-policy.json'),'utf8'));
- requireOk(process.env.GITHUB_REPOSITORY===repo&&process.env.GITHUB_REF==='refs/heads/master'&&hex(control)&&git('rev-parse','HEAD')===control&&process.env.PCC_PAGES_DEPLOY_ENABLED==='true','PCC_CONTROL_DENIED');
+ requireOk(knownRepository(process.env.GITHUB_REPOSITORY)&&process.env.GITHUB_REF==='refs/heads/master'&&hex(control)&&git('rev-parse','HEAD')===control&&process.env.PCC_PAGES_DEPLOY_ENABLED==='true','PCC_CONTROL_DENIED');
  const master=gh('branches/master'),release=gh('branches/'+branch),source=release.commit?.sha;
  requireOk(hex(source)&&id(p.releasePR),'PCC_RELEASE_DENIED');
  requireOk(exactPromotion(p,master,release,gh('git/commits/'+source),gh('pulls/'+p.releasePR),control),'PCC_RELEASE_DENIED');
