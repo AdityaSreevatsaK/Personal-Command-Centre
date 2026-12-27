@@ -243,6 +243,15 @@ test('a month saves up to the table limit, and past it is refused as full with n
  a.deepEqual(await f.days(),[...days,last(123)]);
  a.equal((await f.put({command:'delete-day',profileId:f.id,date:month+'-01',expected:2})).data.saved,true,'a full month can be thinned out');
 });
+test('saving only steps replaces the steps and keeps every other value and reading of the day',async t=>{
+ const f=await sealed(t),date='2026-01-30',log=[{at:'07:10',tags:['medicine'],bp:[[127,84],[124,81]]},{at:'08:00',tags:[],weightG:70500}];
+ const day={date,weightG:70500,steps:4000,fbs:97,pp:150,rbs:133,systolic:126,diastolic:83,log};
+ await f.writeMonth('2026-01',1,[day]);
+ const {data}=await f.get('/'+f.id+'/days'),plan=planDaySave(data,data.days[0],{date,weightG:null,steps:6200},true);
+ a.equal((await f.put({command:'save-day',profileId:f.id,...plan})).data.saved,true);
+ a.deepEqual(await f.days(),[{...day,steps:6200}]);
+ a.equal((await f.put({command:'save-day',profileId:f.id,...plan})).status,412,'a save based on the older day is refused');
+});
 test('two readings on one day keep their values, and the day shows the newest',async t=>{
  const {addSitting,removeSitting,fromLog,readingsIn}=require('../.build/apps/api/src/modules/health/wellness-log');
  const f=await sealed(t),date='2026-01-30',load=async()=>(await f.days())[0],bp=(at,tags,...bp)=>({at,tags,bp});
