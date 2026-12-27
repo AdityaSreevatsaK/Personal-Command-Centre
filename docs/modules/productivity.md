@@ -20,6 +20,15 @@ Task and goal domain, bounded agenda/workload, milestone editing, explicit assem
 
 Task, goal and milestone titles in the planner show bold, italic, code and links; everywhere else they show the same words without the marks. See [formatting](notes-prompts.md#formatting). The stored title keeps its marks and its 200-character limit, which counts them. Editing, moving a date and exporting all use the stored title. A milestone's title stands beside its checkbox, so only the checkbox and the space around it tick it. The find box also finds a task or goal by the address inside its link.
 
+## The list
+
+- Tasks and goals stand under the month of their due date in India, in time order, one strip each; those without a date come last, under No date (`groupByMonth` in `planner-presentation.ts`). A finished item keeps its place, struck through, and the Status filter finds it. "Overdue" follows the same rule as Notifications, so it includes an item due earlier today.
+- The server pages by record id, not by date, so a month can continue on another page. A list longer than one page therefore says that each month shows only what is on this page.
+- The + beside the tabs opens the form and moves the keyboard to its title. Closing the form returns the keyboard to the button that opened it.
+- The buttons of a strip are icons (`PlannerIconButton.tsx`). Each has a tooltip with the action, and a label with the action and the title.
+- The milestones of a goal are closed until opened, and open by themselves when a search found one of them or a link leads to that goal.
+- A focused view (today, one day, one item) uses the same strips without months.
+
 ## Repeating tasks
 
 - A task with a due date can repeat daily, on chosen weekdays, monthly or yearly, every 1 to 99 periods, with an optional end date. Goals do not repeat. `packages/shared-core/recurrence.ts` does the calendar arithmetic on IST dates and keeps the time of day.
