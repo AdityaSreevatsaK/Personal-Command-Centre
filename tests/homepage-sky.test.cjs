@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-const {groupFestivalYear,festivalLeave,festivalMatches,festivalTitle}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
+const {groupFestivalYear,festivalEnglish,festivalLeave,festivalMatches,festivalTitle}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
 const {KANNADA_FESTIVAL_NAMES}=require('../.build/apps/web/src/modules/intelligence/festival-names.js');
 const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
 const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
@@ -152,11 +152,11 @@ test('holiday tags are short and untagged government dates stay in the holiday l
  for(const id of ['christmas','onam','yugadi','madhva-navami','kailpodh'])assert.ok(ids.includes(id),id);
  assert.deepEqual(['republic-day','madhva-navami','christmas'].map(id=>festivalLeave(row(id),'all')),['General holiday','Restricted holiday',null]);
  assert.deepEqual(['republic-day','madhva-navami'].map(id=>festivalLeave(row(id),'holiday')),[null,'Restricted holiday']);
- assert.equal(festivalTitle(row('ugadi-holiday')),'Ugadi');});
-test('every Hindu festival, and no other date, is named in Kannada',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),hindu=rows.filter(e=>festivalMatches(e,'hindu'));
- assert.deepEqual([...KANNADA_FESTIVAL_NAMES.keys()].sort(),hindu.map(e=>e.id).sort());
- // Kannada letters and spaces only, and one name for two festivals only when they are a year apart.
- for(const e of hindu)assert.match(festivalTitle(e),/^[\u0C80-\u0CFF]+( [\u0C80-\u0CFF]+)*$/,e.id);
+ assert.equal(festivalEnglish(row('ugadi-holiday')),'Ugadi');});
+test('every Hindu festival is named in Kannada, and of the other dates only four leave rows',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),hindu=rows.filter(e=>festivalMatches(e,'hindu'));
+ assert.deepEqual([...KANNADA_FESTIVAL_NAMES.keys()].sort(),[...hindu.map(e=>e.id),'ugadi-holiday','mahanavami','vijaya-dashami','deepavali'].sort());
+ // Kannada words only, and one name for two festivals only when they are a year apart.
+ for(const [id,name] of KANNADA_FESTIVAL_NAMES)assert.match(name,/^[\u0C80-\u0CFF]+(,? [\u0C80-\u0CFF]+)*$/,id);
  assert.equal(new Set(hindu.map(e=>festivalTitle(e)+e.date.slice(0,4))).size,hindu.length);
  assert.equal(festivalTitle({id:'a-later-festival',title:'A Later Festival'}),'A Later Festival');});
 test('every calendar date has a shipped picture that matches its pinned digest',async()=>{const {festivalAssets}=await import('../scripts/pcc-festival-assets.mjs'),dir=path.join(__dirname,'../apps/web/public'),names=FESTIVAL_PICTURE_NAMES.map(festivalAssetPath);

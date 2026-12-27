@@ -382,7 +382,7 @@ export const isMajorFestival=(e:Pick<Festival,'id'>):boolean=>MAJOR.has(e.id);
 export const festivalName=(title:string):string=>title.replace(/ \(notified (?:date|holiday)\)$/,'');
 // The everyday English name of a major festival; any other row keeps its reviewed name.
 export const festivalEnglish=(e:Pick<Festival,'id'|'title'>):string=>MAJOR.get(e.id)??festivalName(e.title);
-// The name to show, everywhere: in Kannada for a Hindu festival, otherwise in English.
+// The name to show, everywhere: in Kannada for a Hindu festival and its leave row, otherwise in English.
 export const festivalTitle=(e:Pick<Festival,'id'|'title'>):string=>KANNADA_FESTIVAL_NAMES.get(e.id)??festivalEnglish(e);
 const RESTRICTED=new Set(['madhva-navami','rama-navami','buddha-purnima','varalakshmi-vrat','gowri-habba','ananta-vrata','vishwakarma','kaveri-sankramana','huttari','monthi-fest','christmas-eve','christmas-eve-2026','new-years-day','jumat-ul-vida','ramanujacharya-jayanti','shankaracharya-jayanti','rig-upakarma','yajur-upakarma','narayana-guru-jayanti']);
 const WEEKLY=new Set(['mahavira-jayanti','basaveshwara-jayanti','eid-milad','mahanavami','vijaya-dashami','independence-day','guru-nanak-jayanti','shab-e-barat','onam','kamana-habba']);

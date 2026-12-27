@@ -1,6 +1,6 @@
-// The Hindu festivals' everyday Karnataka names, by festival id. Other festivals, state days and
-// rows that only record a day of leave keep their English names. A test holds this list to the
-// Hindu festivals of the reviewed calendar. The stored rows and the server's answers stay in English.
+// The Hindu festivals' everyday Karnataka names, by festival id. Other festivals and state days keep
+// their English names. A test holds this list to the Hindu festivals of the reviewed calendar and the
+// four leave rows at the end. The stored rows and the server's answers stay in English.
 export const KANNADA_FESTIVAL_NAMES:ReadonlyMap<string,string>=new Map([
  ['champa-shashti-2026','ಸುಬ್ರಹ್ಮಣ್ಯ ಷಷ್ಠಿ'],
  ['dhanu-sankramana-2026','ಧನು ಸಂಕ್ರಮಣ'],
@@ -31,8 +31,8 @@ export const KANNADA_FESTIVAL_NAMES:ReadonlyMap<string,string>=new Map([
  ['bhimana-amavasya','ಭೀಮನ ಅಮಾವಾಸ್ಯೆ'],
  ['nagara-panchami','ನಾಗರ ಪಂಚಮಿ'],
  ['varalakshmi-vrat','ವರಮಹಾಲಕ್ಷ್ಮಿ ವ್ರತ'],
- ['rig-upakarma','ಋಗ್ವೇದ ಉಪಾಕರ್ಮ'],
- ['yajur-upakarma','ಯಜುರ್ವೇದ ಉಪಾಕರ್ಮ'],
+ ['rig-upakarma','ಋಗ್ ಉಪಾಕರ್ಮ'],
+ ['yajur-upakarma','ಯಜುರ್ ಉಪಾಕರ್ಮ'],
  ['raksha-bandhan','ರಕ್ಷಾ ಬಂಧನ'],
  ['krishna-janmashtami','ಕೃಷ್ಣ ಜನ್ಮಾಷ್ಟಮಿ'],
  ['gowri-habba','ಗೌರಿ ಹಬ್ಬ'],
@@ -41,7 +41,7 @@ export const KANNADA_FESTIVAL_NAMES:ReadonlyMap<string,string>=new Map([
  ['onam','ಓಣಂ'],
  ['ananta-vrata','ಅನಂತ ಪದ್ಮನಾಭ ವ್ರತ'],
  ['narayana-guru-jayanti','ನಾರಾಯಣ ಗುರು ಜಯಂತಿ'],
- ['vishwakarma','ವಿಶ್ವಕರ್ಮ ಪೂಜೆ'],
+ ['vishwakarma','ವಿಶ್ವಕರ್ಮ ಜಯಂತಿ'],
  ['mahalaya','ಮಹಾಲಯ ಅಮಾವಾಸ್ಯೆ'],
  ['navaratri','ನವರಾತ್ರಿ ಆರಂಭ'],
  ['ayudha-observance','ಆಯುಧ ಪೂಜೆ'],
@@ -51,7 +51,7 @@ export const KANNADA_FESTIVAL_NAMES:ReadonlyMap<string,string>=new Map([
  ['dhanteras','ಧನ ತ್ರಯೋದಶಿ'],
  ['naraka-chaturdashi','ನರಕ ಚತುರ್ದಶಿ'],
  ['deepavali-observance','ದೀಪಾವಳಿ'],
- ['bali-padyami','ಬಲಿ ಪಾಡ್ಯಮಿ'],
+ ['bali-padyami','ಬಲಿಪಾಡ್ಯಮಿ'],
  ['tulasi-habba','ತುಳಸಿ ಹಬ್ಬ'],
  ['karthika-hunnime','ಕಾರ್ತಿಕ ಹುಣ್ಣಿಮೆ'],
  ['kanakadasa-jayanti','ಕನಕದಾಸ ಜಯಂತಿ'],
@@ -59,7 +59,12 @@ export const KANNADA_FESTIVAL_NAMES:ReadonlyMap<string,string>=new Map([
  ['champa-shashti','ಸುಬ್ರಹ್ಮಣ್ಯ ಷಷ್ಠಿ'],
  ['hanumad-vrata','ಹನುಮ ಜಯಂತಿ'],
  ['datta-jayanti','ದತ್ತ ಜಯಂತಿ'],
- ['huttari','ಹುತ್ತರಿ ಹಬ್ಬ']
+ ['huttari','ಹುತ್ತರಿ ಹಬ್ಬ'],
+ // These only record government leave, but they stand beside their festival, so they match its language.
+ ['ugadi-holiday','ಯುಗಾದಿ'],
+ ['mahanavami','ಮಹಾನವಮಿ, ಆಯುಧ ಪೂಜೆ'],
+ ['vijaya-dashami','ವಿಜಯದಶಮಿ'],
+ ['deepavali','ದೀಪಾವಳಿ']
 ]);
 // Common spellings in English letters that differ from the festival's English name by more than a slip.
 // The find box looks for these too.
