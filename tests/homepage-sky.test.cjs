@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-const {groupFestivalYear,festivalEnglish,festivalLeave,festivalMatches,festivalTitle,homepageFestivals}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
+const {groupFestivalYear,festivalEnglish,festivalLeave,festivalMatches,festivalTitle,hidingKey,homepageFestivals}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
 const {festivalKey,hiddenFestivals}=require('../.build/packages/shared-core/hidden-festivals.js');
 const {KANNADA_FESTIVAL_NAMES}=require('../.build/apps/web/src/modules/intelligence/festival-names.js');
 const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
@@ -56,6 +56,12 @@ test('the festival card lists Hindu festivals only: the next of any size, then m
 test('a hidden festival leaves the homepage in every year, with its leave row and without its neighbours',()=>{const reviewed=reviewedKarnatakaCalendar(ist('2026-12-24','09:00')),card=(rows,at,...hidden)=>upcomingFestivals(view(null,'fresh',rows),at,3,new Set(hidden)).map(f=>[f.festival.id,...f.sameDay]),names=(date,...hidden)=>homepageFestivals(reviewed,new Set(hidden)).filter(e=>e.date===date).map(e=>e.id);
  assert.deepEqual(card(reviewed,ist('2026-12-23','09:00'),'datta-jayanti','makara-sankranti'),[['ellu-amavasya'],['maha-shivaratri'],['holi-colours']]);
  assert.deepEqual([names('2027-04-07'),names('2027-04-07','yugadi')],[['yugadi'],[]]);
+ // The holiday for these two is the day after, under an id of its own. It goes and comes back with the festival, and other festivals on both days stay.
+ for(const [festival,holiday,day,after,others] of [['deepavali-observance','deepavali','2027-10-29','2027-10-30',['bali-padyami']],['dasara-observance','vijaya-dashami','2027-10-09','2027-10-10',['mahanavami']]]){
+  const both=(...hidden)=>[...names(day,...hidden),...names(after,...hidden)].sort(),row=id=>reviewed.find(e=>e.id===id);
+  assert.deepEqual(both(),[festival,holiday,...others].sort());assert.deepEqual(both(festival),others);
+  assert.deepEqual([festival,holiday,...others].map(id=>hidingKey(row(id),reviewed)),[festival,festival,...others]);
+ }
  // Datta Jayanti comes back a year later under another id. The next festival on a shared day takes the lead.
  assert.deepEqual(['datta-jayanti-2026','datta-jayanti'].map(festivalKey),['datta-jayanti','datta-jayanti']);assert.equal(reviewed.filter(e=>festivalKey(e.id)==='datta-jayanti').length,2);assert.equal(homepageFestivals(reviewed,new Set(['datta-jayanti'])).some(e=>e.id.startsWith('datta')),false);
  const shared=[festival('yugadi','2027-04-07'),festival('huttari','2027-04-07')];assert.deepEqual([card(shared,now,'yugadi'),card(shared,now,'huttari'),card(shared,now,'yugadi','huttari')],[[['huttari']],[['yugadi']],[]]);
