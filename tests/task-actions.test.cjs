@@ -5,7 +5,7 @@ const {createTaskActions}=require('../.build/apps/web/src/modules/productivity/t
 const {WriteRefused,createScopedProductivityWrite}=require('../.build/apps/web/src/core/scoped-write.js'),{ReadError}=require('../.build/apps/web/src/core/scoped-read.js');
 const {canTick}=require('../.build/apps/web/src/modules/productivity/task-moves.js');
 const {projectDailyPriorities,decodeDailyPriorities}=require('../.build/packages/shared-core/daily-overview.js');
-const {dayRows,dayTotals}=require('../.build/apps/web/src/modules/workspace/home-day.js');
+const {dueGroups,dayTotals}=require('../.build/apps/web/src/modules/workspace/home-day.js');
 const {weekAhead}=require('../.build/apps/web/src/modules/workspace/home-week.js');
 const ist=(day,time)=>Date.parse(day+'T'+time+':00+05:30'),iso=(day,time)=>new Date(ist(day,time)).toISOString(),endOf=day=>day+'T18:29:59.999Z';
 const now=ist('2027-01-10','16:00');
@@ -46,21 +46,39 @@ test('a repeating task is ticked only when undoing it leaves every later date al
  assert.equal(canTick({...due('2027-01-10'),repeat:'day/1//2027-01-10/2027-01-01'},now),false);
 });
 
-test('the homepage reply has two forms, and "All done" counts goals and hidden tasks',()=>{
+test('an earlier form of the homepage reply still reads, and "All done" counts goals and hidden tasks',()=>{
  const row=(id,extra)=>({id,kind:'task',title:id,due:endOf('2027-01-10'),priority:'normal',status:'open',deleted:false,revision:2,updatedAt:iso('2027-01-09','09:00'),milestones:[],...extra});
  const finished=(id,extra)=>row(id,{status:'complete',updatedAt:iso('2027-01-10','11:00'),...extra});
  const items=[...['a','b','c','d','e','f'].map(id=>row(id)),row('timed',{due:iso('2027-01-10','09:00')}),row('old',{due:endOf('2027-01-08')}),finished('done'),finished('later',{due:endOf('2027-01-12')}),finished('undated',{due:null}),finished('before',{updatedAt:iso('2027-01-09','23:59')}),finished('gone',{deleted:true})];
- const first=projectDailyPriorities(items,now),second=projectDailyPriorities(items,now,true);
+ const first=projectDailyPriorities(items,now),second=projectDailyPriorities(items,now,2),dayRows=(...args)=>dueGroups(...args).today.rows;
  assert.deepEqual(Object.keys(first),['mode','observedAt','horizonDays','overdue','today','upcoming','milestones']);assert.ok(first.today.items.every(x=>!('revision' in x)),'an open older tab still reads the first form');
  for(const form of [first,second])assert.deepEqual(decodeDailyPriorities(JSON.parse(JSON.stringify(form))),form);
  assert.equal(decodeDailyPriorities({...first,done:second.done}),null);assert.equal(decodeDailyPriorities({...second,mode:first.mode}),null);
  assert.equal(second.carried,1,'an item due earlier today is not carried over');assert.deepEqual(second.done.items.map(x=>x.id).sort(),['done','later','undated']);
- assert.deepEqual(dayRows(second,[],now).map(x=>[x.id,x.doneAt!==null]),[['old',false],['timed',false],['a',false],['b',false],['c',false],['done',true]]);
+ assert.deepEqual(dayRows(second,[],now).map(x=>[x.id,x.doneAt!==null]),[['old',false],['timed',false],['a',false],['b',false],['c',false],['d',false],['done',true]]);assert.equal(dueGroups(second,[],now).today.unlisted,2);
  assert.deepEqual(dayTotals(second,[],now),{carried:1,open:8,done:1,cleared:false});assert.equal(dayTotals(first,[],now).cleared,false);
- const cleared=extra=>dayTotals(projectDailyPriorities([finished('done'),...extra],now,true),[],now).cleared;
+ const cleared=extra=>dayTotals(projectDailyPriorities([finished('done'),...extra],now,2),[],now).cleared;
  assert.equal(cleared([]),true);assert.equal(cleared([row('goal',{kind:'goal'})]),false,'a goal due today is still open');assert.equal(cleared([row('next',{due:endOf('2027-01-11')})]),true);
  const week=weekAhead(second,[],now,[],second.done.items);assert.deepEqual(week.days.map(d=>d.items.filter(x=>x.done).map(x=>x.id)),[['done'],[],['later'],[],[],[],[]]);assert.equal(week.beyond,2,'finished tasks are not counted as missing');
  // A change shows in its place before the summary is read again.
  const task={id:'b',title:'b',due:endOf('2027-01-10'),priority:'normal',revision:3},result=state=>[{task,state,at:now,next:null,settled:false}];
  assert.deepEqual(dayRows(second,result('done'),now).map(x=>x.id),dayRows(second,[],now).map(x=>x.id));assert.ok(!dayRows(second,result('gone'),now).some(x=>x.id==='b'));
+});
+
+test('what is due is grouped by the day in India, complete, and with no open item twice',()=>{
+ const row=(id,due,extra)=>({id,kind:'task',title:id,due,priority:'normal',status:'open',deleted:false,revision:1,updatedAt:iso('2027-01-09','09:00'),milestones:[],...extra});
+ const items=[row('carried',iso('2027-01-09','23:59')),row('first-minute',iso('2027-01-10','00:00')),row('last-minute',endOf('2027-01-10')),row('tomorrow',iso('2027-01-11','00:00')),row('tomorrow-night',endOf('2027-01-11')),
+  row('goal',iso('2027-01-12','00:00'),{kind:'goal',milestones:[{id:'m',title:'Sample step',done:false}]}),row('seventh-day',endOf('2027-01-17')),row('eighth-day',iso('2027-01-18','00:00')),row('undated',null)];
+ const grouped=(rows,at,results=[])=>{const reply=projectDailyPriorities(rows,at,3);assert.deepEqual(decodeDailyPriorities(JSON.parse(JSON.stringify(reply))),reply);return dueGroups(reply,results,at);},ids=({today,tomorrow,week})=>[today,tomorrow,week].map(group=>group.rows.map(x=>x.id));
+ const expected=[['carried','first-minute','last-minute'],['tomorrow','tomorrow-night'],['goal','seventh-day']];
+ for(const time of ['00:00','16:00','23:59'])assert.deepEqual(ids(grouped(items,ist('2027-01-10',time))),expected,time);
+ assert.deepEqual(ids(grouped(items,ist('2027-01-11','00:00'))),[['carried','first-minute','last-minute','tomorrow','tomorrow-night'],['goal'],['seventh-day','eighth-day']]);
+ assert.deepEqual(grouped(items,now).week.rows[0].step,{title:'Sample step',remaining:1});
+ // Nothing is cut from the reply. A long group holds rows back, but not only what is due today.
+ const many=[...Array.from({length:20},(_,i)=>row('old'+i,endOf('2027-01-08'))),...Array.from({length:20},(_,i)=>row('new'+i,endOf('2027-01-10')))],{today}=grouped(many,now),shown=today.rows.filter(x=>!x.extra);
+ assert.deepEqual([today.rows.length,today.unlisted,shown.length,shown.filter(x=>x.id.startsWith('new')).length],[40,0,5,3]);
+ // A repeat ticked today is finished today and open on its next date. Before that it is only mentioned.
+ const daily=row('daily',endOf('2027-01-10'),{repeat:'day/1///2026-12-01'}),result=settled=>[{task:{id:'daily',title:'daily',due:daily.due,priority:'normal',revision:2,repeat:daily.repeat},state:'done',at:now,next:endOf('2027-01-11'),settled}];
+ assert.equal(grouped([daily],now).tomorrow.repeats,true);assert.deepEqual(ids(grouped([daily],now,result(false))),[['daily'],[],[]]);
+ const after=grouped([{...daily,due:endOf('2027-01-11'),revision:2}],now,result(true));assert.deepEqual([after.today,after.tomorrow].map(group=>group.rows.map(x=>x.doneAt!==null)),[[true],[false]]);
 });

@@ -1,5 +1,4 @@
 import {failureReason,staleNotice,type Reading} from './resilient-read';
-type Group<T>=Readonly<{total:number;items:readonly T[]}>;
 // One plain sentence for the banner. Null data stays null: totals are never assumed.
 // An item due earlier today is still today's; only one from an earlier day is carried over.
 export function prioritySentence(data:Readonly<{overdue:Readonly<{total:number}>;today:Readonly<{total:number}>;carried?:number}>|null):string|null{
@@ -21,10 +20,4 @@ export function plannerLines({data,pending,failure}:Reading<Totals>,{expired,tro
  }
  const notice=troubled?staleNotice({data,pending,failure},asOf):null;
  return {banner:notice===null?sentence:sentence+' (as of '+asOf+')',card:notice??'Open tasks and goals · As of '+asOf,stale:notice!==null};
-}
-// Input is the already verified bounded overview response, not a new read.
-export function todayPrioritySummary<T>(data:Readonly<{overdue:Group<T>;today:Group<T>}>|null){
- if(data===null)return null;
- const items=[...data.overdue.items,...data.today.items].slice(0,5);
- return {overdue:data.overdue.total,today:data.today.total,items,hidden:data.overdue.total+data.today.total-items.length};
 }

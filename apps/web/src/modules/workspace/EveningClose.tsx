@@ -9,12 +9,10 @@ import type {TaskActionState} from '../productivity/task-actions';
 import {closingStep,dayAfter,eveningOffered,waitingChoices,type EveningClose,type EveningState,type OpenTask} from './evening-close';
 import {finishedToday} from './home-day';
 import {HomeIcon} from './HomeIcon';
-import {clockTime} from './PriorityTasks';
+import {civil,clockTime,dueDay} from './PriorityTasks';
 import './evening-close.css';
 const idle=()=>()=>{},STEPS=['What got done','What is left','First thing tomorrow','That’s the day'] as const;
-const civil=(options:Intl.DateTimeFormatOptions)=>{const format=new Intl.DateTimeFormat('en-GB',{...options,timeZone:'UTC'});return (date:string)=>format.format(new Date(date+'T00:00:00Z')).replace(',','');};
-const shortDay=civil({weekday:'short',day:'numeric',month:'short'}),chipDay=civil({weekday:'short',day:'numeric'}),longDay=civil({weekday:'long',day:'numeric',month:'long'});
-const dueDay=(due:string)=>shortDay(indiaDateKey(Date.parse(due)))+(isDateOnlyDeadline(due)?'':', '+clockTime(due));
+const chipDay=civil({weekday:'short',day:'numeric'}),longDay=civil({weekday:'long',day:'numeric',month:'long'});
 const count=(n:number,one:string,many:string)=>n+' '+(n===1?one:many);
 export const useEvening=(evening:EveningClose|undefined)=>useSyncExternalStore<EveningState|null>(evening?.subscribe??idle,evening?.getSnapshot??(()=>null));
 // Says what the choice does before it is saved. The app keeps one date, so the old one is lost.
@@ -64,7 +62,7 @@ function EveningDialog({evening,state,changes,data,events,now,step,go,closed}:Pa
    <p>{left.length>0?'Choose for the ones you want to. The rest are not changed.':saved.length>0?'Everything is sorted.':'Nothing is left over. This part is already done.'}{goals>0?' '+count(goals,'goal is','goals are')+' also due, and can be changed in your planner.':''}</p>
    {left.length>0&&<ul>{left.map(task=><Leftover key={task.id} task={task} choice={memory.choices[task.id]} today={today} locked={locked} choose={choice=>evening.choose(task.id,choice)}/>)}</ul>}
    {saved.length>0&&<><h3>Saved</h3><ul className="evening-done">{saved.map(item=><li key={item.task.id+':'+item.task.revision}><span>{plainTitle(item.task.title)}</span><small>{savedText(item)}</small>{item.choice==='drop'&&<button type="button" disabled={locked} aria-label={'Undo drop: '+plainTitle(item.task.title)} onClick={()=>void evening.restore(item.task.id)}>Undo</button>}</li>)}</ul></>}</>;
-  if(step===2)return choices.length===0?<p>Tomorrow’s list is empty. Enjoy that.</p>:<><p>It leads Today’s priorities tomorrow. Only this device remembers it.</p><div className="evening-firsts" role="radiogroup" aria-label="First thing tomorrow">{[...choices,null].map(task=><label key={task?.id??'none'}><input type="radio" name="evening-first" checked={first===(task?.id??null)} onChange={()=>evening.first(task?.id??null)}/><span><strong>{task?plainTitle(task.title):'Decide in the morning'}</strong><small>{!task?'No first task':indiaDateKey(Date.parse(task.due))===tomorrow?isDateOnlyDeadline(task.due)?'Tomorrow, any time':'Tomorrow, '+clockTime(task.due):'Carried over from '+dueDay(task.due)}</small></span></label>)}</div></>;
+  if(step===2)return choices.length===0?<p>Tomorrow’s list is empty. Enjoy that.</p>:<><p>It comes first in tomorrow’s list. Only this device remembers it.</p><div className="evening-firsts" role="radiogroup" aria-label="First thing tomorrow">{[...choices,null].map(task=><label key={task?.id??'none'}><input type="radio" name="evening-first" checked={first===(task?.id??null)} onChange={()=>evening.first(task?.id??null)}/><span><strong>{task?plainTitle(task.title):'Decide in the morning'}</strong><small>{!task?'No first task':indiaDateKey(Date.parse(task.due))===tomorrow?isDateOnlyDeadline(task.due)?'Tomorrow, any time':'Tomorrow, '+clockTime(task.due):'Carried over from '+dueDay(task.due)}</small></span></label>)}</div></>;
   return <><p className="evening-tomorrow">Tomorrow, {longDay(tomorrow)}</p><ul className="evening-done"><li><span>First thing</span><small>{plainTitle(choices.find(task=>task.id===first)?.title??'You can decide in the morning')}</small></li><li><span>On your list</span><small>{choices.length===0?'Nothing yet':count(choices.length,'task','tasks')}</small></li>{(events.state==='ready'||events.state==='stale')&&<li><span>First event</span><small>{event?event.title+(event.allDay?'':', '+eventTime(event,tomorrow)):'No events'}</small></li>}</ul>
    {waiting===0&&!stopped&&<p>Nothing more to do tonight.</p>}</>;
  };
