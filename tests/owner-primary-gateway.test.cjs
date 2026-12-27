@@ -3,7 +3,7 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {DatabaseSync}=require('node:sqlite'),{tmpdir}=require('node:os');
 const {createOwnerPrimaryGateway,parseOwnerPrimaryGatewayPolicy}=require('../.build/apps/api/src/core/owner-primary-gateway');
-const {quickWaits}=require('../packages/testing/quick-waits.cjs');
+const {quickWaits}=require('./quick-waits.cjs');
 const origin='https://fixture.pages.dev',owner='fixture-owner',recipient='fixture-recipient',csrf='s'.repeat(32);
 const mig=n=>fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot',n),'utf8');
 const cfg=JSON.stringify({mode:'owner-read-only',origin,ownerId:owner,subject:'fixture-subject',recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1});

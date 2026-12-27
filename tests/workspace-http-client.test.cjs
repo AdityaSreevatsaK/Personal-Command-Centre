@@ -1,7 +1,7 @@
 const {test}=require('node:test');const a=require('node:assert/strict');
 const {createSessionClient,UNANSWERED_LIMIT_MS}=require('../.build/apps/web/src/modules/workspace/session-client');
 const {createPreferencesClient}=require('../.build/apps/web/src/modules/workspace/preferences-client');
-const {quickWaits}=require('../packages/testing/quick-waits.cjs');
+const {quickWaits}=require('./quick-waits.cjs');
 const csrf='A'.repeat(43),now=100000,expiresAtMs=now+600000;
 function harness(){let capabilities=['gateway','health'],token=csrf,deadline=expiresAtMs,meStatus=200,signed=true,serial=0;const calls=[];
  const transport=async(path,init)=>{calls.push({path,init});a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');// The recheck must see a redirect as the answer it is; everything else refuses one. No request follows it.

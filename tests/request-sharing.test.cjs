@@ -9,7 +9,7 @@ const {shareQueued}=require('../.build/apps/web/src/core/share-queued');
 const {toastStore}=require('../.build/apps/web/src/core/toast-store');
 const {createCalendarClient,calendarView}=require('../.build/apps/web/src/modules/calendar/calendar-client');
 const {createWeatherClient,weatherStatus}=require('../.build/apps/web/src/modules/weather/weather-client');
-const {quickWaits}=require('../packages/testing/quick-waits.cjs');
+const {quickWaits}=require('./quick-waits.cjs');
 const scope={ownerId:'synthetic-owner',viewKey:'synthetic-view',authorityEpoch:1,visibility:'approved'};
 const SESSION='/api/v1/session/getSessionScope',ALL='/api/v1/launcher/getApplications',SCOPE='/api/v1/launcher/getApplicationScope',DIRECTORY='/api/v1/launcher/getApplicationDirectory',SHORTCUTS='/api/v1/launcher/shortcuts',ICONS='/api/v1/launcher/icons';
 const icon='data:image/png;base64,'+Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),Buffer.alloc(56)]).toString('base64');

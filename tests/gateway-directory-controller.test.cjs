@@ -4,7 +4,7 @@ const a=require('node:assert/strict');
 const {createDirectoryController,CHECKING,UNKNOWN}=require('../.build/apps/web/src/modules/gateway/directory-controller');
 const {apply}=require('../.build/apps/api/src/modules/gateway/domain');
 const {SETTLED_MS}=require('../.build/apps/web/src/core/settle-write');
-const {quickWaits}=require('../packages/testing/quick-waits.cjs');
+const {quickWaits}=require('./quick-waits.cjs');
 function deferred(){let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};}
 function harness(){
  let scope={ownerId:'owner-a',viewKey:'session-a',authorityEpoch:1,visibility:'approved'}, state={ownerId:'owner-a',directory:{categories:[],links:[]}}, admission='clear',serial=0,keyCount=0;
