@@ -1,7 +1,6 @@
 /* Logging a reading, its tags and own ranges, on top of wellness.css. */
 .wellness-log-row{display:flex;flex-wrap:wrap;gap:12px}.wellness .wellness-log-row label{flex:0 1 160px}.wellness .wellness-log-row input:not([type=range]){min-height:50px;font-size:22px;font-variant-numeric:tabular-nums}
 .wellness-log-when{max-width:420px}
-.wellness-quiet-minute{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:14px 16px;border-radius:14px;background:var(--pale)}.wellness .wellness-quiet-minute small{display:block;color:var(--text)}.wellness-quiet-minute strong{font:500 26px/1.1 Georgia,serif;font-variant-numeric:tabular-nums}
 .wellness-tags{display:flex;flex-wrap:wrap;gap:8px}.wellness-tags>span{flex-basis:100%;font-size:12.5px;font-weight:600}
 /* A value that is changed elsewhere, or a day that is already chosen. */
 .wellness .wellness-fields input:disabled:not([type=range]){border-style:dashed;background:transparent;color:var(--subtext)}
@@ -14,3 +13,5 @@
 .wellness-ranges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}.wellness-ranges fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:10px;min-width:0;margin:0;padding:8px 14px 14px;border:1px solid var(--border);border-radius:14px}.wellness-ranges legend{padding:0 6px;font-size:13px;font-weight:650}.wellness-ranges .wellness-error{grid-column:1/-1;font-size:13.5px}
 .wellness-own summary{padding:8px 0;font-size:14.5px;font-weight:600}.wellness-own .wellness-ranges{margin-top:12px}
 @media(max-width:600px){.wellness-readings>li{grid-template-columns:minmax(0,1fr) auto}.wellness-readings>li>div:not(.wellness-confirm){grid-column:1/-1;grid-row:2}}
+/* What to log: the tabs fill their rows on a phone and are tall enough to tap. */
+@media(max-width:600px){.pcc-workspace .wellness .wellness-form .wellness-segment button{flex:1 1 auto;min-height:44px;padding-inline:10px}}
