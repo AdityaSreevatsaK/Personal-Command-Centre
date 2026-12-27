@@ -783,6 +783,8 @@ test('Google Calendar is owner-only, quiet when unset, never echoes its secret a
  a.equal((await f.req(path,'GET',{},{...f.env,PCC_GOOGLE_CALENDAR_ICS_URL:address})).status,401);const h={Cookie:cookie(await f.login(),'__Host-pcc-session')};
  const read=async raw=>{const r=await f.req(path,'GET',h,{...f.env,PCC_GOOGLE_CALENDAR_ICS_URL:raw}),text=await r.text();a.match(r.headers.get('Cache-Control'),/private, no-store/);a.ok(!text.includes(secret)&&!text.includes('/calendar/ical/'));return {status:r.status,reason:r.headers.get('X-PCC-Reason'),data:JSON.parse(text).data};};
  a.deepEqual((await read(undefined)).data,{connected:false});
+ // The backup status is just as private, and says nothing is set up without asking anyone.
+ const asked=f.calls();a.equal((await f.req('/api/v1/backup-status')).status,401);a.deepEqual((await (await f.req('/api/v1/backup-status','GET',h)).json()).data,{connected:false});a.equal(f.calls(),asked);
  a.deepEqual(await read('https://example.invalid/'+secret),{status:503,reason:'CALENDAR_SETTING',data:undefined});a.equal(seen.length,0);
  const {data}=await read(address);a.equal(data.events[0].title,'Sample event');a.deepEqual(decodeCalendar(data),data);
  const [{input,init}]=seen;a.equal(input,address);a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.deepEqual(init.headers,{Accept:'text/calendar'});

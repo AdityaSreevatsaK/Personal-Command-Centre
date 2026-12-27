@@ -16,7 +16,7 @@ test('only the present and the planned repository name are accepted, never anoth
 // A workflow that misses a name is skipped without an error, so keep every copy equal.
 test('each workflow condition lists exactly the accepted repository names',()=>{
  const condition=repositories.map(name=>"github.repository == '"+name+"'").join(' || ');
- for(const [file,jobs] of [['pcc-auto-deploy',3],['pcc-pages-production',1],['pcc-public-news-schedule',1],['pcc-verify-release',1]]){
+ for(const [file,jobs] of [['pcc-auto-deploy',3],['pcc-pages-production',1],['pcc-public-news-schedule',1],['pcc-encrypted-backup',1],['pcc-verify-release',1]]){
   const text=fs.readFileSync(new URL('../.github/workflows/'+file+'.yml',import.meta.url),'utf8');
   a.equal(text.split(condition).length-1,jobs,file);a.equal(text.match(/github\.repository ==/g).length,jobs*repositories.length,file);
  }
