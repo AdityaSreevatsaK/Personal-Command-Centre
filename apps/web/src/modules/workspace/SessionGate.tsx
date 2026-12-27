@@ -5,6 +5,7 @@ import {instantiateModules,type ModuleFactories} from './module-factories';
 import {createPreferencesClient,type PreferencesClient} from './preferences-client';
 import {WorkspaceLayout,startingPalette,type WorkspaceModule} from './WorkspaceLayout';
 import {ReadError} from '../../core/scoped-read';
+import {ConnectionNotice} from './ConnectionNotice';
 import {useWorthSaying} from '../../core/use-worth-saying';
 import {featureTransport,readData} from './feature-read';
 import {createResilientRead} from './resilient-read';
@@ -21,7 +22,7 @@ export function SessionGate({session,allowSignIn=false,embeddedControls=false,ch
  useEffect(()=>{void session.verify();},[session]);
  // The check on every load is usually over at once, so only a slow or requested one is put into words.
  const slow=useWorthSaying(state.status!=='checking',false,2000),[asked,setAsked]=useState(false);
- if(state.status==='ready'&&state.instanceKey)return <React.Fragment key={state.instanceKey}>{!embeddedControls&&<div className="ws-session-controls"><button type="button" onClick={()=>void session.logout()}>Sign out</button></div>}{children(state.instanceKey,state.capabilities)}</React.Fragment>;
+ if(state.status==='ready'&&state.instanceKey)return <React.Fragment key={state.instanceKey}>{!embeddedControls&&<div className="ws-session-controls"><button type="button" onClick={()=>void session.logout()}>Sign out</button></div>}<ConnectionNotice session={session} closesAtMs={state.closesAtMs}/>{children(state.instanceKey,state.capabilities)}</React.Fragment>;
  return <main className={'ws-bootstrap theme-'+(startingPalette()??'midnight')} aria-label="Workspace access"><div className="ws-bootstrap-mark" aria-hidden="true">✦</div><strong>Taiyou Home</strong><p role="status">{state.notice||(state.status==='signing-out'?'Confirming sign-out…':slow||asked?'Verifying your private workspace…':'\u00a0')}</p>{state.status==='anonymous'&&allowSignIn&&<a href={window.location.pathname}>Return to sign in</a>}{(state.status==='anonymous'||state.status==='unavailable')&&<button type="button" onClick={()=>{setAsked(true);void session.verify();}}>Verify session</button>}</main>;
 }
 

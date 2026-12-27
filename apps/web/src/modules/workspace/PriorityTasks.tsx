@@ -62,10 +62,10 @@ export function PriorityList({rows,tasks,state,now}:{rows:readonly DayRow[];task
   </li>;})}</ul>;
 }
 // Confirmed changes are only spoken, because the row already shows them. Anything else is said in words and stays.
-export function TaskNotice({tasks,state:{phase,title:stored,last,unknown},cleared}:{tasks:TaskActions;state:TaskActionState;cleared:boolean}){
+export function TaskNotice({tasks,state:{phase,title:stored,last,unknown,unreached},cleared}:{tasks:TaskActions;state:TaskActionState;cleared:boolean}){
  const title=plainTitle(stored),unsure=phase==='unconfirmed'||phase==='checking';
  const spoken=phase!=='idle'||!last||last.state==='gone'?'':last.state==='open'?'Back on the list: '+plainTitle(last.task.title)+'.':'Done: '+plainTitle(last.task.title)+'.'+(cleared?' Everything on today’s list is done.':'');
  return <><p className="home-hidden" role="status">{spoken}</p>
   {unsure?<div className="home-task-notice" role="alert"><p>“{title}” was sent, but the planner hasn’t confirmed it. It won’t be sent twice.</p><button type="button" disabled={phase==='checking'} onClick={()=>void tasks.check()}>{phase==='checking'?'Checking…':'Check if it was saved'}</button></div>
-  :phase==='refused'||phase==='changed'||unknown?<div className="home-task-notice" role="alert"><p>{phase==='changed'?'“'+title+'” was changed or deleted in another tab or device, so nothing was overwritten. Your list now shows what the planner has.':unknown?'“'+title+'” couldn’t be confirmed. Your list now shows what the planner has.':'“'+title+'” wasn’t changed, and nothing was saved. Try again, or open it in your planner.'}</p><button type="button" onClick={tasks.dismiss}>Dismiss</button></div>:null}</>;
+  :phase==='refused'||phase==='changed'||unknown?<div className="home-task-notice" role="alert"><p>{phase==='changed'?'“'+title+'” was changed or deleted in another tab or device, so nothing was overwritten. Your list now shows what the planner has.':unknown?'“'+title+'” couldn’t be confirmed. Your list now shows what the planner has.':unreached?'The server could not be reached, so “'+title+'” wasn’t changed. Try again.':'“'+title+'” wasn’t changed, and nothing was saved. Try again, or open it in your planner.'}</p><button type="button" onClick={tasks.dismiss}>Dismiss</button></div>:null}</>;
 }

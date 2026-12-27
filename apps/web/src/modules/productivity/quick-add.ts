@@ -13,7 +13,9 @@ export function quickAddCommand(title:unknown,choice:QuickAddDue,picked:string,n
 }
 // refused: nothing was saved. unconfirmed: it was sent and no receipt came back, so
 // only a receipt check may follow. The task is never sent a second time.
-export type QuickAddState=Readonly<{phase:'idle'|'saving'|'refused'|'unconfirmed'|'checking';saved:number;last:FormData|null;checked:boolean}>;
+export type QuickAddState=Readonly<{phase:'idle'|'saving'|'refused'|'unconfirmed'|'checking';saved:number;last:FormData|null;checked:boolean;
+ // Refused only because the server could not be reached.
+ unreached?:boolean}>;
 export type QuickAdd=Store<QuickAddState>&Readonly<{submit:(form:FormData)=>void;check:()=>void}>;
 export function createQuickAdd(open:(onSend:()=>void)=>ProductivityClient,newKey:()=>string=()=>crypto.randomUUID()):QuickAdd{
  const store=createStore<QuickAddState>({phase:'idle',saved:0,last:null,checked:false});let sent=false,original:ReceiptLookup|null=null;
@@ -27,7 +29,7 @@ export function createQuickAdd(open:(onSend:()=>void)=>ProductivityClient,newKey
    const receipt=await client.create('task',form,{key,signal:new AbortController().signal});
    if(receipt?.kind!=='task'||receipt.revision!==1||typeof receipt.id!=='string'||!receipt.id)throw Error('UNAVAILABLE');
    saved();
-  }catch(error){set({phase:sent&&!(error instanceof WriteRefused)?'unconfirmed':'refused'});}
+  }catch(error){const refused=error instanceof WriteRefused;set({phase:sent&&!refused?'unconfirmed':'refused',unreached:refused&&error.reason==='unreached'});}
  }
  async function check(){
   if(!original||!client.reconcile||store.getSnapshot().phase!=='unconfirmed')return;

@@ -6,6 +6,7 @@ import {noteContent,unsaved,type OpenNote,type TaskNotes} from './task-note-clie
 const kept=' Your text is still here.';
 function problem({save,newer}:OpenNote):string|null{
  if(save==='refused')return 'The note was not saved.'+kept+' Try again.';
+ if(save==='unreached')return 'The server could not be reached, so the note was not saved.'+kept+' Try again.';
  if(save==='unconfirmed')return 'We couldn’t confirm that the note was saved.'+kept+' Save again to be sure; a newer note is never overwritten.';
  if(save!=='changed')return null;
  return 'This note was changed somewhere else, so nothing was overwritten.'+kept+(newer?' Choose which one to keep.':' The newer version could not be loaded. Save again to retry.');

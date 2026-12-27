@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
 import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
+import {noAnswer} from '../../core/scoped-read';
 import {WriteRefused} from '../../core/scoped-write';
 import {readNewer,type ProductivityClient,type FormData,type Action,type ReceiptLookup,type MutationAttempt} from './client';
 import {formOf,rebaseForm} from './task-moves';
@@ -43,7 +44,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  const [original,setOriginal]=useState<ReceiptLookup|null>(null),[recoveryMessage,setRecoveryMessage]=useState('');
  // What the planner held when a change was refused because someone else got there first.
  const [newer,setNewer]=useState<Detail|null>(null);
- const [listError,setListError]=useState(false),[search,setSearch]=useState('');
+ const [listError,setListError]=useState(false),[unreached,setUnreached]=useState(false),[search,setSearch]=useState('');
  const focus=routed.focus?.view==='today'||routed.focus?.view==='day'||routed.focus?.view==='task'||routed.focus?.view==='goal'?routed.focus:null,focusKey=focus?workspaceHref('productivity',focus):null;
  const cursor=paged.kind===kind?paged.cursor:null,setCursor=(next:string|null)=>setPaged({kind,cursor:next});
  const listHref=(nextKind:Kind,status:PlannerStatus)=>workspaceHref('productivity',{view:'list',kind:nextKind,status})!;
@@ -76,7 +77,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
   // Reloading the same view keeps its rows (actions stay disabled); another client, type or page never shows them.
   const view=[client,kind,cursor,focusKey];if(view.some((part,i)=>part!==listed.current[i])){setItems([]);setNext(null);}listed.current=view;
   const read:Promise<{items:readonly Detail[];nextCursor:string|null;complete:boolean}>=focus?loadFocused(client,controller.signal).then(all=>({items:all.items,nextCursor:null,complete:all.complete})):client.list(kind,cursor,controller.signal).then(page=>({...page,complete:true}));
-  void read.then(page=>{if(!controller.signal.aborted){setItems(page.items);setNext(page.nextCursor);setAllListed(page.complete);setLoadedKey(focusKey);setLoading(false)}}).catch(()=>{if(!controller.signal.aborted){setItems([]);setNext(null);setListError(true);setLoading(false)}});return()=>controller.abort()},[client,kind,cursor,focusKey,refresh,externalChanges]);
+  void read.then(page=>{if(!controller.signal.aborted){setItems(page.items);setNext(page.nextCursor);setAllListed(page.complete);setLoadedKey(focusKey);setLoading(false)}}).catch((error:unknown)=>{if(!controller.signal.aborted){setUnreached(noAnswer(error));setItems([]);setNext(null);setListError(true);setLoading(false)}});return()=>controller.abort()},[client,kind,cursor,focusKey,refresh,externalChanges]);
  useEffect(()=>{setAdding(false);reset();setError('');setSearch('')},[focusKey,kind]);
  // Remembered once the view has loaded; a reload of the address decides afresh.
  useEffect(()=>{if(focusKey===null)held.current=null;else if(plan&&!loading&&loadedKey===focusKey&&!plan.missing&&held.current?.key!==focusKey)held.current={key:focusKey,scope:plan.scope};},[focusKey,loadedKey,loading,plan?.missing]);
@@ -102,6 +103,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
    if(item&&error instanceof WriteRefused&&error.reason==='changed'){setOriginal(null);const latest=await readNewer(client,item,c.signal);if(!c.signal.aborted){showClash(item,latest);reload();}}
    // Read again, because a second delivery of this request may have saved it. A change stays on its page, so typed milestone text stays in view.
    else if(error instanceof WriteRefused&&error.reason==='blocked'){setOriginal(null);setError('The planner didn’t accept this change. Nothing was saved.');if(item)setRefresh(x=>x+1);else reload();}
+   else if(error instanceof WriteRefused&&error.reason==='unreached'){setOriginal(null);setError('The server could not be reached, so nothing was saved.'+(formOpen||milestoneGoal!==null?' What you typed is still here.':'')+' Try again.');}
    else{setOriginal({...ref,key});setError('We couldn’t confirm that your change was saved. Choose “Check whether it saved” before making another change.');reload();}}
   finally{if(active.current===c){active.current=null;mutationLock.current=false;setBusy(false);}}
  }
@@ -126,6 +128,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  function change(item:Detail,action:Action){void run({kind:item.kind,method:'PATCH',id:item.id,expectedRevision:item.revision+1},a=>client.change(item,action,a),item,action.op==='complete'&&item.repeat?'Marked done. A repeating task moves to its next date, or completes once its schedule has ended.':undefined)}
  function select(item:Detail){if(blocked)return;setEditing(item);setForm(formOf(item))}
  return <section aria-label="Productivity" className="pcc-productivity"><header className="pd-heading"><div><span className="pd-overline">Your private planner</span><h2>Tasks and goals</h2><p className="pd-muted">Capture a thought, plan the next step, and keep track of progress.</p></div>{state!=='writable'&&<span className="pd-chip" role="status">{state==='checking'?'Checking access…':state==='read-only'?'View only':'Changes unavailable'}</span>}</header>{state==='read-only'&&<p role="status" className="pd-notice">You can view your saved items, but changes are turned off right now.</p>}{state==='unavailable'&&<p role="status" className="pd-notice">We couldn’t check whether changes can be saved. Choose Refresh to try again. Nothing will be changed in the meantime.</p>}<div className="pd-segment" role="group" aria-label="Choose item type" hidden={!!focus}><ViewLink href={kindHref('task')} selected={kind==='task'} disabled={busy}>Tasks</ViewLink><ViewLink href={kindHref('goal')} selected={kind==='goal'} disabled={busy}>Goals</ViewLink></div>
+ {listError&&unreached&&<p role="alert" className="pd-notice">The server could not be reached, so your planner could not be read. {formOpen?'What you typed is still here. ':''}<button type="button" onClick={()=>{reload();refreshAdmission?.();}}>Try again</button></p>}
  {!formOpen?focus?null:<button type="button" className="pd-primary pd-add" disabled={blocked} onClick={()=>setAdding(true)}>{kind==='task'?'Add task':'Add goal'}</button>:<form className="pd-card pd-capture" onSubmit={event=>{event.preventDefault();if(blocked)return;
  const title=quickCaptureCommand(form.title);if(!title||form.category!==null&&(!form.category.trim()||/[\x00-\x1f\x7f]/.test(form.category))){setError('Enter a valid title and optional category.');return;}
  // Send repeat only when it is set, or to stop an existing schedule.
