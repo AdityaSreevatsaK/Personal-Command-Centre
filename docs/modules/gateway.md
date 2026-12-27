@@ -40,7 +40,7 @@ A connection can drop, the database can be away for a moment, or a computing lim
 
 Before 27 December 2026 "no record" was never taken as an answer. A save that had not reached the database left the page read-only until it was reloaded.
 
-The page shows one message at a time, with at most one button. While the directory has a message, the shortcuts' own message is left out. If another save is just finishing when the page is read, the list is read again after 1.5, 6.5 and 21.5 seconds before anything is said.
+The page shows one message at a time, with at most one button. While the directory has a message, the shortcuts' own message is left out. The message stays at the top of the screen while the page is scrolled, so it is also seen by someone editing further down. One that neither ends by itself nor offers a button has "Close". If another save is just finishing when the page is read, the list is read again after 1.5, 6.5 and 21.5 seconds before anything is said.
 
 A refused save brings the newer list with it. If the item had changed or gone, the message says so, and the newer version is not overwritten.
 

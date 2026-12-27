@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useSyncExternalStore} from 'react';
 import {GatewayLauncher} from './GatewayLauncher';
+import {SaveMessage} from './SaveMessage';
 import type {PersistentShortcuts} from './persistent-shortcuts';
 import {shortcutsCover,type ShortcutLoad} from './gateway-host';
 import type {GatewayMutation,MutationResult} from './directory-controller';
@@ -27,5 +28,5 @@ export function PersistentGatewayLauncher({quiet,client,editorKey,directory,stat
  const launcher=<GatewayLauncher key={editorKey} directory={directory} status={status} writeBlocked={!ready||writeBlocked||state.saving} mutate={mutate} importReady={importReady} rollbackKey={rollbackKey} icons={icons} tools={ready&&!failed?<>{tools}{refresh}</>:tools} persistent={{state:{...state,blocked:state.blocked||needsRefresh||directoryBusy},submit:client.submit}}/>;
  if(!ready)return launcher;
  const retry=!failed?null:state.canReconcile?<button type="button" onClick={()=>void client.reconcile()}>Check again</button>:<button type="button" onClick={()=>void client.refresh()}>Try again</button>;
- return <>{state.notice&&!quiet&&<div className="gateway-actions"><p role="status">{state.notice}</p>{retry}</div>}{launcher}</>;
+ return <>{state.notice&&!quiet&&<SaveMessage text={state.notice} busy={!idle} action={retry}/>}{launcher}</>;
 }

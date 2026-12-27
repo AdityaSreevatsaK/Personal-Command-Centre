@@ -1,6 +1,7 @@
 import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {GatewayLauncher} from './GatewayLauncher';
 import {PersistentGatewayLauncher} from './PersistentGatewayLauncher';
+import {SaveMessage} from './SaveMessage';
 import {useLinkIcons} from './LinkIcons';
 import type {LinkIconStore} from './link-icons';
 import type {ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
@@ -28,7 +29,7 @@ function GatewayView({controller,shortcuts,source,saveIcons}:{controller:Directo
  const retry=state.canReconcile?<button type="button" onClick={()=>void controller.reconcile()}>Check again</button>:!state.busy&&state.writeBlocked?<button type="button" onClick={()=>void controller.refresh()}>Try again</button>:null;
  const tools=state.notice?null:<button type="button" disabled={state.busy} onClick={()=>void controller.refresh()}>Refresh directory</button>;
  return <section aria-label="Gateway workspace" className="gateway">
-  {state.notice&&<div className={state.status==='unavailable'?'gw-empty':'gateway-actions'}><p role="status">{state.notice}</p>{retry}</div>}
+  {state.notice&&(state.status==='unavailable'?<div className="gw-empty"><p role="status">{state.notice}</p>{retry}</div>:<SaveMessage text={state.notice} busy={state.busy} action={retry}/>)}
   {/* Keep the persistent controller mounted across temporary directory failures. */}
   {shortcuts?<PersistentGatewayLauncher quiet={!!state.notice||state.writeBlocked&&!state.busy} directory={state.directory} status={state.status} editorKey={state.resetVersion} directoryBusy={state.busy} shortcutsIncluded={state.shortcutsIncluded} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} client={shortcuts} icons={icons} tools={tools}/>:<GatewayLauncher key={state.resetVersion} directory={state.directory} status={state.status} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} icons={icons} tools={tools}/>}
  </section>;

@@ -39,13 +39,13 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const [sort,setSort]=useState<'saved'|'name'>('name');
  // The name of the save under way, so only the button that was pressed says so. The refs stop a second press
  // that arrives before the buttons are redrawn.
- const [saving,setSaving]=useState(''),pending=saving!=='';const busy=useRef(false);const [notice,setNotice]=useState('');
+ const [saving,setSaving]=useState(''),pending=saving!=='';const busy=useRef(false);const [notice,setNotice]=useState(''),[done,setDone]=useState(''),failed=notice!==''&&notice!==done;
  const [pinning,setPinning]=useState('');const pinBusy=useRef(false);
  const press=(name:string,text:React.ReactNode,label?:string)=>{const pressed=saving===name||pinning===name;return {'aria-busy':pressed||undefined,'aria-label':pressed?undefined:label,children:pressed?'Saving…':text};};
  const noticeRef=useRef<HTMLParagraphElement>(null),[imported,setImported]=useState(''),[transfers,setTransfers]=useState(0);
  // An import panel closes only once its save is confirmed. The message replaces it, and
  // takes the focus unless that has already moved elsewhere.
- function confirmed(message:string){setNotice(message);const at=document.activeElement;if(!at||at===document.body||at.closest('.gw-utility')||noticeRef.current?.contains(at))noticeRef.current?.focus();}
+ function confirmed(message:string){setDone(message);setNotice(message);const at=document.activeElement;if(!at||at===document.body||at.closest('.gw-utility')||noticeRef.current?.contains(at))noticeRef.current?.focus();}
  async function run(command:GatewayMutation,after?:()=>void,done?:string){if(busy.current||writeBlocked)return;busy.current=true;setSaving(saveName(command));if(command.kind!=='rollbackImport')setNotice('');try{const r=await mutate(command);if(r.ok){after?.();if(done)confirmed(done);else showToast('Saved.');}else setNotice(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setSaving('')}}
  // The new key closes and clears the links panel.
  const transfer=(command:GatewayMutation,done:string)=>void run(command,()=>{if(command.kind==='importPortable')setImported(done);setTransfers(n=>n+1);},done);
@@ -61,7 +61,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const [local,setShortcuts]=useState(emptyShortcuts);
  const shortcuts=useMemo(()=>persistent?pruneShortcuts(directory,persistent.state.preferences??emptyShortcuts()):local,[directory,persistent?.state.preferences,!!persistent,local]);
  const blocked=!!persistent&&(pending||!persistent.state.preferences||persistent.state.blocked||persistent.state.busy);
- async function save(command:PersistentCommand,name:string){if(!persistent||blocked||pinBusy.current)return;pinBusy.current=true;setPinning(name);try{await persistent.submit(command);}finally{pinBusy.current=false;setPinning('');}}
+ async function save(command:PersistentCommand,name:string){if(!persistent||blocked||pinBusy.current)return;if(failed)setNotice('');pinBusy.current=true;setPinning(name);try{await persistent.submit(command);}finally{pinBusy.current=false;setPinning('');}}
  useLayoutEffect(()=>{setShortcuts(s=>pruneShortcuts(directory,s));},[directory]);
  const categorySelectable=view==='all'||view==='favourites'||view==='recent';
  const visible=useMemo(()=>{
@@ -101,7 +101,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  {view==='recent'&&<button type="button" disabled={blocked||!shortcuts.recent.length} onClick={()=>persistent?void save({kind:'clear-recent'},'clear-recent'):setShortcuts(s=>changeShortcuts(directory,s,{type:'clear-recent'}))} {...press('clear-recent','Clear recent launches')}/>}
  <button type="button" aria-expanded={managing} disabled={pending} onClick={toggleManaging}>{managing?'Done':'Manage'}</button>
  <span className="gw-sr-only" role="status">{visible.links.length+foundPages.length} shown</span><span className="gw-sr-only" role="status">{pending||pinning?'Saving…':''}</span></header>
- <p ref={noticeRef} tabIndex={-1} role="status" aria-live="polite">{notice}{notice&&notice===imported&&rollbackKey&&<> <button type="button" disabled={!importReady||pending||writeBlocked} onClick={()=>transfer({kind:'rollbackImport',originalKey:rollbackKey},IMPORT_UNDONE)} {...press('rollbackImport','Undo import')}/></>}</p>
+ <p ref={noticeRef} className={failed?'gw-said':undefined} tabIndex={-1} role="status" aria-live="polite">{notice}{failed&&<> <button type="button" onClick={()=>setNotice('')}>Close</button></>}{notice&&notice===imported&&rollbackKey&&<> <button type="button" disabled={!importReady||pending||writeBlocked} onClick={()=>transfer({kind:'rollbackImport',originalKey:rollbackKey},IMPORT_UNDONE)} {...press('rollbackImport','Undo import')}/></>}</p>
  {managing&&<div className="gw-manage" role="group" aria-label="Manage applications">
  <div className="gateway-actions"><button className="gw-primary" type="button" disabled={pending||writeBlocked||!directory.categories.length} onClick={()=>addLink(categoryNames.has(categoryFilter)?categoryFilter:directory.categories[0]?.id||'')}>Add application</button><button type="button" disabled={pending||writeBlocked} onClick={addCategory}>Add category</button>
  {view!=='recent'&&<label className="gw-sort"><span className="gw-sr-only">Sort applications</span><select value={sort} onChange={e=>setSort(e.target.value==='name'?'name':'saved')}><option value="saved">Saved order</option><option value="name">Name A–Z</option></select></label>}
