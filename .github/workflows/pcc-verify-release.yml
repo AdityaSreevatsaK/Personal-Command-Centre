@@ -10,7 +10,7 @@ permissions:
 jobs:
   verify:
     name: PCC protected verification
-    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre'
+    if: github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' || github.repository == 'AdityaSreevatsaK/Taiyou-Home'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
