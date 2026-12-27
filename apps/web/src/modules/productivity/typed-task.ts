@@ -1,3 +1,4 @@
+import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
 import {clockLabel} from '../workspace/sky-model';
 import {istNow,readDate} from './date-reader';
 import type {FormData} from './client';
@@ -44,6 +45,6 @@ export function taskDate(due:string|null):TaskDate|null{
 // Said once it is saved. A task without a date never reaches the homepage.
 export function addedMessage({title,due}:FormData,now:number):string{
  const when=taskDate(due);
- if(!when)return 'Added “'+title+'” to your planner only. It has no date, so it isn’t on the homepage.';
- return 'Added “'+title+'”, due '+taskDateText(when,now)+'.';
+ if(!when)return 'Added “'+plainTitle(title)+'” to your planner only. It has no date, so it isn’t on the homepage.';
+ return 'Added “'+plainTitle(title)+'”, due '+taskDateText(when,now)+'.';
 }

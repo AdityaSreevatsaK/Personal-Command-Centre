@@ -18,7 +18,9 @@ function planner(items){
  const storage=()=>({getItem:()=>kept.value,setItem:(_key,value)=>{kept.value=value;}});
  return {db,sent,kept,actions,evening:createEveningClose(actions,storage,()=>now),again:()=>createEveningClose(actions,storage,()=>now),lose:(id,saved)=>{lose=id;found=saved;}};
 }
-const all=()=>[item('move',{due:iso(today,'17:00'),category:'Home',priority:'high'}),item('later',{category:'Errands'}),item('drop'),item('left',{due:endOf('2027-01-08'),category:'Post'}),item('monthly',{repeat:'month/1///'+today}),item('daily',{repeat:'day/1///2027-01-01',category:'Home'}),item('ahead',{due:endOf('2027-01-11')}),item('goal',{kind:'goal'}),item('undated',{due:null}),item('done',{status:'complete'})];
+// A title with formatting marks must come back exactly as it was stored.
+const marked='**Water** the `fern_1` [plan](https://example.com/a_b)';
+const all=()=>[item('move',{due:iso(today,'17:00'),category:'Home',priority:'high'}),item('later',{category:'Errands'}),item('drop'),item('left',{due:endOf('2027-01-08'),category:'Post'}),item('monthly',{repeat:'month/1///'+today}),item('daily',{title:marked,repeat:'day/1///2027-01-01',category:'Home'}),item('ahead',{due:endOf('2027-01-11')}),item('goal',{kind:'goal'}),item('undated',{due:null}),item('done',{status:'complete'})];
 
 test('the close changes chosen tasks only, and every field but the date is kept',async()=>{
  const p=planner(all()),before=new Map(p.db),{evening}=p,state=evening.getSnapshot;await evening.open();
@@ -29,6 +31,7 @@ test('the close changes chosen tasks only, and every field but the date is kept'
  assert.deepEqual(p.sent,['move','daily','drop','later']);assert.equal(p.actions.getSnapshot().changed,1,'one reread for the whole run');
  for(const id of ['left','monthly','ahead','goal','undated','done'])assert.equal(p.db.get(id),before.get(id),id+' was not chosen');
  for(const [id,due] of [['move',iso('2027-01-11','17:00')],['later',null],['daily',endOf('2027-01-12')]])assert.deepEqual(p.db.get(id),{...before.get(id),due,revision:2},id);
+ assert.equal(p.db.get('daily').title,marked);
  await evening.restore('drop');assert.deepEqual(p.db.get('drop'),{...before.get('drop'),deleted:false,revision:3});assert.ok(state().left.some(x=>x.id==='drop'));
  // Only ids, dates and choices are kept, and the first task leads the next morning.
  assert.ok(!p.kept.value.includes('Synthetic'));const morning=parseEvening(p.kept.value,'2027-01-11');assert.deepEqual([morning.state,morning.choices,morning.firsts],['open',{},{'2027-01-11':'left'}]);

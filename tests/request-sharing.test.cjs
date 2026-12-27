@@ -227,3 +227,19 @@ test('the last forecast shows at once on return, stays quiet while re-checked, a
  a.match(line(trouble,{data:weather,pending:false,failure:'declined'}),/Couldn’t update: the server declined/);a.match(line(trouble,{data:null,pending:false,failure:'timeout'}),/couldn’t be loaded: the server took too long/);
  client.close();a.equal(createWeatherClient(transport).getSnapshot().data,null,'a new session starts empty');
 });
+test('Applications keeps its lists, shortcuts and session through a dropped connection, and sends nothing meanwhile',async t=>{
+ const lost=()=>{throw new TypeError('Failed to fetch');};let down=false,scopeLost=false;
+ const row={ownerId:scope.ownerId,visibility:'approved',order:0},projection={scope,complete:true,categories:[{...row,id:'cat-1',label:'Reference',revision:1}],links:[{...row,id:'link-1',label:'Example',revision:1,categoryId:'cat-1',url:'https://example.invalid/'}]},star={kind:'toggle-favourite',link:{id:'link-1',revision:1}};
+ const f=await open(t,{[ALL]:()=>down?lost():{...answer(),directory:{scope,projection,writeAdmission:'clear'}},[SESSION]:body=>down?lost():body(),[SCOPE]:body=>down||scopeLost?lost():body(),[LINK]:lost,[SHORTCUTS]:lost}),{controller,shortcuts}=f.views;f.log.length=0;
+ down=true;a.deepEqual(await controller.mutate(edit),{ok:false,code:'UNREACHED'});await shortcuts.submit(star);
+ // Only the second of the two checks is lost.
+ down=false;scopeLost=true;a.deepEqual(await controller.mutate(edit),{ok:false,code:'UNREACHED'});await shortcuts.submit(star);
+ a.equal(f.count(LINK)+f.count(SHORTCUTS),0);a.equal(f.session.getSnapshot().status,'ready');
+ const shown=controller.getSnapshot(),stars=shortcuts.getSnapshot();a.deepEqual([shown.directory.links.length,shown.writeBlocked,shown.canReconcile,stars.blocked,stars.canReconcile],[1,false,false,false,false]);a.match(stars.notice,/could not be reached, so nothing was changed/);
+ // Sent, then no answer: unknown, so only its original key may be checked.
+ scopeLost=false;a.equal((await controller.mutate(edit)).code,'UNAVAILABLE');a.equal(f.count(LINK),1);a.equal(controller.getSnapshot().canReconcile,true);
+});
+test('another scope closes Applications at once, even when the other check had no answer',async t=>{
+ let moved=false;const f=await open(t,{[ALL]:()=>answer(),[SCOPE]:body=>moved?{...scope,authorityEpoch:2}:body(),[SESSION]:body=>{if(moved)throw new TypeError('Failed to fetch');return body();}});
+ moved=true;await f.views.controller.refresh();a.equal(f.session.getSnapshot().instanceKey,null);
+});

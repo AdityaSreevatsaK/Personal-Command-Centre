@@ -1,11 +1,32 @@
 /* GitHub page: the homepage's panels and theme tokens. */
-.gh{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap);min-width:0}
+.gh{max-width:1200px;margin:0 auto;min-width:0}
+.gh,.gh-columns,.gh-columns>div{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap);align-content:start}
 .gh p{margin:0;overflow-wrap:anywhere}
 .gh-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .pcc-workspace .gh button{min-height:40px;border-radius:11px}
-.gh-panel{min-width:0;display:grid;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding);box-shadow:var(--shadow)}
-.pcc-workspace .gh h2{margin:0;font:500 22px/1.25 Georgia,serif}.gh h2 span{color:var(--subtext);font-size:16px}
-.gh ul{list-style:none;margin:0;padding:0}.gh li{display:grid;gap:3px;min-width:0;padding:10px 0;border-top:1px solid var(--border)}
+.gh-panel{min-width:0;display:grid;gap:12px;align-content:start;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding);box-shadow:var(--shadow)}
+.pcc-workspace .gh h2{margin:0;font:500 22px/1.25 Georgia,serif;overflow-wrap:anywhere}.gh h2 span{color:var(--subtext);font-size:16px}
+.gh h2 small{display:block;margin-bottom:3px;color:var(--subtext);font:600 13px/1.4 Inter,"Segoe UI",sans-serif}
+.gh ul{list-style:none;margin:0;padding:0}.gh li{min-width:0;padding:10px 0;border-top:1px solid var(--border)}
+.gh li:not(.gh-repos>li){display:grid;gap:3px}
+.gh h3{margin:0;font-size:14px;line-height:1.5;color:var(--subtext);overflow-wrap:anywhere}
+.gh-repos>li li{padding:0}.gh-repos>li li+li{margin-top:10px;padding-top:10px}.gh-repos>li li:first-child{border-top:0}
 .gh li a{color:var(--text);font-weight:600;overflow-wrap:anywhere}
 .gh-muted{color:var(--subtext);font-size:13px;overflow-wrap:anywhere}
+/* The words carry the meaning; the filled mark only makes the owner's easier to spot. */
+.gh-whose{display:inline-block;margin-right:4px;padding:0 8px;border:1px solid var(--border);border-radius:999px;color:var(--text);font-size:12px;font-weight:600;white-space:nowrap}.gh-whose[data-own=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .gh-notice{padding:10px 14px;border-radius:12px;background:var(--pale);border:1px solid var(--border);font-size:14px}
+@media(min-width:1000px){
+ .gh-columns{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+ .gh-columns>div:first-child .gh-repos>li{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr);gap:18px}
+}
+/* Homepage card: two lists of plain rows, side by side where there is room. Two lines of a title
+   are enough here; its link has the rest. */
+.home-pulls-lists{display:grid;grid-template-columns:minmax(0,1fr);gap:24px clamp(24px,3vw,56px);margin-top:20px}
+.pcc-workspace .home-pulls h4{margin:0;font-size:15px;font-weight:600;line-height:1.4}.home-pulls h4 span{color:var(--subtext);font-weight:400}
+.home-pulls .home-pulls-lists ul{margin-top:6px}.home-pulls-lists li{display:grid;gap:3px;padding:var(--home-row) 0;border-top:1px solid var(--border)}.home-pulls-lists li:first-child{border-top:0}
+.pcc-workspace .home-pulls li a{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--text);font-size:15.5px;font-weight:600;line-height:1.4;text-decoration:none}
+.pcc-workspace .home-pulls li a:hover{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.home-panel .home-pulls-lists p{margin-top:8px}.home-panel .home-pulls-review{color:var(--text);font-weight:600}
+@media(min-width:760px){.home-pulls-lists{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.home-overview>.home-pulls{animation:home-enter .55s cubic-bezier(.2,.7,.2,1) .07s backwards}
