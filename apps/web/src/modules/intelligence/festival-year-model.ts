@@ -1,4 +1,5 @@
 import type {Festival} from './public-intelligence-model';
+import {KANNADA_FESTIVAL_NAMES} from './festival-names';
 export type FestivalFilter='major'|'hindu'|'other'|'holiday'|'all';
 type Detail=readonly [Exclude<FestivalFilter,'major'|'all'>,string];
 const DETAILS:Readonly<Record<string,Detail>>={
@@ -379,8 +380,10 @@ const MAJOR:ReadonlyMap<string,string>=new Map([
 export const isMajorFestival=(e:Pick<Festival,'id'>):boolean=>MAJOR.has(e.id);
 // Source titles carry notes such as "(notified date)" that are not part of the name.
 export const festivalName=(title:string):string=>title.replace(/ \(notified (?:date|holiday)\)$/,'');
-// The everyday name of a major festival; any other row keeps its reviewed name.
-export const festivalTitle=(e:Pick<Festival,'id'|'title'>):string=>MAJOR.get(e.id)??festivalName(e.title);
+// The everyday English name of a major festival; any other row keeps its reviewed name.
+export const festivalEnglish=(e:Pick<Festival,'id'|'title'>):string=>MAJOR.get(e.id)??festivalName(e.title);
+// The name to show, everywhere: in Kannada for a Hindu festival and its leave row, otherwise in English.
+export const festivalTitle=(e:Pick<Festival,'id'|'title'>):string=>KANNADA_FESTIVAL_NAMES.get(e.id)??festivalEnglish(e);
 const RESTRICTED=new Set(['madhva-navami','rama-navami','buddha-purnima','varalakshmi-vrat','gowri-habba','ananta-vrata','vishwakarma','kaveri-sankramana','huttari','monthi-fest','christmas-eve','christmas-eve-2026','new-years-day','jumat-ul-vida','ramanujacharya-jayanti','shankaracharya-jayanti','rig-upakarma','yajur-upakarma','narayana-guru-jayanti']);
 const WEEKLY=new Set(['mahavira-jayanti','basaveshwara-jayanti','eid-milad','mahanavami','vijaya-dashami','independence-day','guru-nanak-jayanti','shab-e-barat','onam','kamana-habba']);
 export function festivalDetail(e:Festival):Detail{return DETAILS[e.id]??['other','Consult the reviewed source for observance details.'];}

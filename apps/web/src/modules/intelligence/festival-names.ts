@@ -1,0 +1,77 @@
+// The Hindu festivals' everyday Karnataka names, by festival id. Other festivals and state days keep
+// their English names. A test holds this list to the Hindu festivals of the reviewed calendar and the
+// four leave rows at the end. The stored rows and the server's answers stay in English.
+export const KANNADA_FESTIVAL_NAMES:ReadonlyMap<string,string>=new Map([
+ ['champa-shashti-2026','ಸುಬ್ರಹ್ಮಣ್ಯ ಷಷ್ಠಿ'],
+ ['dhanu-sankramana-2026','ಧನು ಸಂಕ್ರಮಣ'],
+ ['vaikuntha-ekadashi-2026','ವೈಕುಂಠ ಏಕಾದಶಿ'],
+ ['hanumad-vrata-2026','ಹನುಮ ಜಯಂತಿ'],
+ ['datta-jayanti-2026','ದತ್ತ ಜಯಂತಿ'],
+ ['ellu-amavasya','ಎಳ್ಳು ಅಮಾವಾಸ್ಯೆ'],
+ ['makara-sankranti','ಮಕರ ಸಂಕ್ರಾಂತಿ'],
+ ['vasant-panchami','ವಸಂತ ಪಂಚಮಿ'],
+ ['ratha-saptami','ರಥ ಸಪ್ತಮಿ'],
+ ['madhva-navami','ಮಧ್ವ ನವಮಿ'],
+ ['maha-shivaratri','ಮಹಾ ಶಿವರಾತ್ರಿ'],
+ ['kamana-habba','ಕಾಮನ ಹಬ್ಬ'],
+ ['holi-colours','ಹೋಳಿ ಹಬ್ಬ'],
+ ['yugadi','ಯುಗಾದಿ'],
+ ['rama-navami','ಶ್ರೀ ರಾಮ ನವಮಿ'],
+ // Karnataka keeps the Margashirsha date, so this one says which month it belongs to.
+ ['hanuman-jayanti','ಚೈತ್ರ ಹನುಮ ಜಯಂತಿ'],
+ ['bengaluru-karaga','ಬೆಂಗಳೂರು ಕರಗ'],
+ ['akshaya-tritiya','ಅಕ್ಷಯ ತೃತೀಯ'],
+ ['basaveshwara-jayanti','ಬಸವ ಜಯಂತಿ'],
+ ['ramanujacharya-jayanti','ರಾಮಾನುಜ ಜಯಂತಿ'],
+ ['shankaracharya-jayanti','ಶಂಕರಾಚಾರ್ಯ ಜಯಂತಿ'],
+ ['narasimha-jayanti','ನರಸಿಂಹ ಜಯಂತಿ'],
+ ['kara-hunnime','ಕಾರ ಹುಣ್ಣಿಮೆ'],
+ ['devshayani-ekadashi','ಆಷಾಢ ಏಕಾದಶಿ'],
+ ['guru-purnima','ಗುರು ಪೂರ್ಣಿಮೆ'],
+ ['bhimana-amavasya','ಭೀಮನ ಅಮಾವಾಸ್ಯೆ'],
+ ['nagara-panchami','ನಾಗರ ಪಂಚಮಿ'],
+ ['varalakshmi-vrat','ವರಮಹಾಲಕ್ಷ್ಮಿ ವ್ರತ'],
+ ['rig-upakarma','ಋಗ್ ಉಪಾಕರ್ಮ'],
+ ['yajur-upakarma','ಯಜುರ್ ಉಪಾಕರ್ಮ'],
+ ['raksha-bandhan','ರಕ್ಷಾ ಬಂಧನ'],
+ ['krishna-janmashtami','ಕೃಷ್ಣ ಜನ್ಮಾಷ್ಟಮಿ'],
+ ['gowri-habba','ಗೌರಿ ಹಬ್ಬ'],
+ ['kailpodh','ಕೈಲ್ ಮುಹೂರ್ತ'],
+ ['vinayaka-vrata','ಗಣೇಶ ಚತುರ್ಥಿ'],
+ ['onam','ಓಣಂ'],
+ ['ananta-vrata','ಅನಂತ ಪದ್ಮನಾಭ ವ್ರತ'],
+ ['narayana-guru-jayanti','ನಾರಾಯಣ ಗುರು ಜಯಂತಿ'],
+ ['vishwakarma','ವಿಶ್ವಕರ್ಮ ಜಯಂತಿ'],
+ ['mahalaya','ಮಹಾಲಯ ಅಮಾವಾಸ್ಯೆ'],
+ ['navaratri','ನವರಾತ್ರಿ ಆರಂಭ'],
+ ['ayudha-observance','ಆಯುಧ ಪೂಜೆ'],
+ ['dasara-observance','ವಿಜಯದಶಮಿ'],
+ ['valmiki-jayanti','ವಾಲ್ಮೀಕಿ ಜಯಂತಿ'],
+ ['kaveri-sankramana','ಕಾವೇರಿ ಸಂಕ್ರಮಣ'],
+ ['dhanteras','ಧನ ತ್ರಯೋದಶಿ'],
+ ['naraka-chaturdashi','ನರಕ ಚತುರ್ದಶಿ'],
+ ['deepavali-observance','ದೀಪಾವಳಿ'],
+ ['bali-padyami','ಬಲಿಪಾಡ್ಯಮಿ'],
+ ['tulasi-habba','ತುಳಸಿ ಹಬ್ಬ'],
+ ['karthika-hunnime','ಕಾರ್ತಿಕ ಹುಣ್ಣಿಮೆ'],
+ ['kanakadasa-jayanti','ಕನಕದಾಸ ಜಯಂತಿ'],
+ ['kadalekai-parishe','ಕಡಲೆಕಾಯಿ ಪರಿಷೆ'],
+ ['champa-shashti','ಸುಬ್ರಹ್ಮಣ್ಯ ಷಷ್ಠಿ'],
+ ['hanumad-vrata','ಹನುಮ ಜಯಂತಿ'],
+ ['datta-jayanti','ದತ್ತ ಜಯಂತಿ'],
+ ['huttari','ಹುತ್ತರಿ ಹಬ್ಬ'],
+ // These only record government leave, but they stand beside their festival, so they match its language.
+ ['ugadi-holiday','ಯುಗಾದಿ'],
+ ['mahanavami','ಮಹಾನವಮಿ, ಆಯುಧ ಪೂಜೆ'],
+ ['vijaya-dashami','ವಿಜಯದಶಮಿ'],
+ ['deepavali','ದೀಪಾವಳಿ']
+]);
+// Common spellings in English letters that differ from the festival's English name by more than a slip.
+// The find box looks for these too.
+export const FESTIVAL_SPELLINGS:ReadonlyMap<string,string>=new Map([
+ ['varalakshmi-vrat','varamahalakshmi'],
+ ['basaveshwara-jayanti','basava'],
+ ['dasara-observance','dussehra'],
+ ['deepavali-observance','diwali']
+]);
+export const isKannada=(text:string):boolean=>/[\u0C80-\u0CFF]/.test(text);
