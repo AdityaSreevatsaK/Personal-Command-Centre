@@ -24,6 +24,8 @@ Package bounds: `scripts/pcc-pages-package.mjs` accepts at most 96 site files, 8
 
 `PCC_PRIVATE_DATA_KEY` is optional in the same way: exactly 64 lowercase hexadecimal characters (32 random bytes). It encrypts private records before they reach D1. Missing or malformed, only those records are unavailable; sign-in and everything else keep working. Generate it on the owner's own machine and keep a copy in the owner's password manager: if it is lost or replaced, existing private records cannot be read again. Never put it in source, tests, logs, documentation or chat. Its limits are in [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server).
 
+The four `PCC_BACKUP_*` secrets are optional in the same way. See [encrypted daily backup](ENCRYPTED-BACKUP.md).
+
 ## Google Calendar (read only)
 
 The Worker fetches the secret address only for the signed-in owner, follows no redirect and keeps the result for at most two minutes in memory. Nothing is stored in D1 and nothing is written to Google. Only each event's title, times and location reach the page. The next 31 IST days are listed, at most 200 events.

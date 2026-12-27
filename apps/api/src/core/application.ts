@@ -11,6 +11,7 @@ import {WEATHER_PATH} from '../../../../packages/shared-core/weather';
 import {CALENDAR_PATH} from '../../../../packages/shared-core/calendar';
 import {isAppPath} from '../../../../packages/shared-core/app-paths';
 import {GITHUB_PATH} from '../../../../packages/shared-core/github-attention';
+import {BACKUP_STATUS_PATH} from '../../../../packages/shared-core/backup-status';
 import {ICON_PATH} from '../../../../packages/shared-core/link-icons';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
 export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number;displayName?:string}>;
@@ -23,7 +24,7 @@ export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;combined?:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext,report?:(reason:string)=>void):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
-export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
+export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler;backup?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',library:'notes',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],library:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -173,7 +174,7 @@ export function createApplication(ports:ApplicationPorts){
     const refused=fail('UNAVAILABLE',id);refused.headers.set('X-PCC-Reason',reason);return refused;
    }
    // Owner-only reads of one outside source, each rechecked before release.
-   const outside=path===WEATHER_PATH?ports.weather:path===CALENDAR_PATH?ports.calendar:path===GITHUB_PATH?ports.github:undefined;
+   const outside=path===WEATHER_PATH?ports.weather:path===CALENDAR_PATH?ports.calendar:path===GITHUB_PATH?ports.github:path===BACKUP_STATUS_PATH?ports.backup:undefined;
    if(outside){
     if(url.search)return fail('INVALID_INPUT',id);if(request.method!=='GET')return method('GET');
     const response=await outside(request,ctx,id);if(!await freshRelease(request,ctx))return fail('UNAVAILABLE',id);
