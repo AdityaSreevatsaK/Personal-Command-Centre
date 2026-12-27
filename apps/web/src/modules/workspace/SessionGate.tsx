@@ -54,8 +54,8 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  },[session,instanceKey,capabilities]);
  // Carried by the summary they change, so the layout between them need not know of them.
  const tasks=modules.find(module=>module.tasks)?.tasks,wellness=modules.find(module=>module.wellness)?.wellness;
- // Only the owner is asked for steps. The server marks every other session in its own answer, and
- // without its Wellness permission there is no client to ask with.
+ // Only the owner is asked for steps. Today the server admits nobody else. Once it does, it must mark such
+ // a session as remembered. Without the Wellness permission there is no client to ask with.
  const steps=useMemo(()=>wellness&&session.getSnapshot().remembered!==true?createClosingSteps(wellness):undefined,[wellness,session]);
  const overview=useMemo(()=>dailyOverview&&tasks?{...dailyOverview,tasks,evening:createEveningClose(tasks),...(steps?{steps}:{})}:dailyOverview,[dailyOverview,tasks,steps]);
  const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
