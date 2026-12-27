@@ -68,7 +68,7 @@ test('the box finds each kind of thing by its words, and allows one slip',()=>{
  const first=text=>{const item=find(items,text)[0];return item&&[item.kind,item.title,item.detail,item.href];};
  assert.deepEqual(first('dentist'),['task','Dentist forms','Task, Thu 24 Dec','/planner/task/t1']);
  assert.deepEqual(first('mail'),['app','Sample Mail','Application','https://mail.example.invalid/']);
- assert.deepEqual(first('sankranthi'),['festival','Makara Sankranti','Festival, Fri 15 Jan 2027','/festivals/day/2027-01-15']);
+ for(const name of ['sankranthi','Makara Sankranti','ಸಂಕ್ರಾಂತಿ','ಮಕರಸಂಕ್ರಾಂತಿ'])assert.deepEqual(first(name),['festival','ಮಕರ ಸಂಕ್ರಾಂತಿ','Festival, Fri 15 Jan 2027','/festivals/day/2027-01-15'],name);
  assert.deepEqual(first('badminton'),['event','Badminton','Event, Sat 26 Dec, 7:00 am','/calendar']);
  assert.equal(find(items,'badminton').length,1,'a repeating event is listed once');assert.equal(first('christmas eve'),undefined,'a past festival is left out');
  assert.deepEqual(first('wether'),['page','Weather','Page','/weather']);assert.equal(first('weather zzz'),undefined,'every word must match');

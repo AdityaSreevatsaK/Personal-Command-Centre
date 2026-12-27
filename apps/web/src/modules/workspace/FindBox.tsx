@@ -3,6 +3,7 @@ import {indiaDateKey,type DailyPriorities} from '../../../../../packages/shared-
 import type {CalendarData} from '../../../../../packages/shared-core/calendar';
 import type {CalendarClient} from '../calendar/calendar-client';
 import type {View} from '../intelligence/public-intelligence-model';
+import {FestivalNames} from '../intelligence/FestivalNames';
 import type {QuickAdd,QuickAddState} from '../productivity/quick-add';
 import {QuickAddStatus} from '../productivity/QuickAddStatus';
 import {LAPSED,TypedDate,useTypedTask,type Typed} from '../productivity/TypedDate';
@@ -102,7 +103,7 @@ function FindPanel({mode,here,pages,ports,typed,submit,dismiss}:{mode:FindMode;h
   <div className="find-top"><HomeIcon name="search"/><input ref={field} type="text" role="combobox" aria-expanded={entries.length>0} aria-controls="find-results" aria-autocomplete="list" aria-activedescendant={current>=0?'find-result-'+current:undefined} aria-label={quickAdd?'Find anything, or type a new task':'Find anything'} placeholder={mode==='add'?'New task':quickAdd?'Find anything, or type a new task':'Find anything'} autoComplete="off" spellCheck={false} enterKeyHint="go" maxLength={200} value={text} readOnly={phase==='saving'||phase==='checking'} onChange={event=>{setChosen(null);typed.type(event.target.value);}} onKeyDown={press}/><button type="button" className="find-close" aria-label="Close" onClick={dismiss}><HomeIcon name="close"/></button></div>
   <div className="find-results"><ul ref={results} id="find-results" role="listbox" aria-label="Results">{entries.map((entry,index)=><li key={entry.key} id={'find-result-'+index} role="option" aria-selected={index===current} onPointerMove={event=>{if(event.pointerType==='mouse')setChosen(entry.key);}}>{entry.kind==='add'
     ?<button type="button" tabIndex={-1} onClick={add}><HomeIcon name="plus"/><span>Add task: {task.title}{when&&', '+when}</span><small>New</small></button>
-    :<a tabIndex={-1} href={entry.href} {...(entry.kind==='app'?{target:'_blank'}:{})} {...(entry.href.startsWith('/')?{}:{rel:'noopener noreferrer',referrerPolicy:'no-referrer' as const})} onClick={dismiss}><HomeIcon name={entry.icon}/><span>{entry.title}</span><small>{entry.detail}</small></a>}</li>)}</ul>
+    :<a tabIndex={-1} href={entry.href} {...(entry.kind==='app'?{target:'_blank'}:{})} {...(entry.href.startsWith('/')?{}:{rel:'noopener noreferrer',referrerPolicy:'no-referrer' as const})} onClick={dismiss}><HomeIcon name={entry.icon}/><span>{entry.kind==='festival'?<FestivalNames names={[entry.title]}/>:entry.title}</span><small>{entry.detail}</small></a>}</li>)}</ul>
    <p className="find-note" role="status">{[count,sourceTrouble(sources)].filter(Boolean).join(' ')}</p></div>
   <div className="find-foot">{quickAdd&&(asked||locked)?<>
     {!locked&&<div className="find-preview"><small>New task</small><p><strong>{task.title||'…'}</strong><TypedDate typed={typed} locked={locked} chosen={()=>field.current?.focus()}/></p><small>{!task.title?'Add a few words to name the task.':[task.note,task.when?'Nothing is added until you choose Add task.':'No date, so it goes to the planner only.'].filter(Boolean).join(' ')}</small>{typed.lapsed&&<small role="alert">{LAPSED}</small>}</div>}
