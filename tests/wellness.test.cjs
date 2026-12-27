@@ -523,6 +523,20 @@ test('the doctor sheet keeps current medicines and those stopped since its first
  // A heading moves to the next page with the line it belongs to.
  a.equal(countPages([{top:0,bottom:85,keep:false,repeat:0},{top:85,bottom:95,keep:true,repeat:0},{top:95,bottom:105,keep:false,repeat:0},{top:105,bottom:185,keep:false,repeat:0}],100),2);
 });
+test('the box on a day holds only its own values, and the target stays in the legend and the spoken description',()=>{
+ const React=require('react'),ts=require('typescript'),{renderToStaticMarkup}=require('react-dom/server'),built='../.build/apps/web/src/modules/health/';
+ const source=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/health/WellnessChart.tsx'),'utf8'),{outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}});
+ // Static markup has no pointer or focus, so the box starts open here.
+ const open={...React,useState:initial=>React.useState(initial===false?true:initial)},loaded={exports:{}};
+ new Function('require','module','exports',outputText)(name=>name==='react'?open:require(built+name),loaded,loaded.exports);
+ const {trendLine}=require(built+'wellness-series'),today='2026-12-20',days=[['2026-12-18',4000,81000],['2026-12-19',6000,82000],[today,8000,83000]].map(([date,steps,weightG])=>({date,steps,weightG}));
+ const draw=(metric,name,more)=>{const series=buildSeries(days,metric,7,today),html=renderToStaticMarkup(React.createElement(loaded.exports.WellnessChart,{name,title:name,metric,series,empty:'',summary:summarise(days,metric,7,today),...more(series)})),text=part=>part.replace(/<[^>]*>/g,'|').replace(/\|+/g,'|');
+  return {box:text(html.match(/<div class="wellness-tooltip"[^>]*>(.*?)<\/div>/)[1]),value:html.match(/aria-valuetext="([^"]*)"/)[1],spoken:html.match(/<p class="wellness-hidden"[^>]*>(.*?)<\/p>/)[1],legend:text(html.match(/<p class="wellness-legend">(.*?)<\/p>/)[1])};};
+ const same=draw('steps','Steps',series=>({goal:9000,threshold:9000,trend:trendLine(days,'steps',series)})),apart=draw('steps','Steps',()=>({goal:9000,threshold:5000})),weight=draw('weightG','Weight',()=>({goal:77000}));
+ a.match(same.box,/^\|[^|]*20 Dec[^|]*\|Steps\|8,000\|7-day average\|6,000\|$/);a.match(apart.box,/^\|[^|]*20 Dec[^|]*\|Steps\|8,000\|$/);a.match(weight.box,/^\|[^|]*20 Dec[^|]*\|Weight\|83 kg\|$/);
+ for(const {value} of [same,apart,weight])a.doesNotMatch(value,/Target|Highlight/i);
+ for(const [chart,wanted] of [[same,['Target and highlight','9,000']],[apart,['Target','9,000']],[apart,['Highlight','5,000']],[weight,['Target','77 kg']]]){a.ok(chart.spoken.includes(wanted.join(': ')+'.'));a.ok(chart.legend.includes(wanted.join(' ')));}
+});
 test('a week names every day, longer views name both ends, and every bar stays inside the graph',()=>{
  a.deepEqual(dateMarks(7),[0,1,2,3,4,5,6]);
  a.deepEqual(dateMarks(30),[0,7,15,22,29]);
