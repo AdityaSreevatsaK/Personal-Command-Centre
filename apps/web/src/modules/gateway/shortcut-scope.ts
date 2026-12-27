@@ -1,3 +1,4 @@
+import {noAnswer} from '../../core/scoped-read';
 // Bind one shortcut controller to the existing verified gateway view. No new authority.
 export type BoundView=Readonly<{ownerId:string;viewKey:string;authorityEpoch:number;visibility:'approved'}>;
 export interface ShortcutHostBinding {
@@ -28,7 +29,9 @@ export function bindShortcutScope(binding:ShortcutHostBinding,expected:BoundView
  function current(){if(retired)return false;try{if(same(bound,binding.currentScope()))return true;}catch{}retire();return false;}
  async function verify(signal:AbortSignal){
   if(signal.aborted||!current())return false;
-  try{const ok=await binding.verifyCurrent(bound,signal);if(!current()||signal.aborted)return false;if(ok===true)return true;}catch{if(signal.aborted)return false;}
+  try{const ok=await binding.verifyCurrent(bound,signal);if(!current()||signal.aborted)return false;if(ok===true)return true;}
+  // No answer fails this check only. The session client closes everything if it lasts.
+  catch(error){if(noAnswer(error))throw error;if(signal.aborted)return false;}
   retire();return false;
  }
  function csrf(){if(!current())return null;try{const token=binding.csrfFor(bound);return current()&&typeof token==='string'&&token.length>=32&&opaque(token)?token:null;}catch{retire();return null;}}

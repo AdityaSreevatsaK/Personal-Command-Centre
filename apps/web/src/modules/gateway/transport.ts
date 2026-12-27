@@ -3,6 +3,7 @@ import type {Failure} from '../../../../api/src/modules/gateway/domain';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import type {GatewayRead} from '../../../../api/src/modules/gateway/storage';
 import {boundedJson} from '../workspace/session-client';
+import {notSent,WriteRefused} from '../../core/scoped-write';
 import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
 import {ICON_PATH,type IconChange} from '../../../../../packages/shared-core/link-icons';
 import {decodeIcons,type IconReply} from './link-icons';
@@ -53,7 +54,7 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
  async function call(path:string,init:RequestInit,scope:ViewScope,signal:AbortSignal):Promise<unknown>{
   const deadline=AbortSignal.any([signal,AbortSignal.timeout(15000)]);
   const current=()=>!deadline.aborted&&same(scope,binding.currentScope());
-  if(!current()||!await binding.verifyCurrent(scope,deadline)||!current())throw Error('UNAVAILABLE');
+  if(!current()||!await binding.verifyCurrent(scope,deadline).catch(notSent)||!current())throw Error('UNAVAILABLE');
   const headers=new Headers(init.headers);
   if(init.method!=='GET'){const csrf=binding.csrfFor(scope);if(!csrf||!current())throw Error('UNAVAILABLE');headers.set('X-CSRF-Token',csrf);}
   const r=await transport(path,{...init,headers,credentials:'same-origin',cache:'no-store',redirect:'error',signal:deadline});
@@ -69,7 +70,7 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
   const unresolved=():AttemptReply=>({attemptKey,outcome:'unresolved'});
   try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor(),r=commandRequest(Object.freeze({...command}));const headers=new Headers({...WITH_SHORTCUTS,'Idempotency-Key':attemptKey});if(r.revision!==null)headers.set('If-Match',`"${r.revision}"`);if(r.body)headers.set('Content-Type','application/json');
    return attemptReply(scope,attemptKey,await call(r.path,{method:r.method,headers,...(r.body?{body:JSON.stringify(r.body)}:{})},scope,signal))??unresolved();
-  }catch{return unresolved();}
+  }catch(error){return error instanceof WriteRefused?{attemptKey,outcome:'unsent'}:unresolved();}
  }
  async function reconcile(attemptKey:string,signal:AbortSignal):Promise<AttemptReply>{
   const unresolved=():AttemptReply=>({attemptKey,outcome:'unresolved'});

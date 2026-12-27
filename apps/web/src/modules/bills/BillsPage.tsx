@@ -80,7 +80,7 @@ function List({doc,actions}:{doc:BillsDocument;actions:Actions}){
 function Notice({bills,notice,onUndone}:{bills:Bills;notice:BillsNotice;onUndone:()=>void}){
  const {phase,text,undo}=notice;
  return <div className="bill-notice" data-phase={phase}><p role="status">{text}</p>
-  {phase==='saved'&&undo&&<button type="button" onClick={()=>void bills.undo().then(onUndone)}>Undo</button>}{phase==='unconfirmed'&&<button type="button" onClick={bills.check}>Check now</button>}
+  {undo&&<button type="button" onClick={()=>void bills.undo().then(onUndone)}>Undo</button>}{phase==='unconfirmed'&&<button type="button" onClick={bills.check}>Check now</button>}
   {['saved','refused','full','changed'].includes(phase)&&<button type="button" className="bill-dismiss" aria-label="Dismiss" onClick={()=>{bills.dismiss();onUndone();}}>×</button>}</div>;
 }
 export function BillsPage({bills}:{bills:Bills}){

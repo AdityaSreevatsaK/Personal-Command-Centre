@@ -1,5 +1,7 @@
 import {projectDirectory,createViewAcceptance,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import type {Command,Directory,Failure} from '../../../../api/src/modules/gateway/domain';
+import {noAnswer} from '../../core/scoped-read';
+import {WriteRefused} from '../../core/scoped-write';
 import {showToast} from '../../core/toast-store';
 import type {IconWrite} from './link-icons';
 
@@ -7,7 +9,7 @@ import type {IconWrite} from './link-icons';
 // the server must atomically enforce the actual command, scope and durable gate.
 export type GatewayMutation=Command|Readonly<{kind:'importPortable';expected:readonly Readonly<{id:string;revision:number}>[];portable:unknown}>|Readonly<{kind:'rollbackImport';originalKey:string}>;
 export type DirectoryRead = Readonly<{scope:ViewScope;projection:unknown;writeAdmission:'clear'|'blocked';importReady?:true;rollbackKey?:string|null}>;
-export type AttemptReply = Readonly<{attemptKey:string;outcome:'committed'|'not-applied';snapshot:DirectoryRead;code?:Failure;shortcuts?:unknown}>|Readonly<{attemptKey:string;outcome:'unresolved'}>;
+export type AttemptReply = Readonly<{attemptKey:string;outcome:'committed'|'not-applied';snapshot:DirectoryRead;code?:Failure;shortcuts?:unknown}>|Readonly<{attemptKey:string;outcome:'unresolved'}>|Readonly<{attemptKey:string;outcome:'unsent'}>;
 export interface GatewayPort {
  saveIcons?:IconWrite;
  currentScope():ViewScope|null;
@@ -16,7 +18,7 @@ export interface GatewayPort {
  submit(attemptKey:string,command:Readonly<GatewayMutation>,signal:AbortSignal):Promise<AttemptReply>;
  reconcile(attemptKey:string,signal:AbortSignal):Promise<AttemptReply>;
 }
-export type MutationResult={ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNAUTHENTICATED'};
+export type MutationResult={ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNREACHED'|'UNAUTHENTICATED'};
 export type DirectoryState=Readonly<{directory:Directory|null;status:'loading'|'ready'|'unavailable';busy:boolean;writeBlocked:boolean;canReconcile:boolean;retired:boolean;notice:string;resetVersion:number;importReady:boolean;rollbackKey:string|null;shortcutsIncluded:boolean}>;
 const failures:readonly Failure[]=['INVALID_INPUT','FORBIDDEN','NOT_FOUND','CONFLICT','PRECONDITION_REQUIRED','PRECONDITION_FAILED','RATE_LIMITED'];
 const unavailable=():MutationResult=>({ok:false,code:'UNAVAILABLE'});
@@ -28,7 +30,7 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
  let scope:ViewScope|null=null;
  try{const initial=port.currentScope();if(initial)scope=Object.freeze({...initial});}catch{/* fail closed */}
  let binding=view.bind(scope,'blocked'),retired=!binding,busy=false,loading=!retired,notice='',resetVersion=0,importReady=false,rollbackKey:string|null=null,shortcutsIncluded=false;
- let uncertain:{key:string;ticket:symbol}|null=null,active:AbortController|null=null,unsubscribe:()=>void=()=>{};
+ let uncertain:{key:string;ticket:symbol}|null=null,active:AbortController|null=null,shown:unknown=null,unsubscribe:()=>void=()=>{};
  const listeners=new Set<()=>void>();
  const derive=():DirectoryState=>{const v=view.view();return Object.freeze({directory:v.directory,status:v.directory?'ready':loading&&!retired?'loading':'unavailable',busy,writeBlocked:v.writeBlocked||busy||retired,canReconcile:!!uncertain&&!busy&&!retired,retired,notice,resetVersion,importReady:importReady&&!retired,rollbackKey:importReady&&!retired?rollbackKey:null,shortcutsIncluded:shortcutsIncluded&&!retired});};
  let snapshot=derive();
@@ -45,11 +47,16 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
  function unknownMutation(ticket:symbol,key:string){if(!view.fail(ticket,scope,'UNAVAILABLE')){retire();return;}uncertain={key,ticket};notice='Outcome uncertain. Check the saved attempt before another write.';}
  function resolve(ticket:symbol,reply:AttemptReply):boolean{
   const captured=uncertain;
-  if(!captured||!reply||reply.attemptKey!==captured.key||reply.outcome==='unresolved'||(reply.outcome!=='committed'&&reply.outcome!=='not-applied')||!validRead(reply.snapshot)||reply.snapshot.writeAdmission!=='clear')return false;
+  if(!captured||!reply||reply.attemptKey!==captured.key||reply.outcome==='unresolved'||reply.outcome==='unsent'||(reply.outcome!=='committed'&&reply.outcome!=='not-applied')||!validRead(reply.snapshot)||reply.snapshot.writeAdmission!=='clear')return false;
   if(!view.reconcile(ticket,scope,{receiptKey:captured.key,mutationTicket:captured.ticket,outcome:reply.outcome,writeAdmission:'clear'},reply.snapshot.projection))return false;
-  uncertain=null;acceptImport(reply.snapshot);acceptShortcuts(reply.shortcuts);
+  uncertain=null;shown=reply.snapshot.projection;acceptImport(reply.snapshot);acceptShortcuts(reply.shortcuts);
   if(reply.outcome==='committed'){resetVersion++;notice='';showToast('Saved. Previous attempt confirmed.');}else notice='Previous attempt confirmed not applied. Review your draft before saving.';
   return true;
+ }
+ // The change was never sent, so nothing is uncertain. The view is bound again to the list it already showed.
+ function withdraw(){
+  view.bind(null);binding=view.bind(scope,'clear');const ticket=binding&&view.begin(binding,'load');
+  if(ticket)view.complete(ticket,scope,shown);shortcutsIncluded=true;
  }
  // `verified` is a read the host has already bracketed with session checks. It is still decoded here.
  async function refresh(verified?:DirectoryRead){
@@ -61,9 +68,9 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
   try{if(!current(abort))return;const r=verified??await port.read(abort.signal);if(!current(abort))return;
    if(!validRead(r)){view.fail(ticket,scope,'UNAVAILABLE');notice='Directory unavailable.';return;}
    if(!view.complete(ticket,scope,r.projection)){notice='Directory unavailable.';return;}
-   binding=view.bind(scope,r.writeAdmission);acceptImport(r);acceptShortcuts();
+   shown=r.projection;binding=view.bind(scope,r.writeAdmission);acceptImport(r);acceptShortcuts();
    notice=uncertain?'Outcome uncertain. Check the saved attempt.':r.writeAdmission==='blocked'?'Writes blocked by durable admission.':'';
-  }catch{if(current(abort)){view.fail(ticket,scope,'UNAVAILABLE');notice='Directory unavailable.';}}
+  }catch(error){if(current(abort)){view.fail(ticket,scope,'UNAVAILABLE');notice=noAnswer(error)||error instanceof WriteRefused?'The server could not be reached, so your applications are not shown.':'Directory unavailable.';}}
   finally{finish(abort);}
  }
  async function mutate(command:GatewayMutation):Promise<MutationResult>{
@@ -74,8 +81,9 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
   const ticket=view.begin(binding,'mutation',key);if(!ticket)return unavailable();
   const abort=start();
   try{if(!current(abort))return {ok:false,code:'UNAUTHENTICATED'};const reply=await port.submit(key,captured,abort.signal);if(!current(abort))return {ok:false,code:'UNAUTHENTICATED'};
+   if(reply&&reply.attemptKey===key&&reply.outcome==='unsent'){withdraw();return {ok:false,code:'UNREACHED'};}
    if(reply&&reply.attemptKey===key&&reply.outcome==='committed'&&validRead(reply.snapshot)){
-    if(view.complete(ticket,scope,reply.snapshot.projection)){binding=view.bind(scope,reply.snapshot.writeAdmission);acceptImport(reply.snapshot);acceptShortcuts(reply.shortcuts);return {ok:true};}
+    if(view.complete(ticket,scope,reply.snapshot.projection)){shown=reply.snapshot.projection;binding=view.bind(scope,reply.snapshot.writeAdmission);acceptImport(reply.snapshot);acceptShortcuts(reply.shortcuts);return {ok:true};}
    }
    unknownMutation(ticket,key);
    // A trusted definitive no-effect reply can be consumed without a second request.
