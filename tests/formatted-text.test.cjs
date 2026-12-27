@@ -5,7 +5,7 @@ const {parseText,parseTitle,plainText,plainTitle}=require('../.build/packages/sh
 // A short spelling of the tree: every formatted part is in brackets with its name.
 const say=nodes=>nodes.map(n=>n.type==='text'?n.text:n.type==='code'?'{code '+n.text+'}':n.type==='link'?'{link '+n.href+(n.site?' ('+n.site+')':'')+' '+say(n.children)+'}':'{'+n.type+' '+say(n.children)+'}').join('');
 const line=text=>say(parseTitle(text));
-const tree=blocks=>blocks.map(b=>b.type==='list'?{[b.ordered?'ol':'ul']:b.items.map(i=>[...(b.ordered?[i.number]:[]),...tree(i.children)])}:b.type==='quote'?{quote:tree(b.children)}:b.type==='table'?{table:[b.head,...b.rows].map(row=>row.map(say))}:b.type==='code'?{code:b.text}:b.type==='rule'?'---':b.type==='heading'?'h'+b.level+' '+say(b.children):say(b.children));
+const tree=blocks=>blocks.map(b=>b.type==='list'?{[b.ordered?'ol':'ul']:b.items.map(i=>[...(b.ordered?[i.number]:[]),...tree(i.children)])}:b.type==='quote'?{quote:tree(b.children)}:b.type==='table'?{table:[b.head,...b.rows].map(row=>row.map(say))}:b.type==='code'?{code:b.text,...(b.info?{info:b.info}:{})}:b.type==='rule'?'---':b.type==='heading'?'h'+b.level+' '+say(b.children):say(b.children));
 const body=text=>tree(parseText(text));
 
 test('only plain web and mail addresses become links, and each says where it leads',()=>{
@@ -15,7 +15,11 @@ test('only plain web and mail addresses become links, and each says where it lea
  // Words that name another address do not hide the real one.
  assert.equal(line('[https://bank.example](https://other.example/)'),'{link https://other.example/ (other.example) https://bank.example}');
  assert.equal(line('![A chart](https://img.example/c.png) [![x](https://img.example/i)](https://a.example)'),'{link https://img.example/c.png (img.example) Image: A chart} {link https://a.example/ (a.example) Image: x}');
- for(const text of ['[a](javascript:alert(1))','[a](JaVaScRiPt:alert(1))','[a](data:text/html,x)','[a](vbscript:x)','[a](file:///c:/x)','[a](/notes)','[a](//example.com)','[a](https:example.com)','[a](https:///example.com)','[a](https://user@example.com)','https://user:pass@example.com/','[a](https://example.com\\@other.example)','[a](java\u0000script:x)','<javascript:alert(1)>','ftp://example.com','https://api.example.com/{id}'])assert.equal(line(text),text,JSON.stringify(text));
+ // A look-alike (the first letter is Cyrillic) shows the site it really is, and mail goes only to who is shown.
+ assert.equal(line('https://\u0430pple.com/login'),'{link https://xn--pple-43d.com/login (xn--pple-43d.com) https://\u0430pple.com/login}');
+ assert.equal(line('[a](mailto:a@b.example?bcc=c@d.example)'),'{link mailto:a@b.example (a@b.example) a}');
+ assert.equal(line('[a](https://a.example "Two words") b'),'{link https://a.example/ (a.example) a} "Two words" b');
+ for(const text of ['[a](mailto:a@b.example%2Cc%40d.example)','[a](javascript:alert(1))','[a](JaVaScRiPt:alert(1))','[a](data:text/html,x)','[a](vbscript:x)','[a](file:///c:/x)','[a](/notes)','[a](//example.com)','[a](https:example.com)','[a](https:///example.com)','[a](https://user@example.com)','https://user:pass@example.com/','[a](https://example.com\\@other.example)','[a](java\u0000script:x)','<javascript:alert(1)>','ftp://example.com','https://api.example.com/{id}'])assert.equal(line(text),text,JSON.stringify(text));
 });
 
 test('typed tags and ordinary text keep their look',()=>{
@@ -28,7 +32,7 @@ test('typed tags and ordinary text keep their look',()=>{
 
 test('blocks nest, keep typed line breaks and numbers, and end where the text does',()=>{
  assert.deepEqual(body('# Title #\nOne\n  two\n\n- a\n  - b\n\n    more\n- [ ] c\n1. x\n1. y\n5) z\n***\n> q\n> - r\n```js\n**raw** <b>\n  in\n```\nend'),
-  ['h1 Title','One\n  two',{ul:[['a',{ul:[['b','more']]}],['[ ] c']]},{ol:[[1,'x'],[2,'y'],[5,'z']]},'---',{quote:['q',{ul:[['r']]}]},{code:'**raw** <b>\n  in'},'end']);
+  ['h1 Title','One\n  two',{ul:[['a',{ul:[['b','more']]}],['[ ] c']]},{ol:[[1,'x'],[2,'y'],[5,'z']]},'---',{quote:['q',{ul:[['r']]}]},{code:'**raw** <b>\n  in',info:'js'},'end']);
  assert.deepEqual(body('| a | b |\n|---|:-:|\n| 1 \\| 2 | **x** | extra |\nafter'),[{table:[['a','b'],['1 | 2','{strong x}','extra']]},'after']);
  assert.deepEqual(body('~~~\nopen'),[{code:'open'}]);
 });
@@ -36,6 +40,16 @@ test('blocks nest, keep typed line breaks and numbers, and end where the text do
 test('small places get the words without the marks',()=>{
  assert.equal(plainText('## Plan\n\n1. **Do** [this](https://example.com)\n2. `that`\n   - more\n\n> <tag>\n\n---'),'Plan\n1. Do this\n2. that\n  - more\n<tag>');
  assert.equal(plainTitle('**Call** the [desk](https://example.com/x)'),'Call the desk');assert.equal(plainTitle('*'),'*');
+});
+
+test('no text throws, and a fault would show the text as typed',()=>{
+ // A backslash before two or more back quotes once blanked every page that held it.
+ assert.equal(line('\\``'),'``');assert.deepEqual(body('Write \\```js'),['Write ```js']);
+ // parseText and parseTitle are read directly, because the functions that show text would hide a fault.
+ const parts=['*','**','_','__','~~','`','``','```','```js x','\\','[','![',']','](','(',')','](https://a.example/x)','](https://a.example "t")','https://b.example/y','www.c.example','<','>','mailto:q@e.example','|','|-|-|','\n','\n','\r\n','\t','  ','- ','1. ','# ','> ','---','a','word','\ud800','\u202e','é'];
+ let seed=20261227;const next=below=>{seed=Math.imul(seed,1664525)+1013904223>>>0;return Math.floor(seed/2**32*below);};
+ for(let i=0;i<20000;i++){const text=Array.from({length:1+next(14)},()=>parts[next(parts.length)]).join('');for(const read of [parseText,parseTitle])assert.doesNotThrow(()=>read(text),JSON.stringify(text));}
+ const broken={};assert.equal(plainText(broken),broken);assert.equal(plainTitle(broken),broken);
 });
 
 test('a full 32 KB of awkward text is read quickly, with limited nesting',()=>{

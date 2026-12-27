@@ -13,14 +13,14 @@ Owner-only private notes and reusable prompts, at `/notes` and `/prompts`. Signi
 
 ## Formatting
 
-The text of prompts, notes and task notes is shown with common Markdown. Task, goal and milestone titles use a small part of it. What is stored, its limits and the Copy button do not change: the text stays exactly as typed, and "Show original text" shows it in a prompt or note.
+The text of prompts, notes and task notes is shown with common Markdown. The titles of tasks, goals, milestones, prompts and notes use a small part of it. What is stored, its limits and the Copy button do not change: the text stays exactly as typed, and "Show original text" shows it in a prompt or note.
 
 - In text: paragraphs with their line breaks, headings, bold, italic, strikethrough, `code` and fenced code, bulleted, numbered and nested lists, quotes, rules, simple tables, links and bare addresses. In titles: bold, italic, code and links. `[ ]` and `[x]` stay as typed.
-- Not supported: raw HTML, reference links, footnotes, headings underlined with `===`, code marked only by indentation, column alignment and emoji names. They stay as typed, except that column alignment is ignored.
-- `packages/shared-core/formatted-text.ts` reads the text into a typed tree, and `apps/web/src/core/FormattedText.tsx` builds elements from it. Neither makes HTML, so a typed `<tag>` always shows as text. Nesting stops at eight levels and the time taken grows with the length of the text.
-- Only `http`, `https` and `mailto` addresses without a user name or password become links. Web links open in a new tab and send no referrer. The site is shown after the link's words, unless they are the address itself. A picture becomes a link, because the page loads nothing from other sites.
+- Not supported: raw HTML, reference links, footnotes, headings underlined with `===`, code marked only by indentation, column alignment and emoji names. They stay as typed, except that column alignment is ignored. Words on the opening line of fenced code are shown above the code, and a link's quoted title is shown after the link.
+- `packages/shared-core/formatted-text.ts` reads the text into a typed tree, and `apps/web/src/core/FormattedText.tsx` builds elements from it. Neither makes HTML, so a typed `<tag>` always shows as text. Nesting stops at eight levels and the time taken grows with the length of the text. If reading a text ever fails, it is shown as typed.
+- Only `http`, `https` and `mailto` addresses without a user name or password become links. Web links open in a new tab and send no referrer. The site is shown after the link's words, unless they are the address itself. A site typed with letters of other scripts is always shown, in its `xn--` spelling. The rest of the address is in the link's tooltip. A mail link opens only its one address: anything after a `?`, such as copies or a subject, is left out. A picture becomes a link, because the page loads nothing from other sites.
 - The rules are stricter than Markdown so that ordinary text keeps its look: a mark must stand at the edge of a word, so `snake_case`, `2*3*4`, `src/**/*.ts` and `__init__` are unchanged.
-- Small places, such as cards, the homepage, search and spoken labels, show the words without the marks (`plainText` and `plainTitle`). These are for showing only: a task change always sends the stored title back.
+- Small places, such as card previews, the homepage, search and spoken labels, show the words without the marks (`plainText` and `plainTitle`). These are for showing only: a task change always sends the stored title back.
 
 ## Task notes
 

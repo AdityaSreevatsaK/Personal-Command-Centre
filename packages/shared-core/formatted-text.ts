@@ -11,20 +11,30 @@ export type ListItem=Readonly<{number:number;children:readonly Block[]}>;
 export type Block=
  |Readonly<{type:'paragraph';children:readonly Inline[]}>
  |Readonly<{type:'heading';level:number;children:readonly Inline[]}>
- |Readonly<{type:'code';text:string}>
+ // info: the words on the opening line, such as the language.
+ |Readonly<{type:'code';info:string;text:string}>
  |Readonly<{type:'list';ordered:boolean;items:readonly ListItem[]}>
  |Readonly<{type:'quote';children:readonly Block[]}>
  |Readonly<{type:'table';head:readonly (readonly Inline[])[];rows:readonly (readonly (readonly Inline[])[])[]}>
  |Readonly<{type:'rule'}>;
 const DEPTH=8,COLUMNS=20,ADDRESS=2048;
 
+type Address=Readonly<{href:string;site:string}>;
 // Only plain web and mail addresses. One that carries a user name or password can pass for another site.
-export function safeAddress(value:string):Readonly<{href:string;site:string}>|null{
+// A mail link opens one plain address. Whatever follows a ? is left out, because it can add
+// receivers that nobody sees, and so can a comma, a semicolon or a percent sign, which are refused.
+export function safeAddress(value:string):Address|null{
  if(value.length>ADDRESS||/[\s\\{}<>\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value))return null;
- const mail=/^mailto:([^@?]+@[^@?]+)(?:\?.*)?$/i.exec(value),authority=/^https?:\/\/([^/?#]+)/i.exec(value)?.[1];
+ const mail=/^mailto:([^@?#,;%/:]+)@([^@?#,;%/:]+)(?:[?#].*)?$/i.exec(value),authority=/^https?:\/\/([^/?#]+)/i.exec(value)?.[1];
  if(!mail&&(!authority||authority.includes('@')))return null;
- try{const url=new URL(value);return url.username||url.password?null:{href:url.href,site:mail?mail[1]!:url.host};}catch{return null;}
+ try{
+  const url=new URL(mail?'https://'+mail[2]!:value),site=mail?mail[1]!+'@'+url.host:url.host;
+  return url.username||url.password?null:{href:mail?new URL('mailto:'+site).href:url.href,site};
+ }catch{return null;}
 }
+// Nothing when the words already say where the link leads. Letters of other scripts can pass for
+// Latin ones, so a site typed with them is shown beside the words, spelled as the browser reads it.
+const siteBeside=(words:string,{site}:Address)=>words.toLowerCase().includes(site.toLowerCase())?null:site;
 
 const WORD=/[\p{L}\p{M}\p{N}]/u,OPENS_AFTER=/[\s([{"'“‘«<>\-–—:;,|*_~]/,CLOSES_BEFORE=/[\s)\]}"'”’»<>.,;:!?…\-–—|*_~]/;
 const TOKEN=/\\[\\*_~`[\]#]|`+|\*+|_+|~+|!?\[|\]|<|https?:\/\/|www\.|mailto:/gi;
@@ -42,15 +52,15 @@ function flanks(text:string,at:number,end:number):Readonly<{opens:boolean;closes
  return {opens:opens&&!closes,closes:closes&&!opens};
 }
 // The address in [words](address), with an optional title. Brackets inside it must pair up.
-function destination(text:string,at:number):Readonly<{address:string;end:number}>|null{
+function destination(text:string,at:number):Readonly<{address:string;title:string;end:number}>|null{
  let end=at,depth=0;const angled=text[at]==='<',last=Math.min(text.length,at+ADDRESS);
  // Any character up to a space ends it. safeAddress refuses the rarer kinds of space.
  if(angled)end++;
  for(;end<last&&text.charCodeAt(end)>32;end++){const c=text[end];if(angled){if(c==='>')break;}else if(c==='(')depth++;else if(c===')'&&depth--===0)break;}
  if(angled&&text[end]!=='>')return null;
  const address=text.slice(angled?at+1:at,end);if(angled)end++;
- end+=matchAt(TITLE,text,end)?.[0].length??0;
- return address&&text[end]===')'?{address,end:end+1}:null;
+ const title=matchAt(TITLE,text,end)?.[0]??'';end+=title.length;
+ return address&&text[end]===')'?{address,title,end:end+1}:null;
 }
 // A sentence's own punctuation is not part of the address in it.
 function bareEnd(address:string):number{
@@ -64,7 +74,7 @@ function bareEnd(address:string):number{
 }
 const joined=(nodes:readonly Inline[]):string=>nodes.map(node=>'text' in node?node.text:joined(node.children)).join('');
 // A link cannot hold another link.
-const unlinked=(nodes:readonly Inline[]):Inline[]=>nodes.flatMap((node):Inline[]=>node.type==='link'?unlinked(node.children):'text' in node?[node]:[{...node,children:unlinked(node.children)}]);
+export const unlinked=(nodes:readonly Inline[]):Inline[]=>nodes.flatMap((node):Inline[]=>node.type==='link'?unlinked(node.children):'text' in node?[node]:[{...node,children:unlinked(node.children)}]);
 function merged(nodes:readonly Inline[]):Inline[]{
  const out:Inline[]=[];
  for(const node of nodes){const last=out.at(-1);if(node.type==='text'&&last?.type==='text')out[out.length-1]={type:'text',text:last.text+node.text};else if(node.type!=='text'||node.text)out.push(node);}
@@ -85,7 +95,8 @@ function inline(text:string,strike=true):Inline[]{
   push(make(merged(children)),depth);return true;
  };
  const levels=(place:number)=>[...new Set(out.slice(place+1).map(({depth})=>depth))];
- // Runs of back quotes by length, so that each is matched in one pass.
+ // Runs of back quotes by length, so that each is matched in one pass. An escaped quote shortens
+ // its run, so a length met below may not be listed.
  const quotes=new Map<number,number[]>();for(const run of text.matchAll(/`+/g)){const size=run[0].length,places=quotes.get(size);if(places)places.push(run.index);else quotes.set(size,[run.index]);}
  for(const places of quotes.values())places.reverse();
  const escaped=new Set<string>();let at=0,lineEnd=-1;
@@ -101,7 +112,7 @@ function inline(text:string,strike=true):Inline[]{
    if(hidden)escaped.add(mark);say(hidden?mark:token);continue;
   }
   if(first==='`'){
-   const places=quotes.get(token.length)!;while(places.length&&places.at(-1)!<=start)places.pop();
+   const places=quotes.get(token.length)??[];while(places.length&&places.at(-1)!<=start)places.pop();
    if(lineEnd<start){lineEnd=text.indexOf('\n',start);if(lineEnd<0)lineEnd=text.length;}
    const close=places.at(-1);
    if(close===undefined||close>lineEnd){say(token);continue;}
@@ -129,24 +140,25 @@ function inline(text:string,strike=true):Inline[]{
    const picture=joined([out[place]!.node])==='![';
    if(wrap(place,children=>{
     const words=unlinked(children),label=joined(words).trim(),named:readonly Inline[]=picture?[{type:'text',text:label?'Image: '+label:'Image'}]:label?words:[{type:'text',text:target.address}];
-    return {type:'link',href:address.href,site:picture||label&&safeAddress(label)?.href!==address.href?address.site:null,children:named};
-   })){at=target.end;if(!picture)open.delete('[');}else say(token);
+    return {type:'link',href:address.href,site:picture||label&&safeAddress(label)?.href!==address.href?address.site:siteBeside(label||target.address,address),children:named};
+   // A quoted title is shown after the link, as typed.
+   })){at=target.end;say(target.title);if(!picture)open.delete('[');}else say(token);
    continue;
   }
   if(first==='<'){
    const angled=matchAt(ANGLED,text,start),address=angled&&safeAddress(angled[1]!);
-   if(angled&&address){push({type:'link',href:address.href,site:null,children:[{type:'text',text:angled[1]!}]});at=start+angled[0].length;}else say(token);
+   if(angled&&address){push({type:'link',href:address.href,site:siteBeside(angled[1]!,address),children:[{type:'text',text:angled[1]!}]});at=start+angled[0].length;}else say(token);
    continue;
   }
   const typed=matchAt(BARE,text,start)?.[0]??token,shown=typed.slice(0,bareEnd(typed)),www=/^www\./i.test(token);
   const address=WORD.test(before)||www&&!/^www\.[^./?#]+\.[^./?#]/i.test(shown)?null:safeAddress(www?'https://'+shown:shown);
-  if(address){push({type:'link',href:address.href,site:null,children:[{type:'text',text:shown}]});at=start+shown.length;}
+  if(address){push({type:'link',href:address.href,site:siteBeside(shown,address),children:[{type:'text',text:shown}]});at=start+shown.length;}
   else{const kept=shown.length>token.length?shown:token;say(kept);at=start+kept.length;}
  }
  return merged(out.map(({node})=>node));
 }
 
-const FENCE=/^ {0,3}(`{3,}|~{3,})[^`~]*$/,HEADING=/^ {0,3}(#{1,6})[ \t]+(?=\S)/,QUOTE=/^ {0,3}>(?=[ \t>]|$)/,ITEM=/^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(?=\S)/;
+const FENCE=/^ {0,3}(`{3,}|~{3,})([^`~]*)$/,HEADING=/^ {0,3}(#{1,6})[ \t]+(?=\S)/,QUOTE=/^ {0,3}>(?=[ \t>]|$)/,ITEM=/^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(?=\S)/;
 const blank=(line:string)=>line.trim()==='',isRule=(line:string)=>/^(?:-{3,}|\*{3,}|_{3,})$/.test(line.replace(/[ \t]+/g,''));
 // Tabs count to the next fourth column.
 function width(text:string):number{let columns=0;for(const c of text)columns+=c==='\t'?4-columns%4:1;return columns;}
@@ -168,11 +180,11 @@ function blocks(lines:readonly string[],depth:number):Block[]{
  while(at<lines.length){
   const line=lines[at]!;
   if(blank(line)){flush();at++;continue;}
-  const fence=FENCE.exec(line)?.[1];
+  const opening=FENCE.exec(line),fence=opening?.[1];
   if(fence){
    const from=++at,inset=indent(line),ends=(text:string)=>{const mark=text.trim();return mark.length>=fence.length&&indent(text)<4&&mark===fence[0]!.repeat(mark.length);};
    while(at<lines.length&&!ends(lines[at]!))at++;
-   add({type:'code',text:lines.slice(from,at).map(text=>outdent(text,inset)).join('\n')});at++;continue;
+   add({type:'code',info:opening![2]!.trim(),text:lines.slice(from,at).map(text=>outdent(text,inset)).join('\n')});at++;continue;
   }
   const heading=HEADING.exec(line);
   if(heading){add({type:'heading',level:heading[1]!.length,children:inline(line.slice(heading[0].length).trimEnd().replace(/(?<=[ \t])#+$/,'').trimEnd())});at++;continue;}
@@ -222,14 +234,16 @@ export const parseTitle=(text:string):readonly Inline[]=>inline(text,false);
 function lines(content:readonly Block[]):string[]{
  return content.flatMap((block):string[]=>{
   if(block.type==='rule')return [];
-  if(block.type==='code')return block.text.split('\n');
+  if(block.type==='code')return [...(block.info?[block.info]:[]),...block.text.split('\n')];
   if(block.type==='quote')return lines(block.children);
   if(block.type==='table')return [block.head,...block.rows].map(row=>row.map(joined).join(' | '));
   if(block.type==='list')return block.items.flatMap(({number,children})=>lines(children).map((line,index)=>index?'  '+line:(block.ordered?number+'. ':'- ')+line));
   return joined(block.children).split('\n');
  });
 }
+// A fault in the reader must not blank a page, so everything that shows text falls back to it as typed.
+export function orTyped<T>(read:()=>T,typed:T):T{try{return read();}catch{return typed;}}
 // The same words without the marks, for places too small for formatting. For showing only:
 // never use them where text is saved or sent.
-export const plainText=(text:string):string=>lines(parseText(text)).join('\n');
-export const plainTitle=(text:string):string=>joined(parseTitle(text)).trim()||text;
+export const plainText=(text:string):string=>orTyped(()=>lines(parseText(text)).join('\n'),text);
+export const plainTitle=(text:string):string=>orTyped(()=>joined(parseTitle(text)).trim()||text,text);
