@@ -6,11 +6,13 @@ import {bmiOf} from '../../../../api/src/modules/health/domain';
 import type {SugarRange,WellnessDay,WellnessProfile} from '../../../../api/src/modules/health/wellness';
 import {addDays,afterEating,formatDay,formatPressure,formatValue,kilograms,latestPressure,ratePressure,rateSugar,rateWeight,STEP_MARKS,stepStreaks,SUGAR,summarise,type Own,type Rating,type StreakRule} from './wellness-series';
 export type Fact=Readonly<{text:string;link?:true}>;
+const bmiFacts=(weightG:number,heightMm:number)=>({bmi:bmiOf(weightG,heightMm).toFixed(1),rating:rateWeight(weightG,heightMm)});
 export function weightFacts(days:readonly WellnessDay[],{heightMm,targetWeightG}:Pick<WellnessProfile,'heightMm'|'targetWeightG'>,from:string,today:string):readonly Fact[]{
  const {latest}=summarise(days,'weightG','all',today),facts:Fact[]=[];
  if(latest&&latest.date<from)facts.push({text:'Last weighed on '+formatDay(latest.date)});
  if(heightMm===null)facts.push({text:'Set height to see BMI',link:true});
- else facts.push({text:latest?'BMI '+bmiOf(latest.value,heightMm).toFixed(1)+', '+rateWeight(latest.value,heightMm).label:'Add a weight to see BMI'});
+ else if(!latest)facts.push({text:'Add a weight to see BMI'});
+ else{const {bmi,rating}=bmiFacts(latest.value,heightMm);facts.push({text:'BMI '+bmi+', '+rating.label});}
  if(targetWeightG===null)facts.push({text:'Set a target weight',link:true});
  else if(!latest)facts.push({text:'Target '+formatValue(targetWeightG,'weightG')});
  else{
@@ -20,6 +22,8 @@ export function weightFacts(days:readonly WellnessDay[],{heightMm,targetWeightG}
  return facts;
 }
 const count=(days:number)=>days.toLocaleString('en-GB')+(days===1?' day':' days');
+// What a streak counts, said wherever its number stands, so that nobody has to know its name.
+const inARow=(steps:number)=>'in a row of '+steps.toLocaleString('en-GB')+'+ steps';
 // Streaks cover everything logged. After days without a record the current one is given up to
 // the last full day logged, which is then `until`.
 function streakFacts(days:readonly WellnessDay[],steps:number,today:string){
@@ -30,24 +34,36 @@ export function stepFacts(days:readonly WellnessDay[],target:number|null,today:s
  if(target===null)return [{text:'Set a step target to see your streak',link:true}];
  if(!days.some(day=>day.steps!==null))return [{text:'Target '+formatValue(target,'steps')+' a day'}];
  const {days:run,longest,until}=streakFacts(days,target,today);
- return [{text:'Target streak'+(until?' up to '+formatDay(until):'')+': '+count(run)},{text:'Longest: '+(longest?count(longest.days):'none yet')}];
+ return [{text:'Target streak'+(until?' up to '+formatDay(until):'')+': '+count(run)+' '+inARow(target)},{text:'Longest: '+(longest?count(longest.days):'none yet')}];
 }
-// The facts that stay in view beside the graphs. `note` names the day a value is from when that
-// is not today or, for a streak, not yesterday either, with its year only once the day and month
-// alone could be mistaken, as there is little room. `short` is what is seen of the value on a
-// phone. The Momentum streak is shown whatever the step target is.
-export type SideFact=Readonly<{kind:'weight'|'target-weight'|StreakRule['kind'];value:string;short?:string;note?:string;link?:true}>;
-export function sideFacts(days:readonly WellnessDay[],{targetWeightG,targetSteps}:Pick<WellnessProfile,'targetWeightG'|'targetSteps'>,today:string):readonly SideFact[]{
+// The facts that stay in view beside the graphs. Under a value stands its `rating`, for the BMI,
+// or in small text the `detail`: what a streak counts. `note` names the day a value is from when that is not
+// today or, for a streak, not yesterday either, with its year only once the day and month alone
+// could be mistaken, as there is little room. `short` and `brief` are what is seen of the value
+// and the detail on a phone, and `unit` follows them where it fits. The Momentum streak is shown
+// whatever the step target is.
+export type SideFact=Readonly<{kind:'weight'|'bmi'|'target-weight'|StreakRule['kind'];value:string;short?:string;unit?:string;detail?:string;brief?:string;rating?:Rating;note?:string;link?:true}>;
+// Never rounded, as 10,480 is not yet 10.5k.
+const thousands=(steps:number)=>(steps<1000?String(steps):(steps/1000).toLocaleString('en-GB',{maximumFractionDigits:3})+'k')+'+';
+export function sideFacts(days:readonly WellnessDay[],{heightMm,targetWeightG,targetSteps}:Pick<WellnessProfile,'heightMm'|'targetWeightG'|'targetSteps'>,today:string):readonly SideFact[]{
  const {latest}=summarise(days,'weightG','all',today),on=(date:string)=>formatDay(date,date<addDays(today,-330)),none={value:'None yet',short:'–'},walked=days.some(day=>day.steps!==null);
+ const kilos=(grams:number)=>({value:formatValue(grams,'weightG'),short:kilograms(grams),unit:' kg'}),missing=(value:string)=>({value,short:'Set',link:true} as const);
  const streak=(kind:StreakRule['kind'],steps:number):SideFact=>{
-  if(!walked)return {kind,...none};
+  const rule=inARow(steps),brief=thousands(steps);
+  if(!walked)return {kind,...none,detail:'days '+rule,brief};
   const {days:run,until}=streakFacts(days,steps,today);
-  return {kind,value:count(run),short:run.toLocaleString('en-GB'),...(until?{note:'to '+on(until)}:{})};
+  return {kind,value:count(run),short:run.toLocaleString('en-GB'),detail:rule,brief,...(until?{note:'to '+on(until)}:{})};
+ };
+ const bmi=():SideFact=>{
+  if(heightMm===null)return {kind:'bmi',...missing('Set height')};
+  if(!latest)return {kind:'bmi',...none};
+  const {bmi:value,rating}=bmiFacts(latest.value,heightMm);return {kind:'bmi',value,rating};
  };
  return [
-  latest?{kind:'weight',value:formatValue(latest.value,'weightG'),...(latest.date===today?{}:{note:on(latest.date)})}:{kind:'weight',...none},
-  targetWeightG===null?{kind:'target-weight',value:'Set target',link:true}:{kind:'target-weight',value:formatValue(targetWeightG,'weightG')},
-  targetSteps===null?{kind:'target',value:'Set step target',short:'Set',link:true}:streak('target',targetSteps),
+  latest?{kind:'weight',...kilos(latest.value),...(latest.date===today?{}:{note:on(latest.date)})}:{kind:'weight',...none},
+  bmi(),
+  targetWeightG===null?{kind:'target-weight',...missing('Set target')}:{kind:'target-weight',...kilos(targetWeightG)},
+  targetSteps===null?{kind:'target',...missing('Set step target'),brief:'target'}:streak('target',targetSteps),
   streak('momentum',STEP_MARKS[0])
  ];
 }

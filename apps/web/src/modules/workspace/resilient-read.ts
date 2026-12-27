@@ -33,7 +33,7 @@ export function createResilientRead<T>(read:(signal:AbortSignal)=>Promise<T>,cur
   accept(data:T){stop();settle({data,pending:false,failure:null});}
  });
 }
-const REASONS:Readonly<Record<ReadFailure,string>>={timeout:'the server took too long to answer',declined:'the server declined the request',ended:'this session has ended',failed:'no usable answer arrived'};
+const REASONS:Readonly<Record<ReadFailure,string>>={timeout:'the server took too long to answer',unreached:'the server could not be reached',declined:'the server declined the request',ended:'this session has ended',failed:'no usable answer arrived'};
 export const failureReason=(failure:ReadFailure)=>REASONS[failure];
 // Label for a value on screen that is not confirmed as current.
 export function staleNotice(reading:Reading<unknown>,asOf:string):string|null{
