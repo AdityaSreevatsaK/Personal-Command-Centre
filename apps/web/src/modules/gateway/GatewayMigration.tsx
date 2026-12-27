@@ -1,4 +1,4 @@
-import React,{useLayoutEffect,useRef,useState} from 'react';
+import React,{useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {Directory} from '../../../../api/src/modules/gateway/domain';
 import {IMPORT_UNDONE,PORTABLE_LIMIT,importMessage,portableSelection,previewMigration,prepareMissingDestinations,type Portable} from './migration';
 import type {GatewayMutation} from './directory-controller';
@@ -7,7 +7,10 @@ export function GatewayMigration({directory,commit,saving='',rollbackKey}:{direc
  const [open,setOpen]=useState(false),[selected,setSelected]=useState<ReadonlySet<string>>(new Set()),[preview,setPreview]=useState<ReturnType<typeof previewMigration>|null>(null),[message,setMessage]=useState(''),[portable,setPortable]=useState<Portable|null>(null),[confirmed,setConfirmed]=useState(false);
  const [missingOnly,setMissingOnly]=useState(false);
  const revision=useRef(0);
- useLayoutEffect(()=>{revision.current++;setSelected(new Set());setPreview(null);setPortable(null);setConfirmed(false);setMessage('');return()=>{revision.current++;};},[directory]);
+ // A chosen file and its preview hold only for these exact applications. A list that was read again
+ // without a change, as after an import that was not saved, keeps them.
+ const applications=useMemo(()=>JSON.stringify(directory),[directory]);
+ useLayoutEffect(()=>{revision.current++;setSelected(new Set());setPreview(null);setPortable(null);setConfirmed(false);setMessage(preview?'Your applications have changed. Choose the file again.':'');return()=>{revision.current++;};},[applications]);
  const clear=()=>{revision.current++;setSelected(new Set());setPreview(null);setPortable(null);setConfirmed(false);setMessage('');setOpen(false);};
  async function inspect(file:File){
   const ticket=++revision.current;setPreview(null);setPortable(null);setConfirmed(false);setMessage('');

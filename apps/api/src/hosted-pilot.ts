@@ -15,7 +15,9 @@ import {createCalendarRead} from './modules/calendar/calendar-route';
 import {createGitHubRead} from './modules/github/github-route';
 import {createPrivateRecordBox} from './core/private-records';
 import {readPublicNewsPolicy} from './modules/intelligence/public-news-cache';
-import {handleNewsSchedule,newsSchedulerToken,NEWS_SCHEDULE_PATH} from './modules/intelligence/news-scheduler';
+import {handleNewsSchedule,NEWS_SCHEDULE_PATH} from './modules/intelligence/news-scheduler';
+import {readSchedulerToken} from './core/scheduler-call';
+import {BACKUP_PATH,createBackupStatus,handleBackupRun,type BackupBindings} from './modules/backup/backup-run';
 import type {V2PrimaryDatabase} from './modules/intelligence/v2-primary-read';
 import {createRs256OidcVerifier,type VerifierFailure} from './auth/oidc-rs256';
 import type {AuthDatabase} from './auth/auth-storage';
@@ -28,7 +30,7 @@ const verifierStages:Readonly<Record<VerifierFailure,CallbackStage>>=Object.free
  claims_clock:'CLAIMS_CLOCK',claims_issuer:'CLAIMS_ISSUER',claims_subject:'CLAIMS_SUBJECT',claims_audience:'CLAIMS_AUDIENCE',
  claims_nonce:'CLAIMS_NONCE',claims_time:'CLAIMS_TIME',claims_hash:'TOKEN_HASH',final_clock:'TOKEN_TIME'
 });
-export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_OWNER_PRIMARY_GATEWAY_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string;PCC_OWNER_PRESENTATION?:string;PCC_WEATHER_LOCATION?:string;PCC_GOOGLE_CALENDAR_ICS_URL?:string;PCC_PRIVATE_DATA_KEY?:string;PCC_NEWS_SCHEDULER_TOKEN?:string}>;
+export type PilotBindings=Readonly<{DB:DB;ASSETS:{fetch(r:Request):Promise<Response>};PCC_PILOT_CONFIG?:string;PCC_AUTH_KEY_HEX?:string;PCC_OIDC_CLIENT_SECRET?:string;PCC_CALLBACK_DIAGNOSTIC?:string;PCC_OWNER_PRIMARY_TASKS_POLICY?:string;PCC_OWNER_PRIMARY_GATEWAY_POLICY?:string;PCC_PUBLIC_NEWS_POLICY?:string;PCC_OWNER_PRESENTATION?:string;PCC_WEATHER_LOCATION?:string;PCC_GOOGLE_CALENDAR_ICS_URL?:string;PCC_PRIVATE_DATA_KEY?:string;PCC_NEWS_SCHEDULER_TOKEN?:string}>&BackupBindings;
 const issuer='https://huggingface.co',authorizationEndpoint=issuer+'/oauth/authorize',tokenEndpoint=issuer+'/oauth/token',jwksUri=issuer+'/oauth/jwks';
 async function readinessStatus(db:DB,c:Config,clock:()=>number):Promise<InitStage>{
  const start=clock();if(!configCurrent(c,start))return 'D1_CLOCK_UNVERIFIED';
@@ -71,9 +73,10 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
   if(probe||request.method!=='GET'||request.url!==c.origin+CIMD_PATH||c.clientId!==c.origin+CIMD_PATH||!configCurrent(c,clock()))return pilotDenied(request,404);
   return Response.json({client_id:c.clientId,client_name:'Personal Command Centre',redirect_uris:[c.origin+PILOT_CALLBACK_PATH],token_endpoint_auth_method:'none',client_uri:c.origin},{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'",'Referrer-Policy':'no-referrer'}});
  }
- // Token-only route for the unattended refresh. It never reaches sessions or assets.
- const schedulerToken=newsSchedulerToken(env.PCC_NEWS_SCHEDULER_TOKEN);
+ // Token-only routes for unattended work. They never reach sessions or assets.
+ const schedulerToken=readSchedulerToken(env.PCC_NEWS_SCHEDULER_TOKEN);
  if(u.pathname===NEWS_SCHEDULE_PATH){const policy=readPublicNewsPolicy(env.PCC_PUBLIC_NEWS_POLICY,c,clock());return probe?pilotDenied(request,404):handleNewsSchedule(request,{origin:c.origin,token:schedulerToken,port:policy?{db:env.DB,policy,fetcher:transport}:null,clock});}
+ if(u.pathname===BACKUP_PATH)return probe||c.mode!=='owner-read-only'?pilotDenied(request,404):handleBackupRun(request,env,{origin:c.origin,db:env.DB,transport,clock});
  if(root||u.pathname==='/api/v1/auth/start'&&request.method==='POST'||u.pathname===PILOT_CALLBACK_PATH&&request.method==='GET'){stage=await readinessStatus(env.DB,c,clock);if(stage!=='ROOT_READY')return deny(stage);}
  stage='COMPOSITION_UNAVAILABLE';
  const oidc={issuer,clientId:c.clientId,authorizationEndpoint,redirectUri:c.origin+PILOT_CALLBACK_PATH,...(c.clientId===c.origin+CIMD_PATH?{scope:'openid profile' as const}:{}),owner:{ownerId:c.ownerId,issuer,subject:c.subject}};
@@ -106,7 +109,7 @@ export function createHostedPilot(transport:typeof fetch=fetch,clock:()=>number=
  const gatewayPolicy=parseOwnerPrimaryGatewayPolicy(env.PCC_OWNER_PRIMARY_GATEWAY_POLICY,c);
  // Optional: without a valid key only private records are unavailable.
  const privateBox=c.mode==='owner-read-only'?await createPrivateRecordBox(env.PCC_PRIVATE_DATA_KEY):null;
- const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(c.mode==='owner-read-only'?{allowPreferenceWrites:true,ownerNotes:true,weather:weather(env.PCC_WEATHER_LOCATION),calendar:calendar(env.PCC_GOOGLE_CALENDAR_ICS_URL),github}:{}),...(primary?{ownerPrimaryProductivity:primary}:{}),...(gatewayPolicy?{ownerPrimaryGateway:{db:env.DB,policy:gatewayPolicy}}:{}),...(privateBox?{privateRecords:{db:env.DB,box:privateBox}}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
+ const app=createAssembledApplication({origin:c.origin,oidc,db:env.DB,authKey,verifier,scopeAuthority,readPorts,...(c.mode==='owner-read-only'?{allowPreferenceWrites:true,ownerNotes:true,weather:weather(env.PCC_WEATHER_LOCATION),calendar:calendar(env.PCC_GOOGLE_CALENDAR_ICS_URL),github,backup:createBackupStatus(env,transport,clock)}:{}),...(primary?{ownerPrimaryProductivity:primary}:{}),...(gatewayPolicy?{ownerPrimaryGateway:{db:env.DB,policy:gatewayPolicy}}:{}),...(privateBox?{privateRecords:{db:env.DB,box:privateBox}}:{}),assets:r=>env.ASSETS.fetch(r),clock,...(diagnostic?{callbackMark:diagnostic.mark}:{})});
  stage='ROOT_RESPONSE_UNVERIFIED';
  // A diagnostic request cannot carry a session or be passed to OAuth; only
  // exercise the anonymous static entry on the exact query-free root.

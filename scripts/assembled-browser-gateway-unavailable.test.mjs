@@ -82,10 +82,10 @@ test('actual mounted gateway unavailable saved shortcuts versus verified empty',
  await until(()=>b.run('document.querySelector('+JSON.stringify(area+' button[aria-label^="Add favourite"]')+')?.disabled===true'));
  const view=async value=>a.equal(await b.run('(()=>{const x=document.querySelector('+JSON.stringify(area+' select.gw-view')+');if(!x)return false;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(x,'+JSON.stringify(value)+');x.dispatchEvent(new Event("change",{bubbles:true}));return true})()'),true);
  await view('favourites');
- await until(()=>b.run(text('Saved shortcuts unavailable.')));
+ await until(()=>b.run(text('These appear once they can be loaded.')));
  a.equal(await b.run(text('Pin applications to see them here.')),false);
  await view('recent');
- await until(()=>b.run(text('Saved shortcuts unavailable.')));
+ await until(()=>b.run(text('These appear once they can be loaded.')));
  a.equal(await b.run(text('Launch an application to see it here.')),false);
  await view('all');
  const linkSelector=JSON.stringify(area+' li a');
@@ -95,11 +95,11 @@ test('actual mounted gateway unavailable saved shortcuts versus verified empty',
  a.equal(await b.run('document.querySelector('+JSON.stringify(area+' button[aria-label^="Add favourite"]')+')?.disabled===true'),true);
  a.equal(b.commands(),0);
  await b.call('Network.setBlockedURLs',{urls:[]});
- await click('Refresh saved shortcuts');await until(pin);
+ await click('Try again');await until(pin);
  await view('favourites');await until(()=>b.run(text('Pin applications to see them here.')));
- a.equal(await b.run(text('Saved shortcuts unavailable.')),false);
+ a.equal(await b.run(text('These appear once they can be loaded.')),false);
  await view('recent');await until(()=>b.run(text('Launch an application to see it here.')));
- a.equal(await b.run(text('Saved shortcuts unavailable.')),false);
+ a.equal(await b.run(text('These appear once they can be loaded.')),false);
  a.equal(b.commands(),0);
  bodyComplete=true;console.log(JSON.stringify({phase:'gateway-unavailable-body-complete',unavailableDistinctFromEmpty:true,blockedPin:true,linkRetained:true,commands:0}));
 });

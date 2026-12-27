@@ -11,6 +11,7 @@ import {WEATHER_PATH} from '../../../../packages/shared-core/weather';
 import {CALENDAR_PATH} from '../../../../packages/shared-core/calendar';
 import {isAppPath} from '../../../../packages/shared-core/app-paths';
 import {GITHUB_PATH} from '../../../../packages/shared-core/github-attention';
+import {BACKUP_STATUS_PATH} from '../../../../packages/shared-core/backup-status';
 import {ICON_PATH} from '../../../../packages/shared-core/link-icons';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
 export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number;displayName?:string}>;
@@ -23,7 +24,7 @@ export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;combined?:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext,report?:(reason:string)=>void):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
-export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
+export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler;backup?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',library:'notes',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],library:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
 const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -52,6 +53,11 @@ function assetCache(path:string,request:Request,response:Response):string|null{
 const fail=(code:ErrorCode,id:string)=>secure(Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]}));
 const ok=(data:unknown,revision?:number)=>secure(Response.json({ok:true,data},{headers:revision===undefined?{}:{ETag:revisionHeader(revision)}}));
 const method=(allow:string)=>secure(new Response(null,{status:405,headers:{Allow:allow}}));
+// Every time limit of a save starts only when this first check is done, and a page calls a save without an
+// answer "not saved" after 30 seconds. A save whose check took longer than this is therefore not begun.
+// The page still looks the save up: a request can arrive twice, and this speaks for one of the two only.
+const FIRST_CHECK_MS=10000;
+const notStarted=(id:string)=>{const r=fail('UNAVAILABLE',id);r.headers.set('X-PCC-Reason','NOT_STARTED');return r;};
 const writeAllowed=(r:Request,ctx:ApplicationContext,origin:string)=>r.headers.get('Origin')===origin&&ctx.principal.csrf.length>=32&&r.headers.get('X-CSRF-Token')===ctx.principal.csrf;
 function current(ctx:ApplicationContext,now:number){return ctx.principal.kind==='owner'&&opaque(ctx.principal.ownerId)&&opaque(ctx.principal.sessionId)&&opaque(ctx.recipientScope)&&opaque(ctx.principal.csrf)&&ctx.principal.csrf.length>=32&&positive(ctx.authorityEpoch)&&positive(ctx.recoveryEpoch)&&positive(ctx.configRevision)&&Number.isSafeInteger(ctx.requestNowMs)&&ctx.requestNowMs>=0&&ctx.requestNowMs<=now&&positive(ctx.scopeExpiresAtMs)&&now<ctx.scopeExpiresAtMs&&ctx.scopeExpiresAtMs<=ctx.principal.expiresAtMs&&authorize(ctx.principal,{kind:'owner'},{ownerId:ctx.principal.ownerId},now)==='allow';}
 type LauncherRoute='directory'|'scope'|'collection'|'item'|'reconcile'|'icons';
@@ -131,9 +137,10 @@ export function createApplication(ports:ApplicationPorts){
   const id=crypto.randomUUID();try{
    const url=new URL(request.url),headerOrigin=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');let path=url.pathname;
    if(url.origin!==ports.origin||(headerOrigin!==null&&headerOrigin!==ports.origin)||(site!==null&&!['same-origin','none'].includes(site)))return fail('FORBIDDEN',id);
-   const verified=await ports.verify(request);if(!verified)return fail('UNAUTHENTICATED',id);
+   const arrived=clock(),verified=await ports.verify(request);if(!verified)return fail('UNAUTHENTICATED',id);
    const clone=structuredClone(verified),ctx=Object.freeze({...clone,principal:Object.freeze(clone.principal)});
    if(!current(ctx,clock()))return fail('FORBIDDEN',id);
+   if(request.method!=='GET'&&clock()-arrived>FIRST_CHECK_MS)return notStarted(id);
    const controller=resolveControllerRoute(path,request.method);
    if(controller?.kind==='invalid')return fail('INVALID_INPUT',id);
    if(controller?.kind==='method')return method(controller.allow);
@@ -167,7 +174,7 @@ export function createApplication(ports:ApplicationPorts){
     const refused=fail('UNAVAILABLE',id);refused.headers.set('X-PCC-Reason',reason);return refused;
    }
    // Owner-only reads of one outside source, each rechecked before release.
-   const outside=path===WEATHER_PATH?ports.weather:path===CALENDAR_PATH?ports.calendar:path===GITHUB_PATH?ports.github:undefined;
+   const outside=path===WEATHER_PATH?ports.weather:path===CALENDAR_PATH?ports.calendar:path===GITHUB_PATH?ports.github:path===BACKUP_STATUS_PATH?ports.backup:undefined;
    if(outside){
     if(url.search)return fail('INVALID_INPUT',id);if(request.method!=='GET')return method('GET');
     const response=await outside(request,ctx,id);if(!await freshRelease(request,ctx))return fail('UNAVAILABLE',id);

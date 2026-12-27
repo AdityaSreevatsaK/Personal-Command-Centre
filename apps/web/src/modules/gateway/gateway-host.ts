@@ -74,7 +74,8 @@ export function createGatewayHost(session:FeatureSession,instanceKey:string,tran
 
 // `first` is shown once, on opening. Every later read or write makes its own checks and requests.
 export function openGatewayViews(port:GatewayPort,shortcutScope:Scope|undefined,first:Opening['first']=null,transport:typeof fetch=fetch){
- const shortcuts=shortcutScope?createPersistentShortcuts(shortcutScope,transport):null,controller=createDirectoryController(port,undefined,x=>shortcuts?.adopt(x)??false);
+ const shortcuts=shortcutScope?createPersistentShortcuts(shortcutScope,transport,undefined,()=>void controller.reread()):null;
+ const controller=createDirectoryController(port,undefined,x=>shortcuts?.adopt(x)??false,()=>shortcuts?.recording()??null);
  void controller.refresh(first?.directory);void shortcuts?.refresh(first?.shortcuts);
  return {controller,shortcuts,dispose:()=>{controller.dispose();shortcuts?.dispose();}};
 }

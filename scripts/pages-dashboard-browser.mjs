@@ -139,10 +139,9 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     assert.equal(await b.run('('+section+')?.querySelectorAll(".gateway-forms form").length'),0);
     await button('Add category');await input('Add category','input:not([type=number])','Fixture Reference');dropGatewayAck=true;
     await button('Save category');
-    const recover='[...document.querySelectorAll(\'section[aria-label="Gateway workspace"] button\')].find(x=>x.textContent==="Check previous attempt")';
-    await clickExpr(recover);
-    // The confirmed attempt remounts the directory, which closes Manage now that it has a category.
-    await until(()=>b.run('('+section+')?.querySelector("button[aria-expanded]")?.getAttribute("aria-expanded")==="false"'));await manage();await until(()=>heading('Fixture Reference'));
+    // The page finds the lost answer itself: one message meanwhile, no button to press, and Manage stays open.
+    const checking=()=>b.run('[...document.querySelectorAll(\'section[aria-label="Gateway workspace"] p[role=status]\')].filter(x=>x.textContent&&!x.closest(".gw-utility")).map(x=>x.textContent).join()==="Checking whether your change was saved…"');
+    await until(checking);await until(()=>heading('Fixture Reference'));assert.equal(await checking(),false);
     assert.equal(dropGatewayAck,false);assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/categories').length,1);
     assert.deepEqual(gatewayRequests.filter(x=>x.path===icons),[{path:icons,method:'GET',status:200}],'the homepage and this page share one icon read');
     assert.equal(gatewayRequests.filter(x=>x.method==='POST'&&x.path==='/api/v1/launcher/reconcile'&&x.status===200).length,1);
@@ -195,13 +194,13 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     const fileData=JSON.stringify({version:1,categories:[{label:'Fixture Imported Category',order:1,links:[{label:'Fixture Imported Link',url:'https://public.invalid/',order:1}]},{label:'Fixture Duplicate Group',order:2,links:[{label:'Fixture Alias',url:'https://public.invalid/',order:1}]}]});
     const selectSeed=async()=>{assert.equal(await b.run('(()=>{const x=document.querySelector(\'section[aria-label="Gateway migration"] input[type=file]\');if(!x)return false;const d=new DataTransfer();d.items.add(new File(['+lit(fileData)+'],"fixture.json",{type:"application/json"}));x.files=d.files;x.dispatchEvent(new Event("change",{bubbles:true}));return true})()'),true);};await selectSeed();
     const confirm='document.querySelector(\'section[aria-label="Gateway migration"] input[aria-label="Confirm non-sensitive import"]\')';
-    // The links panel closes only once a save is confirmed: not while the outcome is unknown.
+    // The links panel closes only once a save is confirmed: not while it is still being looked up.
     const panelOpen=()=>b.run('!!document.querySelector(\'section[aria-label="Gateway migration"]\')');
     const says=text=>until(()=>b.run('[...('+section+'?.querySelectorAll("p[role=status]")??[])].some(x=>x.textContent.startsWith('+lit(text)+')&&x===document.activeElement)'));
-    dropGatewayAck=true;await clickExpr(confirm);await button('Import new records');await until(()=>b.run('!!('+recover+')'));
+    dropGatewayAck=true;await clickExpr(confirm);await button('Import new records');await until(checking);
     assert.equal(dropGatewayAck,false);assert.equal(await panelOpen(),true,'an unconfirmed import closed the panel');assert.equal(await b.run('('+section+').textContent.includes("new category added.")'),false);
-    await clickExpr(recover);await until(()=>link('Fixture Imported Link'));
-    await manage();await button('Import / export links');await button('Undo latest unchanged import');await says('Import undone.');assert.equal(await panelOpen(),false);assert.equal(await link('Fixture Imported Link'),false);
+    await says('1 link and 1 new category added.');assert.equal(await link('Fixture Imported Link'),true);
+    await button('Import / export links');await button('Undo latest unchanged import');await says('Import undone.');assert.equal(await panelOpen(),false);assert.equal(await link('Fixture Imported Link'),false);
     await button('Import / export links');await clickExpr(skip);await selectSeed();await clickExpr(confirm);await button('Import new records');
     await says('1 link and 1 new category added.');assert.equal(await panelOpen(),false);await until(()=>b.run('[...('+section+').querySelectorAll("p[role=status] button")].some(x=>x.textContent==="Undo import"&&!x.disabled)'));
     assert.equal(await link('Fixture Imported Link'),true);assert.equal(await heading('Fixture Duplicate Group'),false);assert.equal(await link('Fixture Alias'),false);
@@ -222,7 +221,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
   if(briefing){
    const homeState=()=>b.run('(()=>{const q=s=>document.querySelector(s),lead=q(".home-news .home-lead");return {overview:q(".home-overview")?.dataset.overview??"absent",briefing:q(".home-news[data-briefing]")?.dataset.briefing??"absent",lead:!lead?"absent":lead.textContent.startsWith("Synthetic ")?"synthetic":"other",weather:q(".weather-card")?.dataset.weather??"absent"}})()');
    await until(verified);await until(()=>b.run('!!document.querySelector(".home-news")'));
-   await until(async()=>{const s=await homeState();return s.overview==='ready'&&s.briefing==='ready'&&s.lead==='synthetic'&&['ready','unavailable'].includes(s.weather);},async()=>JSON.stringify({...await homeState(),sourceCalls:sourceCalls()}));await billsLineRead();const overviewReads=apiReads.length;assert.ok(overviewReads<=16,'admitted Overview request budget, including one automatic refresh, one forecast, one calendar read and one read of bill counts');assert.equal(apiReads.includes('/api/v1/github-attention'),false,'the homepage leaves GitHub alone');
+   await until(async()=>{const s=await homeState();return s.overview==='ready'&&s.briefing==='ready'&&s.lead==='synthetic'&&['ready','unavailable'].includes(s.weather);},async()=>JSON.stringify({...await homeState(),sourceCalls:sourceCalls()}));await billsLineRead();const overviewReads=apiReads.length;assert.ok(overviewReads<=19,'admitted Overview request budget, including one automatic refresh, one forecast, one calendar read, one read of bill counts and one of the hidden festivals');assert.equal(apiReads.includes('/api/v1/github-attention'),false,'the homepage leaves GitHub alone');
    assert.equal(apiReads.filter(path=>path==='/api/v1/google-calendar').length,1);assert.equal(apiReads.filter(path=>path==='/api/v1/weather').length,1);assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,1);await sleep(1000);assert.equal(apiReads.length,overviewReads,'admitted Overview idle requests');console.log('PCC_BROWSER_ADMITTED_OVERVIEW_API_READS='+overviewReads);
    assert.equal(sourceCalls(),6,'an empty news cache is filled once from the homepage');assert.deepEqual(moduleReads,['/api/v1/intelligence/v2'],'one cached read supplies news and festivals');
    assert.equal(await b.run('(()=>{const g=document.querySelector(".home-greeting");return g?.dataset.sky==="living"&&["dawn","day","dusk","night"].includes(g.dataset.phase)&&(g.dataset.phase!=="night"||document.querySelector(".sky-body")?.style.left.endsWith("%"))&&document.querySelector(".sky-back img")?.getAttribute("src")==="/assets/pcc-scene-"+g.dataset.phase+(g.dataset.phase==="day"?"":"-v2")+".webp"&&!!document.querySelector(".home-news")&&/\\d:\\d\\d (am|pm)/.test(document.querySelector(".home-clock")?.textContent??"")})()'),true,'living sky renders under the production content policy');

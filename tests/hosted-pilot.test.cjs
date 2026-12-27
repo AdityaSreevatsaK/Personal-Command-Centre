@@ -783,6 +783,8 @@ test('Google Calendar is owner-only, quiet when unset, never echoes its secret a
  a.equal((await f.req(path,'GET',{},{...f.env,PCC_GOOGLE_CALENDAR_ICS_URL:address})).status,401);const h={Cookie:cookie(await f.login(),'__Host-pcc-session')};
  const read=async raw=>{const r=await f.req(path,'GET',h,{...f.env,PCC_GOOGLE_CALENDAR_ICS_URL:raw}),text=await r.text();a.match(r.headers.get('Cache-Control'),/private, no-store/);a.ok(!text.includes(secret)&&!text.includes('/calendar/ical/'));return {status:r.status,reason:r.headers.get('X-PCC-Reason'),data:JSON.parse(text).data};};
  a.deepEqual((await read(undefined)).data,{connected:false});
+ // The backup status is just as private, and says nothing is set up without asking anyone.
+ const asked=f.calls();a.equal((await f.req('/api/v1/backup-status')).status,401);a.deepEqual((await (await f.req('/api/v1/backup-status','GET',h)).json()).data,{connected:false});a.equal(f.calls(),asked);
  a.deepEqual(await read('https://example.invalid/'+secret),{status:503,reason:'CALENDAR_SETTING',data:undefined});a.equal(seen.length,0);
  const {data}=await read(address);a.equal(data.events[0].title,'Sample event');a.deepEqual(decodeCalendar(data),data);
  const [{input,init}]=seen;a.equal(input,address);a.equal(init.redirect,'error');a.equal(init.credentials,'omit');a.deepEqual(init.headers,{Accept:'text/calendar'});
@@ -807,6 +809,9 @@ test('private notes: unavailable without key or table, sealed in D1, no silent o
  f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0016_bill_records.sql'),'utf8'));
  a.equal((await send(bills,'POST',{'Idempotency-Key':'b1',Origin:'https://foreign.invalid'},{content:none})).status,403);a.equal((await send(bills,'POST',{'Idempotency-Key':'b1'},{content:none})).status,201);
  a.equal((await send(bills,'PATCH',{'Idempotency-Key':'b2','If-Match':'"1"'},{content:none})).status,200);a.deepEqual(await list(env,bills+'/summary'),{week:0,late:0,decide:0});
+ // The festivals hidden from the homepage are a second record in that table, behind the same session, origin and CSRF checks.
+ const festivals='/api/v1/library/festivals',hide={hidden:['yugadi']};a.equal((await f.req(festivals)).status,401);a.equal((await send(festivals,'POST',{'Idempotency-Key':'h1',Origin:'https://foreign.invalid'},hide)).status,403);a.equal((await send(festivals,'POST',{'Idempotency-Key':'h1'},{hidden:['Not an id']})).status,400);
+ a.equal((await send(festivals,'POST',{'Idempotency-Key':'h1'},hide)).status,201);a.equal((await send(festivals,'PATCH',{'Idempotency-Key':'h2'},hide)).status,428);a.deepEqual(await list(env,festivals),{available:true,revision:1,...hide});a.equal((await list(env,bills)).revision,2);
  const create={id,content:content('Synthetic title')};
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1','X-CSRF-Token':'x'.repeat(43)},create)).status,401);a.equal((await send(notes,'POST',{'Idempotency-Key':'n1',Origin:'https://foreign.invalid'},create)).status,403);a.equal((await send(notes,'POST',{},create)).status,400);
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1'},{id,content:content('Large','x'.repeat(32769))})).status,400);

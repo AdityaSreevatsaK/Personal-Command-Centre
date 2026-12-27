@@ -3,7 +3,7 @@ import type {Failure} from '../../../../api/src/modules/gateway/domain';
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import type {GatewayRead} from '../../../../api/src/modules/gateway/storage';
 import {boundedJson} from '../workspace/session-client';
-import {notSent,WriteRefused} from '../../core/scoped-write';
+import {notSent,turnedAway,WriteRefused} from '../../core/scoped-write';
 import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
 import {ICON_PATH,type IconChange} from '../../../../../packages/shared-core/link-icons';
 import {decodeIcons,type IconReply} from './link-icons';
@@ -60,6 +60,7 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
   const r=await transport(path,{...init,headers,credentials:'same-origin',cache:'no-store',redirect:'error',signal:deadline});
   if(!current())throw Error('UNAVAILABLE');
   if(r.status===401||r.status===403){binding.invalidate(scope);throw Error('UNAVAILABLE');}
+  if(init.method!=='GET'&&turnedAway(r))throw new WriteRefused('blocked');
   if(!r.ok)throw Error('UNAVAILABLE');const result=await boundedJson(r,MAX_WIRE);
   if(!object(result)||!exact(result,['ok','data'])||result.ok!==true||!current()||!await binding.verifyCurrent(scope,deadline)||!current())throw Error('UNAVAILABLE');
   return result.data;
@@ -70,11 +71,13 @@ export function createGatewayTransport(binding:GatewayBrowserBinding,transport:t
   const unresolved=():AttemptReply=>({attemptKey,outcome:'unresolved'});
   try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor(),r=commandRequest(Object.freeze({...command}));const headers=new Headers({...WITH_SHORTCUTS,'Idempotency-Key':attemptKey});if(r.revision!==null)headers.set('If-Match',`"${r.revision}"`);if(r.body)headers.set('Content-Type','application/json');
    return attemptReply(scope,attemptKey,await call(r.path,{method:r.method,headers,...(r.body?{body:JSON.stringify(r.body)}:{})},scope,signal))??unresolved();
-  }catch(error){return error instanceof WriteRefused?{attemptKey,outcome:'unsent'}:unresolved();}
+  }catch(error){return error instanceof WriteRefused?{attemptKey,outcome:error.reason==='unreached'?'unsent':'refused'}:unresolved();}
  }
  async function reconcile(attemptKey:string,signal:AbortSignal):Promise<AttemptReply>{
   const unresolved=():AttemptReply=>({attemptKey,outcome:'unresolved'});
-  try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor();return attemptReply(scope,attemptKey,await call('/api/v1/launcher/reconcile',{method:'POST',headers:{...WITH_SHORTCUTS,'Content-Type':'application/json'},body:JSON.stringify({attemptKey})},scope,signal))??unresolved();}catch{return unresolved();}
+  try{if(!opaque(attemptKey))return unresolved();const scope=scopeFor(),reply=attemptReply(scope,attemptKey,await call('/api/v1/launcher/reconcile',{method:'POST',headers:{...WITH_SHORTCUTS,'Content-Type':'application/json'},body:JSON.stringify({attemptKey})},scope,signal));
+   // Told apart from a check without an answer: here the server did look, and has no record of the save.
+   return reply?.outcome==='unresolved'?{attemptKey,outcome:'unrecorded'}:reply??unresolved();}catch{return unresolved();}
  }
  // Icons are read by their own store. Saving them keeps the full scope check of every write.
  async function saveIcons(changes:readonly IconChange[],signal:AbortSignal):Promise<IconReply>{

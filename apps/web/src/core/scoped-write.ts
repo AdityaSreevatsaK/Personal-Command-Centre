@@ -9,6 +9,8 @@ export class WriteRefused extends Error{
  readonly reason:'changed'|'blocked'|'unreached';
  constructor(reason:'changed'|'blocked'|'unreached'){super('UNAVAILABLE');this.reason=reason;}
 }
+// Refused for what the request contains, so every copy of it is refused and there is nothing to look up.
+export const turnedAway=(r:Response)=>r.status===400||r.status===413;
 // For the check made before anything is sent, never for one made after it.
 export const notSent=(error:unknown):never=>{throw noAnswer(error)?new WriteRefused('unreached'):error;};
 export function createScopedProductivityWrite(gate:WriteGate,transport:typeof fetch=fetch):typeof fetch {

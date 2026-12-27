@@ -32,6 +32,8 @@ import {DoctorVisitPage} from '../health/DoctorVisitPage';
 import {createAutomationClient,type AdmittedReadPort} from '../automation/client';
 import {ConnectedPublicIntelligence} from '../intelligence/ConnectedPublicIntelligence';
 import AutomationPanel from '../automation/AutomationPanel';
+import {BackupNotice} from '../backup/BackupNotice';
+import {isBackupPath} from '../backup/backup-client';
 type Host={session:SessionClient;instanceKey:string};
 const transport=(h:Host,id:FeatureId,allowed:(path:string)=>boolean)=>featureTransport(h.session,h.instanceKey,id,allowed);
 function GatewayHost({session,instanceKey,icons}:Host&{icons:LinkIconStore}){
@@ -78,7 +80,8 @@ function ProductivityHost({session,instanceKey,quickAdd,tasks,taskNotes}:Host&{q
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
 function AutomationHost({session,instanceKey}:Host){
  const client=useMemo(()=>createAutomationClient(noAdmission,transport({session,instanceKey},'automation',p=>/^\/api\/v1\/notifications\?limit=25(?:&cursor=[A-Za-z0-9_-]+)?$/.test(p))),[session,instanceKey]);
- return <AutomationPanel client={client}/>;
+ const backup=useMemo(()=>({read:transport({session,instanceKey},'automation',isBackupPath),current:()=>session.canAccess(instanceKey,'automation')}),[session,instanceKey]);
+ return <><BackupNotice {...backup}/><AutomationPanel client={client}/></>;
 }
 function FinanceHost({session,instanceKey}:Host){
  const gate=useMemo<FinancePanelGate>(()=>({

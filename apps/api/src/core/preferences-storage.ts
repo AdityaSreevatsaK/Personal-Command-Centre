@@ -13,6 +13,8 @@ export type StoredPreferences=Readonly<PreferenceValues&{revision:number}>;
 // Fixed, non-sensitive codes naming which check refused a read.
 export type PreferenceReadFailure='BINDING_REJECTED'|'NOT_ADMITTED'|'RESULT_INVALID'|'CLOCK_UNVERIFIED'|'STORAGE_ERROR';
 type Report=(reason:PreferenceReadFailure)=>void;
+// A save is stored within this time of the check that admitted it, or not at all. The database clock decides.
+const UPDATE_MS=15000;
 const UNSAVED:StoredPreferences=Object.freeze({theme:'dark',density:'comfortable',revision:1});
 const dbNow="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
@@ -52,7 +54,7 @@ export function createPreferencesStorage(db:PreferencesDatabase,clock:()=>number
   async read(input:PreferenceBinding,report?:Report):Promise<StoredPreferences|null>{try{return await readAt(structuredClone(input),clock(),report);}catch{report?.('STORAGE_ERROR');return null;}},
   async update(input:PreferenceBinding,expected:number,requested:PreferenceValues):Promise<{ok:true;data:StoredPreferences}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>{
    try{
-    const ctx=structuredClone(input),v=structuredClone(requested),now=clock(),args=argumentsFor(ctx,now);
+    const ctx={...structuredClone(input),scopeExpiresAtMs:Math.min(input.scopeExpiresAtMs,input.requestNowMs+UPDATE_MS)},v=structuredClone(requested),now=clock(),args=argumentsFor(ctx,now);
     if(!args)return {ok:false,code:'UNAVAILABLE'};
     if(!integer(expected)||!values(v)||Object.keys(v).length!==2)return {ok:false,code:'INVALID_INPUT'};
     // No-op save returns the current revision; changed values increment it once.

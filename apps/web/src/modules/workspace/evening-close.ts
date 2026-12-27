@@ -35,7 +35,7 @@ export function closingStep(task:OpenTask,choice:string|undefined,today:string):
 }
 // `choice` is null when the planner turned out to hold something else.
 export type SavedChoice=Readonly<{task:OpenTask;choice:string|null}>;
-export type EveningState=Readonly<{memory:EveningMemory;list:'idle'|'loading'|'failed'|'ready';left:readonly OpenTask[];ahead:readonly OpenTask[];goals:number;saved:readonly SavedChoice[];saving:boolean;stopped:Readonly<{id:string|null;title:string;reason:Exclude<TaskOutcome,'saved'>|'lost'}>|null}>;
+export type EveningState=Readonly<{memory:EveningMemory;list:'idle'|'loading'|'failed'|'ready';left:readonly OpenTask[];ahead:readonly OpenTask[];goals:number;saved:readonly SavedChoice[];saving:boolean;stopped:Readonly<{id:string|null;title:string;reason:Exclude<TaskOutcome,'saved'>|'lost'|'unsure'}>|null}>;
 export type EveningClose=Store<EveningState>&Readonly<{
  // Moves to a new day at midnight, and otherwise does nothing.
  turn:()=>void;open:()=>Promise<void>;choose:(id:string,choice:string|null)=>void;save:()=>Promise<void>;check:()=>Promise<void>;restore:(id:string)=>Promise<void>;
@@ -77,7 +77,7 @@ export function createEveningClose(actions:TaskActions,storage:()=>Storage=()=>l
  }
  async function change(task:OpenTask,step:TaskStep,done:()=>void):Promise<TaskOutcome>{
   const outcome=await actions.send(task,step,true);
-  if(outcome==='saved')done();else{landed=outcome==='unconfirmed'?done:null;set({stopped:{id:task.id,title:task.title,reason:outcome}});}
+  if(outcome==='saved')done();else{landed=outcome==='unconfirmed'?done:null;set({stopped:{id:task.id,title:task.title,reason:outcome==='refused'&&actions.getSnapshot().unknown?'unsure':outcome}});}
   return outcome;
  }
  // One at a time, in the order shown, and nothing after the first that is not confirmed.

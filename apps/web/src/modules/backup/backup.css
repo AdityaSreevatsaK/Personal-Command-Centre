@@ -1,0 +1,2 @@
+.pcc-backup{margin:0 0 var(--space,1rem);color:var(--subtext);font-size:.85rem}
+.pcc-backup[role=alert]{padding:12px 16px;border:1px solid var(--border);border-left:3px solid var(--warm);border-radius:16px;background:var(--pale);color:var(--text)}

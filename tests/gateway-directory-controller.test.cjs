@@ -1,8 +1,10 @@
 // Focused controller integration, synthetic trusted port only. No production storage/auth.
 const {test}=require('node:test');
 const a=require('node:assert/strict');
-const {createDirectoryController}=require('../.build/apps/web/src/modules/gateway/directory-controller');
+const {createDirectoryController,CHECKING,UNKNOWN}=require('../.build/apps/web/src/modules/gateway/directory-controller');
 const {apply}=require('../.build/apps/api/src/modules/gateway/domain');
+const {SETTLED_MS}=require('../.build/apps/web/src/core/settle-write');
+const {quickWaits}=require('./quick-waits.cjs');
 function deferred(){let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};}
 function harness(){
  let scope={ownerId:'owner-a',viewKey:'session-a',authorityEpoch:1,visibility:'approved'}, state={ownerId:'owner-a',directory:{categories:[],links:[]}}, admission='clear',serial=0,keyCount=0;
@@ -22,18 +24,41 @@ test('connected CRUD uses exact domain, fresh read, immutable command and confir
  a.deepEqual(await c.mutate({kind:'deleteLink',id:link.id,revision:2}),{ok:true});a.deepEqual(await c.mutate({kind:'deleteCategory',id:cat.id,revision:1}),{ok:true});
  a.deepEqual(c.getSnapshot().directory,{categories:[],links:[]});a.ok(h.submitted.every(x=>Object.isFrozen(x.command)));a.equal(new Set(h.submitted.map(x=>x.key)).size,h.submitted.length);c.dispose();
 });
-test('lost committed response never replays or unlocks on fresh read; exact receipt and admission resolve',async()=>{
- const h=harness(),c=h.controller(),submit=h.port.submit;h.port.submit=async(...args)=>{await submit(...args);throw Error('lost response')};await c.refresh();a.deepEqual(await c.mutate(createCategory),{ok:false,code:'UNAVAILABLE'});a.equal(c.getSnapshot().canReconcile,true);a.equal(c.getSnapshot().writeBlocked,true);
- await c.refresh();a.equal(c.getSnapshot().directory.categories.length,1);a.equal(c.getSnapshot().writeBlocked,true);await c.mutate(createCategory);a.equal(h.submitted.length,1);
- const receipt=h.receipts.get(h.submitted[0].key),reconcile=h.port.reconcile;h.port.reconcile=async()=>({...receipt,attemptKey:'another-key'});await c.reconcile();a.equal(c.getSnapshot().writeBlocked,true);
- h.port.reconcile=async()=>({...receipt,snapshot:{...receipt.snapshot,writeAdmission:'blocked'}});await c.reconcile();a.equal(c.getSnapshot().writeBlocked,true);
- h.port.reconcile=reconcile;await c.reconcile();a.equal(c.getSnapshot().writeBlocked,false);a.equal(c.getSnapshot().resetVersion,1);a.equal(c.getSnapshot().canReconcile,false);a.deepEqual(h.checked,[h.submitted[0].key]);a.equal(h.submitted.length,1);c.dispose();
+test('a lost answer is never sent again; a fresh list, another key or a closed directory does not settle it, its own receipt does',async t=>{
+ quickWaits(t);const h=harness(),c=h.controller(),submit=h.port.submit,reconcile=h.port.reconcile,said=[];c.subscribe(()=>said.push(c.getSnapshot().notice));
+ h.port.submit=async(...args)=>{await submit(...args);throw Error('lost response')};await c.refresh();
+ // Found by itself: the person is told once that it was saved, and nothing is left on the page.
+ a.deepEqual(await c.mutate(createCategory),{ok:true});a.deepEqual([c.getSnapshot().writeBlocked,c.getSnapshot().notice,c.getSnapshot().directory.categories.length],[false,'',1]);a.deepEqual([...new Set(said)],['',CHECKING]);a.equal(h.submitted.length,1);
+ // While no check answers, one message stays and nothing else can be saved.
+ h.port.reconcile=async()=>{throw Error('no answer')};a.deepEqual(await c.mutate({...createCategory,label:'Second'}),{ok:false,code:'UNAVAILABLE'});a.deepEqual([c.getSnapshot().canReconcile,c.getSnapshot().writeBlocked,c.getSnapshot().notice],[true,true,UNKNOWN]);
+ await c.refresh();a.equal(c.getSnapshot().directory.categories.length,2);a.equal(c.getSnapshot().writeBlocked,true);await c.mutate(createCategory);a.equal(h.submitted.length,2);
+ const key=h.submitted[1].key,receipt=h.receipts.get(key);
+ for(const wrong of [{...receipt,attemptKey:'another-key'},{...receipt,snapshot:{...receipt.snapshot,writeAdmission:'blocked'}}]){h.port.reconcile=async()=>wrong;await c.reconcile();a.deepEqual([c.getSnapshot().writeBlocked,c.getSnapshot().notice],[true,UNKNOWN]);}
+ h.checked.length=0;h.port.reconcile=reconcile;await c.reconcile();a.deepEqual([c.getSnapshot().writeBlocked,c.getSnapshot().resetVersion,c.getSnapshot().canReconcile,c.getSnapshot().notice],[false,1,false,'']);a.deepEqual(h.checked,[key]);a.equal(h.submitted.length,2);c.dispose();
 });
-test('no-effect proof retains editor version; malformed projection and durable blocked fresh view fail closed',async()=>{
- const h=harness(),c=h.controller();h.setAdmission('blocked');await c.refresh();a.equal(c.getSnapshot().writeBlocked,true);await c.mutate(createCategory);a.equal(h.submitted.length,0);
- h.setAdmission('clear');await c.refresh();h.port.submit=async(key)=>({attemptKey:key,outcome:'unresolved'});await c.mutate(createCategory);a.equal(c.getSnapshot().canReconcile,true);
- h.port.reconcile=async(key)=>({attemptKey:key,outcome:'not-applied',snapshot:{...h.snapshot(),projection:{...h.snapshot().projection,complete:false}}});await c.reconcile();a.equal(c.getSnapshot().writeBlocked,true);
- h.port.reconcile=async(key)=>({attemptKey:key,outcome:'not-applied',snapshot:h.snapshot()});await c.reconcile();a.equal(c.getSnapshot().writeBlocked,false);a.equal(c.getSnapshot().resetVersion,0);a.match(c.getSnapshot().notice,/not applied/);c.dispose();
+test('no record means not saved only once it is too late for the save and nothing else is being saved',async t=>{
+ const waits=quickWaits(t),h=harness(),c=h.controller();let reads=0;const read=h.port.read;h.port.read=async()=>{reads++;return read();};
+ h.port.submit=async key=>({attemptKey:key,outcome:'unresolved'});h.port.reconcile=async key=>{h.checked.push(key);return {attemptKey:key,outcome:'unrecorded'};};
+ await c.refresh();reads=0;a.deepEqual(await c.mutate(createCategory),{ok:false,code:'UNSAVED'});a.deepEqual([h.checked.length,reads,c.getSnapshot().writeBlocked,c.getSnapshot().notice,c.getSnapshot().resetVersion],[5,1,false,'',0]);
+ a.ok(waits.slice(0,5).reduce((sum,ms)=>sum+ms,0)>=SETTLED_MS);
+ // A closed or unusable list is no proof either.
+ for(const spoil of [x=>({...x,writeAdmission:'blocked'}),x=>({...x,projection:{...x.projection,complete:false}})]){
+  h.port.read=async()=>spoil(h.snapshot());a.equal((await c.mutate(createCategory)).code,'UNAVAILABLE');a.equal(c.getSnapshot().notice,UNKNOWN);
+  h.port.read=read;await c.reconcile();a.equal(c.getSnapshot().writeBlocked,false);a.match(c.getSnapshot().notice,/was not saved/);
+ }
+ c.dispose();
+});
+test('a closed directory accepts nothing, is read again quietly, and says so once if it stays closed',async t=>{
+ quickWaits(t);const h=harness(),c=h.controller(),until=async done=>{for(let i=0;i<50&&!done();i++)await new Promise(r=>setImmediate(r));a.ok(done());};
+ h.setAdmission('blocked');await c.refresh();a.deepEqual([c.getSnapshot().writeBlocked,c.getSnapshot().notice],[true,'']);await c.mutate(createCategory);a.equal(h.submitted.length,0);
+ h.setAdmission('clear');await until(()=>!c.getSnapshot().writeBlocked);
+ h.setAdmission('blocked');await c.refresh();await until(()=>c.getSnapshot().notice!=='');a.match(c.getSnapshot().notice,/cannot be saved right now/);a.equal(c.getSnapshot().status,'ready');c.dispose();
+});
+test('coming back to the page asks once more about a save that stayed unknown, however often the tab is switched',async t=>{
+ const waits=quickWaits(t);const page=new EventTarget(),tab=Object.assign(new EventTarget(),{visibilityState:'visible'});globalThis.window=page;globalThis.document=tab;t.after(()=>{delete globalThis.window;delete globalThis.document;});
+ const h=harness(),c=h.controller(),submit=h.port.submit,reconcile=h.port.reconcile;await c.refresh();h.port.submit=async(...args)=>{await submit(...args);throw Error('lost response')};h.port.reconcile=async()=>{throw Error('no answer')};
+ a.equal((await c.mutate(createCategory)).code,'UNAVAILABLE');h.port.reconcile=reconcile;h.checked.length=waits.length=0;for(let i=0;i<5;i++)tab.dispatchEvent(new Event('visibilitychange'));for(let i=0;i<20;i++)await new Promise(r=>setImmediate(r));a.deepEqual([h.checked.length,waits],[1,[3000]]);
+ a.deepEqual([c.getSnapshot().writeBlocked,c.getSnapshot().notice,c.getSnapshot().directory.categories.length],[false,'',1]);a.equal(h.submitted.length,1);c.dispose();
 });
 test('verified scope replacement retires and aborts a pending request; late response cannot restore data',async()=>{
  const h=harness(),c=h.controller();await c.refresh();const pending=deferred();let signal;h.port.submit=async(key,cmd,s)=>{signal=s;return pending.promise};const p=c.mutate(createCategory);a.equal(c.getSnapshot().busy,true);
