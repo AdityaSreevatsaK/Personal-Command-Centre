@@ -8,6 +8,7 @@ import {describeSeries} from '../../../../../packages/shared-core/recurrence';
 import {eventTime} from '../calendar/CalendarViews';
 import {FestivalNames} from '../intelligence/FestivalNames';
 import {closedGroups,firstInReply,type DayRow,type DayTotals,type DueGroup,type DueGroups,type EventRow,type FirstTask,type RepeatRow} from './home-day';
+import {DoneBox} from './DoneBox';
 import {HomeIcon} from './HomeIcon';
 import type {Reading} from './resilient-read';
 import {workspaceHref} from './workspace-navigation';
@@ -52,7 +53,6 @@ export function useFirstTask(id:string|undefined,tasks:TaskActions|undefined,dat
 function DayCounts({totals:{carried,open,done,cleared}}:{totals:DayTotals}){
  return <p className="home-priority-counts">{carried>0&&<span className="home-carried"><strong>{carried}</strong> carried over</span>}{cleared?<span className="home-all-done"><HomeIcon name="sun"/><strong>All done</strong></span>:done>0?<span><strong>{done} of {done+open}</strong> done</span>:<span><strong>{open-carried}</strong> due today</span>}</p>;
 }
-const Tick=()=><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>;
 // The day goes without saying in Today and Tomorrow, so only a time is given there.
 const whenDue=(due:string,now:number,named:boolean)=>beforeToday(due,now)?'Carried over · '+formatPlannerDeadline(due):named?dueDay(due):isDateOnlyDeadline(due)?null:clockTime(due);
 type ListProps=Readonly<{tasks:TaskActions|undefined;state:TaskActionState;now:number}>;
@@ -74,7 +74,7 @@ function PriorityList({rows,named,tasks,state,now}:ListProps&Readonly<{rows:DueG
   const notes=[first?'First today, chosen last night':item.kind==='task'?'Task':'Goal',...(item.priority==='high'?['High priority']:[]),...(item.repeat?['Repeats']:[]),...(step?['Next: '+plainTitle(step.title)+' ('+step.remaining+' unfinished)']:[]),...(tasks&&task&&!offered&&!later?['Finish it in the planner']:[])];
   // The date is part of the key: a ticked repeat and its next date can be in one group.
   return <li key={item.kind+':'+item.id+':'+item.due} className={'home-priority-row home-hit'+(tasks?' home-task':'')} data-done={done}>
-   {offered?<button type="button" role="checkbox" className="home-tick" data-priority={item.priority} aria-checked={done} aria-disabled={busy} aria-label={name} onClick={change}><Tick/></button>:<span className="home-priority-mark" data-priority={item.priority}/>}
+   {offered?<button type="button" role="checkbox" className="home-tick" title={done?'Undo':'Mark as done'} aria-checked={done} aria-disabled={busy} aria-label={name} onClick={change}><DoneBox/></button>:<span className="home-priority-mark" data-priority={item.priority}/>}
    <span><strong><a className="home-stretch" href={workspaceHref('productivity',{view:item.kind,id:item.id})!}>{name}</a></strong><small>{notes.join(' · ')}</small></span>
    {done?<span className="home-task-done"><time dateTime={doneAt}>Done {clockTime(doneAt)}{next&&', next '+formatPlannerDeadline(next).replace(/ IST$/,'')}</time><button type="button" className="home-undo" aria-disabled={busy} aria-label={'Undo: '+name} onClick={event=>{event.currentTarget.closest('li')?.querySelector<HTMLElement>('.home-tick')?.focus();change();}}>Undo</button></span>
    :when&&<time dateTime={item.due}>{when}</time>}

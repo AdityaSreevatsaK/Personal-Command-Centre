@@ -113,13 +113,14 @@
 /* The type tabs with the + at the far end of the same row. It keeps its height while the form replaces the +. */
 .pcc-productivity .pd-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px}
 /* Icon buttons. Green finishes and red deletes; the shape and the label say the same without the colour. */
-.pcc-productivity{--pd-green:#1c7238;--pd-red:#b3261e}
-.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .pcc-productivity{--pd-green:#97e6a0;--pd-red:#ffa49b}
+.pcc-productivity{--pd-red:#b3261e}
+.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .pcc-productivity{--pd-red:#ffa49b}
 .pcc-workspace .ws-main .pcc-productivity .pd-icon{display:grid;place-items:center;flex:none;width:44px;height:44px;min-height:44px;padding:0}
 .pcc-productivity .pd-icon svg{width:20px;height:20px}
 .pcc-workspace .ws-main .pcc-productivity .pd-icon[data-icon=add]{background:var(--accent);color:var(--pd-ink);border-color:var(--accent)}
 .pcc-productivity .pd-icon[data-icon=add] svg{width:24px;height:24px}
-.pcc-workspace .ws-main .pcc-productivity .pd-icon[data-icon=complete]{background:color-mix(in srgb,var(--pd-green) 14%,var(--surface));color:var(--pd-green);border:2px solid var(--pd-green)}
+.pcc-workspace .ws-main .pcc-productivity .pd-icon[data-icon=complete]{border:0;background:none}
+.pcc-productivity .pd-icon .done-box{width:44px;height:44px}
 .pcc-workspace .ws-main .pcc-productivity .pd-icon[data-icon=delete]{color:var(--pd-red)}
 .pcc-workspace .ws-main .pcc-productivity .pd-icon[aria-expanded=true]{background:var(--pd-soft);border-color:var(--accent)}
 /* One task or goal on a line: title, date, priority, buttons. What opens below takes the whole width. */
