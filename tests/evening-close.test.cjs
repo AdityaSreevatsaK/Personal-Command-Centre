@@ -1,8 +1,8 @@
 // Closing the day: only chosen tasks change, one at a time, and an uncertain change stops the rest.
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {createEveningClose,parseEvening,eveningOffered,waitingChoices}=require('../.build/apps/web/src/modules/workspace/evening-close.js');
+const {createEveningClose,parseEvening,dayClosed,eveningOffered,waitingChoices}=require('../.build/apps/web/src/modules/workspace/evening-close.js');
 const {createTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions.js');
-const {dueGroups,firstInReply}=require('../.build/apps/web/src/modules/workspace/home-day.js');
+const {closedGroups,dueGroups,firstInReply}=require('../.build/apps/web/src/modules/workspace/home-day.js');
 const ist=(day,time)=>Date.parse(day+'T'+time+':00+05:30'),iso=(day,time)=>new Date(ist(day,time)).toISOString(),endOf=day=>day+'T18:29:59.999Z';
 const today='2027-01-10',now=ist(today,'21:00');
 const item=(id,extra)=>({id,kind:'task',title:'Synthetic '+id,due:endOf(today),priority:'normal',category:null,status:'open',revision:1,milestones:[],...extra});
@@ -61,4 +61,17 @@ test('the offer starts at 8 pm IST, and another day or a damaged note starts afr
  const blank={date:today,state:'open',choices:{},firsts:{}};
  for(const raw of [null,'','[]','{"date":3}',JSON.stringify({date:'2027-01-09',state:'closed',choices:{a:'drop'},firsts:{'2027-01-09':'a'}})])assert.deepEqual(parseEvening(raw,today),blank);
  assert.deepEqual(parseEvening(JSON.stringify({date:today,state:'closed',choices:{a:'drop',b:'burn','c d':'later'},firsts:{'2027-01-11':'a',soon:'b'}}),today),{date:today,state:'closed',choices:{a:'drop'},firsts:{'2027-01-11':'a'}});
+});
+
+test('a closed day lists tomorrow and the days after it once each, and says what today still holds',()=>{
+ const closed={...parseEvening(null,today),state:'closed'};assert.deepEqual([ist(today,'23:59'),ist('2027-01-11','00:00'),ist('2027-01-11','21:00')].map(at=>dayClosed(closed,at)),[true,false,false]);assert.equal(dayClosed({...closed,state:'open'},now),false);
+ const row=(id,due,extra)=>({id,kind:'task',title:id,due,priority:'normal',revision:1,...extra}),group=(...items)=>({total:items.length,items});
+ const reply={overdue:group(row('late',endOf('2027-01-08'))),today:group(row('now',endOf(today))),upcoming:group(row('weekly',endOf('2027-01-11'),{repeat:'day/2///2027-01-11'}),row('friday',endOf('2027-01-15'))),milestones:group(),done:group()};
+ const all=dueGroups(reply,[],now),{tomorrow,week,left}=closedGroups(all),ids=({rows,repeats})=>[...rows,...repeats].map(x=>x.id);
+ assert.deepEqual(ids(all.week),['friday','weekly']);assert.deepEqual([ids(tomorrow),ids(week),left],[['weekly'],['friday'],2]);assert.deepEqual([week.from,week.to],['2027-01-12','2027-01-17']);
+});
+
+test('only the server can say that a session is not the owner\'s own',()=>{
+ const {decodeScope}=require('../.build/apps/web/src/modules/workspace/application-scope.js'),status={csrf:'c'.repeat(32),expiresAtMs:now+1000},read=extra=>decodeScope({ok:true,data:{...status,capabilities:['health'],...extra}},status,now);
+ assert.equal(read({}).remembered,undefined);assert.equal(read({remembered:true}).remembered,true);assert.equal(read({remembered:false}),null);
 });

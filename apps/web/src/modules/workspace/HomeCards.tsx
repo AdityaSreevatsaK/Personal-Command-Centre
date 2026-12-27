@@ -35,13 +35,16 @@ const dayPart=(options:Intl.DateTimeFormatOptions)=>{const format=new Intl.DateT
 const dayNumber=dayPart({day:'numeric'}),month=dayPart({month:'short'});
 
 const dueChoices=[['today','Today'],['tomorrow','Tomorrow'],['pick','Pick a date']] as const;
-export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSaved:()=>void}){
+// `usual` is the day chosen until another one is, and again after each task that is added.
+export function QuickAddTask({port,now,usual,onSaved}:{port:QuickAdd;now:number;usual:QuickAddDue;onSaved:()=>void}){
  const state=useSyncExternalStore(port.subscribe,port.getSnapshot),{phase,saved}=state;
- const typed=useTypedTask(),{text:title,task}=typed,[choice,setChoice]=useState<QuickAddDue>('none'),[picked,setPicked]=useState('');
+ const typed=useTypedTask(),{text:title,task}=typed,[choice,setChoice]=useState(usual),[picked,setPicked]=useState('');
  const field=useRef<HTMLInputElement>(null),seen=useRef(saved),sent=useRef(false);
+ // A task being typed keeps the day it shows.
+ useEffect(()=>{if(!title)setChoice(usual);},[usual]);
  // The search box saves through the same port, so only what was sent from here is cleared.
  useEffect(()=>{if(phase==='refused')sent.current=false;},[phase]);
- useEffect(()=>{if(seen.current===saved)return;seen.current=saved;onSaved();if(!sent.current)return;sent.current=false;typed.type('');setChoice('none');setPicked('');field.current?.focus();},[saved,onSaved,typed.type]);
+ useEffect(()=>{if(seen.current===saved)return;seen.current=saved;onSaved();if(!sent.current)return;sent.current=false;typed.type('');setChoice(usual);setPicked('');field.current?.focus();},[saved,onSaved,typed.type,usual]);
  const locked=phase==='saving'||phase==='checking'||phase==='unconfirmed';
  const command=(at:number)=>task.when?typedTaskCommand(task,at):quickAddCommand(title,choice,picked,at),ready=task.when?task.title!=='':command(now)!==null;
  return <form className="home-quick" aria-label="Quick add task" onSubmit={event=>{event.preventDefault();if(locked)return;

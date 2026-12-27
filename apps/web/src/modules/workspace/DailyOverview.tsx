@@ -6,10 +6,11 @@ import type {Festival,View} from '../intelligence/public-intelligence-model';
 import {workspaceHref} from './workspace-navigation';
 import {plannerLines} from './home-priorities';
 import {dayTotals,dueGroups} from './home-day';
-import {DueTabs,TaskNotice,useClearedLight,useFirstTask,useTaskActions,type DueDay} from './PriorityTasks';
+import {DueTabs,DueTiles,TaskNotice,useClearedLight,useFirstTask,useTaskActions,type DueDay} from './PriorityTasks';
 import type {TaskActions} from '../productivity/task-actions';
 import {EveningPanel,useEvening} from './EveningClose';
-import type {EveningClose} from './evening-close';
+import {dayClosed,type EveningClose} from './evening-close';
+import type {ClosingSteps} from './closing-steps';
 import {greetingAt,greetingEms,skyAt,type SkyStyle} from './sky-model';
 import {useHomeFestivals} from './home-festivals';
 import type {HomeShortcuts} from './home-shortcuts';
@@ -27,7 +28,7 @@ import {useNewsRefresh} from './use-news-refresh';
 import {useWorthSaying} from '../../core/use-worth-saying';
 import {createStore,type Reading,type ResilientRead} from './resilient-read';
 import {indiaDateKey,type DailyPriorities as DailyOverviewData} from '../../../../../packages/shared-core/daily-overview';
-export type DailyOverviewPort=ResilientRead<DailyOverviewData>&Readonly<{tasks?:TaskActions;evening?:EveningClose}>;
+export type DailyOverviewPort=ResilientRead<DailyOverviewData>&Readonly<{tasks?:TaskActions;evening?:EveningClose;steps?:ClosingSteps}>;
 export type Destination={id:string;title:string;description:string;icon:HomeIconName};
 // Optional: the festival card has a complete layout without a picture.
 export type FestivalPicture=(festival:Festival)=>string|null;
@@ -58,7 +59,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const data=expired?null:summary;
  // Ticks need the revisions of the newer reply; an older one is still shown, without them.
  const changes=useTaskActions(port?.tasks,reading,reload),tasks=data?.done?port?.tasks:undefined;
- const evening=useEvening(port?.evening),first=useFirstTask(evening?.memory.firsts[indiaDateKey(now)],tasks,data);
+ const evening=useEvening(port?.evening),closed=evening!==null&&dayClosed(evening.memory,now),first=useFirstTask(evening?.memory.firsts[indiaDateKey(now)],tasks,data);
  const totals=data?dayTotals(data,changes.results,now):null,light=useClearedLight(totals?.cleared??false,changes.last);
  const troubled=useTroubled(reading),newsTroubled=useTroubled(news);
  const lines=plannerLines(reading,{expired,troubled,asOf:summary?formatPlannerTime(summary.observedAt):''});
@@ -74,11 +75,11 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  useEffect(()=>{if(!waiting)setListed(true);},[waiting]);
  const groups=dueGroups(data,data?changes.results:[],now,first,{events:events.data?.events,festivals:festivals.rows}),notice=calendarNotice(events),unread=events.state==='loading';
  // Without a planner answer the calendar's events are still shown, under what is said about the planner.
- const [day,setDay]=useState<DueDay>('today'),eventsOnly=!data&&!waiting&&[groups.today,groups.tomorrow,groups.week].some(group=>group.rows.length>0),list=(eventsOnly||data&&totals)&&<DueTabs groups={groups} totals={data&&totals} planner={port!==undefined} reading={unread} day={day} onDay={setDay} tasks={tasks} state={changes} now={now}/>;
+ const [day,setDay]=useState<DueDay>('today'),eventsOnly=!data&&!waiting&&[groups.today,groups.tomorrow,groups.week].some(group=>group.rows.length>0),due={groups,totals:data&&totals,planner:port!==undefined,reading:unread,tasks,state:changes,now},list=(eventsOnly||data&&totals)&&(closed?<DueTiles {...due}/>:<DueTabs {...due} day={day} onDay={setDay}/>);
  // Calendar events and the bills line join the planner column later, so it holds its height for them too.
- // The next visit starts on Today, so only that tab's height is worth keeping.
- const holding=data===null||waiting||events.state==='loading'||billsLine.waiting,finished=!holding&&!pending&&!failure&&day==='today';
- const column=useSteadyHeight<HTMLDivElement>('planner',holding,finished),card=useSteadyHeight('today',holding,finished);
+ // The next visit starts on Today, so only that tab's height is worth keeping. A closed day has its own.
+ const holding=data===null||waiting||events.state==='loading'||billsLine.waiting,finished=!holding&&!pending&&!failure&&(closed||day==='today'),kept=closed?'-closed':'';
+ const column=useSteadyHeight<HTMLDivElement>('planner'+kept,holding,finished),card=useSteadyHeight('today'+kept,holding,finished);
  // Two columns end the second one with the festivals and the apps; one column keeps them after News.
  const wide=useSyncExternalStore(onColumns,twoColumns),festivalCard=briefing&&(festivals.upcoming.length>0||festivals.allHidden||festivals.waiting||news.pending&&news.data===null)&&<div className="home-column home-festival-column"><Festivals festivals={festivals.upcoming} now={now} image={festivalImage} pending={news.pending||festivals.waiting} allHidden={festivals.allHidden}/></div>;
  const side=Boolean(weather||wide&&festivalCard),apps=shortcuts&&<Shortcuts port={shortcuts} quiet={settled&&!news.pending}/>;
@@ -88,8 +89,8 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
    <div className="home-aside">{next&&<a className="home-next" href={workspaceHref('productivity',{view:next.kind,id:next.id})!}><strong>Next</strong> {plainTitle(next.title)}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</a>}<HomeClock sky={sky} preview={preview}/></div>
   </div>
   <nav className="home-destinations" aria-label="Your destinations">{destinations.filter(item=>item.id!=='automation').map(item=>{const href=workspaceHref(item.id);return href?<a key={item.id} className="home-destination" href={href} title={item.description}><span><HomeIcon name={item.icon}/></span><strong>{item.title}</strong></a>:null;})}<a className="home-destination home-entertainment" href="https://taiyous-shared-core.pages.dev/" rel="noreferrer" referrerPolicy="no-referrer"><span><HomeIcon name="entertainment"/></span><strong>Entertainment</strong></a></nav>
-  {(port||weather||eventsOnly||notice||briefing)&&<div className="home-row">{port?<div ref={column.ref} {...column.hold} className="home-column home-main"><section ref={card.ref} {...card.hold} className="home-panel home-today home-hit-panel" data-light={light} aria-label="What is due" aria-busy={waiting&&!asked}><div className="home-card-heading"><h3><a className="home-stretch" href={todayHref}>What is due</a></h3></div>{!data||!totals||waiting?pending||waiting?<Placeholder shape="today">{!data&&(lines.card||asked)&&<Note icon="planner" live>{lines.card||'Checking your planner…'}</Note>}</Placeholder>:<><Note icon="planner" live>{lines.card}</Note><button type="button" onClick={()=>{setAsked(true);port.load();}}>{failure?'Try again':'Refresh'}</button></>:<><small className={lines.stale?'home-stale':undefined} role="status">{lines.card}</small>{list}{tasks&&<TaskNotice tasks={tasks} state={changes} cleared={totals.cleared}/>}{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}</>}{eventsOnly&&list}{!waiting&&(notice||unread)&&<p className="calendar-notice" role="status">{notice??'Your calendar is still being read, so its events aren’t shown yet.'}</p>}<BillsLine text={billsLine.text}/>{quickAdd&&<QuickAddTask port={quickAdd} now={now} onSaved={reload}/>}</section>
-  {port.evening&&evening&&<EveningPanel evening={port.evening} state={evening} changes={changes} data={data} events={events} now={now}/>}</div>
+  {(port||weather||eventsOnly||notice||briefing)&&<div className="home-row">{port?<div ref={column.ref} {...column.hold} className="home-column home-main"><section ref={card.ref} {...card.hold} className="home-panel home-today home-hit-panel" data-light={light} aria-label="What’s due?" aria-busy={waiting&&!asked}><div className="home-card-heading"><h3><a className="home-stretch" href={todayHref}>What’s due?</a></h3></div>{!data||!totals||waiting?pending||waiting?<Placeholder shape="today">{!data&&(lines.card||asked)&&<Note icon="planner" live>{lines.card||'Checking your planner…'}</Note>}</Placeholder>:<><Note icon="planner" live>{lines.card}</Note><button type="button" onClick={()=>{setAsked(true);port.load();}}>{failure?'Try again':'Refresh'}</button></>:<><small className={lines.stale?'home-stale':undefined} role="status">{lines.card}</small>{list}{tasks&&<TaskNotice tasks={tasks} state={changes} cleared={totals.cleared}/>}{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}</>}{eventsOnly&&list}{!waiting&&(notice||unread)&&<p className="calendar-notice" role="status">{notice??'Your calendar is still being read, so its events aren’t shown yet.'}</p>}<BillsLine text={billsLine.text}/>{quickAdd&&<QuickAddTask port={quickAdd} now={now} usual={closed?'tomorrow':'none'} onSaved={reload}/>}</section>
+  {port.evening&&evening&&<EveningPanel steps={port.steps} evening={port.evening} state={evening} changes={changes} data={data} events={events} now={now}/>}</div>
   :(eventsOnly||notice)&&<div className="home-column home-main"><section className="home-panel home-today" aria-label="On your calendar"><div className="home-card-heading"><h3><a href={workspaceHref('google-calendar')!}>On your calendar</a></h3></div>{list}{notice&&<p className="calendar-notice" role="status">{notice}</p>}</section></div>}
    {side&&<div className="home-column home-side">{weather}
     {wide&&festivalCard}{wide&&apps}</div>}
