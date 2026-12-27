@@ -1,5 +1,5 @@
 // Browser side of the owner-only Wellness records. Values live in memory only:
-// never in storage, a URL, a log or the homepage.
+// never in storage, a URL or a log, and on the homepage only while the owner closes the day.
 import {opaque,revision} from '../../../../api/src/modules/health/domain';
 import {decodeDay,decodeMedical,decodeProfileContent,exact,rangeKeys,MAX_COMMAND_BYTES,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile,type WellnessReceipt} from '../../../../api/src/modules/health/wellness';
 import {noAnswer} from '../../core/scoped-read';

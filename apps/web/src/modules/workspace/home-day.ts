@@ -109,6 +109,13 @@ export function dueGroups(reply:typeof noReply|null,results:readonly TaskResult[
  const left=data.upcoming.total-data.upcoming.items.length,last=data.upcoming.items.at(-1),cut=left>0&&last!==undefined&&dayOf(last.due)<=dates[1]!;
  return {today:group(0,0,data.overdue.total+data.today.total-held.length-added),tomorrow:group(1,1,cut?left:0,cut),week:group(2,DAILY_PRIORITIES_HORIZON,left,cut)};
 }
+// Once the day is closed only the days ahead are listed. A task of Tomorrow that repeats is not named a
+// second time in the days after it. `left` counts what today still holds, so that it is not lost.
+export function closedGroups({today,tomorrow,week}:DueGroups):Readonly<{tomorrow:DueGroup;week:DueGroup;left:number}>{
+ const listed=new Set(tomorrow.rows.map(row=>row.id)),repeats=week.repeats.filter(({id})=>!listed.has(id));
+ return {tomorrow,week:{...week,repeats,again:week.again||repeats.length<week.repeats.length},left:openItems(today)};
+}
+const openItems=({rows,unlisted}:DueGroup)=>rows.filter(row=>row.kind!=='event'&&row.doneAt===null).length+unlisted;
 // Totals cover the items the reply leaves out, goals included, so nothing hidden is ever
 // "All done". Only a reply that lists finished tasks can say so.
 export function dayTotals(data:Summary,results:readonly TaskResult[],now:number):DayTotals{
