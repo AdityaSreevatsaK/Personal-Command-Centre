@@ -19,6 +19,7 @@ Addresses are real paths, changed with the History API and parsed strictly by `w
 | `/planner`, `/planner/tasks`, `/planner/goals`, each optionally `/open` or `/complete` | Planner list |
 | `/planner/today`, `/planner/day/<date>`, `/planner/task/<id>`, `/planner/goal/<id>` | Focused planner view |
 | `/wellness/<profile>`, `/wellness/<profile>/<7-days, 30-days or 90-days>`, `/wellness/<profile>/medical`, `/wellness/<profile>/entries`, `/wellness/<profile>/entries/<7-days, 30-days or 90-days>`, `/wellness/<profile>/setup` | One profile |
+| `/wellness/<profile>/workouts`, and below it `/week`, `/history`, `/plan` or `/log` | Workouts of one profile. `/log` is the workout being logged and never says which one |
 | `/wellness-doctor` | Doctor visit page. It never names the profile, because browsers print the address |
 | `/applications`, `/applications/<view>`, `/applications/category/<id>`, `/applications/<view>/category/<id>` | Application view (`favourites`, `recent`, `entertainment`, `engineering`) and category |
 | `/weather`, `/credits`, `/notifications`, `/finance`, `/notes`, `/prompts`, `/bills` | That page |

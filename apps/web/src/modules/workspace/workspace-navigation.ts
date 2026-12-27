@@ -6,21 +6,24 @@ import type {WellnessRange} from '../health/wellness-series';
 // names, record ids, dates, filter names and, for Wellness only, a slug of the
 // chosen profile's name. Search text, tags and record content never go in it.
 // `calendar` is the older id of the Festivals page. The owner's Google Calendar is `google-calendar`.
-const routes={intelligence:'news',calendar:'festivals','google-calendar':'calendar',productivity:'planner',health:'wellness','health-medical':'wellness-medical','health-entries':'wellness-entries','health-setup':'wellness-setup','health-doctor':'wellness-doctor',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts',bills:'bills',github:'github',weather:'weather',credits:'credits'} as const;
+const routes={intelligence:'news',calendar:'festivals','google-calendar':'calendar',productivity:'planner',health:'wellness','health-medical':'wellness-medical','health-entries':'wellness-entries','health-setup':'wellness-setup','health-doctor':'wellness-doctor','health-workouts':'wellness-workouts',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts',bills:'bills',github:'github',weather:'weather',credits:'credits'} as const;
 export type PlannerStatus='all'|'open'|'complete';
+// The tabs of the Workouts page, and the workout being logged. Without one, today.
+export type WorkoutView='week'|'history'|'plan'|'log';
 // One view, selection, item or day within a page.
 export type RouteFocus=
  Readonly<{view:'today'}|{view:'day';date:string}|{view:'task'|'goal';id:string}|{view:'desk';desk:Category}>
  |Readonly<{view:'list';kind:'task'|'goal';status:PlannerStatus}>
  |Readonly<{view:'filter';filter:FestivalFilter}>
  |Readonly<{view:'apps';tab:ShortcutView;category:string|null}>
- |Readonly<{view:'profile';slug:string;range:WellnessRange}>;
+ |Readonly<{view:'profile';slug:string;range:WellnessRange;tab?:WorkoutView}>;
 const desks:Readonly<Record<Category,string>>={karnataka:'karnataka',national:'national',international:'international',politics:'politics',economy:'economy',technology:'technology',ai_ml:'ai-ml',sport:'sport'};
 const filters:Readonly<Record<FestivalFilter,string>>={major:'major',hindu:'hindu',other:'other',holiday:'holidays',all:'all'};
 const tabs:readonly ShortcutView[]=['all','favourites','recent','entertainment','engineering'];
+const workoutViews:readonly WorkoutView[]=['week','history','plan','log'];
 const ranges:Readonly<Record<string,WellnessRange>>={'7-days':7,'30-days':30,'90-days':90};
 // The other Wellness pages of one profile live under the same address, each by its own word.
-const sections:Readonly<Record<string,string>>={'health-medical':'medical','health-entries':'entries','health-setup':'setup'};
+const sections:Readonly<Record<string,string>>={'health-medical':'medical','health-entries':'entries','health-setup':'setup','health-workouts':'workouts'};
 const hasPeriod=(id:string)=>id==='health'||id==='health-entries';
 const named=<K extends string>(map:Readonly<Record<K,string>>,segment:string):K|null=>(Object.keys(map) as K[]).find(key=>map[key]===segment)??null;
 const calendarDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
@@ -33,9 +36,11 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
  const [first='',second,third,...rest]=segments;
  if(rest.length>0)return null;
  if(id==='health'||Object.hasOwn(sections,id)){
-  const slug=decoded(first),section=sections[id],[period,extra]=section===undefined?[second,third]:[third];
-  const range=period===undefined?'all':hasPeriod(id)?ranges[period]:undefined;
-  return slug!==null&&slugShape(slug)&&(section===undefined||second===section)&&range!==undefined&&extra===undefined?{view:'profile',slug,range}:null;
+  const slug=decoded(first),section=sections[id],[part,extra]=section===undefined?[second,third]:[third];
+  if(slug===null||!slugShape(slug)||section!==undefined&&second!==section||extra!==undefined)return null;
+  if(part===undefined)return {view:'profile',slug,range:'all'};
+  const range=hasPeriod(id)?ranges[part]:undefined,tab=id==='health-workouts'?workoutViews.find(view=>view===part):undefined;
+  return range!==undefined?{view:'profile',slug,range}:tab?{view:'profile',slug,range:'all',tab}:null;
  }
  if(id==='gateway'){
   const tab=tabs.find(t=>t===first);
@@ -67,7 +72,7 @@ function focusSegments(id:string,focus:RouteFocus):string[]{
   case 'list':return focus.status==='all'?[focus.kind+'s']:[focus.kind+'s',focus.status];
   case 'filter':return [filters[focus.filter]??''];
   case 'apps':return [...(focus.tab==='all'&&focus.category!==null?[]:[focus.tab]),...(focus.category===null?[]:['category',focus.category])];
-  case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(focus.range==='all'||!hasPeriod(id)?[]:[focus.range+'-days'])];
+  case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(id==='health-workouts'&&focus.tab?[focus.tab]:focus.range!=='all'&&hasPeriod(id)?[focus.range+'-days']:[])];
  }
 }
 export function workspaceHref(id:string,focus?:RouteFocus):string|null{
