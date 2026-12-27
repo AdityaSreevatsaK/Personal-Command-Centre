@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {createEveningClose,parseEvening,eveningOffered,waitingChoices}=require('../.build/apps/web/src/modules/workspace/evening-close.js');
 const {createTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions.js');
-const {dayRows,firstInReply}=require('../.build/apps/web/src/modules/workspace/home-day.js');
+const {dueGroups,firstInReply}=require('../.build/apps/web/src/modules/workspace/home-day.js');
 const ist=(day,time)=>Date.parse(day+'T'+time+':00+05:30'),iso=(day,time)=>new Date(ist(day,time)).toISOString(),endOf=day=>day+'T18:29:59.999Z';
 const today='2027-01-10',now=ist(today,'21:00');
 const item=(id,extra)=>({id,kind:'task',title:'Synthetic '+id,due:endOf(today),priority:'normal',category:null,status:'open',revision:1,milestones:[],...extra});
@@ -36,11 +36,13 @@ test('the close changes chosen tasks only, and every field but the date is kept'
  // Only ids, dates and choices are kept, and the first task leads the next morning.
  assert.ok(!p.kept.value.includes('Synthetic'));const morning=parseEvening(p.kept.value,'2027-01-11');assert.deepEqual([morning.state,morning.choices,morning.firsts],['open',{},{'2027-01-11':'left'}]);
  const row=(id,due)=>({id,kind:'task',title:id,due,priority:'normal',revision:1}),group=items=>({total:items.length,items});
- const data={overdue:group([row('a',endOf('2027-01-07')),row('left',endOf('2027-01-08'))]),today:group([]),done:group([])},first={id:'left',item:null};
- assert.deepEqual(dayRows(data,[],ist('2027-01-11','07:00'),first).map(x=>[x.id,x.first===true]),[['left',true],['a',false]]);
- // The reply holds up to eight open items and the card shows five, so the first task may be in one and not the other.
+ const data={overdue:group([row('a',endOf('2027-01-07')),row('left',endOf('2027-01-08'))]),today:group([]),upcoming:group([]),milestones:group([]),done:group([])},first={id:'left',item:null};
+ assert.deepEqual(dueGroups(data,[],ist('2027-01-11','07:00'),first).today.rows.map(x=>[x.id,x.first===true]),[['left',true],['a',false]]);
+ const ahead=dueGroups({...data,overdue:group([row('a',endOf('2027-01-07'))]),upcoming:group([row('left',endOf('2027-01-13'))])},[],ist('2027-01-11','07:00'),first);
+ assert.deepEqual([ahead.today,ahead.week].map(({rows})=>rows.map(x=>[x.id,x.first===true])),[[['a',false]],[['left',false]]],'a first task moved to a later day no longer leads');
+ // An older server's reply is cut to four of each group, so it may leave the first task out.
  const many=(total,...ids)=>({total,items:ids.map(id=>row(id,endOf(today)))}),full={overdue:many(4,'a','b','c','d'),today:many(4,'e','f','g','left'),upcoming:many(0),done:group([])};
- assert.equal(firstInReply(full,'left').id,'left');assert.equal(firstInReply(full,'a'),null);assert.equal(firstInReply(full,'elsewhere'),null);assert.equal(firstInReply({...full,today:{...full.today,total:9}},'elsewhere'),undefined);
+ assert.equal(firstInReply(full,'left').id,'left');assert.equal(firstInReply(full,'elsewhere'),null);assert.equal(firstInReply({...full,today:{...full.today,total:9}},'elsewhere'),undefined);
 });
 
 test('an unconfirmed change stops the rest, and leaving halfway keeps the choices',async()=>{

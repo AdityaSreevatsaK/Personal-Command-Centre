@@ -1,7 +1,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {createGitHubRead,readSearch}=require('../.build/apps/api/src/modules/github/github-route.js');
 const {GITHUB_LOGIN,byRepository,decodeGitHubAttention,isCompleteList,isOwnRepository}=require('../.build/packages/shared-core/github-attention.js');
-const {authoredPart,createGitHubClient,emptyLine,problem,reviewLine}=require('../.build/apps/web/src/modules/github/github-client.js');
+const {authoredPart,createGitHubClient,emptyLine,problem}=require('../.build/apps/web/src/modules/github/github-client.js');
 // Made-up data only. GitHub is never called.
 const row=(extra={})=>({number:7,title:'Sample <b>title</b>\u202e',html_url:'https://github.com/sample-org/sample.repo/pull/7',created_at:'2027-01-01T00:00:00Z',draft:true,body:'dropped',...extra});
 const found=(...items)=>({total_count:items.length,incomplete_results:false,items});
@@ -41,11 +41,11 @@ test('the owner\'s repositories are told apart whatever the capitals, and only a
  for(const change of [{total:4},{incomplete:true},{observedAt:null,failure:'unavailable',total:0,items:[]}])assert.equal(isCompleteList({...group,...change}),false);
 });
 
-test('the homepage card and the GitHub page share one read, and only a failed or old answer is asked for again',async()=>{
+test('visits to the GitHub page share one read, and only a failed or old answer is asked for again',async()=>{
  let now=0,reads=0,failure=null;const list=id=>({id,observedAt:'2027-01-01T00:00:00.000Z',failure,total:0,incomplete:false,items:[]});
  const client=createGitHubClient(async()=>{reads++;return Response.json({ok:true,data:{groups:['authored','review','assigned'].map(list)}});},()=>now);
  const visit=async()=>{client.open();for(let i=0;i<200&&client.getSnapshot().pending;i++)await new Promise(r=>setImmediate(r));assert.equal(client.getSnapshot().pending,false);};
- // The homepage is left while its read is under way: the page takes that read over.
+ // The page is left while its read is under way: the next visit takes that read over.
  client.open();client.close();await visit();assert.equal(reads,1);
  client.close();now+=299999;await visit();assert.equal(reads,1);
  now+=1;failure='rate_limited';await visit();assert.equal(reads,2);
@@ -54,14 +54,11 @@ test('the homepage card and the GitHub page share one read, and only a failed or
  client.close();await visit();assert.equal(reads,3);
 });
 
-test('the homepage card claims no more than was read, and never calls an unread list empty',()=>{
+test('a list claims no more than was read, and an unread one is never called empty',()=>{
  const item=(repo,number)=>({repo,number,kind:'pr'}),mine=[1,2,3,4,5,6].map(n=>item(GITHUB_LOGIN+'/sample',n)),group={id:'authored',observedAt:'2027-01-01T00:00:00.000Z',failure:null,total:6,incomplete:false,items:mine};
- const said=(change,own)=>{const {count,items,more}=authoredPart({...group,...change},own,4);return [count,items.length,more];};
- assert.deepEqual([said({},true),said({},false)],[['6',4,'and 2 more'],['0',0,null]]);
- for(const change of [{total:40},{incomplete:true}]){assert.deepEqual([said(change,true),said(change,false)],[['at least 6',4,'and at least 2 more'],[null,0,null]]);assert.equal(emptyLine({...group,...change}),'None among those read.');}
+ const said=(change,own)=>{const {count,items}=authoredPart({...group,...change},own);return [count,items.length];};
+ assert.deepEqual([said({},true),said({},false)],[['6',6],['0',0]]);
+ for(const change of [{total:40},{incomplete:true}]){assert.deepEqual([said(change,true),said(change,false)],[['at least 6',6],[null,0]]);assert.equal(emptyLine({...group,...change}),'None among those read.');}
  const unread={observedAt:null,failure:'unavailable',total:0,items:[]};
- assert.deepEqual(said(unread,true),[null,0,null]);assert.match(problem({...group,...unread},'these lists','Try again'),/so there may be open items\..*Press Try again/);
- const review=change=>reviewLine({...group,...change});
- assert.deepEqual([review({}),review({total:1,items:[mine[0]]}),review({incomplete:true}),review({failure:'unavailable'})],['6 pull requests are waiting for your review.','1 pull request is waiting for your review.','At least 6 pull requests are waiting for your review.','6 pull requests were waiting for your review when last read.']);
- for(const change of [unread,{total:0,items:[]},{total:0,items:[],incomplete:true}])assert.equal(review(change),null);
+ assert.deepEqual(said(unread,true),[null,0]);assert.match(problem({...group,...unread},'these lists'),/so there may be open items\..*Press Refresh/);
 });

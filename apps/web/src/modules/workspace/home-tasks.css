@@ -1,4 +1,22 @@
-/* Ticking a task off in Today's priorities. The round mark is small, its target is 44px. */
+/* What is due: one tab for each group. The strip lies above the card's own link, so a near miss between two tabs opens nothing. */
+.home-due-tabs{position:relative;z-index:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:16px;padding:4px;border:1px solid var(--border);border-radius:14px}
+.pcc-workspace .home-due-tabs button[role=tab]{min-width:0;min-height:52px;padding:6px 4px;border-color:transparent;border-radius:10px;background-color:transparent;font-size:14.5px;font-weight:600;line-height:1.3}
+.pcc-workspace .home-due-tabs button[aria-selected=true]{border-color:var(--accent);background-color:var(--pale)}
+.home-due-tabs small{display:block;margin-top:2px;font-weight:500;font-variant-numeric:tabular-nums}
+.home-due-tabs .home-carried{margin-left:2px;padding:0 7px;border-radius:99px}
+.home-priority-counts span.home-carried,.home-due-tabs .home-carried{background:var(--warm-soft);color:var(--warm)}
+.home-due{margin-top:16px}
+.home-due-day{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.home-due-date{color:var(--subtext);font-size:14px;font-weight:600}.pcc-workspace a.home-due-date{position:relative;text-decoration:none}.pcc-workspace a.home-due-date:hover{text-decoration:underline;text-underline-offset:3px}a.home-due-date::after{content:'';position:absolute;inset:-12px -8px}
+.home-panel .home-due ul{margin-top:4px}.home-panel .home-due>p{margin-top:6px}.pcc-workspace .home-due>p a{color:var(--accent);font-weight:600;text-decoration:none}
+.pcc-workspace .home-due button.home-due-more{min-height:44px;padding:6px 0;border-color:transparent;background-color:transparent;color:var(--accent);font-size:13.5px;font-weight:600}
+/* A calendar event among the tasks: a calendar mark where a task has its tick. */
+.home-event-mark{justify-self:center;display:grid;color:var(--accent)}.home-event-mark svg{width:20px;height:20px}
+/* Festivals beside the day they fall on, and what comes round again below the tasks. */
+.pcc-workspace a.home-due-festival{position:relative;color:var(--warm);font-size:13px;font-weight:600;text-decoration:none}.pcc-workspace a.home-due-festival:hover{text-decoration:underline;text-underline-offset:3px}.home-due-festival::after{content:'';position:absolute;inset:-12px -4px}
+.home-panel .home-due .home-due-repeats{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}.pcc-workspace .home-due-repeats a{display:block;padding:5px 12px;border-radius:14px;background:var(--pale);color:var(--text);font-size:13.5px;line-height:1.45;overflow-wrap:anywhere;text-decoration:none}.pcc-workspace .home-due-repeats a:hover{background:var(--surface-soft)}.home-due-repeats strong{font-weight:600}
+@media(any-pointer:coarse){.pcc-workspace .home-due-repeats a{padding-block:12px}}
+/* Ticking a task off. The round mark is small, its target is 44px. */
 .home-priority-row.home-task{grid-template-columns:36px minmax(0,1fr) auto;gap:0 10px;min-height:68px;padding:0}
 .home-task>.home-priority-mark{justify-self:center;margin:0}
 .pcc-workspace[data-theme] .home-tick{position:relative;z-index:1;display:grid;place-items:center;width:44px;height:44px;margin:0 -4px;padding:0;border:0;background:none;color:transparent;box-shadow:none}
@@ -17,7 +35,6 @@
 .home-undo::after{content:'';position:absolute;inset:-12px -10px}.home-undo:hover{text-decoration:underline;text-underline-offset:3px}
 .home-task-notice{margin-top:14px;padding:14px 16px;border-radius:14px;background:var(--pale)}
 .home-panel .home-task-notice p{margin:0 0 10px;color:var(--text)}
-.home-week ul li[data-done=true]{color:var(--subtext);font-weight:400}.home-week ul li[data-done=true]>span:first-child{text-decoration:line-through;text-decoration-thickness:1px}
 .home-priority-counts .home-all-done{display:inline-flex;align-items:center;gap:6px;background:var(--warm-soft)}.home-all-done svg{width:16px;height:16px;color:var(--warm)}
 /* The cleared-day light: behind the words, on the card alone, and gone after a few seconds.
    With reduced motion it is a still glow. */
@@ -26,9 +43,11 @@
 .pcc-workspace{--day-light:#ffb15c47}.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]){--day-light:#ffb15c38}
 @media(prefers-reduced-motion:no-preference){.home-today[data-light=true]::before{animation:home-day-light 5.5s ease-in-out both}@keyframes home-day-light{0%,100%{opacity:0}35%,60%{opacity:1}}}
 @media(max-width:600px){
+ .pcc-workspace .home-due-tabs button[role=tab]{padding-inline:2px;font-size:13px;letter-spacing:-.01em}.home-panel .home-due-tabs small{font-size:12px}
+ .home-due-tabs .home-carried>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
  .home-priority-row.home-task{grid-template-columns:36px minmax(0,1fr);align-content:center;min-height:88px;padding:8px 0}
- .home-task>:is(.home-tick,.home-priority-mark){grid-row:1/3}
+ .home-task>:is(.home-tick,.home-priority-mark,.home-event-mark){grid-row:1/3}
  .home-task>time,.home-task-done{grid-column:2;text-align:left;max-width:none}
 }
 @media(prefers-reduced-motion:reduce){.home-tick::after,.home-tick svg{transition:none}}
-@media(forced-colors:active){.home-tick[aria-checked=true]::after{background:Highlight;border-color:Highlight}.pcc-workspace[data-theme] .home-tick[aria-checked=true]{color:HighlightText;forced-color-adjust:none}}
+@media(forced-colors:active){.pcc-workspace .home-due-tabs button[aria-selected=true]{border-color:Highlight}.home-tick[aria-checked=true]::after{background:Highlight;border-color:Highlight}.pcc-workspace[data-theme] .home-tick[aria-checked=true]{color:HighlightText;forced-color-adjust:none}}

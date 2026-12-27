@@ -108,7 +108,7 @@ export function WellnessChart({name,short,level,others=[],series,metric,title,em
      {threshold!==null&&threshold!==goal&&<><line className="wellness-casing" x1="0" x2="100%" y1={y(threshold)} y2={y(threshold)}/><line className="wellness-threshold-line" x1="0" x2="100%" y1={y(threshold)} y2={y(threshold)}/></>}
      {trendDrawn&&<>{trendLines('wellness-casing')}{trendLines('wellness-trend')}</>}
     </svg>
-    {shown&&<div className="wellness-tooltip" data-side={x(at)>50?'left':'right'} style={{'--at':pc(x(at)),'--clear':pc(metric==='steps'?bar/2:0)} as CSSProperties}><strong>{formatPoint(point,unit)}</strong>{[...measured,...fixed].map(row=><span key={row.kind}><Key kind={row.kind}/><span>{row.name}{row.note&&<small>{row.note}</small>}</span><b>{row.value}</b></span>)}</div>}
+    {shown&&<div className="wellness-tooltip" data-side={x(at)>50?'left':'right'} style={{'--at':pc(x(at)),'--clear':pc(metric==='steps'?bar/2:0)} as CSSProperties}><strong>{formatPoint(point,unit)}</strong>{measured.map(row=><span key={row.kind}><Key kind={row.kind}/><span>{row.name}{row.note&&<small>{row.note}</small>}</span><b>{row.value}</b></span>)}</div>}
    </div>
    {counts.length>0&&<div className="wellness-reached" aria-hidden="true">{counts.map(({mark,top,text})=><span key={mark.steps} style={{top}} title={mark.days+' of '+series.recorded+' recorded days at or above '+formatValue(mark.steps,metric)}>{text}</span>)}</div>}
    <div className="wellness-dates" aria-hidden="true">{dateMarks(points.length).map(i=>{const [top,bottom]=axisDate(points[i]!.from,unit,dated);return <span key={i} style={{left:dated&&unit==='day'?'min('+pc(x(i))+',100% - 8px)':pc(x(i))}}><span>{top}</span><span>{bottom}</span></span>;})}</div></div>

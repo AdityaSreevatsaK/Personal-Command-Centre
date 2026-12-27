@@ -1,0 +1,7 @@
+/* The device's own Kannada fonts, in headings too, since Georgia has no Kannada letters. The marks above
+ * and below the line need more height than Latin text, and tight spacing would run the letters together. */
+.festival-kannada{font-family:"Nirmala UI","Noto Sans Kannada","Noto Serif Kannada","Kannada Sangam MN",Tunga,sans-serif;line-height:1.4;letter-spacing:0}
+/* Kannada words are long. These sizes keep a word of about seven letter widths whole: beside the picture
+ * on the homepage card, and in the festival list on the narrowest phones. */
+.home-festival[data-picture=true] .home-festival-name .festival-kannada{font-size:min(6cqw,42px)}
+@media(max-width:359px){.festival-item .festival-kannada{font-size:.88em}}

@@ -66,7 +66,6 @@ jobs:
           node --test tests/workspace-navigation.test.cjs
           node --test tests/homepage-sky.test.cjs
           node --test tests/find-or-do.test.cjs
-          node --test tests/morning-brief.test.cjs
           node --test tests/task-actions.test.cjs
           node --test tests/evening-close.test.cjs
           node --test tests/planner-clash.test.cjs
