@@ -11,10 +11,15 @@ export const DAILY_PRIORITIES_LIMIT=4;
 export const DAILY_PRIORITIES_HORIZON=7;
 // Finished tasks stay on the homepage for the rest of the day, so more of them are listed.
 export const DAILY_DONE_LIMIT=20;
-// A page that can tick asks for the second form with this header. Without it the first
-// form is sent unchanged, so a tab opened before the release still reads it; an older
-// server ignores the header, and this decoder still accepts what it sends.
+// Which form of the reply a page can read. Without this header the first is sent, and the
+// second adds revisions and the tasks finished today, for a tab opened before a release.
+// The third lists every item due within the horizon instead of the first few. An older
+// server answers with an earlier form, and this decoder still accepts all three.
 export const DAILY_PRIORITIES_FORM='X-PCC-Daily-Priorities';
+export type DailyForm=1|2|3;
+export const dailyForm=(asked:string|null):DailyForm=>asked==='3'?3:asked==='2'?2:1;
+// The most records the scan below accepts, so the third form never cuts a group short.
+const DAILY_RECORDS_LIMIT=400;
 const DAY=86400000,IST=330*60000;
 type PriorityRecord=Pick<Item,'id'|'kind'|'title'|'due'|'priority'|'status'|'deleted'|'milestones'|'repeat'>&Readonly<{revision?:number;updatedAt?:string}>;
 // The revision is what a tick may change: the server refuses it once the record has moved on.
@@ -22,8 +27,8 @@ export type DeadlinePriority=Readonly<{id:string;kind:'task'|'goal';title:string
 export type DoneTask=Readonly<{id:string;kind:'task';title:string;due:string|null;priority:Item['priority'];revision:number;doneAt:string}>;
 export type MilestonePriority=Readonly<{goalId:string;goalTitle:string;goalDue:string;milestoneId:string;title:string;remaining:number}>;
 export type PriorityGroup<T>=Readonly<{total:number;items:readonly T[]}>;
-export type DailyPriorities=Readonly<{mode:'daily-priorities-v1'|'daily-priorities-v2';observedAt:string;horizonDays:7;overdue:PriorityGroup<DeadlinePriority>;today:PriorityGroup<DeadlinePriority>;upcoming:PriorityGroup<DeadlinePriority>;milestones:PriorityGroup<MilestonePriority>;
- // Second form only: how many overdue items are from before today, and the tasks finished today.
+export type DailyPriorities=Readonly<{mode:`daily-priorities-v${DailyForm}`;observedAt:string;horizonDays:7;overdue:PriorityGroup<DeadlinePriority>;today:PriorityGroup<DeadlinePriority>;upcoming:PriorityGroup<DeadlinePriority>;milestones:PriorityGroup<MilestonePriority>;
+ // From the second form on: how many overdue items are from before today, and the tasks finished today.
  carried?:number;done?:PriorityGroup<DoneTask>}>;
 const dateIndex=(ms:number)=>Math.floor((ms+IST)/DAY);
 export const beforeToday=(due:string,now:number)=>dateIndex(Date.parse(due))<dateIndex(now);
@@ -36,11 +41,12 @@ export function classifyDeadline(due:string,now:number):'overdue'|'today'|'upcom
  return offset<=DAILY_PRIORITIES_HORIZON?'upcoming':'later';
 }
 export const comparePriorities=(a:DeadlinePriority,b:DeadlinePriority)=>a.due<b.due?-1:a.due>b.due?1:a.priority!==b.priority?({high:0,normal:1,low:2}[a.priority]-{high:0,normal:1,low:2}[b.priority]):a.kind<b.kind?-1:a.kind>b.kind?1:a.id<b.id?-1:a.id>b.id?1:0;
-const group=<T>(items:readonly T[],limit=DAILY_PRIORITIES_LIMIT):PriorityGroup<T>=>({total:items.length,items:items.slice(0,limit)});
+const group=<T>(items:readonly T[],limit:number):PriorityGroup<T>=>({total:items.length,items:items.slice(0,limit)});
 // Input is the existing canonical, complete bounded ordinary-record scan.
 // No independent retention claim, new data source, write or scheduler.
-export function projectDailyPriorities(items:readonly PriorityRecord[],now:number,ticks=false):DailyPriorities{
- if(!Number.isSafeInteger(now)||now<0||items.length>400)throw Error('UNAVAILABLE');
+export function projectDailyPriorities(items:readonly PriorityRecord[],now:number,form:DailyForm=1):DailyPriorities{
+ const ticks=form>1,limit=form===3?DAILY_RECORDS_LIMIT:DAILY_PRIORITIES_LIMIT;
+ if(!Number.isSafeInteger(now)||now<0||items.length>DAILY_RECORDS_LIMIT)throw Error('UNAVAILABLE');
  const overdue:DeadlinePriority[]=[],today:DeadlinePriority[]=[],upcoming:DeadlinePriority[]=[];
  const milestones:{record:DeadlinePriority;milestone:MilestonePriority}[]=[];
  const done:DoneTask[]=[];
@@ -61,7 +67,7 @@ export function projectDailyPriorities(items:readonly PriorityRecord[],now:numbe
   }
  }
  const latest=(a:DoneTask,b:DoneTask)=>a.doneAt>b.doneAt?-1:a.doneAt<b.doneAt?1:a.id<b.id?-1:1;
- return {mode:ticks?'daily-priorities-v2':'daily-priorities-v1',observedAt:new Date(now).toISOString(),horizonDays:7,overdue:group(overdue.sort(comparePriorities)),today:group(today.sort(comparePriorities)),upcoming:group(upcoming.sort(comparePriorities)),milestones:group(milestones.sort((a,b)=>comparePriorities(a.record,b.record)).map(x=>x.milestone)),...(ticks?{carried:overdue.filter(x=>beforeToday(x.due,now)).length,done:group(done.sort(latest),DAILY_DONE_LIMIT)}:{})};
+ return {mode:`daily-priorities-v${form}`,observedAt:new Date(now).toISOString(),horizonDays:7,overdue:group(overdue.sort(comparePriorities),limit),today:group(today.sort(comparePriorities),limit),upcoming:group(upcoming.sort(comparePriorities),limit),milestones:group(milestones.sort((a,b)=>comparePriorities(a.record,b.record)).map(x=>x.milestone),limit),...(ticks?{carried:overdue.filter(x=>beforeToday(x.due,now)).length,done:group(done.sort(latest),DAILY_DONE_LIMIT)}:{})};
 }
 
 export function indiaDateKey(ms:number){return new Date(ms+330*60000).toISOString().slice(0,10);}
@@ -71,19 +77,20 @@ const title=(x:unknown):x is string=>typeof x==='string'&&x.trim().length>0&&x.l
 const count=(x:unknown,max:number):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0&&x<=max;
 const revision=(x:unknown):x is number=>count(x,Number.MAX_SAFE_INTEGER)&&x>0;
 const keys=(x:Record<string,unknown>,names:readonly string[])=>Object.keys(x).length===names.length&&names.every(k=>Object.hasOwn(x,k));
-function isPriorityGroup<T>(x:unknown,max:number,valid:(row:unknown)=>row is T,limit=DAILY_PRIORITIES_LIMIT):x is PriorityGroup<T>{return record(x)&&keys(x,['total','items'])&&count(x.total,max)&&Array.isArray(x.items)&&x.items.length===Math.min(x.total,limit)&&x.items.every(valid);}
+function isPriorityGroup<T>(x:unknown,max:number,valid:(row:unknown)=>row is T,limit:number):x is PriorityGroup<T>{return record(x)&&keys(x,['total','items'])&&count(x.total,max)&&Array.isArray(x.items)&&x.items.length===Math.min(x.total,limit)&&x.items.every(valid);}
 export function decodeDailyPriorities(x:unknown):DailyPriorities|null{
  if(!record(x))return null;
- const ticks=x.mode==='daily-priorities-v2';
- if(!keys(x,['mode','observedAt','horizonDays','overdue','today','upcoming','milestones',...(ticks?['carried','done']:[])])||!ticks&&x.mode!=='daily-priorities-v1'||!isUtcInstant(x.observedAt)||x.horizonDays!==DAILY_PRIORITIES_HORIZON)return null;
+ const form=([1,2,3] as const).find(n=>x.mode===`daily-priorities-v${n}`);if(!form)return null;
+ const ticks=form>1,limit=form===3?DAILY_RECORDS_LIMIT:DAILY_PRIORITIES_LIMIT;
+ if(!keys(x,['mode','observedAt','horizonDays','overdue','today','upcoming','milestones',...(ticks?['carried','done']:[])])||!isUtcInstant(x.observedAt)||x.horizonDays!==DAILY_PRIORITIES_HORIZON)return null;
  const now=Date.parse(x.observedAt);
  const deadline=(bucket:'overdue'|'today'|'upcoming')=>(row:unknown):row is DeadlinePriority=>record(row)&&keys(row,['id','kind','title','due','priority',...(ticks?['revision']:[]),...(Object.hasOwn(row,'repeat')?['repeat']:[])])&&(!ticks||revision(row.revision))&&(!Object.hasOwn(row,'repeat')||row.kind==='task'&&parseSeries(row.repeat)!==null)&&opaque(row.id)&&(row.kind==='task'||row.kind==='goal')&&title(row.title)&&isUtcInstant(row.due)&&classifyDeadline(row.due,now)===bucket&&(row.priority==='high'||row.priority==='normal'||row.priority==='low');
  const finished=(row:unknown):row is DoneTask=>record(row)&&keys(row,['id','kind','title','due','priority','revision','doneAt'])&&opaque(row.id)&&row.kind==='task'&&title(row.title)&&(row.due===null||isUtcInstant(row.due))&&(row.priority==='high'||row.priority==='normal'||row.priority==='low')&&revision(row.revision)&&isUtcInstant(row.doneAt)&&dateIndex(Date.parse(row.doneAt))===dateIndex(now);
  const milestone=(row:unknown):row is MilestonePriority=>record(row)&&keys(row,['goalId','goalTitle','goalDue','milestoneId','title','remaining'])&&opaque(row.goalId)&&title(row.goalTitle)&&isUtcInstant(row.goalDue)&&classifyDeadline(row.goalDue,now)!=='later'&&opaque(row.milestoneId)&&title(row.title)&&count(row.remaining,50)&&row.remaining>0;
- if(!isPriorityGroup(x.overdue,400,deadline('overdue'))||!isPriorityGroup(x.today,400,deadline('today'))||!isPriorityGroup(x.upcoming,400,deadline('upcoming'))||!isPriorityGroup(x.milestones,200,milestone))return null;
+ if(!isPriorityGroup(x.overdue,400,deadline('overdue'),limit)||!isPriorityGroup(x.today,400,deadline('today'),limit)||!isPriorityGroup(x.upcoming,400,deadline('upcoming'),limit)||!isPriorityGroup(x.milestones,200,milestone,limit))return null;
  const {carried,done}=x;
  if(ticks&&(!count(carried,x.overdue.total)||!isPriorityGroup(done,400,finished,DAILY_DONE_LIMIT)))return null;
  const entries=[...x.overdue.items,...x.today.items,...x.upcoming.items,...(ticks?(done as PriorityGroup<DoneTask>).items:[])],identities=entries.map(r=>r.kind+':'+r.id);
  if(x.overdue.total+x.today.total+x.upcoming.total>400||new Set(identities).size!==identities.length||new Set(x.milestones.items.map(m=>m.goalId)).size!==x.milestones.items.length)return null;
- return {mode:ticks?'daily-priorities-v2':'daily-priorities-v1',observedAt:x.observedAt,horizonDays:7,overdue:x.overdue,today:x.today,upcoming:x.upcoming,milestones:x.milestones,...(ticks?{carried:carried as number,done:done as PriorityGroup<DoneTask>}:{})};
+ return {mode:`daily-priorities-v${form}`,observedAt:x.observedAt,horizonDays:7,overdue:x.overdue,today:x.today,upcoming:x.upcoming,milestones:x.milestones,...(ticks?{carried:carried as number,done:done as PriorityGroup<DoneTask>}:{})};
 }

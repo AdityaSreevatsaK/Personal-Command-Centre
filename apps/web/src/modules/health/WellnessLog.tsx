@@ -1,20 +1,20 @@
 // Logging a reading, or a whole day at once, and the list of readings with a time or tags.
-import React,{useEffect,useRef,useState,type FormEvent} from 'react';
+import React,{useState,type FormEvent} from 'react';
 import {addSitting,averagePressure,readingsIn,removeSitting,timeInIndia,type LoggedReading} from '../../../../api/src/modules/health/wellness-log';
 import {MAX_SITTINGS,monthOf,TAGS,validPressure,type Pressure,type Sitting,type Tag,type WellnessDays} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
-import {formatDay,formatPressure,formatValue,parseReading,parseWeight,ratePressure,rateSugar,TAG_NAMES,type Own} from './wellness-series';
-import {blocked,ConfirmDelete,useCheckedSave,useOpeningFocus} from './WellnessForms';
+import {formatDay,formatPressure,formatValue,parseReading,parseSteps,parseWeight,planDaySave,ratePressure,rateSugar,TAG_NAMES,type Own} from './wellness-series';
+import {blocked,ChangedNotice,ConfirmDelete,useCheckedSave,useOpeningFocus} from './WellnessForms';
 import {Level} from './WellnessVitals';
 import {EntryForm} from './WellnessEntryForm';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
 import {oddValues,slipHint,type OddField} from './wellness-outliers';
 import './wellness-log.css';
-const KINDS=[{kind:'bp',name:'Blood pressure'},{kind:'sugar',name:'Blood sugar'},{kind:'weight',name:'Weight'},{kind:'day',name:'Steps or whole day'}] as const;
+const KINDS=[{kind:'bp',name:'Blood pressure'},{kind:'sugar',name:'Blood sugar'},{kind:'weight',name:'Weight'},{kind:'steps',name:'Steps'},{kind:'day',name:'Whole day'}] as const;
 type AnyKind=typeof KINDS[number]['kind'];
 type Kind=Exclude<AnyKind,'day'>;
 const SUGARS=[{key:'fbs',name:'Fasting (FBS)'},{key:'pp',name:'After meal (PP)'},{key:'rbs',name:'Random (RBS)'}] as const;
-const QUIET_SECONDS=60,BATCH=30;
+const BATCH=30;
 const sugarOf=(tags:readonly Tag[])=>SUGARS[tags.includes('fasting')?0:tags.includes('after-meal')?1:2];
 // A reading is either fasting or after a meal, so choosing one lets go of the other.
 function toggled(tags:readonly Tag[],tag:Tag):readonly Tag[]{
@@ -26,76 +26,60 @@ function parsePressure([upper,lower]:readonly [string,string]):Readonly<{pair:Pr
  if(systolic===null||diastolic===null)return {pair:null,error:'Enter both blood pressure numbers as whole numbers, for example 120 and 80.'+(slipHint('systolic',upper)||slipHint('diastolic',lower))};
  return validPressure(systolic,diastolic)?{pair:[systolic,diastolic],error:''}:{pair:null,error:'The upper blood pressure number must be higher than the lower one.'};
 }
-const clock=(seconds:number)=>Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 type LogProps={client:WellnessClient;write:WellnessWrite;data:WellnessDays;today:string;onDone:()=>void};
 function KindSwitch({kind,disabled=false,onKind}:{kind:AnyKind;disabled?:boolean;onKind:(kind:AnyKind)=>void}){return <div className="wellness-segment" role="group" aria-label="Kind of reading">{KINDS.map(({kind:of,name})=><button key={of} type="button" aria-pressed={kind===of} disabled={disabled} onClick={()=>onKind(of)}>{name}</button>)}</div>;}
-// Steps are a day's total without a time, so they are typed in the form for a whole day, which also takes the other values.
+// Each tab takes one kind of value. Whole day is the form that takes all of them.
 export function LogReading(props:LogProps){
  // The day is kept from one form to the other. While a save is unsettled its form stays, with what was typed.
  const [form,setForm]=useState<AnyKind>('bp'),[date,setDate]=useState(props.today);
  return form==='day'?<EntryForm {...props} day={null} start={date} onDate={setDate} kinds={<KindSwitch kind="day" disabled={blocked(props.write)} onKind={setForm}/>}/>:<LogForm {...props} start={form} date={date} setDate={setDate} onDay={()=>setForm('day')}/>;
 }
 function LogForm({client,write,data,today,start,date,setDate,onDay,onDone}:LogProps&{start:Kind;date:string;setDate:(date:string)=>void;onDay:()=>void}){
- const [kind,setKind]=useState<Kind>(start),[time,setTime]=useState(()=>timeInIndia(Date.now())),[tags,setTags]=useState<readonly Tag[]>([]),[value,setValue]=useState(''),[error,setError]=useState('');
- const [step,setStep]=useState<'first'|'quiet'|'second'>('first'),[one,setOne]=useState<readonly [string,string]>(['','']),[two,setTwo]=useState<readonly [string,string]>(['','']),[left,setLeft]=useState(QUIET_SECONDS);
- const field=useOpeningFocus<HTMLInputElement>(),skip=useRef<HTMLButtonElement>(null),moved=useRef(false),save=useCheckedSave(client,write,onDone);
- // What the question about odd values is for: which button asked, and whether it names the first pressure.
- const {odd,withdraw,asks}=useOddQuestion(),[asked,setAsked]=useState({firstOnly:false,inFirst:false});
- const go=(next:typeof step)=>{moved.current=true;setError('');setStep(next);};
- useEffect(()=>{
-  if(step!=='quiet')return;
-  const ends=Date.now()+QUIET_SECONDS*1000;setLeft(QUIET_SECONDS);
-  const timer=setInterval(()=>{const seconds=Math.ceil((ends-Date.now())/1000);if(seconds>0)setLeft(seconds);else go('second');},250);
-  return()=>clearInterval(timer);
- },[step]);
- // Focus follows only when the control that had it is gone, so the end of the quiet
- // minute never pulls anyone out of the tags or the time.
- useEffect(()=>{if(!moved.current||document.activeElement&&document.activeElement!==document.body)return;(step==='quiet'?skip:field).current?.focus();},[step]);
- const first=parsePressure(one),second=parsePressure(two),average=first.pair&&second.pair?averagePressure([first.pair,second.pair]):null,sugar=sugarOf(tags);
- function reading():Omit<Sitting,'at'|'tags'>|string{
-  if(kind==='bp'){
-   if(!first.pair)return first.error;
-   return second.pair?{bp:[first.pair,second.pair]}:second.error;
-  }
-  if(kind==='weight'){const weightG=parseWeight(value);return weightG===null?'Enter the weight in kilograms, for example 72.4.'+slipHint('weightG',value):{weightG};}
+ const stepsOn=(day:string)=>data.days.find(x=>x.date===day)?.steps??null;
+ const [kind,setKind]=useState<Kind>(start),[time,setTime]=useState(()=>timeInIndia(Date.now())),[tags,setTags]=useState<readonly Tag[]>([]),[value,setValue]=useState(''),[pressure,setPressure]=useState<readonly [string,string]>(['','']),[error,setError]=useState('');
+ const field=useOpeningFocus<HTMLInputElement>(),save=useCheckedSave(client,write,onDone),{odd,withdraw,asks}=useOddQuestion(),sugar=sugarOf(tags);
+ // Steps replace the day's saved total, so a total that changed since it was shown is shown again before saving.
+ const savedSteps=stepsOn(date),[seenSteps,setSeenSteps]=useState(()=>stepsOn(date)),changed=kind==='steps'&&seenSteps!==savedSteps;
+ function reading(of:Exclude<Kind,'steps'>):Omit<Sitting,'at'|'tags'>|string{
+  if(of==='bp'){const {pair,error}=parsePressure(pressure);return pair?{bp:[pair]}:error;}
+  if(of==='weight'){const weightG=parseWeight(value);return weightG===null?'Enter the weight in kilograms, for example 72.4.'+slipHint('weightG',value):{weightG};}
   const amount=parseReading(value,sugar.key);return amount===null?'Enter the blood sugar as a whole number in mg/dL, for example 95.'+slipHint(sugar.key,value):sugar.key==='fbs'?{fbs:amount}:sugar.key==='pp'?{pp:amount}:{rbs:amount};
  }
- function send(values:Omit<Sitting,'at'|'tags'>|string,firstOnly:boolean,sure:boolean){
+ // `sure` is the answer to the question about odd values.
+ function sendSteps(sure:boolean){
+  const steps=parseSteps(value);
+  if(steps===null){setError('Enter the steps as a whole number, for example 8200.'+slipHint('steps',value));return;}
+  if(!date||date>today){setError('Choose a day that is not in the future.');return;}
+  setError('');
+  if(!sure&&asks(oddValues(data.days,date,{steps},true)))return;
+  const plan=changed?null:planDaySave(data,data.days.find(day=>day.date===date)??null,{date,weightG:null,steps},true);
+  if(plan)void save({command:'save-day',profileId:data.profileId,...plan});
+ }
+ function sendReading(of:Exclude<Kind,'steps'>,sure:boolean){
+  const values=reading(of);
   if(typeof values==='string'){setError(values);return;}
   if(!date||date>today){setError('Choose a day that is not in the future.');return;}
   if(date===today&&time>timeInIndia(Date.now())){setError('Choose a time that is not in the future.');return;}
   const plan=addSitting(data.days.find(day=>day.date===date)??null,date,{at:time||null,tags,...values});
   if(!plan){setError('This day already holds '+MAX_SITTINGS+' readings, the most it can. Nothing was saved.');return;}
   setError('');
-  if(!sure){
-   const {bp=[],...others}=values,[inFirst=[],inSecond=[]]=bp.map(([systolic,diastolic])=>oddValues(data.days,date,{systolic,diastolic},false));
-   setAsked({firstOnly,inFirst:inFirst.length>0});
-   if(asks([...inFirst,...inSecond,...oddValues(data.days,date,others,false)]))return;
-  }
+  const {bp,...others}=values,[systolic,diastolic]=bp?.[0]??[];
+  if(!sure&&asks(oddValues(data.days,date,{systolic:systolic??null,diastolic:diastolic??null,...others},false)))return;
   void save({command:'save-day',profileId:data.profileId,...plan,expected:data.revisions[monthOf(date)]??0});
  }
- const sendAll=(sure:boolean)=>send(reading(),false,sure),sendFirst=(sure:boolean)=>send(first.pair?{bp:[first.pair]}:first.error,true,sure);
- // Enter does what the main button does, so it never saves one reading by accident.
- const submit=(event:FormEvent)=>{event.preventDefault();if(kind==='bp'&&step==='first'){if(first.pair)go('quiet');else setError(first.error);}else sendAll(false);};
- const number=(label:string,name:OddField,text:string,onText:(text:string)=>void,ref?:typeof field)=><label>{label}<input data-field={name} ref={ref} inputMode={kind==='weight'?'decimal':'numeric'} autoComplete="off" maxLength={kind==='weight'?7:4} value={text} onChange={event=>onText(event.target.value)}/></label>;
- const pressure=(pair:readonly [string,string],set:(pair:readonly [string,string])=>void)=><div className="wellness-log-row">{number('Upper (systolic)','systolic',pair[0],text=>set([text,pair[1]]),field)}{number('Lower (diastolic)','diastolic',pair[1],text=>set([pair[0],text]))}</div>;
- const firstText=first.pair?.join('/')??'';
- return <form className="wellness-panel wellness-form wellness-log" aria-label="Log a reading" onSubmit={submit} onChange={withdraw} noValidate><h3>Log a reading</h3>
-  <KindSwitch kind={kind} disabled={step!=='first'||blocked(write)} onKind={of=>{if(of==='day'){onDay();return;}setKind(of);setValue('');setError('');withdraw();}}/>
-  {kind==='bp'?<>
-   {step==='first'?pressure(one,setOne):<div className="wellness-quiet-minute"><div><small>First reading</small><strong>{firstText}</strong></div>{step==='quiet'&&<><div><small>Second reading in</small><strong role="timer" aria-live="off">{clock(left)}</strong></div><button ref={skip} type="button" onClick={()=>{withdraw();go('second');}}>Take it now</button></>}</div>}
-   {step==='second'&&pressure(two,setTwo)}
-   <p role="status" className="wellness-hint">{step==='first'?'In mmHg. A second reading is optional.':step==='quiet'?'A quiet minute before the second reading. You can skip it.':average?'Average of the two: '+formatPressure(...average)+'. Both readings are kept.':'Enter the second reading to see the average.'}</p>
-  </>:kind==='sugar'?<><div className="wellness-log-row">{number('Reading in mg/dL',sugar.key,value,setValue,field)}</div><p role="status" className="wellness-hint">Saved as {sugar.name}. The Fasting and After meal tags choose this.</p></>:<div className="wellness-log-row">{number('Weight in kg','weightG',value,setValue,field)}</div>}
-  <div className="wellness-tags" role="group" aria-label="Tags, optional"><span aria-hidden="true">Tags, optional</span>{TAGS.map(tag=><button key={tag} type="button" aria-pressed={tags.includes(tag)} onClick={()=>{setTags(toggled(tags,tag));withdraw();}}>{TAG_NAMES[tag]}</button>)}</div>
-  <div className="wellness-fields wellness-log-when"><label>Day<input type="date" value={date} max={today} required onChange={event=>setDate(event.target.value)}/></label><label>Time, optional<input type="time" value={time} onChange={event=>setTime(event.target.value)}/></label></div>
+ const send=(sure:boolean)=>kind==='steps'?sendSteps(sure):sendReading(kind,sure);
+ const number=(label:string,name:OddField,text:string,onText:(text:string)=>void,ref?:typeof field)=><label>{label}<input data-field={name} ref={ref} inputMode={kind==='weight'?'decimal':'numeric'} autoComplete="off" maxLength={kind==='weight'||kind==='steps'?7:4} value={text} onChange={event=>onText(event.target.value)}/></label>;
+ return <form className="wellness-panel wellness-form wellness-log" aria-label="Log a reading" onSubmit={(event:FormEvent)=>{event.preventDefault();send(false);}} onChange={withdraw} noValidate><h3>Log a reading</h3>
+  <KindSwitch kind={kind} disabled={blocked(write)} onKind={of=>{if(of==='day'){onDay();return;}setKind(of);setValue('');setError('');setSeenSteps(savedSteps);withdraw();}}/>
+  {kind==='bp'?<><div className="wellness-log-row">{number('Upper (systolic)','systolic',pressure[0],text=>setPressure([text,pressure[1]]),field)}{number('Lower (diastolic)','diastolic',pressure[1],text=>setPressure([pressure[0],text]))}</div><p className="wellness-hint">In mmHg.</p></>
+  :kind==='sugar'?<><div className="wellness-log-row">{number('Reading in mg/dL',sugar.key,value,setValue,field)}</div><p role="status" className="wellness-hint">Saved as {sugar.name}. The Fasting and After meal tags choose this.</p></>
+  :kind==='weight'?<div className="wellness-log-row">{number('Weight in kg','weightG',value,setValue,field)}</div>
+  :<><div className="wellness-log-row">{number('Total steps of the day','steps',value,setValue,field)}</div><p role="status" className="wellness-hint">{savedSteps===null?'No steps are saved for this day yet.':'This day already has '+formatValue(savedSteps,'steps')+'. Saving replaces that total.'}</p></>}
+  {kind!=='steps'&&<div className="wellness-tags" role="group" aria-label="Tags, optional"><span aria-hidden="true">Tags, optional</span>{TAGS.map(tag=><button key={tag} type="button" aria-pressed={tags.includes(tag)} onClick={()=>{setTags(toggled(tags,tag));withdraw();}}>{TAG_NAMES[tag]}</button>)}</div>}
+  <div className="wellness-fields wellness-log-when"><label>Day<input type="date" value={date} max={today} required onChange={event=>{setDate(event.target.value);setSeenSteps(stepsOn(event.target.value));}}/></label>{kind!=='steps'&&<label>Time, optional<input type="time" value={time} onChange={event=>setTime(event.target.value)}/></label>}</div>
+  {changed&&<ChangedNotice saved={savedSteps===null?'no steps for this day':formatValue(savedSteps,'steps')} onLoad={()=>{setValue(savedSteps===null?'':String(savedSteps));setError('');setSeenSteps(savedSteps);withdraw();field.current?.focus();}} onKeep={()=>{setSeenSteps(savedSteps);withdraw();field.current?.focus();}}/>}
   <p className="wellness-error" role="alert">{error}</p>
-  {odd.length>0?<OddQuestion odd={odd} busy={blocked(write)} onSave={()=>asked.firstOnly?sendFirst(true):sendAll(true)} onChange={()=>{withdraw();if(asked.inFirst&&step!=='first')go('first');}}/>:<div className="wellness-actions">
-   {step!=='quiet'&&<button type="submit" className="wellness-primary" disabled={blocked(write)}>{kind!=='bp'?'Save reading':step==='first'?'Next: second reading':'Save both readings'}</button>}
-   {kind==='bp'&&<button type="button" disabled={blocked(write)} onClick={()=>sendFirst(false)}>{step==='first'?'Save one reading':'Save the first only'}</button>}
-   {step!=='first'&&<button type="button" onClick={()=>go('first')}>Change the first reading</button>}
-   <button type="button" onClick={onDone}>Cancel</button>
-  </div>}</form>;
+  {odd.length>0&&!changed?<OddQuestion odd={odd} busy={blocked(write)} onSave={()=>send(true)} onChange={withdraw}/>:<div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={blocked(write)||changed}>Save reading</button><button type="button" onClick={onDone}>Cancel</button></div>}</form>;
 }
 function what({bp,weightG,...sugars}:Sitting,own:Own){
  const average=bp&&averagePressure(bp);

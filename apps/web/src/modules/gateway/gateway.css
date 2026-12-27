@@ -44,7 +44,8 @@
 /* One panel per category, on a grid of one to four columns. The panel is the only outlined shape, and
    panels stand further apart than the tiles inside them, so each group reads as one thing. */
 .gateway .gw-manage{display:grid;gap:.6rem;border:1px solid var(--border,GrayText);background:var(--surface,Canvas);padding:.8rem}
-.gateway.gw-library{container-type:inline-size;--gw-gap:1.25rem;--gw-pad:.9rem;--gw-tile-gap:.25rem}
+.gateway.gw-library{container-type:inline-size;--gw-gap:1.25rem}
+.gateway:is(.gw-library,.gw-own){--gw-pad:.9rem;--gw-tile-gap:.25rem}
 .gateway .gw-groups{display:grid;align-items:start;gap:var(--gw-gap)}
 .gateway.gw-library>:is(.gw-groups,.gateway-category){margin-top:.4rem}
 .gateway .gateway-category{padding:var(--gw-pad);background:var(--surface,Canvas);border:1px solid var(--border,GrayText);border-radius:var(--panel-radius,18px)}
@@ -61,6 +62,8 @@
 .gateway .gw-card:hover,.gateway .gw-card:focus-within{border-color:var(--accent,Highlight);background:var(--pale,Canvas)}
 .gateway .gw-card:has(.gw-card-link:focus-visible){outline:2px solid var(--accent,Highlight);outline-offset:2px}
 .gateway .gw-icon{display:grid;place-items:center;width:3rem;height:3rem;border-radius:13px;background:hsl(var(--gw-hue) 55% 30%);color:#fff;font:600 1.15rem/1 system-ui,sans-serif}
+/* The app's own pages keep the icons they have in the menu, at the size of the other tiles' icons. */
+.gateway .gw-card .section-icon{width:3rem;height:3rem}
 /* Logos sit on white so dark marks stay visible in the dark theme. The hairline shows the tile on a
    white panel; it comes from the text colour, which is pale and so unseen in dark themes.
    A picture keeps clear of the tile's edge, and its corners are rounded in case it has a background of its own. */
@@ -95,7 +98,17 @@
 @container (min-width:88rem){.gateway .gw-groups{--gw-columns:4}}
 /* While editing, each tile carries its own buttons, so every category takes the whole width. */
 .gateway.gw-managing .gateway-category ul{grid-template-columns:repeat(auto-fill,minmax(min(100%,9rem),1fr))}
-@media(max-width:600px){.gateway .gw-header h2{width:100%}.gateway .gw-header label{flex:1 1 8rem}.gateway .gw-header .gw-search{flex-basis:100%}.gateway .gw-header select{width:100%}.gateway.gw-library{--gw-gap:.9rem;--gw-pad:.7rem}.gateway .gw-card{padding-inline:.15rem}.gateway .gateway-forms fieldset label{flex-basis:100%}.gateway .gateway-forms fieldset label:has(input[type=number]){flex-basis:5rem}}
+@media(max-width:600px){.gateway .gw-header h2{width:100%}.gateway .gw-header label{flex:1 1 8rem}.gateway .gw-header .gw-search{flex-basis:100%}.gateway .gw-header select{width:100%}.gateway.gw-library{--gw-gap:.9rem}.gateway:is(.gw-library,.gw-own){--gw-pad:.7rem}.gateway .gw-card{padding-inline:.15rem}.gateway .gateway-forms fieldset label{flex-basis:100%}.gateway .gateway-forms fieldset label:has(input[type=number]){flex-basis:5rem}}
+
+/* The app's own pages come first. The usual number of them shares one row on a wide screen. */
+.pcc-workspace main.ws-main>section>.gateway.gw-own{margin-bottom:1.75rem}
+.gateway.gw-own ul:has(.gw-card:nth-child(8)){grid-template-columns:repeat(auto-fit,minmax(min(31%,5.25rem),1fr))}
+/* As tall as Back beside it. */
+.gateway.gw-own .gw-header{min-height:44px}
+.gateway.gw-own .gw-card{padding-inline:.15rem}
+/* Back stands beside their heading, whatever the directory below is showing, so the second heading needs no room for it. */
+.pcc-workspace .ws-main:has(>section:not([hidden]) .gw-own .gw-header) .ws-page-bar a.ws-back{margin:0}
+.pcc-workspace .ws-main:has(>.ws-page-bar) .gw-own~.gateway .gw-header>h2{min-height:0;padding-left:0}
 
 /* Homepage surfaces. */
 .gateway .gw-empty,.gateway .gateway-forms,.gateway .gw-manage,.gateway .gw-utility>section{border-radius:var(--panel-radius,18px)}

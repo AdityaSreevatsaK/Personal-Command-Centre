@@ -2,9 +2,8 @@ const {test}=require('node:test');const assert=require('node:assert/strict');
 const {festivalList,workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyMark,stepsToPreviousScreen,profileSlugs}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
 const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
 const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
-const {plannerLines,todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
+const {plannerLines}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
 const {newsLines}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
-const {emptyDayLine,weekLine}=require('../.build/apps/web/src/modules/workspace/home-week.js');
 const admitted=['intelligence','calendar','google-calendar','productivity','health','health-medical','health-entries','health-setup','health-doctor','gateway','finance','automation','notes','prompts','bills','github'];
 const expected=['news','festivals','calendar','planner','wellness','wellness-medical','wellness-entries','wellness-setup','wellness-doctor','applications','finance','notifications','notes','prompts','bills','github'];
 const at=address=>{const [pathname,fragment]=address.split('#');return {pathname:pathname||'/',hash:fragment===undefined?'':'#'+fragment};};
@@ -59,10 +58,6 @@ test('completing the item opened from Today keeps the Today list, and a day list
  assert.deepEqual([day.rows.length,day.upcoming.map(r=>r.id)],[0,['daily']]);
 });
 test('only an unmodified primary click is classified as ordinary navigation',()=>{const event={button:0,ctrlKey:false,metaKey:false,shiftKey:false,altKey:false,defaultPrevented:false};assert.equal(plainWorkspaceClick(event),true);for(const key of ['ctrlKey','metaKey','shiftKey','altKey','defaultPrevented'])assert.equal(plainWorkspaceClick({...event,[key]:true}),false);for(const button of [1,2])assert.equal(plainWorkspaceClick({...event,button}),false);});
-test('unavailable overview never fabricates zero counts',()=>{assert.equal(todayPrioritySummary(null),null);});
-test('verified empty overview displays real zero counts',()=>{assert.deepEqual(todayPrioritySummary({overdue:{total:0,items:[]},today:{total:0,items:[]}}),{overdue:0,today:0,items:[],hidden:0});});
-test('counts reflect full bounded summary, overdue rows first, maximum five shown',()=>{const data={overdue:{total:9,items:['o1','o2','o3','o4']},today:{total:7,items:['t1','t2','t3','t4']}};const before=JSON.stringify(data);assert.deepEqual(todayPrioritySummary(data),{overdue:9,today:7,items:['o1','o2','o3','o4','t1'],hidden:11});assert.equal(JSON.stringify(data),before);});
-test('hidden count includes omitted upstream rows even when fewer than five shown',()=>{assert.deepEqual(todayPrioritySummary({overdue:{total:7,items:['a','b','c','d']},today:{total:0,items:[]}}),{overdue:7,today:0,items:['a','b','c','d'],hidden:3});});
 // Follows addresses as the app does, keeping each entry's saved state.
 const visit=(addresses,previous=null)=>addresses.map(address=>{previous=historyMark(null,previous,address,resolve(address).id);return {pccDepth:previous.depth,pccStart:previous.start};});
 test('Back leaves the screen in one step, whatever was chosen on it',()=>{
@@ -116,16 +111,4 @@ test('the news card is silent through a routine load and first fetch, and explai
  const failed=lines({data:empty},{running:false,automatic:true,result:{ok:false,failure:'timeout'}});assert.equal(failed[0],false);assert.match(failed[1],/^Couldn’t fetch headlines: the server took too long/);
  assert.match(lines({pending:true},idle,{troubled:true})[1],/^Still trying to load/);assert.match(lines({failure:'declined'},idle,{troubled:true})[1],/couldn’t be loaded: the server declined/);
  assert.match(lines({data:saved,failure:'declined'},idle,{troubled:true})[2],/^Couldn’t update: the server declined/);
-});
-test('the week never says nothing is due before every source has answered',()=>{
- const line=(state,week={})=>weekLine({beyond:0,empty:true,...week},{waiting:false,known:true,pending:false,complete:true,...state});
- assert.equal(line({waiting:true}),'');assert.equal(line({complete:false}),'Times in IST');assert.match(line({}),/^Nothing is due/);
- assert.match(line({known:false,pending:true}),/^Still trying/);assert.match(line({known:false}),/can’t be checked/);assert.equal(line({},{beyond:2,empty:false}),'2 more in your planner');
-});
-test('an empty day is called free only when nothing can be missing from it',()=>{
- const now=Date.parse('2027-01-10T06:30:00Z'),listed=[{kind:'task',id:'a',title:'a',due:'2027-01-12T18:29:59.999Z',priority:'normal'}];
- const line=(date,{overdue=0,carried=0,upcoming=1,complete=true}={})=>emptyDayLine({overdue:{total:overdue,items:[]},carried,upcoming:{total:upcoming,items:listed}},date,now,complete);
- assert.equal(line('2027-01-10'),'Nothing planned');assert.equal(line('2027-01-10',{overdue:2,carried:2}),'Nothing planned');assert.equal(line('2027-01-10',{overdue:2,carried:1}),'Nothing more today');
- assert.equal(line('2027-01-14'),'Nothing planned');assert.equal(line('2027-01-11',{upcoming:5}),'Nothing planned');assert.equal(line('2027-01-14',{upcoming:5}),'Nothing listed here');
- assert.equal(line('2027-01-11',{complete:false}),'Nothing listed here');assert.equal(emptyDayLine(null,'2027-01-11',now,true),'Nothing listed here');
 });

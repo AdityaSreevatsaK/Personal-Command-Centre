@@ -1,4 +1,5 @@
 import type {Festival} from './public-intelligence-model';
+import {KANNADA_FESTIVAL_NAMES} from './festival-names';
 export type FestivalFilter='major'|'hindu'|'other'|'holiday'|'all';
 type Detail=readonly [Exclude<FestivalFilter,'major'|'all'>,string];
 const DETAILS:Readonly<Record<string,Detail>>={
@@ -379,8 +380,10 @@ const MAJOR:ReadonlyMap<string,string>=new Map([
 export const isMajorFestival=(e:Pick<Festival,'id'>):boolean=>MAJOR.has(e.id);
 // Source titles carry notes such as "(notified date)" that are not part of the name.
 export const festivalName=(title:string):string=>title.replace(/ \(notified (?:date|holiday)\)$/,'');
-// The everyday name of a major festival; any other row keeps its reviewed name.
-export const festivalTitle=(e:Pick<Festival,'id'|'title'>):string=>MAJOR.get(e.id)??festivalName(e.title);
+// The everyday English name of a major festival; any other row keeps its reviewed name.
+export const festivalEnglish=(e:Pick<Festival,'id'|'title'>):string=>MAJOR.get(e.id)??festivalName(e.title);
+// The name to show, everywhere: in Kannada for a Hindu festival and its leave row, otherwise in English.
+export const festivalTitle=(e:Pick<Festival,'id'|'title'>):string=>KANNADA_FESTIVAL_NAMES.get(e.id)??festivalEnglish(e);
 const RESTRICTED=new Set(['madhva-navami','rama-navami','buddha-purnima','varalakshmi-vrat','gowri-habba','ananta-vrata','vishwakarma','kaveri-sankramana','huttari','monthi-fest','christmas-eve','christmas-eve-2026','new-years-day','jumat-ul-vida','ramanujacharya-jayanti','shankaracharya-jayanti','rig-upakarma','yajur-upakarma','narayana-guru-jayanti']);
 const WEEKLY=new Set(['mahavira-jayanti','basaveshwara-jayanti','eid-milad','mahanavami','vijaya-dashami','independence-day','guru-nanak-jayanti','shab-e-barat','onam','kamana-habba']);
 export function festivalDetail(e:Festival):Detail{return DETAILS[e.id]??['other','Consult the reviewed source for observance details.'];}
@@ -388,7 +391,7 @@ const GENERAL='General holiday';
 // An empty tag is a date on the government list with no leave of its own: it
 // stays under Government holidays without a tag.
 function leaveTag(e:Festival):string|null{
- if(e.kind==='public_holiday'||e.id==='yugadi')return GENERAL;
+ if(e.kind==='public_holiday')return GENERAL;
  if(e.id==='krishna-janmashtami')return 'Restricted holiday 24 Aug';
  if(e.id==='christmas')return '';
  if(e.id==='kailpodh')return 'Kodagu holiday';
@@ -403,6 +406,16 @@ export function festivalLeave(e:Festival,filter:FestivalFilter):string|null{
  return !tag||(filter==='holiday'&&tag===GENERAL)?null:tag;
 }
 export function festivalMatches(e:Festival,filter:FestivalFilter):boolean{if(filter==='major')return isMajorFestival(e);const [kind]=festivalDetail(e);return filter==='all'||(filter==='holiday'?(kind==='holiday'||leaveTag(e)!==null):kind===filter);}
+// A leave row that says no more than a festival's name on its own date is that festival's day off, so
+// the two are one row: the festival, as a public holiday, with the sources of both.
+function withLeave(rows:readonly Festival[]):readonly Festival[]{
+ const same=(a:Festival,b:Festival)=>a.date===b.date&&festivalTitle(a)===festivalTitle(b),festivals=rows.filter(e=>e.kind!=='public_holiday');
+ return rows.flatMap((e):readonly Festival[]=>{
+  if(e.kind==='public_holiday')return festivals.some(x=>same(x,e))?[]:[e];
+  const leave=rows.find(x=>x.kind==='public_holiday'&&same(x,e));
+  return [leave?{...e,kind:leave.kind,sources:[...new Set([...e.sources,...leave.sources])]}:e];
+ });
+}
 const MONTHS=['2026-12',...Array.from({length:12},(_,i)=>'2027-'+String(i+1).padStart(2,'0'))];
 const istDay=(now:number)=>new Date(now+330*60000).toISOString().slice(0,10);
 export type FestivalMonth=Readonly<{month:string;label:string;rows:readonly Festival[]}>;
@@ -411,7 +424,7 @@ export const festivalMonthLabel=(month:string):string=>new Intl.DateTimeFormat('
 // Starts at the current IST month and goes forward. Dates before today, including
 // those earlier this month, are kept apart. Months with nothing in the chosen list are left out.
 export function groupFestivalYear(rows:readonly Festival[],filter:FestivalFilter,now:number):FestivalYearView{
- const today=istDay(now),sorted=rows.filter(e=>festivalMatches(e,filter)).sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+ const today=istDay(now),sorted=withLeave(rows).filter(e=>festivalMatches(e,filter)).sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
  const months=(dates:readonly Festival[]):readonly FestivalMonth[]=>MONTHS.map(month=>({month,label:festivalMonthLabel(month),rows:dates.filter(e=>e.date.startsWith(month+'-'))})).filter(m=>m.rows.length>0);
  const ahead=sorted.filter(e=>e.date>=today);
  return {earlier:months(sorted.filter(e=>e.date<today)),upcoming:months(ahead),nextId:ahead[0]?.id??null};
