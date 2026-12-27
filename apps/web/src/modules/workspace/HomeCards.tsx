@@ -5,7 +5,7 @@ import {quickAddCommand,type QuickAdd,type QuickAddDue} from '../productivity/qu
 import {typedTaskCommand} from '../productivity/typed-task';
 import {QuickAddStatus} from '../productivity/QuickAddStatus';
 import {LAPSED,TypedDate,useTypedTask} from '../productivity/TypedDate';
-import {festivalDetail} from '../intelligence/festival-year-model';
+import {festivalDetail,festivalHref} from '../intelligence/festival-year-model';
 import {FestivalNames} from '../intelligence/FestivalNames';
 import {NewsImage} from '../intelligence/NewsImage';
 import {LABELS,type Category,type Festival,type Headline,type View} from '../intelligence/public-intelligence-model';
@@ -65,8 +65,8 @@ export function Festivals({festivals,now,image,pending,allHidden}:{allHidden:boo
  if(!next)return pending?<div {...hold} className="home-panel home-festivals home-festivals-wait" aria-hidden="true"/>:null;
  const picture=image?.(next.festival)??null;
  return <section ref={ref} className="home-panel home-festivals" aria-label="Upcoming festivals"><div className="home-festival home-hit" data-picture={picture!==null}>{picture?<Picture className="home-festival-picture" src={picture}/>:<Rangoli/>}
-   <div className="home-festival-text"><h3>{next.days===0?'Today is':'Next festival'}</h3><p className="home-festival-name"><a className="home-stretch" href={workspaceHref('calendar',{view:'day',date:next.festival.date})!}><FestivalNames names={[next.title]}/></a></p><p className="home-festival-date"><time dateTime={next.festival.date}>{festivalDay(next.festival.date,now)}</time></p><p className="home-countdown">{countdown(next.days)}</p><p className="home-festival-detail">{festivalDetail(next.festival)[1]}</p>{next.sameDay.length>0&&<small>Also <FestivalNames names={next.sameDay}/></small>}</div></div>
-  {festivals.length>1&&<ul className="home-festival-more">{festivals.slice(1).map(({festival,title,days,sameDay})=><li key={festival.id} className="home-hit"><span className="home-date-tile" aria-hidden="true"><Picture className="home-date-picture" src={image?.(festival)}/><b>{dayNumber(festival.date)}</b>{month(festival.date)}</span><span><strong><a className="home-stretch" href={workspaceHref('calendar',{view:'day',date:festival.date})!}><FestivalNames names={[title]}/></a></strong><small>{festivalDay(festival.date,now)}{sameDay.length>0&&<> · also <FestivalNames names={sameDay}/></>}</small></span><small className="home-festival-days">{countdown(days)}</small></li>)}</ul>}
+   <div className="home-festival-text"><h3>{next.days===0?'Today is':'Next festival'}</h3><p className="home-festival-name"><a className="home-stretch" href={festivalHref(next.festival)}><FestivalNames names={[next.title]}/></a></p><p className="home-festival-date"><time dateTime={next.festival.date}>{festivalDay(next.festival.date,now)}</time></p><p className="home-countdown">{countdown(next.days)}</p><p className="home-festival-detail">{festivalDetail(next.festival)[1]}</p>{next.sameDay.length>0&&<small>Also <FestivalNames names={next.sameDay}/></small>}</div></div>
+  {festivals.length>1&&<ul className="home-festival-more">{festivals.slice(1).map(({festival,title,days,sameDay})=><li key={festival.id} className="home-hit"><span className="home-date-tile" aria-hidden="true"><Picture className="home-date-picture" src={image?.(festival)}/><b>{dayNumber(festival.date)}</b>{month(festival.date)}</span><span><strong><a className="home-stretch" href={festivalHref(festival)}><FestivalNames names={[title]}/></a></strong><small>{festivalDay(festival.date,now)}{sameDay.length>0&&<> · also <FestivalNames names={sameDay}/></>}</small></span><small className="home-festival-days">{countdown(days)}</small></li>)}</ul>}
   <p className="home-festival-foot"><small>Regional dates can vary</small><a href={workspaceHref('calendar')!}>All festivals</a></p></section>;
 }
 

@@ -10,7 +10,7 @@ const routes={intelligence:'news',calendar:'festivals','google-calendar':'calend
 export type PlannerStatus='all'|'open'|'complete';
 // One view, selection, item or day within a page.
 export type RouteFocus=
- Readonly<{view:'today'}|{view:'day';date:string}|{view:'task'|'goal';id:string}|{view:'desk';desk:Category}>
+ Readonly<{view:'today'}|{view:'day';date:string;filter?:FestivalFilter}|{view:'task'|'goal';id:string}|{view:'desk';desk:Category}>
  |Readonly<{view:'list';kind:'task'|'goal';status:PlannerStatus}>
  |Readonly<{view:'filter';filter:FestivalFilter}>
  |Readonly<{view:'apps';tab:ShortcutView;category:string|null}>
@@ -46,6 +46,7 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
   if(!tab||second!==undefined&&!(second==='category'&&third!==undefined&&recordId(third)))return null;
   return {view:'apps',tab,category:third??null};
  }
+ if(id==='calendar'&&second==='day'){const filter=named(filters,first);return filter&&third!==undefined&&calendarDate(third)?{view:'day',date:third,filter}:null;}
  if(third!==undefined)return null;
  if(id==='prompts'){
   if(first==='new')return second===undefined?{view:'new-prompt'}:null;
@@ -68,7 +69,7 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
 function focusSegments(id:string,focus:RouteFocus):string[]{
  switch(focus.view){
   case 'today':return ['today'];
-  case 'day':return ['day',focus.date];
+  case 'day':return [...(id==='calendar'&&focus.filter?[filters[focus.filter]??'']:[]),'day',focus.date];
   case 'task':case 'goal':return [focus.view,focus.id];
   case 'desk':return [desks[focus.desk]??''];
   case 'list':return focus.status==='all'?[focus.kind+'s']:[focus.kind+'s',focus.status];
@@ -88,8 +89,9 @@ export function workspaceHref(id:string,focus?:RouteFocus):string|null{
  if(!parseFocus(id,segments))return null;
  return (Object.hasOwn(sections,id)?'/wellness':page)+'/'+segments.join('/');
 }
-// The festival list an address opens. A linked day lists every date, so its festival is always there.
-export const festivalList=(focus:RouteFocus|null|undefined):FestivalFilter=>focus?.view==='filter'?focus.filter:focus?.view==='day'?'all':'hindu';
+// The festival list an address opens. A day without a list is an older address: it lists every date,
+// so its festival is always there.
+export const festivalList=(focus:RouteFocus|null|undefined):FestivalFilter=>focus?.view==='filter'?focus.filter:focus?.view==='day'?focus.filter??'all':'hindu';
 export type WorkspaceRoute=Readonly<{id:string;href:string;replace:boolean;focus?:RouteFocus}>;
 const overview=(replace:boolean):WorkspaceRoute=>({id:'',href:'/',replace});
 // `#/…` addresses from before real paths are still followed, then rewritten.
