@@ -14,7 +14,8 @@ export type RouteFocus=
  |Readonly<{view:'list';kind:'task'|'goal';status:PlannerStatus}>
  |Readonly<{view:'filter';filter:FestivalFilter}>
  |Readonly<{view:'apps';tab:ShortcutView;category:string|null}>
- |Readonly<{view:'profile';slug:string;range:WellnessRange}>;
+ |Readonly<{view:'profile';slug:string;range:WellnessRange}>
+ |Readonly<{view:'prompt';id:string;editing:boolean}|{view:'new-prompt'}>;
 const desks:Readonly<Record<Category,string>>={karnataka:'karnataka',national:'national',international:'international',politics:'politics',economy:'economy',technology:'technology',ai_ml:'ai-ml',sport:'sport'};
 const filters:Readonly<Record<FestivalFilter,string>>={major:'major',hindu:'hindu',other:'other',holiday:'holidays',all:'all'};
 const tabs:readonly ShortcutView[]=['all','favourites','recent','entertainment','engineering'];
@@ -25,6 +26,8 @@ const hasPeriod=(id:string)=>id==='health'||id==='health-entries';
 const named=<K extends string>(map:Readonly<Record<K,string>>,segment:string):K|null=>(Object.keys(map) as K[]).find(key=>map[key]===segment)??null;
 const calendarDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const recordId=(value:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(value);
+// Whatever a browser may be sent to in place of a record's id, so that page can say it was not found.
+const addressPart=(value:string)=>/^(?:[A-Za-z0-9_-]|%[0-9A-Fa-f]{2})+$/.test(value);
 const slugShape=(value:string)=>/^[\p{L}\p{M}\p{N}-]{1,80}$/u.test(value);
 function decoded(segment:string):string|null{try{return decodeURIComponent(segment);}catch{return null;}}
 
@@ -44,6 +47,10 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
   return {view:'apps',tab,category:third??null};
  }
  if(third!==undefined)return null;
+ if(id==='prompts'){
+  if(first==='new')return second===undefined?{view:'new-prompt'}:null;
+  return addressPart(first)&&(second===undefined||second==='edit')?{view:'prompt',id:first,editing:second!==undefined}:null;
+ }
  if(id==='productivity'){
   if(first==='today')return second===undefined?{view:'today'}:null;
   if(first==='tasks'||first==='goals'){
@@ -67,6 +74,8 @@ function focusSegments(id:string,focus:RouteFocus):string[]{
   case 'list':return focus.status==='all'?[focus.kind+'s']:[focus.kind+'s',focus.status];
   case 'filter':return [filters[focus.filter]??''];
   case 'apps':return [...(focus.tab==='all'&&focus.category!==null?[]:[focus.tab]),...(focus.category===null?[]:['category',focus.category])];
+  case 'prompt':return focus.editing?[focus.id,'edit']:[focus.id];
+  case 'new-prompt':return ['new'];
   case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(focus.range==='all'||!hasPeriod(id)?[]:[focus.range+'-days'])];
  }
 }
