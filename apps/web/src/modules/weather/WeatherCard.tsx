@@ -37,7 +37,7 @@ function Forecast({weather,now,count=8}:{weather:Weather;now:number;count?:numbe
   <div className="weather-now"><WeatherIcon code={current.code} day={current.day}/><p className="weather-temperature">{degrees(current.temperature)}<span className="weather-hidden"> Celsius</span></p>
    {today&&<Today day={today} dry={outlook.startsWith('No rain expected')}/>}
    <div><p className="weather-condition">{weatherCondition(current.code).text}</p><p>Feels like {degrees(current.feelsLike)} · Humidity {percent(current.humidity)} · Wind {Math.round(current.wind)} km/h</p><p className="weather-outlook">{outlook}</p></div></div>
-  {hours.length>0&&<ol className="weather-hours" aria-label="Next hours">{hours.map((h,i)=><li key={h.at}><span>{i===0?'Now':hourLabel(h.at)}</span><WeatherIcon code={h.code} day={h.day}/><span className="weather-hidden">{weatherCondition(h.code).text}, </span><strong>{degrees(h.temperature)}</strong><small><span className="weather-hidden">rain </span>{percent(h.rain)}</small></li>)}</ol>}
+  {hours.length>0&&<ol className="weather-hours" aria-label="Next hours" style={{'--hours-half':Math.ceil(hours.length/2)} as React.CSSProperties}>{hours.map((h,i)=><li key={h.at}><span>{i===0?'Now':hourLabel(h.at)}</span><WeatherIcon code={h.code} day={h.day}/><span className="weather-hidden">{weatherCondition(h.code).text}, </span><strong>{degrees(h.temperature)}</strong><small><span className="weather-hidden">rain </span>{percent(h.rain)}</small></li>)}</ol>}
  </div>;
 }
 const UMBRELLA:Readonly<Record<Umbrella,string>>={take:'Carry an umbrella',maybe:'An umbrella may help',no:'No umbrella needed',unknown:'Rain chances not available'};
@@ -72,7 +72,8 @@ export function WeatherPanel({reading,now,retry,troubled,lost,detail=false}:{rea
   {data?<Forecast weather={data} now={now} count={detail?24:8}/>:<div className="weather-waiting">{again}</div>}
   {detail&&data&&<><Days weather={data} now={now}/><AirSummary weather={data} now={now}/></>}
   {data&&again}
-  <footer><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo.com</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>, rounded</footer>
+  {/* Open-Meteo asks for a link beside its data wherever it is shown, so the homepage keeps the short one. */}
+  <footer>{detail?<><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo.com</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>, rounded</>:<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" aria-label="Weather data by Open-Meteo.com">Open-Meteo.com</a>}</footer>
  </section>;
 }
 // Loads after the page has drawn. The workspace owns the client, so the last good
