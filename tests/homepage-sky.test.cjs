@@ -145,7 +145,10 @@ test('holiday tags are short and untagged government dates stay in the holiday l
  for(const id of ['christmas','onam','yugadi','madhva-navami','kailpodh'])assert.ok(ids.includes(id),id);
  assert.deepEqual(['republic-day','madhva-navami','christmas'].map(id=>festivalLeave(row(id),'all')),['General holiday','Restricted holiday',null]);
  assert.deepEqual(['republic-day','madhva-navami'].map(id=>festivalLeave(row(id),'holiday')),[null,'Restricted holiday']);
- assert.equal(festivalEnglish(row('ugadi-holiday')),'Ugadi');});
+ assert.equal(festivalEnglish(row('ugadi-holiday')),'Ugadi');
+ // Leave under the festival's own name is one row that keeps both facts, and no date is named twice.
+ for(const filter of ['holiday','hindu','all']){const {earlier,upcoming}=groupFestivalYear(rows,filter,now),all=[...earlier,...upcoming].flatMap(m=>m.rows),april=all.filter(e=>e.date==='2027-04-07');
+  assert.deepEqual(april.map(e=>[e.id,e.kind,e.sources.length,festivalLeave(e,'all')]),[['yugadi','public_holiday',3,'General holiday']],filter);assert.equal(new Set(all.map(e=>e.date+festivalTitle(e))).size,all.length);}});
 test('every Hindu festival is named in Kannada, and of the other dates only four leave rows',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),hindu=rows.filter(e=>festivalMatches(e,'hindu'));
  assert.deepEqual([...KANNADA_FESTIVAL_NAMES.keys()].sort(),[...hindu.map(e=>e.id),'ugadi-holiday','mahanavami','vijaya-dashami','deepavali'].sort());
  // Kannada words only, and one name for two festivals only when they are a year apart.
