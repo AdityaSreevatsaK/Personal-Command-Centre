@@ -5,6 +5,7 @@ import type {WellnessDay,WellnessProfile} from '../../../../api/src/modules/heal
 import {HomeIcon} from '../workspace/HomeIcon';
 import {sideFacts,type SideFact} from './wellness-facts';
 import {StreakSign} from './StepStreaks';
+import {Level} from './WellnessVitals';
 import './wellness-aside.css';
 const LABELS:Readonly<Record<SideFact['kind'],string>>={weight:'Current weight',bmi:'BMI','target-weight':'Target weight',target:'Target streak',momentum:'Momentum streak'};
 // On a phone the short words are seen and the full ones are only read out.
@@ -22,8 +23,8 @@ const headingOf=(kind:SideFact['kind'],streaks:ReactNode):ReactNode=>kind==='wei
 // The date of a weight stands beside its label, and on a phone under its number.
 const under=({kind,note,brief}:SideFact):ReactNode=>kind==='weight'?note:brief&&<>{brief}{signOf(kind)&&brief.endsWith('+')&&<span className="wellness-side-steps"> steps</span>}</>;
 function FactBox({fact,heading,setupHref}:{fact:SideFact;heading:ReactNode;setupHref:string}){
- const {kind,value,short=value,unit,detail='',note,link}=fact,below=under(fact),words=<Words full={value} short={<>{short}{unit&&<span className="wellness-side-unit">{unit}</span>}</>}/>;
- return <div className="wellness-figure" data-kind={kind}><dt>{signOf(kind)}<Words full={LABELS[kind]} short={heading}/>{note&&<small>{note}</small>}</dt><dd>{link?<><span className="wellness-hidden">Not set. </span><a href={setupHref}>{words}</a></>:words}{below&&<>{' '}<small><Words full={detail} short={below}/></small></>}</dd></div>;
+ const {kind,value,short=value,unit,detail='',rating,note,link}=fact,below=under(fact),words=<Words full={value} short={<>{short}{unit&&<span className="wellness-side-unit">{unit}</span>}</>}/>;
+ return <div className="wellness-figure" data-kind={kind}><dt>{signOf(kind)}<Words full={LABELS[kind]} short={heading}/>{note&&<small>{note}</small>}</dt><dd>{link?<><span className="wellness-hidden">Not set. </span><a href={setupHref}>{words}</a></>:words}{rating&&<>{' '}<small><Level rating={rating}/></small></>}{below&&<>{' '}<small><Words full={detail} short={below}/></small></>}</dd></div>;
 }
 function SideFacts({facts,setupHref}:{facts:readonly SideFact[];setupHref:string}){
  const streaks=streakHeading(facts);

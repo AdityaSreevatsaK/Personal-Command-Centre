@@ -2,7 +2,7 @@
    from the profile switch down to the end, so nothing moves when its contents appear, and what is inside it sticks. */
 .wellness{position:relative}.wellness-side{position:absolute;grid-row:2/auto;inset:0;pointer-events:none}
 .wellness .wellness-side dl{margin:0;pointer-events:auto}.wellness .wellness-side dt{display:flex;align-items:center;gap:0 6px}.wellness-side dt svg{flex:none;color:var(--accent)}.wellness-side .wellness-side-short{display:none}.wellness .wellness-side dt small{font-size:inherit;font-weight:400;line-height:inherit}
-.wellness .wellness-side dd small{font-size:11.5px;font-weight:400;text-wrap:balance}
+.wellness .wellness-side dd small{font-size:11.5px;font-weight:400;text-wrap:balance}.wellness .wellness-side .wellness-level{display:inline-block;vertical-align:top}
 .pcc-workspace .wellness .wellness-side .wellness-side-name{display:flex;align-items:center;gap:6px;min-width:0;min-height:44px;color:var(--text);text-align:left;pointer-events:auto;transition:opacity .2s}
 .wellness-side-name>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}.wellness-side-name svg{flex:none;width:16px;height:16px;color:var(--accent);transform:rotate(-90deg)}
 /* Until the profile switch has scrolled away, the name cannot be seen or pressed. */
@@ -19,6 +19,8 @@
 }
 @media (min-width:1440px) and (max-width:1619.98px) and (min-height:660px){
  .wellness .wellness-side .wellness-figure{padding:8px 5px}.wellness .wellness-side dd{font-size:1.1rem}
+ /* The longest rating just fits. */
+ .wellness .wellness-side [data-kind=bmi]{padding-inline:0}.wellness .wellness-side .wellness-level{padding:0 4px;font-size:11px}
  .pcc-workspace .wellness .wellness-side .wellness-side-name{flex-direction:column;padding:10px 5px;font-size:1rem;text-align:center}.wellness-side-name>span:first-child{max-width:100%;-webkit-line-clamp:3}
 }
 /* Elsewhere one line sticks to the top of the window. It is above the snow and below pop-ups, settings and the phone bar. */
@@ -28,21 +30,24 @@
  .wellness-side[data-past=false] .wellness-side-line{opacity:0;pointer-events:none}.wellness .wellness-side[data-past=false] dl{pointer-events:none}.wellness-side[data-past=false] a{visibility:hidden}
  .pcc-workspace .wellness .wellness-side .wellness-side-name{padding:0;border:0;font-size:14.5px;font-weight:650;outline-offset:-2px}.wellness-side-name>span:first-child{white-space:nowrap}
  .wellness .wellness-side dl{flex:none;display:flex;gap:clamp(10px,2.4vw,32px)}.wellness .wellness-side .wellness-figure{padding:0;border:0;background:none;box-shadow:none;text-align:left}
- .wellness .wellness-side dt{gap:4px;font-size:12px;line-height:17px;white-space:nowrap}.wellness .wellness-side dd{display:block;font:650 14px/20px Inter,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}.wellness-side dd a{padding-block:6px}
+ .wellness .wellness-side dt{gap:4px;font-size:12px;line-height:17px;white-space:nowrap}.wellness .wellness-side dd{display:block;font:650 14px/20px Inter,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}.wellness-side dd a{padding-block:6px}.wellness .wellness-side .wellness-level{font-size:11.5px;line-height:16px}
  /* Keyboard focus and in-page links stop below the line, never behind it. */
  html:has(.ws-main>section:not([hidden])>.wellness>.wellness-side){scroll-padding-top:calc(60px + env(safe-area-inset-top))}
  /* It goes behind the high pressure notice and anything being filled in, not over them. */
  .wellness-again:not(:empty),.wellness form.wellness-panel,.wellness-panel:has(form),.wellness-import{position:relative;z-index:4}
 }
 /* With less room only the short words are seen, and the streaks share one heading. The third row holds the date of an old weight,
-   the BMI rating and the steps each streak counts. The full words stay for screen readers. */
+   the BMI rating, which may reach into the gap as nothing stands to its right, and the steps each streak counts. The full words stay
+   for screen readers. */
 @media(max-width:1199.98px){
  .wellness .wellness-side dl{display:grid;padding-block:3px;grid-template-columns:repeat(5,auto);gap:0 clamp(6px,2vw,20px)}.wellness-side .wellness-figure{display:contents}
  .wellness-side dt{grid-row:1}.wellness-side dd{grid-row:2}.wellness-side [data-kind=momentum] dt{grid-column:4/6}
  .wellness-side :is(.wellness-side-full,dt small,[data-kind=target] dt){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.wellness-side .wellness-side-short{display:inline}.wellness-side dt>svg{display:none}
- .wellness .wellness-side dt{line-height:16px}.wellness .wellness-side dd{line-height:18px}.wellness .wellness-side dd small{display:block;font-size:11px;line-height:14px}.wellness-side dd a{margin-inline:-3px;padding-inline:3px}
+ .wellness .wellness-side dt{line-height:16px}.wellness .wellness-side dd{line-height:18px}.wellness .wellness-side dd small{display:block;font-size:11px;line-height:14px}.wellness-side dd a{margin-inline:-3px;padding-inline:3px}.wellness .wellness-side .wellness-level{max-width:none;margin-right:-8px;padding:0 6px;font-size:11px;line-height:13px}
 }
-@media(max-width:479.98px){.wellness-side-line{padding-inline:10px}.wellness .wellness-side dd{font-size:13px}.wellness-side :is(.wellness-side-steps,[data-kind=bmi] small .wellness-side-short){display:none}}
+/* A phone has no room for the rating, so only its colour is seen, as a dot made of the outline. The word is still read out, and
+   seen under the Weight graph. */
+@media(max-width:479.98px){.wellness-side-line{padding-inline:10px}.wellness .wellness-side dd{font-size:13px}.wellness-side-steps{display:none}.wellness .wellness-side .wellness-level{box-sizing:border-box;width:10px;height:10px;padding:0;border-width:5px;vertical-align:middle;overflow:hidden;white-space:nowrap}}
 @media(max-width:389.98px){.wellness-side-unit{display:none}}
 @media(max-width:359.98px){.wellness-side-line{column-gap:8px}.wellness-side .wellness-side-name svg{display:none}}
 @media print{.wellness-side{display:none}}

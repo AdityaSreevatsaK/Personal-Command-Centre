@@ -435,9 +435,9 @@ test('the line under each graph states saved facts, names an older day and links
  a.deepEqual(weight([day('2026-12-01',{weightG:64000}),day('2026-12-20',{steps:1})],body(1700,62000)),['Last weighed on 1 Dec 2026','BMI 22.1, Healthy','2 kg above target']);
  a.deepEqual(weight([day('2026-12-20',{steps:1})],body(1700,62000)),['Add a weight to see BMI','Target 62 kg']);
  const walked=dates=>dates.map(date=>day('2026-12-'+date,{steps:8000})),steps=(days,target=8000)=>said(stepFacts(days,target,today));
- a.deepEqual(steps(walked(['10','11','12','23'])),['Target streak: 1 day in a row at 8,000+ steps','Longest: 3 days']);
- a.deepEqual(steps(walked(['10','11'])),['Target streak up to 11 Dec 2026: 2 days in a row at 8,000+ steps','Longest: 2 days']);
- a.deepEqual([steps(walked(['23']),9000),steps(walked(['23']),null),steps(weighed(64000))],[['Target streak: 0 days in a row at 9,000+ steps','Longest: none yet'],['> Set a step target to see your streak'],['Target 8,000 steps a day']]);
+ a.deepEqual(steps(walked(['10','11','12','23'])),['Target streak: 1 day in a row of 8,000+ steps','Longest: 3 days']);
+ a.deepEqual(steps(walked(['10','11'])),['Target streak up to 11 Dec 2026: 2 days in a row of 8,000+ steps','Longest: 2 days']);
+ a.deepEqual([steps(walked(['23']),9000),steps(walked(['23']),null),steps(weighed(64000))],[['Target streak: 0 days in a row of 9,000+ steps','Longest: none yet'],['> Set a step target to see your streak'],['Target 8,000 steps a day']]);
  const own={rbsRange:range(80,140),ranges:{fbs:range(80,110),pp:range(100,130),bp:{systolic:range(100,130),diastolic:range(65,84)}}},sugar=(days,mine=own)=>said(sugarFacts(days,mine,from,today)),pressure=(systolic,diastolic,mine=own,date='2026-12-20')=>said(pressureFacts([day(date,{systolic,diastolic})],mine,from,today));
  a.deepEqual([sugar([day('2026-12-20',{fbs:110,pp:100})]),sugar([day('2026-12-20',{fbs:95})]),sugar([])],[['All latest readings in your range'],['Latest reading in your range'],[]]);
  a.deepEqual(sugar([day('2026-12-02',{pp:120}),day('2026-12-20',{fbs:95})]),['Latest Post meal (PP), 2 Dec 2026: 120 mg/dL, Good','All latest readings in your range']);
@@ -464,11 +464,11 @@ test('the facts beside the graphs are the last weight, its BMI, both targets and
  // Early in January a day in December needs no year.
  a.deepEqual(side([day('2026-12-28',61000,12000)],own,'2027-01-05'),['61 kg (61), 28 Dec','21.1','62 kg (62)','1 day (1), to 28 Dec','1 day (1), to 28 Dec']);
  // The small text gives the person's own number, and never rounds it up to one that is not yet a day on target.
- const small=(days,targetSteps)=>sideFacts(days,{...own,targetSteps},today).map(({detail,brief})=>detail&&detail+' | '+brief).filter(Boolean),momentum='in a row of 10,000+ steps | 10k+';
- a.deepEqual([small(walked,10480),small(walked,800),small([],12000)],[['Healthy | Healthy','in a row at your target, 10,480+ steps | 10.48k+',momentum],['Healthy | Healthy','in a row at your target, 800+ steps | 800+',momentum],['days in a row at your target, 12,000+ steps | 12k+','days '+momentum]]);
+ const small=(days,targetSteps)=>sideFacts(days,{...own,targetSteps},today).map(({detail,brief,rating})=>rating?rating.level+' | '+rating.label:detail&&detail+' | '+brief).filter(Boolean),momentum='in a row of 10,000+ steps | 10k+';
+ a.deepEqual([small(walked,10480),small(walked,800),small([],12000)],[['good | Healthy','in a row of 10,480+ steps | 10.48k+',momentum],['good | Healthy','in a row of 800+ steps | 800+',momentum],['days in a row of 12,000+ steps | 12k+','days '+momentum]]);
  // The lines under the graphs give the same BMI and Target streak.
  a.equal(weightFacts(walked,own,'2026-12-18',today)[0].text,'BMI 22.2, Healthy');
- for(const days of [walked,[day('2026-12-20',null,12000)]]){const {value,note}=sideFacts(days,own,today)[3];a.equal(stepFacts(days,own.targetSteps,today)[0].text,'Target streak'+(note?' up to '+note.slice(3)+' 2026':'')+': '+value+' in a row at 12,000+ steps');}
+ for(const days of [walked,[day('2026-12-20',null,12000)]]){const {value,note}=sideFacts(days,own,today)[3];a.equal(stepFacts(days,own.targetSteps,today)[0].text,'Target streak'+(note?' up to '+note.slice(3)+' 2026':'')+': '+value+' in a row of 12,000+ steps');}
 });
 test('the doctor sheet lists every reading in the chosen dates, both ends included, and nothing outside them',()=>{
  const start=Date.parse('2026-01-01'),days=Array.from({length:400},(_,i)=>({date:new Date(start+i*86400000).toISOString().slice(0,10),weightG:i%2?60000+i:null,steps:i%5?null:i,...(i%3?{}:{fbs:100+i}),...(i%4?{}:{systolic:120,diastolic:40+i%100})}));
