@@ -48,10 +48,10 @@ test('what is sent is the date shown, and never one that was taken off or has pa
  assert.equal(typedTaskCommand(task,Date.parse('2026-12-25T17:00:00+05:30')),null);
  assert.equal(typedTaskCommand(typedTask('tomorrow',NO_CHOICE,noon),noon),null,'a date alone is not a task');
 });
-test('a task without a date is said to be in the planner only',()=>{
+test('a saved task is said to be under its homepage tab, and one without a date in the planner only',()=>{
  const message=text=>addedMessage(typedTaskCommand(typedTask(text,NO_CHOICE,noon),noon),noon);
- assert.equal(message('dentist Friday 5pm'),'Added “dentist”, due Fri 25 Dec, 5:00 pm.');
- assert.equal(message('pay rent by 1 Jan'),'Added “pay rent”, due Fri 1 Jan 2027.');
+ assert.equal(message('dentist Friday 5pm'),'Added “dentist”, due Fri 25 Dec, 5:00 pm. It is under Tomorrow on the homepage.');
+ assert.equal(message('pay rent by 1 Jan'),'Added “pay rent”, due Fri 1 Jan 2027.');assert.match(message('dentist 31 Dec'),/ under Next 7 days on the homepage\.$/);
  assert.match(message('monthly report'),/planner only/);
 });
 const {findItems,find,findEntries,searchedText,sourceTrouble}=require('../.build/apps/web/src/modules/workspace/finder.js');

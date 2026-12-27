@@ -1,4 +1,4 @@
-import React,{useEffect,useId,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
+import React,{useEffect,useId,useRef,useState,useSyncExternalStore,type KeyboardEvent,type ReactNode} from 'react';
 import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
 import {beforeToday,indiaDateKey,type DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
 import {formatPlannerDeadline,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
@@ -50,7 +50,7 @@ export function useFirstTask(id:string|undefined,tasks:TaskActions|undefined,dat
  return answer?.id===id?answer:{id,item:null};
 }
 function DayCounts({totals:{carried,open,done,cleared}}:{totals:DayTotals}){
- return <p className="home-priority-counts">{carried>0&&<span><strong>{carried}</strong> carried over</span>}{cleared?<span className="home-all-done"><HomeIcon name="sun"/><strong>All done</strong></span>:done>0?<span><strong>{done} of {done+open}</strong> done</span>:<span><strong>{open-carried}</strong> due today</span>}</p>;
+ return <p className="home-priority-counts">{carried>0&&<span className="home-carried"><strong>{carried}</strong> carried over</span>}{cleared?<span className="home-all-done"><HomeIcon name="sun"/><strong>All done</strong></span>:done>0?<span><strong>{done} of {done+open}</strong> done</span>:<span><strong>{open-carried}</strong> due today</span>}</p>;
 }
 const Tick=()=><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>;
 // The day goes without saying in Today and Tomorrow, so only a time is given there.
@@ -85,21 +85,34 @@ function Repeats({rows,named}:{rows:readonly RepeatRow[];named:boolean}){
  return <ul className="home-due-repeats" aria-label="Coming up again">{rows.map(({id,title,due,repeat})=><li key={id}><a href={workspaceHref('productivity',{view:'task',id})!}><span aria-hidden="true">↻</span> <strong>{plainTitle(title)}</strong> <small>{[...(named?[shortDay(indiaDateKey(Date.parse(due)))]:[]),...(isDateOnlyDeadline(due)?[]:[clockTime(due)]),describeSeries(repeat).replace(/^R/,'r')].join(', ')}</small></a></li>)}</ul>;
 }
 const REPEATS=6;
-function DueSection({title,href,group:{from,to,rows,unlisted,repeats,festivals,again},empty,children,...list}:ListProps&Readonly<{title:string;href?:string|undefined;group:DueGroup;empty:string|null;children?:ReactNode}>){
- const id=useId(),[all,setAll]=useState(false),held=rows.filter(row=>row.extra),events=held.filter(row=>row.kind==='event').length,shown=all?rows:rows.filter(row=>!row.extra);
+function DuePanel({id,hidden,href,group:{from,to,rows,unlisted,repeats,festivals,again},empty,children,...list}:ListProps&Readonly<{id:string;hidden:boolean;href:string|undefined;group:DueGroup;empty:string;children?:ReactNode}>){
+ const [all,setAll]=useState(false),held=rows.filter(row=>row.extra),events=held.filter(row=>row.kind==='event').length,shown=all?rows:rows.filter(row=>!row.extra);
  const few=repeats.length<=REPEATS+1?repeats:repeats.slice(0,REPEATS),extra=held.length+repeats.length-few.length;
- return <section className="home-due" aria-labelledby={id}><div className="home-due-heading"><h4 id={id}>{href?<a href={href}>{title}</a>:title}</h4><small>{from===to?shortDay(from):shortDay(from)+' to '+shortDay(to)}</small>{festivals.map(({id,title,date})=><a key={id} className="home-due-festival" href={workspaceHref('calendar',{view:'day',date})!}>{from!==to&&shortDay(date)+': '}<FestivalNames names={[title]}/></a>)}{children}</div>
-  {shown.length>0?<PriorityList rows={shown} named={from!==to} {...list}/>:empty!==null&&unlisted===0&&repeats.length===0&&<p>{again?'Nothing more here, apart from tasks that repeat.':empty}</p>}
+ return <div className="home-due" role="tabpanel" id={id+'-panel'} aria-labelledby={id} tabIndex={0} hidden={hidden}><div className="home-due-day">{href?<a className="home-due-date" href={href}>{shortDay(from)}<span className="home-hidden"> in your planner</span></a>:<span className="home-due-date">{from===to?shortDay(from):shortDay(from)+' to '+shortDay(to)}</span>}{festivals.map(({id,title,date})=><a key={id} className="home-due-festival" href={workspaceHref('calendar',{view:'day',date})!}>{from!==to&&shortDay(date)+': '}<FestivalNames names={[title]}/></a>)}{children}</div>
+  {shown.length>0?<PriorityList rows={shown} named={from!==to} {...list}/>:unlisted===0&&repeats.length===0&&<p>{again?'Nothing more here, apart from tasks that repeat.':empty}</p>}
   {repeats.length>0&&<Repeats rows={all?repeats:few} named={from!==to}/>}
   {extra>0&&<button type="button" className="home-due-more" aria-expanded={all} onClick={()=>setAll(!all)}>{all?'Show fewer':'Show '+extra+' more'+(events===0?'':events===extra?(events===1?' event':' events'):', '+events+' of them '+(events===1?'an event':'events'))}</button>}
-  {unlisted>0&&<p><a href={workspaceHref('productivity')!}>{unlisted} more in your planner</a></p>}</section>;
+  {unlisted>0&&<p><a href={workspaceHref('productivity')!}>{unlisted} more in your planner</a></p>}</div>;
 }
-// Without `totals` the planner has not answered. Only days with an event are then shown, and nothing is said to be free.
-export function DueList({groups:{today,tomorrow,week},totals,planner,...list}:ListProps&Readonly<{groups:DueGroups;totals:DayTotals|null;planner:boolean}>){
- const shown=(group:DueGroup)=>totals!==null||group.rows.length>0,empty=(text:string)=>totals&&text,link=(focus:Parameters<typeof workspaceHref>[1])=>planner?workspaceHref('productivity',focus)!:undefined;
- return <>{shown(today)&&<DueSection {...list} title="Today" href={link({view:'today'})} group={today} empty={empty('Nothing due today, and nothing carried over.')}>{totals&&<DayCounts totals={totals}/>}</DueSection>}
-  {shown(tomorrow)&&<DueSection {...list} title="Tomorrow" href={link({view:'day',date:tomorrow.from})} group={tomorrow} empty={empty('Nothing due tomorrow.')}/>}
-  {shown(week)&&<DueSection {...list} title="Next 7 days" group={week} empty={empty('Nothing more due in the next 7 days.')}/>}</>;
+export type DueDay=keyof DueGroups;
+const TABS:readonly (readonly [DueDay,string,string])[]=[['today','Today','Nothing due today, and nothing carried over.'],['tomorrow','Tomorrow','Nothing due tomorrow.'],['week','Next 7 days','Nothing more due in the next 7 days.']];
+// Open tasks and goals, like the other counts on this page. Events are counted only where nothing
+// else is open, so that such a day does not look free.
+function tabCount({rows,unlisted}:DueGroup,answered:boolean,now:number):string|null{
+ const open=rows.filter(row=>row.kind!=='event'&&row.doneAt===null).length+unlisted,events=rows.filter(row=>row.kind==='event'&&(row.event.allDay||Date.parse(row.event.end)>now)).length;
+ return events>0&&open===0?events+(events===1?' event':' events'):answered?open+' open':null;
+}
+// Without `totals` the planner has not answered. Its tasks are then neither counted nor said to be done.
+export function DueTabs({groups,totals,planner,day,onDay,...list}:ListProps&Readonly<{groups:DueGroups;totals:DayTotals|null;planner:boolean;day:DueDay;onDay:(day:DueDay)=>void}>){
+ const base=useId(),links:Partial<Record<DueDay,string>>=planner?{today:workspaceHref('productivity',{view:'today'})!,tomorrow:workspaceHref('productivity',{view:'day',date:groups.tomorrow.from})!}:{};
+ const move=(event:KeyboardEvent<HTMLElement>,index:number)=>{
+  const last=TABS.length-1,to=event.altKey||event.ctrlKey||event.metaKey?undefined:({ArrowRight:index===last?0:index+1,ArrowLeft:index===0?last:index-1,Home:0,End:last} as Partial<Record<string,number>>)[event.key];
+  if(to===undefined)return;
+  event.preventDefault();onDay(TABS[to]![0]);event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role=tab]')[to]?.focus();
+ };
+ return <><div className="home-due-tabs" role="tablist" aria-label="Days">{TABS.map(([key,title],index)=>{const count=tabCount(groups[key],totals!==null,list.now);
+   return <button key={key} type="button" role="tab" id={base+key} aria-selected={day===key} aria-controls={base+key+'-panel'} tabIndex={day===key?0:-1} onClick={()=>onDay(key)} onKeyDown={event=>move(event,index)}>{title}{count&&<> <small>{count}{key==='today'&&totals!==null&&totals.carried>0&&<> <span className="home-carried"><b>{totals.carried}</b><span> carried over</span></span></>}</small></>}</button>;})}</div>
+  {TABS.map(([key,,empty])=><DuePanel key={key} {...list} id={base+key} hidden={day!==key} href={links[key]} group={groups[key]} empty={totals?empty:'No calendar events here.'}>{key==='today'&&totals&&<DayCounts totals={totals}/>}</DuePanel>)}</>;
 }
 // Confirmed changes are only spoken, because the row already shows them. Anything else is said in words and stays.
 export function TaskNotice({tasks,state:{phase,title:stored,last,unknown,unreached},cleared}:{tasks:TaskActions;state:TaskActionState;cleared:boolean}){
