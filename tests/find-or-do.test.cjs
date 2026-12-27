@@ -48,10 +48,10 @@ test('what is sent is the date shown, and never one that was taken off or has pa
  assert.equal(typedTaskCommand(task,Date.parse('2026-12-25T17:00:00+05:30')),null);
  assert.equal(typedTaskCommand(typedTask('tomorrow',NO_CHOICE,noon),noon),null,'a date alone is not a task');
 });
-test('a task without a date is said to be in the planner only',()=>{
+test('a saved task is said to be under its homepage tab, and one without a date in the planner only',()=>{
  const message=text=>addedMessage(typedTaskCommand(typedTask(text,NO_CHOICE,noon),noon),noon);
- assert.equal(message('dentist Friday 5pm'),'Added “dentist”, due Fri 25 Dec, 5:00 pm.');
- assert.equal(message('pay rent by 1 Jan'),'Added “pay rent”, due Fri 1 Jan 2027.');
+ assert.equal(message('dentist Friday 5pm'),'Added “dentist”, due Fri 25 Dec, 5:00 pm. It is under Tomorrow on the homepage.');
+ assert.equal(message('pay rent by 1 Jan'),'Added “pay rent”, due Fri 1 Jan 2027.');assert.match(message('dentist 31 Dec'),/ under Next 7 days on the homepage\.$/);
  assert.match(message('monthly report'),/planner only/);
 });
 const {findItems,find,findEntries,searchedText,sourceTrouble}=require('../.build/apps/web/src/modules/workspace/finder.js');
@@ -68,9 +68,11 @@ test('the box finds each kind of thing by its words, and allows one slip',()=>{
  const first=text=>{const item=find(items,text)[0];return item&&[item.kind,item.title,item.detail,item.href];};
  assert.deepEqual(first('dentist'),['task','Dentist forms','Task, Thu 24 Dec','/planner/task/t1']);
  assert.deepEqual(first('mail'),['app','Sample Mail','Application','https://mail.example.invalid/']);
- assert.deepEqual(first('sankranthi'),['festival','Makara Sankranti','Festival, Fri 15 Jan 2027','/festivals/day/2027-01-15']);
+ for(const name of ['sankranthi','Makara Sankranti','ಸಂಕ್ರಾಂತಿ','ಮಕರಸಂಕ್ರಾಂತಿ'])assert.deepEqual(first(name),['festival','ಮಕರ ಸಂಕ್ರಾಂತಿ','Festival, Fri 15 Jan 2027','/festivals/day/2027-01-15'],name);
  assert.deepEqual(first('badminton'),['event','Badminton','Event, Sat 26 Dec, 7:00 am','/calendar']);
  assert.equal(find(items,'badminton').length,1,'a repeating event is listed once');assert.equal(first('christmas eve'),undefined,'a past festival is left out');
+ const linked=findItems({pages:[],directory:null,festivals:[],events:[],priorities:projectDailyPriorities([record('t2','Order the [samples](https://shop.example.com/oak)','2026-12-24T18:29:59.999Z')],noon)},noon);
+ assert.equal(find(linked,'shop.example.com')[0]?.title,'Order the samples','by the address inside its link');
  assert.deepEqual(first('wether'),['page','Weather','Page','/weather']);assert.equal(first('weather zzz'),undefined,'every word must match');
 });
 test('Enter never adds a task while what was typed may still be loading',()=>{

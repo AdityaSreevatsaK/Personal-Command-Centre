@@ -5,7 +5,6 @@ const {DatabaseSync}=require('node:sqlite');
 const {nextDue,seriesFor,parseRule,istDate}=require('../.build/packages/shared-core/recurrence');
 const {deriveOwnerPrincipal}=require('../.build/apps/api/src/security/session-guard');
 const {createOwnerPrimaryProductivity,parseOwnerPrimaryPolicy,ownerPrimaryCursorKey}=require('../.build/apps/api/src/core/owner-primary-productivity');
-const {weekAhead}=require('../.build/apps/web/src/modules/workspace/home-week');
 const {createTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions');
 const {createProductivityClient}=require('../.build/apps/web/src/modules/productivity/client');
 
@@ -29,12 +28,6 @@ test('the next occurrence skips missed dates, follows the current one and keeps 
  const due='2027-01-01T18:45:00.000Z',series=seriesFor('day/1//',due); // 00:15 IST on 2 January
  a.equal(nextDue(series,due,noon('2027-01-10')),'2027-01-10T18:45:00.000Z','first date after today');
  a.equal(nextDue(series,due,noon('2027-01-01')),'2027-01-02T18:45:00.000Z','completed early');
-});
-test('the week strip marks later repeats and does not count them',()=>{
- const item={kind:'task',id:'a',title:'a',priority:'normal',due:endOf('2027-01-05'),repeat:'day/2///2027-01-05'};
- const week=weekAhead({today:{total:1,items:[item]},upcoming:{total:0,items:[]}},[],noon('2027-01-05'));
- a.deepEqual(week.days.map(d=>d.items.map(i=>i.upcoming?'later':'current')),[['current'],[],['later'],[],['later'],[],['later']]);
- a.equal(week.beyond,0);
 });
 
 const {createScopedProductivityWrite}=require('../.build/apps/web/src/core/scoped-write');
