@@ -13,6 +13,7 @@ import {WellnessRecords} from './WellnessRecords';
 import {WellnessEntries} from './WellnessEntries';
 import {WellnessSetup} from './WellnessSetup';
 import {PressureNotice} from './WellnessVitals';
+import {WellnessAside} from './WellnessAside';
 import {WellnessMedicalPanel} from './WellnessMedicalPanel';
 import {WorkoutCardSlot} from './WorkoutCardSlot';
 import type {WorkoutsEntry} from './workouts-entry';
@@ -75,7 +76,7 @@ export function NoProfile({profiles,slugs,href}:{profiles:readonly WellnessProfi
 }
 export function WellnessPage({client,workouts,page}:{client:WellnessClient;workouts?:WorkoutsEntry;page:Page}){
  const address=(profile:string,period:WellnessRange=range,shown:Page=page)=>workspaceHref(PAGES[shown],{view:'profile',slug:profile,range:period});
- const {version,write,attempt,retry,overview,profiles,slugs,range,wait,missing,selected,id,slug}=usePerson(client,(profile,period)=>address(profile,period)),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false));
+ const {version,write,attempt,retry,overview,profiles,slugs,range,wait,missing,selected,id,slug}=usePerson(client,(profile,period)=>address(profile,period)),people=useRef<HTMLDivElement>(null),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false));
  const days=useReading<WellnessDays>(id?signal=>client.days(id,signal):null,page!=='medical'?id:null,version,attempt),medical=useReading<WellnessMedical>(id?signal=>client.medical(id,signal):null,page==='medical'?id:null,version,attempt);
  if(overview.data?.state==='unavailable')return <WellnessUnavailable retry={retry}/>;
  if(!overview.data||wait)return <div className="wellness">{overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>}</div>;
@@ -87,7 +88,8 @@ export function WellnessPage({client,workouts,page}:{client:WellnessClient;worko
  return <div className="wellness"><header className="wellness-head"><div><h2>{title}</h2><p>{about}</p></div>{page!=='records'&&<a className="wellness-link" href={slug?address(slug,'all','records')!:workspaceHref('health')!}>Back to Wellness</a>}</header>
   <WriteNotice client={client} write={write}/>
   {missing?<NoProfile profiles={profiles} slugs={slugs} href={profile=>address(profile)!}/>:!selected?<div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="wellness"/></span><h3>Name the first profile</h3><p>Wellness keeps two separate profiles. Names and records are encrypted before they are stored.</p><ProfileForm slot={1} busy={busy} onSave={name=>saveName(1,name)}/></div>:<>
-   <div className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><ViewLink key={profile.id} href={address(slugs.get(profile.id)!)!} selected={profile.id===selected.id} onSelect={()=>{setAdding(false);client.choose(profile.id);}}>{profile.name}</ViewLink>)}</div>{free&&<button type="button" className="wellness-quiet" disabled={busy} onClick={()=>setAdding(true)}>Add second profile</button>}</div>
+   <div ref={people} className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><ViewLink key={profile.id} href={address(slugs.get(profile.id)!)!} selected={profile.id===selected.id} onSelect={()=>{setAdding(false);client.choose(profile.id);}}>{profile.name}</ViewLink>)}</div>{free&&<button type="button" className="wellness-quiet" disabled={busy} onClick={()=>setAdding(true)}>Add second profile</button>}</div>
+   <WellnessAside profile={selected} days={page==='records'&&shown?shown.data.days:null} today={today} setupHref={address(slug!,'all','setup')!} people={people}/>
    {adding&&free&&<div className="wellness-panel"><ProfileForm slot={free} busy={busy} onSave={name=>saveName(free,name)} onCancel={()=>setAdding(false)}/></div>}
    {reading.failure&&<Failed reason={reading.failure} retry={retry}/>}
    {page!=='medical'&&<PressureNotice days={days.data?.days??[]} own={selected} today={today}/>}
