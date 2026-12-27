@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useMemo,useState,useSyncExternalStore,type CSSProperties,type ReactNode} from 'react';
+import React,{useCallback,useEffect,useState,useSyncExternalStore,type CSSProperties,type ReactNode} from 'react';
 import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
 import {formatPlannerDeadline,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
 import type {QuickAdd} from '../productivity/quick-add';
@@ -11,7 +11,7 @@ import type {TaskActions} from '../productivity/task-actions';
 import {EveningPanel,useEvening} from './EveningClose';
 import type {EveningClose} from './evening-close';
 import {greetingAt,greetingEms,skyAt,type SkyStyle} from './sky-model';
-import {upcomingFestivals} from './home-briefing';
+import {useHomeFestivals} from './home-festivals';
 import type {HomeShortcuts} from './home-shortcuts';
 import {useSteadyHeight,useTroubled} from './home-loading';
 import {calendarNotice} from '../calendar/CalendarViews';
@@ -64,16 +64,15 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const lines=plannerLines(reading,{expired,troubled,asOf:summary?formatPlannerTime(summary.observedAt):''});
  const sky=skyAt(now),next=data?[...data.today.items,...data.upcoming.items].find(item=>Date.parse(item.due)>now):undefined;
  const today=indiaDateKey(now),greeting=greetingAt(now)+(displayName?', '+displayName:'')+'.';
- // The card shows the first three.
- const festivals=useMemo(()=>news.data?upcomingFestivals(news.data,Date.parse(today+'T12:00:00+05:30'),7):[],[news.data,today]);
+ const festivals=useHomeFestivals(briefing,news.data,today);
  const events=useCalendar(calendar),billsLine=useBillsLine(bills,settled);
  // The list fills in once, when the planner, calendar and festivals have all answered, so that no
  // row moves under a finger. After the planner has, a slower one is waited for only briefly, and
  // a list already shown stays.
- const checking=data===null&&pending&&!lines.card,partial=news.data===null&&news.pending&&!newsTroubled||events.state==='loading';
+ const checking=data===null&&pending&&!lines.card,partial=news.data===null&&news.pending&&!newsTroubled||festivals.waiting||events.state==='loading';
  const late=useWorthSaying(!partial,false,checking?null:LIST_WAIT_MS),[listed,setListed]=useState(false),waiting=checking||partial&&!late&&!listed;
  useEffect(()=>{if(!waiting)setListed(true);},[waiting]);
- const groups=dueGroups(data,data?changes.results:[],now,first,{events:events.data?.events,festivals:news.data?.calendar.data??[]}),notice=calendarNotice(events);
+ const groups=dueGroups(data,data?changes.results:[],now,first,{events:events.data?.events,festivals:festivals.rows}),notice=calendarNotice(events);
  // Without a planner answer the calendar's events are still shown, under what is said about the planner.
  const [day,setDay]=useState<DueDay>('today'),eventsOnly=!data&&!waiting&&[groups.today,groups.tomorrow,groups.week].some(group=>group.rows.length>0),list=(eventsOnly||data&&totals)&&<DueTabs groups={groups} totals={data&&totals} planner={port!==undefined} day={day} onDay={setDay} tasks={tasks} state={changes} now={now}/>;
  // Calendar events and the bills line join the planner column later, so it holds its height for them too.
@@ -81,7 +80,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const holding=data===null||waiting||events.state==='loading'||billsLine.waiting,finished=!holding&&!pending&&!failure&&day==='today';
  const column=useSteadyHeight<HTMLDivElement>('planner',holding,finished),card=useSteadyHeight('today',holding,finished);
  // Two columns end the second one with the festivals and the apps; one column keeps them after News.
- const wide=useSyncExternalStore(onColumns,twoColumns),festivalCard=briefing&&(festivals.length>0||news.pending&&news.data===null)&&<div className="home-column home-festival-column"><Festivals festivals={festivals.slice(0,3)} now={now} image={festivalImage} pending={news.pending}/></div>;
+ const wide=useSyncExternalStore(onColumns,twoColumns),festivalCard=briefing&&(festivals.upcoming.length>0||festivals.allHidden||festivals.waiting||news.pending&&news.data===null)&&<div className="home-column home-festival-column"><Festivals festivals={festivals.upcoming} now={now} image={festivalImage} pending={news.pending||festivals.waiting} allHidden={festivals.allHidden}/></div>;
  const side=Boolean(weather||wide&&festivalCard),apps=shortcuts&&<Shortcuts port={shortcuts} quiet={settled&&!news.pending}/>;
  return <section className="home-overview" aria-label="Dashboard overview" data-overview={!port?'not-connected':pending?'loading':!data?'unavailable':failure?'stale':'ready'}>
   <div className="home-greeting" data-sky={style==='calm'?'calm':'living'} data-phase={sky.phase}>{style!=='calm'&&<SkyScene now={now} still={style==='still'} weather={forecast} onPreview={preview.set}/>}
