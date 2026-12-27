@@ -1,6 +1,6 @@
 import {BILL_COUNTS_PATH,BILL_LIMITS,BILLS_PATH,billCounts,billsDocument,decodeBillCounts,decodeBills,documentBytes,holdsCardNumber,type BillCounts,type BillsDocument,type BillsReply} from '../../../../../packages/shared-core/bills';
 import {istDate} from '../../../../../packages/shared-core/recurrence';
-import {ReadError} from '../../core/scoped-read';
+import {noAnswer,ReadError} from '../../core/scoped-read';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createResilientRead,createStore,type ResilientRead,type Store} from '../workspace/resilient-read';
 import {emptyBills} from './bills-model';
@@ -40,7 +40,7 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
  }
  // A failed Undo is offered again, since only `last` still holds the earlier version. It cannot apply twice: it names the revision it replaces.
  function failed(command:Pending,phase:'refused'|'full'|'changed',text:string){pending=null;if(command.undo||phase==='changed')last=null;say(phase,text,last!==null);command.done(false);}
- async function send({expected,after}:Pending):Promise<number|'refused'|'full'|'changed'|'lost'>{
+ async function send({expected,after}:Pending):Promise<number|'refused'|'full'|'changed'|'lost'|'unreached'>{
   let sent=false;
   try{
    const signal=AbortSignal.timeout(WRITE_TIMEOUT);
@@ -52,7 +52,7 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
    if(r.status===412)return 'changed';if(r.status===409)return 'full';if(r.status>=400&&r.status<500)return 'refused';
    const reply:unknown=r.ok?await r.json():null,revision=object(reply)&&object(reply.data)?reply.data.revision:null;
    return revision===(expected??0)+1?revision:'lost';
-  }catch{return sent?'lost':'refused';}
+  }catch(error){return sent?'lost':noAnswer(error)?'unreached':'refused';}
  }
  // Reads what is stored and compares it with what was sent.
  async function settle(command:Pending,lost:boolean){
@@ -81,6 +81,11 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
     if(typeof result==='number')return saved(command,result);
     if(result==='full')return failed(command,'full',full);
     if(result==='refused')return failed(command,'refused','That was not saved. Try again.');
+    // The session check had no answer, so nothing was sent and an earlier Undo still holds.
+    if(result==='unreached'){
+     pending=null;say('refused','The server could not be reached, so that was not '+(command.undo?'saved. Try again.'+(last?' The change before it can still be undone.':''):'undone. Try again.'),last!==null);
+     return command.done(false);
+    }
     return settle(command,result==='lost');
    });
   });

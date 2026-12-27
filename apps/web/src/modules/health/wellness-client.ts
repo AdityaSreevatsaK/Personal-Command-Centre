@@ -2,6 +2,7 @@
 // never in storage, a URL, a log or the homepage.
 import {opaque,revision} from '../../../../api/src/modules/health/domain';
 import {decodeDay,decodeMedical,decodeProfileContent,exact,rangeKeys,MAX_COMMAND_BYTES,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile,type WellnessReceipt} from '../../../../api/src/modules/health/wellness';
+import {noAnswer} from '../../core/scoped-read';
 import {boundedJson} from '../workspace/session-client';
 import {showToast} from '../../core/toast-store';
 import {featureTransport,readData,type FeatureSession} from '../workspace/feature-read';
@@ -74,9 +75,9 @@ export function createWellnessClient(session:FeatureSession,instanceKey:string,t
     const key=newKey(),{status,data}=await send(WELLNESS_PATH,'PUT',key,()=>{sent=true;original=key;},body),refusal=refusals[status];
     if(refusal){original=null;settle({phase:'refused',notice:refusal},status!==400);return null;}
     const receipt=decodeReceipt(data);original=null;settle({phase:'idle',notice:'Saved.'},true);return receipt;
-   }catch{
+   }catch(error){
     if(sent)settle({phase:'unconfirmed',notice:'This change may or may not have been saved. It has not been sent again.'},false);
-    else settle({phase:'refused',notice:'Not sent. The session could not be verified.'},false);
+    else settle({phase:'refused',notice:noAnswer(error)?'Not saved. The server could not be reached. Try again.':'Not sent. The session could not be verified.'},false);
     return null;
    }
   },

@@ -5,6 +5,7 @@ const {createPrivateRecordBox,MAX_PRIVATE_RECORD_BYTES}=require('../.build/apps/
 const {createBillsRoute}=require('../.build/apps/api/src/modules/library/bills-route');
 const model=require('../.build/apps/web/src/modules/bills/bills-model'),{createBills,SETTLED_MS,withoutOldFinance}=require('../.build/apps/web/src/modules/bills/bills-client');
 const {BILL_LIMITS,BILLS_PATH,billCounts,billsDocument,decodeBillCounts,decodeBills,documentBytes,looksLikeCardNumber,nextBillDate}=require('../.build/packages/shared-core/bills');
+const {ReadError}=require('../.build/apps/web/src/core/scoped-read');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8');
 const TODAY='2026-12-24',NOW=Date.parse(TODAY+'T09:00:00+05:30');
 const bill=(id,due,more={})=>({id,name:'Sample '+id,category:'Home',method:'bank',amount:45000,unit:'month',every:1,lastDay:false,start:due,due,decideDays:null,decidedFor:null,state:'active',note:'',paid:[],...more});
@@ -73,9 +74,9 @@ test('dates keep their month end and leap day, and paying late still moves by on
  a.equal(billsDocument(doc(bill('x','2027-02-30'))),null);
 });
 // Two tabs of the page, each with its own copy, over the real route.
-function tab(t,call,lose=()=>false,clock=()=>NOW){
+function tab(t,call,lose=()=>false,clock=()=>NOW,cut={}){
  const transport=async(url,init={})=>{const body=init.body?JSON.parse(init.body).content:undefined,match=init.headers?.['If-Match']?.replaceAll('"',''),r=await call(init.method??'GET',url.slice(BILLS_PATH.length),{match,content:body});if(lose(init.method??'GET'))throw new TypeError('no answer');return new Response(r.text,{status:r.status,headers:{'Content-Type':'application/json'}});};
- const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},bills=createBills(session,'tab',transport,clock);
+ const session={verifyFeature:async()=>{if(cut.now)throw new ReadError('unreached');return true;},invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},bills=createBills(session,'tab',transport,clock);
  t.after(()=>{bills.reading.cancel();bills.counts.cancel();});
  return {bills,async load(){bills.reading.load();for(let i=0;i<200&&bills.reading.getSnapshot().pending;i++)await new Promise(r=>setTimeout(r,5));},doc:()=>bills.reading.getSnapshot().data.content,phase:()=>bills.notice.getSnapshot().phase};
 }
@@ -100,6 +101,14 @@ test('an Undo that fails is offered again, and it applies once however often it 
  status=0;await late();a.equal(await revision(),3);a.equal(await bills.undo(),true);a.deepEqual([phase(),offered(),await revision()],['saved',false,3]);a.deepEqual(shown(),before);
  // A change that is not an Undo offers nothing when it fails.
  status=400;a.equal(await bills.change(d=>model.remove(d,'rent'),say),false);a.equal(offered(),false);
+});
+test('a dropped connection sends nothing and keeps the Undo that was offered',async t=>{
+ const {call}=await fixture(t);await call('POST','',{content:doc(bill('rent','2026-12-31'),bill('water','2027-01-05'))});
+ const writes=[],cut={now:false},serve=(method,...rest)=>{if(method!=='GET')writes.push(method);return call(method,...rest);},{bills,load,doc:shown}=tab(t,serve,undefined,undefined,cut),notice=()=>bills.notice.getSnapshot();
+ await load();const before=shown();a.equal(await bills.change(d=>model.remove(d,'rent'),say),true);
+ cut.now=true;a.equal(await bills.change(d=>model.skip(d,'water'),say),false);a.match(notice().text,/could not be reached, so that was not saved. Try again/);a.equal(notice().undo,true);
+ a.equal(await bills.undo(),false);a.match(notice().text,/not undone. Try again/);a.equal(notice().undo,true);a.equal(shown().bills.length,1);a.equal(writes.length,1);
+ cut.now=false;a.equal(await bills.undo(),true);a.deepEqual((await call('GET')).data.content,before);a.equal(writes.length,2);
 });
 test('an amount far outside what this bill has cost is questioned, and a normal change is not',()=>{
  const fixed=bill('x','2027-01-05',{amount:49900,paid:[['2026-12-05',49900,'2026-12-05']]}),power=bill('p','2027-01-05',{amount:null,paid:[90000,310000,120000,80000].map(paise=>['2026-12-05',paise,'2026-12-05'])});
