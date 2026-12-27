@@ -54,10 +54,10 @@ test('a closed directory accepts nothing, is read again quietly, and says so onc
  h.setAdmission('clear');await until(()=>!c.getSnapshot().writeBlocked);
  h.setAdmission('blocked');await c.refresh();await until(()=>c.getSnapshot().notice!=='');a.match(c.getSnapshot().notice,/cannot be saved right now/);a.equal(c.getSnapshot().status,'ready');c.dispose();
 });
-test('coming back to the page asks once more about a save that stayed unknown',async t=>{
- quickWaits(t);const page=new EventTarget(),tab=Object.assign(new EventTarget(),{visibilityState:'visible'});globalThis.window=page;globalThis.document=tab;t.after(()=>{delete globalThis.window;delete globalThis.document;});
+test('coming back to the page asks once more about a save that stayed unknown, however often the tab is switched',async t=>{
+ const waits=quickWaits(t);const page=new EventTarget(),tab=Object.assign(new EventTarget(),{visibilityState:'visible'});globalThis.window=page;globalThis.document=tab;t.after(()=>{delete globalThis.window;delete globalThis.document;});
  const h=harness(),c=h.controller(),submit=h.port.submit,reconcile=h.port.reconcile;await c.refresh();h.port.submit=async(...args)=>{await submit(...args);throw Error('lost response')};h.port.reconcile=async()=>{throw Error('no answer')};
- a.equal((await c.mutate(createCategory)).code,'UNAVAILABLE');h.port.reconcile=reconcile;tab.dispatchEvent(new Event('visibilitychange'));for(let i=0;i<20;i++)await new Promise(r=>setImmediate(r));
+ a.equal((await c.mutate(createCategory)).code,'UNAVAILABLE');h.port.reconcile=reconcile;h.checked.length=waits.length=0;for(let i=0;i<5;i++)tab.dispatchEvent(new Event('visibilitychange'));for(let i=0;i<20;i++)await new Promise(r=>setImmediate(r));a.deepEqual([h.checked.length,waits],[1,[3000]]);
  a.deepEqual([c.getSnapshot().writeBlocked,c.getSnapshot().notice,c.getSnapshot().directory.categories.length],[false,'',1]);a.equal(h.submitted.length,1);c.dispose();
 });
 test('verified scope replacement retires and aborts a pending request; late response cannot restore data',async()=>{

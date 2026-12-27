@@ -10,7 +10,7 @@ import type {IconWrite} from './link-icons';
 // the server must atomically enforce the actual command, scope and durable gate.
 export type GatewayMutation=Command|Readonly<{kind:'importPortable';expected:readonly Readonly<{id:string;revision:number}>[];portable:unknown}>|Readonly<{kind:'rollbackImport';originalKey:string}>;
 export type DirectoryRead = Readonly<{scope:ViewScope;projection:unknown;writeAdmission:'clear'|'blocked';importReady?:true;rollbackKey?:string|null}>;
-export type AttemptReply = Readonly<{attemptKey:string;outcome:'committed'|'not-applied';snapshot:DirectoryRead;code?:Failure;shortcuts?:unknown}>|Readonly<{attemptKey:string;outcome:'unresolved'|'unrecorded'|'unsent'}>;
+export type AttemptReply = Readonly<{attemptKey:string;outcome:'committed'|'not-applied';snapshot:DirectoryRead;code?:Failure;shortcuts?:unknown}>|Readonly<{attemptKey:string;outcome:'unresolved'|'unrecorded'|'unsent'|'refused'}>;
 export interface GatewayPort {
  saveIcons?:IconWrite;
  currentScope():ViewScope|null;
@@ -75,8 +75,8 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
   return true;
  }
  // Said only after the checks have failed. Coming back to the page, or online, still asks once more.
- function giveUp(){notice=UNKNOWN;stopWaiting();stopWaiting=onWake(()=>{void reconcile();});}
- // The change was never sent, so nothing is uncertain. The view is bound again to the list it already showed.
+ function giveUp(){notice=UNKNOWN;stopWaiting();stopWaiting=onWake(()=>{void reconcile();},steadyNow());}
+ // The change was never sent, or was refused unread, so nothing is uncertain. The view is bound again to the list it already showed.
  function withdraw(){
   view.bind(null);binding=view.bind(scope,'clear');const ticket=binding&&view.begin(binding,'load');
   if(ticket)view.complete(ticket,scope,shown);shortcutsIncluded=true;
@@ -119,7 +119,7 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
    const launch=recording();if(launch)await launch;if(!current(abort))return ended();
    const reply=await port.submit(key,captured,abort.signal).catch(()=>null);if(!current(abort))return ended();
    const mine=reply?.attemptKey===key?reply:null;
-   if(mine?.outcome==='unsent'){withdraw();return {ok:false,code:'UNREACHED'};}
+   if(mine?.outcome==='unsent'||mine?.outcome==='refused'){withdraw();return {ok:false,code:mine.outcome==='unsent'?'UNREACHED':'UNSAVED'};}
    if(mine?.outcome==='committed'&&validRead(mine.snapshot)&&view.complete(ticket,scope,mine.snapshot.projection)){
     shown=mine.snapshot.projection;binding=view.bind(scope,mine.snapshot.writeAdmission);acceptImport(mine.snapshot);acceptShortcuts(mine.shortcuts);
     if(mine.snapshot.writeAdmission==='blocked')void reopen();return {ok:true};

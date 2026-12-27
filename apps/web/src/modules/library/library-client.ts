@@ -18,9 +18,10 @@ export type LibraryEditing=Readonly<{openId:string|null;draft:Draft|null;write:L
 type Command=Readonly<{operation:Operation;id:string;key:string;expected:number|null;content:LibraryContent|null;title:string}>;
 export type Library=Readonly<{kind:LibraryKind;reading:ResilientRead<LibraryView>;editing:Store<LibraryEditing>;open:(id:string|null)=>void;create:()=>void;edit:(item:OpenItem)=>void;change:(fields:Partial<DraftFields>)=>void;discard:()=>void;save:()=>void;saveAsNew:()=>void;pin:(item:OpenItem)=>void;remove:(item:OpenItem)=>void;check:()=>void}>;
 const WRITE_TIMEOUT=20000,MAX_PAGES=100;
-// The server gives up on a write after eight seconds. Once this has passed, a
-// check that finds nothing means the write will not happen later. It may still
-// have been saved and then replaced: only the latest write key is kept.
+// The server does not begin a write whose first check took over ten seconds, and
+// gives up on it eight seconds after that check. Once this has passed, a check
+// that finds nothing means the write will not happen later. It may still have
+// been saved and then replaced: only the latest write key is kept.
 export const SETTLED_MS=30000;
 const blank:DraftFields=Object.freeze({title:'',body:'',tags:'',pinned:false});
 export const untitled=(kind:LibraryKind)=>kind==='note'?'Untitled note':'Untitled prompt';
@@ -101,14 +102,15 @@ export function createLibrary(session:FeatureSession,instanceKey:string,kind:Lib
  }
  async function check(){
   const command=pending;if(!command||editing.getSnapshot().write?.phase!=='unconfirmed')return;
-  phase(command,'checking');
+  // Known before the check: a write can still arrive while the answer is on its way back.
+  const tooLate=clock()-command.sentAt>=SETTLED_MS;phase(command,'checking');
   try{
    const x=await data(await request(libraryPath(kind,'reconcile'),'POST',{'Idempotency-Key':command.key},{id:command.id},()=>{}));
    if(!object(x)||!Object.hasOwn(x,'saved'))throw new ReadError('failed');
    const stamp=x.saved===null?null:decodeLibraryStamp(x.saved);
    if(stamp?.id===command.id&&stamp.revision===(command.expected??0)+1)return saved(command,stamp);
    if(x.saved!==null)throw new ReadError('failed');
-   if(clock()-command.sentAt>=SETTLED_MS){pending=null;phase(command,'refused',true);return;}
+   if(tooLate){pending=null;phase(command,'refused',true);return;}
   }catch{/* still unconfirmed */}
   phase(command,'unconfirmed',true);
  }

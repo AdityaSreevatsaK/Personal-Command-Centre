@@ -122,5 +122,7 @@ test('a theme save without an answer is looked up, not sent again, and ends as s
  a.deepEqual(await save(next=>{stored={...next,revision:2};throw new TypeError('Failed to fetch');}),['dark',2,false,'']);
  a.deepEqual(await save(()=>new Response(null,{status:503}),'light'),['dark',2,false,'Your settings were not saved. Try again.']);
  a.match((await save(()=>{stored={...stored,density:'compact',revision:3};return new Response(null,{status:412});},'light'))[3],/changed somewhere else/);a.equal(p.getSnapshot().preferences.revision,3);
+ // The request arrived twice, and the refusal of the second one is the answer that came back.
+ a.deepEqual(await save(next=>{stored={...next,revision:4};return new Response(null,{status:412});},'light'),['light',4,false,'']);
  down=true;const [theme,,blocked,notice]=await save(()=>new Response(null,{status:503}),'light');a.deepEqual([theme,blocked],[undefined,true]);a.match(notice,/could not find out/);
 });

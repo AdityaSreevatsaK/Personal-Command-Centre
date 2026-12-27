@@ -8,6 +8,7 @@ import {findOwnPages,useOwnPages} from './own-pages';
 import {groupStyles,tileStyle} from './tile-groups';
 import {IconImport,LinkIconEditor,TileIcon,type LinkIcons} from './LinkIcons';
 import type {Snapshot as PersistentSnapshot,Command as PersistentCommand} from './persistent-shortcuts';
+import {takeFocus} from './SaveMessage';
 import {GatewayMigration} from './GatewayMigration';
 import {IMPORT_UNDONE} from './migration';
 import type {GatewayMutation,MutationResult} from './directory-controller';
@@ -46,7 +47,8 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  // An import panel closes only once its save is confirmed. The message replaces it, and
  // takes the focus unless that has already moved elsewhere.
  function confirmed(message:string){setDone(message);setNotice(message);const at=document.activeElement;if(!at||at===document.body||at.closest('.gw-utility')||noticeRef.current?.contains(at))noticeRef.current?.focus();}
- async function run(command:GatewayMutation,after?:()=>void,done?:string){if(busy.current||writeBlocked)return;busy.current=true;setSaving(saveName(command));if(command.kind!=='rollbackImport')setNotice('');try{const r=await mutate(command);if(r.ok){after?.();if(done)confirmed(done);else showToast('Saved.');}else setNotice(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setSaving('')}}
+ function refused(message:string){setNotice(message);if(message)takeFocus(noticeRef.current);}
+ async function run(command:GatewayMutation,after?:()=>void,done?:string){if(busy.current||writeBlocked)return;busy.current=true;setSaving(saveName(command));if(command.kind!=='rollbackImport')setNotice('');try{const r=await mutate(command);if(r.ok){after?.();if(done)confirmed(done);else showToast('Saved.');}else refused(messages[r.code]??'Unable to save.');}catch{setNotice(messages.UNAVAILABLE);}finally{busy.current=false;setSaving('')}}
  // The new key closes and clears the links panel.
  const transfer=(command:GatewayMutation,done:string)=>void run(command,()=>{if(command.kind==='importPortable')setImported(done);setTransfers(n=>n+1);},done);
  const resetCategory=()=>{setEditingCategory(null);setCategory(emptyCategory);setEditor(null)};
