@@ -10,7 +10,7 @@ Owner-only page at `/outings`. Signing in is enough. Built, not switched on: wit
 - "Save and add another", or Ctrl+Enter, clears the form and keeps the date and how exact it is, so that a year can be filled in quickly.
 - Dates after today are under "Coming up". They move into the year by themselves. This month or this year alone counts as past.
 - The year is chosen from the years that have outings. Search covers every year, places and details included, and runs in the browser. The first 100 rows are drawn, and the rest on request.
-- Undo takes back the latest change until the page is reloaded. Taking back a delete saves the outing again under a new id.
+- Undo takes back the latest change until the page is reloaded. Taking back a delete saves the outing again under a new id. An Undo that fails is offered again, unless the outing was changed elsewhere.
 - Only one form is open at a time, and leaving with unsaved typing asks first.
 
 ## Storage
@@ -23,4 +23,4 @@ Under `/api/v1/library/outings`, served with Notes, so an earlier page that is s
 
 - `GET` returns up to 200 outings or 256 KB. Sealed dates cannot be sorted by the database, so the page reads all of them: the first reply names where each further part starts, and the browser reads those side by side. That is one round of requests up to 200 outings, and two for up to 2,000 of ordinary size.
 - `POST` adds one. `PATCH` and `DELETE` on `/<id>` name the revision they replace, so an older copy never overwrites a newer one.
-- `POST /reconcile` answers whether a write happened, by its original key. After a lost reply the page asks this and never sends the write again. A copy that the browser itself sends when a connection drops is answered as the same change.
+- `POST /reconcile` answers whether a write happened, by its original key. After a lost reply the page asks this and never sends the write again by itself. A failed Undo that you try again keeps its id and key, so it is applied once. A copy that the browser itself sends when a connection drops is answered as the same change.

@@ -97,6 +97,22 @@ test('several in a row: each save clears the form and keeps the year or rough da
  page.remove(lake());await settled();a.deepEqual(titles(),['Sample hill']);page.undo();await settled();a.deepEqual(lake().content,before);
  page.add();await write({title:'Mistake'});page.undo();await settled();a.deepEqual(titles(),['Sample hill','Sample lake']);
 });
+test('an Undo that fails is offered again, and it applies once however often it is sent',async t=>{
+ const {db,call}=await fixture(t);let status=0,late=null,now=NOW;
+ const serve=async(method,suffix,...rest)=>{if(method==='GET'||!status||status===504&&suffix==='/reconcile')return call(method,suffix,...rest);if(status===504)late=()=>call(method,suffix,...rest);return {status,text:'{}'};};
+ const {page,edit,phase,load,titles,items,settled,write}=tab(t,serve,{clock:()=>now}),undo=async()=>{page.undo();await settled();return [phase(),edit().notice.undo];};
+ const first=outing('Sample hill','2009-03-14',{note:'Sample note'});await call('POST','',{body:{id:id(1),content:first}});await load();
+ const lost=async()=>{status=504;a.deepEqual(await undo(),['unconfirmed',false]);now+=SETTLED_MS;page.check();await settled();a.deepEqual([phase(),edit().notice.undo],['refused',true]);status=0;await late();};
+ // A deleted outing: refused, then unanswered until the wait is over, then the lost try arrives after all.
+ page.remove(items()[0]);await settled();status=400;a.deepEqual(await undo(),['refused',true]);await lost();
+ a.deepEqual(await undo(),['saved',false]);await load();a.deepEqual(items().map(x=>[x.revision,x.content]),[[1,first]]);a.equal(db.prepare('SELECT count(*) AS n FROM page_record WHERE deleted=0').get().n,1);
+ // An edited one, the same way.
+ page.edit(items()[0]);await write({title:'Second'});status=400;a.deepEqual(await undo(),['refused',true]);await lost();
+ a.deepEqual(await undo(),['saved',false]);await load();a.deepEqual(items().map(x=>[x.revision,x.content]),[[3,first]]);
+ // Changed elsewhere in the meantime: nothing is overwritten, and there is nothing left to undo.
+ page.edit(items()[0]);await write({title:'Third'});await call('PATCH','/'+items()[0].id,{match:4,body:{content:outing('Elsewhere','2010')}});
+ a.deepEqual(await undo(),['changed',false]);await load();a.deepEqual(titles(),['Elsewhere']);
+});
 test('a lost answer is checked and never sent again, a conflict keeps what was typed, and only one change is sent at a time',async t=>{
  const {call}=await fixture(t);await call('POST','',{body:{id:id(1),content:outing('First','2020')}});
  let lost=false,now=NOW;const one=tab(t,call),two=tab(t,call,{lose:()=>lost,clock:()=>now});await one.load();await two.load();
@@ -123,11 +139,14 @@ test('rough dates sort last in their month or year, are never given a day, and s
  a.equal(line(['a','2026-12-13'],['b','2009']),'2 outings, 1 this year. The last was 13 days ago.');
  a.equal(line(['a','2026-12-13'],['b','2026']),'2 outings this year. The last with a full date was 13 days ago.');
  a.equal(line(['a','2009-03'],['b','1998']),'2 outings, none this year. The last was in March 2009.');
+ const ended=(...rows)=>model.summary(model.sortOutings(rows.map(([date,end=null],i)=>({id:id(i),revision:1,content:outing('x',date,{end})})),TODAY),TODAY);
+ a.equal(ended(['2026-12-10'],['2026-11-01','2026-12-20'],['2026-11']),'3 outings this year. The last was 6 days ago.','the one that ended last');
  a.equal(line(['a','2015-12-30']),'1 outing, none this year. The last was in December 2015.');
  // The form
  const form=model.newForm(TODAY),read=change=>model.readForm({...form,title:'x',...change},TODAY),rough=model.withPrecision({...form,date:'2009-03-14'},'month');
  a.equal(model.formDate(rough),'2009-03');a.equal(model.formDate(model.withPrecision(rough,'day')),'2009-03-14');
  a.equal(model.withPrecision({...rough,year:'1998'},'day').date,'','a day is asked for, not made up');
+ const yearOnly=model.withPrecision(model.formOf(outing('x','2009')),'month');a.deepEqual([...model.readForm(yearOnly,TODAY).errors],[['out-month','Choose a month.']]);a.equal(model.readForm({...yearOnly,month:'03'},TODAY).outing.date,'2009-03');
  a.deepEqual([...read({precision:'year',year:'98'}).errors.keys()],['out-year']);a.deepEqual([...read({title:' ',date:'',cost:'x',end:'2020-01-01'}).errors.keys()],['out-title','out-date','out-cost']);
  a.equal(read({precision:'year',year:'1998',end:'1998-02-01'}).outing.end,null);a.equal(read({precision:'year',year:'2027',again:'yes'}).outing.again,null);
  const full=read({date:'2009-03-14',cost:'₹1,250.50',places:[{key:0,name:' Fort ',note:''},{key:1,name:'',note:' '}],details:[{key:0,label:'Stayed at',value:'Sample lodge'}]}).outing;

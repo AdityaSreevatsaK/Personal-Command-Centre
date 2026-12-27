@@ -6,7 +6,8 @@ import {createResilientRead,createStore,type ResilientRead,type Store} from '../
 import {followingForm,formOf,isReadable,newForm,type OutingForm,type SavedOuting} from './outings-model';
 export type OutingsView=Readonly<{available:boolean;items:readonly OutingItem[]}>;
 // saved: done, and `undo` says whether it can be taken back. unconfirmed: it was sent and no
-// answer came back, so only a check by its original key may follow. The others: not saved.
+// answer came back, so only a check by its original key may follow. The others: not saved, and
+// `undo` then means that an Undo failed and can be tried again.
 export type OutingsNotice=Readonly<{phase:'idle'|'sending'|'saved'|'refused'|'full'|'changed'|'unconfirmed'|'checking';text:string;undo:boolean}>;
 // revision: the saved version this was typed over, or null for a new outing. base: the form as
 // it was opened. follows: opened by "Save and add another", so its date is the one before.
@@ -71,15 +72,19 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   const {id,content,did,fromDraft}=command,view=reading.getSnapshot().data,{draft}=editing.getSnapshot();
   pending=null;
   // Only the latest change can be undone, and only over the version it made.
-  last=command.before===undefined?null:content===null?{...command,id:crypto.randomUUID(),expected:null,content:command.before}:{...command,expected:revision,content:command.before};
+  last=command.before===undefined?null:{...(content===null?{id:crypto.randomUUID(),expected:null}:{id,expected:revision}),key:crypto.randomUUID(),content:command.before,text:'Undone.',did:'undone',fromDraft:false};
   if(view)reading.accept({...view,items:[...view.items.filter(item=>item.id!==id),...(content?[{id,revision,content}]:[])]});
   const next=!fromDraft?draft:did==='another'&&draft?open(crypto.randomUUID(),null,'',followingForm(draft.form),true):null;
   say('saved',command.text,{draft:next,done:{did,id}},last!==null);
  }
+ // Only `last` still holds what a failed Undo would bring back, so it is offered again. It keeps
+ // its id and key, so the server applies it once even if an earlier try arrives after all.
+ const isUndo=(command:Command)=>command.did==='undone';
  function failed(command:Command,phase:'refused'|'full'|'changed'){
-  pending=null;last=null;
-  const text={refused:'That was not saved. Try again.',full:'There is room for '+OUTING_LIMITS.records.toLocaleString('en-IN')+' outings, and all of it is used. Delete one, then save again.',changed:'That outing was changed or deleted in another tab or on another device, so nothing was overwritten.'}[phase];
-  say(phase,text+(command.fromDraft?kept:phase==='changed'?' The newer version is shown.':''));
+  const undo=isUndo(command)&&phase!=='changed';
+  pending=null;if(!undo)last=null;
+  const text={refused:undo?'That was not undone. Try again.':'That was not saved. Try again.',full:'There is room for '+OUTING_LIMITS.records.toLocaleString('en-IN')+' outings, and all of it is used'+(undo?', so that was not undone.':'. Delete one, then save again.'),changed:'That outing was changed or deleted in another tab or on another device, so nothing was overwritten.'}[phase];
+  say(phase,text+(command.fromDraft?kept:phase==='changed'?' The newer version is shown.':''),{},undo);
   if(phase==='changed')reading.load();
  }
  async function request(target:string,method:string,headers:Record<string,string>,body:unknown,onSend:()=>void):Promise<Response>{
@@ -117,7 +122,7 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
     return saved(command,stamp.revision);
    }
    // Only the latest change of an outing is kept under its key, so another device may have replaced it.
-   if(clock()-command.sentAt>=SETTLED_MS){pending=null;last=null;say('refused','That change was not found. Either it was not saved, or it was changed again elsewhere.'+(command.fromDraft?kept:''));reading.load();return;}
+   if(clock()-command.sentAt>=SETTLED_MS){const undo=isUndo(command);pending=null;if(!undo)last=null;say('refused','That change was not found. Either it was not saved, or it was changed again elsewhere.'+(command.fromDraft?kept:''),{},undo);reading.load();return;}
    say('unconfirmed','No answer came back, and the last change is not saved yet. Check again shortly.');
   }catch{say('unconfirmed','No answer came back, so the last change may or may not be saved.');}
  }
@@ -136,10 +141,7 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
    command({id:draft.id,expected:draft.revision,content:outing,text:(draft.revision===null?'Added ':'Saved ')+outing.title+'.',did:another?'another':'saved',fromDraft:true,...(draft.revision===null?{before:null}:old&&isReadable(old)?{before:old.content}:{})});
   },
   remove:({id,revision,content}:SavedOuting)=>command({id,expected:revision,content:null,text:'Deleted '+content.title+'.',did:'deleted',before:content,fromDraft:false}),
-  undo(){
-   if(!last||pending)return;
-   const {id,expected,content}=last;command({id,expected,content,text:'Undone.',did:'undone',fromDraft:false});
-  },
+  undo:()=>{if(last)void send(last);},
   check:()=>{if(editing.getSnapshot().notice.phase==='unconfirmed')void settle();},
   dismiss:()=>{if(!pending){last=null;set({notice:quiet});}}
  });

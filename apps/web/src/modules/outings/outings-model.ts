@@ -43,14 +43,15 @@ export function groupOutings(list:readonly SavedOuting[]):readonly Readonly<{key
 }
 // The line at the top. A rough date that may be the later one is never passed over in silence.
 export function summary({done}:Sorted,today:string):string{
- const last=done[0]?.content;if(!last)return 'Nothing recorded yet.';
+ // The one that ended last, which is not always the one that started last.
+ const rank=(date:string)=>date.padEnd(10,'-00'),last=done.map(x=>x.content.end??x.content.date).reduce((a,b)=>rank(b)>rank(a)?b:a,'');if(!last)return 'Nothing recorded yet.';
  const count=done.filter(x=>yearOf(x.content.date)===yearOf(today)).length;
  const counts=(count===done.length?plural(count,'outing')+' this year':plural(done.length,'outing')+', '+(count||'none')+' this year')+'. ';
  if(done.some(x=>isOnNow(x.content,today)))return counts+'You are on one now.';
- const unsure=done.some(x=>x.content.date.length<last.date.length&&last.date.startsWith(x.content.date));
+ const unsure=done.some(x=>x.content.date.length<last.length&&last.startsWith(x.content.date));
  // Days are easy to picture for a while. After about three months the month says more.
- const days=isFullDate(last.date)?daysBetween(last.end??last.date,today):null,when=days!==null&&days<100?agoText(days):'in '+dateText(last.date.slice(0,7));
- return counts+'The last'+(!unsure?'':isFullDate(last.date)?' with a full date':' with a month')+' was '+when+'.';
+ const days=isFullDate(last)?daysBetween(last,today):null,when=days!==null&&days<100?agoText(days):'in '+dateText(last.slice(0,7));
+ return counts+'The last'+(!unsure?'':isFullDate(last)?' with a full date':' with a month')+' was '+when+'.';
 }
 const words=(text:string)=>text.toLocaleLowerCase('en').split(/\s+/).filter(Boolean);
 export function matches({content:e}:SavedOuting,query:string):boolean{
@@ -98,7 +99,9 @@ export type FormErrors=ReadonlyMap<string,string>;
 export function readForm(form:OutingForm,today:string):Readonly<{outing:Outing|null;errors:FormErrors}>{
  const errors=new Map<string,string>(),date=formDate(form),title=line(form.title),{firstYear,lastYear}=OUTING_LIMITS;
  if(!title)errors.set('out-title','Enter a place or a title.');
- if(date===null)errors.set(form.precision==='day'?'out-date':'out-year',form.precision==='day'?'Choose a date from '+firstYear+' to '+lastYear+', or say that you only know the month or year.':'Enter a year from '+firstYear+' to '+lastYear+'.');
+ if(date===null&&form.precision==='day')errors.set('out-date','Choose a date from '+firstYear+' to '+lastYear+', or say that you only know the month or year.');
+ if(form.precision==='month'&&!form.month)errors.set('out-month','Choose a month.');
+ if(form.precision!=='day'&&formDate({...form,precision:'year'})===null)errors.set('out-year','Enter a year from '+firstYear+' to '+lastYear+'.');
  const end=form.precision==='day'&&form.end?form.end:null;
  if(end!==null&&date!==null&&(!isOutingDate(end)||end<date))errors.set('out-end','The last day can’t be before the date.');
  else if(end!==null&&date!==null&&daysBetween(date,end)>=OUTING_LIMITS.days)errors.set('out-end','An outing can last up to '+OUTING_LIMITS.days+' days.');

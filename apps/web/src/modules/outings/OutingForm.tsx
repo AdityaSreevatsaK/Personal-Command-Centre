@@ -16,7 +16,7 @@ const Problem=({id,errors}:{id:string;errors:FormErrors})=>errors.has(id)?<span 
 function When({form,errors,set}:Part){
  const year=<Field id="out-year" label="Year" error={errors.get('out-year')}><input {...described('out-year',errors.get('out-year'),'hint')} inputMode="numeric" autoComplete="off" maxLength={4} value={form.year} onChange={event=>set({year:event.target.value})}/></Field>;
  if(form.precision==='day')return <Field id="out-date" label="Date" error={errors.get('out-date')}><input {...described('out-date',errors.get('out-date'),'hint')} type="date" min={FIRST} max={LAST} value={form.date} onChange={event=>set({date:event.target.value})}/></Field>;
- return form.precision==='year'?year:<div className="out-month-year"><Field id="out-month" label="Month"><select {...described('out-month')} value={form.month} onChange={event=>set({month:event.target.value})}>{MONTHS.map((name,i)=><option key={name} value={String(i+1).padStart(2,'0')}>{name}</option>)}</select></Field>{year}</div>;
+ return form.precision==='year'?year:<div className="out-month-year"><Field id="out-month" label="Month" error={errors.get('out-month')}><select {...described('out-month',errors.get('out-month'))} value={form.month} onChange={event=>set({month:event.target.value})}>{form.month===''&&<option value="">Choose a month</option>}{MONTHS.map((name,i)=><option key={name} value={String(i+1).padStart(2,'0')}>{name}</option>)}</select></Field>{year}</div>;
 }
 function Places({form,errors,set,focus}:Part){
  const [said,setSaid]=useState(''),rows=form.places,full=rows.length>=OUTING_LIMITS.places;
@@ -65,7 +65,7 @@ export function OutingFormPanel({outings,draft,saved,today,busy,view,setView,foc
  const save=(another:boolean)=>{
   if(busy||changed)return;
   const {outing,errors:found}=readForm(form,today),[first]=found.keys();
-  setView({errors:found,waiting:false,...(first&&!['out-title','out-date','out-year'].includes(first)?{more:true}:{})});
+  setView({errors:found,waiting:false,...(first&&!['out-title','out-date','out-month','out-year'].includes(first)?{more:true}:{})});
   if(outing)outings.save(outing,another);else if(first)focus(first);
  };
  const close=()=>{outings.discard();focus(isNew?'out-add':'out-edit-'+draft.id);};

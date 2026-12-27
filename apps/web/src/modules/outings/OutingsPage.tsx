@@ -67,7 +67,7 @@ function Timeline({list,drawn,ahead,years,year,filter,choose,showAll,row}:{list:
 }
 function Notice({outings,notice:{phase,text,undo},onClosed}:{outings:Outings;notice:OutingsNotice;onClosed:()=>void}){
  return <div className="bill-notice" data-phase={phase}><p role="status">{text}</p>
-  {phase==='saved'&&undo&&<button type="button" onClick={outings.undo}>Undo</button>}{phase==='unconfirmed'&&<button type="button" id="out-check" onClick={outings.check}>Check now</button>}
+  {undo&&<button type="button" id="out-undo" onClick={outings.undo}>Undo</button>}{phase==='unconfirmed'&&<button type="button" id="out-check" onClick={outings.check}>Check now</button>}
   {['saved','refused','full','changed'].includes(phase)&&<button type="button" className="bill-dismiss" aria-label="Dismiss" onClick={()=>{outings.dismiss();onClosed();}}>×</button>}</div>;
 }
 const closed:FormView={more:false,errors:new Map(),waiting:false};
@@ -98,7 +98,7 @@ export function OutingsPage({outings}:{outings:Outings}){
  });
  // While a change is on its way the form is switched off, which drops the focus. It comes back with the answer.
  const {phase}=notice;
- useEffect(()=>{if(document.activeElement!==document.body)return;if(phase==='unconfirmed')focus('out-check');else if(draft&&['refused','full','changed'].includes(phase))focus('out-save');},[phase]);
+ useEffect(()=>{if(document.activeElement!==document.body)return;if(phase==='unconfirmed')focus('out-check');else if(notice.undo&&phase!=='saved')focus('out-undo');else if(draft&&['refused','full','changed'].includes(phase))focus('out-save');},[phase]);
  const {data,pending,failure}=reading;
  if(!data)return <div className="wellness"><div className="wellness-panel wellness-loading"><p role="status">{pending?failure?'Still trying to load your outings…':'Loading your outings…':'Your outings couldn’t be loaded: '+failureReason(failure??'failed')+'.'}</p>{!pending&&<button type="button" onClick={outings.reading.load}>Try again</button>}</div></div>;
  if(!data.available&&!draft)return <div className="wellness bills outings"><div className="wellness-head"><div><h2>Outings</h2></div></div><div className="wellness-panel wellness-empty"><h3>Not set up yet</h3><p role="status">Outings are not switched on for this site, so nothing is loaded or saved here. The rest of Taiyou Home works as usual.</p><button type="button" disabled={pending} onClick={outings.reading.load}>Check again</button></div></div>;
