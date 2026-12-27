@@ -69,7 +69,8 @@ export type WorkoutsClient=Store<number>&Readonly<{
  stairs(profileId:string,date:string,read:MonthsRead):Keeper<number>;
  // What was read, with everything that has been saved since.
  current(read:MonthsRead):MonthsRead;
- // Deletes a workout that still has changes waiting, after them and in the same order. False when it has none.
+ // Closes a workout that is to be deleted. One that still has changes waiting is also deleted here, after
+ // them and in the same order. False when it has none.
  discard(id:string):boolean;
  // Workouts of a profile with changes that are not saved yet.
  unsaved(profileId:string):readonly SessionKeeper[];
@@ -183,8 +184,8 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   },
   unsaved:(profileId:string)=>[...sessions.values()].map(({keeper})=>keeper).filter(x=>x.profileId===profileId&&x.unsaved()),
   discard(id:string){
+   if(opened?.keeper.id===id)show(null);
    const keeper=sessions.get(id)?.keeper;if(!keeper?.unsaved())return false;
-   if(opened?.keeper===keeper)show(null);
    keeper.change(null);keeper.save();keeper.retry();return true;
   },
   anyUnsaved,

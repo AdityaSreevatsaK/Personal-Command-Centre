@@ -124,6 +124,8 @@ test('a workout saved after the person went elsewhere moves nothing, and the nex
 test('a workout deleted while a set waits is gone, with nothing left to save',async t=>{
  for(const lost of [false,true]){
   const f=await fixture(t),keeper=f.begin();f.done(keeper,0,0,8);await f.settled(keeper);const {id}=keeper,before=(await f.load()).months;a.equal(f.client.discard(id),false);
+  // Nothing waits, so the page deletes it, but it is closed at once and Back cannot open it.
+  a.equal(f.client.opened(f.id),null);f.client.reopen(keeper);
   let cut=lost;f.after=async call=>{if(cut&&call.method==='PUT'){cut=false;throw Error('Connection lost');}};f.online=lost;
   f.done(keeper,0,1,9);await until(()=>keeper.getSnapshot().phase==='waiting','waiting');f.online=true;a.equal(f.client.discard(id),true);a.equal(f.client.opened(f.id),null);await f.settled(keeper);
   a.deepEqual([(await f.load()).months.sessions,f.client.current(before).sessions,f.client.anyUnsaved()],[[],[],false]);

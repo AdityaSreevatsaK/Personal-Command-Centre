@@ -41,9 +41,10 @@ export function PickPanel({swap,library,retry,planHref,sessions,today,onPick,onC
 }
 // Finishing waits for a clear answer, so "saved" is never said too early.
 export function FinishPanel({keeper,session,auto,clockMinutes,onBack,onLeave}:{keeper:SessionKeeper;session:Session;auto:boolean;clockMinutes:number|null;onBack:()=>void;onLeave:(notice:string)=>void}){
- const [minutes,setMinutes]=useState(()=>String(session.minutes??clockMinutes??'')),[effort,setEffort]=useState<Effort>(session.effort),[note,setNote]=useState(session.note),[error,setError]=useState(''),[asking,setAsking]=useState(false),[ending,setEnding]=useState(false);
+ const [minutes,setMinutes]=useState(()=>String(session.minutes??clockMinutes??'')),[effort,setEffort]=useState<Effort>(session.effort),[note,setNote]=useState(session.note),[error,setError]=useState(''),[asking,setAsking]=useState(false),[ending,setEnding]=useState(auto&&session.status==='finished');
  const {odd,withdraw,asks}=useOddQuestion(),field=useRef<HTMLInputElement>(null),{phase,data,stored}=keeper.getSnapshot(),{done,planned,extra}=setCounts(session),left=planned-done,nothing=done+extra===0&&session.items.every(item=>item.discomfort.length===0);
- const settled=ending&&phase==='idle'&&!keeper.unsaved()&&stored.data?.status==='finished';
+ // The log itself leads out of a workout that ended.
+ const settled=!auto&&ending&&phase==='idle'&&!keeper.unsaved()&&stored.data?.status==='finished';
  useEffect(()=>{if(settled)onLeave('Workout saved.');},[settled]);
  // Another version may be chosen now, so this end no longer counts.
  useEffect(()=>{if(phase==='changed')setEnding(false);},[phase]);

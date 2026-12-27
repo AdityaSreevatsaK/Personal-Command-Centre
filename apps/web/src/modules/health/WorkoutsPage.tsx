@@ -9,6 +9,7 @@ import {askBeforeLeaving,navigate} from '../workspace/route-focus';
 import {ViewLink} from '../workspace/ViewLink';
 import type {WorkoutView} from '../workspace/workspace-navigation';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
+import {blocked} from './WellnessForms';
 import {Failed,Loading,useReading} from './WellnessPage';
 import {createLeaving} from './workout-leaving';
 import {dailyLine,shortDate,startSession} from './workout-model';
@@ -46,8 +47,11 @@ export function WorkoutsPage({workouts,client,write,version,attempt,retry,profil
   // One that ended after it was left is not opened again by Back or Forward.
   if(!onLog&&held&&isOver(held.keeper))workouts.close();
   if(!onLog||opened||leaving.going()||!data)return;
-  const [unsaved]=workouts.unsaved(profileId),open=data.sessions.filter(x=>x.data.status==='open'),last=workouts.lastLogged(),found=open.find(x=>x.id===last)??open.filter(x=>x.data.date===today).at(-1);
-  if(unsaved)returnTo(unsaved);else if(found)workouts.open(profileId,found,true);else if(reading.data||reading.failure)navigate(href(),true);
+  const [unsaved]=workouts.unsaved(profileId);if(unsaved){returnTo(unsaved);return;}
+  // A list from before a deletion still holds that workout, so only an up-to-date one opens anything.
+  if(write.phase==='saving'||write.phase==='checking'||!reading.fresh&&!reading.failure)return;
+  const open=reading.fresh&&!blocked(write)?data.sessions.filter(x=>x.data.status==='open'):[],last=workouts.lastLogged(),found=open.find(x=>x.id===last)??open.filter(x=>x.data.date===today).at(-1);
+  if(found)workouts.open(profileId,found,true);else navigate(href(),true);
  });
  useEffect(()=>{const again=()=>{if(document.visibilityState==='visible')workouts.retry();};window.addEventListener('online',again);document.addEventListener('visibilitychange',again);return()=>{window.removeEventListener('online',again);document.removeEventListener('visibilitychange',again);};},[workouts]);
  useEffect(()=>{if(tab!=='log'||!active||!opened)return;const log=window.location.pathname;return askBeforeLeaving(to=>to===log||leaving.going()||!workouts.anyUnsaved()||window.confirm(LEAVE));},[tab,active,opened===null,workouts]);

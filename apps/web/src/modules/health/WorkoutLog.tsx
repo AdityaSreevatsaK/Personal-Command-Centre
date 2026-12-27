@@ -10,7 +10,7 @@ import {oddSet} from './workout-outliers';
 import {Choices,Mark,Pill} from './WorkoutParts';
 import {DiscomfortPanel,FinishPanel,PickPanel,type Choice} from './WorkoutPanels';
 import {SaveChoice,SaveLine} from './WorkoutSaving';
-import type {SessionKeeper} from './workouts-client';
+import {isOver,type SessionKeeper} from './workouts-client';
 type Panel=Readonly<{kind:'swap'|'add'|'finish'}>|Readonly<{kind:'hurt';at:number}>|null;
 type Box=Readonly<{id:string;value:string;load:string;weighted:boolean}>;
 // A workout that runs past midnight keeps its clock. One taken up again much later does not.
@@ -35,7 +35,7 @@ function Stepper({name,label,value,step,wide,onChange}:{name:string;label:string
 type Props=Choice&{keeper:SessionKeeper;auto:boolean;sessions:readonly Saved<Session>[];today:string;finish:boolean;onLeave:(notice:string)=>void};
 export function WorkoutLog({keeper,auto,library,retry,planHref,sessions,today,finish,onLeave}:Props){
  const {data:session,phase,stored}=keeper.getSnapshot();
- const [chosen,setCurrent]=useState(()=>Math.max(0,session?.items.findIndex(item=>openSet(item)>=0)??0)),[editing,setEditing]=useState<number|null>(null),[typed,setTyped]=useState<Box|null>(null),[panel,setPanel]=useState<Panel>(finish?{kind:'finish'}:null);
+ const [chosen,setCurrent]=useState(()=>Math.max(0,session?.items.findIndex(item=>openSet(item)>=0)??0)),[editing,setEditing]=useState<number|null>(null),[typed,setTyped]=useState<Box|null>(null),[panel,setPanel]=useState<Panel>(finish||auto&&session?.status==='finished'?{kind:'finish'}:null);
  const [noting,setNoting]=useState(false),[removing,setRemoving]=useState<number|null>(null),[rested,setRested]=useState<number|null>(null),[error,setError]=useState(''),[said,setSaid]=useState(''),[cancelling,setCancelling]=useState(false);
  const {odd,withdraw,asks}=useOddQuestion(),pressed=useRef(0),top=useRef<HTMLElement>(null),heading=useRef<HTMLHeadingElement>(null),aside=useRef<HTMLElement>(null),dock=useRef<HTMLFormElement>(null),main=useRef<HTMLButtonElement>(null),refocus=useRef(false),shown=useRef('');
  // Another version of the workout may hold fewer exercises.
@@ -48,8 +48,11 @@ export function WorkoutLog({keeper,auto,library,retry,planHref,sessions,today,fi
  },[place]);
  // The pressed button may be gone after a change. The focus then goes to the main one, never to the top of the page.
  useEffect(()=>{if(!refocus.current)return;refocus.current=false;const {activeElement}=document;if(!activeElement||activeElement===document.body)main.current?.focus({preventScroll:true});});
- const gone=!session&&phase==='idle'&&!keeper.unsaved(),[wasStored]=useState(stored.revision>0||keeper.unsaved());
- useEffect(()=>{if(gone)onLeave(wasStored?'Workout deleted.':'Closed without saving.');},[gone]);
+ // Once an end or a deletion is stored there is nothing left to log, so the only way is out: also when
+ // that happened while another page was drawn, and this one is opened again.
+ const over=isOver(keeper)||!session&&phase==='idle'&&!keeper.unsaved(),[wasStored]=useState(stored.revision>0||keeper.unsaved());
+ useEffect(()=>{if(over)onLeave(session?'Workout saved.':wasStored?'Workout deleted.':'Closed without saving.');},[over]);
+ if(over)return null;
  if(!session)return <><header className="wellness-head"><div><h2 tabIndex={-1}>Deleting the workout</h2><SaveLine keeper={keeper}/></div></header><SaveChoice keeper={keeper} what="This workout" describe={other=>other?setsText(other):'deleted'}/></>;
  const item=session.items[current],ticking=auto&&session.startedAtMs!==null&&minutesSince(session.startedAtMs)<CLOCK_MINUTES?session.startedAtMs:null;
  const change=(next:Session,pause=0)=>keeper.change(next,pause),{items}=session;
