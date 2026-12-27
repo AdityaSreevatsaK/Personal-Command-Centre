@@ -280,7 +280,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await b.run('document.querySelector("a.ws-back").click();true');await until(()=>b.run('location.pathname==="/notifications"&&document.title==="TH - Notifications"'));
    await b.run('document.querySelector("a.ws-back").click();true');await until(()=>b.run('location.pathname==="/news"&&document.title==="TH - News"'));
    await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('location.pathname==="/"&&document.querySelector(".home-overview")?.dataset.overview==="ready"'));
-   assert.equal(await b.run('(()=>{const card=document.querySelector(".home-today");return card?.innerText.includes("fixture-deadline-second")&&Number(card.querySelector(".home-priority-counts strong")?.textContent)>0})()'),true);
+   // The list waits a moment for the calendar and the hidden festivals, so it can follow the ready summary.
+   await until(()=>b.run('(()=>{const card=document.querySelector(".home-today");return card?.innerText.includes("fixture-deadline-second")&&Number(card.querySelector(".home-priority-counts strong")?.textContent)>0})()'));
    await until(()=>b.run('!!document.querySelector(".home-news .home-lead a[rel~=noopener]")&&document.querySelectorAll(".home-news li a[target=_blank]").length===4&&[...document.querySelectorAll(".home-stories a[target=_blank]")].every(x=>x.textContent.startsWith("Synthetic "))'));
    // Three tabs opening on Today, moved through with the arrow keys, and nothing about a calendar that is not connected.
    assert.equal(await b.run('(()=>{const card=document.querySelector(".home-today");return [...card.querySelectorAll("[role=tab]")].map(x=>x.firstChild.textContent+":"+x.ariaSelected).join()+"|"+card.querySelectorAll(".home-event-mark,.calendar-notice").length})()'),'Today:true,Tomorrow:false,Next 7 days:false|0');
