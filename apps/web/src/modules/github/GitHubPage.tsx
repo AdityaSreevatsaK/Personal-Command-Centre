@@ -1,48 +1,63 @@
-import React,{useEffect,useState,useSyncExternalStore} from 'react';
-import {GITHUB_PATH,decodeGitHubAttention,type GitHubAttention,type GitHubGroup,type GitHubGroupId} from '../../../../../packages/shared-core/github-attention';
-import {createScopedReadTransport,ReadError} from '../../core/scoped-read';
-import {formatPlannerInstant} from '../productivity/planner-presentation';
-import {readData} from '../workspace/feature-read';
-import {createResilientRead,failureReason,staleNotice} from '../workspace/resilient-read';
+import React,{useEffect,useId,useSyncExternalStore,type ReactNode} from 'react';
+import {byRepository,isCompleteList,isOwnRepository,type GitHubAttention,type GitHubGroup,type GitHubItem} from '../../../../../packages/shared-core/github-attention';
+import {failureReason,staleNotice} from '../workspace/resilient-read';
 import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
+import {age,authoredPart,emptyLine,partlyRead,problem,repositoryName,waitingCount,type GitHubClient} from './github-client';
 import './github.css';
-const titles:Readonly<Record<GitHubGroupId,string>>={authored:'Your open pull requests',review:'Waiting for your review',assigned:'Assigned to you'};
-// The server authorises every request. This read never ends the session itself.
-function createRead(){
- const read=createScopedReadTransport({verify:async()=>true,invalidate:()=>{}},path=>path===GITHUB_PATH);
- return createResilientRead(async signal=>{const data:GitHubAttention|null=decodeGitHubAttention(await readData(read,GITHUB_PATH,signal));if(!data)throw new ReadError('failed');return data;},()=>true);
+const Notice=({children}:{children:ReactNode})=><p className="gh-notice" role="status">{children}</p>;
+export const Item=({item,children}:{item:GitHubItem;children:ReactNode})=><li><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a><span className="gh-muted">{children}{item.draft?' · Draft':''} · {age(item.createdAt)}</span></li>;
+// `count` is null when nothing is known about the list.
+function Panel({over,title,count,children}:{over?:string;title:string;count:string|null;children:ReactNode}){
+ const id=useId();
+ return <section className="gh-panel" aria-labelledby={id}><h2 id={id}>{over&&<small>{over} </small>}{title}{count!==null&&<> <span>{count}</span></>}</h2>{children}</section>;
 }
-const age=(createdAt:string)=>{const days=Math.floor((Date.now()-Date.parse(createdAt))/86400000);return days<1?'opened today':days===1?'1 day old':days+' days old';};
-function problem({failure,observedAt}:GitHubGroup):string|null{
- if(!failure)return null;
- const reason=failure==='rate_limited'?'GitHub is limiting requests. Try again in a few minutes.':'GitHub did not give a usable answer.';
- return observedAt?'Couldn’t refresh, showing the list from '+formatPlannerInstant(observedAt)+'. '+reason:'Couldn’t load this list. '+reason;
-}
-function Group({group}:{group:GitHubGroup}){
- const {id,items,total,incomplete,observedAt,failure}=group,notice=problem(group),title=titles[id];
- return <section className="gh-panel" aria-label={title}>
-  <h2>{title}{observedAt&&total>0&&<span> {total}</span>}</h2>
-  {notice&&<p className="gh-notice" role="status">{notice}</p>}
-  {incomplete&&<p className="gh-notice">GitHub returned incomplete results, so items may be missing.</p>}
-  {observedAt&&!failure&&!incomplete&&total===0&&<p className="gh-muted">Nothing open.</p>}
-  {items.length>0&&<ul>{items.map(item=><li key={item.url}>
-   <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>
-   <span className="gh-muted">{item.repo} #{item.number} · {item.kind==='pr'?'Pull request':'Issue'}{item.draft?' · Draft':''} · {age(item.createdAt)}</span>
+// `told` means the page already explains the failure once for every list.
+type ListProps=Readonly<{group:GitHubGroup;told:boolean}>;
+function Authored({group,own,told}:ListProps&Readonly<{own:boolean}>){
+ const {title,count,items}=authoredPart(group,own),notice=told?null:problem(group,'this list'),part=partlyRead(group);
+ return <Panel over="Your open pull requests" title={title} count={count}>
+  {notice&&<Notice>{notice}</Notice>}
+  {part&&<p className="gh-notice">{part}</p>}
+  {items.length===0&&<p className="gh-muted">{emptyLine(group)}</p>}
+  {items.length>0&&<ul className="gh-repos" aria-label={title}>{byRepository(items).map(({repo,items:rows})=><li key={repo}>
+   <h3>{repositoryName(repo)}</h3>
+   <ul aria-label={repo}>{rows.map(item=><Item key={item.url} item={item}>#{item.number}</Item>)}</ul>
   </li>)}</ul>}
-  {items.length>0&&total>items.length&&<p className="gh-muted">Showing the {items.length} most recently updated of {total}.</p>}
- </section>;
+ </Panel>;
 }
-function GitHubPage(){
- const [reading]=useState(createRead);
- const state=useSyncExternalStore(reading.subscribe,reading.getSnapshot);
- useEffect(()=>{reading.load();return reading.cancel;},[reading]);
+function Waiting({group,title,told}:ListProps&Readonly<{title:string}>){
+ const {items,total,incomplete}=group,notice=told?null:problem(group,'this list');
+ return <Panel title={title} count={waitingCount(group)}>
+  {notice&&<Notice>{notice}</Notice>}
+  {incomplete&&<p className="gh-notice">{partlyRead(group)}</p>}
+  {isCompleteList(group)&&total===0&&<p className="gh-muted">{emptyLine(group)}</p>}
+  {items.length>0&&<ul aria-label={title}>{items.map(item=>{const own=isOwnRepository(item.repo);return <Item key={item.url} item={item}><span className="gh-whose" data-own={own}>{own?'Your repository':'Someone else’s'}</span> {item.repo} #{item.number} · {item.kind==='pr'?'Pull request':'Issue'}</Item>;})}</ul>}
+  {!incomplete&&total>items.length&&<p className="gh-muted">Showing the {items.length} most recently updated of {total}.</p>}
+ </Panel>;
+}
+function Lists({data}:{data:GitHubAttention}){
+ const [authored,review,assigned]=data.groups as readonly [GitHubGroup,GitHubGroup,GitHubGroup];
+ // Usually one cause stops every list, and saying it once is enough.
+ const same=problem(authored,'these lists'),told=same!==null&&data.groups.every(group=>problem(group,'these lists')===same);
+ if(told&&authored.observedAt===null)return <Notice>{same}</Notice>;
+ return <>
+  {told&&<Notice>{same}</Notice>}
+  <div className="gh-columns">
+   <div>{authored.observedAt===null?<Panel title="Your open pull requests" count={null}><Notice>{problem(authored,'this list')}</Notice></Panel>:<Authored group={authored} own told={told}/>}</div>
+   <div>{authored.observedAt!==null&&<Authored group={authored} own={false} told={told}/>}<Waiting group={review} title="Waiting for your review" told={told}/><Waiting group={assigned} title="Assigned to you" told={told}/></div>
+  </div>
+ </>;
+}
+function GitHubPage({client}:{client:GitHubClient}){
+ const state=useSyncExternalStore(client.subscribe,client.getSnapshot);
+ useEffect(()=>{client.open();return client.close;},[client]);
  const {data,pending,failure}=state,stale=staleNotice(state,'earlier');
  return <div className="gh">
-  <div className="gh-head"><p className="gh-muted">Public repositories only. Checked at most every five minutes.</p><button type="button" disabled={pending} onClick={reading.load}>Refresh</button></div>
-  {stale&&<p className="gh-notice" role="status">{stale}</p>}
-  {data?data.groups.map(group=><Group key={group.id} group={group}/>):<p className="gh-notice" role="status">{pending?'Loading from GitHub…':'GitHub items couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</p>}
+  <div className="gh-head"><p className="gh-muted">Public repositories only. Checked at most every five minutes.</p><button type="button" disabled={pending} onClick={client.load}>Refresh</button></div>
+  {stale&&<Notice>{stale}</Notice>}
+  {data?<Lists data={data}/>:<Notice>{pending?'Loading from GitHub…':'GitHub items couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'. Press Refresh to try again.'}</Notice>}
  </div>;
 }
-// A menu page of its own: no homepage tile. A sign-in without any module still
-// shows only the overview.
-export const withGitHubPage=(modules:readonly WorkspaceModule[]):readonly WorkspaceModule[]=>modules.length===0?modules:[...modules,{id:'github',title:'GitHub',content:<GitHubPage/>}];
+// A menu page of its own: no homepage tile, but a homepage card that shares its client. A sign-in
+// without any module still shows only the overview.
+export const withGitHubPage=(modules:readonly WorkspaceModule[],client:GitHubClient):readonly WorkspaceModule[]=>modules.length===0?modules:[...modules,{id:'github',title:'GitHub',content:<GitHubPage client={client}/>,github:client}];

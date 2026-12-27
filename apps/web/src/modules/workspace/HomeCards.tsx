@@ -25,7 +25,7 @@ import './home-loading.css';
 export function Note({icon,live=false,children}:{icon:HomeIconName;live?:boolean;children:React.ReactNode}){return <div className="home-note"><span className="home-note-icon"><HomeIcon name={icon}/></span><p role={live?'status':undefined}>{children}</p></div>;}
 const Loading=()=><span className="home-hidden">Loading</span>;
 // A still block of about the final size. A note goes inside it, so showing one moves nothing.
-export function Placeholder({shape,children}:{shape:'today'|'news'|'apps';children?:React.ReactNode}){return <div className="home-wait" data-shape={shape}>{children||<Loading/>}</div>;}
+export function Placeholder({shape,children}:{shape:'today'|'news'|'pulls'|'apps';children?:React.ReactNode}){return <div className="home-wait" data-shape={shape}>{children||<Loading/>}</div>;}
 // Same-origin pictures only. A missing or broken one leaves the text layout.
 function Picture({src,className}:{src:string|null|undefined;className:string}){
  const [broken,setBroken]=useState<string|null>(null),[decoded,setDecoded]=useState<string|null>(null);

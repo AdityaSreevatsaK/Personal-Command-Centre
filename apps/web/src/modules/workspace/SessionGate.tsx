@@ -14,6 +14,7 @@ import type {DailyOverviewPort} from './DailyOverview';
 import {createEveningClose} from './evening-close';
 import {withWellnessPage} from '../health/WellnessPage';
 import {withGitHubPage} from '../github/GitHubPage';
+import {createGitHubClient} from '../github/github-client';
 import {withCalendarPage} from '../calendar/CalendarViews';
 import {withoutOldFinance} from '../bills/bills-client';
 // Root composition owns the stable client, verified registry and provider enablement.
@@ -37,7 +38,7 @@ const pendingSnapshot=Object.freeze({preferences:null,pending:true,writeBlocked:
 const pendingPreferences=Object.freeze({subscribe:(_fn:()=>void)=>()=>{},getSnapshot:()=>pendingSnapshot,change:()=>{}});
 function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories}:{session:SessionClient;instanceKey:string;capabilities:readonly FeatureId[];policy:WorkspacePolicy|undefined;moduleFactories:WorkspaceProps['moduleFactories']}){
  const [originalPolicy]=useState(()=>policy);
- const [port,setPort]=useState<PreferencesClient|null>(null);
+ const [port,setPort]=useState<PreferencesClient|null>(null),[github]=useState(()=>createGitHubClient());
  useEffect(()=>{const client=createPreferencesClient(session,instanceKey,()=>session.canWritePreferences(instanceKey)&&(originalPolicy?.canWritePreferences(instanceKey)??true));setPort(client);void client.refresh();return()=>client.dispose();},[session,instanceKey,originalPolicy]);
  useEffect(()=>{if(policy!==originalPolicy)session.invalidate(instanceKey);},[policy,originalPolicy,session,instanceKey]);
  const modules=useMemo(()=>instantiateModules(instanceKey,capabilities,moduleFactories,()=>{const s=session.getSnapshot();return s.status==='ready'&&s.instanceKey===instanceKey&&s.capabilities===capabilities&&s.expiresAtMs!==null&&s.expiresAtMs>Date.now();}),[instanceKey,capabilities,moduleFactories,session]);
@@ -52,5 +53,5 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={overview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withGitHubPage(withCalendarPage(withWellnessPage(withoutOldFinance(modules))))}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={overview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withGitHubPage(withCalendarPage(withWellnessPage(withoutOldFinance(modules))),github)}/>;
 }

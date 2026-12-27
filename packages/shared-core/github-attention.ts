@@ -44,3 +44,14 @@ export function decodeGitHubAttention(x:unknown):GitHubAttention|null{
  for(const [index,id] of GITHUB_GROUP_IDS.entries()){const group=decodeGroup(x.groups[index],id);if(!group)return null;groups.push(group);}
  return {groups};
 }
+// Whose repository an item is in. The owner's forks are the owner's repositories.
+export const isOwnRepository=(repo:string):boolean=>repo.split('/')[0]!.toLowerCase()===GITHUB_LOGIN.toLowerCase();
+// Only a complete list supports an exact count or "nothing open" for a part of it.
+export const isCompleteList=(group:GitHubGroup):boolean=>group.observedAt!==null&&!group.incomplete&&group.total===group.items.length;
+export type GitHubRepository=Readonly<{repo:string;items:readonly GitHubItem[]}>;
+// Items by repository. Both levels keep the order GitHub gave: most recently updated first.
+export function byRepository(items:readonly GitHubItem[]):readonly GitHubRepository[]{
+ const found=new Map<string,GitHubItem[]>();
+ for(const item of items){const rows=found.get(item.repo);if(rows)rows.push(item);else found.set(item.repo,[item]);}
+ return [...found].map(([repo,rows])=>({repo,items:rows}));
+}
