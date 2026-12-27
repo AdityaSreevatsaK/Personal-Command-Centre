@@ -284,7 +284,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await b.run('document.querySelector(".home-today [role=tab]").focus();true');await press('ArrowLeft',37);await until(async()=>await openTab()==='Next 7 days');assert.equal(await visible('fixture-deadline-second'),false,'a hidden tab shows nothing');await press('Home',36);await until(async()=>await openTab()==='Today');
    // A homepage row opens its own view, by id only, and that address survives a reload.
    await b.run('[...document.querySelectorAll(".home-today .home-priority-row a")].find(x=>x.textContent==="fixture-deadline-second").click();true');
-   const focused=()=>b.run('location.pathname==='+JSON.stringify('/planner/task/'+second.id)+'&&document.querySelector(".pd-item[data-focus] h3")?.textContent==="fixture-deadline-second"');
+   const focused=()=>b.run('location.pathname==='+JSON.stringify('/planner/task/'+second.id)+'&&document.querySelector(".pd-strip[data-focus] .pd-strip-title")?.textContent==="fixture-deadline-second"');
    await until(focused);await b.call('Page.reload');await until(verified);await until(focused);
    await b.run('document.querySelector("a.ws-back").click();true');await until(()=>b.run('location.pathname==="/"&&document.querySelector(".home-overview")?.dataset.overview==="ready"'));
    // Three failed reads are the whole automatic budget. The last good summary stays, and says so.
@@ -305,9 +305,10 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await until(verified);await until(()=>b.run('location.pathname==="/planner"&&document.title==="TH - Tasks and Goals"&&!!document.querySelector(".pcc-productivity")'));assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,0,'direct planner must not mount Overview');
    const section="document.querySelector('section[aria-label=\"Productivity\"]')";
    const lit=JSON.stringify;
+   // An icon button is found by its tooltip, a worded one by its words.
    async function button(label,title=null){
-    const scope=title===null?section:'[...'+section+'.querySelectorAll("li")].find(x=>x.querySelector("h3")?.textContent==='+lit(title)+')';
-    const find='[...('+scope+'?.querySelectorAll("button")??[])].find(x=>x.textContent==='+lit(label)+'&&!x.matches(":disabled"))';
+    const scope=title===null?section:'[...'+section+'.querySelectorAll(".pd-strip")].find(x=>x.querySelector(".pd-strip-title")?.textContent==='+lit(title)+')';
+    const find='[...('+scope+'?.querySelectorAll("button")??[])].find(x=>(x.title||x.textContent)==='+lit(label)+'&&!x.matches(":disabled"))';
     await until(()=>b.run('!!('+find+')'));assert.equal(await b.run('(()=>{const x='+find+';if(!x)return false;x.click();return true})()'),true);
    }
    async function segment(label){
@@ -323,7 +324,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     await until(()=>b.run('!!('+find+')'));
     await b.run('(()=>{const x='+find+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(value)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');
    }
-   const visible=(name,status)=>b.run('(()=>{const item=[...('+section+'?.querySelectorAll("li")??[])].find(x=>x.querySelector("h3")?.textContent==='+lit(name)+');return !!item'+(status?'&&item.querySelector("p")?.textContent.startsWith('+lit(({open:'Open',complete:'Complete'})[status]+' ·')+')':'')+'})()');
+   const visible=(name,status)=>b.run('(()=>{const item=[...('+section+'?.querySelectorAll(".pd-strip")??[])].find(x=>x.querySelector(".pd-strip-title")?.textContent==='+lit(name)+');return !!item'+(status?'&&item.dataset.status==='+lit(status):'')+'})()');
    const task='Synthetic browser task',edited='Synthetic browser task edited',goal='Synthetic browser goal';
    await nav();await button('Add task');await title(task);await button('Capture task');await until(()=>visible(task,'open'));
    // Local presentation controls must not issue domain or session requests.

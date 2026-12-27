@@ -2,9 +2,8 @@
    tokens, following Taiyou Novel Library's card, typography and control system.
    No external fonts/assets, global theme override or private data. */
 .pcc-productivity{--pd-muted:var(--muted,var(--subtext,#58677d));--pd-soft:var(--surface-2,var(--pale,#ecf2fa));--pd-ink:var(--on-accent,var(--accent-ink,#fff));--pd-radius:var(--radius,16px);display:grid;gap:clamp(12px,2vw,20px);min-width:0;color:var(--text)}
-.pcc-productivity .pd-add{justify-self:start;min-height:44px}
-.pcc-productivity h2,.pcc-productivity h3,.pcc-productivity h4,.pcc-productivity p{margin:0;overflow-wrap:anywhere}
-.pcc-productivity .pd-heading,.pcc-productivity .pd-list-heading,.pcc-productivity .pd-item-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0}
+.pcc-productivity :is(h2,h3,h4,h5),.pcc-productivity p{margin:0;overflow-wrap:anywhere}
+.pcc-productivity .pd-heading,.pcc-productivity .pd-list-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0}
 .pcc-productivity .pd-heading h2{font:500 clamp(1.8rem,3.2vw,2.7rem)/1.12 Georgia,serif;letter-spacing:-.035em;margin:7px 0}
 .pcc-productivity .pd-overline{color:var(--pd-muted);font-size:10px;font-weight:750;letter-spacing:.13em}
 .pcc-productivity .pd-muted{color:var(--pd-muted);font-size:.85rem;line-height:1.6}
@@ -28,14 +27,16 @@
 .pcc-productivity .pd-segment,.pcc-productivity .pd-actions,.pcc-productivity .pd-filters{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
 .pcc-productivity .pd-segment{padding:3px;border-radius:12px;background:var(--pd-soft);justify-self:start}
 .pcc-productivity .pd-segment :is(button,:where(a.ws-view)){min-width:90px}
-.pcc-productivity .pd-chip,.pcc-productivity .pd-category{display:inline-flex;max-width:100%;width:fit-content;border-radius:8px;background:var(--pd-soft);color:var(--pd-muted);padding:5px 9px;font-size:.75rem;font-weight:600;overflow-wrap:anywhere}
+.pcc-productivity .pd-chip{display:inline-flex;max-width:100%;width:fit-content;border-radius:8px;background:var(--pd-soft);color:var(--pd-muted);padding:5px 9px;font-size:.75rem;font-weight:600;overflow-wrap:anywhere}
 .pcc-productivity .pd-chip[data-priority=high]{border:1px solid var(--accent);color:var(--text)}
-.pcc-productivity .pd-items,.pcc-productivity .pd-milestones ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.pcc-productivity .pd-item{display:grid;gap:10px}
-.pcc-productivity .pd-item-heading h3{flex:1;min-width:0}
-.pcc-productivity .pd-item-actions{padding-top:8px;border-top:1px solid var(--border)}
-.pcc-productivity .pd-milestones{display:grid;gap:10px;background:var(--pd-soft);border-radius:10px;padding:12px}
-.pcc-productivity .pd-milestones progress{width:100%;height:8px}
+.pcc-productivity .pd-strips,.pcc-productivity .pd-milestones ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.pcc-productivity .pd-milestones{background:var(--pd-soft);border-radius:10px;padding:0 12px}
+.pcc-productivity .pd-milestones summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:44px;cursor:pointer;font-size:.85rem}
+.pcc-productivity .pd-milestones summary::before{content:'▸';color:var(--pd-muted)}
+.pcc-productivity .pd-milestones [open]>summary::before{content:'▾'}
+.pcc-productivity .pd-milestones [open]{padding-bottom:12px}
+.pcc-productivity .pd-milestones summary+ul:not(:empty){margin-bottom:10px}
+.pcc-productivity .pd-milestones progress{flex:1 1 60px;min-width:0;max-width:220px;height:8px}
 .pcc-productivity .pd-milestones li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 /* The title stands beside the tick, so a link in it cannot tick the milestone by mistake. */
 .pcc-productivity .pd-milestone{display:flex;align-items:flex-start;gap:8px;flex:1 1 170px;min-width:0;overflow-wrap:anywhere}
@@ -92,8 +93,7 @@
 .pcc-productivity .pd-card,.pcc-productivity .pd-secondary>details{border-radius:var(--panel-radius,var(--pd-radius));padding:clamp(12px,1.6vw,var(--space,24px))}
 .pcc-workspace .ws-main .pcc-productivity .pd-calendar button{border-radius:8px}
 .pcc-productivity .pd-list-heading h3{font:500 1.5rem/1.2 Georgia,serif;letter-spacing:-.02em}
-.pcc-productivity .pd-items{grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));align-items:start}
-.pcc-productivity .pd-chip,.pcc-productivity .pd-category{border-radius:99px;padding:4px 11px}
+.pcc-productivity .pd-chip{border-radius:99px;padding:4px 11px}
 .pcc-productivity .pd-chip[data-priority=high]{border-color:transparent;background:var(--warm-soft);color:var(--warm)}
 .pcc-productivity .pd-notice{border-radius:16px}
 .pcc-productivity .pd-error{border-left:3px solid var(--warm)}
@@ -101,7 +101,7 @@
 .pcc-workspace .pcc-productivity .pd-primary{background:var(--accent);color:var(--pd-ink);border-color:var(--accent)}
 @media(max-width:640px){.pcc-productivity .pd-card,.pcc-productivity .pd-secondary>details{padding:14px}}
 .pcc-productivity [hidden]{display:none}
-.pcc-productivity .pd-item[data-focus]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.pcc-productivity .pd-strip[data-focus]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
 .pcc-productivity .pd-note{display:grid;gap:10px;min-width:0}
 .pcc-productivity .pd-note textarea{width:100%;min-height:7.5em;max-height:60vh;field-sizing:content;resize:vertical;padding:8px 10px;border-radius:9px;font-size:.92rem;font-weight:400;line-height:1.55}
 .pcc-productivity .pd-note-text{min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:9px;font-size:.92rem;line-height:1.55}
@@ -109,3 +109,55 @@
 .pcc-productivity .pd-note-newer p{white-space:pre-wrap;margin-top:4px}
 /* Below 16px a phone browser zooms in when the field is focused. */
 @media(max-width:640px){.pcc-productivity .pd-note textarea{font-size:1rem}}
+
+/* The type tabs with the + at the far end of the same row. It keeps its height while the form replaces the +. */
+.pcc-productivity .pd-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px}
+/* Icon buttons. Green finishes and red deletes; the shape and the label say the same without the colour. */
+.pcc-productivity{--pd-green:#1c7238;--pd-red:#b3261e}
+.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .pcc-productivity{--pd-green:#97e6a0;--pd-red:#ffa49b}
+.pcc-workspace .ws-main .pcc-productivity .pd-icon{display:grid;place-items:center;flex:none;width:44px;height:44px;min-height:44px;padding:0}
+.pcc-productivity .pd-icon svg{width:20px;height:20px}
+.pcc-workspace .ws-main .pcc-productivity .pd-icon[data-icon=add]{background:var(--accent);color:var(--pd-ink);border-color:var(--accent)}
+.pcc-productivity .pd-icon[data-icon=add] svg{width:24px;height:24px}
+.pcc-workspace .ws-main .pcc-productivity .pd-icon[data-icon=complete]{background:color-mix(in srgb,var(--pd-green) 14%,var(--surface));color:var(--pd-green);border:2px solid var(--pd-green)}
+.pcc-workspace .ws-main .pcc-productivity .pd-icon[data-icon=delete]{color:var(--pd-red)}
+.pcc-workspace .ws-main .pcc-productivity .pd-icon[aria-expanded=true]{background:var(--pd-soft);border-color:var(--accent)}
+/* One task or goal on a line: title, date, priority, buttons. What opens below takes the whole width. */
+.pcc-productivity .pd-month{display:grid;gap:8px;min-width:0}
+.pcc-productivity .pd-month+.pd-month{margin-top:6px}
+.pcc-productivity .pd-month>h4{font:500 1.2rem/1.3 Georgia,serif;letter-spacing:-.01em}
+.pcc-productivity .pd-strip{display:grid;grid-template-columns:minmax(0,1fr) 11.5rem 5rem auto;align-items:center;gap:8px 14px;padding:8px 10px 8px 18px;border-radius:14px;box-shadow:none}
+.pcc-productivity .pd-strip>:is(.pd-milestones,.pd-note,.pd-actions){grid-column:1/-1}
+.pcc-productivity .pd-strip-main{grid-column:1;min-width:0}
+.pcc-productivity .pd-strip-title{font-size:1rem;font-weight:650;line-height:1.4}
+.pcc-productivity .pd-strip-main .pd-muted{font-size:.8rem}
+.pcc-productivity .pd-due{grid-column:2;font-size:.85rem;line-height:1.4}
+.pcc-productivity .pd-due>*{display:block}
+.pcc-productivity .pd-strip>.pd-chip{grid-column:3;justify-self:center;white-space:nowrap}
+.pcc-productivity .pd-strip-actions{grid-column:4;display:flex;gap:6px}
+.pcc-productivity .pd-strip[data-overdue=true]{border-left:4px solid var(--warm);padding-left:15px}
+.pcc-productivity .pd-strip[data-overdue=true] .pd-due{color:var(--warm)}
+.pcc-productivity .pd-strip[data-status=complete]{background:transparent}
+.pcc-productivity .pd-strip[data-status=complete] .pd-due{color:var(--pd-muted)}
+.pcc-productivity .pd-strip[data-status=complete] .pd-strip-title{color:var(--pd-muted);font-weight:500;text-decoration:line-through}
+.pcc-productivity .pd-strip[data-status=complete]>.pd-chip{background:none;color:var(--pd-muted)}
+/* The date moves under the title before the title gets too narrow to read. */
+@media(max-width:899.98px){
+ .pcc-productivity .pd-strip{grid-template-columns:minmax(0,1fr) auto auto;gap:4px 12px}
+ .pcc-productivity .pd-due{grid-area:2/1}
+ .pcc-productivity .pd-due>*{display:inline}
+ .pcc-productivity .pd-due>:not(:last-child)::after{content:' · '}
+ .pcc-productivity .pd-strip>.pd-chip{grid-area:1/2/span 2}
+ .pcc-productivity .pd-strip-actions{grid-area:1/3/span 2}
+}
+@media(max-width:640px){
+ .pcc-productivity .pd-strip{grid-template-columns:minmax(0,1fr) auto;padding:10px 10px 10px 14px}
+ .pcc-productivity .pd-strip[data-overdue=true]{padding-left:11px}
+ .pcc-productivity .pd-strip>:is(.pd-strip-main,.pd-due){grid-column:1/-1}
+ .pcc-productivity .pd-strip>.pd-chip{grid-area:3/1;justify-self:start}
+ .pcc-productivity .pd-strip-actions{grid-area:3/2}
+ /* Without a date the second row is empty, and what opens below would move up into it. */
+ .pcc-productivity .pd-strip>.pd-milestones{grid-row:4}
+ .pcc-productivity .pd-strip>.pd-actions{grid-row:5}
+ .pcc-productivity .pd-strip>.pd-note{grid-row:6}
+}
