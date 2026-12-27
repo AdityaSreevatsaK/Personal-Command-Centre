@@ -17,7 +17,7 @@ Task and goal domain, bounded agenda/workload, milestone editing, explicit assem
 
 ## Titles with formatting
 
-Task, goal and milestone titles in the planner show bold, italic, code and links; everywhere else they show the same words without the marks. See [formatting](notes-prompts.md#formatting). The stored title keeps its marks and its 200-character limit, which counts them. Editing, moving a date and exporting all use the stored title. A milestone's title stands beside its checkbox, so only the checkbox ticks it.
+Task, goal and milestone titles in the planner show bold, italic, code and links; everywhere else they show the same words without the marks. See [formatting](notes-prompts.md#formatting). The stored title keeps its marks and its 200-character limit, which counts them. Editing, moving a date and exporting all use the stored title. A milestone's title stands beside its checkbox, so only the checkbox and the space around it tick it. The find box also finds a task or goal by the address inside its link.
 
 ## Repeating tasks
 

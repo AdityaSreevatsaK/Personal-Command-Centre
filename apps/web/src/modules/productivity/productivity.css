@@ -40,6 +40,8 @@
 /* The title stands beside the tick, so a link in it cannot tick the milestone by mistake. */
 .pcc-productivity .pd-milestone{display:flex;align-items:flex-start;gap:8px;flex:1 1 170px;min-width:0;overflow-wrap:anywhere}
 .pcc-productivity .pd-milestone>span{min-width:0}
+/* 40px to touch around a 20px box. The margin takes the space back, so the row stays as low. */
+.pcc-productivity .pd-milestone>label{flex:none;padding:10px;margin:-10px}
 .pcc-productivity .pd-milestone input[type=checkbox]{width:20px;height:20px;margin:0}
 .pcc-productivity .pd-milestones form{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
 .pcc-productivity .pd-milestones form label{flex:1 1 170px}
