@@ -52,6 +52,12 @@ test('no text throws, and a fault would show the text as typed',()=>{
  const broken={};assert.equal(plainText(broken),broken);assert.equal(plainTitle(broken),broken);
 });
 
+test('a site named later in an address hides nothing, and a very long table row keeps every cell',()=>{
+ assert.equal(line('https://\u0430pple.com/xn--pple-43d.com'),'{link https://xn--pple-43d.com/xn--pple-43d.com (xn--pple-43d.com) https://\u0430pple.com/xn--pple-43d.com}');
+ const typed=Array.from({length:30},(_,i)=>'c'+i),[,row]=body('a|b\n|-|-|\n|'+typed.join('|')+'|')[0].table;
+ assert.deepEqual(row,[...typed.slice(0,20),typed.slice(20).join('|')]);
+});
+
 test('a full 32 KB of awkward text is read quickly, with limited nesting',()=>{
  const size=32768,deep=nodes=>1+Math.max(0,...nodes.map(n=>deep([...(n.children??[]),...(n.items??[]).flatMap(i=>i.children)])));
  for(const part of ['*','_a ','*_','**a*_b ','*a _b ','[','![','[](','](','[a](','[a](https://a.example/','`','`a``b```','<','<http://','http://@','www.','a|','|-','> ','>','- ','- a\n','1. - ','  - a\n ','# ','```\n',' ','\t','\n','\\','(','~~','~~a~~','| |\n|-|\n','* * a']){

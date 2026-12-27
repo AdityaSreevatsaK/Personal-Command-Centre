@@ -34,7 +34,8 @@ export function safeAddress(value:string):Address|null{
 }
 // Nothing when the words already say where the link leads. Letters of other scripts can pass for
 // Latin ones, so a site typed with them is shown beside the words, spelled as the browser reads it.
-const siteBeside=(words:string,{site}:Address)=>words.toLowerCase().includes(site.toLowerCase())?null:site;
+// Only the site part of the words counts, because anything can be typed after it.
+const siteBeside=(words:string,{site}:Address)=>/^(?:https?:\/\/|mailto:)?([^/?#]*)/i.exec(words)![1]!.toLowerCase()===site.toLowerCase()?null:site;
 
 const WORD=/[\p{L}\p{M}\p{N}]/u,OPENS_AFTER=/[\s([{"'“‘«<>\-–—:;,|*_~]/,CLOSES_BEFORE=/[\s)\]}"'”’»<>.,;:!?…\-–—|*_~]/;
 const TOKEN=/\\[\\*_~`[\]#]|`+|\*+|_+|~+|!?\[|\]|<|https?:\/\/|www\.|mailto:/gi;
@@ -167,7 +168,13 @@ function outdent(line:string,columns:number):string{
  let at=0,passed=0;while(passed<columns&&(line[at]===' '||line[at]==='\t')){passed+=line[at]==='\t'?4-passed%4:1;at++;}
  return ' '.repeat(Math.max(0,passed-columns))+line.slice(at);
 }
-const cells=(line:string)=>line.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'').split(/(?<!\\)\|/).map(cell=>cell.trim().replaceAll('\\|','|'));
+const split=(line:string)=>line.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'').split(/(?<!\\)\|/);
+const cell=(typed:string)=>typed.trim().replaceAll('\\|','|'),cells=(line:string)=>split(line).map(cell);
+// Browsers are slow to lay out a row of thousands of cells, so whatever follows COLUMNS of them is one more, as typed.
+function tableRow(line:string):Inline[][]{
+ const typed=split(line),rest=typed.splice(COLUMNS).join('|').trim(),row=typed.map(text=>inline(cell(text)));
+ return rest?[...row,[{type:'text',text:rest}]]:row;
+}
 function tableHead(line:string,below:string|undefined):readonly string[]|null{
  if(!line.includes('|')||!below?.includes('|'))return null;
  const head=cells(line),marks=cells(below);
@@ -192,8 +199,8 @@ function blocks(lines:readonly string[],depth:number):Block[]{
   const head=tableHead(line,lines[at+1]);
   if(head){
    const rows:Inline[][][]=[];at+=2;
-   while(at<lines.length&&lines[at]!.includes('|'))rows.push(cells(lines[at++]!).map(cell=>inline(cell)));
-   add({type:'table',head:head.map(cell=>inline(cell)),rows});continue;
+   while(at<lines.length&&lines[at]!.includes('|'))rows.push(tableRow(lines[at++]!));
+   add({type:'table',head:head.map(text=>inline(text)),rows});continue;
   }
   if(depth<DEPTH&&QUOTE.test(line)){
    const inside:string[]=[];while(at<lines.length&&QUOTE.test(lines[at]!))inside.push(lines[at++]!.replace(/^ {0,3}> ?/,''));
