@@ -1,6 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {createGitHubRead,readSearch}=require('../.build/apps/api/src/modules/github/github-route.js');
-const {decodeGitHubAttention}=require('../.build/packages/shared-core/github-attention.js');
+const {GITHUB_LOGIN,byRepository,decodeGitHubAttention,isCompleteList,isOwnRepository}=require('../.build/packages/shared-core/github-attention.js');
 // Made-up data only. GitHub is never called.
 const row=(extra={})=>({number:7,title:'Sample <b>title</b>\u202e',html_url:'https://github.com/sample-org/sample.repo/pull/7',created_at:'2027-01-01T00:00:00Z',draft:true,body:'dropped',...extra});
 const found=(...items)=>({total_count:items.length,incomplete_results:false,items});
@@ -28,4 +28,14 @@ test('a failed or rate limited read is marked, never reported as nothing open, a
  assert.deepEqual(state(await groups()),Array(3).fill([true,'unavailable',1]));
  now+=3600000;
  assert.deepEqual(state(await groups()),Array(3).fill([false,'unavailable',0]));
+});
+
+test('the owner\'s repositories are told apart whatever the capitals, and only a complete list allows an exact count',()=>{
+ for(const login of [GITHUB_LOGIN,GITHUB_LOGIN.toLowerCase(),GITHUB_LOGIN.toUpperCase()])assert.equal(isOwnRepository(login+'/sample-fork'),true,login);
+ for(const repo of [GITHUB_LOGIN+'-team/sample','sample-org/'+GITHUB_LOGIN,'sample-org/sample'])assert.equal(isOwnRepository(repo),false,repo);
+ const at=(repo,number)=>({repo,number}),items=[at('a/one',3),at('b/two',9),at('a/one',1)];
+ assert.deepEqual(byRepository(items),[{repo:'a/one',items:[items[0],items[2]]},{repo:'b/two',items:[items[1]]}]);
+ const group={id:'authored',observedAt:'2027-01-01T00:00:00.000Z',failure:null,total:3,incomplete:false,items};
+ assert.equal(isCompleteList(group),true);
+ for(const change of [{total:4},{incomplete:true},{observedAt:null,failure:'unavailable',total:0,items:[]}])assert.equal(isCompleteList({...group,...change}),false);
 });

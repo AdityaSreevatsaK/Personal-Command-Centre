@@ -1,11 +1,22 @@
 /* GitHub page: the homepage's panels and theme tokens. */
-.gh{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap);min-width:0}
+.gh{max-width:1200px;margin:0 auto;min-width:0}
+.gh,.gh-columns,.gh-columns>div{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap);align-content:start}
 .gh p{margin:0;overflow-wrap:anywhere}
 .gh-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .pcc-workspace .gh button{min-height:40px;border-radius:11px}
-.gh-panel{min-width:0;display:grid;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding);box-shadow:var(--shadow)}
-.pcc-workspace .gh h2{margin:0;font:500 22px/1.25 Georgia,serif}.gh h2 span{color:var(--subtext);font-size:16px}
-.gh ul{list-style:none;margin:0;padding:0}.gh li{display:grid;gap:3px;min-width:0;padding:10px 0;border-top:1px solid var(--border)}
+.gh-panel{min-width:0;display:grid;gap:12px;align-content:start;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding);box-shadow:var(--shadow)}
+.pcc-workspace .gh h2{margin:0;font:500 22px/1.25 Georgia,serif;overflow-wrap:anywhere}.gh h2 span{color:var(--subtext);font-size:16px}
+.gh h2 small{display:block;margin-bottom:3px;color:var(--subtext);font:600 13px/1.4 Inter,"Segoe UI",sans-serif}
+.gh ul{list-style:none;margin:0;padding:0}.gh li{min-width:0;padding:10px 0;border-top:1px solid var(--border)}
+.gh li:not(.gh-repos>li){display:grid;gap:3px}
+.gh h3{margin:0;font-size:14px;line-height:1.5;color:var(--subtext);overflow-wrap:anywhere}
+.gh-repos>li li{padding:0}.gh-repos>li li+li{margin-top:10px;padding-top:10px}.gh-repos>li li:first-child{border-top:0}
 .gh li a{color:var(--text);font-weight:600;overflow-wrap:anywhere}
 .gh-muted{color:var(--subtext);font-size:13px;overflow-wrap:anywhere}
+/* The words carry the meaning; the filled mark only makes the owner's easier to spot. */
+.gh-whose{display:inline-block;margin-right:4px;padding:0 8px;border:1px solid var(--border);border-radius:999px;color:var(--text);font-size:12px;font-weight:600;white-space:nowrap}.gh-whose[data-own=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .gh-notice{padding:10px 14px;border-radius:12px;background:var(--pale);border:1px solid var(--border);font-size:14px}
+@media(min-width:1000px){
+ .gh-columns{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+ .gh-columns>div:first-child .gh-repos>li{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr);gap:18px}
+}
