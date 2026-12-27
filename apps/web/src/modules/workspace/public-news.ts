@@ -1,11 +1,12 @@
 import {controllerPath,type ControllerOperationId} from '../../../../../packages/shared-core/controller-routes';
 import {readError,ReadError,readFailure,type ReadFailure} from '../../core/scoped-read';
+import {createHiddenFestivals,type HiddenFestivals} from '../intelligence/hidden-festivals';
 import {decodePublicIntelligence,READER_SOURCE_LABELS,type View} from '../intelligence/public-intelligence-model';
 import {featureTransport,object,readData,type FeatureSession} from './feature-read';
 import {eligibleFeeds} from './home-briefing';
 import {createResilientRead,createStore,type ResilientRead,type Store} from './resilient-read';
 export type NewsRefresh=Readonly<{running:boolean;automatic:boolean;result:Readonly<{ok:true;claimed:number;published:number}>|Readonly<{ok:false;failure:ReadFailure}>|null}>;
-export type PublicNews=Readonly<{briefing:ResilientRead<View>;calendar:ResilientRead<View>;refreshing:Store<NewsRefresh>;current:()=>boolean;subscribe:FeatureSession['subscribe'];open:()=>void;refresh:()=>void;refreshIfDue:()=>void;resume:()=>void}>;
+export type PublicNews=Readonly<{briefing:ResilientRead<View>;calendar:ResilientRead<View>;refreshing:Store<NewsRefresh>;hiddenFestivals?:HiddenFestivals;current:()=>boolean;subscribe:FeatureSession['subscribe'];open:()=>void;refresh:()=>void;refreshIfDue:()=>void;resume:()=>void}>;
 // Feeds may take five seconds each in parallel, plus several database trips.
 const REFRESH_TIMEOUT=30000;
 // One instance per session, shared by the homepage card and the News page, so
@@ -43,7 +44,7 @@ export function createPublicNews(session:FeatureSession,instanceKey:string,trans
    if(current())briefing.load();
   });
  }
- return Object.freeze({briefing,calendar,refreshing,current,subscribe:session.subscribe,refresh:()=>start(false),
+ return Object.freeze({briefing,calendar,refreshing,...(session.canAccess(instanceKey,'notes')?{hiddenFestivals:createHiddenFestivals(session,instanceKey,transport)}:{}),current,subscribe:session.subscribe,refresh:()=>start(false),
   open(){const {running,result}=refreshing.getSnapshot();if(!running&&result&&briefing.getSnapshot().data?.briefing.data)refreshing.set({running:false,automatic:false,result:null});briefing.load();},
   // The saved stories are already on screen, so this never holds up the page.
   refreshIfDue(){if(due())start(true);},
