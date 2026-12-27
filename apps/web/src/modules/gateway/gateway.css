@@ -44,7 +44,7 @@
 .gateway .gw-said button{flex:none}
 html:has(.gw-said){scroll-padding-top:calc(env(safe-area-inset-top) + 8rem)}
 /* What was just edited matters more than a message above the applications. That one then keeps its place. */
-.gateway:has(.gw-library .gw-said)>.gw-said{position:static}
+.gateway:has(.gw-library .gw-said)>.gw-said,.gateway>.gw-said:has(~.gw-said){position:static}
 .gateway .gw-skeleton{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:.6rem;margin-top:.7rem}
 .gateway .gw-skeleton span{height:90px;border-radius:9px;background:var(--surface-2,var(--pale,Canvas));border:1px solid var(--border,GrayText)}
 .gateway .gw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

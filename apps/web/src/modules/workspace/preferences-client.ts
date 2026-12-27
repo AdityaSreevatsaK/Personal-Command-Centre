@@ -1,4 +1,5 @@
 import {noAnswer} from '../../core/scoped-read';
+import {turnedAway} from '../../core/scoped-write';
 import {settleWrite,steadyNow} from '../../core/settle-write';
 import {boundedJson,type SessionClient} from './session-client';
 import {workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
@@ -54,14 +55,15 @@ export function createPreferencesClient(session:SessionClient,instanceKey:string
   }}finally{finish(a);}
  }
  // Reads what is saved after a save that was refused or got no answer, and says which of the two values it is.
+ // A refusal can be the second answer to one request that arrived twice, so it does not prove that nothing was saved.
  // The save names the revision it replaces, so it can never land on top of a later one.
  async function settle(next:Readonly<Omit<WorkspacePreferences,'revision'>>,expected:number,refused:boolean,a:AbortController){
   const found=await settleWrite(async settled=>{const now=await read(a);return now&&(refused||settled||now.revision!==expected)?now:null;},steadyNow(),a.signal);
   if(!current(a))return;
   prefs=found;
   if(!found)notice='We could not find out whether your settings were saved. Open settings and choose Reload saved settings.';
-  else if(!refused&&found.theme===next.theme&&found.density===next.density)showToast('Preferences saved.');
-  else notice=found.revision===expected?'Your settings were not saved. Try again.':'Your settings were changed somewhere else, so this change was not saved.';
+  else if(found.theme===next.theme&&found.density===next.density)showToast('Preferences saved.');
+  else notice=found.revision===expected?'Your settings were not saved. Try again.':'Your settings were changed somewhere else. The latest ones are shown.';
  }
  // Never optimistically claim persistence or replay an uncertain PATCH.
  async function change(next:Readonly<Omit<WorkspacePreferences,'revision'>>,expectedRevision:number):Promise<void>{
@@ -74,7 +76,7 @@ export function createPreferencesClient(session:SessionClient,instanceKey:string
    const r=await call({method:'PATCH',headers:{'Content-Type':'application/json','If-Match':'"'+expectedRevision+'"','X-CSRF-Token':csrf},body:JSON.stringify(next),signal:a.signal});
    if(!current(a))return;
    if(r.status===401){session.invalidate(instanceKey);return;}
-   if(r.status===412){await settle(next,expectedRevision,true,a);return;}
+   if(r.status===412||turnedAway(r)){await settle(next,expectedRevision,true,a);return;}
    if(r.status!==200)throw Error('UNAVAILABLE');
    const saved=decode(await boundedJson(r),r.headers.get('ETag'));
    if(!saved||saved.theme!==next.theme||saved.density!==next.density||![expectedRevision,expectedRevision+1].includes(saved.revision)||!await session.verifyCurrent(instanceKey,a.signal)||!current(a))throw Error('UNAVAILABLE');

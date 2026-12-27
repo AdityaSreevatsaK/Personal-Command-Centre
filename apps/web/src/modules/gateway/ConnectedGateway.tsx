@@ -1,12 +1,12 @@
-import React,{useEffect,useState,useSyncExternalStore} from 'react';
+import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {GatewayLauncher} from './GatewayLauncher';
 import {PersistentGatewayLauncher} from './PersistentGatewayLauncher';
-import {SaveMessage} from './SaveMessage';
+import {SaveMessage,takeFocus} from './SaveMessage';
 import {useLinkIcons} from './LinkIcons';
 import type {LinkIconStore} from './link-icons';
 import type {ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import type {Scope} from './persistent-shortcuts';
-import type {DirectoryController,GatewayPort} from './directory-controller';
+import type {DirectoryController,GatewayMutation,GatewayPort} from './directory-controller';
 import {openGatewayViews,type Opening} from './gateway-host';
 import type {PersistentShortcuts} from './persistent-shortcuts';
 
@@ -24,13 +24,16 @@ function BoundGateway({port,shortcutScope,first,icons}:{port:GatewayPort;shortcu
 function GatewayView({controller,shortcuts,source,saveIcons}:{controller:DirectoryController;shortcuts:PersistentShortcuts|null;source:Icons;saveIcons:GatewayPort['saveIcons']}){
  const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
  const icons=useLinkIcons(source.store,source.scope,state.status==='ready',saveIcons);
+ const said=useRef<HTMLParagraphElement>(null);
+ // The editor leaves this one result to the message above it.
+ async function mutate(command:GatewayMutation){const result=await controller.mutate(command);if(!result.ok&&result.code==='UNAVAILABLE')takeFocus(said.current);return result;}
  if(state.retired)return <section className="gateway" aria-label="Gateway workspace"><p className="gw-empty" role="alert">Application directory unavailable. Sign in again.</p></section>;
- // One message at a time, with at most one button. Refresh sits under Manage while all is well.
+ // While changes are locked there is one message, with at most one button. Refresh sits under Manage otherwise.
  const retry=state.canReconcile?<button type="button" onClick={()=>void controller.reconcile()}>Check again</button>:!state.busy&&state.writeBlocked?<button type="button" onClick={()=>void controller.refresh()}>Try again</button>:null;
- const tools=state.notice?null:<button type="button" disabled={state.busy} onClick={()=>void controller.refresh()}>Refresh directory</button>;
+ const tools=state.notice&&state.writeBlocked?null:<button type="button" disabled={state.busy} onClick={()=>void controller.refresh()}>Refresh directory</button>;
  return <section aria-label="Gateway workspace" className="gateway">
-  {state.notice&&(state.status==='unavailable'?<div className="gw-empty"><p role="status">{state.notice}</p>{retry}</div>:<SaveMessage text={state.notice} busy={state.busy} action={retry}/>)}
+  <SaveMessage said={said} text={state.notice} missing={state.status==='unavailable'} busy={state.busy} action={retry}/>
   {/* Keep the persistent controller mounted across temporary directory failures. */}
-  {shortcuts?<PersistentGatewayLauncher quiet={!!state.notice||state.writeBlocked&&!state.busy} directory={state.directory} status={state.status} editorKey={state.resetVersion} directoryBusy={state.busy} shortcutsIncluded={state.shortcutsIncluded} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} client={shortcuts} icons={icons} tools={tools}/>:<GatewayLauncher key={state.resetVersion} directory={state.directory} status={state.status} writeBlocked={state.writeBlocked} mutate={controller.mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} icons={icons} tools={tools}/>}
+  {shortcuts?<PersistentGatewayLauncher quiet={state.writeBlocked&&(!!state.notice||!state.busy)} directory={state.directory} status={state.status} editorKey={state.resetVersion} directoryBusy={state.busy} shortcutsIncluded={state.shortcutsIncluded} writeBlocked={state.writeBlocked} mutate={mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} client={shortcuts} icons={icons} tools={tools}/>:<GatewayLauncher key={state.resetVersion} directory={state.directory} status={state.status} writeBlocked={state.writeBlocked} mutate={mutate} importReady={state.importReady} rollbackKey={state.rollbackKey} icons={icons} tools={tools}/>}
  </section>;
 }

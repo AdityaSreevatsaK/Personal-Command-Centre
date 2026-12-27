@@ -179,13 +179,17 @@ async function page(t,f,via=(_write,_path,go)=>go()){
 }
 const clear=[false,'',false,''],lost=()=>{throw new TypeError('Failed to fetch');},busy=()=>Response.json({ok:false},{status:503}),limit=()=>new Response('<html>limit</html>',{status:503,headers:{'Content-Type':'text/html'}});
 test('a save without an answer is found or called not saved, once, and the page can save again',async t=>{
- quickWaits(t);const f=await fixture(t),create=label=>({kind:'createCategory',label,order:0}),rows=()=>f.db().prepare("SELECT COUNT(*) n FROM gateway_directory_rows").get().n;
+ const waits=quickWaits(t),f=await fixture(t),create=label=>({kind:'createCategory',label,order:0}),rows=()=>f.db().prepare("SELECT COUNT(*) n FROM gateway_directory_rows").get().n;
  let fail=null;const p=await page(t,f,async(write,_path,go)=>write&&fail?fail(go):go());
  fail=async go=>{await go();lost();};a.deepEqual(await p.controller.mutate(create('Stored')),{ok:true});a.deepEqual([p.state(),p.labels(),rows(),p.sent.length],[clear,['Stored'],1,1]);
  for(const [i,answer] of [busy,limit,lost].entries()){
   p.sent.length=0;fail=answer;a.deepEqual(await p.controller.mutate(create('Never '+i)),{ok:false,code:'UNSAVED'});a.deepEqual([p.state(),rows(),p.sent.length],[clear,i+1,1]);
   fail=null;a.deepEqual(await p.controller.mutate(create('Again '+i)),{ok:true});a.equal(rows(),i+2);
  }
+ // A refusal of the request itself needs no lookup. It is known at once.
+ waits.length=0;fail=()=>new Response(null,{status:413});a.deepEqual([await p.controller.mutate(create('Refused')),waits,p.state(),rows()],[{ok:false,code:'UNSAVED'},[],clear,4]);
+ // An answer that the save was not begun speaks for one copy of the request only. The other copy was stored here.
+ fail=async go=>{await go();return Response.json({ok:false},{status:503,headers:{'X-PCC-Reason':'NOT_STARTED'}});};a.deepEqual([await p.controller.mutate(create('Twice')),p.state(),rows()],[{ok:true},clear,5]);
 });
 test('an old page: other rows do not matter, a changed item is refused with its reason, and nothing newer is overwritten',async t=>{
  const f=await fixture(t),ok=async(...args)=>(await f.call(...args)).body.data.snapshot;
@@ -209,5 +213,5 @@ test('opening a link never blocks the page or says anything, whatever becomes of
  // A save made while a launch is still on its way waits for it, so neither pushes the other out.
  const [,saved]=await Promise.all([p.shortcuts.submit(launch),p.controller.mutate({kind:'createCategory',label:'Next',order:1})]);a.deepEqual([saved,p.state()],[{ok:true},clear]);
  // A star that another tab has already changed is not flipped back.
- const now=(await ok('shortcuts')).preferences.revision;await ok('shortcuts','PUT',star,'other-star',now);await p.shortcuts.submit(star);a.deepEqual((await ok('shortcuts')).preferences.favourites,[]);a.match(p.state()[3],/was not saved/);
+ const now=(await ok('shortcuts')).preferences.revision;await ok('shortcuts','PUT',star,'other-star',now);await p.shortcuts.submit(star);a.deepEqual((await ok('shortcuts')).preferences.favourites,[]);a.deepEqual(p.state(),[false,'',false,'This application was already removed from your favourites.']);
 });

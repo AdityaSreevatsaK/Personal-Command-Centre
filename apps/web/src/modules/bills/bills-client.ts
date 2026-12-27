@@ -11,9 +11,10 @@ export type BillsNotice=Readonly<{phase:'idle'|'sending'|'saved'|'refused'|'full
 export type Bills=Readonly<{reading:ResilientRead<BillsReply>;counts:ResilientRead<BillCounts|'unavailable'>;notice:Store<BillsNotice>;
  // True once the change is known to be saved.
  change:(edit:(doc:BillsDocument)=>BillsDocument,say:(doc:BillsDocument)=>string)=>Promise<boolean>;undo:()=>Promise<boolean>;check:()=>void;dismiss:()=>void;today:()=>string}>;
-type Pending=Readonly<{expected:number|null;before:BillsDocument;after:BillsDocument;text:string;undo:boolean;sentAt:number;done:(saved:boolean)=>void}>;
+type Pending=Readonly<{expected:number|null;before:BillsDocument;after:BillsDocument;text:string;undo:boolean;done:(saved:boolean)=>void}>;
 const WRITE_TIMEOUT=20000,quiet:BillsNotice=Object.freeze({phase:'idle',text:'',undo:false});
-// The server gives up on a write after eight seconds, so by now a missing one will not arrive.
+// The server does not begin a write whose first check took over ten seconds, and gives up on it eight
+// seconds after that check, so this long after it was sent a missing one will not arrive.
 export const SETTLED_MS=30000;
 const elsewhere='Your bills were changed in another tab or device, so nothing was overwritten. The newer version is shown.';
 // Null when a saved document cannot be opened with the current key.
@@ -29,7 +30,7 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
  const fetchBills=async(signal:AbortSignal)=>{const reply=decodeBills(await readData(read,BILLS_PATH,signal));if(!reply||signal.aborted||!current())throw new ReadError('failed');return reply;};
  const reading=createResilientRead<BillsReply>(fetchBills,current);
  const notice=createStore<BillsNotice>(quiet),say=(phase:BillsNotice['phase'],text:string,undo=false)=>notice.set({phase,text,undo});
- let pending:Pending|null=null,last:Readonly<{revision:number;before:BillsDocument}>|null=null;
+ let pending:Pending|null=null,sentAt=0,last:Readonly<{revision:number;before:BillsDocument}>|null=null;
  function show(reply:BillsReply){
   reading.accept(reply);
   const doc=reply.available?openBills(reply,today()):null;if(doc)counts.accept(billCounts(doc,today()));
@@ -46,7 +47,7 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
    const signal=AbortSignal.timeout(WRITE_TIMEOUT);
    if(!await session.verifyFeature(instanceKey,'notes',signal)||signal.aborted)return 'refused';
    const csrf=session.csrfFor(instanceKey);if(!csrf)return 'refused';
-   sent=true;
+   sent=true;sentAt=clock();
    const r=await transport(BILLS_PATH,{method:expected===null?'POST':'PATCH',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf,'Idempotency-Key':crypto.randomUUID(),...(expected===null?{}:{'If-Match':'"'+expected+'"'})},body:JSON.stringify({content:after}),credentials:'same-origin',cache:'no-store',redirect:'error',signal});
    if(r.status===401||r.status===403)session.invalidate(instanceKey);
    if(r.status===412)return 'changed';if(r.status===409)return 'full';if(r.status>=400&&r.status<500)return 'refused';
@@ -56,13 +57,14 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
  }
  // Reads what is stored and compares it with what was sent.
  async function settle(command:Pending,lost:boolean){
-  let reply:BillsReply;
+  // Known before the read: a write can still arrive while a read is on its way back.
+  const tooLate=clock()-sentAt>=SETTLED_MS;let reply:BillsReply;
   try{reply=await fetchBills(AbortSignal.timeout(WRITE_TIMEOUT));}
   catch{if(pending!==command)return;if(lost)return say('unconfirmed','No answer came back, so the last change may or may not be saved.');reading.load();return failed(command,'changed',elsewhere);}
   if(pending!==command)return;
   const revision=reply.available?reply.revision:null;
   if(reply.available&&revision!==null&&revision!==command.expected&&JSON.stringify(reply.content)===JSON.stringify(command.after))return saved(command,revision);
-  if(lost&&revision===command.expected&&clock()-command.sentAt<SETTLED_MS)return say('unconfirmed','No answer came back, and the last change is not saved yet. Check again shortly.');
+  if(lost&&revision===command.expected&&!tooLate)return say('unconfirmed','No answer came back, and the last change is not saved yet. Check again shortly.');
   show(reply);
   if(revision===command.expected)failed(command,'refused','That was not saved. Try again.');else failed(command,'changed',elsewhere);
  }
@@ -75,7 +77,7 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
   if(documentBytes(after)>BILL_LIMITS.documentBytes){say('full',full);return false;}
   const next=after;
   return new Promise<boolean>(done=>{
-   const command:Pending={expected:view.revision,before,after:next,text:text(next),undo,sentAt:clock(),done};pending=command;say('sending','Saving…');
+   const command:Pending={expected:view.revision,before,after:next,text:text(next),undo,done};pending=command;say('sending','Saving…');
    void send(command).then(result=>{
     if(pending!==command)return;
     if(typeof result==='number')return saved(command,result);

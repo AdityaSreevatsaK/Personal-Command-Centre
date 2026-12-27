@@ -32,15 +32,29 @@ A save takes three steps in a row: the session and scope checks together, the wr
 While a save runs, the button that was pressed says "Saving…" (Save, Delete, the star, Clear recent launches, import and undo), and a status message says the same to screen readers. A second press is ignored until the save ends. A save whose answer is lost is never sent again by the page. The page looks it up instead, as described next.
 
 ### When an answer is lost
-A connection can drop, the database can be away for a moment, or a computing limit can end a request. The page then does not know whether the save was stored. It keeps the save buttons locked, says "Checking whether your change was saved…" and asks for the receipt of that one save: after 0.5, 2, 6, 16 and 30 seconds, and twice more in the next 14 seconds. Coming back to the tab, or online, asks at once.
+A connection can drop, the database can be away for a moment, or a computing limit can end a request. The page then does not know whether the save was stored. It keeps the save buttons locked, says "Checking whether your change was saved…" and asks for the receipt of that one save: after 0.5, 2, 6, 16 and 30 seconds, and twice more in the next 14 seconds. Coming back to the tab, or online, asks at once, but not within 3 seconds of the last check: then it asks when those have passed.
 
 - **A receipt exists:** the change is saved, and "Saved." appears as usual.
-- **The server has no record of it:** this counts as "Your change was not saved. Try again." only from 30 seconds after the answer was lost, and only when a fresh read then shows that nothing else is being saved. The server stores nothing later than 15 seconds after it has checked the session (the guard inside its transaction checks this), so by then the save can no longer arrive. What was typed is kept.
+- **The server has no record of it:** this counts as "Your change was not saved. Try again." only from 30 seconds after the answer was lost, and only when a fresh read then shows that nothing else is being saved. By then the save can no longer arrive: see [how late a save can be stored](#how-late-a-save-can-be-stored). What was typed is kept, and so is a file chosen for an import, unless the applications have changed meanwhile.
+- **The server refused the request itself (400 or 413):** the page says at once that the change was not saved, without looking it up.
+- **Another tab already did the same:** if a star is already as the person wanted it, the page says so and does not suggest trying again, since that would undo it.
 - **No check is answered:** the page shows "We could not find out whether your last change was saved." with one button, "Check again". It also asks again by itself when the tab is shown or the connection returns.
+
+After "Check again", and after a save that failed, the focus moves to the message, unless the person has moved it meanwhile. The place for the message is always on the page, empty until there is one, so that screen readers announce it.
 
 Before 27 December 2026 "no record" was never taken as an answer. A save that had not reached the database left the page read-only until it was reloaded.
 
-The page shows one message at a time, with at most one button. While the directory has a message, the shortcuts' own message is left out. The message stays at the top of the screen while the page is scrolled, so it is also seen by someone editing further down. One that neither ends by itself nor offers a button has "Close". If another save is just finishing when the page is read, the list is read again after 1.5, 6.5 and 21.5 seconds before anything is said.
+While changes are locked, the page shows one message with at most one button, and the shortcuts' own message is left out. Once changes are possible again, a message about the last change no longer hides the shortcuts' message or "Refresh directory". The message stays at the top of the screen while the page is scrolled, so it is also seen by someone editing further down. One that neither ends by itself nor offers a button has "Close". If another save is just finishing when the page is read, the list is read again after 1.5, 6.5 and 21.5 seconds before anything is said.
+
+#### How late a save can be stored
+"Not saved" must stay true, so every save has an end after which it is stored no more:
+
+- `core/application.ts` measures its first check of the session. If that took over 10 seconds, a request other than GET is not begun: the answer is 503 with `X-PCC-Reason: NOT_STARTED`, and no handler has run. This covers every write that passes through it: applications, stars, icons and imports, theme and density, Planner, Library, task notes, Bills, hidden festivals, Wellness and the news refresh, and their receipt checks. The pages look such a save up like any other without a result: a request can arrive twice, and this answer speaks for one of the two only.
+- From that check, the guard inside the storing statement allows 15 seconds for applications, stars, imports, theme and density, and 8 seconds for Library, task notes, Bills and hidden festivals. So nothing is stored later than 25 seconds after the request arrived, and no page says "not saved" about a save without an answer before 30 seconds.
+- The Planner and Wellness have no such limit after the first check. They do not need one: the Planner never calls a save without a receipt "not saved", and a Wellness check closes the key of the save first, so that it cannot be stored afterwards.
+- Not covered: signing in and out, and the scheduled news refresh. They are handled before this code and show no such message.
+
+One case is accepted. If Cloudflare itself holds a request back for more than about 30 seconds before the server code starts, the page has already said "not saved" and the save is still stored. The server cannot see that delay. Only a record on the server that cancels the key of a save could close this. An edit, a star, an import or a theme that the person has meanwhile saved again is still refused, because it names an older version; a category or link added a second time would exist twice.
 
 A refused save brings the newer list with it. If the item had changed or gone, the message says so, and the newer version is not overwritten.
 
