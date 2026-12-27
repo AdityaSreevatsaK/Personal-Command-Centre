@@ -56,8 +56,9 @@ export function QuickAddTask({port,now,onSaved}:{port:QuickAdd;now:number;onSave
 }
 
 // The first festival leads with its picture, or with the drawn rangoli without one.
-export function Festivals({festivals,now,image,pending}:{festivals:readonly UpcomingFestival[];now:number;image?:((festival:Festival)=>string|null)|undefined;pending:boolean}){
+export function Festivals({festivals,now,image,pending,allHidden}:{allHidden:boolean;festivals:readonly UpcomingFestival[];now:number;image?:((festival:Festival)=>string|null)|undefined;pending:boolean}){
  const next=festivals[0],{ref,hold}=useSteadyHeight('festivals',!next&&pending,next!==undefined&&!pending);
+ if(allHidden)return <section className="home-panel home-festivals home-festivals-none" aria-label="Upcoming festivals"><h3>Festivals</h3><p>All the coming festivals are hidden from the homepage. The Festivals page still lists them and can show them here again.</p><p className="home-festival-foot"><a href={workspaceHref('calendar')!}>All festivals</a></p></section>;
  if(!next)return pending?<div {...hold} className="home-panel home-festivals home-festivals-wait" aria-hidden="true"/>:null;
  const picture=image?.(next.festival)??null;
  return <section ref={ref} className="home-panel home-festivals" aria-label="Upcoming festivals"><div className="home-festival home-hit" data-picture={picture!==null}>{picture?<Picture className="home-festival-picture" src={picture}/>:<Rangoli/>}

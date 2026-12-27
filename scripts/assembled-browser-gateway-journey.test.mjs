@@ -81,8 +81,8 @@ test('actual browser saved gateway shortcuts, held receipt, reload and logout',{
  const baseline=b.commands();a.equal(baseline,1);
  await key('gateway-pin');await click('Pin',area+' button');await until(pinned);a.equal(b.commands(),baseline+1);
  await until(()=>b.run('document.querySelector('+JSON.stringify(area+' button[aria-label^="Remove favourite"]')+')?.disabled===false'));
- await key('gateway-held');await click('Unpin',area+' button');await until(()=>b.run('[...document.querySelectorAll("button")].some(x=>x.textContent.trim()==="Check shortcut save receipt"&&!x.disabled)'));
- a.equal(b.commands(),baseline+2);await click('Check shortcut save receipt');await until(unpinned);await until(pin);a.equal(b.commands(),baseline+2);
+ await key('gateway-held');await click('Unpin',area+' button');// The held answer is looked up by the page itself.
+ await until(unpinned);await until(pin);a.equal(b.commands(),baseline+2);
  await key('gateway-final');await click('Pin',area+' button');await until(pinned);a.equal(b.commands(),baseline+3);
  await b.run('window.__syntheticBeforeReload=true');await b.call('Page.reload');await until(()=>b.run('window.__syntheticBeforeReload!==true&&document.readyState!=="loading"'));
  await click('Applications','nav button');await until(pinned);a.equal(b.commands(),baseline+3);

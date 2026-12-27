@@ -1,5 +1,5 @@
 /* Gateway uses workspace theme tokens. No remote icons, artwork or fonts. */
-.gateway{display:grid;gap:.85rem;min-width:0;color:var(--text,CanvasText);font-size:.875rem}
+.gateway{display:flex;flex-direction:column;gap:.85rem;min-width:0;color:var(--text,CanvasText);font-size:.875rem}
 .gateway *{box-sizing:border-box;min-width:0}
 .gateway h2,.gateway h3,.gateway p{margin:0}
 .gateway .gw-header{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
@@ -38,27 +38,38 @@
 .gateway fieldset input[type=checkbox]{width:auto;min-height:0}
 .gateway .gw-empty{border:1px dashed var(--border,GrayText);background:var(--surface,Canvas);border-radius:var(--radius,12px);padding:1.5rem;text-align:center;color:var(--muted,CanvasText)}
 .gateway .gw-empty h2{font:500 1.3rem Georgia,serif;color:var(--text,CanvasText)}
+/* What became of a save stays in sight while the page is scrolled. The page is a column and not a grid, because
+   a grid would hold the message inside its own row. Keyboard focus stops below it, never behind it. */
+.gateway .gw-said{position:sticky;top:calc(env(safe-area-inset-top) + .4rem);z-index:2;display:flex;align-items:center;justify-content:space-between;gap:.4rem .8rem;padding:.35rem .35rem .35rem .8rem;min-height:3rem;border:1px solid var(--accent,Highlight);border-radius:12px;background:var(--surface,Canvas);box-shadow:var(--shadow,none);line-height:1.4}
+.gateway .gw-said button{flex:none}
+html:has(.gw-said){scroll-padding-top:calc(env(safe-area-inset-top) + 8rem)}
+/* What was just edited matters more than a message above the applications. That one then keeps its place. */
+.gateway:has(.gw-library .gw-said)>.gw-said,.gateway>.gw-said:has(~.gw-said){position:static}
 .gateway .gw-skeleton{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:.6rem;margin-top:.7rem}
 .gateway .gw-skeleton span{height:90px;border-radius:9px;background:var(--surface-2,var(--pale,Canvas));border:1px solid var(--border,GrayText)}
 .gateway .gw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-/* One panel per category, on a grid of one to four columns. The panel is the only outlined shape, and
-   panels stand further apart than the tiles inside them, so each group reads as one thing. */
+/* One panel per category. tile-groups.ts packs the panels into rows that fill the page, with a plan for each width
+   step; the queries below pick the plan. The panel is the only outlined shape, and panels stand further apart than
+   the tiles inside them, so each group reads as one thing. */
 .gateway .gw-manage{display:grid;gap:.6rem;border:1px solid var(--border,GrayText);background:var(--surface,Canvas);padding:.8rem}
-.gateway.gw-library{container-type:inline-size;--gw-gap:1.25rem}
-.gateway:is(.gw-library,.gw-own){--gw-pad:.9rem;--gw-tile-gap:.25rem}
-.gateway .gw-groups{display:grid;align-items:start;gap:var(--gw-gap)}
-.gateway.gw-library>:is(.gw-groups,.gateway-category){margin-top:.4rem}
-.gateway .gateway-category{padding:var(--gw-pad);background:var(--surface,Canvas);border:1px solid var(--border,GrayText);border-radius:var(--panel-radius,18px)}
-.gateway .gw-category-heading{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:0 .35rem .5rem}
+.gateway:is(.gw-library,.gw-own){container-type:inline-size}
+/* No gap on the page grid: its columns are finer than the panels, so the panels carry the space around them. */
+.gateway .gw-groups{--gw-gap:.9rem;--gw-pad:.7rem;--gw-parts:2;display:grid;grid-template-columns:repeat(24,minmax(0,1fr));margin:.4rem calc(var(--gw-gap)/-2) calc(-1*var(--gw-gap))}
+.gateway.gw-own .gw-groups{margin-top:0}
+/* The panels of one row share its lines: the heading, then the parts of every row of tiles (icon, name, address,
+   buttons). So each part starts at one height, and a longer name takes room only in its own row. */
+.gateway .gw-groups:has(small){--gw-parts:3}
+.gateway.gw-managing .gw-groups{--gw-parts:4}
+.gateway.gw-managing .gw-groups:has(small+small){--gw-parts:5}
+.gateway .gateway-category{grid-column:var(--gw-at);grid-row:span calc(1 + var(--gw-down)*var(--gw-parts));display:grid;grid-template:subgrid/minmax(0,1fr);margin:0 calc(var(--gw-gap)/2) var(--gw-gap);padding:var(--gw-pad) var(--gw-pad) calc(var(--gw-pad)/2);background:var(--surface,Canvas);border:1px solid var(--border,GrayText);border-radius:var(--panel-radius,18px)}
+.gateway .gw-category-heading{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;align-self:start;margin:0 .35rem .35rem}
 .gateway .gw-category-heading h3{font:600 1.15rem/1.3 Georgia,serif;color:var(--text,CanvasText);overflow-wrap:anywhere}
 .gateway .gateway-category>p{margin:0 .35rem;color:var(--muted,CanvasText)}
-/* At least three tiles in a row, however narrow the screen. */
-.gateway .gateway-category ul{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(31%,7rem),1fr));gap:var(--gw-tile-gap)}
-/* Tiles beside each other share their rows (icon, name, address, buttons), so each part starts at one height. */
-.gateway .gateway-category ul:has(small){--gw-rows:3}
-.gateway.gw-managing .gateway-category ul{--gw-rows:4}
-.gateway.gw-managing .gateway-category ul:has(small+small){--gw-rows:5}
-.gateway .gw-card{position:relative;display:grid;grid-template:subgrid/minmax(0,1fr);grid-row:span var(--gw-rows,2);justify-items:center;align-items:start;gap:.4rem;padding:.6rem .35rem .5rem;text-align:center;border:1px solid transparent;border-radius:14px;overflow-wrap:anywhere}
+/* Every tile takes two columns, so that a last row with fewer tiles can stand in the middle. */
+.gateway .gateway-category ul{list-style:none;padding:0;margin:0;grid-row:span calc(var(--gw-down)*var(--gw-parts));display:grid;grid-template:subgrid/repeat(calc(2*var(--gw-across)),minmax(0,1fr))}
+.gateway .gw-card{position:relative;display:grid;grid-template:subgrid/minmax(0,1fr);grid-column:span 2;grid-row:span var(--gw-parts);justify-self:center;width:100%;max-width:12rem;justify-items:center;align-items:start;row-gap:.4rem;padding:.6rem .35rem .5rem;text-align:center;border:1px solid transparent;border-radius:14px;overflow-wrap:anywhere}
+/* The tile's column, plus half of what the last row lacks when the tile is on that row. */
+@supports (order:mod(3,2)){.gateway .gw-card{grid-column:calc(1 + 2*mod(var(--gw-i),var(--gw-across)) + clamp(0,var(--gw-i) - var(--gw-across)*(var(--gw-down) - 1) + 1,1)*(var(--gw-across)*var(--gw-down) - var(--gw-tiles)))/span 2}}
 .gateway .gw-card:hover,.gateway .gw-card:focus-within{border-color:var(--accent,Highlight);background:var(--pale,Canvas)}
 .gateway .gw-card:has(.gw-card-link:focus-visible){outline:2px solid var(--accent,Highlight);outline-offset:2px}
 .gateway .gw-icon{display:grid;place-items:center;width:3rem;height:3rem;border-radius:13px;background:hsl(var(--gw-hue) 55% 30%);color:#fff;font:600 1.15rem/1 system-ui,sans-serif}
@@ -76,33 +87,37 @@
 .gateway .gw-card-link{color:var(--text,CanvasText);text-decoration:none}
 .gateway .gw-card-link::after{content:"";position:absolute;inset:0;border-radius:inherit}
 .gateway .gw-card-link:focus-visible{outline:0}
-.gateway .gw-card-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:600;font-size:.8rem;line-height:1.3}
+.gateway .gw-card-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-weight:600;font-size:.8rem;line-height:1.3}
 .pcc-workspace .gateway .gw-card .gw-star{position:absolute;z-index:1;top:2px;right:2px;min-width:28px;min-height:28px;padding:0;border:0;background:transparent;font-size:1rem;line-height:1;opacity:0}
 .pcc-workspace .gateway .gw-card:hover .gw-star,.pcc-workspace .gateway .gw-card .gw-star:is(:focus-visible,[aria-pressed=true]),.pcc-workspace .gateway.gw-managing .gw-card .gw-star{opacity:1}
 /* The star makes room for its message. */
 .pcc-workspace .gateway .gw-card .gw-star[aria-busy=true]{opacity:1;padding:0 .4rem;font-size:.72rem;border:1px solid var(--border,GrayText);background:var(--surface,Canvas)}
 /* Without hover, an unpinned star would be an invisible tap target. */
 @media(hover:none){.pcc-workspace .gateway:not(.gw-managing) .gw-card .gw-star[aria-pressed=false]{display:none}}
+/* Edit and Delete stand side by side in the narrowest tile. */
+.gateway.gw-managing .gw-card{padding-inline:.1rem}
 .gateway .gw-card-actions{position:relative;z-index:1;grid-row:-2;justify-content:center}
 .gateway .gw-card-actions button{font-size:.72rem;padding:.25rem .45rem;min-height:32px}
-/* A category of more than three applications takes two columns. Its tiles keep the width they have in
-   one column, and every name has room for two lines, so tiles are the same size in every panel. */
-@container (min-width:44rem){
- .gw-library:not(.gw-managing) .gw-groups .gw-card-name{min-height:2.6em}
- .gw-library:not(.gw-managing) .gw-groups{grid-template-columns:repeat(var(--gw-columns,2),minmax(0,1fr))}
- .gw-library:not(.gw-managing) .gw-groups ul{grid-template-columns:repeat(3,minmax(0,1fr))}
- .gw-library:not(.gw-managing) .gateway-category:has(.gw-card:nth-child(4)){grid-column:span 2}
- .gw-library:not(.gw-managing) .gw-groups ul:has(.gw-card:nth-child(4)){grid-template-columns:repeat(6,calc((100% - var(--gw-gap) - 2*var(--gw-pad) - 2px - 4*var(--gw-tile-gap))/6))}
-}
-@container (min-width:66rem){.gateway .gw-groups{--gw-columns:3}}
-@container (min-width:88rem){.gateway .gw-groups{--gw-columns:4}}
-/* While editing, each tile carries its own buttons, so every category takes the whole width. */
-.gateway.gw-managing .gateway-category ul{grid-template-columns:repeat(auto-fill,minmax(min(100%,9rem),1fr))}
-@media(max-width:600px){.gateway .gw-header h2{width:100%}.gateway .gw-header label{flex:1 1 8rem}.gateway .gw-header .gw-search{flex-basis:100%}.gateway .gw-header select{width:100%}.gateway.gw-library{--gw-gap:.9rem}.gateway:is(.gw-library,.gw-own){--gw-pad:.7rem}.gateway .gw-card{padding-inline:.15rem}.gateway .gateway-forms fieldset label{flex-basis:100%}.gateway .gateway-forms fieldset label:has(input[type=number]){flex-basis:5rem}}
+/* The width steps of tile-groups.ts. */
+.gateway .gateway-category{--gw-at:var(--gw-at0);--gw-across:var(--gw-across0);--gw-down:var(--gw-down0)}
+@container (min-width:10rem){.gateway .gateway-category{--gw-at:var(--gw-at1);--gw-across:var(--gw-across1);--gw-down:var(--gw-down1)}}
+@container (min-width:13rem){.gateway .gateway-category{--gw-at:var(--gw-at2);--gw-across:var(--gw-across2);--gw-down:var(--gw-down2)}}
+@container (min-width:17rem){.gateway .gateway-category{--gw-at:var(--gw-at3);--gw-across:var(--gw-across3);--gw-down:var(--gw-down3)}}
+@container (min-width:20rem){.gateway .gateway-category{--gw-at:var(--gw-at4);--gw-across:var(--gw-across4);--gw-down:var(--gw-down4)}}
+@container (min-width:26rem){.gateway .gateway-category{--gw-at:var(--gw-at5);--gw-across:var(--gw-across5);--gw-down:var(--gw-down5)}}
+@container (min-width:34rem){.gateway .gateway-category{--gw-at:var(--gw-at6);--gw-across:var(--gw-across6);--gw-down:var(--gw-down6)}.gateway .gw-groups{--gw-gap:1.25rem;--gw-pad:.9rem}}
+@container (min-width:42rem){.gateway .gateway-category{--gw-at:var(--gw-at7);--gw-across:var(--gw-across7);--gw-down:var(--gw-down7)}}
+@container (min-width:49rem){.gateway .gateway-category{--gw-at:var(--gw-at8);--gw-across:var(--gw-across8);--gw-down:var(--gw-down8)}}
+@container (min-width:56rem){.gateway .gateway-category{--gw-at:var(--gw-at9);--gw-across:var(--gw-across9);--gw-down:var(--gw-down9)}}
+@container (min-width:64rem){.gateway .gateway-category{--gw-at:var(--gw-at10);--gw-across:var(--gw-across10);--gw-down:var(--gw-down10)}}
+@container (min-width:72rem){.gateway .gateway-category{--gw-at:var(--gw-at11);--gw-across:var(--gw-across11);--gw-down:var(--gw-down11)}}
+@container (min-width:80rem){.gateway .gateway-category{--gw-at:var(--gw-at12);--gw-across:var(--gw-across12);--gw-down:var(--gw-down12)}}
+@container (min-width:90rem){.gateway .gateway-category{--gw-at:var(--gw-at13);--gw-across:var(--gw-across13);--gw-down:var(--gw-down13)}}
+@container (min-width:98rem){.gateway .gateway-category{--gw-at:var(--gw-at14);--gw-across:var(--gw-across14);--gw-down:var(--gw-down14)}}
+@media(max-width:600px){.gateway .gw-header h2{width:100%}.gateway .gw-header label{flex:1 1 8rem}.gateway .gw-header .gw-search{flex-basis:100%}.gateway .gw-header select{width:100%}.gateway .gw-card{padding-inline:.15rem}.gateway .gateway-forms fieldset label{flex-basis:100%}.gateway .gateway-forms fieldset label:has(input[type=number]){flex-basis:5rem}}
 
-/* The app's own pages come first. The usual number of them shares one row on a wide screen. */
+/* The app's own pages come first. */
 .pcc-workspace main.ws-main>section>.gateway.gw-own{margin-bottom:1.75rem}
-.gateway.gw-own ul:has(.gw-card:nth-child(8)){grid-template-columns:repeat(auto-fit,minmax(min(31%,5.25rem),1fr))}
 /* As tall as Back beside it. */
 .gateway.gw-own .gw-header{min-height:44px}
 .gateway.gw-own .gw-card{padding-inline:.15rem}

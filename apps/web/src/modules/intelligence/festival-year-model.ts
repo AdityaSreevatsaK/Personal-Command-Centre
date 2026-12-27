@@ -1,5 +1,6 @@
 import type {Festival} from './public-intelligence-model';
 import {KANNADA_FESTIVAL_NAMES} from './festival-names';
+import {festivalKey} from '../../../../../packages/shared-core/hidden-festivals';
 export type FestivalFilter='major'|'hindu'|'other'|'holiday'|'all';
 type Detail=readonly [Exclude<FestivalFilter,'major'|'all'>,string];
 const DETAILS:Readonly<Record<string,Detail>>={
@@ -416,6 +417,16 @@ function withLeave(rows:readonly Festival[]):readonly Festival[]{
   return [leave?{...e,kind:leave.kind,sources:[...new Set([...e.sources,...leave.sources])]}:e];
  });
 }
+// The government list can give a festival's holiday on a day near it, as a row with an id of its own.
+// That row is hidden and shown with the festival. A year apart, the same name is another row.
+const HOLIDAY_WITHIN=3*86400000;
+export function hidingKey(e:Festival,rows:readonly Festival[]):string{
+ const listed=(x:Festival)=>festivalDetail(x)[0]==='holiday',near=(x:Festival)=>Math.abs(Date.parse(x.date)-Date.parse(e.date))<=HOLIDAY_WITHIN;
+ const festival=listed(e)?rows.find(x=>!listed(x)&&near(x)&&festivalTitle(x)===festivalTitle(e)):undefined;
+ return festivalKey((festival??e).id);
+}
+// The festivals the homepage may name. A leave row goes with the festival it is one row with.
+export const homepageFestivals=(rows:readonly Festival[],hidden:ReadonlySet<string>):readonly Festival[]=>withLeave(rows).filter(e=>!hidden.has(hidingKey(e,rows)));
 const MONTHS=['2026-12',...Array.from({length:12},(_,i)=>'2027-'+String(i+1).padStart(2,'0'))];
 const istDay=(now:number)=>new Date(now+330*60000).toISOString().slice(0,10);
 export type FestivalMonth=Readonly<{month:string;label:string;rows:readonly Festival[]}>;

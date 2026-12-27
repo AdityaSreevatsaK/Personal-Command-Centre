@@ -16,7 +16,7 @@ export type TaskStep=TaskEdit|Readonly<{op:'complete'|'reopen'|'delete'|'restore
 // The task as a confirmed write left it, except that a repeating one keeps the date it was
 // ticked on, which is what an undo puts back. `settled`: the homepage summary was read since.
 export type TaskResult=Readonly<{task:TaskTarget;state:'done'|'open'|'gone';at:number;next:string|null;settled:boolean}>;
-// refused: nothing was saved. unconfirmed: it was sent and no receipt came back, so only a
+// refused: nothing was saved; with `unknown`, an earlier try may have been. unconfirmed: it was sent and no receipt came back, so only a
 // receipt check may follow. changed: someone else changed the task first, so the server
 // saved nothing. `changed` rises whenever the saved list may differ.
 export type TaskActionState=Readonly<{phase:'idle'|'saving'|'refused'|'changed'|'unconfirmed'|'checking';changed:number;title:string;last:TaskResult|null;unknown:boolean;results:readonly TaskResult[];
@@ -38,6 +38,8 @@ export function createTaskActions(open:(onSend:()=>void)=>ProductivityClient,new
  // The newest revision this page has written; an older copy is never sent again. `item` is
  // the task as that save stored it, when the reply held it.
  const written=new Map<string,Readonly<{revision:number;item:Detail|undefined}>>(),stale=(task:TaskTarget)=>task.revision<(written.get(task.id)?.revision??0);
+ // The revision named by a change that got no receipt. While the task still has it, that change may be stored.
+ const unanswered=new Map<string,number>(),refuse=({id,revision}:TaskTarget,change:Partial<TaskActionState>)=>set({phase:'refused',unknown:(unanswered.get(id)??0)>=revision,...change});
  const client=open(()=>{sent=true;}),set=(change:Partial<TaskActionState>)=>store.set({...store.getSnapshot(),...change});
  const free=()=>['idle','refused','changed'].includes(store.getSnapshot().phase),changed=()=>store.getSnapshot().changed+1;
  function confirmed(result:TaskResult,quiet:boolean,item?:Detail){
@@ -58,8 +60,8 @@ export function createTaskActions(open:(onSend:()=>void)=>ProductivityClient,new
   }catch(error){
    const refused=error instanceof WriteRefused?error.reason:null;
    if(refused==='changed'){original=null;set({phase:'changed',...(quiet?{}:{changed:changed()})});return 'changed';}
-   if(sent&&!refused){set({phase:'unconfirmed',...(quiet?{}:{changed:changed()})});return 'unconfirmed';}
-   original=null;set({phase:'refused',unreached:refused==='unreached'});return 'refused';
+   if(sent&&!refused){unanswered.set(id,revision);set({phase:'unconfirmed',...(quiet?{}:{changed:changed()})});return 'unconfirmed';}
+   original=null;refuse(task,{unreached:refused==='unreached'});return 'refused';
   }
  }
  // A ticked repeating task is already open on its next date, so `reopen` cannot undo it.
@@ -72,7 +74,7 @@ export function createTaskActions(open:(onSend:()=>void)=>ProductivityClient,new
   set({phase:'saving',title:task.title,last:null,unknown:false});
   let unreached=false;const kept=written.get(id)?.item,item=kept?.revision===task.revision?kept:await client.get('task',id,AbortSignal.timeout(20000)).catch(error=>{unreached=noAnswer(error);return null;});
   if(item?.id===id&&item.revision>task.revision){set({phase:'changed',changed:changed()});return 'changed';}
-  if(!item||item.id!==id||item.revision!==task.revision||item.repeat!==repeat||!item.due||!keepsSchedule(repeat,item.due,due)){set({phase:'refused',unreached,changed:changed()});return 'refused';}
+  if(!item||item.id!==id||item.revision!==task.revision||item.repeat!==repeat||!item.due||!keepsSchedule(repeat,item.due,due)){refuse(task,{unreached,changed:changed()});return 'refused';}
   set({phase:'idle'});return send(task,withDue(item,due),false,'open');
  }
  async function check():Promise<boolean>{
