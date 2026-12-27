@@ -6,7 +6,7 @@ import {createResilientRead,type Reading,type Store} from '../workspace/resilien
 // The server keeps its own answer this long, so asking sooner brings nothing new.
 const FRESH=5*60000;
 export type GitHubClient=Store<Reading<GitHubAttention>>&Readonly<{open:()=>void;load:()=>void;close:()=>void}>;
-// One per session, shared by the homepage card and the GitHub page. The server authorises
+// One per session, so an answer outlives a visit to the GitHub page. The server authorises
 // every request. This read never ends the session itself.
 export function createGitHubClient(transport:typeof fetch=fetch,clock:()=>number=Date.now):GitHubClient{
  const read=createScopedReadTransport({verify:async()=>true,invalidate:()=>{}},path=>path===GITHUB_PATH,transport);
@@ -22,21 +22,20 @@ export function createGitHubClient(transport:typeof fetch=fetch,clock:()=>number
  });
 }
 export const age=(createdAt:string)=>{const days=Math.floor((Date.now()-Date.parse(createdAt))/86400000);return days<1?'opened today':days===1?'1 day old':days+' days old';};
-// `button` is the one beside the message.
-const REASONS:Readonly<Record<GitHubFailure,(button:string)=>string>>={
- rate_limited:button=>'GitHub is limiting requests from this app’s server. Press '+button+' in a few minutes.',
- unavailable:button=>'GitHub did not give a usable answer. Press '+button+' in a minute.'
+const REASONS:Readonly<Record<GitHubFailure,string>>={
+ rate_limited:'GitHub is limiting requests from this app’s server. Press Refresh in a few minutes.',
+ unavailable:'GitHub did not give a usable answer. Press Refresh in a minute.'
 };
-export function problem({failure,observedAt}:GitHubGroup,lists:'this list'|'these lists',button='Refresh'):string|null{
+export function problem({failure,observedAt}:GitHubGroup,lists:'this list'|'these lists'):string|null{
  if(!failure)return null;
- return (observedAt?'Couldn’t refresh '+lists+'. Showing what was read on '+formatPlannerInstant(observedAt)+'.':'Couldn’t load '+lists+', so there may be open items.')+' '+REASONS[failure](button);
+ return (observedAt?'Couldn’t refresh '+lists+'. Showing what was read on '+formatPlannerInstant(observedAt)+'.':'Couldn’t load '+lists+', so there may be open items.')+' '+REASONS[failure];
 }
-export type AuthoredPart=Readonly<{title:string;count:string|null;items:readonly GitHubItem[];more:string|null}>;
-// The owner's pull requests in one kind of repository, at most `limit` of them. No number claims
-// more than was read, and `count` is null when nothing is known.
-export function authoredPart(group:GitHubGroup,own:boolean,limit=Infinity):AuthoredPart{
- const found=group.items.filter(item=>isOwnRepository(item.repo)===own),least=isCompleteList(group)?'':'at least ',hidden=found.length-limit;
- return {title:own?'In your repositories':'In other people’s repositories',count:least&&found.length===0?null:least+found.length,items:found.slice(0,limit),more:hidden>0?'and '+least+hidden+' more':null};
+export type AuthoredPart=Readonly<{title:string;count:string|null;items:readonly GitHubItem[]}>;
+// The owner's pull requests in one kind of repository. No number claims more than was read, and
+// `count` is null when nothing is known.
+export function authoredPart(group:GitHubGroup,own:boolean):AuthoredPart{
+ const found=group.items.filter(item=>isOwnRepository(item.repo)===own),least=isCompleteList(group)?'':'at least ';
+ return {title:own?'In your repositories':'In other people’s repositories',count:least&&found.length===0?null:least+found.length,items:found};
 }
 // The owner's repositories need no owner's name.
 export const repositoryName=(repo:string)=>isOwnRepository(repo)?repo.slice(repo.indexOf('/')+1):repo;
@@ -44,9 +43,3 @@ export const repositoryName=(repo:string)=>isOwnRepository(repo)?repo.slice(repo
 export const partlyRead=({items,total,incomplete}:GitHubGroup):string|null=>incomplete?'GitHub returned incomplete results, so items may be missing.':total>items.length?'Only the '+items.length+' most recently updated of your '+total+' open pull requests were read, so more may be open here.':null;
 export const emptyLine=(group:GitHubGroup)=>!isCompleteList(group)?'None among those read.':group.failure?'Nothing was open then.':'Nothing open.';
 export const waitingCount=({items,total,incomplete,observedAt}:GitHubGroup):string|null=>observedAt===null||incomplete&&items.length===0?null:incomplete?'at least '+items.length:String(total);
-// Said only when something is known to wait. An earlier answer is told as one.
-export function reviewLine(group:GitHubGroup):string|null{
- const count=waitingCount(group);if(count===null||count==='0')return null;
- const one=(group.incomplete?group.items.length:group.total)===1;
- return count[0]!.toUpperCase()+count.slice(1)+(one?' pull request ':' pull requests ')+(group.failure?(one?'was':'were')+' waiting for your review when last read.':(one?'is':'are')+' waiting for your review.');
-}

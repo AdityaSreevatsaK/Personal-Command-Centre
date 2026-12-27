@@ -43,14 +43,14 @@
 .pcc-workspace{--warm:#97402a;--warm-soft:#97402a17;--line:color-mix(in srgb,var(--subtext) 75%,var(--surface));--weekend:color-mix(in srgb,var(--warm) 11%,var(--surface));--weekend-line:color-mix(in srgb,var(--warm) 75%,var(--surface))}.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]){--warm:#f4b59c;--warm-soft:#f4b59c1f}
 .home-row{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap)}
 .home-column{display:flex;flex-direction:column;gap:var(--home-gap);min-width:0}
-/* Two columns that stack on their own: the day and News, then weather, week and festivals. A card is as
+/* Two columns that stack on their own: what is due and News, then weather, week, festivals and apps. A card is as
    tall as its content, so a long day never stretches the weather or the week. Only the pictures in News
    and the festival card grow, and only to bring the two columns to one end. */
 @media(min-width:1061px){.home-row{grid-template:auto 1fr/minmax(0,7fr) minmax(0,5fr);row-gap:0}
  .home-row>.home-side{grid-area:1/2/span 2}.home-row>section{grid-area:2/1}.home-main~section{margin-top:var(--home-gap)}.home-row>:only-child{grid-area:auto/1/auto/-1}
  .home-news:not(:has(.home-stories),[data-briefing=loading]){align-self:start}
  .home-news,.home-lead-story,.home-stories ul{display:flex;flex-direction:column}.home-stories,.home-stories li{flex:1 0 auto}.home-news>button{align-self:flex-start}.home-lead-story .news-image{flex:1 0 auto;max-height:440px}
- .home-side>.home-festival-column{flex-grow:1;min-height:max-content;max-height:700px}.home-festival-column>.home-festivals{flex:1 0 auto}}
+ .home-side>.home-festival-column{flex-grow:1;min-height:max-content;max-height:700px}.home-festival-column>.home-festivals{flex:1 0 auto}.home-side>.home-panel.home-apps ul{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .home-panel{min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:var(--home-padding);box-shadow:var(--shadow)}
 .home-card-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap}
 .pcc-workspace .home-panel h3{font:500 25px/1.2 Georgia,serif;letter-spacing:-.02em;margin:0}

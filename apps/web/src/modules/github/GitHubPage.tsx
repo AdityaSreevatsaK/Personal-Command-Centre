@@ -5,7 +5,7 @@ import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
 import {age,authoredPart,emptyLine,partlyRead,problem,repositoryName,waitingCount,type GitHubClient} from './github-client';
 import './github.css';
 const Notice=({children}:{children:ReactNode})=><p className="gh-notice" role="status">{children}</p>;
-export const Item=({item,children}:{item:GitHubItem;children:ReactNode})=><li><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a><span className="gh-muted">{children}{item.draft?' · Draft':''} · {age(item.createdAt)}</span></li>;
+const Item=({item,children}:{item:GitHubItem;children:ReactNode})=><li><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a><span className="gh-muted">{children}{item.draft?' · Draft':''} · {age(item.createdAt)}</span></li>;
 // `count` is null when nothing is known about the list.
 function Panel({over,title,count,children}:{over?:string;title:string;count:string|null;children:ReactNode}){
  const id=useId();
@@ -58,6 +58,6 @@ function GitHubPage({client}:{client:GitHubClient}){
   {data?<Lists data={data}/>:<Notice>{pending?'Loading from GitHub…':'GitHub items couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'. Press Refresh to try again.'}</Notice>}
  </div>;
 }
-// A menu page of its own: no homepage tile, but a homepage card that shares its client. A sign-in
-// without any module still shows only the overview.
-export const withGitHubPage=(modules:readonly WorkspaceModule[],client:GitHubClient):readonly WorkspaceModule[]=>modules.length===0?modules:[...modules,{id:'github',title:'GitHub',content:<GitHubPage client={client}/>,github:client}];
+// A menu page of its own, not on the homepage. A sign-in without any module still shows only the
+// overview.
+export const withGitHubPage=(modules:readonly WorkspaceModule[],client:GitHubClient):readonly WorkspaceModule[]=>modules.length===0?modules:[...modules,{id:'github',title:'GitHub',content:<GitHubPage client={client}/>}];

@@ -45,7 +45,7 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  // Owned here, not by the homepage, so the last good summary survives page changes
  // and is dropped with this session instance. It is never written to storage.
  const dailyOverview=useMemo<DailyOverviewPort|undefined>(()=>{if(!capabilities.includes('productivity'))return undefined;
-  const {path}=workspaceOperations.getDailyPriorities,read=featureTransport(session,instanceKey,'productivity',p=>p===path,(input,init)=>fetch(input,{...init,headers:{[DAILY_PRIORITIES_FORM]:'2'}})),current=()=>session.canAccess(instanceKey,'productivity');
+  const {path}=workspaceOperations.getDailyPriorities,read=featureTransport(session,instanceKey,'productivity',p=>p===path,(input,init)=>fetch(input,{...init,headers:{[DAILY_PRIORITIES_FORM]:'3'}})),current=()=>session.canAccess(instanceKey,'productivity');
   return createResilientRead(async signal=>{const summary=decodeDailyPriorities(await readData(read,path,signal));if(!summary||signal.aborted||!current())throw new ReadError('failed');return summary;},current);
  },[session,instanceKey,capabilities]);
  // Carried by the summary they change, so the layout between them need not know of them.

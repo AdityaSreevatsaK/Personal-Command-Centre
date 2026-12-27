@@ -25,7 +25,7 @@ import './home-loading.css';
 export function Note({icon,live=false,children}:{icon:HomeIconName;live?:boolean;children:React.ReactNode}){return <div className="home-note"><span className="home-note-icon"><HomeIcon name={icon}/></span><p role={live?'status':undefined}>{children}</p></div>;}
 const Loading=()=><span className="home-hidden">Loading</span>;
 // A still block of about the final size. A note goes inside it, so showing one moves nothing.
-export function Placeholder({shape,children}:{shape:'today'|'news'|'pulls'|'apps';children?:React.ReactNode}){return <div className="home-wait" data-shape={shape}>{children||<Loading/>}</div>;}
+export function Placeholder({shape,children}:{shape:'today'|'news'|'apps';children?:React.ReactNode}){return <div className="home-wait" data-shape={shape}>{children||<Loading/>}</div>;}
 // Same-origin pictures only. A missing or broken one leaves the text layout.
 function Picture({src,className}:{src:string|null|undefined;className:string}){
  const [broken,setBroken]=useState<string|null>(null),[decoded,setDecoded]=useState<string|null>(null);
@@ -90,7 +90,7 @@ export function Festivals({festivals,now,image,pending}:{festivals:readonly Upco
   <p className="home-festival-foot"><small>Regional dates can vary</small><a href={workspaceHref('calendar')!}>All festivals</a></p></section>;
 }
 
-export function NewsBriefing({port,reading,refreshing,troubled,now,foot}:{foot?:React.ReactNode;port:PublicNews;reading:Reading<View>;refreshing:NewsRefresh;troubled:boolean;now:number}){
+export function NewsBriefing({port,reading,refreshing,troubled,now}:{port:PublicNews;reading:Reading<View>;refreshing:NewsRefresh;troubled:boolean;now:number}){
  const {data:view,pending,failure}=reading,news=view?homeHeadlines(view,now):null;
  // The page's own first fetch is explained only if it takes long; one the owner asked for, at once.
  const slow=useWorthSaying(view===null||news!==null,view!==null&&!awaitingHeadlines(view,refreshing,now),refreshing.running&&!refreshing.automatic?0:QUIET_MS);
@@ -104,7 +104,7 @@ export function NewsBriefing({port,reading,refreshing,troubled,now,foot}:{foot?:
   {news&&!news.lead&&<Note icon="news">No major stories in the saved headlines. Everything else is on the News page.</Note>}
   {news?.lead&&<div className="home-stories" data-more={news.more.length>0}><article className="home-lead-story home-hit">{news.lead.image?<NewsImage key={news.lead.image} name={news.lead.image}/>:null}<p className="home-desk">{desk(news.lead.category)}</p><p className="home-lead">{link(news.lead)}</p><small>{news.lead.publisher} · {festivalDay(news.lead.date,now)}</small></article>
    {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id} className="home-hit"><span><small className="home-desk">{desk(h.category)}</small>{link(h)}<small>{h.publisher}</small></span>{news.more.some(x=>x.image)?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}
-  {/* Below the stories, so a failed update never moves them. */}{stale&&<p className="home-stale" role="status">{stale}</p>}{!pending&&failure&&<button type="button" onClick={port.briefing.load}>Try again</button>}{foot}</section>;
+  {/* Below the stories, so a failed update never moves them. */}{stale&&<p className="home-stale" role="status">{stale}</p>}{!pending&&failure&&<button type="button" onClick={port.briefing.load}>Try again</button>}</section>;
 }
 
 // Icons wait for the names here and for the page's own summaries (`quiet`), so they delay neither.
