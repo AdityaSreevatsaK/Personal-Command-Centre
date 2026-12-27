@@ -178,6 +178,11 @@ test('a festival that could not be saved goes back and says so, and a lost answe
  a.deepEqual([page.shown(),page.now().failed.size,page.writes.length],[['yugadi'],0,1],'it had been saved');
  page.net.answer=async()=>{throw new TypeError('no answer');};page.set('onam',true);await page.until(()=>page.now().failed.size===1);
  a.deepEqual([page.shown(),page.writes.length],[['yugadi'],2]);a.match(page.now().failed.get('onam'),/may not be saved/);
+ // Tried again without a connection: that save may still arrive, until a newer list shows that it cannot.
+ const again=async()=>{page.net.cut=true;page.set('onam',true);a.equal(page.now().failed.size,0);await page.until(()=>page.now().failed.size===1);page.net.cut=false;return page.now().failed.get('onam');};
+ a.match(await again(),/may not be saved/);
+ const other=festivals(t,f);await other.load();other.set('diwali',true);await new Promise(r=>setTimeout(r,60));await page.load();
+ a.match(await again(),/^Not saved: the server could not be reached/);a.equal(page.writes.length,2);
 });
 test('hidden festivals and bills share a table without touching each other, and an older server only refuses the list',async t=>{
  const f=await fixture(t),page=festivals(t,f);await page.load();page.set('yugadi',true);await page.until(()=>page.writes.length===1);await new Promise(r=>setTimeout(r,40));

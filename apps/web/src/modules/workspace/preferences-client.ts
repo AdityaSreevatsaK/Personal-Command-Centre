@@ -19,6 +19,8 @@ function decode(x:unknown,etag:string|null):WorkspacePreferences|null{
 }
 // Pauses before reading again, so one failed read does not lock the theme for the visit.
 const RETRY_DELAYS=[500,1500] as const;
+// A request ends after this long. A save may then still be stored, so it is looked up.
+const CALL_TIMEOUT=15000;
 const pause=(ms:number,signal:AbortSignal)=>new Promise<void>(done=>{const finish=()=>{clearTimeout(timer);signal.removeEventListener('abort',finish);done();},timer=setTimeout(finish,ms);signal.addEventListener('abort',finish,{once:true});});
 // The existing persistent GET/PATCH route uses strong ETags and expected revision.
 // Core supplies a current write capability only after its real authority/admission review.
@@ -34,7 +36,7 @@ export function createPreferencesClient(session:SessionClient,instanceKey:string
  function current(a:AbortController){return !closed&&active===a&&!a.signal.aborted&&session.current(instanceKey);}
  function start(){const a=new AbortController();active=a;busy=true;notice='';publish();return a;}
  function finish(a:AbortController){if(active!==a)return;active=null;busy=false;publish();}
- const call=(init:RequestInit)=>transport((init.method==='PATCH'?workspaceOperations.updatePreferences:workspaceOperations.getPreferences).path,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
+ const call=(init:RequestInit&Readonly<{signal:AbortSignal}>)=>transport((init.method==='PATCH'?workspaceOperations.updatePreferences:workspaceOperations.getPreferences).path,{...init,signal:AbortSignal.any([init.signal,AbortSignal.timeout(CALL_TIMEOUT)]),credentials:'same-origin',cache:'no-store',redirect:'error'});
  // The saved values, checked before and after. Null when the session has ended or the caller left.
  async function read(a:AbortController):Promise<WorkspacePreferences|null>{
   if(!await session.verifyCurrent(instanceKey,a.signal)||!current(a))return null;

@@ -117,12 +117,15 @@ test('a theme save without an answer is looked up, not sent again, and ends as s
   if(path.endsWith('/session'))return Response.json({authenticated:true,csrf:token,expiresAtMs:deadline});
   if(path.endsWith('/getSessionScope'))return Response.json({ok:true,data:{capabilities:[],csrf:token,expiresAtMs:deadline,preferencesWritable:true}});throw Error('unexpected');});
  t.after(()=>s.dispose());await s.verify();
- const p=createPreferencesClient(s,s.getSnapshot().instanceKey,()=>true,async(_path,init)=>{if(init.method==='PATCH'){patches++;return patch(JSON.parse(init.body));}if(down)return new Response(null,{status:503});return Response.json({ok:true,data:stored});});t.after(()=>p.dispose());await p.refresh();
+ const p=createPreferencesClient(s,s.getSnapshot().instanceKey,()=>true,async(_path,init)=>{if(init.method==='PATCH'){patches++;return patch(JSON.parse(init.body),init.signal);}if(down)return new Response(null,{status:503});return Response.json({ok:true,data:stored});});t.after(()=>p.dispose());await p.refresh();
  const save=async(answer,theme='dark')=>{patch=answer;patches=0;await p.change({theme,density:'comfortable'},p.getSnapshot().preferences.revision);a.equal(patches,1);const x=p.getSnapshot();return [x.preferences?.theme,x.preferences?.revision,x.writeBlocked,x.notice];};
  a.deepEqual(await save(next=>{stored={...next,revision:2};throw new TypeError('Failed to fetch');}),['dark',2,false,'']);
  a.deepEqual(await save(()=>new Response(null,{status:503}),'light'),['dark',2,false,'Your settings were not saved. Try again.']);
  a.match((await save(()=>{stored={...stored,density:'compact',revision:3};return new Response(null,{status:412});},'light'))[3],/changed somewhere else/);a.equal(p.getSnapshot().preferences.revision,3);
  // The request arrived twice, and the refusal of the second one is the answer that came back.
  a.deepEqual(await save(next=>{stored={...next,revision:4};return new Response(null,{status:412});},'light'),['light',4,false,'']);
+ // The save is stored, but its answer never comes.
+ const limit=t.mock.method(AbortSignal,'timeout',()=>{const end=new AbortController();setTimeout(()=>end.abort(new DOMException('','TimeoutError')));return end.signal;});
+ a.deepEqual(await save((next,signal)=>{stored={...next,revision:5};return new Promise((_,no)=>signal.addEventListener('abort',()=>no(signal.reason)));}),['dark',5,false,'']);limit.mock.restore();
  down=true;const [theme,,blocked,notice]=await save(()=>new Response(null,{status:503}),'light');a.deepEqual([theme,blocked],[undefined,true]);a.match(notice,/could not find out/);
 });
