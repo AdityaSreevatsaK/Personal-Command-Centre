@@ -28,6 +28,7 @@ import {FindBox} from './FindBox';
 import {PhoneBar} from './PhoneBar';
 import {PAGE_WORDS,type FindMode,type FindPage} from './finder';
 import {useAddedToast} from '../productivity/QuickAddStatus';
+import {OwnPagesContext} from '../gateway/own-pages';
 import type {SectionIconName} from './section-art';
 import './workspace.css';
 import './workspace-home.css';
@@ -74,7 +75,7 @@ const catalogue:readonly (Destination&Readonly<{icon:SectionIconName}>)[]=[
  {id:'automation',title:'Notifications',description:'Verified reminders',icon:'notifications'}
 ];
 // Reached from the homepage and footer, not listed in the menu. Always available.
-const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather',title:'Weather',content:<WeatherPage client={weather}/>},{id:'credits',title:'Credits',content:<CreditsPage/>}];
+const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather',title:'Weather',content:<WeatherPage client={weather}/>},{id:'credits',title:'Credits',unlisted:true,content:<CreditsPage/>}];
 // These pages reload when opened again, so a hidden one is not kept. The doctor visit page
 // also forgets the name and questions typed into it.
 const discarded=['intelligence','calendar','google-calendar','automation','notes','prompts','github','weather','credits','health-doctor'];
@@ -142,6 +143,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const [finding,setFinding]=useState<FindMode|null>(null);
  useAddedToast(quickAdd);
  const findable:readonly FindPage[]=[findPage({id:'',title:'Overview'},'overview'),...pages.map(page=>findPage(page)),findPage({id:'weather',title:'Weather'},'weather'),findPage({id:'credits',title:'Credits'},'credits'),{id:'entertainment',title:'Entertainment',icon:'entertainment',href:ENTERTAINMENT,words:'films music'}];
+ // What the menu offers, and Weather. The Applications page shows these first.
+ const ownPages=findable.filter(page=>page.id!=='gateway'&&views.some(view=>view.id===page.id&&!view.unlisted));
  useDismiss(()=>settings.current?.open===true,()=>[settings.current,settingsButton.current],()=>settings.current?.close());
  useEffect(()=>{const icon=document.getElementById('taiyou-favicon') as HTMLLinkElement|null;if(icon)icon.href='/assets/taiyou-favicon-transparent-'+baseTheme(appearance)+'.svg';},[appearance]);
  return <div className="pcc-workspace" onClick={follow} data-theme={appearance} data-density={density} data-preferences={saved?'verified':'unavailable'}>
@@ -165,7 +168,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
    {showNotice&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {active&&<PageBar id={active.id} title={active.title}/>}
    {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} forecast={weather} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations} bills={modules.find(module=>module.bills)?.bills} github={dailyOverview||homeBriefing?modules.find(module=>module.github)?.github:undefined}/>}
-   {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}>{page.content}</RouteFocusContext.Provider>:null}</section>)}
+   {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}><OwnPagesContext.Provider value={ownPages}>{page.content}</OwnPagesContext.Provider></RouteFocusContext.Provider>:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span><a href={workspaceHref('credits')!}>Credits</a></footer></div>
   <SeasonalSnow/>
   <PhoneBar here={selected} planner={destinations.some(item=>item.id==='productivity')} menuOpen={menuOpen} find={()=>setFinding('find')} add={quickAdd&&(()=>setFinding('add'))} more={showMenu}/>
