@@ -2,6 +2,7 @@
 // a list that counts what it does not show. All data is synthetic.
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {createTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions.js');
+const {WriteRefused,createScopedProductivityWrite}=require('../.build/apps/web/src/core/scoped-write.js'),{ReadError}=require('../.build/apps/web/src/core/scoped-read.js');
 const {canTick}=require('../.build/apps/web/src/modules/productivity/task-moves.js');
 const {projectDailyPriorities,decodeDailyPriorities}=require('../.build/packages/shared-core/daily-overview.js');
 const {dayRows,dayTotals}=require('../.build/apps/web/src/modules/workspace/home-day.js');
@@ -22,6 +23,18 @@ test('a tick sends the shown revision once; an unconfirmed one is looked up, nev
  assert.equal(await actions.tick({...target,id:'other'}),'refused');assert.equal(sent.length,3,'nothing else is sent while one change is unconfirmed');
  assert.equal(await actions.check(),false);assert.equal(state().phase,'idle');assert.equal(state().unknown,true);assert.deepEqual(checks,[['key-2','PATCH',6]]);assert.equal(sent.length,3);
  await actions.tick({...target,revision:5});found=true;assert.equal(await actions.check(),true);assert.equal(state().last.task.revision,6);assert.equal(sent.length,4);
+});
+
+test('a change stopped by a dropped connection was never sent, and one that was sent can still be looked up by its key',async()=>{
+ const sent=[],headers={'Idempotency-Key':'key-1','X-CSRF-Token':'c'.repeat(43)};let down=true,cut=false;
+ const write=createScopedProductivityWrite({verify:async()=>{if(down)throw new ReadError('unreached');return true;},csrf:()=>'c'.repeat(43),invalidate(){}},async(url,init)=>{sent.push([url,init.headers.get('Idempotency-Key')]);if(cut)down=true;return Response.json({ok:true,data:{}});});
+ const add=()=>write('/api/v1/tasks',{method:'POST',headers,body:'{}'}),ask=()=>write('/api/v1/productivity/reconcile',{method:'POST',headers:{...headers,'X-PCC-Productivity-Operation':'POST:task:collection'}}),unsent=error=>error instanceof WriteRefused&&error.reason==='unreached';
+ await assert.rejects(add(),unsent);assert.equal(sent.length,0);
+ // Down only after it was sent: whether it was saved is not known, and must not be called refused.
+ down=false;cut=true;await assert.rejects(add(),error=>!(error instanceof WriteRefused));assert.equal(sent.length,1);await assert.rejects(ask(),unsent);
+ let answer=new WriteRefused('unreached');const checks=[],actions=createTaskActions(onSend=>({change:async()=>{onSend();throw Error('lost');},reconcile:async original=>{checks.push(original.key);if(answer)throw answer;return {};}}),()=>'original',()=>now);
+ const target={id:'t',title:'Water plants',due:endOf('2027-01-10'),priority:'normal',revision:3};assert.equal(await actions.tick(target),'unconfirmed');
+ assert.equal(await actions.check(),false);assert.equal(actions.getSnapshot().phase,'unconfirmed');answer=null;assert.equal(await actions.check(),true);assert.deepEqual(checks,['original','original']);
 });
 
 test('a repeating task is ticked only when undoing it leaves every later date alone',()=>{

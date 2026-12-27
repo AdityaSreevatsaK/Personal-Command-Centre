@@ -1,9 +1,10 @@
 const {test}=require('node:test');const a=require('node:assert/strict');
-const {createSessionClient}=require('../.build/apps/web/src/modules/workspace/session-client');
+const {createSessionClient,UNANSWERED_LIMIT_MS}=require('../.build/apps/web/src/modules/workspace/session-client');
 const {createPreferencesClient}=require('../.build/apps/web/src/modules/workspace/preferences-client');
 const csrf='A'.repeat(43),now=100000,expiresAtMs=now+600000;
 function harness(){let capabilities=['gateway','health'],token=csrf,deadline=expiresAtMs,meStatus=200,signed=true,serial=0;const calls=[];
- const transport=async(path,init)=>{calls.push({path,init});a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');a.equal(init.redirect,'error');
+ const transport=async(path,init)=>{calls.push({path,init});a.equal(init.credentials,'same-origin');a.equal(init.cache,'no-store');// The recheck must see a redirect as the answer it is; everything else refuses one. No request follows it.
+ a.equal(init.redirect,path==='/api/v1/session/getSessionScope'&&session.getSnapshot().status==='ready'?'manual':'error');
  if(path==='/api/v1/auth/session')return signed?Response.json({authenticated:true,csrf:token,expiresAtMs:deadline}):new Response(null,{status:401});
  if(path==='/api/v1/session/getSessionScope')return meStatus===200?Response.json({ok:true,data:{capabilities,csrf:token,expiresAtMs:deadline}}):new Response(null,{status:meStatus});
  if(path==='/api/v1/auth/logout'){signed=false;return new Response(null,{status:204});}
@@ -44,4 +45,68 @@ test('a stalled first session check ends retryable and admits nothing',async()=>
  const stalled=(_path,init)=>new Promise((_resolve,reject)=>init.signal.addEventListener('abort',()=>reject(init.signal.reason)));
  const s=createSessionClient(stalled,()=>now,()=>'instance-1',10),keepAlive=setTimeout(()=>{},1000);
  try{await s.verify();const state=s.getSnapshot();a.equal(state.status,'unavailable');a.equal(state.instanceKey,null);a.deepEqual(state.capabilities,[]);}finally{clearTimeout(keepAlive);s.dispose();}
+});
+
+// A session whose rechecks are answered by `reply`, on clocks the test moves.
+async function dropping(t,{timeoutMs}={}){
+ const token='A'.repeat(43),me=(change={})=>Response.json({ok:true,data:{capabilities:['gateway','notes'],csrf:token,expiresAtMs,displayName:'Sample Owner',...change}});
+ const f={me,wall:now,run:0,checks:0,reply:()=>me(),down:()=>{throw new TypeError('Failed to fetch');}};let views=0;
+ f.session=createSessionClient(async(path,init)=>{if(path.endsWith('/auth/session'))return Response.json({authenticated:true,csrf:token,expiresAtMs});if(f.session.getSnapshot().status==='ready')f.checks++;return f.reply(init);},()=>f.wall,()=>'view-'+(++views),timeoutMs,()=>f.run);
+ t.after(()=>f.session.dispose());await f.session.verify();f.key=f.session.getSnapshot().instanceKey;
+ f.check=(signal=new AbortController().signal)=>f.session.verifyFeature(f.key,'notes',signal);f.open=()=>f.session.getSnapshot().instanceKey===f.key;
+ f.pass=(wall,run=wall)=>{f.wall+=wall;f.run+=run;};
+ return f;
+}
+const unreached={reason:'unreached'};
+const cutShort=()=>new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('{"ok":'));c.error(new TypeError('network error'));}}),{headers:{'Content-Type':'application/json'}});
+test('a check without any answer fails its caller, is never taken for approval, and leaves the workspace open',async t=>{
+ const f=await dropping(t,{timeoutMs:20}),hang=init=>new Promise((_,no)=>init.signal.addEventListener('abort',()=>no(init.signal.reason)));
+ for(const reply of [f.down,hang,cutShort]){
+  f.reply=reply;await a.rejects(f.check(),unreached);a.equal(f.open(),true);a.equal(f.session.getSnapshot().closesAtMs,now+UNANSWERED_LIMIT_MS);
+  f.reply=()=>f.me();a.equal(await f.check(),true);a.equal(f.session.getSnapshot().closesAtMs,null);
+ }
+ // A caller whose own time runs out first, or who leaves, does not hide that no answer came.
+ f.reply=hang;await a.rejects(f.check(AbortSignal.timeout(5)),unreached);await new Promise(r=>setTimeout(r,40));a.notEqual(f.session.getSnapshot().closesAtMs,null);
+ f.reply=()=>f.me();a.equal(await f.check(),true);
+ f.reply=hang;const left=new AbortController(),gone=f.check(left.signal);await Promise.resolve();left.abort();a.equal(await gone,false);await new Promise(r=>setTimeout(r,40));a.notEqual(f.session.getSnapshot().closesAtMs,null);
+});
+test('any real answer but the same session closes the workspace at once, also as the first one after a drop',async t=>{
+ const status=code=>()=>new Response(null,{status:code}),answers={401:status(401),403:status(403),500:status(500),503:status(503),redirect:()=>new Response(null,{status:302,headers:{Location:'https://sign-in.invalid/'}}),
+  malformed:()=>new Response('{"ok":',{headers:{'Content-Type':'application/json'}}),html:()=>new Response('<html>',{headers:{'Content-Type':'text/html'}}),
+  session:f=>f.me({csrf:'B'.repeat(43)}),expiry:f=>f.me({expiresAtMs:expiresAtMs+1000}),person:f=>f.me({displayName:'Another Owner'}),capabilities:f=>f.me({capabilities:['notes']}),extra:f=>f.me({preferencesWritable:true})};
+ for(const [name,answer] of Object.entries(answers))for(const after of [false,true]){
+  const f=await dropping(t);if(after){f.reply=f.down;await a.rejects(f.check(),unreached);}
+  f.reply=()=>answer(f);a.equal(await f.check(),false,name);a.equal(f.open(),false,name);a.equal(f.session.csrfFor(f.key),null,name);a.equal(f.session.canAccess(f.key,'notes'),false,name);
+  // The old view stays shut, whatever the server says next.
+  f.reply=()=>f.me();await f.session.verify();a.equal(f.session.getSnapshot().status,'ready');a.equal(await f.check(),false,name);
+ }
+});
+test('three minutes without a successful check close the workspace, however often checks fail and whatever the clocks do',async t=>{
+ const shut=f=>{a.equal(f.session.current(f.key),false);a.equal(f.session.getSnapshot().status,'unavailable');a.match(f.session.getSnapshot().notice,/3 minutes/);};
+ const silent=async()=>{const f=await dropping(t);f.reply=f.down;await a.rejects(f.check(),unreached);return f;};
+ const often=await silent();for(let i=0;i<17;i++){often.pass(10000);await a.rejects(often.check(),unreached);}
+ often.pass(9999);a.equal(often.session.current(often.key),true);often.pass(1);often.reply=()=>often.me();a.equal(await often.check(),false,'a success after the limit is too late');shut(often);
+ // Asleep, only the wall clock moves. Set back, only the steady one tells, and a large step tells nothing.
+ const asleep=await silent();asleep.pass(UNANSWERED_LIMIT_MS,0);shut(asleep);
+ const nudged=await silent();nudged.pass(UNANSWERED_LIMIT_MS-3000,UNANSWERED_LIMIT_MS);shut(nudged);
+ const setBack=await silent();setBack.pass(-3600000,1000);shut(setBack);
+ // An answer under way when the limit passes comes too late. A success before it starts the time again.
+ const late=await silent();let send;late.reply=()=>new Promise(r=>{send=r;});const waiting=late.check();await Promise.resolve();late.pass(UNANSWERED_LIMIT_MS);send(late.me());a.equal(await waiting,false);shut(late);
+ const back=await silent();back.pass(170000);back.reply=()=>back.me();a.equal(await back.check(),true);back.pass(170000);back.reply=back.down;await a.rejects(back.check(),unreached);back.pass(170000);a.equal(back.session.current(back.key),true);
+});
+test('a late answer to an older check does not end the limit while a newer check is unanswered',async t=>{
+ const f=await dropping(t);let send;
+ f.reply=f.down;await a.rejects(f.check(),unreached);
+ f.pass(1000);f.reply=()=>new Promise(r=>{send=r;});const slow=f.check();await Promise.resolve();
+ f.pass(1000);f.reply=f.down;await a.rejects(f.check(),unreached);
+ send(f.me());a.equal(await slow,true);a.equal(f.session.getSnapshot().closesAtMs,now+2000+UNANSWERED_LIMIT_MS,'the limit runs from the newer check');
+ f.pass(UNANSWERED_LIMIT_MS-1);a.equal(f.session.current(f.key),true);f.pass(1);a.equal(f.session.current(f.key),false);a.match(f.session.getSnapshot().notice,/3 minutes/);
+});
+test('a page left alone asks again by itself, and closes itself at the limit',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const f=await dropping(t),spend=async ms=>{for(let i=0;i<ms/1000;i++){f.pass(1000);t.mock.timers.tick(1000);await new Promise(r=>setImmediate(r));}};
+ f.reply=f.down;await a.rejects(f.check(),unreached);f.reply=()=>f.me();await spend(1000);a.equal(f.session.getSnapshot().closesAtMs,null);
+ const before=f.checks;await spend(60000);a.equal(f.checks,before,'nothing is asked while all is well');
+ f.reply=f.down;await a.rejects(f.check(),unreached);await spend(179000);a.equal(f.open(),true);a.ok(f.checks-before<=20);await spend(1000);a.equal(f.open(),false);
+ const last=f.checks;await spend(30000);a.equal(f.checks,last);
 });
