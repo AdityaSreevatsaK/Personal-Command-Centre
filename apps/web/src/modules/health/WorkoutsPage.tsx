@@ -10,6 +10,7 @@ import {ViewLink} from '../workspace/ViewLink';
 import type {WorkoutView} from '../workspace/workspace-navigation';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {Failed,Loading,useReading} from './WellnessPage';
+import {createLeaving} from './workout-leaving';
 import {libraryOf} from './workout-library';
 import {dailyLine,shortDate,startSession} from './workout-model';
 import {WorkoutLog} from './WorkoutLog';
@@ -19,7 +20,7 @@ import {WorkoutsHistory} from './WorkoutsHistory';
 import {WorkoutsPlan} from './WorkoutsPlan';
 import {WorkoutsToday} from './WorkoutsToday';
 import {WorkoutsWeek} from './WorkoutsWeek';
-import {newestRead,shiftMonth,type SessionKeeper,type WorkoutsClient,type WorkoutsRead} from './workouts-client';
+import {isOver,newestRead,shiftMonth,type SessionKeeper,type WorkoutsClient,type WorkoutsRead} from './workouts-client';
 import './workouts.css';
 export {createWorkoutsClient} from './workouts-client';
 export {WorkoutCard} from './WorkoutCard';
@@ -32,23 +33,25 @@ function Waiting({keepers,back}:{keepers:readonly SessionKeeper[];back:(keeper:S
 }
 export function WorkoutsPage({workouts,client,write,version,attempt,retry,profile,tab,active,href,dailyHref}:Props){
  useSyncExternalStore(workouts.subscribe,workouts.getSnapshot,workouts.getSnapshot);
- const profileId=profile.id,[today,still]=useToday(),month=monthOf(today),[back,setBack]=useState(2),from=shiftMonth(month,-back),view=useRef<HTMLDivElement>(null),leaving=useRef(false),logged=useRef(false),firstForm=useRef(false);
+ const profileId=profile.id,[today,still]=useToday(),month=monthOf(today),[back,setBack]=useState(2),from=shiftMonth(month,-back),view=useRef<HTMLDivElement>(null),logged=useRef(false),firstForm=useRef(false),[leaving]=useState(()=>createLeaving({address:()=>window.location.pathname,close:workouts.close,say:showToast,back:goBack,replace:to=>navigate(to,true)}));
  // One number for everything that asks for another read: a retry, a new month, or older months.
  const round=attempt*1e8+Number(month.replace('-',''))*100+back;
  const reading=useReading<WorkoutsRead>(signal=>workouts.load(profileId,from,month,signal),profileId,version,round),read=newestRead(reading.data,workouts.latest(profileId),from,month),ready=read?.state==='ready',data=ready?workoutsData(read,workouts,today):null;
  // Weight and steps come after the workouts, and are left out when they cannot be read.
  const days=useReading<WellnessDays>(signal=>client.days(profileId,signal),ready?profileId:null,version,attempt);
- const opened=tab==='log'?workouts.opened(profileId):null;
+ const held=workouts.opened(profileId),opened=tab==='log'?held:null;
  // The address of a workout says nothing about which one, so a reload goes on with the one that this
  // tab was logging, or else with today's open one.
  useEffect(()=>{
-  if(tab!=='log'){leaving.current=false;return;}
-  if(!active||opened||leaving.current||!data)return;
+  const onLog=active&&tab==='log';leaving.drawn(onLog);
+  // One that ended after it was left is not opened again by Back or Forward.
+  if(!onLog&&held&&isOver(held.keeper))workouts.close();
+  if(!onLog||opened||leaving.going()||!data)return;
   const [unsaved]=workouts.unsaved(profileId),open=data.sessions.filter(x=>x.data.status==='open'),last=workouts.lastLogged(),found=open.find(x=>x.id===last)??open.filter(x=>x.data.date===today).at(-1);
   if(unsaved)returnTo(unsaved);else if(found)workouts.open(profileId,found,true);else if(reading.data||reading.failure)navigate(href(),true);
  });
  useEffect(()=>{const again=()=>{if(document.visibilityState==='visible')workouts.retry();};window.addEventListener('online',again);document.addEventListener('visibilitychange',again);return()=>{window.removeEventListener('online',again);document.removeEventListener('visibilitychange',again);};},[workouts]);
- useEffect(()=>{if(tab!=='log'||!active||!opened)return;const log=window.location.pathname;return askBeforeLeaving(to=>to===log||leaving.current||!workouts.anyUnsaved()||window.confirm(LEAVE));},[tab,active,opened===null,workouts]);
+ useEffect(()=>{if(tab!=='log'||!active||!opened)return;const log=window.location.pathname;return askBeforeLeaving(to=>to===log||leaving.going()||!workouts.anyUnsaved()||window.confirm(LEAVE));},[tab,active,opened===null,workouts]);
  // Back among the tabs, the focus and the view start at the top again.
  useEffect(()=>{if(opened)logged.current=true;else if(logged.current&&tab!=='log'){logged.current=false;if(active){view.current?.focus({preventScroll:true});window.scrollTo(0,0);}}},[opened===null,tab,active]);
  useEffect(()=>{if(tab==='plan')firstForm.current=false;if(tab!=='history')workouts.show(null);},[tab]);
@@ -57,14 +60,14 @@ export function WorkoutsPage({workouts,client,write,version,attempt,retry,profil
  const start=(template:Template|null,date:string)=>{if(date===today&&!still())return;workouts.open(profileId,startSession(template,date,date===today?Date.now():null,data!.library),true);go('log');};
  const resume=(entry:Saved<Session>,finish:boolean)=>{workouts.open(profileId,entry,true,finish);go('log');},edit=(entry:Saved<Session>)=>{workouts.open(profileId,entry,false);go('log');};
  const see=(id:string)=>{workouts.show(id);go('history');};
- const leave=(notice:string)=>{leaving.current=true;workouts.close();if(notice)showToast(notice);if(!goBack())navigate(href(),true);};
+ const leave=(notice:string)=>leaving.leave(notice,href('log'),href());
  if(read?.state==='unavailable'&&!opened)return <div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="workouts"/></span><h3>Workouts is not set up yet</h3><p>Its private storage has not been switched on. Your other Wellness records work as usual.</p><button type="button" onClick={retry}>Try again</button></div>;
  if(opened)return <WorkoutLog key={opened.keeper.opening} keeper={opened.keeper} auto={opened.keeper.auto} library={data?.library??libraryOf([])} sessions={data?.sessions??[]} today={today} finish={opened.finish} onLeave={leave}/>;
  const failed=reading.failure&&<Failed reason={reading.failure} retry={retry}/>;
  if(!data||!ready||tab==='log')return failed||<Loading/>;
  // An earlier week may start in the month before, and its comparison needs the week before it.
  const older=(date:string)=>{const wanted=monthOf(date);setBack(now=>{let next=now;while(shiftMonth(month,-next)>wanted)next++;return next;});};
- const props={profileId,data,client,write,fresh:reading.fresh},waiting=workouts.unsaved(profileId).filter(({auto,getSnapshot})=>!auto||!['idle','saving'].includes(getSnapshot().phase));
+ const props={profileId,data,client,write,fresh:reading.fresh,discard:workouts.discard},waiting=workouts.unsaved(profileId).filter(({auto,getSnapshot})=>!auto||!['idle','saving'].includes(getSnapshot().phase));
  const line=days.data?dailyLine(days.data.days,profile.targetSteps,today):'',first=read.months.from+'-01';
  return <><nav className="wellness-segment wk-tabs" aria-label="Workouts">{TABS.map(([id,label])=><ViewLink key={label} href={href(id)} selected={tab===id}>{label}</ViewLink>)}</nav><div ref={view} className="wk-view" tabIndex={-1}>{failed}
   {waiting.length>0&&<Waiting keepers={waiting} back={returnTo}/>}

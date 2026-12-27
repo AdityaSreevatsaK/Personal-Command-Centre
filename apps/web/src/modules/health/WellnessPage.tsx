@@ -61,12 +61,14 @@ export function usePerson(client:WellnessClient,href:(slug:string,range:Wellness
  const linked=routed.focus?.view==='profile'?routed.focus:null,slugs=profileSlugs(profiles),range=linked?.range??'all',tab=linked?.tab;
  const asked:Asked={slug:linked?.slug??null,profileId},put=useRef(asked),{wait,missing,profile:selected}=findProfile(profiles,asked,{fresh:overview.fresh,put:put.current,saving:write.phase==='saving'}),id=selected?.id??null,slug=selected?slugs.get(selected.id)!:null;
  useEffect(()=>{if(!routed.active||!overview.fresh)return;put.current=asked;if(wait)setAgain(n=>n+1);},[routed.active,overview.fresh,asked.slug,profileId]);
- // Only an up-to-date list may choose a person or correct the address.
+ // Only an up-to-date list may choose a person or correct the address. When the page inside has just
+ // moved on to another address, this one is no longer the one to correct.
+ const drawnAt=window.location.pathname;
  useEffect(()=>{
   if(!routed.active||!overview.fresh||id===null||slug===null)return;
   if(id!==profileId)client.choose(id);
   const next=href(slug,range,tab);
-  if(next&&next!==window.location.pathname)navigate(next,true);
+  if(next&&next!==drawnAt&&drawnAt===window.location.pathname)navigate(next,true);
  },[routed.active,overview.fresh,linked===null,linked?.slug,id,slug,range,tab,write.phase]);
  return {active:routed.active,version,write,attempt,retry,overview,profiles,slugs,range,tab,wait,missing,selected,id,slug};
 }

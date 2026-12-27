@@ -8,7 +8,7 @@ import {longDate,minutesText,plural,sessionStatus,setsText,shortDate,templateSet
 import {Pill,PlannedLines,Shape,WeekMarks,type WorkoutsData} from './WorkoutParts';
 import {SaveChoice,SaveLine} from './WorkoutSaving';
 export type OpenActions=Readonly<{start:(template:Template|null,date:string)=>void;resume:(session:Saved<Session>,finish:boolean)=>void;see:(id:string)=>void}>;
-type Props=OpenActions&{profileId:string;data:WorkoutsData;climbs:Keeper<number>;still:()=>boolean;client:WellnessClient;write:WellnessWrite;fresh:boolean;weekHref:string;newWorkout:()=>void;daily:React.ReactNode};
+type Props=OpenActions&{profileId:string;data:WorkoutsData;climbs:Keeper<number>;still:()=>boolean;client:WellnessClient;write:WellnessWrite;fresh:boolean;discard:(id:string)=>boolean;weekHref:string;newWorkout:()=>void;daily:React.ReactNode};
 export function Chooser({templates,date,start}:{templates:readonly Template[];date:string;start:OpenActions['start']}){
  return <div className="wk-choose" role="group" aria-label={'Choose a workout for '+longDate(date)}>{templates.map(template=><button key={template.id} type="button" onClick={()=>start(template,date)}>{template.name}</button>)}<button type="button" onClick={()=>start(null,date)}>Blank workout</button></div>;
 }
@@ -36,14 +36,14 @@ function Stairs({climbs,still,sessions,today}:{climbs:Keeper<number>;still:()=>b
   <SaveChoice keeper={climbs} what="These climbs" describe={total=>plural(total??0,'climb')}/></section>;
 }
 // An open workout of an earlier day is never finished by itself.
-function Unfinished({entries,profileId,client,write,fresh,resume}:{profileId:string;entries:readonly Saved<Session>[];client:WellnessClient;write:WellnessWrite;fresh:boolean;resume:OpenActions['resume']}){
+function Unfinished({entries,profileId,client,write,fresh,resume,discard}:{profileId:string;discard:(id:string)=>boolean;entries:readonly Saved<Session>[];client:WellnessClient;write:WellnessWrite;fresh:boolean;resume:OpenActions['resume']}){
  const [asking,setAsking]=useState<string|null>(null),busy=blocked(write)||!fresh;
  return <section className="wellness-panel" aria-label="Not finished"><div className="wellness-heading"><h3>Not finished</h3></div><ul className="wk-plain">{entries.map(entry=>{const {id,data:session}=entry,name=session.name+', '+shortDate(session.date);return <li key={id} className="wk-saved"><div><strong>{session.name}</strong><small>{shortDate(session.date)}. {setsText(session)}</small></div>
-  {asking===id?<ConfirmDelete label="Delete workout" question={<>Delete {name}? Its sets, notes and discomfort records go with it.</>} busy={busy} onCancel={()=>setAsking(null)} onDelete={()=>void client.write({command:'delete-workout-session',profileId,id,expected:entry.revision}).then(done=>{if(done)setAsking(null);})}/>
+  {asking===id?<ConfirmDelete label="Delete workout" question={<>Delete {name}? Its sets, notes and discomfort records go with it.</>} busy={busy} onCancel={()=>setAsking(null)} onDelete={()=>{if(discard(id))setAsking(null);else void client.write({command:'delete-workout-session',profileId,id,expected:entry.revision}).then(done=>{if(done)setAsking(null);});}}/>
    :<div className="wellness-actions"><button type="button" aria-label={'Finish '+name} onClick={()=>resume(entry,true)}>Finish</button><button type="button" aria-label={'Delete '+name} disabled={busy} onClick={()=>setAsking(id)}>Delete</button></div>}</li>;})}</ul></section>;
 }
-export function WorkoutsToday({profileId,data,climbs,still,client,write,fresh,weekHref,newWorkout,daily,...open}:Props){
+export function WorkoutsToday({profileId,data,climbs,still,client,write,fresh,discard,weekHref,newWorkout,daily,...open}:Props){
  const {plan,sessions,today}=data,earlier=sessions.filter(x=>x.data.status==='open'&&x.data.date<today);
  if(!plan?.templates.length&&!sessions.length)return <><section className="wellness-panel wellness-empty" aria-label="Get started"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="workouts"/></span><h3>No workouts yet</h3><p>Make a workout once, choose its days, and it will be ready here each time. You can also log one without a plan.</p><div className="wellness-actions"><button type="button" className="wellness-primary" onClick={newWorkout}>Make your first workout</button><button type="button" onClick={()=>open.start(null,today)}>Log one without a plan</button></div></section>{daily}</>;
- return <>{earlier.length>0&&<Unfinished profileId={profileId} entries={earlier} client={client} write={write} fresh={fresh} resume={open.resume}/>}<div className="wk-columns"><Main data={data} {...open}/><div className="wk-stack"><Strip data={data} weekHref={weekHref}/>{(plannedOn(plan,today)?.kind!=='rest'||climbs.getSnapshot().data!==0)&&<Stairs climbs={climbs} still={still} sessions={sessions} today={today}/>}{daily}</div></div></>;
+ return <>{earlier.length>0&&<Unfinished profileId={profileId} entries={earlier} client={client} write={write} fresh={fresh} resume={open.resume} discard={discard}/>}<div className="wk-columns"><Main data={data} {...open}/><div className="wk-stack"><Strip data={data} weekHref={weekHref}/>{(plannedOn(plan,today)?.kind!=='rest'||climbs.getSnapshot().data!==0)&&<Stairs climbs={climbs} still={still} sessions={sessions} today={today}/>}{daily}</div></div></>;
 }

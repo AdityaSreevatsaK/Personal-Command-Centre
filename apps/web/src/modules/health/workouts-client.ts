@@ -48,6 +48,8 @@ export function newestRead(own:WorkoutsRead|null,latest:WorkoutsRead|null,from:s
  return own.state==='ready'&&latest?.state==='ready'&&latest.months.at>own.months.at&&latest.months.from<=from&&latest.months.to>=to?latest:own;
 }
 export type Opened=Readonly<{keeper:SessionKeeper;finish:boolean}>;
+// A logged workout whose end or deletion is stored, so there is nothing left to log.
+export function isOver(keeper:SessionKeeper):boolean{const {phase,data,stored}=keeper.getSnapshot();return keeper.auto&&phase==='idle'&&!keeper.unsaved()&&(data===null||stored.data?.status==='finished');}
 export type WorkoutsClient=Store<number>&Readonly<{
  load(profileId:string,from:string,to:string,signal:AbortSignal):Promise<WorkoutsRead>;
  // The newest read of a profile, so another view of it can show something at once.
@@ -67,6 +69,8 @@ export type WorkoutsClient=Store<number>&Readonly<{
  stairs(profileId:string,date:string,read:MonthsRead):Keeper<number>;
  // What was read, with everything that has been saved since.
  current(read:MonthsRead):MonthsRead;
+ // Deletes a workout that still has changes waiting, after them and in the same order. False when it has none.
+ discard(id:string):boolean;
  // Workouts of a profile with changes that are not saved yet.
  unsaved(profileId:string):readonly SessionKeeper[];
  anyUnsaved():boolean;
@@ -76,6 +80,7 @@ const LOST='A workout is not saved yet.';
 // Only the random id of the workout being logged, in this tab only. It says nothing about the workout.
 const LOGGING='pcc.workouts.logging.v1';
 function rememberLogged(id:string|null):void{try{if(id===null)sessionStorage.removeItem(LOGGING);else sessionStorage.setItem(LOGGING,id);}catch{/* a reload then goes on with the newest open one */}}
+type StairKeeper=Keeper<number>&Readonly<{profileId:string;date:string}>;
 type Held<K>={keeper:K;at:number;stored:unknown};
 // A workout is stored once it holds a confirmed set, or a record of discomfort.
 export const worthStoring=(session:Session)=>session.items.some(item=>item.discomfort.length>0||doneSets(item).length>0);
@@ -87,7 +92,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
  // Asking for the scope first would end the whole session, and with it the workout on the screen,
  // whenever the connection drops for a moment. The server still checks the session and its token.
  const send=createWellnessSend(session,instanceKey,transport,false);
- const sessions=new Map<string,Held<SessionKeeper>>(),replaced=new Map<string,number>(),climbs=new Map<string,Held<Keeper<number>>>();
+ const sessions=new Map<string,Held<SessionKeeper>>(),replaced=new Map<string,number>(),climbs=new Map<string,Held<StairKeeper>>();
  const get=(profileId:string,suffix:string,signal:AbortSignal)=>readData(read,WELLNESS_PATH+'/'+profileId+'/workouts'+suffix,signal);
  async function months(profileId:string,from:string,to:string,signal:AbortSignal):Promise<MonthsRead>{
   const parts:Promise<WorkoutMonths>[]=[],at=++clock;
@@ -121,9 +126,9 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
  }
  const active=()=>session.canAccess(instanceKey,'health'),tries=delays?{delays}:{};
  const newest=async<T>(profileId:string,date:string,find:(found:WorkoutMonths)=>Version<T>)=>find(await months(profileId,monthOf(date),monthOf(date),AbortSignal.timeout(20000)));
- function hold<T,K extends Keeper<T>>(map:Map<string,Held<K>>,name:string,build:(onChange:()=>void)=>K):K{
+ function hold<T,K extends Keeper<T>>(map:Map<string,Held<K>>,name:string,build:(onChange:()=>void)=>K,at=++clock):K{
   const keeper=build(()=>{const {stored}=held.keeper.getSnapshot();if(stored!==held.stored){held.stored=stored;held.at=++clock;}changed();});
-  const held:Held<K>={keeper,at:++clock,stored:keeper.getSnapshot().stored};
+  const held:Held<K>={keeper,at,stored:keeper.getSnapshot().stored};
   map.set(name,held);return keeper;
  }
  const anyUnsaved=()=>[...sessions.values(),...climbs.values()].some(({keeper})=>keeper.unsaved());
@@ -160,16 +165,28 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   show(id:string|null){shown=id;},shown:()=>shown,
   stairs(profileId:string,date:string,found:MonthsRead){
    const of=({stairs}:WorkoutMonths):Version<number>=>{const month=stairs.find(x=>x.month===monthOf(date));return {revision:month?.revision??0,data:month?.days.find(day=>day.date===date)?.climbs??0};};
-   const name=profileId+' '+date,old=climbs.get(name);if(old&&(old.keeper.unsaved()||old.at>found.at))return old.keeper;
+   const name=profileId+' '+date,old=climbs.get(name);if(old&&(old.keeper.unsaved()||old.at>=found.at))return old.keeper;
    const port:KeeperPort<number>={check,active,put:(total,expected,key)=>put({command:'save-workout-stairs',profileId,date,climbs:total??0,expected},key),newest:()=>newest<number>(profileId,date,of)},stored=of(found);
-   return hold<number,Keeper<number>>(climbs,name,onChange=>createKeeper<number>(port,{...tries,onChange,stored,data:stored.data,auto:true}));
+   return hold<number,StairKeeper>(climbs,name,onChange=>Object.freeze({...createKeeper<number>(port,{...tries,onChange,stored,data:stored.data,auto:true}),profileId,date}),found.at);
   },
   current(found:MonthsRead){
    const later=[...sessions.values()].filter(({keeper,at})=>keeper.profileId===found.profileId&&at>found.at).map(({keeper})=>({id:keeper.id,...keeper.getSnapshot().stored})),newer=new Set(later.map(x=>x.id));
    const kept=later.flatMap(({id,revision:saved,data})=>data&&monthOf(data.date)>=found.from&&monthOf(data.date)<=found.to?[{id,revision:saved,data}]:[]);
-   return {...found,sessions:[...found.sessions.filter(x=>!newer.has(x.id)&&(replaced.get(x.id)??0)<=found.at),...kept].sort(bySessionDate)};
+   const stairs=new Map(found.stairs.map(x=>[x.month,x]));
+   for(const {keeper,at} of climbs.values()){
+    const {date}=keeper,month=monthOf(date),{revision:saved,data}=keeper.getSnapshot().stored,read=stairs.get(month);
+    if(keeper.profileId!==found.profileId||at<=found.at||month<found.from||month>found.to||!read&&!data)continue;
+    const others=read?.days.filter(day=>day.date!==date)??[];
+    stairs.set(month,{month,revision:Math.max(saved,read?.revision??0),days:data?[...others,{date,climbs:data}].sort((a,b)=>a.date<b.date?-1:1):others});
+   }
+   return {...found,stairs:[...stairs.values()].sort((a,b)=>a.month<b.month?-1:1),sessions:[...found.sessions.filter(x=>!newer.has(x.id)&&(replaced.get(x.id)??0)<=found.at),...kept].sort(bySessionDate)};
   },
   unsaved:(profileId:string)=>[...sessions.values()].map(({keeper})=>keeper).filter(x=>x.profileId===profileId&&x.unsaved()),
+  discard(id:string){
+   const keeper=sessions.get(id)?.keeper;if(!keeper?.unsaved())return false;
+   if(opened?.keeper===keeper)show(null);
+   keeper.change(null);keeper.save();keeper.retry();return true;
+  },
   anyUnsaved,
   retry(){for(const {keeper} of [...sessions.values(),...climbs.values()])keeper.retry();}
  });

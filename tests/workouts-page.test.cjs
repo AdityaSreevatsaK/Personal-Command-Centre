@@ -4,7 +4,8 @@ const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-reco
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {wellnessToday}=require('../.build/apps/api/src/modules/health/wellness');
 const {createWellnessClient}=require('../.build/apps/web/src/modules/health/wellness-client');
-const {createWorkoutsClient}=require('../.build/apps/web/src/modules/health/workouts-client');
+const {createWorkoutsClient,isOver}=require('../.build/apps/web/src/modules/health/workouts-client');
+const {createLeaving}=require('../.build/apps/web/src/modules/health/workout-leaving');
 const {BUILT_IN,libraryOf}=require('../.build/apps/web/src/modules/health/workout-library');
 const {createKeeper}=require('../.build/apps/web/src/modules/health/workout-keeper');
 const {createDay}=require('../.build/apps/web/src/modules/health/workout-day');
@@ -109,6 +110,23 @@ test('a workout left while it is being deleted keeps its name and date, and can 
  const [left]=f.client.unsaved(f.id);a.deepEqual([left.name,left.date],['Sample A',today]);f.client.reopen(left);a.equal(f.client.opened(f.id).keeper,keeper);
  cut=false;f.client.retry();await f.settled(keeper);a.deepEqual((await f.load()).months.sessions,[]);
 });
+test('a workout saved after the person went elsewhere moves nothing, and the next one asks again',async t=>{
+ const f=await fixture(t),moves=[],said=[];let at='/log';
+ const leaving=createLeaving({address:()=>at,close:f.client.close,say:text=>said.push(text),back:()=>{moves.push('back');return false;},replace:to=>moves.push(to)});
+ const end=async(online,elsewhere)=>{const keeper=f.begin();f.online=online;f.done(keeper,0,0,8);keeper.change(model.finishSession(keeper.getSnapshot().data,{minutes:5,effort:'',note:''}));if(elsewhere){await until(()=>keeper.getSnapshot().phase==='waiting','waiting');at=elsewhere;leaving.drawn(false);}a.equal(isOver(keeper),false);f.online=true;f.client.retry();await f.settled(keeper);a.equal(isOver(keeper),true);leaving.leave('Workout saved.','/log','/tabs');};
+ await end(false,'/elsewhere');a.deepEqual([moves,said,f.client.opened(f.id),leaving.going()],[[],['Workout saved.'],null,false]);
+ a.deepEqual((await f.load()).months.sessions.map(x=>x.data.status),['finished']);
+ at='/log';await end(true);a.deepEqual([moves,leaving.going()],[['back','/tabs'],true]);
+ leaving.drawn(true);a.equal(leaving.going(),true);leaving.drawn(false);a.equal(leaving.going(),false);
+});
+test('a workout deleted while a set waits is gone, with nothing left to save',async t=>{
+ for(const lost of [false,true]){
+  const f=await fixture(t),keeper=f.begin();f.done(keeper,0,0,8);await f.settled(keeper);const {id}=keeper,before=(await f.load()).months;a.equal(f.client.discard(id),false);
+  let cut=lost;f.after=async call=>{if(cut&&call.method==='PUT'){cut=false;throw Error('Connection lost');}};f.online=lost;
+  f.done(keeper,0,1,9);await until(()=>keeper.getSnapshot().phase==='waiting','waiting');f.online=true;a.equal(f.client.discard(id),true);a.equal(f.client.opened(f.id),null);await f.settled(keeper);
+  a.deepEqual([(await f.load()).months.sessions,f.client.current(before).sessions,f.client.anyUnsaved()],[[],[],false]);
+ }
+});
 test('after midnight nothing is dated the day that was on the screen',()=>{
  let now=Date.parse('2026-12-26T18:29:59Z'),drawn=0;const day=createDay(()=>now),shown=day.getSnapshot();day.subscribe(()=>{drawn++;});
  a.deepEqual([shown,day.still(shown),drawn],['2026-12-26',true,0]);now+=1000;
@@ -137,9 +155,13 @@ test('a plan that is too large says so and suggests what to do',async t=>{
 test('climbs of two days share a month record, so only its revision moves and no question is asked',async t=>{
  const f=await fixture(t),read=(await f.load()).months,keeper=f.client.stairs(f.id,today,read),day=today.endsWith('-01')?null:month+'-01';
  keeper.change(2);await f.settled(keeper);
+ // The week shows them beside what was read before.
+ const shown=()=>f.client.current(read).stairs.flatMap(x=>x.days);a.deepEqual(shown(),[{date:today,climbs:2}]);
  if(day)a.ok(await f.wellness.write({command:'save-workout-stairs',profileId:f.id,date:day,climbs:4,expected:1}));
  keeper.change(3);await f.settled(keeper);
  a.deepEqual((await f.load()).months.stairs[0].days,[...(day?[{date:day,climbs:4}]:[]),{date:today,climbs:3}]);
+ const later=(await f.load()).months;a.deepEqual(f.client.current(later).stairs,later.stairs);
+ keeper.change(0);await f.settled(keeper);a.deepEqual(shown(),[]);
 });
 test('a saved workout and a running one keep their own copy after plan and exercise edits',async t=>{
  const f=await fixture(t),week=['t1',null,null,null,null,null,'rest'],write=command=>f.wellness.write({profileId:f.id,...command});
