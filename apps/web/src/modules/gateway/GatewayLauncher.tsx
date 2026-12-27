@@ -12,12 +12,12 @@ import './gateway.css';
 import {showToast} from '../../core/toast-store';
 // Integration supplies an authorised complete bounded snapshot and mutation adapter.
 // No default links, network requests, browser storage, or production route here.
-type MutationResult = {ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNAUTHENTICATED'};
+type MutationResult = {ok:true}|{ok:false;code:Failure|'UNAVAILABLE'|'UNREACHED'|'UNAUTHENTICATED'};
 type Persistent=Readonly<{state:PersistentSnapshot;submit:(command:PersistentCommand)=>Promise<void>}>;
 type Props = {persistent?:Persistent;directory:Directory|null; status:'loading'|'ready'|'unavailable'; writeBlocked:boolean; mutate:(command:GatewayMutation)=>Promise<MutationResult>;importReady?:boolean|undefined;rollbackKey?:string|null|undefined;icons?:LinkIcons|undefined;tools?:React.ReactNode};
 const emptyCategory={label:'',order:0};
 const emptyLink={label:'',url:'',categoryId:'',order:0};
-const messages:Record<Failure|'UNAVAILABLE'|'UNAUTHENTICATED',string>={INVALID_INPUT:'Check the fields and HTTPS destination.',FORBIDDEN:'Access denied.',NOT_FOUND:'This item is no longer available.',CONFLICT:'The change conflicts with existing items.',PRECONDITION_REQUIRED:'Refresh before editing.',PRECONDITION_FAILED:'The item changed. Refresh and review your draft.',RATE_LIMITED:'Directory limit reached.',UNAVAILABLE:'Save could not be confirmed. Check the directory status before another action.',UNAUTHENTICATED:'Sign in again before editing.'};
+const messages:Record<Failure|'UNAVAILABLE'|'UNREACHED'|'UNAUTHENTICATED',string>={INVALID_INPUT:'Check the fields and HTTPS destination.',FORBIDDEN:'Access denied.',NOT_FOUND:'This item is no longer available.',CONFLICT:'The change conflicts with existing items.',PRECONDITION_REQUIRED:'Refresh before editing.',PRECONDITION_FAILED:'The item changed. Refresh and review your draft.',RATE_LIMITED:'Directory limit reached.',UNAVAILABLE:'Save could not be confirmed. Check the directory status before another action.',UNREACHED:'The server could not be reached, so nothing was changed. Try again.',UNAUTHENTICATED:'Sign in again before editing.'};
 const saveName=(command:GatewayMutation)=>command.kind+('id' in command?':'+command.id:'');
 export function GatewayLauncher(props:Props){
  if(props.status==='loading')return <section className="gateway" aria-label="Application directory" aria-busy="true"><div className="gw-empty"><p role="status">Loading application directory…</p><div className="gw-skeleton" aria-hidden="true">{[0,1,2].map(n=><span key={n}/>)}</div></div></section>;

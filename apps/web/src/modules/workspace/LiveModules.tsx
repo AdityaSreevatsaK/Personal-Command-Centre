@@ -6,7 +6,9 @@ import type {SessionClient} from './session-client';
 import type {FeatureId} from './application-scope';
 import type {ModuleFactories} from './module-factories';
 import type {WorkspaceModule} from './WorkspaceLayout';
+import {readFailure,type ReadFailure} from '../../core/scoped-read';
 import {featureTransport,readData} from './feature-read';
+import {failureReason} from './resilient-read';
 import {createPublicNews} from './public-news';
 import {createScopedProductivityWrite} from '../../core/scoped-write';
 import {createGatewayTransport} from '../gateway/transport';
@@ -34,12 +36,12 @@ const transport=(h:Host,id:FeatureId,allowed:(path:string)=>boolean)=>featureTra
 function GatewayHost({session,instanceKey,icons}:Host&{icons:LinkIconStore}){
  const host=useMemo(()=>createGatewayHost(session,instanceKey),[session,instanceKey]);
  // Kept with the host that read it, so one session's answer can never appear under another.
- const [opened,setOpened]=useState<{host:typeof host;opening:Opening}|null>(null),[failed,setFailed]=useState(false);
- useEffect(()=>{const c=new AbortController();void host.open(c.signal).then(opening=>{if(!c.signal.aborted)setOpened({host,opening})}).catch(()=>{if(!c.signal.aborted)setFailed(true)});return()=>c.abort();},[host]);
+ const [opened,setOpened]=useState<{host:typeof host;opening:Opening}|null>(null),[failed,setFailed]=useState<ReadFailure|null>(null),[attempt,setAttempt]=useState(0);
+ useEffect(()=>{const c=new AbortController();setFailed(null);void host.open(c.signal).then(opening=>{if(!c.signal.aborted)setOpened({host,opening})}).catch((error:unknown)=>{if(!c.signal.aborted)setFailed(readFailure(error))});return()=>c.abort();},[host,attempt]);
  const opening=opened?.host===host?opened.opening:null;
  const bound=useMemo(()=>opening?host.bind(opening.scope):null,[opening,host]);
  const port=useMemo(()=>bound?createGatewayTransport(bound.directory):null,[bound]);
- return port&&opening?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={bound?.shortcuts} first={opening.first} icons={{store:icons,scope:opening.scope}}/>:<p role="status">{failed?'Directory unavailable.':'Loading directory…'}</p>;
+ return port&&opening?<ConnectedGateway port={port} sessionKey={instanceKey} shortcutScope={bound?.shortcuts} first={opening.first} icons={{store:icons,scope:opening.scope}}/>:<div className="gateway"><p role="status">{failed?'Applications couldn’t be loaded: '+failureReason(failed)+'.':'Loading directory…'}</p>{failed&&<button type="button" onClick={()=>setAttempt(n=>n+1)}>Try again</button>}</div>;
 }
 function ProductivityHost({session,instanceKey,quickAdd,tasks,taskNotes}:Host&{quickAdd:QuickAdd;tasks:TaskActions;taskNotes:TaskNotes|undefined}){
  // The planner stays mounted once visited, so it rereads after a homepage addition or change.
