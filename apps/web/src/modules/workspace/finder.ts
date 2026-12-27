@@ -1,4 +1,5 @@
 import type {Directory} from '../../../../api/src/modules/gateway/domain';
+import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
 import type {CalendarEvent} from '../../../../../packages/shared-core/calendar';
 import type {DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
 import type {Festival} from '../intelligence/public-intelligence-model';
@@ -30,7 +31,7 @@ export function findItems({pages,directory,festivals,events,priorities}:FindSour
  for(const event of [...events].sort((a,b)=>Date.parse(a.start)-Date.parse(b.start)))if(!next.has(event.title))next.set(event.title,{...eventDate(event,today),location:event.location});
  const ahead=new Map(festivals.filter(festival=>festival.date>=today).map(festival=>[festivalTitle(festival)+' '+festival.date,festival] as const));
  return [
-  ...planned.map((item):FindItem=>({key:item.kind+':'+item.id,kind:'task',title:item.title,words:item.kind+' planner',detail:(item.kind==='goal'?'Goal':'Task')+due(item.due),icon:'planner',href:workspaceHref('productivity',{view:item.kind,id:item.id})!})),
+  ...planned.map((item):FindItem=>({key:item.kind+':'+item.id,kind:'task',title:plainTitle(item.title),words:item.kind+' planner',detail:(item.kind==='goal'?'Goal':'Task')+due(item.due),icon:'planner',href:workspaceHref('productivity',{view:item.kind,id:item.id})!})),
   ...pages.map((page):FindItem=>({key:'page:'+page.id,kind:'page',title:page.title,words:'page '+page.words,detail:'Page',icon:page.icon,href:page.href})),
   ...(directory?.links??[]).map((link):FindItem=>({key:'app:'+link.id,kind:'app',title:link.label,words:'application '+(category.get(link.categoryId)??''),detail:'Application',icon:'applications',href:link.url})),
   ...[...next].map(([title,event]):FindItem=>({key:'event:'+title,kind:'event',title,words:'calendar event '+(event.location??'')+' '+dayWords(event.date),detail:'Event, '+taskDateText(event,now),icon:'calendar',href:workspaceHref('google-calendar')!})),

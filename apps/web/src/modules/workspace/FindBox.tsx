@@ -1,4 +1,5 @@
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
+import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
 import {indiaDateKey,type DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
 import type {CalendarData} from '../../../../../packages/shared-core/calendar';
 import type {CalendarClient} from '../calendar/calendar-client';
@@ -106,7 +107,7 @@ function FindPanel({mode,here,pages,ports,typed,submit,dismiss}:{mode:FindMode;h
    <p className="find-note" role="status">{[count,sourceTrouble(sources)].filter(Boolean).join(' ')}</p></div>
   <div className="find-foot">{quickAdd&&(asked||locked)?<>
     {!locked&&<div className="find-preview"><small>New task</small><p><strong>{task.title||'…'}</strong><TypedDate typed={typed} locked={locked} chosen={()=>field.current?.focus()}/></p><small>{!task.title?'Add a few words to name the task.':[task.note,task.when?'Nothing is added until you choose Add task.':'No date, so it goes to the planner only.'].filter(Boolean).join(' ')}</small>{typed.lapsed&&<small role="alert">{LAPSED}</small>}</div>}
-    {phase==='saving'&&<p className="find-preview" role="status">Adding “{quick?.last?.title}”…</p>}
+    {phase==='saving'&&<p className="find-preview" role="status">Adding “{plainTitle(quick?.last?.title??'')}”…</p>}
     <QuickAddStatus port={quickAdd}/>
     {!locked&&<button type="button" className="find-add" disabled={!task.title} onClick={add}>Add task</button>}</>
    :<small className="find-scope">{searchedText(sources)}</small>}</div>

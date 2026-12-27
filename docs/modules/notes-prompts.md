@@ -11,9 +11,20 @@ Owner-only private notes and reusable prompts, at `/notes` and `/prompts`. Signi
 - Unsaved text is held in page memory only. It survives moving between pages, not a reload, sign-out or session expiry.
 - A note write never pauses task or goal edits. The older `notes` assembly option (device-encrypted records) is separate and stays unused.
 
+## Formatting
+
+The text of prompts, notes and task notes is shown with common Markdown. Task, goal and milestone titles use a small part of it. What is stored, its limits and the Copy button do not change: the text stays exactly as typed, and "Show original text" shows it in a prompt or note.
+
+- In text: paragraphs with their line breaks, headings, bold, italic, strikethrough, `code` and fenced code, bulleted, numbered and nested lists, quotes, rules, simple tables, links and bare addresses. In titles: bold, italic, code and links. `[ ]` and `[x]` stay as typed.
+- Not supported: raw HTML, reference links, footnotes, headings underlined with `===`, code marked only by indentation, column alignment and emoji names. They stay as typed, except that column alignment is ignored.
+- `packages/shared-core/formatted-text.ts` reads the text into a typed tree, and `apps/web/src/core/FormattedText.tsx` builds elements from it. Neither makes HTML, so a typed `<tag>` always shows as text. Nesting stops at eight levels and the time taken grows with the length of the text.
+- Only `http`, `https` and `mailto` addresses without a user name or password become links. Web links open in a new tab and send no referrer. The site is shown after the link's words, unless they are the address itself. A picture becomes a link, because the page loads nothing from other sites.
+- The rules are stricter than Markdown so that ordinary text keeps its look: a mark must stand at the edge of a word, so `snake_case`, `2*3*4`, `src/**/*.ts` and `__init__` are unchanged.
+- Small places, such as cards, the homepage, search and spoken labels, show the words without the marks (`plainText` and `plainTitle`). These are for showing only: a task change always sends the stored title back.
+
 ## Task notes
 
-Each task and goal in the planner has a Notes button that opens one plain-text note for it, of up to 8 KB. Milestones share their goal's note.
+Each task and goal in the planner has a Notes button that opens one note for it, of up to 8 KB. A saved note is shown with its [formatting](#formatting) and an Edit note button; an empty or unsaved one opens in the editor. Milestones share their goal's note.
 
 - Stored in the same encrypted records as Notes (kind `task-note`, under the item's id), so they need the same key and table and switch on with them. No further migration. Until then the note area says notes aren't set up and the planner works as usual.
 - A repeating task is one record that moves to its next date, so its note stays with every occurrence. Completing, reopening and editing keep the note too. Deleting the item keeps its note, still encrypted.

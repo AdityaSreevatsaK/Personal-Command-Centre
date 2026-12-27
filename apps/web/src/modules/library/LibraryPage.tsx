@@ -1,5 +1,7 @@
-import React,{useEffect,useState,useSyncExternalStore} from 'react';
+import React,{memo,useEffect,useState,useSyncExternalStore} from 'react';
 import {bodyBytes,LIBRARY_LIMITS,type LibraryKind} from '../../../../../packages/shared-core/private-library';
+import {plainText} from '../../../../../packages/shared-core/formatted-text';
+import {FormattedText,FormatHint} from '../../core/FormattedText';
 import {formatPlannerInstant} from '../productivity/planner-presentation';
 import {failureReason,staleNotice} from '../workspace/resilient-read';
 import {allTags,draftContent,draftDirty,findItems,isOpen,untitled,type Draft,type Library,type LibraryWrite,type OpenItem} from './library-client';
@@ -14,6 +16,8 @@ function CopyButton({text,name}:{text:string;name:string}){
  const copy=()=>{void navigator.clipboard.writeText(text).then(()=>setResult('Copied'),()=>setResult('Copy failed'));};
  return <button type="button" aria-label={'Copy '+name} onClick={copy}><span aria-live="polite">{result??'Copy'}</span></button>;
 }
+// The start of the text, enough for a card's four lines, however long the whole is.
+const Preview=memo(({body}:{body:string})=><span className="lib-preview">{plainText(body.slice(0,2000)).slice(0,280)}</span>);
 function problem({fields}:Draft):string|null{
  if(draftContent(fields))return null;
  if(!fields.title.trim()&&!fields.body.trim())return 'Add a title or some text to save.';
@@ -48,7 +52,8 @@ function Editor({library,draft,busy,changed}:{library:Library;draft:Draft;busy:b
   <h3>{(draft.revision===null?'New ':'Edit ')+text.one}</h3>
   <fieldset disabled={busy}>
    <label>Title<input value={fields.title} maxLength={LIBRARY_LIMITS.title} onChange={event=>library.change({title:event.target.value})}/></label>
-   <label>{text.body}<textarea value={fields.body} rows={14} onChange={event=>library.change({body:event.target.value})}/></label>
+   <label>{text.body}<textarea value={fields.body} rows={14} aria-describedby="lib-format" onChange={event=>library.change({body:event.target.value})}/></label>
+   <p className="lib-muted"><FormatHint id="lib-format"/></p>
    <label>Tags, separated by commas<input value={fields.tags} autoCapitalize="none" onChange={event=>library.change({tags:event.target.value})}/></label>
    <label className="lib-check"><input type="checkbox" checked={fields.pinned} onChange={event=>library.change({pinned:event.target.checked})}/> Pin to the top</label>
   </fieldset>
@@ -58,14 +63,15 @@ function Editor({library,draft,busy,changed}:{library:Library;draft:Draft;busy:b
  </form>;
 }
 function Detail({library,item,busy}:{library:Library;item:OpenItem;busy:boolean}){
- const [deleting,setDeleting]=useState(false);
+ const [deleting,setDeleting]=useState(false),[original,setOriginal]=useState(false);
  const {content}=item,name=content.title||untitled(library.kind);
  return <article className="lib-panel lib-detail" aria-label={name}>
   <button type="button" className="lib-back" onClick={()=>library.open(null)}>Back to all {words[library.kind].many}</button>
   <h3>{name}</h3>
   <p className="lib-muted">{content.pinned?'Pinned · ':''}Updated {formatPlannerInstant(item.updatedAt)}</p>
   {content.tags.length>0&&<ul className="lib-tags" aria-label="Tags">{content.tags.map(tag=><li key={tag}>{tag}</li>)}</ul>}
-  <div className="lib-body">{content.body}</div>
+  {content.body&&<label className="lib-original"><input type="checkbox" role="switch" checked={original} onChange={event=>setOriginal(event.target.checked)}/> Show original text</label>}
+  {original?<div className="lib-body lib-raw">{content.body}</div>:<div className="lib-body"><FormattedText text={content.body}/></div>}
   {deleting?<div className="lib-actions"><span>Delete this {words[library.kind].one} for good?</span><button type="button" className="lib-danger" disabled={busy} onClick={()=>{setDeleting(false);library.remove(item);}}>Delete</button><button type="button" onClick={()=>setDeleting(false)}>Keep it</button></div>
    :<div className="lib-actions"><button type="button" className="lib-primary" disabled={busy} onClick={()=>library.edit(item)}>Edit</button><CopyButton text={content.body} name={name}/><button type="button" disabled={busy} onClick={()=>library.pin(item)}>{content.pinned?'Unpin':'Pin'}</button><button type="button" disabled={busy} onClick={()=>setDeleting(true)}>Delete</button></div>}
  </article>;
@@ -93,7 +99,7 @@ export function LibraryPage({library}:{library:Library}){
    {unreadable>0&&<p className="lib-notice" role="alert">{unreadable} saved {unreadable===1?text.one+' cannot':text.many+' cannot'} be opened with the current encryption key. Nothing has been deleted.</p>}
    {found.length===0?(readable.length>0||unreadable===0)&&<div className="lib-panel"><p className="lib-muted">{readable.length===0?'No '+text.many+' yet.':'Nothing matches your search.'}</p></div>
     :<ul className="lib-grid">{found.map(item=>{const name=item.content.title||untitled(library.kind);return <li key={item.id} className="lib-card" data-pinned={item.content.pinned}>
-      <button type="button" className="lib-open" onClick={()=>library.open(item.id)}><strong>{name}</strong><span className="lib-preview">{item.content.body.slice(0,280)}</span><span className="lib-muted">{item.content.pinned?'Pinned · ':''}{formatPlannerInstant(item.updatedAt)}{item.content.tags.length>0?' · '+item.content.tags.join(', '):''}</span></button>
+      <button type="button" className="lib-open" onClick={()=>library.open(item.id)}><strong>{name}</strong><Preview body={item.content.body}/><span className="lib-muted">{item.content.pinned?'Pinned · ':''}{formatPlannerInstant(item.updatedAt)}{item.content.tags.length>0?' · '+item.content.tags.join(', '):''}</span></button>
       {library.kind==='prompt'&&<CopyButton text={item.content.body} name={name}/>}
      </li>;})}</ul>}
   </>}

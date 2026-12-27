@@ -1,0 +1,50 @@
+// Formatting in prompts, notes, tasks and goals: safe links, typed text never lost, ordinary
+// text left alone, and no text that can stall the page. All data is synthetic.
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {parseText,parseTitle,plainText,plainTitle}=require('../.build/packages/shared-core/formatted-text.js');
+// A short spelling of the tree: every formatted part is in brackets with its name.
+const say=nodes=>nodes.map(n=>n.type==='text'?n.text:n.type==='code'?'{code '+n.text+'}':n.type==='link'?'{link '+n.href+(n.site?' ('+n.site+')':'')+' '+say(n.children)+'}':'{'+n.type+' '+say(n.children)+'}').join('');
+const line=text=>say(parseTitle(text));
+const tree=blocks=>blocks.map(b=>b.type==='list'?{[b.ordered?'ol':'ul']:b.items.map(i=>[...(b.ordered?[i.number]:[]),...tree(i.children)])}:b.type==='quote'?{quote:tree(b.children)}:b.type==='table'?{table:[b.head,...b.rows].map(row=>row.map(say))}:b.type==='code'?{code:b.text}:b.type==='rule'?'---':b.type==='heading'?'h'+b.level+' '+say(b.children):say(b.children));
+const body=text=>tree(parseText(text));
+
+test('only plain web and mail addresses become links, and each says where it leads',()=>{
+ assert.equal(line('See [the plan](https://docs.example.com/a_b_(c)?q=1#x) now'),'See {link https://docs.example.com/a_b_(c)?q=1#x (docs.example.com) the plan} now');
+ assert.equal(line('(https://example.com/a_b), www.example.com.'),'({link https://example.com/a_b https://example.com/a_b}), {link https://www.example.com/ www.example.com}.');
+ assert.equal(line('**<https://example.com/x>** [mail](mailto:team@example.com)'),'{strong {link https://example.com/x https://example.com/x}} {link mailto:team@example.com (team@example.com) mail}');
+ // Words that name another address do not hide the real one.
+ assert.equal(line('[https://bank.example](https://other.example/)'),'{link https://other.example/ (other.example) https://bank.example}');
+ assert.equal(line('![A chart](https://img.example/c.png) [![x](https://img.example/i)](https://a.example)'),'{link https://img.example/c.png (img.example) Image: A chart} {link https://a.example/ (a.example) Image: x}');
+ for(const text of ['[a](javascript:alert(1))','[a](JaVaScRiPt:alert(1))','[a](data:text/html,x)','[a](vbscript:x)','[a](file:///c:/x)','[a](/notes)','[a](//example.com)','[a](https:example.com)','[a](https:///example.com)','[a](https://user@example.com)','https://user:pass@example.com/','[a](https://example.com\\@other.example)','[a](java\u0000script:x)','<javascript:alert(1)>','ftp://example.com','https://api.example.com/{id}'])assert.equal(line(text),text,JSON.stringify(text));
+});
+
+test('typed tags and ordinary text keep their look',()=>{
+ const tags='<context>\n<img src=x onerror=alert(1)>\n<script>alert(1)</script> &amp; <!-- kept -->\n</context>';assert.deepEqual(body(tags),[tags]);
+ for(const text of ['snake_case_name','2*3*4 and 2 * 3 * 4','src/**/*.ts, **/node_modules/** and *.log *.tmp','C:\\work\\_old_\\*.txt','\\\\server\\share','__init__.py, __main__','f(*args, **kwargs)','use "*" or "**"','*/5 * * * *','Name: ____ Date: ____','a_b_ c~~d','[x] done [1]','#tag','don`t','> 5'])assert.equal(line(text),text);
+ assert.deepEqual(body('2026. A year\n>50% of users\n-5 degrees\nIn\n2026. it ended'),[{ol:[[2026,'A year']]},'>50% of users\n-5 degrees\nIn\n2026. it ended']);
+ assert.equal(line('**Bold *and italic*** `a*b*` ***both***, _x_ (**"q"**), \\*kept\\*'),'{strong Bold {em and italic}} {code a*b*} {em {strong both}}, {em x} ({strong "q"}), *kept*');
+ assert.equal(line('~~old~~'),'~~old~~','a title is never struck out');
+});
+
+test('blocks nest, keep typed line breaks and numbers, and end where the text does',()=>{
+ assert.deepEqual(body('# Title #\nOne\n  two\n\n- a\n  - b\n\n    more\n- [ ] c\n1. x\n1. y\n5) z\n***\n> q\n> - r\n```js\n**raw** <b>\n  in\n```\nend'),
+  ['h1 Title','One\n  two',{ul:[['a',{ul:[['b','more']]}],['[ ] c']]},{ol:[[1,'x'],[2,'y'],[5,'z']]},'---',{quote:['q',{ul:[['r']]}]},{code:'**raw** <b>\n  in'},'end']);
+ assert.deepEqual(body('| a | b |\n|---|:-:|\n| 1 \\| 2 | **x** | extra |\nafter'),[{table:[['a','b'],['1 | 2','{strong x}','extra']]},'after']);
+ assert.deepEqual(body('~~~\nopen'),[{code:'open'}]);
+});
+
+test('small places get the words without the marks',()=>{
+ assert.equal(plainText('## Plan\n\n1. **Do** [this](https://example.com)\n2. `that`\n   - more\n\n> <tag>\n\n---'),'Plan\n1. Do this\n2. that\n  - more\n<tag>');
+ assert.equal(plainTitle('**Call** the [desk](https://example.com/x)'),'Call the desk');assert.equal(plainTitle('*'),'*');
+});
+
+test('a full 32 KB of awkward text is read quickly, with limited nesting',()=>{
+ const size=32768,deep=nodes=>1+Math.max(0,...nodes.map(n=>deep([...(n.children??[]),...(n.items??[]).flatMap(i=>i.children)])));
+ for(const part of ['*','_a ','*_','**a*_b ','*a _b ','[','![','[](','](','[a](','[a](https://a.example/','`','`a``b```','<','<http://','http://@','www.','a|','|-','> ','>','- ','- a\n','1. - ','  - a\n ','# ','```\n',' ','\t','\n','\\','(','~~','~~a~~','| |\n|-|\n','* * a']){
+  for(const text of [part.repeat(size/part.length|0),part.repeat(size/2/part.length|0)+'a'+[...part].reverse().join('').repeat(size/2/part.length|0)]){
+   // A busy computer can hold up one try, but not three.
+   let read,took=Infinity;for(let tries=0;took>=1500&&tries<3;tries++){const from=performance.now();read=parseText(text);plainText(text);took=performance.now()-from;}
+   assert.ok(took<1500,JSON.stringify(part)+' took '+Math.round(took)+' ms');assert.ok(deep(read)<40,JSON.stringify(part)+' nests '+deep(read));
+  }
+ }
+});

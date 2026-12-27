@@ -22,7 +22,8 @@
 .lib-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
 .lib-open .lib-muted{margin-top:auto;overflow-wrap:anywhere}
 .lib-tags{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}.lib-tags li{padding:4px 12px;border-radius:99px;background:var(--pale);font-size:12.5px;overflow-wrap:anywhere}
-.lib-body{width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15.5px;line-height:1.65;padding:14px 0;border-block:1px solid var(--border)}
+.lib-raw{white-space:pre-wrap}.lib-original{display:flex;align-items:center;gap:8px;min-height:32px;font-size:13px;color:var(--subtext);cursor:pointer}
+.lib-body{width:100%;min-width:0;overflow-wrap:anywhere;font-size:15.5px;line-height:1.65;padding:14px 0;border-block:1px solid var(--border)}
 .lib-editor fieldset{width:100%;min-width:0;display:grid;gap:14px;border:0;margin:0;padding:0}
 .lib-editor label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:600;color:var(--subtext)}
 .pcc-workspace .lib-editor :is(input,textarea){width:100%;min-width:0;padding:10px 12px;border-radius:12px;font-size:16px;font-weight:400}
