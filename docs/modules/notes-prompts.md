@@ -9,10 +9,11 @@ Owner-only private notes and reusable prompts, at `/notes` and `/prompts`. Signi
 - Title, text, tags and pin are encrypted by the server before D1 stores them: see [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server).
 - Every write names the revision it replaces, so an older copy never overwrites a newer one. A write whose answer is lost is checked by its original key, never sent again.
 - Unsaved text is held in page memory only. It survives moving between pages, not a reload, sign-out or session expiry.
-- Each prompt has its own address, `/prompts/<id>`, its form is at `/prompts/<id>/edit` and a new one at `/prompts/new`. The address holds the record id only, never the title, and the browser tab names the section only. The entries of the list are real links. Notes still open in place at `/notes`.
-- Back and Forward move between the list, a prompt and its form. The list keeps its search, tag and scroll position until the page is left or reloaded. Saving, cancelling or deleting steps back where it can, so no finished form is left behind Back.
-- Leaving a prompt's form by Back keeps the typed text and shows "Continue editing" and "Discard" above the prompt or the list. Until one is chosen, no other prompt can be changed.
-- The page finds a prompt in the owner's own list and sends no request for one id. An unknown, deleted or malformed id shows "This prompt was not found". A signed-out visitor sees the sign-in page for any id and returns to the address afterwards.
+- Each note and prompt has its own address, `/notes/<id>` or `/prompts/<id>`. Its form is at `…/edit` and a new one at `/notes/new` or `/prompts/new`. The address holds the record id only, never the title, and the browser tab names the section only. The entries of the list are real links. Both pages share one component, `AddressedLibrary.tsx`.
+- Back and Forward move between the list, a record and its form. The list keeps its search, tag and scroll position until the page is left or reloaded. Saving, cancelling or deleting steps back where it can, so no finished form is left behind Back.
+- Leaving a form by Back keeps the typed text and shows "Continue editing" and "Discard" above the record or the list. Until one is chosen, no other record of that kind can be changed.
+- A form opens only once the list has been read again, so it never starts from the text of an earlier visit while the current one is on its way. If that read fails, it opens on the text held; saving over a newer version is refused as always.
+- The page finds a record in the owner's own list and sends no request for one id. An unknown, deleted or malformed id shows "This note was not found" or "This prompt was not found". A signed-out visitor sees the sign-in page for any id and returns to the address afterwards.
 - A note write never pauses task or goal edits. The older `notes` assembly option (device-encrypted records) is separate and stays unused.
 
 ## Formatting
