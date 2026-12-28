@@ -2,9 +2,13 @@
 // integers keep every digit and the Worker spends little CPU time on it.
 import type {AdmissionDatabase} from '../../core/productivity-admission';
 type SchemaRow=Readonly<{type:string;name:string;sql:string;columns:string}>;
-// Sign-in state and public headlines: the tables are kept, their rows are not.
-// Restored sessions would be a risk, and headlines are fetched again.
-export const EMPTIED_TABLES:ReadonlySet<string>=new Set(['auth_login','auth_session','pcc_public_news_cache','pcc_public_news_cache_next','pcc_public_news_cache_4h']);
+// Sign-in state, public headlines, and the plans and pictures that wait for Workouts: the tables
+// are kept, their rows are not. Restored sessions would be a risk, headlines are fetched again, and
+// what waits is not encrypted yet, so it must not stay in backups for months.
+export const EMPTIED_TABLES:ReadonlySet<string>=new Set(['auth_login','auth_session','pcc_public_news_cache','pcc_public_news_cache_next','pcc_public_news_cache_4h','wellness_workout_waiting','wellness_workout_waiting_picture']);
+// Rows left out of a table that is saved otherwise. A few megabytes of exercise pictures would take the
+// whole backup over its size limit. The operator puts them back from the originals.
+const KEPT_ROWS:ReadonlyMap<string,string>=new Map([['wellness_workout',"kind<>'workout-picture'"]]);
 const SCHEMA="SELECT s.type,s.name,s.sql,(SELECT json_group_array(c.name) FROM pragma_table_info(s.name) c) AS columns FROM sqlite_schema s WHERE s.sql IS NOT NULL AND substr(s.name,1,7)<>'sqlite_' AND substr(s.name,1,4)<>'_cf_' ORDER BY s.name";
 // The app cannot work without its row here, so an empty one means lost data, not a new site.
 // Saving that as a good backup would slowly push out the real ones.
@@ -18,7 +22,7 @@ function columnsOf(row:SchemaRow):readonly string[]{
 }
 // JSON cannot hold a binary value, and SQLite would turn some short ones into something
 // else without an error. A row with one gives NULL here, and that stops the backup.
-const rowsOf=(name:string,columns:readonly string[])=>{const list=columns.map(c=>`"${c}"`);return `SELECT CASE WHEN 'blob' IN(${list.map(c=>`typeof(${c})`).join(',')}) THEN NULL ELSE json_array(${list.join(',')}) END AS r FROM "${name}"`;};
+const rowsOf=(name:string,columns:readonly string[])=>{const list=columns.map(c=>`"${c}"`);return `SELECT CASE WHEN 'blob' IN(${list.map(c=>`typeof(${c})`).join(',')}) THEN NULL ELSE json_array(${list.join(',')}) END AS r FROM "${name}" WHERE ${KEPT_ROWS.get(name)??'TRUE'}`;};
 export async function exportDatabase(db:AdmissionDatabase,createdAt:string):Promise<string>{
  const run=async(sql:readonly string[])=>{
   const results=await db.batch(sql.map(text=>db.prepare(text).bind()));

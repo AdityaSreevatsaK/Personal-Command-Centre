@@ -76,6 +76,10 @@ jobs:
           node --test tests/github-attention.test.cjs
           node --test tests/request-sharing.test.cjs
           node --test tests/wellness.test.cjs
+          node --test tests/workouts-server.test.cjs
+          node --test tests/workouts-page.test.cjs
+          node --test tests/workouts-logging.test.cjs
+          node --test tests/workouts-plan-editor.test.cjs
           node --test tests/private-library.test.cjs
           node --test tests/formatted-text.test.cjs
           node --test tests/gateway-tile-groups.test.cjs tests/gateway-directory-controller.test.cjs
