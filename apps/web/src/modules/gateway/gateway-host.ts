@@ -56,7 +56,8 @@ export function createGatewayHost(session:FeatureSession,instanceKey:string,tran
     if(answers.every(x=>x.status==='fulfilled'&&x.value))return true;
     const late=timedOut(signal),lost=(error:unknown)=>noAnswer(error)||late&&!(error instanceof ReadError);
     if(answers.every(x=>x.status==='fulfilled'?x.value:lost(x.reason)))throw new ReadError('unreached');
-    if(late||!signal.aborted)session.invalidate(instanceKey);return false;
+    // Once the workspace has closed, a failed check is no refusal.
+    if((late||!signal.aborted)&&session.canAccess(instanceKey,'gateway'))session.invalidate(instanceKey);return false;
    },
    csrfFor:(s:ViewScope)=>equal(s,scope)&&session.canAccess(instanceKey,'gateway')?session.csrfFor(instanceKey):null,invalidate:()=>session.invalidate(instanceKey)
   };

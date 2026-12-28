@@ -1,0 +1,60 @@
+const test=require('node:test'),a=require('node:assert/strict');
+const {plannedOn,resolveTemplate,setCounts,nextVersions}=require('../.build/apps/api/src/modules/health/workouts');
+const {circuitCourse,finishedWork,logOffered,offeredSets,paceCourse,repsReached,stepAt,turnAt}=require('../.build/apps/web/src/modules/health/workout-course');
+const {createClock,createTimers}=require('../.build/apps/web/src/modules/health/workout-timer');
+const {createPress}=require('../.build/apps/web/src/modules/health/workout-press');
+const model=require('../.build/apps/web/src/modules/health/workout-model');
+const id=n=>'00000000-0000-4000-8000-00000000000'+n;
+const line=(n,name,target,more={})=>({exerciseId:id(n),name,unit:'reps',side:'',load:'body',target:{sets:2,low:5,high:9,loadG:null,...target},section:'main',pace:null,restS:null,circuit:null,note:'',...more});
+const timed=(n,name)=>line(n,name,{sets:2,low:30,high:30},{unit:'seconds',section:'extra',circuit:'c1'});
+const template={id:'t1',name:'Sample A',steady:false,circuits:[{id:'c1',name:'Sample circuit',workS:30,restS:10,roundRestS:60,rounds:2}],lines:[line(1,'Sample squat'),timed(2,'Sample hold'),timed(3,'Sample bridge'),line(4,'Sample stairs',{sets:1,low:2,high:3},{unit:'climbs',section:'stairs'})]};
+// The circuit on a device clock and the page's own one, both moved by hand.
+function running(session=model.startSession(template,'2026-12-28',1,[])){
+ const at={wall:1e12,steady:0},raised=[],clock=createClock(()=>at.wall,()=>at.steady),timers=createTimers(clock,(mark,late,_,step)=>raised.push([mark,late,step?.work?.name??step?.part??'over']));
+ const pass=(seconds,asleep=false)=>{at.wall+=seconds*1000;if(!asleep)at.steady+=seconds*1000;timers.check();},shows=()=>{const here=stepAt(timers.getSnapshot().course,timers.elapsed());return here&&[here.step.part,here.step.round,(here.to-timers.elapsed())/1000];};
+ const done=()=>{const {course,missed}=timers.getSnapshot();return offeredSets(session,finishedWork(course,timers.elapsed(),missed)).map(({item,set,value})=>[item,set,value]);};
+ timers.circuit(circuitCourse(session,'c1'));pass(3);return {session,timers,raised,pass,shows,done};
+}
+test('a circuit goes through its work and rests, and a pause stands still',()=>{
+ const {timers,raised,pass,shows,done}=running();a.deepEqual(timers.getSnapshot().course.map(({part,seconds,round})=>[part,seconds,round]),[['work',30,0],['rest',10,0],['work',30,0],['round',60,1],['work',30,1],['rest',10,1],['work',30,1]]);
+ a.deepEqual(shows(),['work',0,30]);pass(12);timers.pause();pass(500);a.deepEqual(shows(),['work',0,18]);timers.resume();pass(18);a.deepEqual([shows(),done()],[['rest',0,10],[[1,0,30]]]);
+ a.deepEqual(raised.map(([mark,,what])=>[mark,what]),[['go','Sample hold'],['end','rest']]);
+ pass(170);a.deepEqual(done(),[[1,0,30],[2,0,30],[1,1,30],[2,1,30]]);a.equal(timers.getSnapshot().ended,true);pass(1000);a.equal(done().length,4);
+});
+test('the guide of slow reps counts a rep once it has ended, and the last one without its way back',()=>{
+ // Three seconds down, one held and one back: five for each rep, four for the last.
+ const course=paceCourse({lowerS:3,holdS:1,resetS:0},12);
+ a.deepEqual([-3000,4900,5000,40000,58900,59000].map(at=>repsReached(course,at)),[0,0,1,8,11,12]);
+});
+test('after the screen was locked a circuit is where the clock says, and only its present step is announced',()=>{
+ const {raised,pass,shows,done}=running();raised.length=0;pass(75,true);a.deepEqual([shows(),done().length],[['round',1,55],2]);a.deepEqual(raised,[['end',5000,'round']]);
+});
+test('what is skipped is never offered, and stopping early keeps what was finished',()=>{
+ const {session,timers,pass,shows,done}=running();pass(20);timers.skip();a.deepEqual(shows(),['rest',0,10]);timers.skip();pass(30);timers.skip();pass(29);timers.end();
+ a.deepEqual([timers.getSnapshot().ended,done()],[true,[[2,0,30]]]);pass(500);a.deepEqual(done(),[[2,0,30]]);
+ // Nothing is a set before it is logged, and the next start leads through the sets that are left.
+ const {course,missed,kept}=timers.getSnapshot(),offers=offeredSets(session,finishedWork(course,kept,missed));a.equal(setCounts(session).done,0);
+ const logged=logOffered(session,offers);a.equal(setCounts(logged).done,1);a.deepEqual(offeredSets(logged,finishedWork(course,kept,missed)),[]);
+ a.deepEqual(circuitCourse(logged,'c1').filter(({work})=>work).map(({round,work})=>[round,work.item,work.set]),[[0,1,0],[1,1,1],[1,2,1]]);
+});
+test('a double tap on Skip leaves out one step, also at the start and just after a rest has ended',()=>{
+ // As the screen does it: a new step is another screen, and the second tap of one thumb is left out there.
+ const {timers,pass,shows}=running();timers.stop();timers.circuit(circuitCourse(model.startSession(template,'2026-12-28',1,[]),'c1'));let now=0,turn=-1;const press=createPress(()=>now),at=()=>turnAt(timers.getSnapshot().course,timers.elapsed());
+ const drawn=()=>{if(at()!==turn){turn=at();press.drawn();}},tap=after=>{now+=after;if(!press.early({clientX:200,clientY:700,timeStamp:now}))timers.skip();drawn();},step=()=>[turn,shows()[0]];press.drawn();
+ tap(1000);tap(120);a.deepEqual(step(),[0,'work'],'the lead-in');tap(1000);tap(120);a.deepEqual(step(),[1,'rest']);tap(1000);tap(120);a.deepEqual(step(),[2,'work']);
+ return new Promise(done=>setTimeout(done,5)).then(()=>{pass(30);now+=5000;drawn();tap(100);a.deepEqual(step(),[3,'round'],'ended by itself');tap(1000);a.deepEqual(step(),[4,'work']);});
+});
+test('a circuit that was left waits, and goes on where it was',()=>{
+ const {timers,pass,done}=running();pass(35);const left=timers.leave();let now=9e6;const again=createTimers(()=>now,()=>{},left);
+ a.deepEqual([left.since,again.elapsed()],[null,35000]);again.resume();now+=35000;a.equal(finishedWork(left.course,again.elapsed(),left.missed).length,2);a.equal(done().length,1);
+});
+test('the plan of a day, its list and the workout that starts have the same number of sets in every stage',()=>{
+ const buildUp={from:'2026-12-28',stages:[{weeks:1,mainSets:null,rounds:1,climbs:null,note:''},{weeks:2,mainSets:4,rounds:3,climbs:{low:5,high:6},note:'More'},{weeks:null,mainSets:5,rounds:null,climbs:null,note:''}]};
+ const input={templates:[template],week:Array(7).fill('t1'),buildUp},plan={...input,versions:nextVersions(null,input,'2026-12-21')};
+ for(const [day,sets] of [['2026-12-21',5],['2027-01-03',5],['2027-01-04',11],['2027-01-17',11],['2027-01-18',10]]){
+  const own=resolveTemplate(plan,template,day),session=model.startSession(own,day,1,[]);
+  a.deepEqual([plannedOn(plan,day).sets,model.templateSets(own),setCounts(session).planned],[sets,sets,sets],day);
+  // The timer runs as many rounds as the list says.
+  a.equal(circuitCourse(session,'c1').filter(({work})=>work).length,own.circuits[0].rounds*2,day);
+ }
+});

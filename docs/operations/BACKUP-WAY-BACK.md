@@ -18,7 +18,7 @@ Do [Get ready](#get-ready) first, then only the part for your case.
 Keep each of these in two places that are not Cloudflare, GitHub or Hugging Face.
 
 1. **The recovery key.** Without it no backup opens.
-2. **`PCC_PRIVATE_DATA_KEY`.** Without it Notes, Prompts, task notes, Bills and Wellness stay locked for good. Cloudflare never shows a saved secret again, so check your own copy now.
+2. **`PCC_PRIVATE_DATA_KEY`.** Without it Notes, Prompts, task notes, Bills, Wellness and Workouts stay locked for good. Cloudflare never shows a saved secret again, so check your own copy now.
 3. **A downloaded backup file**, at least one a month.
 4. **A copy of this code** (on GitHub: Code, Download ZIP). The scripts below are in it.
 5. **Your Hugging Face account.** The app knows you by it. If it is gone, you can still read everything on your PC, but you cannot sign in to a restored app.
@@ -113,7 +113,7 @@ node scripts/pcc-backup-way-back.mjs read "$private\restored-$day.sqlite" "$priv
 
 Wait until it asks for `PCC_PRIVATE_DATA_KEY`. Then paste the key (nothing shows) and press Enter. If it stops without asking, do not paste the key.
 
-Expect `PCC_WAY_BACK_READ made=... opened=... not_opened=0 ...`, with the day of the backup after `made=`. Open the new `readable` file in Notepad. It holds your notes, prompts, task notes, bills, Wellness, tasks, goals and links. Amounts are in paise and weights in grams.
+Expect `PCC_WAY_BACK_READ made=... opened=... not_opened=0 ...`, with the day of the backup after `made=`. Open the new `readable` file in Notepad. It holds your notes, prompts, task notes, bills, Wellness, Workouts without its pictures, tasks, goals and links. Amounts are in paise and weights in grams.
 
 | Result | Meaning |
 | --- | --- |
@@ -192,6 +192,8 @@ This empties the live database and fills it from the backup. Do [Open the backup
    ```powershell
    node $wrangler d1 execute DB --remote --config $config --file "$private\replace-$day.sql"
    ```
+
+   `FOREIGN KEY constraint failed` means that a table newer than the backup, such as Workouts, holds records of a Wellness profile that was made after it. The backup does not fit then: use one from after the profile was made, or A1.
 
 No setting changes and no release is needed. A table that is newer than the backup stays, with its content. Go to [the checks](#check-the-result).
 
@@ -301,14 +303,22 @@ If the site is gone too:
 | --- | --- |
 | The text of all notes, prompts and task notes | Tasks and goals, with dates, steps and repeats |
 | All bills, amounts and payments | Links, categories and their pictures |
-| All of Wellness: names, readings, targets, ailments and medicines | Theme and layout |
+| All of Wellness: names, readings, targets, ailments, medicines, and the plans and workouts of Workouts | Theme and layout |
 
-There is no second key and no reset. Older backups are locked with the same key, so they do not help. What stays visible about the locked records is how many there are, their size, the times of notes and bills, and the months with Wellness readings.
+There is no second key and no reset. Older backups are locked with the same key, so they do not help. What stays visible about the locked records is how many there are, their size, the times of notes and bills, and the months with Wellness readings and workouts.
 
 To go on, make a new key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` and save it in two places. Follow Case A or B, and save the new key as the production secret `PCC_PRIVATE_DATA_KEY` with the line in step 4 of [Case B](#case-b-everything-on-cloudflare-is-gone). It works from the next deployment. Then:
 
 - Tasks, goals and links work at once, and new notes can be saved. Old notes show as unreadable.
-- Bills and Wellness stay blocked by their old locked records. This removes those records for good and lets you start again:
+- Bills and Wellness, with Workouts, stay blocked by their old locked records. The two commands below remove those records for good and let you start again.
+
+  First empty the three tables of Workouts, because their records belong to a Wellness profile. `no such table` means that Workouts was not set up in this database. Go on with the second command then:
+
+  ```powershell
+  node $wrangler d1 execute DB --remote --config $config --command "DELETE FROM wellness_workout_waiting_picture; DELETE FROM wellness_workout_waiting; DELETE FROM wellness_workout;"
+  ```
+
+  Then empty the rest. `FOREIGN KEY constraint failed` means that the first command was left out or did not work:
 
   ```powershell
   node $wrangler d1 execute DB --remote --config $config --command "DELETE FROM bill_record; DELETE FROM wellness_record; DELETE FROM wellness_profile;"
@@ -332,6 +342,7 @@ The last line signs this PC out of Cloudflare. Leave it out if you did not sign 
 
 - Changes after the backup was made, which can be a day or more.
 - Sign-in sessions. Everyone signs in again. Saved headlines are fetched again.
+- Pictures of exercises, and a plan or pictures that Workouts had not stored yet. A2 also removes the pictures that are in the database now. Afterwards an operator [leaves them again](PAGES-PRODUCTION-CICD.md#leaving-pictures-for-a-profile) from the originals on the owner's PC. A1 brings them back by itself.
 - The Cloudflare and GitHub settings and secrets, and anything kept only in a browser.
 
 ## For developers: why this works
@@ -355,6 +366,7 @@ Proven there:
 - With settings from `settings` and the same private data key, the old session was refused, a new sign-in worked, every page returned the same content, and changes to a note, a task, the bills and Wellness were saved.
 - `--replace` did the same over a damaged database that still held data. A load that failed part-way changed nothing.
 - With another key, tasks, links and new notes worked, and the locked records did not open. Bills and Wellness worked after the clearing step.
+- In a later run on the same day, with a plan, exercises, workouts and pictures in Workouts, the clearing step was refused until the tables of Workouts were empty. After both commands a new profile, readings and a new plan could be saved. This was tried after A2 and A3, and with a backup from before Workouts. A test runs the commands of Case C in their order on a local SQLite that has every table.
 - `read` opened every sealed record. The hidden prompt showed nothing.
 - `sql` refused a restored copy with a broken link and made no file. It also refused a copy from another day.
 - `--replace` with a backup from before the Bills table kept the table and its bill, and the release gate's checks passed on the result.
