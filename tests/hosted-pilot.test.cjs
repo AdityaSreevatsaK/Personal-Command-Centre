@@ -465,7 +465,8 @@ test('Pages ordinary policy and saved reference recover committed lost acknowled
  const {kind,...form}=row;await a.rejects(client({...f.env,DB}).create(kind,form,{key:attempt.createKey,signal}));a.equal(lost,true);
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_source').get().n,1);
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,1);
- a.deepEqual((await (await f.req('/api/v1/productivity/write-status','GET',h)).json()).data,{writable:false});
+ a.equal(f.db.prepare("SELECT COUNT(*) n FROM tx_attempt WHERE state='open'").get().n,1);
+ a.deepEqual((await (await f.req('/api/v1/productivity/write-status','GET',h)).json()).data,{writable:true});
  const fresh=client(),at=requests.length,checked=await recoverMigrationReference(fresh,reference,true,signal);
  a.equal(checked.length,1);a.equal(checked[0].create.kind,'goal');a.equal(checked[0].create.revision,1);a.equal(checked[0].rollback,null);a.equal(checked[0].rollbackChecked,true);
  a.deepEqual(requests.slice(at),[['/api/v1/productivity/reconcileProductivityMutation','POST',attempt.createKey],['/api/v1/productivity/reconcileProductivityMutation','POST',attempt.rollbackKey]]);
@@ -748,13 +749,13 @@ test('signed Pages daily priorities uses current persistent records, not a write
   f.db.prepare('INSERT INTO tx_retention VALUES(?,?,?,?,?)').run(key,f.config.ownerId,f.config.recipient,1,1);};
  for(let i=0;i<74;i++){add('task',i);add('goal',i);}
  const start=f.d1Calls();a.equal((await read()).overdue.total,148);const used=f.d1Calls()-start;console.log('PCC_PRIORITIES_D1_CALLS='+used);a.ok(used<=8);
- // A mutation between pages, or any blocking admission, still denies the whole summary.
+ // A mutation between pages, or an attempt that contradicts its receipt, still denies the whole summary.
  for(let i=74;i<100;i++)add('task',i);a.equal((await read()).overdue.total,174);
  let pages=0;const racing={...f.env,DB:{...f.env.DB,async batch(stmts){const out=await f.env.DB.batch(stmts);if(stmts.some(s=>s.sql.includes('LEFT JOIN tx_source s'))&&++pages===1)f.db.prepare('UPDATE tx_authority SET mutation_epoch=mutation_epoch+1').run();return out;}}};
  a.equal((await f.req(DAILY_PRIORITIES_PATH,'GET',h,racing)).status,503);a.equal(pages,2);
  const attempt=f.db.prepare("SELECT receipt_key FROM tx_attempt WHERE state='committed' LIMIT 1").get().receipt_key;
- f.db.prepare("UPDATE tx_attempt SET state='open' WHERE receipt_key=?").run(attempt);a.equal((await f.req(DAILY_PRIORITIES_PATH,'GET',h)).status,503);
- f.db.prepare("UPDATE tx_attempt SET state='committed' WHERE receipt_key=?").run(attempt);a.equal((await read()).overdue.total,174);
+ f.db.prepare("UPDATE tx_attempt SET state='open',execution_used=0 WHERE receipt_key=?").run(attempt);a.equal((await f.req(DAILY_PRIORITIES_PATH,'GET',h)).status,503);
+ f.db.prepare("UPDATE tx_attempt SET state='committed',execution_used=1 WHERE receipt_key=?").run(attempt);a.equal((await read()).overdue.total,174);
  f.db.prepare('UPDATE tx_authority SET enabled=0').run();a.notEqual((await f.req(DAILY_PRIORITIES_PATH,'GET',h)).status,200);
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,receipts+1);
 });

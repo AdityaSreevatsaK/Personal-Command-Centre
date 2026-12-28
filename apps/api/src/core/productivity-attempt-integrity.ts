@@ -19,9 +19,19 @@ const gatewayAttemptShape=`(t.target_id IS 'preferences' AND t.operation IS 'PUT
 const gatewayTerminal=`EXISTS(SELECT 1 FROM tx_receipt r WHERE r.record_key=t.receipt_key AND r.owner=t.owner AND r.recipient=t.recipient AND r.source_key=json_array(t.owner,'gateway-shortcuts','preferences') AND r.digest=t.digest AND CASE WHEN json_valid(r.payload) THEN (typeof(json_extract(r.payload,'$.data.revision'))='integer' AND json_extract(r.payload,'$.data.revision') BETWEEN 1 AND 9007199254740991 AND (json_extract(r.payload,'$.data.revision')=t.expected_revision OR (t.expected_revision<9007199254740991 AND json_extract(r.payload,'$.data.revision')=t.expected_revision+1)) AND r.payload=json_object('recordKey',t.receipt_key,'digest',t.digest,'data',json_object('kind','gateway-shortcuts','revision',json_extract(r.payload,'$.data.revision')))) ELSE 0 END)`;
 const gatewayDirectoryAttemptShape=`(t.kind IS 'gateway-directory' AND t.target_id IS 'directory' AND t.operation IS 'POST:gateway-directory:command' AND typeof(t.expected_revision)='integer' AND t.expected_revision BETWEEN 1 AND 9007199254740990 AND t.state IN('open','committed') AND typeof(t.idem_key)='text' AND instr(t.idem_key,char(0))=0 AND length(CAST(t.idem_key AS BLOB)) BETWEEN 1 AND 128 AND t.idem_key NOT GLOB '*[^A-Za-z0-9_-]*' AND typeof(t.digest)='text' AND instr(t.digest,char(0))=0 AND length(CAST(t.digest AS BLOB))=64 AND t.digest NOT GLOB '*[^a-f0-9]*')`;
 const gatewayDirectoryTerminal=`EXISTS(SELECT 1 FROM tx_receipt r WHERE r.record_key=t.receipt_key AND r.owner=t.owner AND r.recipient=t.recipient AND r.source_key=json_array(t.owner,'gateway-directory','directory') AND r.digest=t.digest AND CASE WHEN json_valid(r.payload) THEN (json_extract(r.payload,'$.data.revision')=t.expected_revision+1 AND json_extract(r.payload,'$.data.action') IN('directory','shortcut','import','rollback') AND json_type(r.payload,'$.data.created')='array' AND json_array_length(r.payload,'$.data.created') BETWEEN 0 AND 20 AND (CASE WHEN json_extract(r.payload,'$.data.action')='import' THEN json_array_length(r.payload,'$.data.created')>0 ELSE json_array_length(r.payload,'$.data.created')=0 END) AND NOT EXISTS(SELECT 1 FROM json_each(r.payload,'$.data.created') q WHERE CASE WHEN q.type='object' THEN (json_type(q.value,'$.id') IS NOT 'text' OR length(CAST(json_extract(q.value,'$.id') AS BLOB)) NOT BETWEEN 1 AND 128 OR instr(json_extract(q.value,'$.id'),char(0))<>0 OR json_extract(q.value,'$.id') GLOB '*[^A-Za-z0-9_-]*' OR json_extract(q.value,'$.revision') IS NOT 1 OR q.value IS NOT json_object('id',json_extract(q.value,'$.id'),'revision',1)) ELSE 1 END) AND (SELECT COUNT(DISTINCT CASE WHEN q.type='object' THEN json_extract(q.value,'$.id') ELSE NULL END) FROM json_each(r.payload,'$.data.created') q)=json_array_length(r.payload,'$.data.created') AND r.payload=json_object('recordKey',t.receipt_key,'digest',t.digest,'data',json_object('kind','gateway-directory','revision',t.expected_revision+1,'action',json_extract(r.payload,'$.data.action'),'created',json_extract(r.payload,'$.data.created'))) AND (SELECT COUNT(*)=1 AND COUNT(o.epoch)=1 FROM tx_event e LEFT JOIN tx_outbox o ON o.owner=e.owner AND o.epoch=e.epoch AND o.source_key=e.source_key WHERE e.owner=t.owner AND e.source_key=r.source_key AND e.payload=json_object('kind','gateway-directory','operation',t.operation,'revision',t.expected_revision+1))) ELSE 0 END)`;
+// The shape of a task or goal attempt, and the exact receipt its commit writes, byte for byte.
+const plannerAttemptShape=`(t.kind IN('task','goal') AND t.scheduled_capture IS NULL AND t.scheduled_settlement IS NULL AND ${opaque('t.idem_key')} AND ${hex('t.digest')} AND t.receipt_key IS json_array(t.owner,t.recipient,t.operation,t.idem_key) AND CASE WHEN t.target_id IS NULL THEN (t.expected_revision IS NULL AND t.operation='POST:'||t.kind||':collection') ELSE (${opaque('t.target_id')} AND typeof(t.expected_revision)='integer' AND t.expected_revision BETWEEN 1 AND 9007199254740990 AND t.operation IN('PATCH:'||t.kind||':'||t.target_id,'DELETE:'||t.kind||':'||t.target_id)) END)`;
+const plannerReceipt=`EXISTS(SELECT 1 FROM tx_receipt r JOIN tx_retention k ON k.source_key=r.source_key AND k.owner=r.owner AND k.recipient=r.recipient WHERE r.record_key=t.receipt_key AND r.owner=t.owner AND r.recipient=t.recipient AND r.digest=t.digest AND k.recovery_epoch=t.recovery_epoch AND k.allowed=1 AND CASE WHEN json_valid(r.payload) THEN (r.source_key=json_array(t.owner,t.kind,json_extract(r.payload,'$.data.id')) AND COALESCE(t.target_id,json_extract(r.payload,'$.data.id'))=json_extract(r.payload,'$.data.id') AND r.payload=json_object('recordKey',t.receipt_key,'digest',t.digest,'data',json_object('id',json_extract(r.payload,'$.data.id'),'kind',t.kind,'revision',COALESCE(t.expected_revision,0)+1))) ELSE 0 END)`;
+// An open planner attempt under the owner's current authority is one of two things. Stored: its
+// commit is in the database and only the confirmation is missing. Unused: nothing of it is stored,
+// and its commit can still arrive only while this exact row is there. Anything else stays blocked.
+export const storedAttempt=`(${plannerAttemptShape} AND t.execution_used=1 AND ${plannerReceipt})`;
+export const unusedAttempt=`(${plannerAttemptShape} AND t.execution_used=0 AND NOT EXISTS(SELECT 1 FROM tx_receipt r WHERE r.record_key=t.receipt_key))`;
+const underCurrentAuthority=`EXISTS(SELECT 1 FROM tx_authority a WHERE a.owner=t.owner AND a.recipient=t.recipient AND a.recovery_epoch=t.recovery_epoch AND a.authority_epoch>=t.authority_epoch)`;
+export const settleableAttempt=`COALESCE((${underCurrentAuthority} AND (${storedAttempt} OR ${unusedAttempt})),0)`;
 // Flat CASE arms preserve WHERE truth of the previous OR, including NULL,
 // without adding a left-deep OR spine around each domain's exact predicate.
-const blocked=`CASE
+const blocked=(settling:boolean)=>`CASE
  WHEN (t.state IS NULL OR t.state NOT IN('open','committed','no_effect')) THEN 1
  WHEN (NOT ${hex('t.capture_binding_digest')}) THEN 1
  WHEN (t.receipt_key IS NOT json_array(t.owner,t.recipient,t.operation,t.idem_key)) THEN 1
@@ -32,13 +42,15 @@ const blocked=`CASE
  WHEN ((CASE WHEN t.kind='gateway-shortcuts' THEN CASE WHEN COALESCE((${gatewayAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${gatewayTerminal})) ELSE 1 END ELSE 0 END)) THEN 1
  WHEN ((CASE WHEN t.kind='gateway-directory' OR t.operation='POST:gateway-directory:command' THEN CASE WHEN COALESCE((${gatewayDirectoryAttemptShape}),0)=1 THEN (t.state='committed' AND NOT (${gatewayDirectoryTerminal})) ELSE 1 END ELSE 0 END)) THEN 1
  WHEN (${intelligenceV2Blocked}) THEN 1
- WHEN (t.state='open') THEN 1
+ WHEN (t.state='open') THEN ${settling?`NOT ${settleableAttempt}`:'1'}
  WHEN ((t.state='committed' AND (t.execution_used IS NOT 1 OR t.finality_id IS NOT NULL OR t.finality_digest IS NOT NULL))) THEN 1
  WHEN ((t.state='no_effect' AND (t.execution_used IS NOT 0 OR NOT ${opaque('t.finality_id')} OR NOT ${hex('t.finality_digest')}
  OR EXISTS(SELECT 1 FROM tx_receipt conflicting WHERE conflicting.record_key=t.receipt_key)))) THEN 1
  ELSE 0 END`;
-export function noBlockingAttempts(excludeCurrent=false):string{
- return `NOT EXISTS(SELECT 1 FROM tx_attempt t WHERE t.owner=?${excludeCurrent?' AND t.receipt_key IS NOT ?':''} AND (${blocked}))`;
+/** True when no attempt of this owner is open or contradicts its receipt. `settling` is for
+ * reads: it also accepts an open attempt that the next save settles by itself. */
+export function noBlockingAttempts(excludeCurrent=false,settling=false):string{
+ return `NOT EXISTS(SELECT 1 FROM tx_attempt t WHERE t.owner=?${excludeCurrent?' AND t.receipt_key IS NOT ?':''} AND (${blocked(settling)}))`;
 }
 /** Only use the independently verified current binding and already validated
  * persisted session bytes. Non-secret instance metadata, never raw CSRF/token,
