@@ -8,6 +8,8 @@ import {isDateOnlyDeadline} from '../productivity/planner-presentation';
 import type {TaskActionState} from '../productivity/task-actions';
 import {closingStep,dayAfter,eveningOffered,waitingChoices,type EveningClose,type EveningState,type OpenTask} from './evening-close';
 import {finishedToday} from './home-day';
+import {ClosingStepsForm} from './ClosingSteps';
+import type {ClosingSteps} from './closing-steps';
 import {HomeIcon} from './HomeIcon';
 import {civil,clockTime,dueDay} from './PriorityTasks';
 import './evening-close.css';
@@ -32,7 +34,8 @@ function Leftover({task,choice,today,locked,choose}:{task:OpenTask;choice:string
   <small className="evening-outcome">{outcome(task,choice,today,picking)}{!task.repeat?'':can('tomorrow')?' It repeats, so it always needs a date.':' It repeats, so moving it would change its later dates.'}</small></li>;
 }
 const savedText=({task,choice}:EveningState['saved'][number])=>choice===null?'Your planner has changed this one':choice==='drop'?'Dropped':choice==='later'?'Later, with no date':'Moved to '+dueDay(task.due);
-type PanelProps={evening:EveningClose;state:EveningState;changes:TaskActionState;data:DailyPriorities|null;events:CalendarView;now:number};
+// `steps` is there only for the owner: nobody else is asked for them.
+type PanelProps={steps?:ClosingSteps|undefined;evening:EveningClose;state:EveningState;changes:TaskActionState;data:DailyPriorities|null;events:CalendarView;now:number};
 export function EveningPanel(props:PanelProps){
  const {evening,state,now}=props,{memory}=state,[step,setStep]=useState<number|null>(null),panel=useRef<HTMLElement>(null);
  // Midnight starts a new evening, but never under an open dialog.
@@ -41,17 +44,23 @@ export function EveningPanel(props:PanelProps){
  const start=()=>{setStep(0);void evening.open();};
  const first=memory.firsts[dayAfter(memory.date)],name=[...state.left,...state.ahead].find(task=>task.id===first)?.title;
  return <><section ref={panel} tabIndex={-1} className="home-panel evening-panel" aria-label="Close the day"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
-   {memory.state==='closed'?<><h3>Day closed. Good night.</h3><p>{name?'Tomorrow starts with: '+plainTitle(name)+'.':first?'Tomorrow’s first task is chosen.':'Tomorrow can decide for itself.'}</p><p><button type="button" onClick={start}>Open it again</button></p></>
+   {memory.state==='closed'?<><h3>Day closed. Good night.</h3><p>{name?'Tomorrow starts with: '+plainTitle(name)+'.':first?'Tomorrow’s first task is chosen.':'Tomorrow can decide for itself.'}</p><p><button type="button" onClick={()=>{evening.finish('open');panel.current?.focus({preventScroll:true});}}>Open it again</button></p></>
    :memory.state==='skipped'?<><h3>Not closed tonight</h3><p>And that is fine. Nothing was changed.</p><p><button type="button" onClick={start}>Close the day</button></p></>
    :<><h3>Close the day</h3><p>Look back, sort what is left, choose tomorrow’s first task. About two minutes, and you can skip any part.</p><p><button type="button" className="evening-primary" onClick={start}>Start</button><button type="button" onClick={()=>{evening.finish('skipped');panel.current?.focus({preventScroll:true});}}>Not tonight</button></p></>}
   </section>{step!==null&&<EveningDialog {...props} step={step} go={setStep} closed={()=>{setStep(null);panel.current?.focus({preventScroll:true});}}/>}</>;
 }
-function EveningDialog({evening,state,changes,data,events,now,step,go,closed}:PanelProps&{step:number;go:(step:number)=>void;closed:()=>void}){
+function EveningDialog({steps,evening,state,changes,data,events,now,step,go,closed}:PanelProps&{step:number;go:(step:number)=>void;closed:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),title=useRef<HTMLHeadingElement>(null);
  const {memory,list,left,ahead,goals,saved,saving,stopped}=state,today=memory.date,tomorrow=dayAfter(today),waiting=waitingChoices(state).length;
  const unsure=changes.phase==='unconfirmed'||changes.phase==='checking',locked=saving||unsure,last=step===STEPS.length-1;
  useEffect(()=>{if(!dialog.current?.open)dialog.current?.showModal();},[]);
+ const [asking,setAsking]=useState(false);
  useEffect(()=>{title.current?.focus();},[step]);
+ // Read while the other steps are gone through, so that "Good night" rarely waits. The day stays the
+ // one this evening began on, also after midnight.
+ useEffect(()=>{void steps?.read(today);return()=>steps?.leave();},[]);
+ const close=()=>{evening.finish('closed');dialog.current?.close();};
+ const goodNight=()=>{const known=steps?.getSnapshot();if(!known||known.phase==='ready'&&known.missing.length===0)close();else setAsking(true);};
  const done=data?[...finishedToday(data,changes.results,now)].sort((a,b)=>a.doneAt<b.doneAt?-1:1):[];
  const unlisted=(data?.done?.total??0)-(data?.done?.items.length??0),event=events.data?.events.find(item=>eventCoversDay(item,tomorrow)),first=memory.firsts[tomorrow]??null,choices=[...left,...ahead];
  const body=()=>{
@@ -70,12 +79,12 @@ function EveningDialog({evening,state,changes,data,events,now,step,go,closed}:Pa
   :stopped?<div className="evening-problem" role="alert"><p>{stopped.reason==='changed'?'“'+plainTitle(stopped.title)+'” was changed or deleted in another tab or device, so nothing was overwritten.'+(list==='ready'?' This list now shows what the planner has.':''):stopped.reason==='refused'?'“'+plainTitle(stopped.title)+'” wasn’t changed: nothing was saved for it, or for anything after it.':stopped.reason==='unsure'?'“'+plainTitle(stopped.title)+'” may already be changed: an earlier try was never confirmed, and this one didn’t go through. Nothing was sent after it.':'“'+plainTitle(stopped.title)+'” couldn’t be confirmed. This list now shows what the planner has.'}{waiting>0?' Your other choices are kept. You can save again, or leave them.':''}</p></div>
   :last&&waiting>0?<div className="evening-problem"><p>{count(waiting,'choice is','choices are')} not saved, so nothing was changed for {waiting===1?'it':'them'}.</p><button type="button" onClick={()=>go(1)}>Go back to {waiting===1?'it':'them'}</button></div>:null;
  const primary=step===1&&waiting>0?<button type="button" className="evening-primary" aria-disabled={locked} onClick={()=>{if(!locked)void evening.save();}}>{saving?'Saving…':'Save '+count(waiting,'change','changes')}</button>
-  :last?<button type="button" className="evening-primary" onClick={()=>{evening.finish('closed');dialog.current?.close();}}>Good night</button>:<button type="button" className="evening-primary" aria-disabled={saving} onClick={()=>{if(!saving)go(step+1);}}>Next</button>;
+  :last?<button type="button" className="evening-primary" onClick={goodNight}>Good night</button>:<button type="button" className="evening-primary" aria-disabled={saving} onClick={()=>{if(!saving)go(step+1);}}>Next</button>;
  return <dialog ref={dialog} className="evening-close" aria-labelledby="evening-title" onClose={closed}>
-  <div className="evening-head"><div><small>Step {step+1} of {STEPS.length}</small><h2 ref={title} id="evening-title" tabIndex={-1}>{STEPS[step]}</h2></div><button type="button" className="evening-x" aria-label="Close, and keep my choices" onClick={()=>dialog.current?.close()}><HomeIcon name="close"/></button></div>
+  <div className="evening-head"><div><small>{asking?'Before the day closes':'Step '+(step+1)+' of '+STEPS.length}</small><h2 ref={title} id="evening-title" tabIndex={-1}>{asking?'How many steps?':STEPS[step]}</h2></div><button type="button" className="evening-x" aria-label="Close, and keep my choices" onClick={()=>dialog.current?.close()}><HomeIcon name="close"/></button></div>
   <div className="evening-progress" aria-hidden="true">{STEPS.map((name,index)=><i key={name} data-on={index<=step}/>)}</div>
-  <div className="evening-body">{body()}</div>{problem}
+  {asking&&steps?<ClosingStepsForm steps={steps} dayName={longDay(today)} finish={close}/>:<><div className="evening-body">{body()}</div>{problem}
   <p className="home-hidden" role="status">{saving?'Saving…':saved.length>0&&!problem?count(saved.length,'task','tasks')+' sorted.':''}</p>
-  <div className="evening-foot">{step>0&&<button type="button" disabled={saving} onClick={()=>go(step-1)}>Back</button>}<span/>{!last&&<button type="button" className="evening-link" disabled={saving} onClick={()=>go(STEPS.length-1)}>Skip to the end</button>}{primary}</div>
+  <div className="evening-foot">{step>0&&<button type="button" disabled={saving} onClick={()=>go(step-1)}>Back</button>}<span/>{!last&&<button type="button" className="evening-link" disabled={saving} onClick={()=>go(STEPS.length-1)}>Skip to the end</button>}{primary}</div></>}
  </dialog>;
 }

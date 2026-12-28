@@ -22,6 +22,8 @@ export function parseEvening(raw:string|null,today:string):EveningMemory{
  const same=x.date===today,firsts=entries(x.firsts,(date,id)=>validPlannerDate(date)&&date>=today&&typeof id==='string'&&opaque(id));
  return {date:today,state:same&&(x.state==='closed'||x.state==='skipped')?x.state:'open',choices:same?entries(x.choices,(id,choice)=>opaque(id)&&validChoice(choice)):{},firsts};
 }
+// The homepage shows the days ahead only while the card that can open the day again is there too.
+export const dayClosed=({date,state}:EveningMemory,now:number)=>state==='closed'&&date===plannerToday(now)&&eveningOffered(now);
 export type OpenTask=Detail&Readonly<{due:string}>;
 // The one change a choice stands for, or null when it cannot be made. A repeating task
 // always needs a date, and is not moved when that would change its later dates.
@@ -39,7 +41,7 @@ export type EveningState=Readonly<{memory:EveningMemory;list:'idle'|'loading'|'f
 export type EveningClose=Store<EveningState>&Readonly<{
  // Moves to a new day at midnight, and otherwise does nothing.
  turn:()=>void;open:()=>Promise<void>;choose:(id:string,choice:string|null)=>void;save:()=>Promise<void>;check:()=>Promise<void>;restore:(id:string)=>Promise<void>;
- first:(id:string|null)=>void;finish:(state:'closed'|'skipped')=>void;
+ first:(id:string|null)=>void;finish:(state:EveningMemory['state'])=>void;
 }>;
 type Storage=Readonly<{getItem:(key:string)=>string|null;setItem:(key:string,value:string)=>void}>;
 export const waitingChoices=({left,memory}:Pick<EveningState,'left'|'memory'>)=>left.filter(task=>closingStep(task,memory.choices[task.id],memory.date)!==null);
@@ -117,6 +119,6 @@ export function createEveningClose(actions:TaskActions,storage:()=>Storage=()=>l
    if(get().saving||get().list==='loading'||landed&&actions.getSnapshot().phase!=='idle')return;
    landed=null;set({stopped:null});await load();
   },
-  finish:(state:'closed'|'skipped')=>remember({state})
+  finish:(state:EveningMemory['state'])=>remember({state})
  });
 }

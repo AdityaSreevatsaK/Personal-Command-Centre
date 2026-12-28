@@ -1,6 +1,7 @@
 import type {Festival} from './public-intelligence-model';
 import {KANNADA_FESTIVAL_NAMES} from './festival-names';
 import {festivalKey} from '../../../../../packages/shared-core/hidden-festivals';
+import {workspaceHref} from '../workspace/workspace-navigation';
 export type FestivalFilter='major'|'hindu'|'other'|'holiday'|'all';
 type Detail=readonly [Exclude<FestivalFilter,'major'|'all'>,string];
 const DETAILS:Readonly<Record<string,Detail>>={
@@ -387,7 +388,9 @@ export const festivalEnglish=(e:Pick<Festival,'id'|'title'>):string=>MAJOR.get(e
 export const festivalTitle=(e:Pick<Festival,'id'|'title'>):string=>KANNADA_FESTIVAL_NAMES.get(e.id)??festivalEnglish(e);
 const RESTRICTED=new Set(['madhva-navami','rama-navami','buddha-purnima','varalakshmi-vrat','gowri-habba','ananta-vrata','vishwakarma','kaveri-sankramana','huttari','monthi-fest','christmas-eve','christmas-eve-2026','new-years-day','jumat-ul-vida','ramanujacharya-jayanti','shankaracharya-jayanti','rig-upakarma','yajur-upakarma','narayana-guru-jayanti']);
 const WEEKLY=new Set(['mahavira-jayanti','basaveshwara-jayanti','eid-milad','mahanavami','vijaya-dashami','independence-day','guru-nanak-jayanti','shab-e-barat','onam','kamana-habba']);
-export function festivalDetail(e:Festival):Detail{return DETAILS[e.id]??['other','Consult the reviewed source for observance details.'];}
+export function festivalDetail(e:Pick<Festival,'id'>):Detail{return DETAILS[e.id]??['other','Consult the reviewed source for observance details.'];}
+// Opens a festival on its date, in the list of its own kind, so that it is always in that list.
+export const festivalHref=(e:Pick<Festival,'id'|'date'>):string=>workspaceHref('calendar',{view:'day',date:e.date,filter:festivalDetail(e)[0]})!;
 const GENERAL='General holiday';
 // An empty tag is a date on the government list with no leave of its own: it
 // stays under Government holidays without a tag.
@@ -409,7 +412,7 @@ export function festivalLeave(e:Festival,filter:FestivalFilter):string|null{
 export function festivalMatches(e:Festival,filter:FestivalFilter):boolean{if(filter==='major')return isMajorFestival(e);const [kind]=festivalDetail(e);return filter==='all'||(filter==='holiday'?(kind==='holiday'||leaveTag(e)!==null):kind===filter);}
 // A leave row that says no more than a festival's name on its own date is that festival's day off, so
 // the two are one row: the festival, as a public holiday, with the sources of both.
-function withLeave(rows:readonly Festival[]):readonly Festival[]{
+export function withLeave(rows:readonly Festival[]):readonly Festival[]{
  const same=(a:Festival,b:Festival)=>a.date===b.date&&festivalTitle(a)===festivalTitle(b),festivals=rows.filter(e=>e.kind!=='public_holiday');
  return rows.flatMap((e):readonly Festival[]=>{
   if(e.kind==='public_holiday')return festivals.some(x=>same(x,e))?[]:[e];

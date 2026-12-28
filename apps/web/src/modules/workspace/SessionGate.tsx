@@ -12,6 +12,8 @@ import {createResilientRead} from './resilient-read';
 import {decodeDailyPriorities,DAILY_PRIORITIES_FORM,workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
 import type {DailyOverviewPort} from './DailyOverview';
 import {createEveningClose} from './evening-close';
+import {createClosingSteps} from './closing-steps';
+import type {WellnessClient} from '../health/wellness-client';
 import {withWellnessPage} from '../health/WellnessPage';
 import {withGitHubPage} from '../github/GitHubPage';
 import {createGitHubClient} from '../github/github-client';
@@ -29,8 +31,10 @@ export function SessionGate({session,allowSignIn=false,embeddedControls=false,ch
 
 // Reuse the real workspace layout, not the standalone preview registry. Core owns
 // verified module factories, session lifetime and the current durable write gate.
+// `wellness` lets the evening close ask for the day's missing steps.
+export type HomeModule=WorkspaceModule&Readonly<{wellness?:WellnessClient}>;
 export type WorkspacePolicy=Readonly<{canWritePreferences(instanceKey:string):boolean}>;
-type WorkspaceProps={session:SessionClient;allowSignIn?:boolean;policy?:WorkspacePolicy;moduleFactories:ModuleFactories<FeatureId,WorkspaceModule>};
+type WorkspaceProps={session:SessionClient;allowSignIn?:boolean;policy?:WorkspacePolicy;moduleFactories:ModuleFactories<FeatureId,HomeModule>};
 export function ConnectedWorkspace({session,allowSignIn=false,policy,moduleFactories}:WorkspaceProps){
  return <SessionGate session={session} allowSignIn={allowSignIn} embeddedControls>{(instanceKey,capabilities)=><BoundWorkspace key={instanceKey} session={session} instanceKey={instanceKey} capabilities={capabilities} policy={policy} moduleFactories={moduleFactories}/>}</SessionGate>;
 }
@@ -49,7 +53,11 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
   return createResilientRead(async signal=>{const summary=decodeDailyPriorities(await readData(read,path,signal));if(!summary||signal.aborted||!current())throw new ReadError('failed');return summary;},current);
  },[session,instanceKey,capabilities]);
  // Carried by the summary they change, so the layout between them need not know of them.
- const tasks=modules.find(module=>module.tasks)?.tasks,overview=useMemo(()=>dailyOverview&&tasks?{...dailyOverview,tasks,evening:createEveningClose(tasks)}:dailyOverview,[dailyOverview,tasks]);
+ const tasks=modules.find(module=>module.tasks)?.tasks,wellness=modules.find(module=>module.wellness)?.wellness;
+ // Only the owner is asked for steps. Today the server admits nobody else. Once it does, it must mark such
+ // a session as remembered. Without the Wellness permission there is no client to ask with.
+ const steps=useMemo(()=>wellness&&session.getSnapshot().remembered!==true?createClosingSteps(wellness):undefined,[wellness,session]);
+ const overview=useMemo(()=>dailyOverview&&tasks?{...dailyOverview,tasks,evening:createEveningClose(tasks),...(steps?{steps}:{})}:dailyOverview,[dailyOverview,tasks,steps]);
  const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
