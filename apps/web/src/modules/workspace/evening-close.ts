@@ -14,6 +14,8 @@ export const dayAfter=(date:string,days=1)=>plannerToday(Date.parse(date+'T12:00
 // `choices` holds 'tomorrow', 'later', 'drop' or a date. `firsts` holds each day's first task.
 export type EveningMemory=Readonly<{date:string;state:'open'|'skipped'|'closed';choices:Readonly<Record<string,string>>;firsts:Readonly<Record<string,string>>}>;
 const EVENING_KEY='pcc.home.evening.v1';
+// The memory names no person, so signing out removes it: the next one on this browser starts with an open day.
+export function forgetEvening(storage:()=>Readonly<{removeItem:(key:string)=>void}>=()=>localStorage){try{storage().removeItem(EVENING_KEY);}catch{/* nothing was kept */}}
 const opaque=(x:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(x),validChoice=(x:unknown)=>x==='tomorrow'||x==='later'||x==='drop'||typeof x==='string'&&validPlannerDate(x);
 const entries=(x:unknown,valid:(key:string,value:unknown)=>boolean):Record<string,string>=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).filter(([key,value])=>valid(key,value)).slice(0,400)) as Record<string,string>:{};
 // Another day's choices are forgotten. A first task lasts until its own day is over.
