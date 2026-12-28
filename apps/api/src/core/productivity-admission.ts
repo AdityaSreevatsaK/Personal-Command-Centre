@@ -177,7 +177,9 @@ export async function confirmCommitted(db:AdmissionDatabase,binding:CurrentBindi
 /** Core-only: match exact persisted attempt; a missing receipt never clears
  * it. The resolver's read is not sufficient on its own: atomically recheck the
  * receipt bytes/target retention, exact open fingerprint and current authority
- * when transitioning to committed. A committed row supports read-only reconciliation after response loss, only with no blocking owner attempt. Terminal no-effect is a separate signed-proof boundary. */
+ * when transitioning to committed. A committed row supports read-only reconciliation after response loss,
+ * whatever the owner's other attempts are: its receipt proves this save, and nothing is written.
+ * Admission of writes is unchanged. Terminal no-effect is a separate signed-proof boundary. */
 export async function resolveAdmission(db:AdmissionDatabase,binding:CurrentBinding,receiptKey:string,clock:()=>number,deadlineMs?:number,requireCanonical:AdmissionMode=false,expected?:Readonly<{targetId:string;revision:number;digest:string}>):Promise<Reconciliation>{
  try{
   const b=structuredClone(binding),proof=expected===undefined?undefined:structuredClone(expected);if(typeof receiptKey!=='string'||receiptKey.length>1024)return unknown;
@@ -191,7 +193,7 @@ export async function resolveAdmission(db:AdmissionDatabase,binding:CurrentBindi
   const finalLive=withCanonical(b,fresh,requireCanonical);
   const {sql:predicate,args}=receiptPredicate(a,outcome.receipt,String(r.capture_binding_digest),finalLive),x=a.input;
   const resolved=r.state==='open'?await markCommitted(db,predicate,args,x.ownerScope,receiptKey):
-    (await one(db,`SELECT 1 AS committed FROM tx_attempt WHERE ${predicate} AND ${noBlockingAttempts()}`,[...args,x.ownerScope]))?.committed===1;
+    (await one(db,`SELECT 1 AS committed FROM tx_attempt WHERE ${predicate}`,args))?.committed===1;
   if(!resolved)return unknown;const after=clock();return integer(after,0)&&after>=Number(fresh[7])&&after<Number(fresh[8])?outcome:unknown;
  }catch{return unknown;}
 }

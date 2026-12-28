@@ -40,7 +40,8 @@ async function fixture(t){
  const other=createHomeProductivityClient(feature,'other',()=>{},transport,()=>true),get=id=>other.get('task',id,signal);
  const task=async title=>get((await other.create('task',{title,due:DUE,priority:'normal',category:null})).id);
  const read=async path=>{const r=await handler.read(new Request(origin+'/api/v1/productivity/'+path),context(),'fixture-correlation');return {status:r.status,data:(await r.json()).data};};
- return {db,net,other,get,task,read,mine:createHomeTaskActions(feature,'mine',transport)};
+ const lookUp=async(operation,key)=>(await handler.reconcile(new Request(origin+'/api/v1/productivity/reconcile',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key,'X-PCC-Productivity-Operation':operation}}),context(),'fixture-correlation')).status;
+ return {db,net,other,get,task,read,lookUp,mine:createHomeTaskActions(feature,'mine',transport)};
 }
 test('a change someone else got in front of is refused by the server, is named as a clash and can be made again at once',async t=>{
  const {net,other,get,task,mine}=await fixture(t),opened=await task('Sample');
@@ -141,6 +142,22 @@ test('a stored save whose confirmation was lost is kept once, holds nothing back
  a.equal(await mine.tick(opened),'unconfirmed');a.deepEqual(l.open(),[1]);a.equal((await read('write-status')).data.writable,true);
  await other.create('task',plain('Next'));a.deepEqual(waits,[],'nothing to wait for');l.whole(3);
  a.equal(await mine.check(),true);const done=await get(opened.id);a.deepEqual([done.status,done.revision],['complete',2]);
+});
+test('a stored save can be looked up while a later one is open, but only on its own receipt and in a current session',async t=>{
+ quickWaits(t);const {db,net,other,task,mine,lookUp}=await fixture(t),opened=await task('Stored'),l=ledger(db);
+ net.before=text=>{if(isConfirm(text)){net.before=null;throw Error('storage');}};
+ a.equal(await mine.tick(opened),'unconfirmed');const saved=db.prepare("SELECT operation,idem_key AS key,digest FROM tx_attempt WHERE state='open'").get(),look=()=>lookUp(saved.operation,saved.key);
+ // The next save confirms the first one and then breaks off itself.
+ net.before=text=>{if(isCommit(text)){net.before=null;throw Error('storage');}};
+ await a.rejects(other.create('task',plain('Next')),uncertain);a.deepEqual(l.open(),[0]);
+ a.equal(await look(),200);
+ // Each of these changes just before the last statement of the look-up, which must see it.
+ const receipt=(from,to)=>db.prepare('UPDATE tx_receipt SET digest=? WHERE digest=?').run(to,from),wrong='0'.repeat(64);
+ for(const [spoil,restore] of [[()=>receipt(saved.digest,wrong),()=>receipt(wrong,saved.digest)],[()=>db.exec('UPDATE auth_session SET revoked=1'),()=>db.exec('UPDATE auth_session SET revoked=0')]]){
+  let spoiled=false;net.before=text=>{if(text.startsWith('SELECT 1 AS committed')){net.before=null;spoiled=true;spoil();}};
+  a.equal(await look(),503);a.ok(spoiled);restore();a.equal(await look(),200);
+ }
+ a.equal(await mine.check(),true);a.deepEqual(l.open(),[0],'the look-up leaves the later save alone');
 });
 test('a slow save whose attempt was cleared stores nothing at all when it arrives, and is not called saved',async t=>{
  quickWaits(t);const {db,net,other,get,task,mine}=await fixture(t),l=ledger(db);

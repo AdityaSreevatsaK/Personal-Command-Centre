@@ -16,12 +16,12 @@ Task and goal domain, bounded agenda/workload, milestone editing, explicit assem
 - Known gap: a refusal speaks for one delivery of a request. If the network delivers an add twice while the planner has one free slot, one copy can take the slot and save while the other answers 409. The browser may then say that nothing was saved, although the task was. This is why the planner reads the list again, which shows the task. The homepage's quick add does not, so the task appears there at the next refresh. The browser never sends a request twice itself, and the full planner refuses another add.
 - A change is reserved only while the item is still at the version the change names. One overtaken after its first check therefore gets the 412 and leaves no open attempt behind.
 - A save has three steps: it reserves an attempt, stores the change and confirms it. If it breaks off in between, its attempt stays open, and only one may be open at a time. The next Planner or Applications save settles it (`core/productivity-settlement.ts`):
-  - Stored but not confirmed: the attempt is marked committed on its exact receipt. Nothing is applied again, and the first page can still look its save up.
+  - Stored but not confirmed: the attempt is marked committed on its exact receipt. Nothing is applied again, and the first page can still look its save up, also while a later save is open.
   - Reserved but not stored: the save waits 2 seconds, since the first one may only be slow, and then deletes the attempt. If the first one arrives after all, its transaction needs that exact row and fails as a whole, so it stores nothing. Its page hears that the result is unknown, never that it was saved.
   - Any other open attempt, such as one that contradicts its receipt, still blocks every save.
 - While such an attempt is open, `getDailyPriorities`, reminders and the Applications list load, and `write-status` says `writable`, because the save that settles it must be possible. `migrationRecoveryReady` stays off until then, so an import never settles one.
 - Known gap: the Planner page that lost the answer keeps its own lock. If nothing was stored, "Check whether it saved" can never find a receipt there, so that page can save again only after it is reloaded.
-- The limit is 200 tasks and 200 goals that exist, completed ones included. Deleted items do not count. Putting one back needs room.
+- The limit is 200 tasks and 200 goals that exist, completed ones included. Deleted items do not count. Putting one back needs room. An older release counts differently: see [rolling back](gateway.md#rolling-back-to-431542c).
 
 ## Titles with formatting
 

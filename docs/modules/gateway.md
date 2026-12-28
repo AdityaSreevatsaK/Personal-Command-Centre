@@ -103,6 +103,18 @@ The optional missing-destinations preview mode uses the existing portable schema
 
 The owner seed preview explicitly distinguishes unavailable import, conflict and already-present no-op; only positive new-record previews expose confirmation. Review proposed links locally before submitting. The mounted synthetic regression reopens the same seed after reload and verifies that no second import action or request is generated. Initial production onboarding deliberately sets importEnabled:false. An existing reviewed activation of that specific policy is required; do not rerun the initialiser or replace credentials.
 
+### Rolling back to `431542c`
+Release `431542c` still counts deleted entries and cannot settle a save that broke off. No data is lost by going back, but check these first:
+
+1. **Applications:** at most 60 categories and 600 links ever made, deleted ones included. Above either number the old release answers 503 for all of Applications until a newer release is live again. Count the `tx_retention` rows before deciding:
+
+   ```sql
+   SELECT kind,COUNT(*) AS ever FROM (SELECT CASE WHEN json_valid(source_key) THEN json_extract(source_key,'$[1]') END AS kind FROM tx_retention) WHERE kind IN('gateway-category','gateway-link','task','goal') GROUP BY kind;
+   ```
+2. **No attempt open:** the old release would refuse every save again. Make one ordinary Planner save just before going back; it settles an attempt that broke off.
+3. **Adding tasks or goals:** once 200 or more of a kind were ever made, the old release refuses to add that kind (409). Reading, editing and deleting still work.
+4. **Restoring a task:** the old release does not check the limit there. With 200 tasks it restores a 201st, and then daily priorities and reminders answer 503 on both releases until one task is deleted.
+
 ### Application icons (optional)
 
 A link may carry one small picture; without one its tile keeps the initials. The picture sits on a white tile of the same size as the initials. Pictures are the owner's private data. They live only in the owner's database, in `gateway_link_icon` ([optional migration 0015](../../migrations/optional/0015_gateway_link_icons.sql)), and are never fetched from another site. None belongs in source, tests or documentation.
