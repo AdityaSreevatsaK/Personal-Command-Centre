@@ -62,7 +62,7 @@ const unreached={reason:'unreached'};
 const cutShort=()=>new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('{"ok":'));c.error(new TypeError('network error'));}}),{headers:{'Content-Type':'application/json'}});
 test('a check without any answer fails its caller, is never taken for approval, and leaves the workspace open',async t=>{
  const f=await dropping(t,{timeoutMs:20}),hang=init=>new Promise((_,no)=>init.signal.addEventListener('abort',()=>no(init.signal.reason)));
- for(const reply of [f.down,hang,cutShort]){
+ for(const reply of [f.down,hang,cutShort,...[500,503,522].map(status=>()=>new Response(null,{status}))]){
   f.reply=reply;await a.rejects(f.check(),unreached);a.equal(f.open(),true);a.equal(f.session.getSnapshot().closesAtMs,now+UNANSWERED_LIMIT_MS);
   f.reply=()=>f.me();a.equal(await f.check(),true);a.equal(f.session.getSnapshot().closesAtMs,null);
  }
@@ -72,7 +72,7 @@ test('a check without any answer fails its caller, is never taken for approval, 
  f.reply=hang;const left=new AbortController(),gone=f.check(left.signal);await Promise.resolve();left.abort();a.equal(await gone,false);await new Promise(r=>setTimeout(r,40));a.notEqual(f.session.getSnapshot().closesAtMs,null);
 });
 test('any real answer but the same session closes the workspace at once, also as the first one after a drop',async t=>{
- const status=code=>()=>new Response(null,{status:code}),answers={401:status(401),403:status(403),500:status(500),503:status(503),redirect:()=>new Response(null,{status:302,headers:{Location:'https://sign-in.invalid/'}}),
+ const status=code=>()=>new Response(null,{status:code}),answers={401:status(401),403:status(403),404:status(404),redirect:()=>new Response(null,{status:302,headers:{Location:'https://sign-in.invalid/'}}),
   malformed:()=>new Response('{"ok":',{headers:{'Content-Type':'application/json'}}),html:()=>new Response('<html>',{headers:{'Content-Type':'text/html'}}),
   session:f=>f.me({csrf:'B'.repeat(43)}),expiry:f=>f.me({expiresAtMs:expiresAtMs+1000}),person:f=>f.me({displayName:'Another Owner'}),capabilities:f=>f.me({capabilities:['notes']}),extra:f=>f.me({preferencesWritable:true})};
  for(const [name,answer] of Object.entries(answers))for(const after of [false,true]){

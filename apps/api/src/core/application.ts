@@ -137,7 +137,10 @@ export function createApplication(ports:ApplicationPorts){
   const id=crypto.randomUUID();try{
    const url=new URL(request.url),headerOrigin=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');let path=url.pathname;
    if(url.origin!==ports.origin||(headerOrigin!==null&&headerOrigin!==ports.origin)||(site!==null&&!['same-origin','none'].includes(site)))return fail('FORBIDDEN',id);
-   const arrived=clock(),verified=await ports.verify(request);if(!verified)return fail('UNAUTHENTICATED',id);
+   const arrived=clock();let verified:ApplicationContext|null;
+   // Without an answer about the session nothing is released or begun, but it has not ended either.
+   try{verified=await ports.verify(request);}catch{return request.method==='GET'?fail('UNAVAILABLE',id):notStarted(id);}
+   if(!verified)return fail('UNAUTHENTICATED',id);
    const clone=structuredClone(verified),ctx=Object.freeze({...clone,principal:Object.freeze(clone.principal)});
    if(!current(ctx,clock()))return fail('FORBIDDEN',id);
    if(request.method!=='GET'&&clock()-arrived>FIRST_CHECK_MS)return notStarted(id);
