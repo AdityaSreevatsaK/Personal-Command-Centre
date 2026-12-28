@@ -53,9 +53,9 @@ export function readForecast(x:unknown,label:string,now:number):Weather|null{
   if(!hourly||!daily||!Number.isSafeInteger(c.time)||Math.abs(now/1000-Number(c.time))>2*HOUR)return null;
   const since=Number(c.time)-Number(hourly[0]?.time);
   if(since<-2*HOUR||since>=HOURS*HOUR)return null;
-  const first=Math.max(0,Math.floor(since/HOUR)),ahead=hourly.slice(first,first+AHEAD);
+  const first=Math.max(0,Math.floor(since/HOUR)),ahead=hourly.slice(first,first+AHEAD+1);
   // The feed gives each hour the chance for the hour before it. Take the next
-  // row's value so that "4 pm" describes 4 to 5 pm; the last row has none.
+  // row's value so that "4 pm" describes 4 to 5 pm; one more row is read for the last.
   const hours=ahead.slice(0,-1).map((h,i)=>({at:iso(h.time),temperature:h.temperature_2m,rain:ahead[i+1]?.precipitation_probability,code:h.weather_code,day:daylight(h.is_day)}));
   const peaks:unknown=object(x.daily)?x.daily.uv_index_max:null;
   const days=daily.map((d,i)=>{

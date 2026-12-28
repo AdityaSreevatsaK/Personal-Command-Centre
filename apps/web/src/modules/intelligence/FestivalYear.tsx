@@ -9,11 +9,9 @@ import {festivalName} from './festival-year-model';
 import {isKannada} from './festival-names';
 import {FestivalNames} from './FestivalNames';
 const FILTERS=[['hindu','Hindu festivals'],['major','Major festivals'],['other','Other religious festivals'],['holiday','Government holidays'],['all','All dates']] as const;
-type Size='lead'|'card'|'line';
 const unwatched=()=>()=>{},nowhere=()=>nothingHidden;
 // Stands in, at the same size, for a date without a verified picture.
 const FestivalMotif=()=><svg className="festival-motif" viewBox="0 0 120 120" aria-hidden="true">{[0,45,90,135,180,225,270,315].map(turn=><path key={turn} d="M60 56C48 44 50 26 60 14C70 26 72 44 60 56Z" transform={'rotate('+turn+' 60 60)'}/>)}<circle cx="60" cy="60" r="5"/><circle cx="60" cy="60" r="52"/></svg>;
-// A linked date opens on every row, so that date is always among them.
 export function FestivalYear({rows,hiding,focusDate=null,filter,filterHref}:{rows:readonly Festival[];hiding?:HiddenFestivals|undefined;focusDate?:string|null;filter:FestivalFilter;filterHref:(filter:FestivalFilter)=>string}){
  const [showEarlier,setShowEarlier]=useState(()=>focusDate!==null&&festivalPast(focusDate,Date.now())),earlierId=useId(),now=Date.now(),{earlier,upcoming,nextId}=groupFestivalYear(rows,filter,now);
  const {state,hidden,failed}=useSyncExternalStore(hiding?.subscribe??unwatched,hiding?.getSnapshot??nowhere),[said,setSaid]=useState<Readonly<{key:string;name:string;off:boolean}>|null>(null);
@@ -25,10 +23,10 @@ export function FestivalYear({rows,hiding,focusDate=null,filter,filterHref}:{row
  const sources=[...new Map(rows.flatMap(e=>[...e.sources.map(url=>({url,label:festivalSourceLabel(url)})),...festivalContextLinks(e)]).map(s=>[s.url,s] as const)).values()];
  const references=(e:Festival)=>[...new Set([...e.sources,...festivalContextLinks(e).map(x=>x.url)])].map(url=>sources.findIndex(s=>s.url===url)+1).join(', ');
  const item=(e:Festival)=>{
-  const linked=e.date===focusDate,size:Size=linked?'card':festivalPast(e.date,now)||filter!=='major'?'line':e.id===nextId?'lead':'card',image=festivalImage(e.id),when=festivalDateParts(e.date),leave=festivalLeave(e,filter),title=festivalTitle(e),kannada=isKannada(title),key=hidingKey(e,rows),off=hidden.has(key),problem=failed.get(key);
-  return <li key={e.id} className="festival-item" {...(linked?{'data-focus':true,tabIndex:-1}:{})} data-size={size} data-past={festivalPast(e.date,now)}>
-   <div className="festival-art">{image?<img src={image.src} alt={image.alt} width="512" height="640" loading="lazy" decoding="async"/>:<FestivalMotif/>}</div>
+  const linked=e.date===focusDate,image=festivalImage(e.id),when=festivalDateParts(e.date),leave=festivalLeave(e,filter),title=festivalTitle(e),kannada=isKannada(title),key=hidingKey(e,rows),off=hidden.has(key),problem=failed.get(key);
+  return <li key={e.id} className="festival-item" {...(linked?{'data-focus':true,tabIndex:-1}:{})} data-past={festivalPast(e.date,now)}>
    <time dateTime={e.date} className="festival-when"><strong>{when.day}</strong><span>{when.month}</span></time>
+   <div className="festival-art">{image?<img src={image.src} alt={image.alt} width="512" height="640" loading="lazy" decoding="async"/>:<FestivalMotif/>}</div>
    <div className="festival-copy"><p className="festival-away">{when.weekday} · {festivalDaysAway(e.date,now)}</p><h4><FestivalNames names={[filter==='all'&&!kannada?festivalName(e.title):title]}/></h4>{linked&&kannada?<p className="festival-english">{festivalEnglish(e)}</p>:null}<p>{festivalDetail(e)[1]}</p>{leave?<p className="festival-leave">{leave}</p>:null}<div className="festival-foot"><p className="festival-refs">Source {references(e)}</p>{off?<p className="festival-off">Hidden from homepage</p>:null}{hiding&&state!=='unavailable'?<button type="button" disabled={state!=='ready'} onClick={()=>{setSaid({key,name:title,off:!off});hiding.set(key,!off);}}>{off?'Show on homepage':'Hide from homepage'}<span className="festival-sr">: <FestivalNames names={[title]}/></span></button>:null}</div>{problem?<p role="alert" className="festival-unsaved">{problem}</p>:null}</div>
   </li>;};
  const month=(m:FestivalMonth)=><section className="festival-month" data-count={m.rows.length} key={m.month} aria-label={m.label}><h3>{m.label}</h3><ul className="festival-grid">{m.rows.map(item)}</ul></section>;

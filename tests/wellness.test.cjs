@@ -583,6 +583,41 @@ test('pressing Save twice sends one save',async()=>{
  const press=()=>client.write({command:'save-day',profileId:'p',day:on('2026-01-21',{weightG:180000}),expected:0});
  a.deepEqual(await Promise.all([press(),press()]),[{saved:true},null]);a.equal(sent,1);
 });
+// The evening close and the Wellness records it fills, joined by the browser's own client.
+async function closing(t){
+ const {createClosingSteps}=require('../.build/apps/web/src/modules/workspace/closing-steps'),f=await fixture(t),day='2026-01-31',ids=[];
+ for(const [slot,name] of [[1,'Synthetic One'],[2,'Synthetic Two']]){await f.put(profile(slot,name));ids.push((await f.get('')).data.profiles[slot-1].id);}
+ const save=(id,values,expected)=>f.put({command:'save-day',profileId:id,day:{date:day,weightG:null,steps:null,...values},expected}),days=async id=>(await f.get('/'+id+'/days')).data.days;
+ const net={sent:0,before:null,lose:false,down:false},session={canAccess:()=>true,csrfFor:()=>'token',verifyFeature:async()=>true,invalidate(){},subscribe:()=>()=>{}};
+ const client=createWellnessClient(session,'fixture',async(input,init)=>{
+  if(net.down)throw Error('down');
+  const put=init.method==='PUT';if(put){net.sent++;await net.before?.();net.before=null;}
+  const reply=await f.records[init.method==='GET'?'read':put?'mutate':'reconcile'](new Request('https://fixture.invalid'+input,{method:init.method,headers:init.headers,...(init.body?{body:init.body}:{})}),f.context,'correlation');
+  if(put&&net.lose){net.lose=false;throw Error('lost');}return reply;
+ }),steps=createClosingSteps(client);
+ return {day,ids,save,days,net,steps,state:steps.getSnapshot};
+}
+test('closing the day fills only missing steps, and overwrites nothing that arrived meanwhile',async t=>{
+ const {day,ids:[one,two],save,days,net,steps,state}=await closing(t);
+ await save(one,{weightG:70000,systolic:120,diastolic:80},0);await steps.read(day);
+ a.deepEqual(state().missing,[{id:one,name:'Synthetic One'},{id:two,name:'Synthetic Two'}]);
+ // Another device corrects the weight of one person and logs the steps of the other.
+ net.before=async()=>{await save(one,{weightG:71000,systolic:121,diastolic:81},1);await save(two,{steps:4000},0);};
+ a.equal(await steps.save({[one]:8200,[two]:5000}),false,'a number that was not used is shown before the day closes');
+ a.deepEqual(state().kept.map(({steps,arrived})=>[steps,arrived]),[[8200,false],[4000,true]]);a.deepEqual([state().phase,state().missing],['ready',[]]);
+ a.deepEqual(await days(one),[{date:day,weightG:71000,steps:8200,systolic:121,diastolic:81}]);a.deepEqual(await days(two),[{date:day,weightG:null,steps:4000}]);
+ await steps.read(day);a.deepEqual([state().phase,state().missing],['ready',[]]);await steps.read('2026-02-01');a.equal(state().missing.length,2,'the next day is asked about anew');
+});
+test('a lost or failed save of steps stops the rest, keeps what was saved and is never sent twice',async t=>{
+ const {day,ids:[one,two],days,net,steps,state}=await closing(t),typed={[one]:8200,[two]:5000};await steps.read(day);
+ net.lose=true;a.equal(await steps.save(typed),false);a.deepEqual([state().phase,net.sent],['unsure',1]);
+ await steps.save(typed);a.equal(net.sent,1,'nothing is sent while it is unconfirmed');
+ await steps.check();a.deepEqual([state().phase,state().missing.map(x=>x.id),state().kept.map(x=>x.steps)],['ready',[two],[8200]]);
+ net.down=true;a.equal(await steps.save(typed),false);a.match(state().notice,/^Steps for Synthetic Two: Not saved/);a.deepEqual(state().kept.map(x=>x.id),[one]);
+ net.down=false;a.equal(await steps.save(typed),true);a.equal(net.sent,2);a.deepEqual([await days(one),await days(two)],[8200,5000].map(steps=>[{date:day,weightG:null,steps}]));
+ await steps.read('2026-02-01');const saving=steps.save(typed);steps.leave();a.equal(await saving,false,'leaving sends nothing more');a.deepEqual((await days(two)).length,1);
+ net.down=true;await steps.read(day);a.equal(state().phase,'failed');
+});
 test('a list that does not know who is asked for never falls back to another person',()=>{
  const A={id:'a',name:'Person A',slot:1},B={id:'b',name:'Person B',slot:2},nobody={slug:null,profileId:null},asks=(slug,profileId)=>({slug,profileId});
  const found=(profiles,asked,fresh,put=asked,saving=false)=>{const {wait,profile}=findProfile(profiles,asked,{fresh,put,saving});return wait?'wait':profile?.id??'none';};

@@ -47,7 +47,7 @@ test('high and low carry the IST hour of the same reading, across the whole day'
   hourly:{time:list(72,i=>midnight+i*3600),temperature_2m:temperature,precipitation_probability:list(72,()=>0),weather_code:list(72,()=>1),is_day:list(72,()=>1)},
   daily:{time:list(3,i=>midnight+i*86400),temperature_2m_max:[29,30,27],temperature_2m_min:[15,14,16],precipitation_probability_max:[0,0,0],weather_code:[1,1,1]}};
  const weather=readForecast(body,'Sample',now),at=(day,time)=>new Date(ist(day,time)).toISOString();
- assert.equal(weather.hours[0].at,at('2026-12-23','14:00'));assert.equal(weather.hours.length,23);
+ assert.equal(weather.hours[0].at,at('2026-12-23','14:00'));assert.equal(weather.hours.length,24);assert.equal(weather.hours[23].at,at('2026-12-24','13:00'));
  const [today,tomorrow,third]=weather.days;
  assert.deepEqual([today.high,today.highAt,today.low,today.lowAt],[28.4,at('2026-12-23','13:00'),15.6,at('2026-12-23','05:00')]);
  assert.deepEqual([tomorrow.high,tomorrow.highAt,tomorrow.low,tomorrow.lowAt],[30,at('2026-12-24','23:00'),14,at('2026-12-24','00:00')]);
