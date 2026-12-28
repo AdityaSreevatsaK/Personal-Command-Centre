@@ -1,8 +1,15 @@
-import {createContext,useContext} from 'react';
+import {createContext,useContext,useEffect,useRef} from 'react';
 import type {RouteFocus} from './workspace-navigation';
 // The view or selection the address asks a page to show. Set by the workspace layout.
 export const RouteFocusContext=createContext<Readonly<{focus:RouteFocus|null;active:boolean}>>({focus:null,active:false});
 export const useRouteFocus=()=>useContext(RouteFocusContext);
+// A page that was visited stays mounted while another one is shown. It keeps the value it had, so that
+// it reads changed records once when it is opened again, and not after every save made elsewhere.
+export function useWhileShown<T>(newest:T):T{
+ const {active}=useRouteFocus(),known=useRef(newest),value=active?newest:known.current;
+ useEffect(()=>{known.current=value;},[value]);
+ return value;
+}
 // Raised after the address changes in place; the browser raises nothing for that.
 export const LOCATION_EVENT='pcc:location';
 type Question=Readonly<{ask:(to:string)=>boolean;depth:unknown}>;

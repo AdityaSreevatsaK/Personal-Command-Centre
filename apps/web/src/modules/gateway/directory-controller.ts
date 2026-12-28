@@ -24,7 +24,7 @@ export type MutationResult={ok:true}|{ok:false;code:Failure|'UNSAVED'|'UNAVAILAB
 export type DirectoryState=Readonly<{directory:Directory|null;status:'loading'|'ready'|'unavailable';busy:boolean;writeBlocked:boolean;canReconcile:boolean;retired:boolean;notice:string;resetVersion:number;importReady:boolean;rollbackKey:string|null;shortcutsIncluded:boolean}>;
 const failures:readonly Failure[]=['INVALID_INPUT','FORBIDDEN','NOT_FOUND','CONFLICT','PRECONDITION_REQUIRED','PRECONDITION_FAILED','RATE_LIMITED'];
 export const CHECKING='Checking whether your change was saved…',UNKNOWN='We could not find out whether your last change was saved.';
-const UNLOADED='Your applications could not be loaded.',CLOSED='Changes cannot be saved right now. Your applications still open.',UNSAVED='Your last change was not saved. You can make it again.';
+const UNLOADED='Your applications could not be loaded.',UNREFRESHED='Your applications could not be refreshed. Try again in a moment.',STALE='The server could not be reached, so your applications were not refreshed. Try again in a moment.',CLOSED='Changes cannot be saved right now. Your applications still open.',UNSAVED='Your last change was not saved. You can make it again.';
 // Another save may just be finishing, so a closed directory is read again before anything is said.
 const REOPEN=[1500,5000,15000] as const;
 type Settled=Extract<AttemptReply,{outcome:'committed'|'not-applied'}>;
@@ -76,16 +76,16 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
  }
  // Said only after the checks have failed. Coming back to the page, or online, still asks once more.
  function giveUp(){notice=UNKNOWN;stopWaiting();stopWaiting=onWake(()=>{void reconcile();},steadyNow());}
- // The change was never sent, or was refused unread, so nothing is uncertain. The view is bound again to the list it already showed.
- function withdraw(){
-  view.bind(null);binding=view.bind(scope,'clear');const ticket=binding&&view.begin(binding,'load');
+ // The change was never sent, or was refused unread, or a refresh failed, so nothing is uncertain. The view is bound again to the list it already showed.
+ function withdraw(admission:'clear'|'blocked'='clear'){
+  view.bind(null);binding=view.bind(scope,admission);const ticket=binding&&view.begin(binding,'load');
   if(ticket)view.complete(ticket,scope,shown);shortcutsIncluded=true;
  }
  // `verified` is a read the host has already bracketed with session checks. It is still decoded here.
  async function refresh(verified?:DirectoryRead){
   if(!authorised()||busy)return;
   // Fresh directory is not evidence that an uncertain write did not occur.
-  binding=view.bind(scope,'blocked');if(!binding){retire();return;}
+  const before=view.view();binding=view.bind(scope,'blocked');if(!binding){retire();return;}
   const ticket=view.begin(binding,'load');if(!ticket)return;
   loading=true;const abort=start();
   try{if(!current(abort))return;const r=verified??await port.read(abort.signal);if(!current(abort))return;
@@ -93,7 +93,12 @@ export function createDirectoryController(port:GatewayPort,newKey:()=>string=()=
    if(!view.complete(ticket,scope,r.projection)){notice=UNLOADED;return;}
    shown=r.projection;binding=view.bind(scope,r.writeAdmission);acceptImport(r);acceptShortcuts();
    notice=uncertain?UNKNOWN:'';if(r.writeAdmission==='blocked'&&!uncertain)void reopen();
-  }catch(error){if(current(abort)){view.fail(ticket,scope,'UNAVAILABLE');notice=noAnswer(error)||error instanceof WriteRefused?'The server could not be reached, so your applications are not shown.':UNLOADED;}}
+  }catch(error){if(current(abort)){
+   const unreached=noAnswer(error)||error instanceof WriteRefused;view.fail(ticket,scope,'UNAVAILABLE');
+   // A failed read says nothing against the list on screen, and leaving it there keeps what is typed in the editor.
+   // A refusal has ended the session by now, so it does not come here.
+   if(before.directory&&!uncertain){withdraw(before.writeBlocked?'blocked':'clear');notice=unreached?STALE:UNREFRESHED;}
+   else notice=unreached?'The server could not be reached, so your applications are not shown.':UNLOADED;}}
   finally{finish(abort);}
  }
  // Reads the list again without taking the one on screen away if that fails, or if a save made it newer.

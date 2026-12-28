@@ -3,7 +3,7 @@ import {wellnessToday,type WellnessDays,type WellnessMedical,type WellnessOvervi
 import {createResilientRead,failureReason} from '../workspace/resilient-read';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {profileSlugs,workspaceHref,type WorkoutView} from '../workspace/workspace-navigation';
-import {navigate,useRouteFocus} from '../workspace/route-focus';
+import {navigate,useRouteFocus,useWhileShown} from '../workspace/route-focus';
 import {ViewLink} from '../workspace/ViewLink';
 import type {WellnessRange} from './wellness-series';
 import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
@@ -51,16 +51,15 @@ export function Loading(){return <div className="wellness-panel wellness-loading
 // The person whose records a Wellness screen shows. Workouts uses it too, so one rule decides for all:
 // never someone other than the address names. `href` is the screen's own address for a person.
 export function usePerson(client:WellnessClient,href:(slug:string,range:WellnessRange,tab:WorkoutView|undefined)=>string|null){
- const {profileId,version:newest,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),retry=()=>setAttempt(n=>n+1);
- // A hidden Wellness screen reads changed records when it is opened again, not after every save.
- const routed=useRouteFocus(),known=useRef(newest),version=routed.active?newest:known.current;
- useEffect(()=>{known.current=version;},[version]);
- // A list that does not know who is asked for is read again, although nothing changed here.
+ const {profileId,version:newest,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),retry=()=>{client.forget();setAttempt(n=>n+1);};
+ const routed=useRouteFocus(),version=useWhileShown(newest);
+ // A list that does not know who is asked for is read again, although nothing changed here. That holds
+ // for the first one too: another page may have read it minutes ago.
  const [again,setAgain]=useState(0),overview=useReading<WellnessOverview>(client.overview,'profiles',version+again,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[];
  // The address names the profile and period. A save in progress keeps its own profile.
  const linked=routed.focus?.view==='profile'?routed.focus:null,slugs=profileSlugs(profiles),range=linked?.range??'all',tab=linked?.tab;
- const asked:Asked={slug:linked?.slug??null,profileId},put=useRef(asked),{wait,missing,profile:selected}=findProfile(profiles,asked,{fresh:overview.fresh,put:put.current,saving:write.phase==='saving'}),id=selected?.id??null,slug=selected?slugs.get(selected.id)!:null;
- useEffect(()=>{if(!routed.active||!overview.fresh)return;put.current=asked;if(wait)setAgain(n=>n+1);},[routed.active,overview.fresh,asked.slug,profileId]);
+ const asked:Asked={slug:linked?.slug??null,profileId},put=useRef<Asked>({slug:null,profileId:null}),{wait,missing,profile:selected}=findProfile(profiles,asked,{fresh:overview.fresh,put:put.current,saving:write.phase==='saving'}),id=selected?.id??null,slug=selected?slugs.get(selected.id)!:null;
+ useEffect(()=>{if(!routed.active||!overview.fresh)return;put.current=asked;if(wait){client.forget();setAgain(n=>n+1);}},[routed.active,overview.fresh,asked.slug,profileId]);
  // Only an up-to-date list may choose a person or correct the address. When the page inside has just
  // moved on to another address, this one is no longer the one to correct.
  const drawnAt=window.location.pathname;
