@@ -109,6 +109,8 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
   let me:Response;
   // A redirect is an answer too. The browser does not follow it and shows it as status 0.
   try{me=await call(controllerPath('getSessionScope'),{method:'GET',redirect:'manual',signal});}catch{return 'unanswered';}
+  // The server failed before it could say whether the session holds. A refusal is 401 or 403.
+  if(me.status>=500)return 'unanswered';
   if(me.status!==200)return 'other';
   try{
    const scope=decodeScope(await boundedJson(me),prior,clock());

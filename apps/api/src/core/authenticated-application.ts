@@ -3,6 +3,7 @@ import type {CallbackMark} from '../auth/callback-diagnostic';
 // Explicit real application composition, intentionally not the default Worker.
 import {createAuthStorage,type AuthDatabase,type BatchResult,type Statement} from '../auth/auth-storage';
 import {createAuthHttp} from '../auth/auth-http';
+import {SessionStoreError} from '../auth/session-service';
 import type {OidcConfig,OidcVerifier} from '../auth/oidc-flow';
 import type {Principal} from '../auth/context';
 import {createApplicationEntry} from './application-entry';
@@ -27,7 +28,9 @@ export function createAuthenticatedApplication(options:CompositionOptions){
  if(origin.protocol!=='https:'||origin.origin!==options.origin||options.oidc.redirectUri!==options.origin+callback)throw Error('exact auth callback required');
  const clock=options.clock??Date.now,storage=createAuthStorage(options.db,options.authKey,options.callbackMark);
  const auth=createAuthHttp({origin:options.origin,oidc:options.oidc},{...storage,verifier:options.verifier},clock,options.callbackMark);
- async function resolve(request:Request):Promise<ApplicationContext|null>{
+ // Null: not admitted. Throws only when the session store gave no answer, so that a failed read is not
+ // reported as an ended session.
+ async function identify(request:Request):Promise<ApplicationContext|null>{
    try{
     const scope=options.scopeAuthority;
     const session=await auth.resolve(request,'statement' in scope?[scope.statement()]:[]),now=clock();if(!session||!integer(now,0))return null;
@@ -36,9 +39,11 @@ export function createAuthenticatedApplication(options:CompositionOptions){
     if(!grant||!integer(end,0)||end<now||end>=p.expiresAtMs||!integer(grant.expiresAtMs)||grant.expiresAtMs<=end||grant.expiresAtMs>p.expiresAtMs||grant.ownerId!==p.ownerId||grant.sessionId!==p.sessionId||grant.authorityEpoch!==session.authorityEpoch||!opaque(grant.recipientScope)||!integer(grant.recoveryEpoch)||!integer(grant.configRevision))return null;
     const displayName=ownerDisplayName(grant.displayName);
     return Object.freeze({...(displayName===null?{}:{displayName}),principal:p,recipientScope:grant.recipientScope,authorityEpoch:session.authorityEpoch,recoveryEpoch:grant.recoveryEpoch,configRevision:grant.configRevision,requestNowMs:end,scopeExpiresAtMs:grant.expiresAtMs});
-   }catch{return null;}
+   }catch(error){if(error instanceof SessionStoreError)throw error;return null;}
  }
+ // Features check again within a request, where every refusal already reads as unavailable.
+ const resolve=(request:Request)=>identify(request).catch(()=>null);
  const preferences=createPreferencesStorage(options.db,clock);
- const app=createApplication({origin:options.origin,preferences:{read:preferences.read,...(options.allowPreferenceWrites===true?{update:preferences.update}:{})},features:options.featureFactory?options.featureFactory(resolve):options.features,...(options.weather?{weather:options.weather}:{}),...(options.calendar?{calendar:options.calendar}:{}),...(options.github?{github:options.github}:{}),...(options.backup?{backup:options.backup}:{}),assets:options.assets,clock,verify:resolve});
- return createApplicationEntry({origin:options.origin,allowSignIn:options.verifier!==null,authorizationEndpoint:options.oidc.authorizationEndpoint,auth:auth.handle,resolve,app:app.fetch,clock});
+ const app=createApplication({origin:options.origin,preferences:{read:preferences.read,...(options.allowPreferenceWrites===true?{update:preferences.update}:{})},features:options.featureFactory?options.featureFactory(resolve):options.features,...(options.weather?{weather:options.weather}:{}),...(options.calendar?{calendar:options.calendar}:{}),...(options.github?{github:options.github}:{}),...(options.backup?{backup:options.backup}:{}),assets:options.assets,clock,verify:identify});
+ return createApplicationEntry({origin:options.origin,allowSignIn:options.verifier!==null,authorizationEndpoint:options.oidc.authorizationEndpoint,auth:auth.handle,resolve:identify,app:app.fetch,clock});
 }

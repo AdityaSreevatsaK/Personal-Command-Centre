@@ -57,6 +57,9 @@ function cached(s:Source,row:unknown,p:SourcePolicy,now:number,interval:number):
 // `scheduled` is set only when a scheduler token is configured.
 export type PublicNewsCachePort=Readonly<{db:AuthDatabase;policy:PublicNewsPolicy;fetcher:typeof fetch;scheduled?:boolean}>;
 const unavailable=()=>({freshness:{status:'unavailable' as const,observedAt:null},coverage:'unknown' as const,data:null});
+// Compiled into the release: needs no policy, storage or feed.
+function festivalDates(at:number):V2View['calendar']{const data=reviewedKarnatakaCalendar(at);return data?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data}:unavailable();}
+const festivalsOnly=(at:number):V2View=>({version:2,briefing:unavailable(),calendar:festivalDates(at)});
 const identity=(c:ApplicationContext)=>JSON.stringify([c.principal,c.recipientScope,c.authorityEpoch,c.recoveryEpoch,c.configRevision,c.scopeExpiresAtMs]);
 const notFound=(id:string)=>Response.json({ok:false,error:{code:'NOT_FOUND',correlationId:id}},{status:404});
 const failure=(id:string)=>Response.json({ok:false,error:{code:'UNAVAILABLE',correlationId:id}},{status:503});
@@ -157,8 +160,7 @@ function createReadHandler(port:ReadPort,resolve:(r:Request)=>Promise<Applicatio
    const access=await admit(port.db,p,r,b,resolve,clock);if(!access)return failure(id);
    const {deadline,now,fresh,gate}=access;
    if(u.pathname==='/api/v1/intelligence/calendar'){
-    await fresh();const at=now(),calendar=reviewedKarnatakaCalendar(at);
-    const data:V2View={version:2,briefing:unavailable(),calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
+    await fresh();const data=festivalsOnly(now());
     await fresh();return Response.json({ok:true,data});
    }
    const ledger=await activeLedger(port,now);
@@ -179,8 +181,7 @@ function createReadHandler(port:ReadPort,resolve:(r:Request)=>Promise<Applicatio
     if(accepted)batches.push(accepted.batch);stale||=status!=='fresh';
    }
    const at=now(),view=projectReader(batches,new Date(at).toISOString(),stale);
-   const calendar=reviewedKarnatakaCalendar(at);
-   const data:ReaderView={version:2,sources,briefing:view.freshness==='unavailable'||view.observedAt===null?unavailable():{freshness:{status:view.freshness,observedAt:view.observedAt},coverage:'partial',data:{categories:view.categories,items:view.items.map(({image,...x})=>{const key=image===undefined?null:newsImageKey(x.id);return {...x,...(key===null?{}:{image:key}),acquisition:'feed' as const};})}},calendar:calendar?{freshness:{status:at-Date.parse(CALENDAR_CHECKED_AT)<MAX_AGE?'fresh':'stale',observedAt:CALENDAR_CHECKED_AT},coverage:'partial',data:calendar}:unavailable()};
+   const data:ReaderView={version:2,sources,briefing:view.freshness==='unavailable'||view.observedAt===null?unavailable():{freshness:{status:view.freshness,observedAt:view.observedAt},coverage:'partial',data:{categories:view.categories,items:view.items.map(({image,...x})=>{const key=image===undefined?null:newsImageKey(x.id);return {...x,...(key===null?{}:{image:key}),acquisition:'feed' as const};})}},calendar:festivalDates(at)};
    return Response.json(result?{ok:true,data,refresh:{claimed:result.claimed,published:result.published}}:{ok:true,data});
   }catch{return failure(id);}
  };
@@ -204,6 +205,11 @@ function createImageHandler(port:PublicNewsCachePort,resolve:(r:Request)=>Promis
    await access.fresh();return image??notFound(id);
   }catch{return failure(id);}
  };
+}
+// Mounted when there is no valid news policy. The homepage takes its festivals from the news address, so that
+// one answers as well, with news unavailable. The caller has verified the session, and nothing here waits.
+export function createFestivalRead(clock:()=>number):ModuleHandler{
+ return async(r,_b,id)=>{const u=new URL(r.url);return ['/api/v1/intelligence/v2','/api/v1/intelligence/calendar'].includes(u.pathname)&&!u.search&&r.body===null?Response.json({ok:true,data:festivalsOnly(clock())}):notFound(id);};
 }
 // Saved headlines never reach a publisher; only the image route uses a transport.
 export function createPublicNewsRead(port:PublicNewsCachePort,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number):ModuleHandler{

@@ -35,7 +35,11 @@ test('wrong origin, duplicate cookies/parameters, wrong browser binding and prov
  const closed=createAuthHttp(config,{...f.storage,verifier:null},Date.now);a.equal((await closed.handle(f.post(start))).status,503);a.equal((await closed.handle(f.req(status))).status,401);a.equal(await closed.resolve(f.req('/api/v1/tasks','GET',{Authorization:'Bearer fixture'})),null);
 });
 test('bounded persistent challenge and session admission with atomic authority, expiry and revocation checks',async t=>{
- const f=await fixture(t);const starts=await Promise.all(Array.from({length:34},()=>f.handle(f.post(start))));a.equal(starts.filter(r=>r.status===303).length,32);a.equal(f.db.prepare('SELECT count(*) n FROM auth_login').get().n,32);
+ const f=await fixture(t);const first=await f.begin(),mine=await hashSecret(first.url.searchParams.get('state'));
+ // Fill the table with sign-ins that nobody finishes. The oldest makes way, so a new one still starts and finishes.
+ const fill=f.db.prepare('INSERT INTO auth_login VALUES(?,?,?,?,?)'),at=Date.now(),held=()=>f.db.prepare('SELECT count(*) n,sum(state_hash=?) mine FROM auth_login').get(mine);
+ f.db.exec('BEGIN');for(let i=1;i<4000;i++)fill.run(randomSecret(),randomSecret(),at,at+LOGIN_TTL_MS,'open');f.db.exec('COMMIT');a.deepEqual({...held()},{n:4000,mine:1});
+ const late=await f.begin();a.deepEqual({...held()},{n:4000,mine:0});a.equal((await f.finish(first)).status,403);a.equal((await f.finish(late)).status,303);a.equal((await f.finish(late)).status,403);f.db.exec('DELETE FROM auth_session');
  f.db.exec('DELETE FROM auth_login');const now=Date.now()-LOGIN_TTL_MS-100;const old={stateHash:randomSecret(),browserHash:randomSecret(),nonce:randomSecret(),verifier:randomSecret(),binding:'fixture',issuedAtMs:now,expiresAtMs:now+LOGIN_TTL_MS};a.equal(await f.storage.login.insert(old,now),false);
  for(let i=0;i<5;i++)await f.login();const extra=await f.begin();a.equal((await f.finish(extra)).status,503);a.equal(f.db.prepare('SELECT count(*) n FROM auth_session').get().n,5);
  f.db.exec('UPDATE auth_session SET revoked=1');const s=await f.login();f.db.exec('UPDATE auth_owner_authority SET reconciled=0');a.equal(await f.resolve(f.req('/api/v1/tasks','GET',{Cookie:s.session})),null);f.db.exec('UPDATE auth_owner_authority SET reconciled=1,epoch=2');a.equal(await f.resolve(f.req('/api/v1/tasks','GET',{Cookie:s.session})),null);
