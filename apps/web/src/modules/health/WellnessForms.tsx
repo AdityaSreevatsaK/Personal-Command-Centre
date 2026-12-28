@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
-import {RANGE_LIMITS,type OwnRanges,type WellnessCommand,type WellnessDay,type WellnessProfile} from '../../../../api/src/modules/health/wellness';
+import {RANGE_LIMITS,type OwnRanges,type WellnessCommand,type WellnessDay,type WellnessProfile,type WellnessReceipt} from '../../../../api/src/modules/health/wellness';
+import type {WorkoutCommand} from '../../../../api/src/modules/health/workouts';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
 import {oddTargets,slipHint} from './wellness-outliers';
@@ -10,11 +11,11 @@ const ranged=(profile:WellnessProfile)=>!!(profile.rbsRange||profile.ranges);
 export function useOpeningFocus<T extends HTMLElement>(){const target=useRef<T>(null);useEffect(()=>{target.current?.focus();},[]);return target;}
 export const blocked=(write:WellnessWrite)=>write.phase!=='idle'&&write.phase!=='refused';
 // A save whose reply was lost leaves its form open. This closes it once a check
-// finds the change was saved, so the same entry cannot be sent a second time.
-export function useCheckedSave(client:WellnessClient,write:WellnessWrite,onDone:()=>void){
+// finds the change was saved, so the same entry cannot be sent a second time. A check gives no receipt.
+export function useCheckedSave(client:WellnessClient,write:WellnessWrite,onDone:(receipt?:WellnessReceipt)=>void){
  const waiting=useRef(false);
  useEffect(()=>{if(!waiting.current)return;if(write.phase==='idle')onDone();else if(write.phase==='refused')waiting.current=false;},[write.phase]);
- return async(command:WellnessCommand)=>{if(await client.write(command))onDone();else waiting.current=client.getSnapshot().write.phase==='unconfirmed';};
+ return async(command:WellnessCommand|WorkoutCommand)=>{const receipt=await client.write(command);if(receipt)onDone(receipt);else waiting.current=client.getSnapshot().write.phase==='unconfirmed';};
 }
 // Shown when the record behind an open form changed. The typed text stays until
 // the person chooses, and Save waits for that choice.

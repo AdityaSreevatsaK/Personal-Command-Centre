@@ -72,6 +72,10 @@ test('a backup made by the app restores to the same database, sealed records inc
  for(const attempt of [f.run(night,f.off),f.run(night,{...f.env,PCC_BACKUP_PUBLIC_KEY:'04'+'0'.repeat(128)}),f.run(night,{...f.env,PCC_BACKUP_HF_TOKEN:undefined}),f.run(night,f.env,'0'.repeat(64)),f.run(night,f.env,undefined,'GET')])a.deepEqual(await attempt,[404,'']);
  a.deepEqual(await f.status(night,f.off),{connected:false});a.equal(backupLine({connected:false}),null);
  a.equal((await f.status(night,{...f.env,PCC_BACKUP_HF_TOKEN:undefined})).state,'setting');a.equal(f.store.requests.length,0);a.equal(f.reads(),0);
+ // Pictures of exercises, here more than a backup can hold, and what still waits unsealed for Workouts are left out.
+ const id='00000000-0000-4000-8000-000000000001';f.db.exec(`INSERT INTO wellness_profile VALUES('sample','one',1,1,'${'x'.repeat(60)}');INSERT INTO wellness_workout VALUES('sample','one','workout-plan','plan',NULL,1,'${'x'.repeat(60)}');
+  WITH RECURSIVE n(i) AS(SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<40) INSERT INTO wellness_workout SELECT 'sample','one','workout-picture','picture-'||i,NULL,1,'${'x'.repeat(195000)}' FROM n;
+  INSERT INTO wellness_workout_waiting VALUES('sample','one','${id}',2,'{}');INSERT INTO wellness_workout_waiting_picture VALUES('sample','one','${id}','sample',2,1,'{}')`);
  a.deepEqual(await f.run(),[200,'{"ok":true,"state":"saved"}']);a.deepEqual(await f.run(night+3*3600000),[200,'{"ok":true,"state":"already"}']);
  const sealed=f.store.files.get('2027-02-01.jwe');a.ok(sealed);a.deepEqual([...f.store.files.keys()],['.gitattributes','2027-02-01.jwe']);
  a.deepEqual(printed,[]);const sent=JSON.stringify(f.store.requests),names=schema(f.db).map(x=>x.name);
@@ -79,14 +83,14 @@ test('a backup made by the app restores to the same database, sealed records inc
  // 256 KiB steps plus a 16-byte tag, whatever is inside.
  a.equal((Buffer.from(sealed.split('.')[3],'base64url').length)%(256*1024),0);
  fs.writeFileSync(f.file('2027-02-01.jwe'),sealed);const out=f.restore('2027-02-01.jwe','restored.sqlite');a.equal(out.status,0,out.stderr);a.equal(out.stderr,'','no notice of Node that the guide does not describe');a.match(out.stdout,/^PCC_BACKUP_RESTORED made=2027-02-01T02:17:00\+05:30 tables=\d+ rows=\d+\nWARNING: the new file is NOT encrypted\./);
- a.match(spawnSync(process.execPath,[path.join(__dirname,'../scripts/pcc-backup-way-back.mjs'),'read',f.file('restored.sqlite'),f.file('readable.json')],{encoding:'utf8',input:''}).stdout,/^PCC_WAY_BACK_READ made=2027-02-01T02:17:00\+05:30 opened=0 not_opened=1 /);
+ a.match(spawnSync(process.execPath,[path.join(__dirname,'../scripts/pcc-backup-way-back.mjs'),'read',f.file('restored.sqlite'),f.file('readable.json')],{encoding:'utf8',input:''}).stdout,/^PCC_WAY_BACK_READ made=2027-02-01T02:17:00\+05:30 opened=0 not_opened=3 /);
  const copy=new DatabaseSync(f.file('restored.sqlite'));a.deepEqual(schema(copy),schema(f.db));
  for(const {name,type} of schema(f.db))if(type==='table'){
   const rows=db=>{const q=db.prepare('SELECT * FROM "'+name+'"');q.setReadBigInts(true);return q.all();};
-  a.deepEqual(rows(copy),EMPTIED_TABLES.has(name)?[]:rows(f.db),name);
+  a.deepEqual(rows(copy),EMPTIED_TABLES.has(name)?[]:rows(f.db).filter(x=>x.kind!=='workout-picture'),name);
  }
  a.equal(f.db.prepare('SELECT COUNT(*) n FROM pcc_public_news_cache').get().n,1,'the live rows are untouched');
- const note=copy.prepare("SELECT sealed FROM private_record WHERE id='one'").get().sealed;copy.close();const scope={owner:'sample',kind:'note',id:'one',revision:1};
+ const note=copy.prepare("SELECT sealed FROM private_record WHERE id='one'").get().sealed,kept=['wellness_workout','wellness_workout_waiting','wellness_workout_waiting_picture'].map(table=>copy.prepare('SELECT COUNT(*) n FROM '+table).get().n);copy.close();a.deepEqual(kept,[1,0,0],'only the plan');const scope={owner:'sample',kind:'note',id:'one',revision:1};
  a.deepEqual(await f.box.open(scope,note),{title:'Sealed zebra'});a.equal(await (await createPrivateRecordBox('ef'.repeat(32))).open(scope,note),null,'the private data key is still needed');
 });
 test('a changed backup or another recovery key opens nothing and leaves no file, and no existing file or key is replaced',async t=>{

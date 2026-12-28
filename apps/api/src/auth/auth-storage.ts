@@ -54,7 +54,8 @@ export function createAuthStorage(db:AuthDatabase,key:CryptoKey,mark:CallbackMar
  async function read(tokenHash:string,also:readonly Statement[]=[]){if(!secret(tokenHash))return null;
   let out:readonly BatchResult[];
   try{out=await db.batch([stmt(`SELECT s.*,a.active,a.reconciled FROM auth_session s JOIN auth_owner_authority a ON a.owner=s.owner AND a.issuer=s.issuer AND a.subject=s.subject AND a.epoch=s.epoch WHERE s.token_hash=? AND s.revoked=0 AND s.issued_at<=${DB_NOW}+${CLOCK_TOLERANCE_MS} AND s.expires_at>${DB_NOW} AND a.active=1 AND a.reconciled=1`,[tokenHash]),...also]);}catch{throw new SessionStoreError();}
-  if(out.length!==1+also.length||out.some(x=>x?.success!==true)||!Array.isArray(out[0]?.results))throw new SessionStoreError();
+  // Judged for the whole batch before any row is looked at, so a fault says nothing about whether the session exists.
+  if(out.length!==1+also.length||out.some(x=>x?.success!==true||!Array.isArray(x.results)))throw new SessionStoreError();
   const r=only(out[0]);
   if(!r||r.token_hash!==tokenHash||!opaque(r.session_id)||!instant(r.issued_at)||!instant(r.expires_at)||r.expires_at-r.issued_at!==SESSION_TTL_MS||r.revoked!==0)return null;
   const a=authority(r);if(!a?.active)return null;
