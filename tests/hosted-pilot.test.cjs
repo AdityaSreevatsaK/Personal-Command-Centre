@@ -117,8 +117,14 @@ test('the session and scope are checked in one database trip, and a refusal by e
  // Results are matched to their statements by position, so nothing malformed or misplaced may pass.
  // The clock starts 2 s ahead so that going back 1 s still leaves it after the sign-in: only the backward step can refuse it.
  const altered=(index,change)=>out=>out.map((r,i)=>i===index?change(r):r);
- for(const [name,change] of [['storage error',()=>{throw Error('synthetic storage error');}],['scope result missing',out=>out.slice(0,1)],['extra result',out=>[...out,out[1]]],['results swapped',out=>[out[1],out[0]]],
-  ...[0,1].flatMap(i=>[['failed '+i,altered(i,r=>({...r,success:false}))],['two rows '+i,altered(i,r=>({...r,results:[r.results[0],r.results[0]]}))]]),
+ // Without a usable answer the session is not called ended: 503, with nothing released or begun.
+ const assets=f.assetReads(),failing=[['storage error',()=>{throw Error('synthetic storage error');}],['scope result missing',out=>out.slice(0,1)],['extra result',out=>[...out,out[1]]],...[0,1].map(i=>['failed '+i,altered(i,r=>({...r,success:false}))])];
+ for(const [name,change] of failing)for(const request of [[],['/api/v1/me'],['/api/v1/preferences'],['/assets/main.js'],write(csrf)]){
+  state.shift=2000;state.change=change;const r=await expect(name,503,1,...request),text=await r.text();state.change=out=>out;
+  a.ok(!text.includes(csrf)&&!text.includes('"data"'),name);if(request[2]==='POST')a.equal(r.headers.get('X-PCC-Reason'),'NOT_STARTED');
+ }
+ a.equal(f.assetReads(),assets);
+ for(const [name,change] of [['results swapped',out=>[out[1],out[0]]],...[0,1].map(i=>['two rows '+i,altered(i,r=>({...r,results:[r.results[0],r.results[0]]}))]),
   ['session ended during the trip',out=>{state.shift=HOURS_8;return out;}],['clock went back',out=>{state.shift-=1000;return out;}]]){
   state.shift=2000;state.change=change;a.equal((await ask()).status,401,name);state.change=out=>out;
  }
