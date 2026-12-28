@@ -1,6 +1,6 @@
 // Request sharing on the homepage and the Applications page: synthetic transport, no browser, React or server.
 const {test}=require('node:test');const a=require('node:assert/strict');
-const {createSessionClient}=require('../.build/apps/web/src/modules/workspace/session-client');
+const {createSessionClient,UNANSWERED_LIMIT_MS}=require('../.build/apps/web/src/modules/workspace/session-client');
 const {createGatewayHost,openGatewayViews,shortcutsCover}=require('../.build/apps/web/src/modules/gateway/gateway-host');
 const {createGatewayTransport}=require('../.build/apps/web/src/modules/gateway/transport');
 const {createLinkIconStore,iconsIn,ICONS_FRESH_MS}=require('../.build/apps/web/src/modules/gateway/link-icons');
@@ -247,4 +247,9 @@ test('Applications keeps its lists, shortcuts and session through a dropped conn
 test('another scope closes Applications at once, even when the other check had no answer',async t=>{
  let moved=false;const f=await open(t,{[ALL]:()=>answer(),[SCOPE]:body=>moved?{...scope,authorityEpoch:2}:body(),[SESSION]:body=>{if(moved)throw new TypeError('Failed to fetch');return body();}});
  moved=true;await f.views.controller.refresh();a.equal(f.session.getSnapshot().instanceKey,null);
+});
+test('a check of Applications after the limit does not end what is held for the same session',async t=>{
+ let failing=false,passed=0;const now=Date.now;t.mock.method(Date,'now',()=>now()+passed);const {session,key,transport}=await connect(t,{[SESSION]:body=>failing?new Response(null,{status:503}):body()}),{directory}=createGatewayHost(session,key,transport).bind(scope);
+ const check=()=>directory.verifyCurrent(scope,new AbortController().signal);failing=true;await a.rejects(check(),{reason:'unreached'});a.equal(session.getSnapshot().status,'ready');
+ passed=UNANSWERED_LIMIT_MS;a.equal(await check(),false);a.deepEqual([session.getSnapshot().status,session.getSnapshot().lapsedKey],['unavailable',key]);
 });

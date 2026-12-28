@@ -13,7 +13,8 @@ export class SessionStoreError extends Error{constructor(){super('UNAVAILABLE');
  * never evict silently); no overwrite. read returns session and current authority
  * in one snapshot. revoke atomically checks exact tokenHash/session/current authority
  * and CSRF, marks revoked, and never resurrects. Persist only hash of bearer.
- * read returns null only for no live session, and throws SessionStoreError without an answer.
+ * read returns null only for no live session, and throws SessionStoreError without a usable
+ * answer, whether or not the session exists.
  * Independent recovery/revocation ledger and guarded mutation checks required.
  * read may carry the caller's own reads (`also`, never writes) in that snapshot;
  * their results are returned only with a session that passed. */
@@ -42,6 +43,7 @@ export function createSessionService(store:SessionStore,clock:()=>number){
     const end=clock();return instant(end)&&end>=now&&end<proof.expiresAtMs&&end<session.expiresAtMs?Object.freeze({token,csrf,expiresAtMs:session.expiresAtMs}):null;
    }catch{return null;}
   },
+  // Rejects with SessionStoreError, so that a fault is never taken for a session that ended, or for one that holds.
   async resolve(token:unknown,also?:readonly Statement[]){try{const r=await lookup(token,also);return r?Object.freeze({principal:r.principal,authorityEpoch:r.authority.authorityEpoch,also:r.also}):null;}catch(error){if(error instanceof SessionStoreError)throw error;return null;}},
   async logout(token:unknown,csrf:unknown):Promise<boolean>{
    try{const r=await lookup(token);return !!r&&secret(csrf)&&csrf===r.principal.csrf&&await store.revoke(r.tokenHash,r.session,r.authority,r.now);}catch{return false;}
