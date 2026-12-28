@@ -67,7 +67,7 @@ export function createApplicationEntry(ports:EntryPorts){
      const cookie=request.headers.get('Cookie');
      if(!cookie||request.signal.aborted)return await workspaceUnavailable(ports.clock());
      const read=new Request(ports.origin+'/',{method:'GET',headers:{Cookie:cookie,'Sec-Fetch-Site':'same-origin'},signal:request.signal});
-     const ctx=await ports.resolve(read);
+     const ctx=await ports.resolve(read).catch(()=>null);
      if(response.body)void response.body.cancel().catch(()=>{});
      if(request.signal.aborted||!scoped(ctx,ports.clock()))return await workspaceUnavailable(ports.clock());
      const h=headers();h.set('Location','/');
