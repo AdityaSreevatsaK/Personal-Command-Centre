@@ -77,8 +77,10 @@ test('a backup from before the newest table keeps that table and leaves a databa
  load(older);a.ok(accepted().includes('0016_bill_records.sql'));a.deepEqual(bills(),before);
  live.exec('DROP TABLE bill_record');load(older);a.ok(!accepted().includes('0016_bill_records.sql'),'a table that is gone is not listed as applied');
 });
-test('the commands of the guide for a lost private data key work in their order with every table there',async t=>{
- const f=await fixture(t),guide=fs.readFileSync(path.join(__dirname,'../docs/operations/BACKUP-WAY-BACK.md'),'utf8').split('## Case C')[1].split('## Clean up')[0];
+// The release branch does not hold this guide, so this runs on master only.
+const GUIDE=path.join(__dirname,'../docs/operations/BACKUP-WAY-BACK.md');
+test('the commands of the guide for a lost private data key work in their order with every table there',{skip:!fs.existsSync(GUIDE)&&'the guide is not on this branch'},async t=>{
+ const f=await fixture(t),guide=fs.readFileSync(GUIDE,'utf8').split('## Case C')[1].split('## Clean up')[0];
  const commands=[...guide.matchAll(/--command "(DELETE [^"]+)"/g)].map(x=>x[1]);a.equal(commands.length,2);
  const id='00000000-0000-4000-8000-000000000001',profile=f.db.prepare('SELECT id FROM wellness_profile').get().id,rows=table=>f.db.prepare('SELECT COUNT(*) n FROM '+table).get().n;
  f.db.prepare("INSERT INTO wellness_workout_waiting VALUES('sample',?,?,2,'{}')").run(profile,id);f.db.prepare("INSERT INTO wellness_workout_waiting_picture VALUES('sample',?,?,'sample',2,1,'{}')").run(profile,id);
