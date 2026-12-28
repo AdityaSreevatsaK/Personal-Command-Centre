@@ -1,0 +1,58 @@
+// Guided steps that follow each other by the clock: the reps of a slow exercise, or the work and rests
+// of a circuit. Pure functions. A finished step changes no set: it can only be offered as one.
+import type {Pace,Session,SessionItem} from '../../../../api/src/modules/health/workouts';
+import {confirmSet,usualLoad} from './workout-model';
+export type Part='lower'|'hold'|'reset'|'work'|'rest'|'round';
+// The set that a time of work is for.
+export type WorkSet=Readonly<{item:number;exerciseId:string;name:string;set:number}>;
+// `round` counts from 0. It is the rep, or the round that a step belongs to; a rest leads to its round.
+export type Step=Readonly<{part:Part;seconds:number;round:number;work:WorkSet|null}>;
+export type Course=readonly Step[];
+export const courseSeconds=(course:Course)=>course.reduce((sum,{seconds})=>sum+seconds,0);
+export const roundsOf=(course:Course)=>(course.at(-1)?.round??-1)+1;
+// Coming back up takes time, also when the plan names no wait. Without this second the next rep would
+// begin while the person is still down.
+const BACK=1;
+export function paceCourse(pace:NonNullable<Pace>,reps:number):Course{
+ const rep=(round:number):Course=>([['lower',pace.lowerS],['hold',pace.holdS],['reset',pace.resetS||BACK]] as const).filter(([,seconds])=>seconds>0).map(([part,seconds])=>({part,seconds,round,work:null}));
+ // Nothing follows the last rep, so there is nothing to wait for.
+ return Array.from({length:reps},(_,round)=>rep(round)).flat().slice(0,-1);
+}
+// Every set of a circuit that is still open, round by round. The rounds are counted from the last one
+// back, so a circuit goes on where it was left, also after a swap.
+export function circuitCourse({items,circuits}:Session,id:string):Course{
+ const circuit=circuits.find(x=>x.id===id);if(!circuit)return [];
+ const lines=items.flatMap(({circuit:held,ended,exerciseId,name,sets},item)=>held===id&&!ended?[{item,exerciseId,name,open:sets.flatMap(({state},set)=>state==='open'?[set]:[])}]:[]);
+ const rounds=Math.max(circuit.rounds,...lines.map(({open})=>open.length)),course:Step[]=[];
+ for(let round=0;round<rounds;round++)for(const [place,{open,...line}] of lines.filter(({open})=>rounds-open.length<=round).entries()){
+  const between=place?circuit.restS:circuit.roundRestS;
+  if(course.length&&between)course.push({part:place?'rest':'round',seconds:between,round,work:null});
+  course.push({part:'work',seconds:circuit.workS,round,work:{...line,set:open[round-rounds+open.length]!}});
+ }
+ return course;
+}
+type Placed=Readonly<{index:number;step:Step;from:number;to:number}>;
+function placed(course:Course):readonly Placed[]{
+ let to=0;return course.map((step,index)=>{const from=to;to+=step.seconds*1000;return {index,step,from,to};});
+}
+// The step at a time in milliseconds, and the first one before the start. Null once all is over.
+export const stepAt=(course:Course,at:number):Placed|null=>placed(course).find(({to})=>at<to)??null;
+// Which step is on the screen, for telling one screen of a circuit from the next. The lead-in is one of its own.
+export const turnAt=(course:Course,at:number):number|null=>at<0?-1:stepAt(course,at)?.index??null;
+// The reps that ran to their end: those before the first step that is not over yet.
+export const repsReached=(course:Course,at:number):number=>placed(course).find(({to})=>at<to)?.step.round??roundsOf(course);
+// The last change of step after one time and up to another. Without a step it is the end.
+export const lastTurn=(course:Course,after:number,to:number):Readonly<{step:Step|null;at:number}>|null=>[...placed(course).map(({step,from})=>({step,at:from})),{step:null,at:courseSeconds(course)*1000}].filter(({at})=>at>after&&at<=to).at(-1)??null;
+// The times of work that ran to their end. One that was skipped is not among them.
+export const finishedWork=(course:Course,at:number,missed:readonly number[]):Course=>placed(course).filter(({index,step,to})=>step.work!==null&&to<=at&&!missed.includes(index)).map(({step})=>step);
+export type Offer=Readonly<{item:number;set:number;value:number;loadG:number|null}>;
+// What can be logged of it now: sets that are still open, of exercises counted in seconds.
+export function offeredSets({items}:Session,done:Course):readonly Offer[]{
+ const placeOf=({item,exerciseId}:WorkSet)=>items[item]?.exerciseId===exerciseId?item:items.findIndex(entry=>entry.exerciseId===exerciseId);
+ return done.flatMap(({work,seconds})=>{
+  const at=work?placeOf(work):-1,item:SessionItem|undefined=items[at];
+  return work&&item&&!item.ended&&item.unit==='seconds'&&item.sets[work.set]?.state==='open'?[{item:at,set:work.set,value:seconds,loadG:usualLoad(item)}]:[];
+ });
+}
+// Only a person's press leads here.
+export const logOffered=(session:Session,offers:readonly Offer[]):Session=>offers.reduce((next,{item,set,value,loadG})=>confirmSet(next,item,set,value,loadG),session);

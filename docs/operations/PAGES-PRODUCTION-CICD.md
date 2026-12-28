@@ -69,6 +69,105 @@ Rolling back the application code is safe: older code ignores the table and show
 
 Once the table exists, a gate that does not list 0016 stops every release with a history error, so never revert that pin. Rolling back the application code is safe: older code does not know the table or the kind, so bills disappear from view, stay sealed and return with the newer code. Removing the table destroys the bills and needs separate approval.
 
+## Switching on Workouts
+
+[0018_wellness_workouts.sql](../../migrations/optional/0018_wellness_workouts.sql) adds three tables and an index, and does not change the release stage. It needs the Wellness tables (0012) and uses the existing `PCC_PRIVATE_DATA_KEY`. Number 0017 is reserved for a change that is not merged, and the gate accepts the gap. The code stores up to 400 KB of JSON in a record (546,179 characters when sealed), so that the largest plan or workout that the rules allow fits. The table allows 1,900,000 characters, because raising its limit later would mean rebuilding it; D1 allows 2,000,000 bytes in a row. The owner runs or approves each step, in this order:
+
+1. Release the code. It is safe before the table exists: Workouts says that it is not set up yet, and the rest of Wellness is unaffected. The release changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once.
+2. Confirm that the release is verified in production and that protected master, which runs the gate, lists 0018. An older gate stops every release once the table exists.
+3. Back up D1, then stage and apply only this file with the steps for [private records](#switching-on-private-records-notes-prompts-wellness) in a new folder. Expect only 0018 as pending, then 0018 in `d1_migrations`, the `wellness_workout`, `wellness_workout_waiting` and `wellness_workout_waiting_picture` tables and the `wellness_workout_month` index.
+4. Run the release gate and expect `PCC_PRODUCTION_SCHEMA_COMPATIBLE`.
+5. Reload Wellness. No new deployment is needed. Workouts starts without exercises, unless [a plan was left](#leaving-a-plan-for-a-profile) first: under Plan, make or import some, then add a sample workout, reload, and delete it.
+6. Before any real plan, import an **invented** one of about the same size on the Plan tab, reload, and see it there. A plan file may hold up to 120 KB, and a large one can need more CPU time than the 10 ms that the free Workers plan allows, which only production can show. If the import or the page then says unavailable, use a smaller file. An import stores everything or nothing. Delete the invented exercises afterwards; the invented plan stays until the next import, which asks before it takes its place.
+
+Never revert the pin while the table exists. Rolling back the application code is safe: older code does not know the table or its kinds, so workouts disappear from view, stay sealed and return with the newer code. Removing the tables destroys the workouts and needs separate approval; drop them before `wellness_profile`, which they refer to.
+
+### Leaving a plan for a profile
+
+An operator can put a plan into the database so that it is there when the owner first opens Workouts, without importing anything. Only the Worker holds the key, so it cannot be sealed from outside: the file waits in `wellness_workout_waiting`, and Workouts takes it in.
+
+**The waiting copy is not encrypted.** Anyone who can read the private database can read it until the owner opens Workouts, or the card on Wellness, for that profile. It is then stored sealed and the waiting row is deleted, in one transaction. D1's own history (Time Travel) still holds the old row for its retention time, 7 or 30 days depending on the Cloudflare plan, and so does every export made while it waited. The command below also uploads the SQL file to Cloudflare. The plan is part of the SQL text itself, so Cloudflare's own query records (D1 query insights and logs) may keep it for some time as well, and deleting the row does not remove it there.
+
+**The encrypted alternative is to import the file on the Plan tab.** It goes to the Worker over the owner's session and is sealed before it is stored, so no readable copy reaches the database, its history or its query records. Prefer it whenever the owner can do it.
+
+Each step that contacts Cloudflare needs the owner's approval. Do this after 0018 is applied and the release that knows it is live. First go through steps 2 to 5 with an **invented** plan of about the same size as the real one, in a profile without a plan, and leave the real one only if that plan appears. Then delete the invented exercises; the page asks before the real plan takes the place of the invented one. The Worker does more in one request here than in any other, so this is where the CPU limit would show. Keep the plan file and the SQL in the owner-only folder, never in a repository: the script refuses to write into any Git checkout. `$private`, `$wrangler` and `$config` are those of the [steps for private records](#switching-on-private-records-notes-prompts-wellness).
+
+1. Find the ids. This query only reads and shows no name. `position` is the order of the names in the profile switch on Wellness, and the counts help to tell two profiles apart. Save it as `$private\ids.sql` without the comment and run `node $wrangler d1 execute DB --remote --config $config --command (Get-Content -Raw "$private\ids.sql")`:
+
+```sql
+-- waiting plan: whose
+SELECT p.owner,p.id AS profile,p.slot AS position,
+ (SELECT COUNT(*) FROM wellness_record r WHERE r.owner=p.owner AND r.profile=p.id AND r.kind='health-day') AS months_of_records,
+ (SELECT COUNT(*) FROM wellness_workout w WHERE w.owner=p.owner AND w.profile=p.id AND w.kind='workout-plan') AS has_plan
+FROM wellness_profile p ORDER BY p.owner,p.slot;
+```
+
+2. Write the SQL, in a checkout of the released code with its packages installed. The script checks the file with the app's own decoder, connects to nothing, prints counts and sizes only, and never replaces a file. A long plan becomes several statements, because D1 refuses one above 100 KB.
+
+```powershell
+npx tsc -p tsconfig.local.json
+node scripts/pcc-waiting-plan.mjs "$private\plan.json" <owner id> <profile id> "$private\waiting-plan.sql"
+```
+
+3. Put it into the database, once. Do not repeat it when the result is unknown: do step 4 first.
+
+```powershell
+node $wrangler d1 execute DB --remote --config $config --file "$private\waiting-plan.sql"
+```
+
+4. Check that all of it arrived, in the same way as step 1. Expect one row with `complete` 1. Fewer bytes than expected means that a part is missing: the app then acts as if nothing waited, and running step 3 again puts it right.
+
+```sql
+-- waiting plan: arrived
+SELECT owner,profile,bytes AS expected,length(CAST(file AS BLOB)) AS arrived,length(CAST(file AS BLOB))=bytes AS complete FROM wellness_workout_waiting;
+```
+
+5. Open Workouts for that profile and see the plan. The query of step 4 then gives no row. If the row is still there after Workouts was opened, the plan was not taken in and stays readable: after approval, delete it as described below, and import the file on the Plan tab instead. Delete `waiting-plan.sql`, `ids.sql` and, if it is no longer needed, the plan file.
+
+When the profile already has a plan, nothing is replaced: the page says that another plan is waiting, and the owner uses it or keeps the one there, which removes the waiting one. A file that does not fit stays, and the page names the place only ("Workout 3, line 2"); correct it and repeat steps 2 to 4, which replace the waiting file. When the page says that the plan could not be stored just now, "Try again" sends it once more, and the server stores it only once. To take a waiting plan back, run `DELETE FROM wellness_workout_waiting;` after approval.
+
+### Leaving pictures for a profile
+
+Each exercise can have one or two pictures. They are private and never belong in a repository, a release or a public address. The page has no import for them: an operator leaves them by the name of the exercise, and Workouts stores them sealed after the plan, two exercises at a time, when it is opened. A cut-off loses nothing, because the next opening goes on with what is left.
+
+**The waiting copies are not encrypted**, with the names of their exercises, exactly as described above for a plan: also in Time Travel, in exports made meanwhile and possibly in Cloudflare's query records. Each step that contacts Cloudflare needs the owner's approval.
+
+1. In a private folder outside every Git checkout, make `pictures.json` with the WebP files beside it. Here with invented names:
+
+```json
+{"pictures":[{"exercise":"Sample squat","frames":[
+ {"file":"sample-squat-1.webp","alt":"Start: standing tall, feet apart"},
+ {"file":"sample-squat-2.webp","alt":"End: hips low, back straight"}]}]}
+```
+
+Limits: 60 exercises, 2 frames each, 60 KB a frame, 110 KB an exercise, 1,600 wide and high. WebP only, still or moving, without metadata and **without a colour profile**, because both can hold a name or a place. `cwebp` leaves both out by itself. In a picture editor, convert the picture to sRGB first and then save it without its profile, or the colours can change. Capitals and repeated spaces in a name do not matter.
+
+2. Write the SQL. The script reads the size of each picture, checks everything with the app's own decoder, connects to nothing, prints counts and sizes only, and makes a new folder with `01.sql`, `02.sql` and so on, each about 1 MB at most. When something is wrong it names the place ("exercise 3, frame 2"), never the name.
+
+```powershell
+npx tsc -p tsconfig.local.json
+node scripts/pcc-waiting-plan.mjs --pictures "$private\pictures.json" <owner id> <profile id> "$private\pictures-sql"
+```
+
+3. Put in one file after the other, as in step 3 for a plan. First try one or two **invented** pictures of the largest size. A file whose result is unknown can be run again: the same pictures then take the place of the ones that wait.
+
+```powershell
+node $wrangler d1 execute DB --remote --config $config --file "$private\pictures-sql\01.sql"
+```
+
+4. Open Workouts for that profile and leave it open for a minute, then look what is left:
+
+```sql
+-- waiting pictures: left
+SELECT profile,COUNT(*) AS waiting,SUM(ready=0) AS incomplete FROM wellness_workout_waiting_picture GROUP BY profile;
+```
+
+No row means that all are stored. `incomplete` means that a file arrived in part: run it again. What still waits after a second opening has a name that no exercise of the profile has, or that two have, or more than 60 exercises would have pictures. Correct `pictures.json`, or after approval remove the readable copies with `DELETE FROM wellness_workout_waiting_picture;`. Then delete the SQL folder.
+
+To add or replace pictures later, do the same with a file that holds only those exercises. The others keep theirs. Renaming an exercise keeps its pictures, and deleting it removes them. An exercise that is deleted and imported again is a new one, so leave its pictures again. **Keep `pictures.json` and the pictures on the owner's PC.** The [nightly backup](ENCRYPTED-BACKUP.md#how-it-works) leaves pictures out, so after a restore from it these files and this script are the only way back.
+
+The sealed text is 1.78 times as long as the picture. For example, 20 exercises with one picture of 50 KB each would add about 1.8 MB to the database, and twice that with two such frames each.
+
 ## Switching on private records (Notes, Prompts, Wellness)
 
 [0011_private_records.sql](../../migrations/optional/0011_private_records.sql) and [0012_wellness_records.sql](../../migrations/optional/0012_wellness_records.sql) only add tables. They live outside `migrations/hosted-pilot/`, as does the [news schedule table](#four-hour-news-schedule-not-activated) (0013), so none of them changes the release stage (9). The read-only gate accepts production with any of the optional files applied or none, matched against `d1_migrations`, and accepts `PCC_PRIVATE_DATA_KEY` absent or present. Number 0010 stays with the optional public AI, which is not applied.

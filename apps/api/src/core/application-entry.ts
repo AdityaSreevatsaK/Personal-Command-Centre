@@ -39,10 +39,10 @@ async function failedSignIn(refusal:Response,now:number){
 }
 // Reuse the scoped status predicate; cookie recognition alone is not admission.
 const scoped=(ctx:ApplicationContext|null,now:number)=>!!ctx&&ctx.principal.kind==='owner'&&ctx.principal.revoked===false&&Number.isSafeInteger(now)&&Number.isSafeInteger(ctx.scopeExpiresAtMs)&&ctx.scopeExpiresAtMs>now&&ctx.scopeExpiresAtMs<=ctx.principal.expiresAtMs;
-async function workspaceUnavailable(now:number){
+async function workspaceUnavailable(now:number,status=403){
  const {html,styleSource}=await signInPage('unavailable',now),h=headers();
  h.set('Content-Type','text/html; charset=utf-8');h.set('Content-Security-Policy',h.get('Content-Security-Policy')+'; style-src '+styleSource);
- return new Response(html,{status:403,headers:h});
+ return new Response(html,{status,headers:h});
 }
 export type EntryPorts=Readonly<{origin:string;allowSignIn:boolean;authorizationEndpoint?:string;auth:(r:Request)=>Promise<Response|null>;resolve:(r:Request)=>Promise<ApplicationContext|null>;app:(r:Request)=>Promise<Response>;clock:()=>number}>;
 export function createApplicationEntry(ports:EntryPorts){
@@ -67,7 +67,8 @@ export function createApplicationEntry(ports:EntryPorts){
      const cookie=request.headers.get('Cookie');
      if(!cookie||request.signal.aborted)return await workspaceUnavailable(ports.clock());
      const read=new Request(ports.origin+'/',{method:'GET',headers:{Cookie:cookie,'Sec-Fetch-Site':'same-origin'},signal:request.signal});
-     const ctx=await ports.resolve(read).catch(()=>null);
+     let ctx:ApplicationContext|null;
+     try{ctx=await ports.resolve(read);}catch{return await workspaceUnavailable(ports.clock(),503);}
      if(response.body)void response.body.cancel().catch(()=>{});
      if(request.signal.aborted||!scoped(ctx,ports.clock()))return await workspaceUnavailable(ports.clock());
      const h=headers();h.set('Location','/');

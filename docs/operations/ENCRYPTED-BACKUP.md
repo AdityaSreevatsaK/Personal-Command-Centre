@@ -13,7 +13,16 @@ Once a day the app copies its D1 database into one encrypted file in a private H
 
 The file is a standard JWE (RFC 7516): `ECDH-ES` on P-256 with a new key pair per file, and `A256GCM`. The app holds only the public key, so neither the app, Cloudflare's settings, GitHub nor Hugging Face can open a backup.
 
-Left empty on purpose: sign-in sessions (`auth_login`, `auth_session`) and the public news caches. The tables are there, their rows are not. Any new table is included by itself. Any binary (BLOB) value makes the run fail instead of being changed. So does a database whose owner row (`app_owner_scope`) is gone, because saving an emptied database every day would push out the good daily copies. Other missing rows are not noticed.
+Left out on purpose:
+
+| What | Why | Way back |
+| --- | --- | --- |
+| Sign-in sessions (`auth_login`, `auth_session`) | A restored session would be a risk | Everyone signs in again |
+| The public news caches | Not private, and fetched again | By itself |
+| Pictures of exercises (rows of kind `workout-picture` in `wellness_workout`) | A few megabytes of them would stop the whole backup at the 7 MB limit | The operator [leaves them again](PAGES-PRODUCTION-CICD.md#leaving-pictures-for-a-profile) with the pictures script, from the originals on the owner's PC. **Keep `pictures.json` and the pictures: there is no other copy** |
+| A plan or pictures that still wait for Workouts (`wellness_workout_waiting`, `wellness_workout_waiting_picture`) | They are not encrypted yet, and backups are kept for months | Leave them again from the same files |
+
+The tables themselves are always there. All other rows of `wellness_workout`, such as plans, exercises and workouts, are saved. Any new table is included by itself. Any binary (BLOB) value makes the run fail instead of being changed. So does a database whose owner row (`app_owner_scope`) is gone, because saving an emptied database every day would push out the good daily copies. Other missing rows are not noticed.
 
 The Notifications page shows the last backup, or a warning if there is none for today by noon IST, the dataset is not private, renamed or out of reach, the key is refused or a setting is wrong. It asks Hugging Face each time, so it shows what is stored there. A failed run also makes GitHub notify the owner.
 
@@ -32,7 +41,7 @@ It goes by file names and sizes, because the app cannot open a backup. It ignore
 | What | Where | If it is lost |
 | --- | --- | --- |
 | Recovery key | Offline and in the owner's password manager. Never in Cloudflare, GitHub or Hugging Face | No backup can be opened. There is no other way in |
-| `PCC_PRIVATE_DATA_KEY` | Pages secret, and offline and in the password manager like the recovery key | Notes, prompts, task notes, bills and Wellness stay sealed in a restored copy. Tasks, goals and links are readable |
+| `PCC_PRIVATE_DATA_KEY` | Pages secret, and offline and in the password manager like the recovery key | Notes, prompts, task notes, bills, Wellness and Workouts stay sealed in a restored copy. Tasks, goals and links are readable |
 | `PCC_BACKUP_PUBLIC_KEY` | Pages secret | Make new keys, then do a practice restore: a wrong public key is noticed only there. Older files still need the older recovery key |
 | `PCC_BACKUP_HF_TOKEN` | Pages secret | Make a new one |
 | `PCC_BACKUP_SCHEDULER_TOKEN` | Pages secret and GitHub Actions secret | Make a new one. It can only ask for today's backup |
