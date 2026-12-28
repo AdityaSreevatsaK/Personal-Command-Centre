@@ -11,7 +11,7 @@ import {featureTransport,readData} from './feature-read';
 import {createResilientRead} from './resilient-read';
 import {decodeDailyPriorities,DAILY_PRIORITIES_FORM,workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
 import type {DailyOverviewPort} from './DailyOverview';
-import {createEveningClose} from './evening-close';
+import {createEveningClose,forgetEvening} from './evening-close';
 import {createClosingSteps} from './closing-steps';
 import type {WellnessClient} from '../health/wellness-client';
 import {withWellnessPage} from '../health/WellnessPage';
@@ -38,6 +38,9 @@ type WorkspaceProps={session:SessionClient;allowSignIn?:boolean;policy?:Workspac
 export function ConnectedWorkspace({session,allowSignIn=false,policy,moduleFactories}:WorkspaceProps){
  return <SessionGate session={session} allowSignIn={allowSignIn} embeddedControls>{(instanceKey,capabilities)=><BoundWorkspace key={instanceKey} session={session} instanceKey={instanceKey} capabilities={capabilities} policy={policy} moduleFactories={moduleFactories}/>}</SessionGate>;
 }
+// Whatever holds unsaved text already asks before the tab closes. The same question decides here, so a new
+// form that guards the tab is covered too.
+const holdsUnsavedText=()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
 const pendingSnapshot=Object.freeze({preferences:null,pending:true,writeBlocked:true,notice:''});
 const pendingPreferences=Object.freeze({subscribe:(_fn:()=>void)=>()=>{},getSnapshot:()=>pendingSnapshot,change:()=>{}});
 function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories}:{session:SessionClient;instanceKey:string;capabilities:readonly FeatureId[];policy:WorkspacePolicy|undefined;moduleFactories:WorkspaceProps['moduleFactories']}){
@@ -59,7 +62,11 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  const steps=useMemo(()=>wellness&&session.getSnapshot().remembered!==true?createClosingSteps(wellness):undefined,[wellness,session]);
  const overview=useMemo(()=>dailyOverview&&tasks?{...dailyOverview,tasks,evening:createEveningClose(tasks),...(steps?{steps}:{})}:dailyOverview,[dailyOverview,tasks,steps]);
  const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
+ const signOut=()=>{
+  if(holdsUnsavedText()&&!window.confirm('Some text is not saved yet. Sign out and lose it?'))return;
+  void session.logout().then(()=>{forgetEvening();if(session.getSnapshot().status==='anonymous')window.location.replace('/');});
+ };
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={overview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={()=>{void session.logout().then(()=>{if(session.getSnapshot().status==='anonymous')window.location.replace('/');});}} modules={withGitHubPage(withCalendarPage(withWellnessPage(withoutOldFinance(modules))),github)}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={overview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={signOut} modules={withGitHubPage(withCalendarPage(withWellnessPage(withoutOldFinance(modules))),github)}/>;
 }
