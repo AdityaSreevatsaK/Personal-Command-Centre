@@ -23,7 +23,7 @@ Task, goal and milestone titles in the planner show bold, italic, code and links
 ## The list
 
 - Tasks and goals stand under the month of their due date in India, in time order, one strip each; those without a date come last, under No date (`groupByMonth` in `planner-presentation.ts`). The page and its tabs open on open items, so a finished one leaves the list, with a short confirmation; the Status filter shows Complete or All. Under All it keeps its place, struck through. "Overdue" follows the same rule as Notifications, so it includes an item due earlier today.
-- The server pages by record id, not by date, so a month can continue on another page. A list longer than one page therefore says that each month shows only what is on this page.
+- The server pages by record id, not by date, so a month can continue on another page. A list longer than one page therefore says that each month shows only what is on this page. If nothing on a page matches, such as a first page of finished items, it says that there is a next page.
 - The + beside the tabs opens the form and moves the keyboard to its title. Closing the form returns the keyboard to the button that opened it.
 - The buttons of a strip are icons (`PlannerIconButton.tsx`). Each has a tooltip with the action, and a label with the action and the title.
 - The milestones of a goal are closed until opened, and open by themselves when a search found one of them or a link leads to that goal.

@@ -2,7 +2,7 @@
 // never in storage, a URL or a log, and on the homepage only while the owner closes the day.
 import {opaque,revision} from '../../../../api/src/modules/health/domain';
 import {decodeDay,decodeMedical,decodeProfileContent,exact,rangeKeys,MAX_COMMAND_BYTES,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile,type WellnessReceipt} from '../../../../api/src/modules/health/wellness';
-import {noAnswer} from '../../core/scoped-read';
+import {noAnswer,ReadError} from '../../core/scoped-read';
 import {createHeldReads} from '../../core/held-reads';
 import {boundedJson} from '../workspace/session-client';
 import {showToast} from '../../core/toast-store';
@@ -59,7 +59,9 @@ export function createWellnessClient(session:FeatureSession,instanceKey:string,t
  // Nothing is held after signing out.
  session.subscribe(()=>{if(!session.canAccess(instanceKey,'health'))shared.clear();});
  // While a save is under way or unconfirmed, what is stored can change at any moment, so nothing is shared.
- function once<T>(path:string,decode:(data:unknown)=>T,signal:AbortSignal,keep?:(value:T)=>boolean):Promise<T>{
+ async function once<T>(path:string,decode:(data:unknown)=>T,signal:AbortSignal,keep?:(value:T)=>boolean):Promise<T>{
+  // A new read checks the session itself. An answer that is already here is handed on only after a check of its own.
+  if(shared.holds(path)&&!await session.verifyFeature(instanceKey,'health',signal))throw new ReadError('ended');
   const {phase}=store.getSnapshot().write,get=async(until:AbortSignal)=>decode(await readData(read,path,until));
   return (phase==='idle'||phase==='refused')&&session.canAccess(instanceKey,'health')?shared.read(path,get,signal,keep):get(signal);
  }
