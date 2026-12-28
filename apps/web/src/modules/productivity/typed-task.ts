@@ -44,9 +44,10 @@ export function taskDate(due:string|null):TaskDate|null{
  return when&&{date:when.date,minute:when.time===null?null:Number(when.time.slice(0,2))*60+Number(when.time.slice(3))};
 }
 // Said once it is saved, with the homepage tab it went to. A task without a date never reaches the homepage.
-export function addedMessage({title,due}:FormData,now:number):string{
+// While the day is `closed` there is no Today tab, only a line that says what is still open from today.
+export function addedMessage({title,due}:FormData,now:number,closed=false):string{
  const when=taskDate(due);
  if(!when)return 'Added “'+plainTitle(title)+'” to your planner only. It has no date, so it isn’t on the homepage.';
  const days=(Date.parse(when.date)-Date.parse(istNow(now).date))/86400000,tab=days===0?'Today':days===1?'Tomorrow':days>1&&days<=DAILY_PRIORITIES_HORIZON?'Next 7 days':null;
- return 'Added “'+plainTitle(title)+'”, due '+taskDateText(when,now)+'.'+(tab?' It is under '+tab+' on the homepage.':'');
+ return 'Added “'+plainTitle(title)+'”, due '+taskDateText(when,now)+'.'+(days===0&&closed?' Your day is closed, so the homepage counts it as still open from today.':tab?' It is under '+tab+' on the homepage.':'');
 }

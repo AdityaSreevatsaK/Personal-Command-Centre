@@ -3,7 +3,7 @@ import {wellnessToday,type WellnessDays,type WellnessMedical,type WellnessOvervi
 import {createResilientRead,failureReason} from '../workspace/resilient-read';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {profileSlugs,workspaceHref} from '../workspace/workspace-navigation';
-import {navigate,useRouteFocus} from '../workspace/route-focus';
+import {navigate,useRouteFocus,useWhileShown} from '../workspace/route-focus';
 import {ViewLink} from '../workspace/ViewLink';
 import type {WellnessRange} from './wellness-series';
 import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
@@ -47,17 +47,15 @@ export const withWellnessPage=(modules:readonly WorkspaceModule[]):readonly Work
 export function Failed({reason,retry}:{reason:string;retry:()=>void}){return <div className="wellness-panel wellness-empty"><p role="status">These records could not be loaded just now: {reason}.</p><button type="button" onClick={retry}>Try again</button></div>;}
 export function Loading(){return <div className="wellness-panel wellness-loading"><p role="status">Loading your records…</p></div>;}
 export function WellnessPage({client,page}:{client:WellnessClient;page:Page}){
- const {profileId,version:newest,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false)),retry=()=>setAttempt(n=>n+1);
- // A hidden Wellness screen reads changed records when it is opened again, not after every save.
- const routed=useRouteFocus(),known=useRef(newest),people=useRef<HTMLDivElement>(null),version=routed.active?newest:known.current;
- useEffect(()=>{known.current=version;},[version]);
+ const {profileId,version:newest,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false)),retry=()=>{client.forget();setAttempt(n=>n+1);};
+ const routed=useRouteFocus(),people=useRef<HTMLDivElement>(null),version=useWhileShown(newest);
  // A list that does not know who is asked for is read again, although nothing changed here.
  const [again,setAgain]=useState(0),overview=useReading<WellnessOverview>(client.overview,'profiles',version+again,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[];
  // The address names the profile and period. A save in progress keeps its own profile.
  const linked=routed.focus?.view==='profile'?routed.focus:null,slugs=profileSlugs(profiles),range=linked?.range??'all';
  const asked:Asked={slug:linked?.slug??null,profileId},put=useRef(asked),{wait,profile:selected}=findProfile(profiles,asked,{fresh:overview.fresh,put:put.current,saving:write.phase==='saving'}),id=selected?.id??null,slug=selected?slugs.get(selected.id)!:null;
  const address=(profile:string,period:WellnessRange=range,shown:Page=page)=>workspaceHref(PAGES[shown],{view:'profile',slug:profile,range:period});
- useEffect(()=>{if(!routed.active||!overview.fresh)return;put.current=asked;if(wait)setAgain(n=>n+1);},[routed.active,overview.fresh,asked.slug,profileId]);
+ useEffect(()=>{if(!routed.active||!overview.fresh)return;put.current=asked;if(wait){client.forget();setAgain(n=>n+1);}},[routed.active,overview.fresh,asked.slug,profileId]);
  // Only an up-to-date list may choose a person or correct the address.
  useEffect(()=>{
   if(!routed.active||!overview.fresh||id===null||slug===null)return;

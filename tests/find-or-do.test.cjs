@@ -1,5 +1,6 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {readDate,istNow}=require('../.build/apps/web/src/modules/productivity/date-reader.js');
+const {quickAddCommand}=require('../.build/apps/web/src/modules/productivity/quick-add.js');
 const {typedTask,typedTaskCommand,keepChoice,addedMessage,NO_CHOICE}=require('../.build/apps/web/src/modules/productivity/typed-task.js');
 // Thursday 24 December 2026, 11:10 am in India.
 const noon=Date.parse('2026-12-24T11:10:00+05:30'),now=istNow(noon);
@@ -36,6 +37,8 @@ test('an unsure day is offered and used only once accepted',()=>{
 });
 test('the day is the Indian day, and month ends stay in their month',()=>{
  assert.deepEqual(istNow(Date.parse('2026-12-23T19:00:00Z')),{date:'2026-12-24',minute:30});
+ // "Tomorrow" pressed at 23:59 and sent at 00:01 is still the day that was meant.
+ assert.equal(quickAddCommand('pack','tomorrow','',Date.parse('2026-12-25T00:01:00+05:30'),null,Date.parse('2026-12-24T23:59:00+05:30')).due,'2026-12-25T18:29:59.999Z');
  assert.equal(readDate('review in 1 month',{date:'2027-01-31',minute:0}).date,'2027-02-28');
 });
 test('what is sent is the date shown, and never one that was taken off or has passed',()=>{

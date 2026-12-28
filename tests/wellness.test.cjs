@@ -8,6 +8,7 @@ const {weightFacts,stepFacts,sideFacts,sugarFacts,pressureFacts,sugarNote,pressu
 const {findProfile}=require('../.build/apps/web/src/modules/health/wellness-profile');
 const {oddValues,oddTargets,oddImport,slipHint}=require('../.build/apps/web/src/modules/health/wellness-outliers');
 const {createWellnessClient}=require('../.build/apps/web/src/modules/health/wellness-client');
+const {createHeldReads}=require('../.build/apps/web/src/core/held-reads');
 const {planImport}=require('../.build/apps/api/src/modules/health/wellness');
 const {visitReport,ownRangesLine,visitMedicines,countPages}=require('../.build/apps/web/src/modules/health/doctor-visit');
 const ROOT='https://fixture.invalid/api/v1/health/wellness';
@@ -617,6 +618,36 @@ test('a lost or failed save of steps stops the rest, keeps what was saved and is
  net.down=false;a.equal(await steps.save(typed),true);a.equal(net.sent,2);a.deepEqual([await days(one),await days(two)],[8200,5000].map(steps=>[{date:day,weightG:null,steps}]));
  await steps.read('2026-02-01');const saving=steps.save(typed);steps.leave();a.equal(await saving,false,'leaving sends nothing more');a.deepEqual((await days(two)).length,1);
  net.down=true;await steps.read(day);a.equal(state().phase,'failed');
+});
+test('the pages share one read of a profile, and never see it as it was before a save or after signing out',async t=>{
+ const f=await fixture(t),day='2026-01-31',ids=[],reads=[],net={lose:false,hold:null},listeners=new Set();let signedIn=true,ended=false;
+ for(const [slot,name] of [[1,'Synthetic One'],[2,'Synthetic Two']]){await f.put(profile(slot,name));ids.push((await f.get('')).data.profiles[slot-1].id);}
+ const [one,two]=ids,session={canAccess:()=>signedIn,csrfFor:()=>signedIn?'token':null,verifyFeature:async()=>signedIn&&!ended,invalidate(){},subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}};
+ const client=createWellnessClient(session,'fixture',async(input,init)=>{
+  const read=init.method==='GET',reply=await f.records[read?'read':init.method==='PUT'?'mutate':'reconcile'](new Request('https://fixture.invalid'+input,{method:init.method,headers:init.headers,...(init.body?{body:init.body}:{})}),f.context,'correlation');
+  if(read){reads.push(input);await net.hold;}else if(net.lose){net.lose=false;throw Error('lost');}
+  return reply;
+ }),count=()=>reads.splice(0).length,signal=()=>new AbortController().signal,save=(steps,expected)=>client.write({command:'save-day',profileId:one,day:{date:day,weightG:null,steps},expected});
+ const stepsOf=async id=>(await client.days(id,signal())).days.map(x=>x.steps);
+ // Three pages open one profile, and one of them is left again before the answer.
+ const left=new AbortController(),open=[client.overview(signal()),client.days(one,left.signal),stepsOf(one),stepsOf(one)];left.abort();
+ a.deepEqual((await Promise.allSettled(open)).map(x=>x.status),['fulfilled','rejected','fulfilled','fulfilled']);a.deepEqual(await stepsOf(one),[]);a.equal(count(),2,'the profiles and the days once each');
+ await save(4000,0);a.deepEqual([await stepsOf(one),await stepsOf(two),await stepsOf(one)],[[4000],[],[4000]]);a.equal(count(),2,'each profile has its own answer');
+ // A read that began before a save is not handed on after it.
+ client.forget();let go;net.hold=new Promise(done=>{go=done;});const early=stepsOf(one);while(!reads.length)await new Promise(r=>setImmediate(r));
+ await save(5000,1);net.hold=null;const late=stepsOf(one);go();a.deepEqual([await early,await late,await stepsOf(one)],[[4000],[5000],[5000]]);count();
+ // An unconfirmed save may be stored at any moment, so every read is a new one until it is settled.
+ net.lose=true;await save(6000,2);a.equal(client.getSnapshot().write.phase,'unconfirmed');await stepsOf(one);await stepsOf(one);a.equal(count(),2);
+ await client.check();a.deepEqual(await stepsOf(one),[6000]);count();
+ // The server ended the session, and this tab has not heard of it yet.
+ ended=true;await a.rejects(stepsOf(one));ended=false;a.deepEqual(await stepsOf(one),[6000]);a.equal(count(),0);
+ signedIn=false;for(const listener of listeners)listener();await a.rejects(stepsOf(one));signedIn=true;await stepsOf(one);a.equal(count(),1,'nothing was held after signing out');
+});
+test('a shared answer ages while the device sleeps, whichever clock stands still',async()=>{
+ let clocks=[0,0],reads=0;const shared=createHeldReads(1000,()=>clocks),ask=()=>shared.read('x',async()=>++reads,new AbortController().signal);
+ a.equal(await ask(),1);clocks=[999,999];a.equal(shared.holds('x'),true);a.equal(await ask(),1);
+ clocks=[36000000,999];a.equal(shared.holds('x'),false);a.equal(await ask(),2);
+ clocks=[0,1999];a.equal(await ask(),3);
 });
 test('a list that does not know who is asked for never falls back to another person',()=>{
  const A={id:'a',name:'Person A',slot:1},B={id:'b',name:'Person B',slot:2},nobody={slug:null,profileId:null},asks=(slug,profileId)=>({slug,profileId});
