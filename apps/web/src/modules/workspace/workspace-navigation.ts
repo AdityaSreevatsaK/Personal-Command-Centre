@@ -15,7 +15,8 @@ export type RouteFocus=
  |Readonly<{view:'filter';filter:FestivalFilter}>
  |Readonly<{view:'apps';tab:ShortcutView;category:string|null}>
  |Readonly<{view:'profile';slug:string;range:WellnessRange}>
- |Readonly<{view:'prompt';id:string;editing:boolean}|{view:'new-prompt'}>;
+ // One note or prompt, its form, or the form for a new one.
+ |Readonly<{view:'record';id:string;editing:boolean}|{view:'new-record'}>;
 const desks:Readonly<Record<Category,string>>={karnataka:'karnataka',national:'national',international:'international',politics:'politics',economy:'economy',technology:'technology',ai_ml:'ai-ml',sport:'sport'};
 const filters:Readonly<Record<FestivalFilter,string>>={major:'major',hindu:'hindu',other:'other',holiday:'holidays',all:'all'};
 const tabs:readonly ShortcutView[]=['all','favourites','recent','entertainment','engineering'];
@@ -48,9 +49,9 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
  }
  if(id==='calendar'&&second==='day'){const filter=named(filters,first);return filter&&third!==undefined&&calendarDate(third)?{view:'day',date:third,filter}:null;}
  if(third!==undefined)return null;
- if(id==='prompts'){
-  if(first==='new')return second===undefined?{view:'new-prompt'}:null;
-  return addressPart(first)&&(second===undefined||second==='edit')?{view:'prompt',id:first,editing:second!==undefined}:null;
+ if(id==='notes'||id==='prompts'){
+  if(first==='new')return second===undefined?{view:'new-record'}:null;
+  return addressPart(first)&&(second===undefined||second==='edit')?{view:'record',id:first,editing:second!==undefined}:null;
  }
  if(id==='productivity'){
   if(first==='today')return second===undefined?{view:'today'}:null;
@@ -75,8 +76,8 @@ function focusSegments(id:string,focus:RouteFocus):string[]{
   case 'list':return focus.status==='all'?[focus.kind+'s']:[focus.kind+'s',focus.status];
   case 'filter':return [filters[focus.filter]??''];
   case 'apps':return [...(focus.tab==='all'&&focus.category!==null?[]:[focus.tab]),...(focus.category===null?[]:['category',focus.category])];
-  case 'prompt':return focus.editing?[focus.id,'edit']:[focus.id];
-  case 'new-prompt':return ['new'];
+  case 'record':return focus.editing?[focus.id,'edit']:[focus.id];
+  case 'new-record':return ['new'];
   case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(focus.range==='all'||!hasPeriod(id)?[]:[focus.range+'-days'])];
  }
 }

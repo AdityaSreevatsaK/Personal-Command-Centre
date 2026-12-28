@@ -1,4 +1,4 @@
-import React,{memo,useEffect,useState,useSyncExternalStore} from 'react';
+import React,{memo,useEffect,useLayoutEffect,useState,useSyncExternalStore} from 'react';
 import {bodyBytes,LIBRARY_LIMITS,type LibraryKind} from '../../../../../packages/shared-core/private-library';
 import {plainText,plainTitle} from '../../../../../packages/shared-core/formatted-text';
 import {HomeIcon} from '../workspace/HomeIcon';
@@ -11,11 +11,11 @@ const words:Readonly<Record<LibraryKind,Readonly<{one:string;many:string;add:str
  note:{one:'note',many:'notes',add:'New note',body:'Note'},
  prompt:{one:'prompt',many:'prompts',add:'New prompt',body:'Prompt'}
 };
-// Where the address says the visitor is, for a library whose records have addresses of their own.
-// Without one, the page itself remembers which record is open.
+// Where the address says the visitor is, and how to go elsewhere.
 export type LibraryPlace=Readonly<{
  id:string|null;       // the record to show, or null for the list
  editing:boolean;      // the draft belongs to this address, so its form is shown
+ opening:boolean;      // the form of this address waits for the current text
  listHref:string;
  itemHref:(id:string)=>string;
  toList:(event:React.MouseEvent<HTMLAnchorElement>)=>void;
@@ -91,49 +91,48 @@ function Missing({library,place,locked}:{library:Library;place:LibraryPlace;lock
   <p className="lib-muted">{locked?'It cannot be opened with the current encryption key. Nothing has been deleted.':'It may have been deleted, or the address may be incomplete.'}</p>
   <a className="ws-view lib-back" href={place.listHref} onClick={place.toList}>Back to all {many}</a></div>;
 }
-function Detail({library,item,busy,place,draft}:{library:Library;item:OpenItem;busy:boolean;place:LibraryPlace|undefined;draft:Draft|null}){
+function Detail({library,item,busy,place,draft}:{library:Library;item:OpenItem;busy:boolean;place:LibraryPlace;draft:Draft|null}){
  const [deleting,setDeleting]=useState(false),[original,setOriginal]=useState(false);
  const held=busy||draft!==null;
  const {content}=item,title=content.title||untitled(library.kind),name=plainTitle(title);
  return <article className="lib-panel lib-detail" aria-label={name}>
-  {place?<><a className="ws-view lib-back" href={place.listHref} onClick={place.toList}>Back to all {words[library.kind].many}</a>
-   <div className="lib-heading"><h3 tabIndex={-1}><FormattedTitle text={title}/></h3><button type="button" className="lib-edit" aria-label={'Edit '+words[library.kind].one} title={'Edit '+words[library.kind].one} disabled={busy||draft!==null&&draft.id!==item.id} onClick={()=>place.edit(item.id)}><HomeIcon name="edit"/></button></div></>
-   :<><button type="button" className="lib-back" onClick={()=>library.open(null)}>Back to all {words[library.kind].many}</button>
-   <h3><FormattedTitle text={title}/></h3></>}
+  <a className="ws-view lib-back" href={place.listHref} onClick={place.toList}>Back to all {words[library.kind].many}</a>
+  <div className="lib-heading"><h3 tabIndex={-1}><FormattedTitle text={title}/></h3><button type="button" className="lib-edit" aria-label={'Edit '+words[library.kind].one} title={'Edit '+words[library.kind].one} disabled={busy||draft!==null&&draft.id!==item.id} onClick={()=>place.edit(item.id)}><HomeIcon name="edit"/></button></div>
   <p className="lib-muted">{content.pinned?'Pinned · ':''}Updated {formatPlannerInstant(item.updatedAt)}</p>
   {content.tags.length>0&&<ul className="lib-tags" aria-label="Tags">{content.tags.map(tag=><li key={tag}>{tag}</li>)}</ul>}
   {content.body&&<label className="lib-original"><input type="checkbox" role="switch" checked={original} onChange={event=>setOriginal(event.target.checked)}/> Show original text</label>}
   {original?<div className="lib-body lib-raw">{content.body}</div>:<div className="lib-body"><FormattedText text={content.body}/></div>}
-  {deleting?<div className="lib-actions"><span>Delete this {words[library.kind].one} for good?</span><button type="button" className="lib-danger" disabled={held} onClick={()=>{setDeleting(false);(place??library).remove(item);}}>Delete</button><button type="button" onClick={()=>setDeleting(false)}>Keep it</button></div>
-   :<div className="lib-actions">{!place&&<button type="button" className="lib-primary" disabled={busy} onClick={()=>library.edit(item)}>Edit</button>}<CopyButton text={content.body} name={name}/><button type="button" disabled={held} onClick={()=>library.pin(item)}>{content.pinned?'Unpin':'Pin'}</button><button type="button" disabled={held} onClick={()=>setDeleting(true)}>Delete</button></div>}
+  {deleting?<div className="lib-actions"><span>Delete this {words[library.kind].one} for good?</span><button type="button" className="lib-danger" disabled={held} onClick={()=>{setDeleting(false);place.remove(item);}}>Delete</button><button type="button" onClick={()=>setDeleting(false)}>Keep it</button></div>
+   :<div className="lib-actions"><CopyButton text={content.body} name={name}/><button type="button" disabled={held} onClick={()=>library.pin(item)}>{content.pinned?'Unpin':'Pin'}</button><button type="button" disabled={held} onClick={()=>setDeleting(true)}>Delete</button></div>}
  </article>;
 }
-export function LibraryPage({library,place}:{library:Library;place?:LibraryPlace}){
+export function LibraryPage({library,place}:{library:Library;place:LibraryPlace}){
  const reading=useSyncExternalStore(library.reading.subscribe,library.reading.getSnapshot);
- const {openId:remembered,draft,write}=useSyncExternalStore(library.editing.subscribe,library.editing.getSnapshot);
+ const {draft,write}=useSyncExternalStore(library.editing.subscribe,library.editing.getSnapshot);
  const [query,setQuery]=useState(''),[tag,setTag]=useState<string|null>(null);
- useEffect(()=>{library.reading.load();return library.reading.cancel;},[library]);
+ // In a layout effect, so that the address above this page already sees the list as being read again.
+ useLayoutEffect(()=>{library.reading.load();return library.reading.cancel;},[library]);
  const text=words[library.kind],{data,pending,failure}=reading;
  const busy=write!==null&&['sending','unconfirmed','checking'].includes(write.phase);
- const openId=place?place.id:remembered,drafting=draft!==null&&(place?.editing??true);
- const status=<><WriteStatus library={library} write={write} drafting={drafting}/>{place&&draft&&!drafting&&<Unfinished key={draft.id} library={library} draft={draft} busy={busy} resume={place.resume}/>}</>;
+ const openId=place.id,drafting=draft!==null&&place.editing;
+ const status=<><WriteStatus library={library} write={write} drafting={drafting}/>{draft&&!drafting&&<Unfinished key={draft.id} library={library} draft={draft} busy={busy} resume={place.resume}/>}</>;
  // Typed text outranks the list: it stays on screen whatever the last read said.
  if(draft&&drafting)return <div className="lib">{status}<Editor key={draft.id} library={library} draft={draft} busy={busy} changed={write?.phase==='changed'}/></div>;
  if(!data)return <div className="lib">{status}<div className="lib-panel"><p role="status">{pending?(failure?'Still trying to load your '+text.many+'…':'Loading your '+text.many+'…'):'Your '+text.many+' couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.'}</p>{!pending&&<button type="button" onClick={library.reading.load}>Try again</button>}</div></div>;
  if(!data.available)return <div className="lib">{status}<div className="lib-panel"><h3>Not set up yet</h3><p className="lib-muted" role="status">Private {text.many} are not switched on for this site, so nothing is loaded or saved here. The rest of Taiyou Home works as usual.</p><button type="button" disabled={pending} onClick={library.reading.load}>Check again</button></div></div>;
  const stale=staleNotice(reading,'earlier'),readable=data.items.filter(isOpen),unreadable=data.items.length-readable.length;
- const open=readable.find(item=>item.id===openId),missing=place!==undefined&&openId!==null&&!open;
- if(missing&&pending)return <div className="lib">{status}<div className="lib-panel"><p role="status">Loading your {text.many}…</p></div></div>;
+ const open=readable.find(item=>item.id===openId),missing=openId!==null&&!open;
+ if(pending&&(missing||place.opening))return <div className="lib">{status}<div className="lib-panel"><p role="status">Loading your {text.many}…</p></div></div>;
  const tags=allTags(data.items),activeTag=tag!==null&&tags.includes(tag)?tag:null,found=findItems(data.items,query,activeTag);
  return <div className="lib">{status}
   {stale&&<div className="lib-notice"><p>{stale}</p>{!pending&&<button type="button" onClick={library.reading.load}>Try again</button>}</div>}
-  {open?<Detail key={open.id} library={library} item={open} busy={busy} place={place} draft={draft}/>:place&&missing?<Missing library={library} place={place} locked={data.items.some(item=>item.id===openId)}/>:<>
-   <div className="lib-tools"><input type="search" aria-label={'Search '+text.many} placeholder={'Search '+text.many} value={query} onChange={event=>setQuery(event.target.value)}/><button type="button" className="lib-primary" disabled={busy||draft!==null} onClick={place?.create??library.create}>{text.add}</button></div>
+  {open?<Detail key={open.id} library={library} item={open} busy={busy} place={place} draft={draft}/>:missing?<Missing library={library} place={place} locked={data.items.some(item=>item.id===openId)}/>:<>
+   <div className="lib-tools"><input type="search" aria-label={'Search '+text.many} placeholder={'Search '+text.many} value={query} onChange={event=>setQuery(event.target.value)}/><button type="button" className="lib-primary" disabled={busy||draft!==null} onClick={place.create}>{text.add}</button></div>
    {tags.length>0&&<div className="lib-filter" role="group" aria-label="Filter by tag">{tags.map(name=><button key={name} type="button" aria-pressed={activeTag===name} onClick={()=>setTag(activeTag===name?null:name)}>{name}</button>)}</div>}
    {unreadable>0&&<p className="lib-notice" role="alert">{unreadable} saved {unreadable===1?text.one+' cannot':text.many+' cannot'} be opened with the current encryption key. Nothing has been deleted.</p>}
    {found.length===0?(readable.length>0||unreadable===0)&&<div className="lib-panel"><p className="lib-muted">{readable.length===0?'No '+text.many+' yet.':'Nothing matches your search.'}</p></div>
     :<ul className="lib-grid">{found.map(item=>{const title=item.content.title||untitled(library.kind),inside=<><strong><FormattedTitle text={title} links={false}/></strong><Preview body={item.content.body}/><span className="lib-muted">{item.content.pinned?'Pinned · ':''}{formatPlannerInstant(item.updatedAt)}{item.content.tags.length>0?' · '+item.content.tags.join(', '):''}</span></>;return <li key={item.id} className="lib-card" data-pinned={item.content.pinned}>
-      {place?<a className="lib-open" href={place.itemHref(item.id)}>{inside}</a>:<button type="button" className="lib-open" onClick={()=>library.open(item.id)}>{inside}</button>}
+      <a className="lib-open" href={place.itemHref(item.id)}>{inside}</a>
       {library.kind==='prompt'&&<CopyButton text={item.content.body} name={plainTitle(title)}/>}
      </li>;})}</ul>}
   </>}
