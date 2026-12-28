@@ -3,7 +3,7 @@ const test=require('node:test'),a=require('node:assert/strict'),fs=require('node
 const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox,MAX_PRIVATE_RECORD_BYTES}=require('../.build/apps/api/src/core/private-records');
 const {createBillsRoute}=require('../.build/apps/api/src/modules/library/bills-route');
-const model=require('../.build/apps/web/src/modules/bills/bills-model'),{createBills,SETTLED_MS,withoutOldFinance}=require('../.build/apps/web/src/modules/bills/bills-client');
+const model=require('../.build/apps/web/src/modules/bills/bills-model'),{createBills,withoutOldFinance}=require('../.build/apps/web/src/modules/bills/bills-client'),{SETTLED_MS}=require('../.build/apps/web/src/core/settle-write');
 const {BILL_LIMITS,BILLS_PATH,billCounts,billsDocument,decodeBillCounts,decodeBills,documentBytes,looksLikeCardNumber,nextBillDate}=require('../.build/packages/shared-core/bills');
 const {ReadError}=require('../.build/apps/web/src/core/scoped-read');
 const {createHiddenFestivalsRoute}=require('../.build/apps/api/src/modules/library/hidden-festivals-route'),{createLibraryRoute}=require('../.build/apps/api/src/modules/library/library-route');
@@ -93,12 +93,14 @@ test('Paid moves on by one date, and Undo puts the bill back exactly',async t=>{
 });
 test('an Undo that fails is offered again, and it applies once however often it is sent',async t=>{
  const {call}=await fixture(t);await call('POST','',{content:doc(bill('rent','2026-12-31'))});
- let status=0,late=null,now=NOW;const serve=async(method,...rest)=>{if(method==='GET'||!status)return call(method,...rest);if(status===504)late=()=>call(method,...rest);return {status,text:'{}'};},revision=async()=>(await call('GET')).data.revision;
- const {bills,load,doc:shown,phase}=tab(t,serve,undefined,()=>now),offered=()=>bills.notice.getSnapshot().undo;await load();const before=shown();
+ let status=0,late=null,now=0;t.mock.method(performance,'now',()=>now);const serve=async(method,...rest)=>{if(method==='GET'||!status)return call(method,...rest);if(status===504){now+=SETTLED_MS;late=()=>call(method,...rest);}return {status,text:'{}'};},revision=async()=>(await call('GET')).data.revision;
+ const {bills,load,doc:shown,phase}=tab(t,serve),offered=()=>bills.notice.getSnapshot().undo;await load();const before=shown();
  a.equal(await bills.change(d=>model.remove(d,'rent'),say),true);
  status=400;a.equal(await bills.undo(),false);a.deepEqual([phase(),offered(),shown().bills.length],['refused',true,0]);
- // No answer, and nothing stored after the wait. It arrives after all, before the second try.
+ // No answer, and nothing stored after the wait, which begins when the answer is given up and not when it was
+ // sent. It arrives after all, before the second try.
  status=504;const second=bills.undo();for(let i=0;i<200&&phase()!=='unconfirmed';i++)await new Promise(r=>setTimeout(r,5));a.equal(offered(),false,'not while it is open');
+ bills.check();for(let i=0;i<200&&phase()!=='unconfirmed';i++)await new Promise(r=>setTimeout(r,5));a.equal(phase(),'unconfirmed','too early to say that it was not saved');
  now+=SETTLED_MS;bills.check();a.equal(await second,false);a.deepEqual([phase(),offered()],['refused',true]);
  status=0;await late();a.equal(await revision(),3);a.equal(await bills.undo(),true);a.deepEqual([phase(),offered(),await revision()],['saved',false,3]);a.deepEqual(shown(),before);
  // A change that is not an Undo offers nothing when it fails.
@@ -182,6 +184,7 @@ test('a festival that could not be saved goes back and says so, and a lost answe
  const again=async()=>{page.net.cut=true;page.set('onam',true);a.equal(page.now().failed.size,0);await page.until(()=>page.now().failed.size===1);page.net.cut=false;return page.now().failed.get('onam');};
  a.match(await again(),/may not be saved/);
  const other=festivals(t,f);await other.load();other.set('diwali',true);await new Promise(r=>setTimeout(r,60));await page.load();
+ a.equal(page.now().failed.get('onam'),'Not saved. Try again.','the newer list settles it');
  a.match(await again(),/^Not saved: the server could not be reached/);a.equal(page.writes.length,2);
 });
 test('hidden festivals and bills share a table without touching each other, and an older server only refuses the list',async t=>{

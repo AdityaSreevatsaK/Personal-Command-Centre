@@ -3,6 +3,7 @@
 import React,{useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties} from 'react';
 import {wellnessToday,type Medicine,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview} from '../../../../api/src/modules/health/wellness';
 import {workspaceHref} from '../workspace/workspace-navigation';
+import {useWhileShown} from '../workspace/route-focus';
 import type {WellnessClient} from './wellness-client';
 import {addDays,formatDay,type Own} from './wellness-series';
 import {countPages,ownRangesLine,PAGE,visitDatesError,visitMedicines,visitReport,type Piece,type Topic} from './doctor-visit';
@@ -64,7 +65,7 @@ function Visit({client,profileId,own,today,version,attempt,retry,saving}:{client
   <div className="visit-result">{failure&&<Failed reason={failure} retry={retry}/>}{!read?!failure&&<Loading/>:!error&&(nothing?<p className="wellness-hint">Choose something to include.</p>:ready&&<Paper days={days.data!.days} own={own} medicines={medicines} from={from} to={to} topics={topics} name={name.trim()} questions={questions}/>)}</div></div>;
 }
 export function DoctorVisitPage({client}:{client:WellnessClient}){
- const {profileId,version,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),retry=()=>setAttempt(n=>n+1);
+ const {profileId,version:newest,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),version=useWhileShown(newest),[attempt,setAttempt]=useState(0),retry=()=>{client.forget();setAttempt(n=>n+1);};
  const overview=useReading<WellnessOverview>(client.overview,'profiles',version,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[],selected=profiles.find(p=>p.id===profileId)??profiles[0]??null;
  if(overview.data?.state==='unavailable')return <WellnessUnavailable retry={retry}/>;
  return <div className="wellness"><header className="wellness-head"><div><h2>Doctor visit</h2><p>Your own records on a sheet to print and take with you</p></div></header>
