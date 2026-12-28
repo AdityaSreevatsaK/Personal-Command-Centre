@@ -40,7 +40,9 @@
 .pcc-workspace a.home-destination:hover{background:var(--pale)}.home-destination:is(:hover,:focus-visible) span{background:var(--accent);color:var(--accent-ink)}
 
 /* Cards share one surface, one heading style and one row rhythm. */
-.pcc-workspace{--warm:#97402a;--warm-soft:#97402a17;--line:color-mix(in srgb,var(--subtext) 75%,var(--surface))}.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]){--warm:#f4b59c;--warm-soft:#f4b59c1f}
+.pcc-workspace{--warm:#97402a;--warm-soft:#97402a17;--done:#1c7238;--line:color-mix(in srgb,var(--subtext) 75%,var(--surface))}.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]){--warm:#f4b59c;--warm-soft:#f4b59c1f;--done:#97e6a0}
+/* The green box that finishes a task, here and in the planner. Each place gives it its size. */
+.done-box{display:grid;place-items:center;border:2px solid var(--done);border-radius:9px;background:color-mix(in srgb,var(--done) 14%,var(--surface));color:var(--done)}
 .home-row{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--home-gap)}
 .home-column{display:flex;flex-direction:column;gap:var(--home-gap);min-width:0}
 /* Two columns that stack on their own: what is due and News, then weather, festivals and apps.
