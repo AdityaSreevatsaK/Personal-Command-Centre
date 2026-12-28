@@ -1,7 +1,7 @@
 import type {ModuleHandler} from '../../core/application';
 import {CALENDAR_DAYS,type CalendarData} from '../../../../../packages/shared-core/calendar';
 import {readCalendarFeed} from './ics';
-const TIMEOUT=5000,MAX_BYTES=2*1024*1024,FRESH=2*60000,DAY=86400000,IST=330*60000;
+const TIMEOUT=5000,MAX_BYTES=8*1024*1024,FRESH=2*60000,DAY=86400000,IST=330*60000;
 // Only Google's own secret iCal address. The whole address is a credential, so
 // it is never logged, returned or put in an error.
 const ADDRESS=/^https:\/\/calendar\.google\.com\/calendar\/ical\/[A-Za-z0-9._%+-]{1,256}\/private-[a-f0-9]{16,64}\/basic\.ics$/;
