@@ -72,9 +72,11 @@ On the owner-primary mount the server uses these D1 round trips. A session check
 |---|---|---|---|
 | Save, star, import or undo | 3 | 2 | 5 |
 | `getApplications`, directory or shortcuts read | 3 | 1 | 4 |
+| Link icons read | 3 | 1 | 4 |
 | `/launcher/scope` | 1 | 1 | 2 |
 
 - A write is checked after its body has arrived and its snapshot is read, inside its transaction by the `CHECK` guards, and once more before release. The transaction ends by reading back the snapshot and receipt it stored. If its answer is lost, one separate read settles the outcome; the write is never repeated.
+- A link icons read asks whether its optional table exists only after the read has failed, so without that table it takes 5.
 - `/launcher/scope` returns a fixed value, so one statement proves that the session, owner scope, write authority and directory record are current. It does not validate the directory's contents; every directory read still does.
 
 For the whole action in the browser, these are the D1 trips that must finish one after another. Trips made at the same time count as one. "Before" is `master` at `16009ce`.

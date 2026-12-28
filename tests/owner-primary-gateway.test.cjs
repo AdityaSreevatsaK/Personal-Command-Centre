@@ -147,7 +147,7 @@ test('link icons: optional table, owner-only writes, image bytes only, exact-add
  f.db().exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0015_gateway_link_icons.sql'),'utf8'));
  const saved={available:true,icons:[{linkId:link.id,icon:good}]};
  a.deepEqual(await call('icons','PUT',{icons:[{linkId:link.id,icon:good},{linkId:'no-such-link',icon:good}]}),saved);
- a.deepEqual(await call('icons'),{scope,...saved});
+ const before=f.batches();a.deepEqual(await call('icons'),{scope,...saved});a.equal(f.batches()-before,1,'the table is asked for only after a failed read');
  a.equal((await f.call('icons','PUT',{icons:[{linkId:link.id,icon:uri('image/png','<svg/>')}]})).status,400);
  a.equal((await call('directory')).writeAdmission,'clear');
  a.deepEqual(await call('icons','PUT',{icons:[{linkId:link.id,icon:null}]}),{available:true,icons:[]});
