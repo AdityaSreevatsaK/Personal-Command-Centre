@@ -482,6 +482,7 @@ test('Pages ordinary policy and saved reference recover committed lost acknowled
 if(process.env.PCC_REVIEWED_CHROMIUM)test('built React Pages ordinary task and goal CRUD persists across reload; migration stays gated',{timeout:120000},async t=>{
  const {browserDashboard}=await import('../scripts/pages-dashboard-browser.mjs');
  const f=await fixture(t,true,true,true);ordinaryTasksFixture(f);
+ f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0016_bill_records.sql'),'utf8'));f.env.PCC_PRIVATE_DATA_KEY='ab'.repeat(32);
  await browserDashboard(f,cookie,{productivity:true});
 });
 

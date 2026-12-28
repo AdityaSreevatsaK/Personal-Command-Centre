@@ -89,7 +89,8 @@ function readDays(text:string,now:IstNow):readonly Day[]{
  each(LEAD+'(\\d{1,2})[/.-](\\d{1,2})[/.-](20\\d\\d)',match=>push(match,real(Number(match[4]),Number(match[3]),Number(match[2])),true));
  each('(?:on|by|due|due on|due by)\\s+(\\d{1,2})/(\\d{1,2})',match=>push(match,coming(Number(match[2]),Number(match[1]),now.date),true));
  each(LEAD+'(20\\d\\d)-(\\d\\d)-(\\d\\d)',match=>push(match,real(Number(match[2]),Number(match[3]),Number(match[4])),true));
- each('next week|this weekend',match=>push(match,match[0].toLowerCase()==='next week'?add(now.date,7-(weekday(now.date)+6)%7):add(now.date,(6-weekday(now.date)+7)%7),false));
+ // On a Sunday "this weekend" is that very day.
+ each('next week|this weekend',match=>{const today=weekday(now.date);push(match,add(now.date,match[0].toLowerCase()==='next week'?7-(today+6)%7:today===0?0:6-today),false);});
  // Where two rules read the same words, the longer reading wins.
  const covers=(a:Day,b:Day)=>a.start<=b.start&&a.end>=b.end,size=(x:Day)=>x.end-x.start;
  return found.sort((a,b)=>a.start-b.start||b.end-a.end).filter((item,index,all)=>!all.some((other,n)=>n!==index&&covers(other,item)&&(size(other)>size(item)||n<index)));

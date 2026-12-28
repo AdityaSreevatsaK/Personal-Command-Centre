@@ -44,7 +44,7 @@ After "Check again", and after a save that failed, the focus moves to the messag
 
 Before 27 December 2026 "no record" was never taken as an answer. A save that had not reached the database left the page read-only until it was reloaded.
 
-While changes are locked, the page shows one message with at most one button, and the shortcuts' own message is left out. Once changes are possible again, a message about the last change no longer hides the shortcuts' message or "Refresh directory". The message stays at the top of the screen while the page is scrolled, so it is also seen by someone editing further down. One that neither ends by itself nor offers a button has "Close". If another save is just finishing when the page is read, the list is read again after 1.5, 6.5 and 21.5 seconds before anything is said.
+While changes are locked, the page shows one message with at most one button, and the shortcuts' own message is left out. A refresh that fails leaves the applications, and what is typed in the editor, on the page and says that they were not refreshed. Once changes are possible again, a message about the last change no longer hides the shortcuts' message or "Refresh directory". The message stays at the top of the screen while the page is scrolled, so it is also seen by someone editing further down. One that neither ends by itself nor offers a button has "Close". If another save is just finishing when the page is read, the list is read again after 1.5, 6.5 and 21.5 seconds before anything is said.
 
 #### How late a save can be stored
 "Not saved" must stay true, so every save has an end after which it is stored no more:

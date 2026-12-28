@@ -39,20 +39,22 @@ const dueChoices=[['today','Today'],['tomorrow','Tomorrow'],['pick','Pick a date
 export function QuickAddTask({port,now,usual,onSaved}:{port:QuickAdd;now:number;usual:QuickAddDue;onSaved:()=>void}){
  const state=useSyncExternalStore(port.subscribe,port.getSnapshot),{phase,saved}=state;
  const typed=useTypedTask(),{text:title,task}=typed,[choice,setChoice]=useState(usual),[picked,setPicked]=useState('');
- const field=useRef<HTMLInputElement>(null),seen=useRef(saved),sent=useRef(false);
+ const field=useRef<HTMLInputElement>(null),seen=useRef(saved),sent=useRef(false),since=useRef(now);
  // A task being typed keeps the day it shows.
  useEffect(()=>{if(!title)setChoice(usual);},[usual]);
+ // `since` is when this task was begun or its day was pressed: "Tomorrow" stays the day it meant then,
+ // also when it is sent after midnight.
  // The search box saves through the same port, so only what was sent from here is cleared.
  useEffect(()=>{if(phase==='refused')sent.current=false;},[phase]);
  useEffect(()=>{if(seen.current===saved)return;seen.current=saved;onSaved();if(!sent.current)return;sent.current=false;typed.type('');setChoice(usual);setPicked('');field.current?.focus();},[saved,onSaved,typed.type,usual]);
  const locked=phase==='saving'||phase==='checking'||phase==='unconfirmed';
- const command=(at:number)=>task.when?typedTaskCommand(task,at):quickAddCommand(title,choice,picked,at),ready=task.when?task.title!=='':command(now)!==null;
+ const command=(at:number)=>task.when?typedTaskCommand(task,at):quickAddCommand(title,choice,picked,at,null,since.current),ready=task.when?task.title!=='':command(now)!==null;
  return <form className="home-quick" aria-label="Quick add task" onSubmit={event=>{event.preventDefault();if(locked)return;
   // The page clock can lag after sleep, so "today" is worked out again when it is sent.
   const at=Date.now(),fresh=command(at);if(fresh){sent.current=true;port.submit(fresh);}
   else if(task.when)typed.readAgain();}}>
-  <div className="home-quick-row"><span className="home-quick-mark"><HomeIcon name="plus"/></span><input ref={field} aria-label="New task" placeholder="Add a task" maxLength={200} autoComplete="off" value={title} readOnly={locked} onChange={event=>typed.type(event.target.value)}/><button type="submit" className="home-quick-add" disabled={!ready||locked}>{phase==='saving'?'Adding…':'Add'}</button></div>
-  <div className="home-quick-due" role="group" aria-label="Due date, optional"><TypedDate typed={typed} locked={locked} chosen={()=>field.current?.focus()}/>{task.when?<span className="typed-preview">{task.title?<>Adds “{task.title}”.</>:'Add a few words to name the task.'}{task.note?' '+task.note:''}</span>:<>{dueChoices.map(([id,label])=><button key={id} type="button" aria-pressed={choice===id} disabled={locked} onClick={()=>setChoice(choice===id?'none':id)}>{label}</button>)}{choice==='pick'&&<input type="date" aria-label="Due date" min={plannerToday(now)} max="2099-12-31" value={picked} disabled={locked} onChange={event=>setPicked(event.target.value)}/>}{task.note&&<span className="typed-preview">{task.note}</span>}</>}</div>
+  <div className="home-quick-row"><span className="home-quick-mark"><HomeIcon name="plus"/></span><input ref={field} aria-label="New task" placeholder="Add a task" maxLength={200} autoComplete="off" value={title} readOnly={locked} onChange={event=>{if(!title)since.current=Date.now();typed.type(event.target.value);}}/><button type="submit" className="home-quick-add" disabled={!ready||locked}>{phase==='saving'?'Adding…':'Add'}</button></div>
+  <div className="home-quick-due" role="group" aria-label="Due date, optional"><TypedDate typed={typed} locked={locked} chosen={()=>field.current?.focus()}/>{task.when?<span className="typed-preview">{task.title?<>Adds “{task.title}”.</>:'Add a few words to name the task.'}{task.note?' '+task.note:''}</span>:<>{dueChoices.map(([id,label])=><button key={id} type="button" aria-pressed={choice===id} disabled={locked} onClick={()=>{since.current=Date.now();setChoice(choice===id?'none':id);}}>{label}</button>)}{choice==='pick'&&<input type="date" aria-label="Due date" min={plannerToday(now)} max="2099-12-31" value={picked} disabled={locked} onChange={event=>setPicked(event.target.value)}/>}{task.note&&<span className="typed-preview">{task.note}</span>}</>}</div>
   {typed.lapsed&&<p className="home-quick-status" role="alert">{LAPSED}</p>}
   <QuickAddStatus port={port}/>
  </form>;
@@ -61,13 +63,13 @@ export function QuickAddTask({port,now,usual,onSaved}:{port:QuickAdd;now:number;
 // The first festival leads with its picture, or with the drawn rangoli without one.
 export function Festivals({festivals,now,image,pending,allHidden}:{allHidden:boolean;festivals:readonly UpcomingFestival[];now:number;image?:((festival:Festival)=>string|null)|undefined;pending:boolean}){
  const next=festivals[0],{ref,hold}=useSteadyHeight('festivals',!next&&pending,next!==undefined&&!pending);
- if(allHidden)return <section className="home-panel home-festivals home-festivals-none" aria-label="Upcoming festivals"><h3>Festivals</h3><p>All the coming festivals are hidden from the homepage. The Festivals page still lists them and can show them here again.</p><p className="home-festival-foot"><a href={workspaceHref('calendar')!}>All festivals</a></p></section>;
+ if(allHidden)return <section className="home-panel home-festivals home-festivals-none" aria-label="Upcoming festivals"><h3>Festivals</h3><p>All the coming festivals are hidden from the homepage. The Festivals page still lists them and can show them here again.</p><p className="home-festival-foot"><a href={workspaceHref('calendar')!}>Festivals</a></p></section>;
  if(!next)return pending?<div {...hold} className="home-panel home-festivals home-festivals-wait" aria-hidden="true"/>:null;
  const picture=image?.(next.festival)??null;
  return <section ref={ref} className="home-panel home-festivals" aria-label="Upcoming festivals"><div className="home-festival home-hit" data-picture={picture!==null}>{picture?<Picture className="home-festival-picture" src={picture}/>:<Rangoli/>}
    <div className="home-festival-text"><h3>{next.days===0?'Today is':'Next festival'}</h3><p className="home-festival-name"><a className="home-stretch" href={festivalHref(next.festival)}><FestivalNames names={[next.title]}/></a></p><p className="home-festival-date"><time dateTime={next.festival.date}>{festivalDay(next.festival.date,now)}</time></p><p className="home-countdown">{countdown(next.days)}</p><p className="home-festival-detail">{festivalDetail(next.festival)[1]}</p>{next.sameDay.length>0&&<small>Also <FestivalNames names={next.sameDay}/></small>}</div></div>
   {festivals.length>1&&<ul className="home-festival-more">{festivals.slice(1).map(({festival,title,days,sameDay})=><li key={festival.id} className="home-hit"><span className="home-date-tile" aria-hidden="true"><Picture className="home-date-picture" src={image?.(festival)}/><b>{dayNumber(festival.date)}</b>{month(festival.date)}</span><span><strong><a className="home-stretch" href={festivalHref(festival)}><FestivalNames names={[title]}/></a></strong><small>{festivalDay(festival.date,now)}{sameDay.length>0&&<> · also <FestivalNames names={sameDay}/></>}</small></span><small className="home-festival-days">{countdown(days)}</small></li>)}</ul>}
-  <p className="home-festival-foot"><small>Regional dates can vary</small><a href={workspaceHref('calendar')!}>All festivals</a></p></section>;
+  <p className="home-festival-foot"><small>Regional dates can vary</small><a href={workspaceHref('calendar')!}>Festivals</a></p></section>;
 }
 
 export function NewsBriefing({port,reading,refreshing,troubled,now}:{port:PublicNews;reading:Reading<View>;refreshing:NewsRefresh;troubled:boolean;now:number}){

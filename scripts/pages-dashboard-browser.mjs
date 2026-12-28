@@ -60,7 +60,8 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
     const gatewayMutation=gateway&&/^(POST|PATCH|DELETE|PUT)$/.test(method)&&/^\/api\/v1\/launcher\/(?:(?:categories|links)(?:\/[A-Za-z0-9_-]{1,128})?|shortcuts(?:\/reconcile)?|reconcile|import(?:\/rollback)?)$/.test(canonicalPath)&&!url.search&&req.headers.origin===local;
     const newsRefresh=briefing&&method==='POST'&&canonicalPath==='/api/v1/intelligence/v2'&&!url.search&&req.headers.origin===local;
     const preferenceMutation=method==='PATCH'&&canonicalPath==='/api/v1/preferences'&&!url.search&&req.headers.origin===local;
-    const mutation=taskMutation||gatewayMutation||newsRefresh||preferenceMutation;
+    const billMutation=productivity&&method==='PATCH'&&canonicalPath==='/api/v1/library/bills'&&!url.search&&req.headers.origin===local;
+    const mutation=taskMutation||gatewayMutation||newsRefresh||preferenceMutation||billMutation;
     if(url.origin!==local||(method!=='GET'&&!mutation)){res.writeHead(405).end();return;}
     // A server failure at the synthetic boundary, to exercise retries and the last good summary.
     if(failPriorities>0&&url.pathname==='/api/v1/productivity/getDailyPriorities'){failPriorities--;res.writeHead(503).end();return;}
@@ -344,8 +345,10 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    console.log('PCC_PRODUCTIVITY_LOCAL_FILTER_GETS=0 mobile_width=390');
    const beforeSave=apiReads.length;await button('Edit',task);await title(edited);await button('Save changes');await until(()=>visible(edited,'open'));
    assert.deepEqual(apiReads.slice(beforeSave),Array(2).fill('/api/v1/session/getSessionScope'),'a planner save reads only the scope, before and after');
-   await button('Complete',edited);await until(()=>visible(edited,'complete'));
-   await segment('Goals');await button('Add goal');
+   await button('Complete',edited);await until(async()=>!(await visible(edited)));
+   // The planner opens on open items, so a finished one is found under Complete.
+   const finished=async()=>{await until(()=>b.run('('+section+')?.textContent.includes("0 open · 1 complete")'));await b.run('(()=>{const x=document.querySelector(".pd-filters select");x.value="complete";x.dispatchEvent(new Event("change",{bubbles:true}));return true})()');await until(()=>b.run('location.pathname==="/planner/tasks/complete"'));await until(()=>visible(edited,'complete'));};
+   await finished();await segment('Goals');await button('Add goal');
    await until(()=>b.run('('+section+')?.querySelector("fieldset:not(:disabled) legend")?.textContent==="New goal"'));
    await title(goal);await button('Create item');await until(()=>visible(goal,'open'));
    await button('Add milestone',goal);
@@ -359,22 +362,46 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await until(()=>b.run('('+milestone+')?.textContent.includes("Renamed milestone")'));
    await until(()=>b.run('!!(('+milestone+')?.querySelector("input:not(:disabled)"))'));await b.run('('+milestone+').querySelector("input").click();true');
    await until(()=>b.run('('+section+')?.textContent.includes("1 of 1 milestones complete")'));
-   await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await segment('Goals');await until(()=>visible(goal,'open'));
+   await b.call('Page.reload');await until(verified);await nav();await finished();await segment('Goals');await until(()=>visible(goal,'open'));
    await until(()=>b.run('('+milestone+')?.textContent.includes("Renamed milestone")&&('+milestone+').querySelector("input")?.checked===true'));
    await b.run('window.confirm=()=>true;true');await button('Remove milestone',goal);
    await until(()=>b.run('('+section+')?.textContent.includes("No milestones defined")'));
    // Confirmation override is isolated to synthetic browser test only.
    await b.run('window.confirm=()=>true;true');await button('Delete',goal);
    await until(async()=>!(await visible(goal))&&f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='goal' AND json_extract(payload,'$.deleted')=1").get().n===1);
-   await b.call('Page.reload');await until(verified);await nav();await until(()=>visible(edited,'complete'));await segment('Goals');await until(()=>b.run('('+section+')?.textContent.includes("No items on this page.")'));
+   await b.call('Page.reload');await until(verified);await nav();await finished();await segment('Goals');await until(()=>b.run('('+section+')?.textContent.includes("No items on this page.")'));
    const migration=await b.run('(()=>{const x='+section+';const d=[...x.querySelectorAll("details")].find(y=>y.querySelector("summary")?.textContent.includes("Import and export"));d.open=true;return d.textContent.includes("Import and rollback are not yet enabled for this workspace.")&&!Array.from(d.querySelectorAll("button")).some(y=>/^Import [0-9]/.test(y.textContent)&&!y.disabled)})()');
    assert.equal(migration,true);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM tx_receipt').get().n,9);
    assert.equal(f.db.prepare("SELECT COUNT(*) n FROM tx_source WHERE kind='task' AND json_extract(payload,'$.title')=? AND json_extract(payload,'$.status')='complete' AND revision=3").get(edited).n,1);
    // A separately bootstrapped signed tab must retain the route without Overview fetch.
    const beforeTabOverview=apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length;
-   const target=await b.call('Target.createTarget',{url:local+'/planner'});let tab;
-   try{tab=await cdp(port,target.targetId);await until(()=>tab.run('location.pathname==="/planner"&&document.title==="TH - Tasks and Goals"&&document.querySelector(".pcc-productivity")?.innerText.includes('+lit(edited)+')'));assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,beforeTabOverview);}
+   const target=await b.call('Target.createTarget',{url:local+'/planner/tasks'});let tab;
+   try{tab=await cdp(port,target.targetId);await until(()=>tab.run('location.pathname==="/planner/tasks"&&document.title==="TH - Tasks and Goals"&&document.querySelector(".pcc-productivity")?.innerText.includes('+lit(edited)+')'));assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,beforeTabOverview);}
    finally{tab?.close();await b.call('Target.closeTarget',{targetId:target.targetId}).catch(()=>{});}
+   // Presses a button, and what stands in its place as soon as the page has changed. The second press must do nothing.
+   const pressTwice=async(find,changed)=>{await until(()=>b.run('!!'+find));return b.run('(async()=>{const first='+find+';first.scrollIntoView({block:"center"});const {left,top,width,height}=first.getBoundingClientRect();first.click();for(let i=0;i<500&&!('+changed+');i++)await new Promise(r=>setTimeout(r,10));const next=document.elementFromPoint(left+width/2,top+height/2)?.closest("button");next?.click();await new Promise(r=>setTimeout(r,300));return next?.getAttribute("aria-label")??null})()');};
+   const strips='[...document.querySelectorAll(".pd-strip-title")].map(x=>x.textContent)';
+   await nav();await button('Add task');for(const name of ['Synthetic press one','Synthetic press two']){await title(name);await button('Capture task');await until(()=>visible(name,'open'));}await button('Close');
+   const [pressed,other]=await b.run(strips),beforePress=writes.length;
+   assert.equal(await pressTwice('document.querySelector(".pd-strip button[title=Complete]:not(:disabled)")','!'+strips+'.includes('+lit(pressed)+')'),'Complete: '+other,'the next task is not under the pointer');
+   assert.deepEqual([writes.length-beforePress,await visible(other,'open')],[1,true],'the second press completed another task');
+   // One payment only, although the same button stands there again.
+   const signed={Cookie:session},{csrf}=(await (await f.req('/api/v1/me','GET',signed)).json()).data,billsPath='/api/v1/library/bills',inDays=n=>new Date(Date.now()+19800000+n*86400000).toISOString().slice(0,10),due=inDays(2),bill={id:'synthetic-bill',name:'Synthetic bill',category:'Home',method:'bank',amount:45000,unit:'week',every:1,lastDay:false,start:due,due,decideDays:null,decidedFor:null,state:'active',note:'',paid:[]};
+   assert.equal((await f.req(billsPath,'POST',{...signed,Origin:f.config.origin,'X-CSRF-Token':csrf,'Content-Type':'application/json','Idempotency-Key':'synthetic-bill'},f.env,JSON.stringify({content:{bills:[bill],checkup:{on:false,due:inDays(90)}}}))).status,201);
+   const billDate='document.querySelector(".bill-row small")?.textContent';
+   await b.run('document.querySelector(".ws-navigation a[href=\'/bills\']").click();true');await until(()=>b.run('!!document.querySelector("#paid-synthetic-bill:not(:disabled)")'));
+   assert.equal(await pressTwice('document.querySelector("#paid-synthetic-bill")',billDate+'!=='+lit(await b.run(billDate))),'Paid: Synthetic bill');
+   const kept=(await (await f.req(billsPath,'GET',signed)).json()).data;assert.deepEqual([kept.revision,kept.content.bills[0].paid.length,kept.content.bills[0].due],[2,1,inDays(9)],'a double press recorded two payments');
+   await until(()=>b.run('!!document.querySelector("#paid-synthetic-bill:not(:disabled)")'));
+   // A focused planner view that is no longer shown reads nothing after a homepage change, and catches up once it is opened again.
+   const listReads=()=>apiReads.filter(path=>/\/(getTasks|getGoals|tasks|goals)$/.test(path)).length,later='Synthetic later task';
+   const home=async()=>{await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('location.pathname==="/"&&document.querySelector(".home-overview")?.dataset.overview==="ready"'));await quiet();};
+   const today=async()=>{await b.run('document.querySelector(".home-today .home-card-heading a").click();true');await until(()=>b.run('location.pathname==="/planner/today"'));await quiet();};
+   await home();await today();await home();const hidden=listReads();assert.ok(hidden>0);
+   await b.run('(()=>{const x=document.querySelector(".home-quick input[aria-label=\'New task\']");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(x,'+lit(later)+');x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');
+   await b.run('(()=>{const x=[...document.querySelectorAll(".home-quick-due button")].find(x=>x.textContent==="Today");if(x.ariaPressed!=="true")x.click();return true})()');await until(()=>b.run('!!document.querySelector(".home-quick-add:not(:disabled)")'));await b.run('document.querySelector(".home-quick-add").click();true');
+   await until(()=>b.run('document.querySelector(".home-today")?.textContent.includes('+lit(later)+')'));await quiet();assert.equal(listReads(),hidden,'a hidden planner read its lists again');
+   await today();assert.deepEqual([await visible(later,'open'),listReads()>hidden],[true,true]);
    assert.equal(bridgeError,false);console.log('PCC_BROWSER_PRODUCTIVITY_OK task CRUD, goal milestone add rename complete remove and delete, reload, migration gated');
    return;
   }
