@@ -28,7 +28,7 @@ test('native D1 Gateway migration denies active authority, rolls back a failed b
  const cfg={mode:'owner-read-only',origin,ownerId:owner,recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1};
  const policy=parseOwnerPrimaryPolicy(JSON.stringify({...cfg,mode:'owner-primary-tasks-v1',cursorKeyHex:'ab'.repeat(32)}),cfg);a.ok(policy);
  const context=()=>({principal:{kind:'owner',ownerId:owner,sessionId,issuer,subject,expiresAtMs:expiry,revoked:false,csrf,elevation:null},recipientScope:recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1,requestNowMs:Date.now(),scopeExpiresAtMs:expiry});
- const port=createOwnerPrimaryProductivity(db,policy,await ownerPrimaryCursorKey(policy),async()=>context(),Date.now);
+ const cursor=await ownerPrimaryCursorKey(policy),port=createOwnerPrimaryProductivity(db,policy,cursor,async()=>context(),Date.now);
  const created=await port.mutate(new Request(origin+'/api/v1/tasks',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':'fixture-task','Content-Type':'application/json'},body:JSON.stringify({title:'Retained synthetic task',due:null,priority:'normal',category:null})}),context(),'fixture');a.equal(created.status,201);const item=(await created.json()).data;
  const tables=['tx_source','tx_attempt','tx_retention','tx_receipt','tx_event','tx_outbox'];
  const snapshot=async()=>Promise.all(tables.map(async k=>(await db.prepare('SELECT * FROM '+k+' ORDER BY rowid').all()).results));
@@ -71,6 +71,14 @@ test('native D1 Gateway migration denies active authority, rolls back a failed b
  await saved('links/'+link.id,'DELETE',undefined,'native-delete-link',2);
  await saved('categories/'+cat.id,'DELETE',undefined,'native-delete-cat',1);
  a.deepEqual((await call('directory')).projection.categories,[]);
+ // A planner save that broke off is cleared by the next one, on native D1 with its own limits.
+ const task=(key,on=port)=>on.mutate(new Request(origin+'/api/v1/tasks',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key,'Content-Type':'application/json'},body:JSON.stringify({title:'Synthetic '+key,due:null,priority:'normal',category:null})}),context(),'fixture');
+ const breaksAt=start=>createOwnerPrimaryProductivity({prepare:sql=>({bind:(...args)=>({sql,made:db.prepare(sql).bind(...args)})}),batch(list){if(list.some(x=>x.sql.startsWith(start)))throw Error('storage');return db.batch(list.map(x=>x.made));}},policy,cursor,async()=>context(),Date.now);
+ for(const [step,used] of [['INSERT INTO tx_receipt(',0],["UPDATE tx_attempt SET state='committed'",1]]){
+  a.equal((await task('broken-'+used,breaksAt(step))).status,503);a.deepEqual((await db.prepare("SELECT execution_used FROM tx_attempt WHERE state='open'").all()).results,[{execution_used:used}]);
+  a.equal((await call('directory')).writeAdmission,'clear');a.equal((await task('next-'+used)).status,201);
+ }
+ a.deepEqual((await db.prepare("SELECT idem_key,state FROM tx_attempt WHERE kind='task' ORDER BY rowid").all()).results.map(x=>x.idem_key+' '+x.state),['fixture-task committed','next-0 committed','broken-1 committed','next-1 committed']);
  a.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results,[]);
  a.equal((await db.prepare('SELECT COUNT(*) n FROM tx_batch_guard').first()).n,0);
 });
