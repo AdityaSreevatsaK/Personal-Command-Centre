@@ -1,10 +1,10 @@
 import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {wellnessToday,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile} from '../../../../api/src/modules/health/wellness';
-import {createResilientRead,failureReason} from '../workspace/resilient-read';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {profileSlugs,workspaceHref,type WorkoutView} from '../workspace/workspace-navigation';
 import {navigate,useRouteFocus,useWhileShown} from '../workspace/route-focus';
 import {ViewLink} from '../workspace/ViewLink';
+import {useReading} from './use-reading';
 import type {WellnessRange} from './wellness-series';
 import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
 import type {WellnessClient} from './wellness-client';
@@ -22,24 +22,6 @@ import './wellness.css';
 type Page='records'|'medical'|'entries'|'setup';
 const HEADS:Readonly<Record<Page,readonly [string,string]>>={records:['Wellness','Weight, steps, blood sugar and blood pressure'],medical:['Ailments and medicines','Private records for each profile'],entries:['All entries','Every recorded day, logged reading and run of steps'],setup:['Height, targets and import','Used for BMI, the target lines and your own ranges']};
 const PAGES:Readonly<Record<Page,string>>={records:'health',medical:'health-medical',entries:'health-entries',setup:'health-setup'};
-type Reading<T>=Readonly<{data:T|null;failure:string|null;fresh:boolean}>;
-// Reads again when the version changes and keeps the last values until then. A
-// failed read is retried a bounded number of times and never looks like an empty
-// record.
-export function useReading<T>(read:((signal:AbortSignal)=>Promise<T>)|null,key:string|null,version:number,attempt:number):Reading<T>{
- const [state,setState]=useState<Reading<T>&{key:string|null;version:number}>({data:null,failure:null,fresh:false,key:null,version:-1});
- useEffect(()=>{
-  if(!read||key===null)return;const reading=createResilientRead(read,()=>true);
-  setState(s=>s.failure?{...s,failure:null}:s);
-  const unsubscribe=reading.subscribe(()=>{
-   const {data,pending,failure}=reading.getSnapshot();if(pending)return;
-   setState(s=>failure?{data:s.key===key?s.data:null,failure:failureReason(failure),fresh:false,key,version}:{data,failure:null,fresh:true,key,version});
-  });
-  reading.load();
-  return()=>{unsubscribe();reading.cancel();};
- },[key,version,attempt]);
- return state.key===key?{data:state.data,failure:state.version===version?state.failure:null,fresh:state.fresh&&state.version===version}:{data:null,failure:null,fresh:false};
-}
 export function WellnessUnavailable({retry}:{retry?:()=>void}){
  return <div className="wellness"><div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="wellness"/></span><h2>Wellness is not set up</h2><p>{retry?'Its private storage has not been set up. No record is shown or changed until it is.':'It has not been switched on yet. The rest of Taiyou Home works as usual.'}</p>{retry&&<button type="button" onClick={retry}>Try again</button>}</div></div>;
 }
@@ -96,7 +78,7 @@ export function WellnessPage({client,workouts,page}:{client:WellnessClient;worko
    {page!=='medical'&&<PressureNotice days={days.data?.days??[]} own={selected} today={today}/>}
    {page==='records'&&workouts&&<WorkoutCardSlot key={'workouts'+selected.id} workouts={workouts} profileId={selected.id} slug={slug!} version={version} attempt={attempt} ready={!!days.data||!!days.failure} days={days.data?.days??null} heightMm={selected.heightMm}/>}
    {page==='medical'?medical.data?<WellnessMedicalPanel key={selected.id} client={client} write={write} data={medical.data} fresh={medical.fresh}/>:!medical.failure&&<Loading/>
-    :!shown?!days.failure&&<Loading/>:page==='entries'?<WellnessEntries key={selected.id} {...shown} {...periods}/>:page==='setup'?<WellnessSetup key={selected.id} {...shown}/>:<WellnessRecords key={selected.id} {...shown} {...periods} setupHref={address(slug!,'all','setup')!}/>}
+    :!shown?!days.failure&&<Loading/>:page==='entries'?<WellnessEntries key={selected.id} {...shown} {...periods}/>:page==='setup'?<WellnessSetup key={selected.id} {...shown}/>:<WellnessRecords key={selected.id} {...shown} {...periods} workouts={workouts} version={version} attempt={attempt} setupHref={address(slug!,'all','setup')!}/>}
    {page==='records'&&(shown||days.failure)&&<nav className="wellness-links" aria-label="More in Wellness">{(['entries','medical'] as const).map(to=><a key={to} className="wellness-link" href={address(slug!,'all',to)!}>{HEADS[to][0]}</a>)}<a className="wellness-link" href={workspaceHref('health-doctor')!}>Doctor visit</a><a className="wellness-link" href={address(slug!,'all','setup')!}>{HEADS.setup[0]}</a></nav>}</>}
  </div>;
 }

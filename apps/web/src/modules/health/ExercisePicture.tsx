@@ -46,7 +46,7 @@ function Photo({frame,shown,named}:{frame:Frame;shown:boolean;named:boolean}){
  const {src,width,height,alt}=frame,[kind,setKind]=useState(()=>KINDS.get(frame));
  return <span className="wk-photo" data-kind={kind} data-shown={shown&&kind!==undefined||undefined} aria-hidden={shown?undefined:true}><img src={src} width={width} height={height} alt={named?alt:''} draggable={false} onLoad={event=>{const seen=KINDS.get(frame)??(isDrawing(event.currentTarget)?'drawing':'photo');KINDS.set(frame,seen);setKind(seen);}}/></span>;
 }
-// A drawing on white paper is shown whole and softly toned. A photograph fills its place.
+// A drawing on white paper is shown whole. A photograph fills its place.
 function isDrawing(image:HTMLImageElement):boolean{
  const side=12,canvas=document.createElement('canvas');canvas.width=canvas.height=side;
  const draw=canvas.getContext('2d',{willReadFrequently:true});if(!draw)return false;

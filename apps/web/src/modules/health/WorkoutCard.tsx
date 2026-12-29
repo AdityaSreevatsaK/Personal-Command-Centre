@@ -1,17 +1,18 @@
 // The large card at the top of Wellness: what today is, one action, and the marks of the week.
 // Its name leads to today's exercises, or straight back into a workout that is open.
-import React,{useEffect,useId,useRef,useSyncExternalStore,type ReactNode} from 'react';
+import React,{useEffect,useId,useLayoutEffect,useRef,useSyncExternalStore,type ReactNode} from 'react';
 import {mondayOf,plannedOn,resolveTemplate} from '../../../../api/src/modules/health/workouts';
 import {monthOf,type WellnessDay} from '../../../../api/src/modules/health/wellness';
 import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {plainWorkspaceClick,type WorkoutView} from '../workspace/workspace-navigation';
-import {useReading} from './WellnessPage';
+import {bodies} from './day-energy';
+import {useReading,useSeenAgain} from './use-reading';
 import {addDays} from './wellness-series';
 import {bodyOn,kcalText,workoutKcal} from './workout-energy';
 import {plannedMinutes,sessionChips,shortSets} from './workout-lines';
 import {completeSession,longDate,plural,sessionStatus,startSession,STATUS} from './workout-model';
 import {keepSpace} from './workout-card-space';
-import {useSeenAgain,useStarting,useToday,WeekMarks,workoutsData,type WorkoutsData} from './WorkoutParts';
+import {useStarting,useToday,WeekMarks,workoutsData,type WorkoutsData} from './WorkoutParts';
 import {newestRead,type WorkoutsClient,type WorkoutsRead} from './workouts-client';
 type Face=Readonly<{state:'planned'|'started'|'done'|'rest';title:string;word?:string;chips:readonly string[];action:string;main?:boolean;wait?:boolean;to:string;same?:boolean;act:()=>void|Promise<void>}>;
 // `to` is where the name leads. With `same` that needs what the button does, such as opening the one workout.
@@ -36,8 +37,10 @@ function face(data:WorkoutsData,starting:boolean,free:()=>Promise<boolean>,{work
 // Shows nothing when workouts are not set up or could not be read. Until it knows, `space` keeps
 // its place, and the daily records below never wait for it.
 export function WorkoutCard(props:Props){
- const {workouts,profileId,version,attempt,ready,space,href}=props,title=useId(),box=useRef<HTMLElement>(null),[today,still]=useToday(),seen=useSeenAgain(useRouteFocus().active),{starting,free}=useStarting(workouts,profileId,still),from=monthOf(mondayOf(today)),to=monthOf(today);
+ const {workouts,profileId,version,attempt,ready,space,href,days,heightMm}=props,title=useId(),box=useRef<HTMLElement>(null),[today,still]=useToday(),seen=useSeenAgain(useRouteFocus().active),{starting,free}=useStarting(workouts,profileId,still),from=monthOf(mondayOf(today)),to=monthOf(today);
  useSyncExternalStore(workouts.subscribe,workouts.getSnapshot,workouts.getSnapshot);
+ // Before anything is seen, so that no number changes in front of the person.
+ useLayoutEffect(()=>{if(!days)return;const bodyFor=bodies(days);workouts.weigh(profileId,date=>bodyFor(date,heightMm));},[workouts,profileId,days,heightMm]);
  const {data:found,failure}=useReading<WorkoutsRead>(signal=>workouts.load(profileId,from,to,signal),profileId,version,seen*1e11+attempt*1e8+Number(to.replace('-',''))),read=newestRead(found,workouts.latest(profileId),from,to);
  useEffect(()=>{const {current}=box;if(read&&!current&&ready)keepSpace(profileId,null);else if(current?.offsetHeight)keepSpace(profileId,Math.round(current.offsetHeight+parseFloat(getComputedStyle(current).marginBottom)));});
  if(!ready)return null;

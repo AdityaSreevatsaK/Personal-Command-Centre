@@ -8,7 +8,7 @@ import {courseSeconds,lastTurn,stepAt,type Course,type Step} from './workout-cou
 export type TimedSet=Readonly<{item:number;exerciseId:string;name:string;set:number}>;
 // Milliseconds. `kept` is what had passed before it last started, and below zero during the lead-in.
 // The steps of a course follow each other, and `missed` holds the places of those that were skipped.
-// A course that ended stands still until it is stopped.
+// One that ended stands still until it is stopped: what is counted never passes its length. Only a rest counts on.
 export type Timer=Readonly<{kind:'rest'|'hold'|'free'|'pace'|'circuit';length:number|null;owner:TimedSet|null;kept:number;since:number|null;course:Course;missed:readonly number[];ended:boolean}>;
 export type Mark='go'|'end';
 export const LEAD=3000,REST_LENGTHS=[60,90] as const;
@@ -31,7 +31,7 @@ export type Timers=Store<Timer|null>&Readonly<{
  more(seconds:number):void;resize(seconds:number):void;
  // Goes on to the next step of a course. The one it leaves does not count as done.
  skip():void;
- // Stops a course where it is, so that what was finished can still be offered.
+ // Stops it where it is, so that what was counted can still be offered, and it can go on from there.
  end():void;
  // Ends it and gives the whole seconds that it counted.
  stop():number;
@@ -57,7 +57,7 @@ export function createTimers(now:()=>number,raise:(mark:Mark,late:number,timer:T
    raise(turn.step&&['work','lower','hold','reset'].includes(turn.step.part)?'go':'end',at-turn.at,timer,turn.step);return;
   }
   if(before<0&&at>=0)raise('go',at,timer,null);
-  if(timer.length!==null&&before<timer.length&&at>=timer.length)raise('end',at-timer.length,timer,null);
+  if(timer.length!==null&&before<timer.length&&at>=timer.length){if(timer.kind!=='rest')over(timer);raise('end',at-timer.length,timer,null);}
  };
  const change=(next:(timer:Timer,at:number)=>Partial<Timer>)=>{check();const timer=getSnapshot();if(timer)set({...timer,...next(timer,elapsed())});};
  const pause=()=>change((_,at)=>({kept:at,since:null})),stop=()=>{const seconds=Math.max(0,Math.floor(elapsed()/1000));set(null);return seconds;};
@@ -67,8 +67,9 @@ export function createTimers(now:()=>number,raise:(mark:Mark,late:number,timer:T
   pace:(owner:TimedSet,course:Course)=>guide('pace',course,owner),
   circuit:(course:Course)=>guide('circuit',course),
   free:(seconds:number|null)=>start('free',seconds===null?null:seconds*1000),
-  resume:()=>change((timer,at)=>timer.since===null?{kept:at,since:now(),ended:false}:{}),
-  reset:()=>change(()=>({kept:0,since:null})),
+  // Not once its whole length has passed.
+  resume:()=>change((timer,at)=>timer.since===null&&(timer.length===null||at<timer.length)?{kept:at,since:now(),ended:false}:{}),
+  reset:()=>change(()=>({kept:0,since:null,ended:false})),
   // After the end, the extra seconds count from now.
   more:(seconds:number)=>change((timer,at)=>timer.length===null?{}:{length:Math.max(timer.length,at)+seconds*1000}),
   resize:(seconds:number)=>change(()=>({length:seconds*1000})),
@@ -94,6 +95,9 @@ export function readTimer({kind,length,course}:Timer,at:number):Readonly<{phase:
 // screen may switch itself off again.
 const FORGOTTEN=10*60000,LONGEST=50*60000;
 export const stillWatched=({length,ended}:Timer,at:number)=>!ended&&at<=(length??LONGEST)+FORGOTTEN;
+// A few sips of water are offered about this often: after the start of a workout, and after the last time.
+const WATER=15*60000;
+export const waterDue=(startedAtMs:number,lastAtMs:number,now:number)=>now-Math.max(startedAtMs,lastAtMs)>=WATER;
 export const toNextSecond=(at:number)=>1000-((at%1000)+1000)%1000;
 export function clockText(seconds:number):string{
  const two=(value:number)=>String(value).padStart(2,'0'),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;

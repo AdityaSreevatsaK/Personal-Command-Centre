@@ -111,17 +111,19 @@ export const finishSession=(session:Session,{minutes,effort,note}:Pick<Session,'
 export const openSet=({ended,sets}:SessionItem)=>ended?-1:sets.findIndex(set=>set.state==='open');
 // The weight of the set before, also when that one was done without, or else the planned one.
 export const usualLoad=(item:SessionItem):number|null=>{const last=doneSets(item).at(-1);return last?last.loadG:item.target.loadG;};
+// The number of the set before when it was more than planned, or else the low end of the target. Less does not carry on.
+export const usualAmount=(item:SessionItem):number=>Math.max(item.target.low,doneSets(item).at(-1)?.value??0);
 export function nextItem({items}:Session,at:number):number{
  const order=[...items.keys()],found=[...order.slice(at+1),...order.slice(0,Math.max(0,at))].find(i=>openSet(items[i]!)>=0);
  return found??-1;
 }
 // The sets that can still be done. One of an exercise that was skipped or stopped is not among them.
 export const openSets=({items}:Session)=>items.reduce((sum,{ended,sets})=>ended?sum:sum+sets.filter(set=>set.state==='open').length,0);
-// Marks every set that is still open as done, with what the log proposes for it: the low end of the target,
-// and the weight of the set before or else the planned one. What was logged, skipped or ended stays as it is.
+// Marks every set that is still open as done, with what the log proposes for it: the number and
+// the weight of the set before, or else the planned ones. What was logged, skipped or ended stays as it is.
 export function confirmRest(session:Session):Session{
  let next=session;
- for(const at of session.items.keys())for(let item=next.items[at]!,set=openSet(item);set>=0;item=next.items[at]!,set=openSet(item))next=confirmSet(next,at,set,item.target.low,usualLoad(item));
+ for(const at of session.items.keys())for(let item=next.items[at]!,set=openSet(item);set>=0;item=next.items[at]!,set=openSet(item))next=confirmSet(next,at,set,usualAmount(item),usualLoad(item));
  return next;
 }
 // The workout planned for a day, with that day's stage of the build-up.
