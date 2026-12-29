@@ -13,7 +13,7 @@ const {readWorkoutFile}=require('../.build/apps/web/src/modules/health/exercise-
 const {createKeeper}=require('../.build/apps/web/src/modules/health/workout-keeper');
 const {createDay}=require('../.build/apps/web/src/modules/health/workout-day');
 const {createPress}=require('../.build/apps/web/src/modules/health/workout-press');
-const {tileParts}=require('../.build/apps/web/src/modules/health/workout-tile');
+const {otherDay,tileParts}=require('../.build/apps/web/src/modules/health/workout-tile');
 const {canReopen,completeToday,endWorkout,keepGoing,reopenMarked,startedElsewhere,undoComplete}=require('../.build/apps/web/src/modules/health/workout-complete');
 const {bodyOn,stepsWithin,workoutDays,workoutKcal}=require('../.build/apps/web/src/modules/health/workout-energy');
 const {energySeries,walkingKcal}=require('../.build/apps/web/src/modules/health/day-energy');
@@ -629,6 +629,22 @@ test('on the tile the planned workout and the one for every day each keep their 
  }
  // Without the mark, or on a day that plans that very workout, there is only one part.
  const none={sessions:[],begun:[]};a.deepEqual(see({},none,{extras:[]}),[['todo','Sample A'],null]);a.deepEqual(see({week:Array(7).fill('t2')},{sessions:[entry(every,'finished')],begun:[]}),[['saved','Evening stretches'],null]);
+});
+test('another day on the tile shows what that day holds, and nothing that could be saved to today',()=>{
+ const React=require('react'),ts=require('typescript'),{renderToStaticMarkup}=require('react-dom/server'),built='../.build/apps/web/src/modules/health/',source=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/health/WorkoutCardParts.tsx'),'utf8');
+ const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}}),loaded={exports:{}},stubs={react:React,'../workspace/route-focus':{},'./WorkoutMarking':{},'./WorkoutParts':{Shape:()=>null}};
+ new Function('require','module','exports',outputText)(name=>stubs[name]??require(built+name.slice(2)),loaded,loaded.exports);
+ // Wednesday is today, Thursday is for rest, and the workout for every day was marked on Tuesday.
+ const every={...template,id:'t2',name:'Evening stretches'},week=['t1','t1','t1','rest','t1',null,'t1'],plan={templates:[template,every],week,versions:[{from:'2026-01-01',week:week.map(id=>id==='t1'?{kind:'workout',templateId:id,name:'Sample A'}:id&&{kind:'rest'})}],buildUp:null},extras=[{templateId:'t2',minutes:15,from:'2026-03-03',to:null}];
+ const done=own=>({id:own.id,revision:1,data:{...model.completeSession(own,'2026-03-03',library,null)}}),shown=(date,sessions=[],begun={plan,sessions,today:'2026-03-04',extras,grows:[]})=>{
+  const other={date,...otherDay(begun,date,()=>5)},html=renderToStaticMarkup(React.createElement(loaded.exports.OtherParts,{...other,see(){},week(){}}));
+  return [[other.home,other.extra].map(card=>card&&[card.title,card.facts[0]]),[...html.matchAll(/<button[^>]*>([^<]*)/g)].map(([,label])=>label)];
+ };
+ a.deepEqual(shown('2026-03-03',[done(template),done(every)]),[[['Sample A','Done'],['Evening stretches','Done']],['See it','See it']]);
+ a.deepEqual(shown('2026-03-03'),[[['Sample A','Nothing recorded'],['Evening stretches','Nothing recorded']],['See it']]);
+ a.deepEqual(shown('2026-03-02'),[[['Sample A','Nothing recorded'],null],['See it']],'not missed before it was marked');
+ a.deepEqual(shown('2026-03-05'),[[['Recovery','Rest day'],['Evening stretches','Planned']],['See it']]);
+ a.deepEqual(shown('2026-03-06'),[[['Sample A','Planned'],['Evening stretches','Planned']],['See it']]);
 });
 test('the planned workout and the one for every day are each marked once on one day, in either order, and the usual length is stored',async t=>{
  const {waitingPlanSQL}=await import('../scripts/pcc-waiting-plan.mjs'),line={exercise:'Sample one',section:'main',target:{sets:1,low:30,high:30,loadG:null},pace:null,restS:null,circuit:null,note:''},file={exercises:[sample(1,'Sample one').data],daily:{workout:{name:'Evening stretches',steady:true,circuits:[],lines:[line]},minutes:15}};

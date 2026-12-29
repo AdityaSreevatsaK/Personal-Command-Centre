@@ -469,12 +469,19 @@ export type SetCounts=Readonly<{planned:number;done:number;extra:number}>;
 export const setCounts=(session:Session):SetCounts=>({planned:count(session,set=>set.planned),done:count(session,set=>set.planned&&set.state==='done'),extra:count(session,set=>!set.planned&&set.state==='done')});
 export const sessionResult=(session:Session):'none'|'part'|'full'=>{const {planned,done,extra}=setCounts(session);return done+extra===0?'none':done>=planned?'full':'part';};
 // One time an exercise was done. Total adds up its confirmed sets, in the item's own unit.
-export type ExerciseTime=Readonly<{sessionId:string;date:string;session:string;item:SessionItem;total:number;heaviestG:number}>;
+export type ExerciseTime=Readonly<{sessionId:string;date:string;session:string;templateId:string|null;item:SessionItem;total:number;heaviestG:number}>;
 // Oldest first. An exercise without a confirmed set was not done and is left out.
 export function exerciseHistory(sessions:readonly Saved<Session>[],exerciseId:string):readonly ExerciseTime[]{
  return [...sessions].sort(bySessionDate).flatMap(({id:sessionId,data})=>data.items.filter(item=>item.exerciseId===exerciseId&&doneSets(item).length>0).map(item=>({
-  sessionId,date:data.date,session:data.name,item,total:doneSets(item).reduce((sum,set)=>sum+set.value,0),heaviestG:Math.max(0,...doneSets(item).map(set=>set.loadG??0))
+  sessionId,date:data.date,session:data.name,templateId:data.templateId,item,total:doneSets(item).reduce((sum,set)=>sum+set.value,0),heaviestG:Math.max(0,...doneSets(item).map(set=>set.loadG??0))
  })));
+}
+// The latest time among `earlier` that belongs to the same workout as `now`. Two workouts may share a name, so its id decides,
+// and the name only helps when the id is not among them and no other workout can be meant.
+function sameWorkout(plan:PlanContent|null,now:ExerciseTime,earlier:readonly ExerciseTime[]):ExerciseTime|undefined{
+ const {session:name,templateId:id}=now,own=id===null?[]:earlier.filter(x=>x.templateId===id);if(own.length)return own.at(-1);
+ const named=earlier.filter(x=>x.session===name),others=plan?.templates.filter(x=>x.name===name&&x.id!==id).length??0;
+ return new Set(named.map(x=>x.templateId)).size===1&&others<=(id===null?1:0)?named.at(-1):undefined;
 }
 export type WeekSummary=Readonly<{
  from:string;to:string;
@@ -498,7 +505,7 @@ export function summariseWeek({plan,sessions,stairs,day,today,extra=()=>false}:R
  const days=Array.from({length:7},(_,i)=>shift(from,i)).map(on=>({on,plan:plannedOn(plan,on)})),known=days.some(x=>x.plan!==null),workoutDays=days.filter(x=>x.plan?.kind==='workout').map(x=>x.on);
  const more=ids.flatMap(exerciseId=>{
   const times=exerciseHistory(sessions,exerciseId),now=times.filter(within).at(-1);if(!now)return [];
-  const earlier=times.filter(x=>x.date>=before&&x.date<from&&x.session===now.session&&x.item.unit===now.item.unit&&x.item.side===now.item.side).at(-1);
+  const earlier=sameWorkout(plan,now,times.filter(x=>x.date>=before&&x.date<from&&x.item.unit===now.item.unit&&x.item.side===now.item.side));
   return earlier&&now.total>=earlier.total&&now.heaviestG>=earlier.heaviestG&&(now.total>earlier.total||now.heaviestG>earlier.heaviestG)?[{now,before:earlier}]:[];
  });
  return {from,to,planned:known?workoutDays.length:null,plannedSoFar:known?workoutDays.filter(on=>on<=today).length:null,
