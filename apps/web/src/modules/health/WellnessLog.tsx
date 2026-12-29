@@ -10,7 +10,7 @@ import {EntryForm} from './WellnessEntryForm';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
 import {oddValues,slipHint,type OddField} from './wellness-outliers';
 import './wellness-log.css';
-const KINDS=[{kind:'bp',name:'Blood pressure'},{kind:'sugar',name:'Blood sugar'},{kind:'weight',name:'Weight'},{kind:'steps',name:'Steps'},{kind:'day',name:'Whole day'}] as const;
+const KINDS=[{kind:'steps',name:'Steps'},{kind:'weight',name:'Weight'},{kind:'bp',name:'Blood pressure'},{kind:'sugar',name:'Blood sugar'},{kind:'day',name:'Whole day'}] as const;
 type AnyKind=typeof KINDS[number]['kind'];
 type Kind=Exclude<AnyKind,'day'>;
 const SUGARS=[{key:'fbs',name:'Fasting (FBS)'},{key:'pp',name:'After meal (PP)'},{key:'rbs',name:'Random (RBS)'}] as const;
@@ -31,7 +31,7 @@ function KindSwitch({kind,disabled=false,onKind}:{kind:AnyKind;disabled?:boolean
 // Each tab takes one kind of value. Whole day is the form that takes all of them.
 export function LogReading(props:LogProps){
  // The day is kept from one form to the other. While a save is unsettled its form stays, with what was typed.
- const [form,setForm]=useState<AnyKind>('bp'),[date,setDate]=useState(props.today);
+ const [form,setForm]=useState<AnyKind>('steps'),[date,setDate]=useState(props.today);
  return form==='day'?<EntryForm {...props} day={null} start={date} onDate={setDate} kinds={<KindSwitch kind="day" disabled={blocked(props.write)} onKind={setForm}/>}/>:<LogForm {...props} start={form} date={date} setDate={setDate} onDay={()=>setForm('day')}/>;
 }
 function LogForm({client,write,data,today,start,date,setDate,onDay,onDone}:LogProps&{start:Kind;date:string;setDate:(date:string)=>void;onDay:()=>void}){

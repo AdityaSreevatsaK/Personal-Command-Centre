@@ -20,7 +20,7 @@
 .wk-circuit-lines{margin-top:10px;padding-left:12px;border-left:3px solid var(--accent)}.wk-groups>div>.wk-circuit-lines:first-child,.wk-groups>div>h4+.wk-circuit-lines{margin-top:0}
 .wk-circuit-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:4px 0 8px}.wk-circuit-head p{flex:1 1 180px;margin:0;font-size:14.5px}.wk-circuit-head small{display:block;color:var(--subtext);font-size:13px}
 .pcc-workspace .workouts .wk-view:focus-visible{outline:none}
-.wk-choose{display:flex;flex-wrap:wrap;gap:8px}.wk-saved{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 0}.wk-saved>div{flex:1 1 180px}.wk-saved small{display:block}.pcc-workspace .workouts button[aria-disabled=true]{opacity:.6}
+.wk-choose{display:flex;flex-wrap:wrap;gap:8px}.wk-choose small{display:block;font-weight:400}.wk-saved{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 0}.wk-saved>div{flex:1 1 180px}.wk-saved small{display:block}.pcc-workspace .workouts button[aria-disabled=true]{opacity:.6}
 .wellness-empty .wellness-actions{justify-content:center}
 /* Week */
 .wk-week-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;text-align:center}.wk-week-nav small{display:block;margin-top:3px;font-family:Inter,"Segoe UI",sans-serif}

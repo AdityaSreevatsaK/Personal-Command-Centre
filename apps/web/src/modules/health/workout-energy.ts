@@ -71,8 +71,8 @@ export function workoutDays(sessions:readonly Saved<Session>[],bodyFor:(date:str
  for(const {data} of sessions){
   if(data.status!=='finished'||!data.items.some(item=>doneSets(item).length>0))continue;
   // With a known weight, a workout without an estimate did not come to 1 kcal.
-  const {date}=data,name=extraName(data),kcal=data.energy?.kcal??(bodyFor(date)?0:null),before=days.get(date)??{date,workouts:undefined,extra:undefined,extraNames:[],steps:0},steps=before.steps+stepsWithin(data,name!==null);
-  days.set(date,name===null?{...before,workouts:add(before.workouts,kcal),steps}:{...before,extra:add(before.extra,kcal),extraNames:[...before.extraNames,name],steps});
+  const {date}=data,name=extraName(data),kcal=data.energy?.kcal??(bodyFor(date)?0:null),before=days.get(date)??{date,workouts:undefined,extra:undefined,extraNames:[],within:[]},within=[...before.within,{steps:stepsWithin(data,name!==null),kcal:kcal??0}];
+  days.set(date,name===null?{...before,workouts:add(before.workouts,kcal),within}:{...before,extra:add(before.extra,kcal),extraNames:[...before.extraNames,name],within});
  }
  return [...days.values()];
 }

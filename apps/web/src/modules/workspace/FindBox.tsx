@@ -1,6 +1,5 @@
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
-import {indiaDateKey,type DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
 import type {CalendarData} from '../../../../../packages/shared-core/calendar';
 import type {CalendarClient} from '../calendar/calendar-client';
 import type {View} from '../intelligence/public-intelligence-model';
@@ -11,12 +10,13 @@ import {LAPSED,TypedDate,useTypedTask,type Typed} from '../productivity/TypedDat
 import {taskDateText,typedTaskCommand} from '../productivity/typed-task';
 import {findEntries,findItems,searchedText,sourceTrouble,type FindMode,type FindPage,type NamedSource,type SourceState} from './finder';
 import {HomeIcon} from './HomeIcon';
+import {isOfToday,type HomeSummary} from './home-priorities';
 import type {HomeApps,HomeShortcuts} from './home-shortcuts';
 import type {PublicNews} from './public-news';
 import type {Reading,ResilientRead,Store} from './resilient-read';
 import './find-box.css';
 // What the workspace already reads for its pages. Each part is absent when it is not admitted.
-export type FindPorts=Readonly<{quickAdd?:QuickAdd|undefined;priorities?:ResilientRead<DailyPriorities>|undefined;shortcuts?:HomeShortcuts|undefined;news?:PublicNews|undefined;calendar?:CalendarClient|undefined}>;
+export type FindPorts=Readonly<{quickAdd?:QuickAdd|undefined;priorities?:ResilientRead<HomeSummary>|undefined;shortcuts?:HomeShortcuts|undefined;news?:PublicNews|undefined;calendar?:CalendarClient|undefined}>;
 const idle=()=>()=>{},absent=():null=>null;
 const useReading=<T,>(port:Store<Reading<T>>|undefined):Reading<T>|null=>useSyncExternalStore<Reading<T>|null>(port?.subscribe??idle,port?.getSnapshot??absent);
 const useQuick=(port:QuickAdd|undefined):QuickAddState|null=>useSyncExternalStore<QuickAddState|null>(port?.subscribe??idle,port?.getSnapshot??absent);
@@ -70,16 +70,16 @@ function FindPanel({mode,here,pages,ports,typed,submit,dismiss}:{mode:FindMode;h
  const {quickAdd}=ports,{text,task}=typed,field=useRef<HTMLInputElement>(null),results=useRef<HTMLUListElement>(null);
  const quick=useQuick(quickAdd),phase=quick?.phase??'idle',locked=phase!=='idle'&&phase!=='refused';
  const {shortcuts,calendar:events}=ports,[festivalPort]=useState(()=>festivalRead(ports.news,here));
- const summary=useReading<DailyPriorities>(ports.priorities),apps=useReading<HomeApps>(shortcuts),dates=useReading<View>(festivalPort),calendar=useReading<CalendarData>(events);
+ const summary=useReading<HomeSummary>(ports.priorities),apps=useReading<HomeApps>(shortcuts),dates=useReading<View>(festivalPort),calendar=useReading<CalendarData>(events);
  useEffect(()=>{
   events?.open();
   if(shortcuts&&missing(shortcuts.getSnapshot(),here===''))shortcuts.load();
   if(festivalPort&&missing(festivalPort.getSnapshot(),here==='calendar'||festivalPort===ports.news?.briefing))festivalPort.load();
   // Once for each opening. The box closes before the page can change.
  },[]);
- const [opened]=useState(Date.now),today=indiaDateKey(opened);
+ const [opened]=useState(Date.now);
  // Yesterday's summary is not today's list.
- const priorities=summary?.data&&indiaDateKey(Date.parse(summary.data.observedAt))===today?summary.data:null;
+ const priorities=summary?.data&&isOfToday(summary.data,opened)?summary.data:null;
  const festivals=dates?.data?.calendar.data??null,connected=calendar?.data?.connected===false?null:calendar;
  const items=useMemo(()=>findItems({pages,directory:apps?.data?.directory??null,festivals:festivals??[],events:calendar?.data?.connected?calendar.data.events:[],priorities},opened),[pages,apps?.data,festivals,calendar?.data,priorities,opened]);
  const sources:readonly NamedSource[]=[{name:'pages',state:'ready'},{name:'applications',state:stateOf(apps)},{name:'festivals',state:stateOf(dates)==='ready'&&!festivals?'failed':stateOf(dates)},{name:'your calendar for the next month',state:stateOf(connected)},{name:'the tasks and goals due soon that the homepage has loaded',state:priorities?'ready':'absent'}];
