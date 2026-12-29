@@ -16,6 +16,10 @@ Owner-only private notes and reusable prompts, at `/notes` and `/prompts`. Signi
 - The page finds a record in the owner's own list and sends no request for one id. An unknown, deleted or malformed id shows "This note was not found" or "This prompt was not found". A signed-out visitor sees the sign-in page for any id and returns to the address afterwards.
 - A note write never pauses task or goal edits. The older `notes` assembly option (device-encrypted records) is separate and stays unused.
 
+## Database trips
+
+Reading notes, prompts, task notes, [bills](bills.md) or the hidden festivals takes two D1 trips: the session check before the handler, and one statement that reads the records and proves the session, owner scope and release settings again. That statement is the last trip before the reply, so a session that ended before it gets no data. Only when the read fails does a third trip ask whether the optional table exists, with the same proof, so that a missing table is reported as not set up. A save still takes four.
+
 ## Formatting
 
 The text of prompts, notes and task notes is shown with common Markdown. The titles of tasks, goals, milestones, prompts and notes use a small part of it. What is stored, its limits and the Copy button do not change: the text stays exactly as typed, and "Show original text" shows it in a prompt or note.

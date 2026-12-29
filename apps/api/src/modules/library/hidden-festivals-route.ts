@@ -7,7 +7,7 @@ import {HIDDEN_FESTIVALS_LIMITS,HIDDEN_FESTIVALS_PATH,hiddenFestivals} from '../
 import {parseIfMatch} from '../../../../../packages/shared-core/contracts';
 import {isWriteKey} from '../../../../../packages/shared-core/private-library';
 import {BILL_TABLE_RECORDS} from './bills-route';
-import {BadInput,body,fail,ok,REQUEST_MS,type LibraryPort} from './library-route';
+import {answer,BadInput,body,fail,ok,REQUEST_MS,type LibraryPort} from './library-route';
 const KIND='bill',ID='hidden-festivals';
 export const isHiddenFestivalsPath=(path:string)=>path===HIDDEN_FESTIVALS_PATH;
 export function createHiddenFestivalsRoute(port:LibraryPort|null,current:(r:Request,c:ApplicationContext)=>Promise<boolean>,clock:()=>number=Date.now):ModuleHandler{
@@ -20,10 +20,12 @@ export function createHiddenFestivalsRoute(port:LibraryPort|null,current:(r:Requ
   try{
    if(r.method==='GET'){
     // Without the key or the table there is nothing to read, which is not a failure.
-    if(!store||!await store.ready())return await reply({available:false});
-    const found=await store.get(c,KIND,ID,deadline),content=found?.value as {hidden?:unknown}|null|undefined,hidden=found?hiddenFestivals(content?.hidden):[];
-    // A record that does not open is a failure, so that no save replaces it with a shorter list.
-    return hidden?await reply({available:true,revision:found?.revision??null,hidden}):fail('UNAVAILABLE',id);
+    if(!store)return await reply({available:false});
+    return await answer(store,c,deadline,async()=>{
+     const found=await store.get(c,KIND,ID,deadline),content=found?.value as {hidden?:unknown}|null|undefined,hidden=found?hiddenFestivals(content?.hidden):[];
+     // A record that does not open is a failure, so that no save replaces it with a shorter list.
+     return hidden?ok({available:true,revision:found?.revision??null,hidden}):fail('UNAVAILABLE',id);
+    });
    }
    if(!store)return fail('UNAVAILABLE',id);
    const key=r.headers.get('Idempotency-Key'),create=r.method==='POST';if(!isWriteKey(key)||create&&r.headers.has('If-Match'))return fail('INVALID_INPUT',id);
