@@ -35,10 +35,15 @@ function moonReaches(degrees:number,from:number):number{
 }
 // The Hindu lunar day: one of 30 steps of 12 degrees, 15 ending at full moon and 30 at new moon.
 const TITHIS=['Pratipada','Dwitiya','Tritiya','Chaturthi','Panchami','Shashthi','Saptami','Ashtami','Navami','Dashami','Ekadashi','Dwadashi','Trayodashi','Chaturdashi'];
-export type Tithi=Readonly<{number:number;name:string;ends:number}>;
+const TITHIS_KN=['ಪಾಡ್ಯ','ಬಿದಿಗೆ','ತದಿಗೆ','ಚೌತಿ','ಪಂಚಮಿ','ಷಷ್ಠಿ','ಸಪ್ತಮಿ','ಅಷ್ಟಮಿ','ನವಮಿ','ದಶಮಿ','ಏಕಾದಶಿ','ದ್ವಾದಶಿ','ತ್ರಯೋದಶಿ','ಚತುರ್ದಶಿ'];
+// `name` is Kannada, in the everyday words of a Kannada calendar; `english` is the same day in Latin letters.
+export type Tithi=Readonly<{number:number;name:string;english:string;ends:number}>;
 export function tithiAt(now:number):Tithi{
- const number=Math.floor(moonElongation(now)/12)+1,name=number===15?'Purnima':number===30?'Amavasya':(number<15?'Shukla ':'Krishna ')+TITHIS[(number-1)%15];
- return {number,name,ends:moonReaches(number*12,now)};
+ const number=Math.floor(moonElongation(now)/12)+1,day=(number-1)%15,ends=moonReaches(number*12,now);
+ if(number===15)return {number,name:'ಹುಣ್ಣಿಮೆ',english:'Purnima',ends};
+ if(number===30)return {number,name:'ಅಮಾವಾಸ್ಯೆ',english:'Amavasya',ends};
+ const [name,english]=number<15?['ಶುಕ್ಲ','Shukla']:['ಕೃಷ್ಣ','Krishna'];
+ return {number,name:name+' '+TITHIS_KN[day],english:english+' '+TITHIS[day],ends};
 }
 // "until 4:20 am tomorrow", in India time. The longest tithi lasts almost 27 hours.
 export function tithiUntil({ends}:Tithi,now:number):string{

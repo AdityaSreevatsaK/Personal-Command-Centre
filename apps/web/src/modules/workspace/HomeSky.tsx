@@ -35,6 +35,6 @@ export function HomeClock({sky,preview}:{sky:Sky;preview:Store<number|null>}){
 }
 // The lunar day now, also while another time is previewed: the drawn moon keeps today's shape too.
 export function HomeTithi({now}:{now:number}){
- const tithi=tithiAt(now),until=tithiUntil(tithi,now);
- return <p className="home-tithi" title={tithi.name+', '+until}>{tithi.name}<span className="home-hidden">, {until}</span></p>;
+ const tithi=tithiAt(now),english=tithi.english+', '+tithiUntil(tithi,now);
+ return <p className="home-tithi" title={english}><span lang="kn">{tithi.name}</span><span className="home-hidden">, {english}</span></p>;
 }

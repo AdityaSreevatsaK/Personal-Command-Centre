@@ -22,10 +22,10 @@ test('sun and moon stay inside the banner for every minute',()=>{for(let m=0;m<1
 test('the next sun event rolls over to tomorrow after sunset',()=>{assert.equal(skyAt(ist('2026-12-22','05:00')).next.kind,'Sunrise');assert.equal(skyAt(ist('2026-12-22','12:00')).next.kind,'Sunset');assert.equal(skyAt(ist('2026-12-22','20:00')).next.kind,'Sunrise');});
 test('the lunar day and the drawn moon match published instants',()=>{
  // US Naval Observatory, UTC. The model may be five minutes out.
- for(const at of ['2026-01-18T19:52','2026-06-15T02:54','2026-08-12T17:37','2027-01-07T20:24'])for(const [side,name] of [[-5,'Amavasya'],[5,'Shukla Pratipada']])assert.equal(tithiAt(Date.parse(at+'Z')+side*60000).name,name,at);
- for(const at of ['2026-01-03T10:03','2026-08-28T04:18','2026-12-24T01:28','2027-01-22T12:17'])for(const [side,name] of [[-5,'Purnima'],[5,'Krishna Pratipada']])assert.equal(tithiAt(Date.parse(at+'Z')+side*60000).name,name,at);
+ for(const at of ['2026-01-18T19:52','2026-06-15T02:54','2026-08-12T17:37','2027-01-07T20:24'])for(const [side,name] of [[-5,'ಅಮಾವಾಸ್ಯೆ'],[5,'ಶುಕ್ಲ ಪಾಡ್ಯ']])assert.equal(tithiAt(Date.parse(at+'Z')+side*60000).name,name,at);
+ for(const at of ['2026-01-03T10:03','2026-08-28T04:18','2026-12-24T01:28','2027-01-22T12:17'])for(const [side,name] of [[-5,'ಹುಣ್ಣಿಮೆ'],[5,'ಕೃಷ್ಣ ಪಾಡ್ಯ']])assert.equal(tithiAt(Date.parse(at+'Z')+side*60000).name,name,at);
  // Ends in a published panchanga, in India time.
- for(const [day,time,name] of [['2026-06-14','12:20','Krishna Chaturdashi'],['2026-08-29','09:57','Krishna Pratipada'],['2026-12-25','23:26','Krishna Dwitiya'],['2026-12-30','12:36','Krishna Saptami'],['2027-01-21','21:30','Shukla Chaturdashi']]){
+ for(const [day,time,name] of [['2026-06-14','12:20','ಕೃಷ್ಣ ಚತುರ್ದಶಿ'],['2026-08-29','09:57','ಕೃಷ್ಣ ಪಾಡ್ಯ'],['2026-12-25','23:26','ಕೃಷ್ಣ ಬಿದಿಗೆ'],['2026-12-30','12:36','ಕೃಷ್ಣ ಸಪ್ತಮಿ'],['2027-01-21','21:30','ಶುಕ್ಲ ಚತುರ್ದಶಿ']]){
   const end=ist(day,time),tithi=tithiAt(end-6*60000);assert.equal(tithi.name,name);assert.ok(Math.abs(tithi.ends-end)<=5*60000,name);assert.notEqual(tithiAt(tithi.ends+1000).name,name);}
  const said=(day,time)=>{const now=ist(day,time);return tithiUntil(tithiAt(now),now);};
  assert.equal(said('2026-12-30','22:00'),'until 12:33 pm tomorrow');assert.equal(said('2026-12-30','09:00'),'until 12:36 pm');
