@@ -71,7 +71,7 @@ Once the table exists, a gate that does not list 0016 stops every release with a
 
 ## Switching on Workouts
 
-[0018_wellness_workouts.sql](../../migrations/optional/0018_wellness_workouts.sql) adds three tables and an index, and does not change the release stage. It needs the Wellness tables (0012) and uses the existing `PCC_PRIVATE_DATA_KEY`. Number 0017 is reserved for a change that is not merged, and the gate accepts the gap. The code stores up to 400 KB of JSON in a record (546,179 characters when sealed), so that the largest plan or workout that the rules allow fits. The table allows 1,900,000 characters, because raising its limit later would mean rebuilding it; D1 allows 2,000,000 bytes in a row. The owner runs or approves each step, in this order:
+[0018_wellness_workouts.sql](../../migrations/optional/0018_wellness_workouts.sql) adds three tables and an index, and does not change the release stage. It needs the Wellness tables (0012) and uses the existing `PCC_PRIVATE_DATA_KEY`. Number 0017 is reserved for a change that is not merged, and the gate accepts the gap. The code stores up to 400 KB of JSON in a record (546,179 characters when sealed), so that the largest plan or workout that the rules allow fits. The record for "Ready for a bit more?" also holds the plan from before and may have 480 KB. The table allows 1,900,000 characters, because raising its limit later would mean rebuilding it; D1 allows 2,000,000 bytes in a row. The owner runs or approves each step, in this order:
 
 1. Release the code. It is safe before the table exists: Workouts says that it is not set up yet, and the rest of Wellness is unaffected. The release changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once.
 2. Confirm that the release is verified in production and that protected master, which runs the gate, lists 0018. An older gate stops every release once the table exists.
@@ -126,6 +126,23 @@ SELECT owner,profile,bytes AS expected,length(CAST(file AS BLOB)) AS arrived,len
 
 When the profile already has a plan, nothing is replaced: the page says that another plan is waiting, and the owner uses it or keeps the one there, which removes the waiting one. A file that does not fit stays, and the page names the place only ("Workout 3, line 2"); correct it and repeat steps 2 to 4, which replace the waiting file. When the page says that the plan could not be stored just now, "Try again" sends it once more, and the server stores it only once. To take a waiting plan back, run `DELETE FROM wellness_workout_waiting;` after approval.
 
+### Leaving spare exercises for a profile
+
+"Ready for a bit more?" offers new exercises only from a list that the profile has. An operator leaves that list like a plan, in the same table and with the same steps 1 to 5 above, with this file in place of `plan.json`. The warning about the readable copy holds here too, and there is no import for it on the page. It needs no migration.
+
+```json
+{"spares":[{"exercise":{"name":"Sample"},"group":"strength","part":"legs","quieterOf":null}],
+ "grows":[{"exercise":"Sample march","addS":10,"everyWeeks":2,"capS":90}]}
+```
+
+- `exercise` has exactly the fields of an exercise in a plan file; the example shows only its name. `group` is `strength`, `hold`, `cardio`, `balance` or `mobility`. `part` is `legs`, `hips`, `chest`, `back`, `shoulders`, `arms`, `core` or `whole`. `quieterOf` is null, or the name of the exercise with jumps that this one can stand in for.
+- `grows` makes a warm-up line in seconds longer by itself, from the day the file is taken in. The exercise must be in the profile or in the same file.
+- Both lists must be there, and one of them may be empty. The file may have 120 KB.
+
+The script tells the two files apart by itself and prints the numbers of `spares` and `grows`. Workouts takes the file in when it or the card on Wellness is opened, also when there is a plan, and the row is gone afterwards. Names that the profile has already are kept as they are and only tagged. A second file adds to the lists; for the same exercise its tags and numbers count, but a warm-up line keeps its first day. A file that does not fit stays, and the page names the place only ("spare 2, exercise"). One profile can have one waiting file: a plan and spare exercises go one after the other. Pictures for spare exercises are left as below, before or after.
+
+**Going back to a release without this.** The plan, exercises and workouts stay readable and can be changed there, and the extra record is left alone. A step that was used stays in the plan, without "Undo". A file that still waits is shown there as a plan that is wrong, so remove it before a rollback, after approval. If the plan is changed on the older release, "Go back" is no longer offered after the next update. A page that was open during the update may need one reload.
+
 ### Leaving pictures for a profile
 
 Each exercise can have one or two pictures. They are private and never belong in a repository, a release or a public address. The page has no import for them: an operator leaves them by the name of the exercise, and Workouts stores them sealed after the plan, two exercises at a time, when it is opened. A cut-off loses nothing, because the next opening goes on with what is left.
@@ -140,7 +157,7 @@ Each exercise can have one or two pictures. They are private and never belong in
  {"file":"sample-squat-2.webp","alt":"End: hips low, back straight"}]}]}
 ```
 
-Limits: 60 exercises, 2 frames each, 60 KB a frame, 110 KB an exercise, 1,600 wide and high. WebP only, still or moving, without metadata and **without a colour profile**, because both can hold a name or a place. `cwebp` leaves both out by itself. In a picture editor, convert the picture to sRGB first and then save it without its profile, or the colours can change. Capitals and repeated spaces in a name do not matter.
+Limits: 120 exercises, 2 frames each, 60 KB a frame, 110 KB an exercise, 1,600 wide and high. WebP only, still or moving, without metadata and **without a colour profile**, because both can hold a name or a place. `cwebp` leaves both out by itself. In a picture editor, convert the picture to sRGB first and then save it without its profile, or the colours can change. Capitals and repeated spaces in a name do not matter.
 
 2. Write the SQL. The script reads the size of each picture, checks everything with the app's own decoder, connects to nothing, prints counts and sizes only, and makes a new folder with `01.sql`, `02.sql` and so on, each about 1 MB at most. When something is wrong it names the place ("exercise 3, frame 2"), never the name.
 
@@ -162,7 +179,7 @@ node $wrangler d1 execute DB --remote --config $config --file "$private\pictures
 SELECT profile,COUNT(*) AS waiting,SUM(ready=0) AS incomplete FROM wellness_workout_waiting_picture GROUP BY profile;
 ```
 
-No row means that all are stored. `incomplete` means that a file arrived in part: run it again. What still waits after a second opening has a name that no exercise of the profile has, or that two have, or more than 60 exercises would have pictures. Correct `pictures.json`, or after approval remove the readable copies with `DELETE FROM wellness_workout_waiting_picture;`. Then delete the SQL folder.
+No row means that all are stored. `incomplete` means that a file arrived in part: run it again. What still waits after a second opening has a name that no exercise of the profile has, or that two have, or more than 120 exercises would have pictures. Correct `pictures.json`, or after approval remove the readable copies with `DELETE FROM wellness_workout_waiting_picture;`. Then delete the SQL folder.
 
 To add or replace pictures later, do the same with a file that holds only those exercises. The others keep theirs. Renaming an exercise keeps its pictures, and deleting it removes them. An exercise that is deleted and imported again is a new one, so leave its pictures again. **Keep `pictures.json` and the pictures on the owner's PC.** The [nightly backup](ENCRYPTED-BACKUP.md#how-it-works) leaves pictures out, so after a restore from it these files and this script are the only way back.
 

@@ -3,6 +3,7 @@
 import {opaque,revision} from '../../../../api/src/modules/health/domain';
 import {commandBytes,exact,monthOf,WELLNESS_PATH} from '../../../../api/src/modules/health/wellness';
 import {bySessionDate,decodeExercise,decodePlan,decodeSession,decodeStairs,doneSets,validExerciseId,validMonth,WORKOUT_LIMITS,type Exercise,type PictureStamp,type Saved,type Session,type StairDay,type WaitingPictures,type WaitingPlan,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../../../../api/src/modules/health/workouts';
+import {decodeReadStep} from '../../../../api/src/modules/health/workout-step';
 import {featureTransport,readData,type FeatureSession} from '../workspace/feature-read';
 import {createStore,type Store} from '../workspace/resilient-read';
 import {setUnsaved} from '../../core/unsaved-work';
@@ -33,10 +34,11 @@ const decodeLeft=(v:unknown):WaitingPictures=>{if(!exact(v,['id','exerciseId'])|
 export function decodeBase(v:unknown,profileId:string):WorkoutBase{
  if(exact(v,['state'])&&v.state==='unavailable')return {state:'unavailable'};
  const has=(key:string)=>!!v&&typeof v==='object'&&Object.hasOwn(v,key),waits=has('waiting');
- if(!exact(v,['state','profileId','plan','exercises',...['waiting','pictures','waitingPictures'].filter(has)])||v.state!=='ready'||v.profileId!==profileId)throw invalid();
+ if(!exact(v,['state','profileId','plan','exercises',...['waiting','waitingSpares','step','pictures','waitingPictures'].filter(has)])||v.state!=='ready'||v.profileId!==profileId)throw invalid();
  const exercises=array(v.exercises,WORKOUT_LIMITS.exercises).map(raw=>record<Exercise>(raw,decodeExercise));
+ const step=has('step')?decodeReadStep(v.step):null;if(has('step')&&!step)throw invalid();
  // Each stands there only when there is one.
- const more={...(waits?{waiting:decodeWaiting(v.waiting)}:{}),...(has('pictures')?{pictures:array(v.pictures,WORKOUT_LIMITS.exercises).map(decodeStamp)}:{}),...(has('waitingPictures')?{waitingPictures:array(v.waitingPictures,WORKOUT_LIMITS.exercises).map(decodeLeft)}:{})};
+ const more={...(waits?{waiting:decodeWaiting(v.waiting)}:{}),...(has('waitingSpares')?{waitingSpares:decodeWaiting(v.waitingSpares)}:{}),...(step?{step}:{}),...(has('pictures')?{pictures:array(v.pictures,WORKOUT_LIMITS.exercises).map(decodeStamp)}:{}),...(has('waitingPictures')?{waitingPictures:array(v.waitingPictures,WORKOUT_LIMITS.exercises).map(decodeLeft)}:{})};
  if(v.plan===null)return {state:'ready',profileId,plan:null,exercises,...more};
  if(!exact(v.plan,['revision','data'])||!revision(v.plan.revision))throw invalid();
  const data=decodePlan(v.plan.data);if(!data)throw invalid();
@@ -75,12 +77,15 @@ export type WorkoutsClient=Store<number>&Readonly<{
  serves(instanceKey:string):boolean;
  // The pictures of the exercises, which are read one exercise at a time and kept in memory only.
  pictures:PicturesClient;
- // Also stores a plan that waits for a profile without one, and then shows it as if it had always been there.
+ // Also stores spare exercises that wait, and a plan that waits for a profile without one, and then shows them as if
+ // they had always been there.
  load(profileId:string,from:string,to:string,signal:AbortSignal):Promise<WorkoutsRead>;
  // The newest read of a profile, so another view of it can show something at once.
  latest(profileId:string):WorkoutsRead|null;
  // The workout that is being logged or corrected. `finish` opens it on its last step.
  open(profileId:string,start:Saved<Session>|Session,auto:boolean,finish?:boolean):SessionKeeper;
+ // Saves one correction of a stored workout without opening it. Not for one with changes that are not saved yet.
+ correct(profileId:string,entry:Saved<Session>,fix:(session:Session)=>Session):void;
  // Stores a workout that was marked complete, without opening it. When the same planned workout of that day
  // is stored already, this one is dropped, and `latest` then holds the one that exists.
  complete(profileId:string,session:Session):SessionKeeper;
@@ -102,13 +107,18 @@ export type WorkoutsClient=Store<number>&Readonly<{
  weigh(profileId:string,bodyOn:(date:string)=>Body|null):void;
  // Undefined while nobody has said it.
  body(profileId:string,date:string):Body|null|undefined;
+ // The day on which a person said that something hurts. Kept in memory, so that the page goes on resting when it could not be stored.
+ hurt(profileId:string,date:string):void;
+ hurtOn(profileId:string):string|null;
  // What was read, with everything that has been saved since. This is what every list and total shows, so finished workouts
  // have their calories by the current method here. `open` still starts from what is stored.
  current(read:MonthsRead):MonthsRead;
  // Reads what `burnt` needs of the months from one to another. It joins a read that is under way and asks only for months
  // that no read of this workspace held yet. False when workouts are not set up.
  history(profileId:string,from:string,to:string,signal:AbortSignal):Promise<boolean>;
- // The days with finished workouts in those months, or null while one of the months is missing.
+ // Every workout of those months as it is shown, oldest first, or null while one of the months is missing.
+ past(profileId:string,from:string,to:string):readonly Saved<Session>[]|null;
+ // The days with finished workouts in those months, or null in the same way.
  burnt(profileId:string,from:string,to:string):readonly WorkoutDay[]|null;
  // Closes a workout that is to be deleted. One that still has changes waiting is also deleted here, after
  // them and in the same order. False when it has none.
@@ -156,7 +166,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
  // closes, and with it the workout on the screen. The server still checks the session and its token.
  const sender=(view:string)=>createWellnessSend(session,view,transport,false);
  let send=sender(instanceKey);
- const sessions=new Map<string,Held<SessionKeeper>>(),replaced=new Map<string,number>(),leaving=new Set<string>(),climbs=new Map<string,Held<StairKeeper>>(),circuits=new Map<string,Timer>(),bodies=new Map<string,(date:string)=>Body|null>();
+ const sessions=new Map<string,Held<SessionKeeper>>(),replaced=new Map<string,number>(),leaving=new Set<string>(),climbs=new Map<string,Held<StairKeeper>>(),circuits=new Map<string,Timer>(),bodies=new Map<string,(date:string)=>Body|null>(),hurting=new Map<string,string>();
  const body=(profileId:string,date:string)=>bodies.get(profileId)?.(date);
  const get=(profileId:string,suffix:string,signal:AbortSignal)=>readData(read,WELLNESS_PATH+'/'+profileId+'/workouts'+suffix,signal);
  // A few at a time, and no more after one that failed.
@@ -175,13 +185,13 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   });
   return {profileId,from,to,at,sessions:all.flatMap(part=>part.sessions),stairs:all.flatMap(part=>part.stairs)};
  }
- // Stores a waiting plan with one ordinary command, because a read never writes. The page and the card
+ // Stores what waits with one ordinary command, because a read never writes. The page and the card
  // share it. Whatever comes of it, the next read tells: a lost reply is checked under its own key, and
  // the server stores the file of this id only once.
  const taking=new Map<string,Promise<void>>();
- function take(profileId:string,id:string):Promise<void>{
-  const going=taking.get(id);if(going)return going;
-  const run=(async()=>{const key=crypto.randomUUID();if(await put({command:'import-waiting-plan',profileId,id,expected:0},key)==='unknown')await check(key);})().finally(()=>taking.delete(id));
+ function take(command:Extract<WorkoutCommand,{command:'import-waiting-plan'|'import-waiting-spares'}>):Promise<void>{
+  const {id}=command,going=taking.get(id);if(going)return going;
+  const run=(async()=>{const key=crypto.randomUUID();if(await put(command,key)==='unknown')await check(key);})().finally(()=>taking.delete(id));
   taking.set(id,run);return run;
  }
  // The newest read that holds a month, by profile and month, and the read of a profile that is under way.
@@ -201,8 +211,13 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
  async function loadAll(profileId:string,from:string,to:string,signal:AbortSignal):Promise<WorkoutsRead>{
   const once=async()=>decodeBase(await get(profileId,'',signal),profileId);
   const base=async()=>{
-   const found=await once();if(found.state!=='ready'||found.plan||!found.waiting||found.waiting.wrong)return found;
-   await take(profileId,found.waiting.id);return once();
+   const found=await once();if(found.state!=='ready')return found;
+   // Spare exercises only add to the list, so they are stored whether there is a plan or not.
+   const {plan,waiting,waitingSpares:spares}=found;
+   if(spares&&!spares.wrong)await take({command:'import-waiting-spares',profileId,id:spares.id});
+   else if(!plan&&waiting&&!waiting.wrong)await take({command:'import-waiting-plan',profileId,id:waiting.id,expected:0});
+   else return found;
+   return once();
   };
   // The months can only be read once the storage is known to be set up.
   const ready=known.get(profileId)?.state==='ready',[found,early]=await Promise.all([base(),ready?months(profileId,from,to,signal):null]);
@@ -262,7 +277,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   known.clear();kept.clear();leaving.clear();bodies.clear();shown=null;
  }
  // Its session is over, so its unsaved work is gone too, and the next session never starts with it.
- function end(){stop();key=null;opened=null;shown=null;sessions.clear();climbs.clear();circuits.clear();known.clear();kept.clear();leaving.clear();bodies.clear();}
+ function end(){stop();key=null;opened=null;shown=null;sessions.clear();climbs.clear();circuits.clear();known.clear();kept.clear();leaving.clear();bodies.clear();hurting.clear();}
  function retry(){for(const {keeper} of [...sessions.values(),...climbs.values()])keeper.retry();}
  // Follows the view. The next one is served only if the server confirmed the very same session for it.
  function follow(){
@@ -323,16 +338,18 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   }
   return {...found,stairs:[...stairs.values()].sort((a,b)=>a.month<b.month?-1:1),sessions:[...found.sessions.filter(x=>!newer.has(x.id)&&(replaced.get(x.id)??0)<=found.at),...since].map(entry=>asShown(entry,found.profileId)).sort(bySessionDate)};
  }
- function burnt(profileId:string,from:string,to:string):readonly WorkoutDay[]|null{
+ function past(profileId:string,from:string,to:string):readonly Saved<Session>[]|null{
   const reads=new Map<MonthsRead,Set<string>>();if(known.get(profileId)?.state!=='ready')return null;
   for(const month of monthsFrom(from,to)){const read=kept.get(profileId+' '+month);if(!read)return null;reads.set(read,(reads.get(read)??new Set()).add(month));}
-  return workoutDays([...reads].flatMap(([read,own])=>current(read).sessions.filter(({data})=>own.has(monthOf(data.date)))),date=>body(profileId,date));
+  return [...reads].flatMap(([read,own])=>current(read).sessions.filter(({data})=>own.has(monthOf(data.date)))).sort(bySessionDate);
  }
+ function burnt(profileId:string,from:string,to:string):readonly WorkoutDay[]|null{const found=past(profileId,from,to);return found&&workoutDays(found,date=>body(profileId,date));}
  const stop=session.subscribe(follow);
  const show=(next:Opened|null)=>{opened=next;rememberLogged(next?.keeper.auto?next.keeper.id:null);changed();};
  return Object.freeze({serves:(view:string)=>key===view,getSnapshot:store.getSnapshot,subscribe:store.subscribe,pictures:pictures.client,load,latest:(profileId:string)=>known.get(profileId)??null,
   open(profileId:string,start:Saved<Session>|Session,auto:boolean,finish=false){const keeper=sessionKeeper(profileId,start,auto);show({keeper,finish});return keeper;},
   complete(profileId:string,session:Session){const keeper=sessionKeeper(profileId,withEnergy(session,body(profileId,session.date),null),true,true);keeper.save();return keeper;},
+  correct(profileId:string,entry:Saved<Session>,fix:(session:Session)=>Session){const keeper=sessionKeeper(profileId,entry,false),{data}=keeper.getSnapshot();if(keeper.unsaved()||!data)return;keeper.change(fix(data));keeper.save();},
   reopen(keeper:SessionKeeper){show({keeper,finish:false});},
   lastLogged(){try{return sessionStorage.getItem(LOGGING);}catch{return null;}},
   opened:(profileId:string)=>opened?.keeper.profileId===profileId?opened:null,
@@ -344,7 +361,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
    const port:KeeperPort<number>={check,active,put:(total,expected,key)=>put({command:'save-workout-stairs',profileId,date,climbs:total??0,expected},key),newest:()=>newest<number>(profileId,date,of)},stored=of(found);
    return hold<number,StairKeeper>(climbs,name,onChange=>Object.freeze({...createKeeper<number>(port,{...tries,onChange,stored,data:stored.data,auto:true}),profileId,date}),found.at);
   },
-  weigh(profileId:string,bodyOn:(date:string)=>Body|null){if(!active())return;bodies.set(profileId,bodyOn);changed();},body,current,history,burnt,
+  weigh(profileId:string,bodyOn:(date:string)=>Body|null){if(!active())return;bodies.set(profileId,bodyOn);changed();},hurt(profileId:string,date:string){if(!active())return;hurting.set(profileId,date);changed();},hurtOn:(profileId:string)=>hurting.get(profileId)??null,body,current,history,past,burnt,
   begun:(profileId:string)=>[...sessions.values()].map(({keeper})=>keeper).filter(x=>x.profileId===profileId&&isBegun(x)),
   circuit:(opening:string)=>circuits.get(opening)??null,
   keepCircuit(opening:string,timer:Timer|null){if(key===null)return;if(timer)circuits.set(opening,timer);else circuits.delete(opening);mark();},
