@@ -84,6 +84,8 @@ export type WorkoutsClient=Store<number>&Readonly<{
  latest(profileId:string):WorkoutsRead|null;
  // The workout that is being logged or corrected. `finish` opens it on its last step.
  open(profileId:string,start:Saved<Session>|Session,auto:boolean,finish?:boolean):SessionKeeper;
+ // Saves one correction of a stored workout without opening it. Not for one with changes that are not saved yet.
+ correct(profileId:string,entry:Saved<Session>,fix:(session:Session)=>Session):void;
  // Stores a workout that was marked complete, without opening it. When the same planned workout of that day
  // is stored already, this one is dropped, and `latest` then holds the one that exists.
  complete(profileId:string,session:Session):SessionKeeper;
@@ -114,7 +116,9 @@ export type WorkoutsClient=Store<number>&Readonly<{
  // Reads what `burnt` needs of the months from one to another. It joins a read that is under way and asks only for months
  // that no read of this workspace held yet. False when workouts are not set up.
  history(profileId:string,from:string,to:string,signal:AbortSignal):Promise<boolean>;
- // The days with finished workouts in those months, or null while one of the months is missing.
+ // Every workout of those months as it is shown, oldest first, or null while one of the months is missing.
+ past(profileId:string,from:string,to:string):readonly Saved<Session>[]|null;
+ // The days with finished workouts in those months, or null in the same way.
  burnt(profileId:string,from:string,to:string):readonly WorkoutDay[]|null;
  // Closes a workout that is to be deleted. One that still has changes waiting is also deleted here, after
  // them and in the same order. False when it has none.
@@ -334,16 +338,18 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   }
   return {...found,stairs:[...stairs.values()].sort((a,b)=>a.month<b.month?-1:1),sessions:[...found.sessions.filter(x=>!newer.has(x.id)&&(replaced.get(x.id)??0)<=found.at),...since].map(entry=>asShown(entry,found.profileId)).sort(bySessionDate)};
  }
- function burnt(profileId:string,from:string,to:string):readonly WorkoutDay[]|null{
+ function past(profileId:string,from:string,to:string):readonly Saved<Session>[]|null{
   const reads=new Map<MonthsRead,Set<string>>();if(known.get(profileId)?.state!=='ready')return null;
   for(const month of monthsFrom(from,to)){const read=kept.get(profileId+' '+month);if(!read)return null;reads.set(read,(reads.get(read)??new Set()).add(month));}
-  return workoutDays([...reads].flatMap(([read,own])=>current(read).sessions.filter(({data})=>own.has(monthOf(data.date)))),date=>body(profileId,date));
+  return [...reads].flatMap(([read,own])=>current(read).sessions.filter(({data})=>own.has(monthOf(data.date)))).sort(bySessionDate);
  }
+ function burnt(profileId:string,from:string,to:string):readonly WorkoutDay[]|null{const found=past(profileId,from,to);return found&&workoutDays(found,date=>body(profileId,date));}
  const stop=session.subscribe(follow);
  const show=(next:Opened|null)=>{opened=next;rememberLogged(next?.keeper.auto?next.keeper.id:null);changed();};
  return Object.freeze({serves:(view:string)=>key===view,getSnapshot:store.getSnapshot,subscribe:store.subscribe,pictures:pictures.client,load,latest:(profileId:string)=>known.get(profileId)??null,
   open(profileId:string,start:Saved<Session>|Session,auto:boolean,finish=false){const keeper=sessionKeeper(profileId,start,auto);show({keeper,finish});return keeper;},
   complete(profileId:string,session:Session){const keeper=sessionKeeper(profileId,withEnergy(session,body(profileId,session.date),null),true,true);keeper.save();return keeper;},
+  correct(profileId:string,entry:Saved<Session>,fix:(session:Session)=>Session){const keeper=sessionKeeper(profileId,entry,false),{data}=keeper.getSnapshot();if(keeper.unsaved()||!data)return;keeper.change(fix(data));keeper.save();},
   reopen(keeper:SessionKeeper){show({keeper,finish:false});},
   lastLogged(){try{return sessionStorage.getItem(LOGGING);}catch{return null;}},
   opened:(profileId:string)=>opened?.keeper.profileId===profileId?opened:null,
@@ -355,7 +361,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
    const port:KeeperPort<number>={check,active,put:(total,expected,key)=>put({command:'save-workout-stairs',profileId,date,climbs:total??0,expected},key),newest:()=>newest<number>(profileId,date,of)},stored=of(found);
    return hold<number,StairKeeper>(climbs,name,onChange=>Object.freeze({...createKeeper<number>(port,{...tries,onChange,stored,data:stored.data,auto:true}),profileId,date}),found.at);
   },
-  weigh(profileId:string,bodyOn:(date:string)=>Body|null){if(!active())return;bodies.set(profileId,bodyOn);changed();},hurt(profileId:string,date:string){if(!active())return;hurting.set(profileId,date);changed();},hurtOn:(profileId:string)=>hurting.get(profileId)??null,body,current,history,burnt,
+  weigh(profileId:string,bodyOn:(date:string)=>Body|null){if(!active())return;bodies.set(profileId,bodyOn);changed();},hurt(profileId:string,date:string){if(!active())return;hurting.set(profileId,date);changed();},hurtOn:(profileId:string)=>hurting.get(profileId)??null,body,current,history,past,burnt,
   begun:(profileId:string)=>[...sessions.values()].map(({keeper})=>keeper).filter(x=>x.profileId===profileId&&isBegun(x)),
   circuit:(opening:string)=>circuits.get(opening)??null,
   keepCircuit(opening:string,timer:Timer|null){if(key===null)return;if(timer)circuits.set(opening,timer);else circuits.delete(opening);mark();},

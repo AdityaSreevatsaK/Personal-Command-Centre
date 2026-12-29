@@ -1,6 +1,6 @@
 // When the app may ask "Ready for a bit more?", and what it then proposes. Pure functions. The person decides:
 // nothing here changes a plan. The numbers are what is usual, not a proven dose.
-import {plannedOn,resolveTemplate,SECTION_KEYS,sessionResult,stageOn,WORKOUT_LIMITS,type PlanContent,type PlanInput,type PlanLine,type Saved,type Section,type Session,type SessionItem,type Target,type Template} from '../../../../api/src/modules/health/workouts';
+import {plannedOn,resolveTemplate,SECTION_KEYS,sessionResult,stageOn,WORKOUT_LIMITS,type Discomfort,type PlanContent,type PlanInput,type PlanLine,type Saved,type Section,type Session,type SessionItem,type Target,type Template} from '../../../../api/src/modules/health/workouts';
 import {grownTemplate,type BodyPart,type Grow,type ReadStep,type Spare,type SpareGroup} from '../../../../api/src/modules/health/workout-step';
 import {lineOf,type LibraryEntry} from './workout-library';
 import {plannedMinutes} from './workout-lines';
@@ -9,7 +9,8 @@ import {addDays} from './wellness-series';
 export const HARDER={
  // Before the app asks: days and finished workouts of the same content, how many of the last ones were complete, and the share of planned days that was kept.
  days:14,workouts:6,complete:2,kept:.8,
- // A gap of so many days is a break, and the count begins again after it. Pain, "Hard" or an early stop keeps the app quiet for so long.
+ // A gap of so many days is a break, and the count begins again after it. Pain, "Hard" or an early stop keeps the app quiet for so long, and
+ // pain that is still there for as long as it is.
  breakDays:10,recentDays:14,
  // At most this much more in a week, counted in sets of the main part.
  weekly:.3,
@@ -56,6 +57,20 @@ function sameRun({plan,sessions,today}:Known):readonly Session[]{
 }
 const hurt=({discomfort}:SessionItem)=>discomfort.some(entry=>entry.kind==='joint'||isWorrying(entry));
 const tooMuch=(session:Session)=>session.effort==='hard'||session.items.some((item,at)=>item.effort==='hard'||hurt(item)||item.ended==='stopped'&&!replacement(session,at));
+// Pain that was still there, by its place in a finished workout. It is over once it is marked as gone there, or once a
+// workout of a later day says so about the same place. "Other" names no place, so it only ends by itself.
+export type OpenPain=Readonly<{entry:Saved<Session>;at:number;nth:number;pain:Discomfort}>;
+const placeOf=({place}:Discomfort)=>{const name=place.trim().toLowerCase();return /\bother\b/.test(name)?null:name;};
+const samePlace=(a:Discomfort,b:Discomfort)=>placeOf(a)!==null&&placeOf(a)===placeOf(b);
+export function openPain(sessions:readonly Saved<Session>[]):readonly OpenPain[]{
+ const all=sessions.filter(({data})=>data.status==='finished').flatMap(entry=>entry.data.items.flatMap(({discomfort},at)=>discomfort.map((pain,nth)=>({entry,at,nth,pain}))));
+ return all.filter(({entry,pain})=>pain.resolved==='no'&&!all.some(later=>later.pain.resolved==='yes'&&later.entry.data.date>entry.data.date&&samePlace(later.pain,pain)));
+}
+// The newest one that is older than what keeps the card quiet anyway. The Plan tab names it, so that a forgotten one never
+// silences the card without a word.
+export const forgottenPain=({sessions,today}:Pick<Known,'sessions'|'today'>):OpenPain|null=>openPain(sessions).filter(({entry})=>entry.data.date<=addDays(today,-HARDER.recentDays)).at(-1)??null;
+// The workout with that pain marked as gone, also where another exercise of it names the same place.
+export const painGone=(session:Session,{at,nth,pain}:OpenPain):Session=>({...session,items:session.items.map((item,i)=>({...item,discomfort:item.discomfort.map((x,j):Discomfort=>x.resolved==='no'&&(i===at&&j===nth||samePlace(x,pain))?{...x,resolved:'yes'}:x)}))});
 export type Asking=Readonly<{days:number;weeks:number}>;
 // How long the workouts have been the same, or null when the app has to stay silent. `hurtOn` is the day on which the
 // person said that something hurts, also when that could not be stored.
@@ -63,7 +78,7 @@ export function askNow(known:Known,begun:boolean,hurtOn:string|null=null):Asking
  const {plan,sessions,step,today}=known;
  if(hurtOn!==null&&today<addDays(hurtOn,HARDER.recentDays))return null;
  if(begun||sessions.some(({data})=>data.status==='open')||step?.quietUntil&&today<step.quietUntil||buildUpAhead(plan,today))return null;
- if(sessions.some(({data})=>data.date>addDays(today,-HARDER.recentDays)&&tooMuch(data)))return null;
+ if(sessions.some(({data})=>data.date>addDays(today,-HARDER.recentDays)&&tooMuch(data))||openPain(sessions).length)return null;
  const run=sameRun(known),[first]=run;if(!first||run.length<HARDER.workouts||run.slice(-HARDER.complete).some(session=>sessionResult(session)!=='full'))return null;
  const days=daysBetween(first.date,today);if(days<HARDER.days)return null;
  // Today is not over, so it is not counted as missed.

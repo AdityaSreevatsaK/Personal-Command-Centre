@@ -402,6 +402,16 @@ test('calories by the older method are shown by the current one, and nothing is 
  const keeper=f.client.open(f.id,entry,false);keeper.save();await new Promise(next=>setTimeout(next,30));a.deepEqual([keeper.unsaved(),f.puts().length,keeper.getSnapshot().data.energy],[false,0,{kcal:10,method:1}]);
  keeper.change(model.editItem(keeper.getSnapshot().data,0,{note:'Mine'}));keeper.save();await f.settled(keeper);const [{body}]=f.puts();a.deepEqual([body.expected,body.data.energy],[1,{kcal:20,method:2}]);
 });
+test('old pain is marked as gone in the workout that holds it, and not over a change of another device',async t=>{
+ const f=await fixture(t),{openPain,painGone}=require('../.build/apps/web/src/modules/health/workout-harder'),id='00000000-0000-4000-8000-0000000000ab',signal=AbortSignal.timeout(5000);
+ const done=model.completeSession(template,'2026-12-03',library),pain={kind:'joint',place:'Knee',severity:'mild',lasted:'',resolved:'no',action:'carried-on'},made=model.editItem(done,0,{discomfort:[pain]}),store=(data,expected)=>f.wellness.write({command:'save-workout-session',profileId:f.id,id,data,expected});
+ a.ok(await store(made,0));await f.load();await f.client.history(f.id,'',month,signal);const [found]=openPain(f.client.past(f.id,'',month)),mark=()=>f.client.correct(f.id,found.entry,session=>painGone(session,found));
+ a.ok(await store({...made,note:'Theirs'},1));f.calls.length=0;mark();const [keeper]=f.client.unsaved(f.id);for(let i=0;i<100&&!keeper.getSnapshot().theirs;i++)await new Promise(next=>setTimeout(next,10));
+ a.deepEqual([keeper.getSnapshot().phase,f.puts().length,f.puts()[0].body.expected],['changed',1,1]);
+ keeper.choose('theirs');const [again]=openPain(f.client.past(f.id,'',month));a.deepEqual([again.entry.revision,again.entry.data.note],[2,'Theirs']);
+ f.client.correct(f.id,again.entry,session=>painGone(session,again));await f.settled(keeper);for(let i=0;i<100&&f.client.anyUnsaved();i++)await new Promise(next=>setTimeout(next,10));
+ const [now]=f.client.past(f.id,'',month);a.deepEqual([now.revision,now.data.note,now.data.items[0].discomfort[0].resolved,openPain([now]).length],[3,'Theirs','yes',0]);
+});
 test('the graph of calories asks only for months that nothing has read, and once',async t=>{
  const f=await fixture(t),signal=AbortSignal.timeout(5000),asked=()=>f.calls.splice(0).map(({path})=>path.split('/workouts')[1]);
  a.equal(f.client.burnt(f.id,'','2027-04'),null);const card=f.client.load(f.id,'2027-03','2027-04',signal);

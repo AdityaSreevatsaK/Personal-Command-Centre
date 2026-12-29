@@ -33,7 +33,7 @@ test('the question comes after enough time and workouts, and stays away whenever
  a.equal(ask({change:(session,at)=>at===3?{...session,status:'open'}:session}),null);a.equal(ask({},{},true),null);
  // Pain, "Hard" or an early stop of the last two weeks. A tired muscle is no pain, and a swap is no stop.
  const felt=(kind,more)=>session=>item(session,1,{discomfort:[{kind,place:'Knee',severity:'mild',lasted:'',resolved:'yes',action:'carried-on',...more}]});
- for(const more of [felt('pain'),felt('joint'),felt('soreness',{severity:'strong'}),felt('fatigue',{resolved:'no'}),session=>({...session,effort:'hard'}),session=>item(session,1,{effort:'hard'}),session=>item(session,1,{ended:'stopped'})]){a.equal(ask({change:last(more,3)}),null);a.ok(ask({change:last(more,8)}));}
+ for(const more of [felt('pain'),felt('joint'),felt('soreness',{severity:'strong'}),felt('joint',{resolved:'unknown'}),session=>({...session,effort:'hard'}),session=>item(session,1,{effort:'hard'}),session=>item(session,1,{ended:'stopped'})]){a.equal(ask({change:last(more,3)}),null);a.ok(ask({change:last(more,8)}));}
  a.ok(ask({change:last(felt('fatigue'),3)}));
  // Quiet after "Not now" or a step, a build-up that goes on, another plan than the one that was done, and nothing left to offer.
  a.equal(ask({},{step:step({quietUntil:'2026-03-31'})}),null);a.ok(ask({},{step:step({quietUntil:today})}));
@@ -42,6 +42,17 @@ test('the question comes after enough time and workouts, and stays away whenever
  const stage=(weeks,mainSets)=>({weeks,mainSets,rounds:null,climbs:null,note:''}),built=weeks=>planOf({buildUp:{from:'2026-02-02',stages:[stage(weeks,3),stage(null,3)]}});a.ok(rules.askNow(known({plan:built(1)}),false));a.equal(rules.askNow(known({plan:built(40)}),false),null);
  a.equal(ask({},{plan:planOf({templates:[template('a',[line(1,4,8,10)]),template('b',[line(3,4,8,12)])]})}),null);
  const top=planOf({templates:[template('a',[line(1,5,15,15)]),template('b',[line(3,5,15,15)])]});a.equal(rules.askNow(known({plan:top,step:null}),false),null);a.ok(rules.askNow(known({plan:top}),false));
+});
+test('pain that is still there keeps the question away until it is marked as gone, however old it is',()=>{
+ const plan=planOf(),felt=(resolved,place='Left knee')=>session=>item(session,1,{discomfort:[{kind:'joint',place,severity:'mild',lasted:'',resolved,action:'carried-on'}]}),all=changes=>history(plan,{change:(session,at)=>changes[at]?.(session)??session}),ask=changes=>rules.askNow(known({plan},all(changes)),false),shown=changes=>rules.forgottenPain({sessions:all(changes),today})?.entry.data.date??null;
+ // The first of twelve workouts, four weeks ago. Without an answer the two weeks are enough.
+ a.equal(ask({0:felt('no')}),null);a.ok(ask({0:felt('unknown')}));a.ok(ask({0:felt('yes')}));
+ // A later day clears the same place only, and neither an earlier one nor "Other" clears anything.
+ a.ok(ask({0:felt('no'),2:felt('yes',' left KNEE ')}));for(const other of [{0:felt('no'),2:felt('yes','Right knee')},{0:felt('yes'),2:felt('no')},{0:felt('no','Other'),2:felt('yes','Other')}])a.equal(ask(other),null);
+ // Named on the Plan tab once it is older than two weeks, the newest first. Marking that one also ends the older one of the same place.
+ a.equal(shown({0:felt('no'),2:felt('no')}),'2026-03-06');a.equal(shown({10:felt('no')}),null);a.equal(shown({0:felt('unknown')}),null);
+ const sessions=all({0:felt('no'),2:felt('no')}),found=rules.forgottenPain({sessions,today}),gone=rules.painGone(found.entry.data,found),after=sessions.map(x=>x.id===found.entry.id?{...x,data:gone}:x);
+ a.equal(gone.items[1].discomfort[0].resolved,'yes');a.deepEqual({...gone,items:gone.items.map(x=>({...x,discomfort:[]}))},{...found.entry.data,items:found.entry.data.items.map(x=>({...x,discomfort:[]}))});a.deepEqual(rules.openPain(after),[]);a.ok(rules.askNow(known({plan},after),false));
 });
 test('a harder plan is one the server accepts, grows a week by no more than its limit and leaves everything else alone',()=>{
  const setup=known(),weekly=rules.weeklySets(setup.plan),harder=(kinds,take=()=>true,own=setup)=>{const changes=rules.changesFor(own,kinds),picks=rules.firstPicks(own),offers=kinds.includes('new')?rules.slotsFor(own,changes).flatMap(slot=>{const offer=rules.offerFor(own,[],picks,slot);return offer&&take(slot)?[offer]:[];}):[];return {changes,offers,plan:rules.harderPlan(own,changes,offers)};};
@@ -100,9 +111,9 @@ test('pain is stored when it is said and only once, and a harder plan keeps what
  function open(stage,step,answers={}){
   const press={},create=(type,props,...children)=>{if(type==='button')press[children.join('')]=props.onClick;if(type===Sheet)press.leave=props.onClose;return React.createElement(type,props,...children);},Sheet=({children})=>children;let texts=0,lists=0;
   const useState=initial=>React.useState(initial===false?true:initial==='question'?stage:initial===''?++texts===3?answers.hurts??'':'':Array.isArray(initial)&&!initial.length?++lists===3?answers.here:[]:initial),loaded={exports:{}};
-  const stubs={react:{...React,default:{...React,createElement:create},createElement:create,useState,useEffect:run=>{run();}},'./WellnessForms':{blocked:()=>false,ConfirmDelete:none,WriteNotice:none,useCheckedSave:({write})=>write},'./ExercisePicture':{ExercisePicture:none},'./WorkoutParts':{Choices:none},'./WorkoutSheet':{Sheet}};
+  const stubs={react:{...React,default:{...React,createElement:create},createElement:create,useState,useEffect:run=>{run();}},'./WellnessForms':{blocked:()=>false,ConfirmDelete:none,WriteNotice:none,useCheckedSave:({write})=>write},'./ExercisePicture':{ExercisePicture:none},'./WorkoutParts':{Choices:none},'./WorkoutSaving':{SaveChoice:none,SaveLine:none},'./use-reading':{useReading:none},'./WorkoutSheet':{Sheet}};
   new Function('require','module','exports',outputText)(name=>name.endsWith('.css')?{}:stubs[name]??require(built+name),loaded,loaded.exports);
-  renderToStaticMarkup(React.createElement(loaded.exports.HarderPlan,{data:{...data,step},profileId:'one',client,write:{phase:'idle',notice:''},fresh:true,workouts:{hurt:(...x)=>hurt.push(x),hurtOn:none}}));return press;
+  renderToStaticMarkup(React.createElement(loaded.exports.HarderPlan,{data:{...data,step},profileId:'one',client,write:{phase:'idle',notice:''},fresh:true,workouts:{hurt:(...x)=>hurt.push(x),hurtOn:none,past:none,unsaved:()=>[]}}));return press;
  }
  open('question',step(),{hurts:'yes'})['Go on']();a.deepEqual([sent,hurt],[[{command:'rest-workout-step',profileId:'one',why:'hurts',expected:1}],[['one',today]]]);
  open('hurts',step()).leave();a.equal(sent.length,1);

@@ -2,23 +2,33 @@
 // person chooses what changes, and every step can be taken back. The rules are in workout-harder.ts.
 import React,{useEffect,useRef,useState,type ReactNode} from 'react';
 import type {PlanContent,Template} from '../../../../api/src/modules/health/workouts';
+import {monthOf} from '../../../../api/src/modules/health/wellness';
 import type {StepCommand} from '../../../../api/src/modules/health/workout-step';
 import {blocked,ConfirmDelete,useCheckedSave,WriteNotice} from './WellnessForms';
 import {ExercisePicture} from './ExercisePicture';
-import {askNow,buildUpAhead,canUndo,changesFor,firstPicks,foldedPlan,GROUP_NAMES,harderPlan,minutesOn,nextPick,offerFor,PART_NAMES,refusedWith,sameDays,slotsFor,suggested,wayBack,type Change,type Kind,type Offer,type Setup,type Slot} from './workout-harder';
+import {useReading} from './use-reading';
+import {formatDay} from './wellness-series';
+import {askNow,buildUpAhead,canUndo,changesFor,firstPicks,foldedPlan,forgottenPain,GROUP_NAMES,harderPlan,minutesOn,nextPick,offerFor,painGone,PART_NAMES,refusedWith,sameDays,slotsFor,suggested,wayBack,type Change,type Kind,type Offer,type OpenPain,type Setup,type Slot} from './workout-harder';
 import {shortTarget} from './workout-lines';
-import {CARE,longDate,plural,targetText} from './workout-model';
+import {CARE,differences,KINDS,longDate,plural,RESOLVED,setsText,targetText} from './workout-model';
 import {Choices,type WorkoutsData} from './WorkoutParts';
+import {SaveChoice,SaveLine} from './WorkoutSaving';
 import {Sheet} from './WorkoutSheet';
 import type {PlanProps} from './WorkoutsPlan';
 import type {WorkoutsClient} from './workouts-client';
 import './workout-harder.css';
-type Props=Omit<PlanProps,'data'|'person'>&{data:WorkoutsData;workouts:Pick<WorkoutsClient,'hurt'|'hurtOn'>};
+type Props=Omit<PlanProps,'data'|'person'>&{data:WorkoutsData;workouts:Pick<WorkoutsClient,'hurt'|'hurtOn'|'history'|'past'|'unsaved'|'correct'>};
 type Planned=Omit<Props,'data'>&{data:WorkoutsData&{plan:PlanContent}};
 const hasPlan=(props:Props):props is Planned=>props.data.plan!==null;
 const revisionOf=({step}:WorkoutsData)=>step?.revision??0;
 const KIND_NAMES:Readonly<Record<Kind,string>>={reps:'More reps',sets:'More sets',new:'New exercises'};
 const FEW='Choose at least one change.';
+// Every workout there is, because pain that is still there counts however old it is and the page itself reads only the last
+// months. Null until all of them are read, and older ones are read once at most.
+function useAllSessions({profileId,data:{today},workouts}:Pick<Props,'profileId'|'data'|'workouts'>,wanted:boolean){
+ const month=monthOf(today);useReading(wanted?signal=>workouts.history(profileId,'',month,signal):null,wanted?profileId:null,Number(month.replace('-','')),0);
+ return workouts.past(profileId,'',month);
+}
 // Moves the focus to what took the place of a button that is gone.
 const focusLost=()=>!document.activeElement||document.activeElement===document.body;
 
@@ -52,6 +62,8 @@ function Choosing({data,profileId,client,write,fresh,refusals,onDone,onCancel}:P
   if(old)setHere([...here,old]);setPicks({...picks,[slot.key]:pick});setAdded(added.filter(key=>key!==slot.key));setSaid(name?'Now shown: '+name:'No other exercise is left.');
   if(!pick)requestAnimationFrame(()=>box.current?.querySelector<HTMLElement>('[data-slot="'+slot.key+'"] [data-none]')?.focus());
  }
+ // One that another device refused meanwhile makes room for the next as well.
+ useEffect(()=>{const lost=slots.find(({key})=>step?.refused.includes(picks[key]??''));if(lost)refuse(lost);});
  const place=(slot:Slot)=><ul className="wk-plain" key={slot.key} data-slot={slot.key}><NewExercise offer={offers.get(slot.key)??null} none="No other exercise is left for this place." added={added.includes(slot.key)} toggle={()=>setAdded(flip(added,slot.key))} refuse={()=>refuse(slot)} swap={()=>{const twin=offers.get(slot.key)?.twin;if(twin){setPicks({...picks,[slot.key]:twin.entry.id});setSaid('Now shown: '+twin.entry.data.name);}}}/></ul>;
  const spare=slots.filter(({extra})=>!extra),extras=slots.filter(({extra})=>extra),minutes=(templates:readonly Template[],id:string)=>minutesOn(templates.find(x=>x.id===id)!,grows,today);
  const groups=folded.templates.filter(({id})=>changes.some(x=>x.templateId===id)||slots.some(x=>x.templateId===id)),nothing:readonly ReactNode[]=[
@@ -101,7 +113,7 @@ function useRestore({profileId,data,client}:Props){
 export function HarderToday(props:Props&{begun:boolean}){return hasPlan(props)?<Today {...props} begun={props.begun}/>:null;}
 function Today({begun,...props}:Planned&{begun:boolean}){
  const {data,profileId,client,write,fresh,workouts}=props,[open,setOpen]=useState(false),[gone,setGone]=useState(false),[said,setSaid]=useState(''),notice=useRef<HTMLDivElement>(null),status=useRef<HTMLParagraphElement>(null),restore=useRestore(props);
- const busy=blocked(write)||!fresh,undo=canUndo(data,begun),asking=undo||gone?null:askNow(data,begun,workouts.hurtOn(profileId));
+ const busy=blocked(write)||!fresh,undo=canUndo(data,begun),ask=(sessions:WorkoutsData['sessions'])=>askNow({...data,sessions},begun,workouts.hurtOn(profileId)),likely=!undo&&!gone&&ask(data.sessions)!==null,all=useAllSessions(props,likely),asking=likely&&all?ask(all):null;
  useEffect(()=>{if(said&&focusLost())(notice.current??status.current)?.focus({preventScroll:!notice.current});},[said,undo]);
  return <><p ref={status} tabIndex={-1} className="wellness-hidden" role="status">{said}</p>
   {undo&&<div ref={notice} tabIndex={-1} className="wellness-notice wk-harder-undo"><p>Your plan asks a bit more now.</p><button type="button" aria-label="Undo: use the plan from before" disabled={busy} onClick={()=>void restore().then(done=>{if(done)setSaid('Your plan is as it was before.');})}>Undo</button></div>}
@@ -109,15 +121,25 @@ function Today({begun,...props}:Planned&{begun:boolean}){
    <div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen(true)}>Show me</button><button type="button" disabled={busy} onClick={()=>void client.write({command:'rest-workout-step',profileId,why:'not-now',expected:revisionOf(data)}).then(done=>{if(done){setGone(true);setSaid('You will not be asked for a while.');}})}>Not now</button></div></section>}
   {open&&<Harder {...props} asked onClose={end=>{setOpen(false);setSaid(end?SAID[end]:'');}}/>}</>;
 }
+// Why nothing more is suggested: an old pain that nobody marked as gone. One at a time, the newest first. The correction is
+// saved like any other of a finished workout, and stands here until it is.
+function PainWaits({found,busy,profileId,workouts,onMark}:Pick<Planned,'profileId'|'workouts'>&{found:OpenPain;busy:boolean;onMark:()=>void}){
+ const {entry,pain}=found,day=formatDay(entry.data.date),what=KINDS[pain.kind].toLowerCase()+' noted on '+day+' ('+pain.place.toLowerCase()+')',keeper=workouts.unsaved(profileId).find(({id})=>id===entry.id),off=busy||!!keeper;
+ return <div className="wk-saved"><div><p>Suggestions for more wait because of the {what}.</p>{keeper&&<SaveLine keeper={keeper}/>}</div><button type="button" aria-label={RESOLVED.yes+': '+what} aria-disabled={off||undefined} onClick={()=>{if(off)return;onMark();workouts.correct(profileId,entry,session=>painGone(session,found));}}>{RESOLVED.yes}</button>
+  {keeper&&<SaveChoice keeper={keeper} what={'The workout of '+day} describe={other=>other?setsText(other):'deleted'} differs={(there,here)=>there&&here?differences(there,here):[]}/>}</div>;
+}
 // On the Plan tab at any time. The waiting time does not count here, the question about pain does.
 export function HarderPlan(props:Props){return hasPlan(props)?<OnPlan {...props}/>:null;}
 function OnPlan(props:Planned){
  const {data,profileId,client,write,fresh}=props,{step,library}=data,[open,setOpen]=useState(false),[asking,setAsking]=useState(false),[said,setSaid]=useState(''),head=useRef<HTMLHeadingElement>(null),restore=useRestore(props),busy=blocked(write)||!fresh,back=wayBack(data);
+ const found=forgottenPain({today:data.today,sessions:useAllSessions(props,true)??data.sessions}),[marked,setMarked]=useState<OpenPain|null>(null),nameOf=(one:OpenPain|null)=>one&&[one.entry.id,one.at,one.nth].join(' ');
+ useEffect(()=>{if(marked&&nameOf(found)!==nameOf(marked)){setMarked(null);setSaid('Marked as gone: '+marked.pain.place.toLowerCase()+', '+formatDay(marked.entry.data.date)+'.');}});
  const refused=(step?.refused??[]).flatMap(id=>{const known=library.find(entry=>entry.id===id);return known?[{id,name:known.data.name}]:[];});
  useEffect(()=>{if(said&&focusLost())head.current?.focus({preventScroll:true});},[said,refused.length]);
  return <section className="wellness-panel" aria-label="A bit more"><div className="wellness-heading"><h3 ref={head} tabIndex={-1}>A bit more</h3></div><p className="wellness-hint">More reps, more sets or a new exercise, in small steps.</p><p className="wellness-hidden" role="status">{said}</p>
   {asking&&back?<ConfirmDelete label="Go back" question={<>Go back to the plan from before {longDate(back.changedOn)}? Workouts you have logged stay as they are.</>} busy={busy} onCancel={()=>setAsking(false)} onDelete={()=>void restore().then(done=>{if(done){setAsking(false);setSaid('Your plan is as it was before.');}})}/>
    :<div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen(true)}>Make it harder</button>{back&&<button type="button" aria-label="Go back to the plan from before" disabled={busy} onClick={()=>setAsking(true)}>Go back</button>}</div>}
+  {found&&<PainWaits found={found} busy={busy} profileId={profileId} workouts={props.workouts} onMark={()=>setMarked(found)}/>}
   {refused.length>0&&<details><summary>Exercises you did not want ({refused.length})</summary><ul className="wk-plain">{refused.map(({id,name})=><li key={id} className="wk-saved"><div>{name}</div><button type="button" aria-label={'Allow '+name+' again'} disabled={busy} onClick={()=>void client.write({command:'save-workout-refused',profileId,refused:step!.refused.filter(x=>x!==id),expected:step!.revision}).then(done=>{if(done)setSaid(name+' can be shown again.');})}>Allow again</button></li>)}</ul></details>}
   {open&&<Harder {...props} asked={false} onClose={end=>{setOpen(false);if(end)setSaid(SAID[end]);}}/>}</section>;
 }
