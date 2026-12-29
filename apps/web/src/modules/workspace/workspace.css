@@ -1,44 +1,44 @@
 /* Canonical Taiyou's Novel Library @ 606a238f6712f69b5f811e0d4b73fe72bb0dd0e4: src/theme-palettes.css exact palette tokens, adapted workspace surfaces; the sepia and ocean accents are darkened to read at 4.5:1 on every surface. No library data or external assets. */
-/* The --chart-* colours are chosen per theme and mean the same in every graph: data, second series, third series, moving average, target and highlight. The --chart-band-* colours shade an area behind the bars, so they stay close to the panel. */
+/* The --chart-* colours are chosen per theme, and each belongs to one thing: data is steps and walking, second the home workout, third the workout for every day, then the moving average, target and highlight. Second and third also have to work as a large flat area. The --chart-reading* colours are the lines of weight, blood sugar and blood pressure. The --chart-band-* colours shade an area behind the bars, so they stay close to the panel. */
 .theme-light,.pcc-workspace[data-theme=light]{--bg:#f6f8fc; --surface:#ffffff; --border:#dce3ee;
   --text:#26334a; --subtext:#58677d; --pale:#ecf2fa;
   --surface-soft:#e8eef7; --reader-paper:#fffefa;
   --accent:#4a6c9b; --accent-ink:#ffffff;
-  --chart-data:#6460d6; --chart-average:#d9702b; --chart-target:#156725; --chart-highlight:#b3237f; --chart-second:#0299a8; --chart-third:#740f3f;
-  --chart-band-green:#c9ead5; --chart-band-orange:#ffdfb7;
+  --chart-data:#3171bf; --chart-second:#2fa3a3; --chart-third:#b34d7c; --chart-average:#23334f; --chart-target:#414e5b; --chart-highlight:#6e438f;
+  --chart-reading:#254e85; --chart-reading-second:#9278cc; --chart-reading-third:#487f83; --chart-band-green:#e0f7e9; --chart-band-orange:#feedd9;
   --shadow:0 16px 50px #142c4c0d;;color-scheme:light}
 .theme-sepia,.pcc-workspace[data-theme=sepia]{--bg:#f1e9db; --surface:#faf2e5; --border:#e5d7c1;
   --text:#403529; --subtext:#6e5e4e; --pale:#f2e6d2;
   --surface-soft:#ebdec9; --reader-paper:#f4ead7;
   --accent:#645c7a; --accent-ink:#ffffff;
-  --chart-data:#625cca; --chart-average:#cf6d18; --chart-target:#0b6721; --chart-highlight:#a11f74; --chart-second:#17929d; --chart-third:#740f3f;
-  --chart-band-green:#c5e0c1; --chart-band-orange:#fcd6a6;
+  --chart-data:#3368b8; --chart-second:#2b9a9a; --chart-third:#a94673; --chart-average:#26334a; --chart-target:#3b4b4c; --chart-highlight:#68378d;
+  --chart-reading:#274c77; --chart-reading-second:#937acf; --chart-reading-third:#4c7e83; --chart-band-green:#d3ead7; --chart-band-orange:#f7dec3;
   --shadow:0 16px 50px #412c1513;;color-scheme:light}
 .theme-midnight,.pcc-workspace[data-theme=midnight]{--bg:#0c1527; --surface:#14243b; --border:#30425e;
   --text:#e9f0fc; --subtext:#b3c3da; --pale:#1d3451;
   --surface-soft:#263d5b; --reader-paper:#12213b;
   --accent:#b5c9eb; --accent-ink:#14213a;
-  --chart-data:#6a92f2; --chart-average:#f5a545; --chart-target:#97e6a0; --chart-highlight:#ec6093; --chart-second:#5cc4d8; --chart-third:#f2ea4e;
-  --chart-band-green:#1a5038; --chart-band-orange:#5c4020;
+  --chart-data:#619fe4; --chart-second:#92dcdd; --chart-third:#d171aa; --chart-average:#e3f0ff; --chart-target:#a6b3c2; --chart-highlight:#9767c8;
+  --chart-reading:#8bc0fa; --chart-reading-second:#a380db; --chart-reading-third:#c3f2ef; --chart-band-green:#1f3a35; --chart-band-orange:#412f29;
   --shadow:0 16px 50px #0008136b;;color-scheme:dark}
 .theme-ocean,.pcc-workspace[data-theme=ocean]{--bg:#e9f2fa; --surface:#f9fcff; --border:#cbdde9;
   --text:#244464; --subtext:#48647e; --pale:#dcebf6;
   --surface-soft:#d1e5f3; --reader-paper:#e8f3fb;
   --accent:#32668f; --accent-ink:#ffffff;
-  --chart-data:#5a62d2; --chart-average:#d2703a; --chart-target:#156725; --chart-highlight:#ad2280; --chart-second:#0a9a97; --chart-third:#740f3f;
-  --chart-band-green:#c4e8d5; --chart-band-orange:#fbddb7;
+  --chart-data:#2b72b8; --chart-second:#27a1a2; --chart-third:#ac5075; --chart-average:#193151; --chart-target:#354e4f; --chart-highlight:#693d8c;
+  --chart-reading:#274f85; --chart-reading-second:#9279cf; --chart-reading-third:#4b8084; --chart-band-green:#daf4e7; --chart-band-orange:#faead8;
   --shadow:0 16px 50px #173d6615;;color-scheme:light}
 .theme-plum,.pcc-workspace[data-theme=plum]{--bg:#211b2a; --surface:#30273a; --border:#55465e;
   --text:#f4eaf4; --subtext:#c9b6cc; --pale:#403349;
   --surface-soft:#493b53; --reader-paper:#302536;
   --accent:#e2b3df; --accent-ink:#291c2c;
-  --chart-data:#6c92f5; --chart-average:#f0a349; --chart-target:#9be6a3; --chart-highlight:#ee6a9b; --chart-second:#62c6da; --chart-third:#f2ea4e;
-  --chart-band-green:#284f30; --chart-band-orange:#643c1c;
+  --chart-data:#72a5e6; --chart-second:#98e2dd; --chart-third:#d778a9; --chart-average:#f9f4fe; --chart-target:#b9b4c3; --chart-highlight:#9d70cb;
+  --chart-reading:#83bffd; --chart-reading-second:#a37fdb; --chart-reading-third:#bfefec; --chart-band-green:#284039; --chart-band-orange:#513629;
   --shadow:0 16px 50px #0d081050;;color-scheme:dark}
 .theme-night,.pcc-workspace[data-theme=night]{--bg:#000;--surface:#111;--border:#393939;--text:#f0f0f0;--subtext:#aaa;
  --pale:#1b1b1b;--surface-soft:#242424;--reader-paper:#000;
- --accent:#bbb;--accent-ink:#111;--chart-data:#6189ec; --chart-average:#eda24a; --chart-target:#97e6a0; --chart-highlight:#e65a8c; --chart-second:#5cc2d6; --chart-third:#f2ea4e;
-  --chart-band-green:#1a4228; --chart-band-orange:#57340f;
+ --accent:#bbb;--accent-ink:#111;--chart-data:#63a1e2; --chart-second:#80d9df; --chart-third:#d46da6; --chart-average:#e6edf4; --chart-target:#afafaf; --chart-highlight:#9968cb;
+  --chart-reading:#92c1f6; --chart-reading-second:#a481dc; --chart-reading-third:#c5f5f1; --chart-band-green:#132b23; --chart-band-orange:#342117;
   --shadow:0 16px 50px #0008;color-scheme:dark;;color-scheme:dark}
 html,body,#root{margin:0;min-height:100%;font-family:Inter,"Segoe UI",-apple-system,BlinkMacSystemFont,Arial,sans-serif}*{box-sizing:border-box}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}
 .pcc-workspace,.ws-bootstrap{--muted:var(--subtext);--surface-2:var(--surface-soft);--accent-soft:var(--pale);--on-accent:var(--accent-ink);--radius:16px;--space:24px;background:var(--bg);color:var(--text);line-height:1.5;min-height:100dvh}

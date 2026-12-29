@@ -3,7 +3,7 @@
 // With a clear sky and no snow, out of sight, in another tab, in Still or with reduced motion, nothing runs.
 import type {BannerWeather} from '../../../../../packages/shared-core/weather';
 import {sunHandle,wrapDay} from './sky-drag';
-import {clockLabel,moonLimb,moonPath,moonPhase,skyAt,sunHeight,type SkyPhase} from './sky-model';
+import {clockLabel,moonLimb,moonPath,skyAt,sunHeight,type SkyPhase} from './sky-model';
 import {RAIN_LIGHT,rainShafts,rainSheets} from './sky-rain';
 import type {SkySnow} from './sky-snow';
 import {LOOK_NAMES,PHASES,TONE,TONE_NAMES,WEATHER,type Colour,type Look,type ToneName} from './sky-tones';
@@ -57,22 +57,26 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
  // ---- Layers, back to front
  const back=plane('sky-back'),veil=box('sky-veil'),track=box('sky-track');
  track.innerHTML='<svg class="sky-arc" viewBox="0 0 1000 300" preserveAspectRatio="none"><path d="M0 300Q500 -210 1000 300" vector-effect="non-scaling-stroke"/></svg>';
- const sun=box('sky-body sky-sun',track),moon=box('sky-body sky-moon',track);box('sky-disc',sun);
- const plate=box('sky-plate'),deck=strip('sky-deck',host,'deck',.75,1,'deck'),clouds=strip('sky-clouds',host,'clouds',.85,1.15,'cloud');
+ const sun=box('sky-body sky-sun',track);box('sky-disc',sun);
+ // The moon stands in front of a grey sky and behind its drifting cloud.
+ const plate=box('sky-plate'),moon=box('sky-body sky-moon',box('sky-track')),deck=strip('sky-deck',host,'deck',.75,1,'deck'),clouds=strip('sky-clouds',host,'clouds',.85,1.15,'cloud');
  const glow=box('sky-track'),patch=box('sky-patch',glow),ghost=box('sky-body sky-ghost',glow);
  const hills=box('sky-hills');hills.innerHTML=HILLS;
  const ridge=plane('sky-ridge'),hazeFar=box('sky-haze',plane()),shafts=strip('sky-shafts',box('sky-shaft-box'),'shafts',1,1.6,'stormTop'),mid=plane('sky-mid');
  const mists=plane(),hazeMid=box('sky-haze sky-haze-mid',mists),mistFar=strip('sky-mist-far',mists,'mist',.5,1.25,'mist');
  const greyVeil=box('sky-grey-veil'); // over the haze, so its edge never shows as a band
+ // The same moon again with its glow, over the haze and cut off along the ridge. It lets a little of what
+ // passes in front of the first one through, so cloud and mist are seen on the moon but never dim it much.
+ const moonFront=box('sky-body sky-moon',box('sky-track',box('sky-open',plane('sky-above-ridge')))),moons=[moon,moonFront];
  const near=plane('sky-near'),nearMists=plane(),hazeNear=box('sky-haze sky-haze-near',nearMists),mistNear=strip('sky-mist-near',nearMists,'mist',.5,1.9,'mist');
  const sheets=rainSheets(host),strips=[deck,clouds,mistFar,mistNear,shafts],lands:Readonly<Record<Land,HTMLElement>>={back,ridge,mid,near};
  // ---- State
  const reduce=matchMedia('(prefers-reduced-motion:reduce)');
  // On phones and tablets rain is a still picture, until its cost in battery has been tried on a real one.
  const handheld=matchMedia('(max-width:900px),(pointer:coarse)');
- let still=startStill,clock=now,sky=skyAt(now),minute=sky.minute;
+ let still=startStill,sky=skyAt(now),minute=sky.minute;
  let wanted=first,to:Look=WEATHER[first],look:Look={...to},from:Look|null=null,begun=0,held=false;
- let ready=false,dead=false,seen=true,layered=hazy(to),frame=0,timer=0,last=0,repaintAt=0,stale=false,moved=false,moonDrawn='';
+ let ready=false,dead=false,seen=true,layered=hazy(to),frame=0,timer=0,last=0,repaintAt=0,stale=false,moved=false,moonDrawn='',moonlight=0;
  let flakes:SkySnow|null=null,snowing=false;
  // While previewing, `minute` is not the time now. `glide` is the way back.
  let previewing=false,glide:{start:number;by:number;span:number;began:number}|null=null,arc={left:0,top:0,width:0,height:0};
@@ -108,11 +112,12 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
   return Promise.all([...PHASES.filter(phase=>shots.has(phase)).map(need),...(next.deck?[texture('deck')]:[]),...(next.clouds?[texture('clouds')]:[]),...(next.mistFar||next.mistNear?[texture('mist')]:[]),...(next.shafts?[texture('shafts')]:[])]);
  }
  function drawMoon(){
-  const phase=moonPhase(clock),path=moonPath(phase);if(path===moonDrawn)return;moonDrawn=path;
+  const phase=sky.moon,path=phase===null?'':moonPath(phase);if(path===moonDrawn)return;moonDrawn=path;
+  if(phase===null){moonlight=0;for(const element of moons)element.replaceChildren();return;}
   const disc='x="-30" y="-30" width="60" height="60"';
   // The full disc is one image; a softened mask leaves the lit part, and earthshine the rest.
-  moon.innerHTML=`<svg viewBox="-32 -32 64 64"><defs><filter id="sky-terminator" x="-40" y="-40" width="80" height="80" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="1.3"/></filter><mask id="sky-lit" x="-40" y="-40" width="80" height="80" maskUnits="userSpaceOnUse"><g filter="url(#sky-terminator)"><path d="${path}" fill="#fff"/><path d="${moonLimb(phase)}" fill="none" stroke="#fff" stroke-width="7"/></g></mask></defs><circle class="sky-moon-dark" r="29.7"/><image class="sky-earthshine" href="${MOON}" ${disc}/><g class="sky-moon-lit" mask="url(#sky-lit)"><circle class="sky-moon-plain" r="29.4"/><image href="${MOON}" ${disc}/></g></svg>`;
-  put(moon,'--glow',(.25+.375*(1-Math.cos(2*Math.PI*phase))).toFixed(2));
+  for(const element of moons)element.innerHTML=`<svg viewBox="-32 -32 64 64"><defs><filter id="sky-terminator" x="-40" y="-40" width="80" height="80" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="1.3"/></filter><mask id="sky-lit" x="-40" y="-40" width="80" height="80" maskUnits="userSpaceOnUse"><g filter="url(#sky-terminator)"><path d="${path}" fill="#fff"/><path d="${moonLimb(phase)}" fill="none" stroke="#fff" stroke-width="7"/></g></mask></defs><circle class="sky-moon-dark" r="29.7"/><image class="sky-earthshine" href="${MOON}" ${disc}/><g class="sky-moon-lit" mask="url(#sky-lit)"><circle class="sky-moon-plain" r="29.4"/><image href="${MOON}" ${disc}/></g></svg>`;
+  moonlight=.25+.375*(1-Math.cos(2*Math.PI*phase));put(moonFront,'--glow',moonlight.toFixed(2));
  }
  // ---- Painting. A style is written only when its value changes.
  const written=new Map<HTMLElement,Map<string,string>>();
@@ -197,10 +202,11 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
   const day=(minute-sunrise)/(sunset-sunrise),dark=sinceSunset/night;
   const sunShare=smooth((minute-sunrise+14)/14)*(1-smooth((minute-sunset)/14)),moonShare=up?0:smooth((sinceSunset-12)/28)*smooth((night-sinceSunset-12)/28);
   const position=(element:HTMLElement,t:number)=>{const {left,top}=onArc(t);put(element,'left',left.toFixed(2)+'%');put(element,'top',top.toFixed(2)+'%');return top;};
-  put(sun,'--noon',sunHeight(position(sun,clamp(day,-.03,1.03)))+'%');position(moon,clamp(dark,0,1));show(sun,sunShare*look.disc);show(moon,moonShare*look.disc);
+  put(sun,'--noon',sunHeight(position(sun,clamp(day,-.03,1.03)))+'%');for(const element of moons)position(element,clamp(dark,0,1));show(sun,sunShare*look.disc);
+  for(const element of moons)show(element,moonlight?moonShare:0);
   const spot=clamp(up?day:dark,.03,.97),{left,top}=onArc(spot);for(const element of [patch,ghost])position(element,spot);
   put(handle,'left',(arc.left+arc.width*left/100).toFixed(1)+'px');put(handle,'top',(arc.top+arc.height*top/100).toFixed(1)+'px');
-  show(patch,look.patch*(up?sunShare:moonShare*.7));show(ghost,look.ghost*(up?sunShare:moonShare*.8));put(ghost,'scale',up?'1':'.52');
+  show(patch,up?look.patch*sunShare:0);show(ghost,up?look.ghost*sunShare:0);
  }
  // ---- One loop for everything, which ends as soon as nothing moves or nobody can see it
  // While previewing, neighbouring pictures blend across each change of light, as far as they have arrived.
@@ -288,7 +294,7 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
  }
  host.dataset.ready='false';host.dataset.still=String(still);void open();
  return Object.freeze({
-  time(next:number){clock=next;sky=skyAt(next);if(!previewing)minute=sky.minute;if(!ready)return;if(!previewing)tell();drawMoon();void need(sky.phase).then(()=>{if(!dead)settle();});},
+  time(next:number){sky=skyAt(next);if(!previewing)minute=sky.minute;if(!ready)return;if(!previewing)tell();drawMoon();void need(sky.phase).then(()=>{if(!dead)settle();});},
   weather(name:BannerWeather,gently:boolean){
    if(name===wanted)return;wanted=name;if(!ready)return;
    if(gently||!visible())void change();else held=true;

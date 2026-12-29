@@ -6,7 +6,7 @@ const {festivalList,resolveWorkspaceRoute}=require('../.build/apps/web/src/modul
 const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
 const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
 const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
-const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle,greetingAt,greetingEms,sunHeight}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
+const {skyAt,sunTimes,moonPhase,moonPath,tithiAt,tithiUntil,clockLabel,skyStyle,greetingAt,greetingEms,sunHeight}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
 const {snowShare,besideWords}=require('../.build/apps/web/src/modules/workspace/sky-snow.js');
 const {WEATHER}=require('../.build/apps/web/src/modules/workspace/sky-tones.js');
 const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
@@ -20,7 +20,24 @@ test('Bengaluru sun times stay within five minutes across the year',()=>{let t=s
 test('sky phases follow the IST clock on any host timezone',()=>{for(const [time,phase] of [['03:00','night'],['06:30','dawn'],['12:00','day'],['17:40','dusk'],['22:00','night']])assert.equal(skyAt(ist('2026-12-22',time)).phase,phase,time);});
 test('sun and moon stay inside the banner for every minute',()=>{for(let m=0;m<1440;m++){const s=skyAt(ist('2026-12-22','00:00')+m*60000);assert.equal(s.minute,m);assert.ok(s.left>=3&&s.left<=97);assert.ok(s.top>=14&&s.top<=100,String(s.top));}});
 test('the next sun event rolls over to tomorrow after sunset',()=>{assert.equal(skyAt(ist('2026-12-22','05:00')).next.kind,'Sunrise');assert.equal(skyAt(ist('2026-12-22','12:00')).next.kind,'Sunset');assert.equal(skyAt(ist('2026-12-22','20:00')).next.kind,'Sunrise');});
-test('moon phase matches known new and full moons',()=>{const p=moonPhase(Date.parse('2024-04-08T18:21:00Z'));assert.ok(Math.min(p,1-p)<0.03);assert.ok(Math.abs(moonPhase(Date.parse('2024-09-18T02:34:00Z'))-0.5)<0.03);for(const x of [0,0.1,0.3,0.6,0.9])assert.match(moonPath(x),/^M0 -30A30 30 0 0 [01] 0 30A[\d.]+ 30 0 0 [01] 0 -30Z$/);});
+test('the lunar day and the drawn moon match published instants',()=>{
+ // US Naval Observatory, UTC. The model may be five minutes out.
+ for(const at of ['2026-01-18T19:52','2026-06-15T02:54','2026-08-12T17:37','2027-01-07T20:24'])for(const [side,name] of [[-5,'ಅಮಾವಾಸ್ಯೆ'],[5,'ಶುಕ್ಲ ಪಾಡ್ಯ']])assert.equal(tithiAt(Date.parse(at+'Z')+side*60000).name,name,at);
+ for(const at of ['2026-01-03T10:03','2026-08-28T04:18','2026-12-24T01:28','2027-01-22T12:17'])for(const [side,name] of [[-5,'ಹುಣ್ಣಿಮೆ'],[5,'ಕೃಷ್ಣ ಪಾಡ್ಯ']])assert.equal(tithiAt(Date.parse(at+'Z')+side*60000).name,name,at);
+ // Ends in a published panchanga, in India time.
+ for(const [day,time,name] of [['2026-06-14','12:20','ಕೃಷ್ಣ ಚತುರ್ದಶಿ'],['2026-08-29','09:57','ಕೃಷ್ಣ ಪಾಡ್ಯ'],['2026-12-25','23:26','ಕೃಷ್ಣ ಬಿದಿಗೆ'],['2026-12-30','12:36','ಕೃಷ್ಣ ಸಪ್ತಮಿ'],['2027-01-21','21:30','ಶುಕ್ಲ ಚತುರ್ದಶಿ']]){
+  const end=ist(day,time),tithi=tithiAt(end-6*60000);assert.equal(tithi.name,name);assert.ok(Math.abs(tithi.ends-end)<=5*60000,name);assert.notEqual(tithiAt(tithi.ends+1000).name,name);}
+ const said=(day,time)=>{const now=ist(day,time);return tithiUntil(tithiAt(now),now);};
+ assert.equal(said('2026-12-30','22:00'),'until 12:33 pm tomorrow');assert.equal(said('2026-12-30','09:00'),'until 12:36 pm');
+});
+test('there is no moon during Amavasya, a full one during Purnima, and a crescent on the right side between',()=>{
+ assert.equal(moonPhase(ist('2027-01-07','05:00')),null);assert.equal(moonPhase(ist('2027-01-08','01:30')),null);
+ for(const time of ['2027-01-21T22:00','2027-01-22T17:00'])assert.equal(moonPhase(Date.parse(time+':00+05:30')),.5);
+ // The first sweep is the lit edge: 1 on the right, 0 on the left. The second bends the inner edge.
+ const drawn=day=>{const [,edge,inner,side]=moonPath(moonPhase(ist(day,'22:00'))).match(/^M0 -30A30 30 0 0 ([01]) 0 30A([\d.]+) 30 0 0 ([01]) 0 -30Z$/);return [edge,side,Number(inner)];};
+ for(const [day,edge,side] of [['2027-01-08','1','0'],['2027-02-04','0','1']]){const [a,b,inner]=drawn(day);assert.deepEqual([a,b],[edge,side],day);assert.ok(inner>24&&inner<27,'thin, but wide enough to see');}
+ assert.deepEqual(drawn('2027-01-18').slice(0,2),['1','1']);assert.deepEqual(drawn('2027-01-25').slice(0,2),['0','0']);
+});
 test('the banner draws the reported weather, and one rule covers the banner and the weather card',()=>{
  const now=ist('2026-12-24','12:00'),drawn=(code,wind=5)=>bannerWeather({observedAt:new Date(now).toISOString(),current:{code,wind}},now);
  const expected={clear:[0,1],partly:[2],mist:[45,48],light:[51,53,55,56,57,61,63,66,80,81],heavy:[65,67,82,95,96,97,99],overcast:[3,71,73,75,77,85,86,42]};
@@ -83,12 +100,12 @@ test('a failed summary retries within its budget and keeps the last good value l
 test('due news is fetched once per window, never in a loop, and is never called retained',async()=>{
  const sources=['ht-india','ht-world','ht-technology'],none={freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null};
  const empty=nextAttemptAt=>({version:2,briefing:none,calendar:none,sources:sources.map(source=>({source,status:'unavailable',observedAt:null,nextAttemptAt}))});
- let posts=0,saved=empty(null);const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'csrf',subscribe:()=>()=>{}};
- const news=createPublicNews(session,'instance',async(_path,init)=>{if(init.method==='POST'){posts++;assert.equal(init.headers['X-CSRF-Token'],'csrf');return new Response(null,{status:503});}return Response.json({ok:true,data:saved});});
+ let posts=0,pressed=0,saved=empty(null);const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'csrf',subscribe:()=>()=>{}};
+ const news=createPublicNews(session,'instance',async(_path,init)=>{if(init.method==='POST'){posts++;if(init.headers['X-PCC-News-Pressed']==='1')pressed++;assert.equal(init.headers['X-CSRF-Token'],'csrf');return new Response(null,{status:503});}return Response.json({ok:true,data:saved});});
  news.open();await settled(news.briefing);news.refreshIfDue();news.refreshIfDue();assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Fetching them now/);
  await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.open();await settled(news.briefing);news.refreshIfDue();news.resume();assert.equal(news.briefing.getSnapshot().pending,false);assert.equal(posts,1);
  const {result}=news.refreshing.getSnapshot(),view=news.briefing.getSnapshot().data;assert.deepEqual(result,{ok:false,failure:'declined'});assert.equal(newsNotice(view,{running:false,automatic:true,result},Date.now()),'Couldn’t fetch headlines: the server declined the request. Nothing is saved yet.');
- assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,automatic:true,result:{ok:true,claimed:3,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
+ assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,automatic:true,result:{ok:true,claimed:3,published:0}},now),/tried but returned no headlines\.$/);
  // Saved but older than the interval: refreshed once in the background and silent on failure.
  const observedAt=new Date(Date.now()-10*3600000).toISOString(),title='Synthetic court orders survey',date=new Date(Date.parse(observedAt)+19800000).toISOString().slice(0,10);
  const older=nextAttemptAt=>({...empty(null),sources:sources.map(source=>({source,status:'stale',observedAt,nextAttemptAt})),briefing:{freshness:{status:'stale',observedAt},coverage:'partial',data:{categories:Object.fromEntries(['karnataka','national','international','economy','technology','ai_ml','sport'].map(d=>[d,d==='national'?'partial':'unknown'])),items:[{id:'ht:101797829934101',source:'ht-india',title,category:'national',date,dateKind:'published',publisher:'Hindustan Times',url:'https://www.hindustantimes.com/india-news/story-101797829934101.html',kind:'publisher_headline',observedAt,acquisition:'feed'}]}}});
@@ -97,8 +114,9 @@ test('due news is fetched once per window, never in a loop, and is never called 
  await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.refreshIfDue();news.resume();assert.equal(posts,2);assert.equal(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),null);
  // A recorded attempt opens a new window; one still closed starts nothing.
  saved=older(new Date(Date.now()+3600000).toISOString());news.open();await settled(news.briefing);news.refreshIfDue();assert.equal(posts,2);
- saved=older(new Date(Date.now()-1000).toISOString());news.open();await settled(news.briefing);news.refreshIfDue();await settled(news.refreshing,x=>!x.running);assert.equal(posts,3);
- news.refresh();assert.equal(news.refreshing.getSnapshot().running,true,'manual refresh always works');await settled(news.refreshing,x=>!x.running);assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Couldn’t refresh/);
+ saved=older(new Date(Date.now()-1000).toISOString());news.open();await settled(news.briefing);news.refreshIfDue();await settled(news.refreshing,x=>!x.running);assert.deepEqual([posts,pressed],[3,0],'no automatic refresh counts as a press');
+ news.refresh();assert.equal(news.refreshing.getSnapshot().running,true,'manual refresh always works');await settled(news.refreshing,x=>!x.running);assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Couldn’t refresh/);assert.deepEqual([posts,pressed],[4,1]);
+ assert.match(newsNotice(saved,{running:false,automatic:false,result:{ok:true,claimed:0,published:0}},Date.now()),/^The feeds were checked less than five minutes ago\. Showing headlines saved [^.]+\.$/);
 });
 const {homeTopStories}=require('../.build/apps/web/src/modules/intelligence/public-intelligence-model.js');
 const {importFeed,importReaderSnapshot,readerSnapshot,readerFeedUrls,fetchReaderGroup,readerHeadlineLink,readerImage}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds.js');
@@ -196,7 +214,7 @@ test('homepage list colours stay readable in every theme',()=>{
  }
 });
 test('graph colours stand out from the panel and from each other, also with colour blindness',()=>{
- const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8'),roles=['data','second','third','average','target','highlight'];
+ const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8'),sets=[['data','second','third','average','target','highlight'],['reading','reading-second','reading-third']];
  const linear=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).map(x=>{const v=parseInt(x,16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
  const times=(m,v)=>m.map(row=>row.reduce((sum,x,i)=>sum+x*v[i],0)),lum=c=>times([[.2126,.7152,.0722]],c)[0];
  const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
@@ -206,12 +224,12 @@ test('graph colours stand out from the panel and from each other, also with colo
  const sight={normal:[[1,0,0],[0,1,0],[0,0,1]],protanopia:[[.152286,1.052583,-.204868],[.114503,.786281,.099216],[-.003882,-.048116,1.051998]],deuteranopia:[[.367322,.860646,-.227968],[.280085,.672501,.047413],[-.01182,.04294,.968881]],tritanopia:[[1.255528,-.076749,-.178779],[-.078411,.930809,.147602],[.004733,.691367,.3039]]};
  const palettes=[...css.matchAll(/\.pcc-workspace\[data-theme=(\w+)\]\{([^}]*)\}/g)];assert.ok(palettes.length>=6);
  for(const [,theme,body] of palettes){
-  const token=name=>linear(body.match(new RegExp('--'+name+':(#[0-9a-f]+)'))[1]),marks=roles.map(role=>token('chart-'+role));
-  marks.forEach((mark,i)=>assert.ok(ratio(mark,token('surface'))>=3,theme+' '+roles[i]+' on the panel'));
+  const token=name=>linear(body.match(new RegExp('--'+name+':(#[0-9a-f]+)'))[1]);
+  for(const role of sets.flat())assert.ok(ratio(token('chart-'+role),token('surface'))>=3,theme+' '+role+' on the panel');
   // Step bars also cross the two shaded areas.
   for(const name of ['green','orange'])assert.ok(ratio(token('chart-data'),token('chart-band-'+name))>=3,theme+' step bars on '+name);
-  for(const [name,matrix] of Object.entries(sight)){
-   const seen=marks.map(mark=>lab(times(matrix,mark).map(v=>Math.min(1,Math.max(0,v)))));
+  for(const roles of sets)for(const [name,matrix] of Object.entries(sight)){
+   const seen=roles.map(role=>lab(times(matrix,token('chart-'+role)).map(v=>Math.min(1,Math.max(0,v)))));
    seen.forEach((a,i)=>seen.slice(0,i).forEach((b,j)=>assert.ok(Math.hypot(...a.map((v,k)=>v-b[k]))>=8,[theme,name,roles[i],roles[j]].join(' '))));
   }
  }

@@ -2,7 +2,8 @@ const {test}=require('node:test');const assert=require('node:assert/strict');
 const {festivalList,workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyMark,stepsToPreviousScreen,profileSlugs}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
 const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
 const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
-const {plannerLines}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
+const {dayTurn,plannerLines}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
+const {indiaDateKey}=require('../.build/packages/shared-core/daily-overview.js');
 const {newsLines}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const admitted=['intelligence','calendar','google-calendar','productivity','health','health-medical','health-entries','health-setup','health-doctor','health-workouts','gateway','finance','automation','notes','prompts','bills','github'];
 const expected=['news','festivals','calendar','planner','wellness','wellness-medical','wellness-entries','wellness-setup','wellness-doctor','wellness-workouts','applications','finance','notifications','notes','prompts','bills','github'];
@@ -101,8 +102,29 @@ test('the planner lines stay silent during routine checks and never hide a failu
   assert.match(lines({data,pending:true,failure:'declined'},{expired,...trouble})[0],/^Still trying to reach your planner/);
   assert.match(lines({data,failure:'timeout'},{expired,...trouble})[0],/couldn’t be loaded: the server took too long/);
  }
- assert.match(lines({},{expired:true})[0],/^Today has changed/);
+ assert.equal(lines({},{expired:true})[0],'Your planner summary couldn’t be loaded.','yesterday’s list is never read out as today’s');
  for(const [reading,state] of [[{pending:true,failure:'declined'},/Still trying to update/],[{failure:'declined'},/Couldn’t update: the server declined/]]){const [banner,card]=lines(reading,trouble);assert.equal(banner,'Nothing due today. (as of 10:16 AM IST)');assert.match(card,state);}
+});
+test('an open page asks once for a new day, whatever the clocks say and whether or not the answer arrives',()=>{
+ const HOUR=3600000,evening=Date.parse('2027-01-10T22:00:00+05:30'),midnight=evening+2*HOUR;
+ // Two nights on one page. `off`: how far the computer's clock is ahead of the server's. Times are the computer's.
+ const night=({off=0,answers=true})=>{
+  const reply=now=>({observedAt:new Date(now-off).toISOString(),askedAt:now}),asks=[];
+  let summary=reply(evening),asked=indiaDateKey(evening);
+  for(let now=evening;now<evening+30*HOUR;now+=1000){
+   const turn=dayTurn(summary,asked,now,.5);
+   if(now>=midnight&&now<midnight+HOUR&&!asks.length)assert.equal(turn.expired,true,'yesterday’s list is out at midnight');
+   if(!turn.turning||turn.wait>0)continue;
+   asks.push(now-midnight);asked=indiaDateKey(now);if(answers)summary=reply(now);
+  }
+  return {asks,left:dayTurn(summary,asked,evening+30*HOUR,.5)};
+ };
+ assert.deepEqual(night({}).asks,[6000,24*HOUR+6000],'once each day, a few seconds after midnight');
+ assert.deepEqual(night({answers:false}).asks,[6000,24*HOUR+6000],'a failed read is left to its button');
+ for(const off of [5000,-5000,26*HOUR,-26*HOUR]){const {asks,left}=night({off});assert.ok(asks.length<=2,off+': '+asks);assert.equal(left.expired,false,'an answer to a question of today is taken');}
+ assert.ok(night({off:30000}).asks[0]>30000,'waits until the server’s day has turned too');
+ // Seen again in the morning: at once.
+ assert.equal(dayTurn({observedAt:new Date(evening).toISOString(),askedAt:evening},'2027-01-10',midnight+8*HOUR,1).wait,0);
 });
 test('the news card is silent through a routine load and first fetch, and explains a slow, requested or failed one',()=>{
  const now=Date.parse('2027-01-10T09:00:00+05:30'),view=data=>({briefing:{data,freshness:{observedAt:'2027-01-10T03:00:00Z'}},sources:[{source:'s',nextAttemptAt:null}]}),empty=view(null),saved=view({items:[]});

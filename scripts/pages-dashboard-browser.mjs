@@ -271,7 +271,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    await nav('Calendar');await until(calendarPage);assert.equal(calendarReads(),2);await b.call('Page.reload');await until(verified);await until(calendarPage);
    await nav('News');await until(()=>b.run('document.title==="TH - News"'));
    const reload='[...document.querySelectorAll("button")].find(x=>x.textContent==="Refresh sources"&&!x.disabled)';
-   await until(()=>b.run('!!('+reload+')'));assert.equal(sourceCalls(),6);await b.run('('+reload+').click();true');await until(()=>visible('No feeds are due yet. Still showing headlines saved'));
+   await until(()=>b.run('!!('+reload+')'));assert.equal(sourceCalls(),6);await b.run('('+reload+').click();true');await until(()=>visible('The feeds were checked less than five minutes ago. Showing headlines saved'));
    await until(()=>visible('Synthetic High Court orders river survey'));assert.equal(sourceCalls(),6);assert.equal(await visible('Synthetic government approves semiconductor plan'),true);assert.equal(await b.run('document.querySelector(".intel-lead h3")?.getBoundingClientRect().bottom < innerHeight'),true,'actual headline is above the fold');
    await b.run('document.querySelector(".ws-brand").click();true');await until(()=>b.run('document.querySelector("h1")?.textContent==="Overview"'));await nav('News');await until(()=>visible('Synthetic High Court orders river survey'));await nav('Notifications');await until(()=>visible('fixture-deadline-second'));
    await b.run('history.back();true');await until(()=>b.run('location.pathname==="/news"&&document.title==="TH - News"'));await until(()=>visible('Synthetic High Court orders river survey'));
