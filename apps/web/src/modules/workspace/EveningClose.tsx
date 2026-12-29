@@ -37,7 +37,9 @@ const savedText=({task,choice}:EveningState['saved'][number])=>choice===null?'Yo
 // `steps` is there only for the owner: nobody else is asked for them.
 type PanelProps={steps?:ClosingSteps|undefined;evening:EveningClose;state:EveningState;changes:TaskActionState;data:DailyPriorities|null;events:CalendarView;now:number};
 export function EveningPanel(props:PanelProps){
- const {evening,state,now}=props,{memory}=state,[step,setStep]=useState<number|null>(null),panel=useRef<HTMLElement>(null);
+ const {evening,state,now}=props,{memory}=state,[step,setStep]=useState<number|null>(null),panel=useRef<HTMLElement>(null),shown=useRef(props);
+ // An open dialog belongs to the day it began on, so after midnight it keeps what that day's summary said.
+ if(step===null||indiaDateKey(now)===memory.date)shown.current=props;
  // Midnight starts a new evening, but never under an open dialog.
  useEffect(()=>{if(step===null)evening.turn();},[evening,now,step]);
  if(step===null&&!eveningOffered(now))return null;
@@ -47,7 +49,7 @@ export function EveningPanel(props:PanelProps){
    {memory.state==='closed'?<><h3>Day closed. Good night.</h3><p>{name?'Tomorrow starts with: '+plainTitle(name)+'.':first?'Tomorrow’s first task is chosen.':'Tomorrow can decide for itself.'}</p><p><button type="button" onClick={()=>{evening.finish('open');panel.current?.focus({preventScroll:true});}}>Open it again</button></p></>
    :memory.state==='skipped'?<><h3>Not closed tonight</h3><p>And that is fine. Nothing was changed.</p><p><button type="button" onClick={start}>Close the day</button></p></>
    :<><h3>Close the day</h3><p>Look back, sort what is left, choose tomorrow’s first task. About two minutes, and you can skip any part.</p><p><button type="button" className="evening-primary" onClick={start}>Start</button><button type="button" onClick={()=>{evening.finish('skipped');panel.current?.focus({preventScroll:true});}}>Not tonight</button></p></>}
-  </section>{step!==null&&<EveningDialog {...props} step={step} go={setStep} closed={()=>{setStep(null);panel.current?.focus({preventScroll:true});}}/>}</>;
+  </section>{step!==null&&<EveningDialog {...props} data={shown.current.data} now={shown.current.now} step={step} go={setStep} closed={()=>{setStep(null);panel.current?.focus({preventScroll:true});}}/>}</>;
 }
 function EveningDialog({steps,evening,state,changes,data,events,now,step,go,closed}:PanelProps&{step:number;go:(step:number)=>void;closed:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),title=useRef<HTMLHeadingElement>(null);
