@@ -5,6 +5,7 @@ import React,{createContext,useContext,useEffect,useRef,useState,useSyncExternal
 import type {ExercisePictures as Found,PictureFrame as Frame,PicturesClient} from './workout-pictures';
 import './workouts.css';
 import './workouts-look.css';
+import './workouts-choice.css';
 import './workout-mode.css';
 const Source=createContext<Readonly<{source:PicturesClient|null;profileId:string;active:boolean}>>({source:null,profileId:'',active:false}),NONE:Found={phase:'none'},still=()=>()=>{};
 // Stands once around the Workouts page.

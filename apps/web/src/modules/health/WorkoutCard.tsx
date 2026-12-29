@@ -14,7 +14,7 @@ import {minutesOf,sessionChips,shortSets} from './workout-lines';
 import {completeSession,longDate,plural,sessionStatus,startSession,STATUS,type Mark as MarkName} from './workout-model';
 import {keepSpace} from './workout-card-space';
 import {tileParts,type OpenPart,type TilePart} from './workout-tile';
-import {WorkoutCardParts} from './WorkoutCardParts';
+import {Part,WorkoutCardParts} from './WorkoutCardParts';
 import {useStarting,useToday,WeekMarks,workoutsData,type WorkoutsData} from './WorkoutParts';
 import {newestRead,type WorkoutsClient,type WorkoutsRead} from './workouts-client';
 // `word` and `mark` say how far it is.
@@ -60,10 +60,16 @@ export function WorkoutCard(props:Props){
  if(!shown)return <nav ref={box} className="workouts wk-setup" aria-label="Workouts"><a className="wellness-link wk-tap" href={href()}>{data.library.length?'See your exercises':'Set up workouts'}</a></nav>;
  const {state,title:name,word,mark,chips,action,main,wait,to:way,same,act}=shown,week=<a className="wk-card-week" href={href('week')}><WeekMarks data={data}/><span className="wellness-hidden">See the week</span></a>;
  const button=<button type="button" className={main?'wellness-primary':'wk-card-open'} disabled={wait} onClick={()=>void act()}>{action}</button>;
+ // TEMPORARY, for the choice of a look: C puts everything of a workout on its own card, below the day and its week.
+ if(document.documentElement.dataset.look==='c'){
+  const own=<a className="wk-card-name" href={way} onClick={event=>{if(same&&plainWorkspaceClick(event)){event.preventDefault();void act();}}}>{name}</a>,facts=chips.filter((_,i)=>state!=='planned'||i!==1),part={mark,word,button,chips:facts,title:own};
+  return <section ref={box} className="wellness-panel workouts wk-look wk-card" data-state={state} data-two={extra?true:undefined} aria-labelledby={title}><div className="wk-card-today"><h3 id={title}>{extra?'Today’s workouts':'Today’s workout'}</h3><p>{longDate(today)}</p></div>{week}
+   {extra?<WorkoutCardParts data={data} home={part} extra={extra} {...acts} starting={starting} href={href} profileId={profileId} workouts={workouts} months={months} still={still} retry={()=>setAgain(n=>n+1)}/>:<div className="wk-card-side"><div className="wk-card-parts"><Part of="home" name="Home workout" title={own} kind={mark} facts={[word,...facts]}>{button}</Part></div></div>}</section>;
+ }
  // With two workouts the state stands beside each of them.
  return <section ref={box} className="wellness-panel workouts wk-look wk-card" data-state={state} data-two={extra?true:undefined} aria-labelledby={title}><div className="wk-card-today">
    <a className="wk-card-title" href={way} onClick={event=>{if(same&&plainWorkspaceClick(event)){event.preventDefault();void act();}}}><span>{longDate(today)}{!extra&&(state==='started'||state==='done')&&<b>{word}</b>}</span><h3 id={title}>{name}</h3></a>
    {chips.length>0&&<ul className="wk-plain wk-chips">{chips.map(chip=><li key={chip}>{chip}</li>)}</ul>}</div>
-  {extra?<WorkoutCardParts data={data} home={{mark,word,button}} extra={extra} {...acts} starting={starting} href={href} profileId={profileId} workouts={workouts} months={months} still={still} retry={()=>setAgain(n=>n+1)}/>:button}
+  {extra?<WorkoutCardParts data={data} home={{mark,word,button,chips}} extra={extra} {...acts} starting={starting} href={href} profileId={profileId} workouts={workouts} months={months} still={still} retry={()=>setAgain(n=>n+1)}/>:button}
   {week}</section>;
 }

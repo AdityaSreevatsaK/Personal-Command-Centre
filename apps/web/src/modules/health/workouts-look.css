@@ -128,6 +128,8 @@
 .wk-card-words p{display:flex;gap:5px;color:var(--subtext);font-size:13px;line-height:1.35;font-variant-numeric:tabular-nums}.wk-card-words svg{flex:none}.wk-card-words p:is([data-kind=done],[data-kind=part]){color:var(--text)}.wk-card-words p>svg{color:var(--subtext)}.wk-card-words p[data-kind=part]>svg{color:var(--wk-1)}.wk-card-words p[data-kind=done]>svg{color:var(--wk-ok);& .wk-cut{stroke:var(--wk-ok-on)}}
 .pcc-workspace .workouts .wk-card-part button:not(.wk-do){min-height:52px;padding:0 14px;border:1px solid #ffffff40;border-radius:999px;background:#ffffff1a;color:#fff;font-size:14.5px;font-weight:650}.pcc-workspace .workouts .wk-card-part button.wellness-quiet{min-width:44px;margin-left:-6px;padding:0 6px;border-color:transparent;background:none}.pcc-workspace .workouts .wk-card-part button.wellness-primary{border-color:transparent;padding:0 20px;background:var(--wk-lime);color:var(--wk-on);font-size:17px}
 .wk-card .wk-care{border:0;border-radius:18px;background:#ffd9a8;color:#4a2600}
+/* TEMPORARY: only the looks to choose from show it. */
+:root:not([data-look]) .wk-card-sign{display:none}
 @container (min-width:600px){.wk-card-parts{grid-template-columns:repeat(2,minmax(0,1fr))}.wk-card-part{padding:6px 0 6px 20px;border-top:0;border-left:1px solid #ffffff24;&:first-child{padding-right:20px}}}
 @media(min-width:800px){.pcc-workspace main.ws-main>section>.wellness>section.wk-card[data-two]{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:16px 30px;align-items:center}[data-two]>.wk-card-week{grid-column:1;width:100%}[data-two]>.wk-card-side{grid-area:1/2/span 2/3}}
 /* No line where nothing stands on its other side. */
