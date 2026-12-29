@@ -197,7 +197,7 @@ test('homepage list colours stay readable in every theme',()=>{
  }
 });
 test('graph colours stand out from the panel and from each other, also with colour blindness',()=>{
- const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8'),roles=['data','second','third','average','target','highlight'];
+ const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8'),sets=[['data','second','third','average','target','highlight'],['reading','reading-second','reading-third']];
  const linear=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).map(x=>{const v=parseInt(x,16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
  const times=(m,v)=>m.map(row=>row.reduce((sum,x,i)=>sum+x*v[i],0)),lum=c=>times([[.2126,.7152,.0722]],c)[0];
  const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
@@ -207,12 +207,12 @@ test('graph colours stand out from the panel and from each other, also with colo
  const sight={normal:[[1,0,0],[0,1,0],[0,0,1]],protanopia:[[.152286,1.052583,-.204868],[.114503,.786281,.099216],[-.003882,-.048116,1.051998]],deuteranopia:[[.367322,.860646,-.227968],[.280085,.672501,.047413],[-.01182,.04294,.968881]],tritanopia:[[1.255528,-.076749,-.178779],[-.078411,.930809,.147602],[.004733,.691367,.3039]]};
  const palettes=[...css.matchAll(/\.pcc-workspace\[data-theme=(\w+)\]\{([^}]*)\}/g)];assert.ok(palettes.length>=6);
  for(const [,theme,body] of palettes){
-  const token=name=>linear(body.match(new RegExp('--'+name+':(#[0-9a-f]+)'))[1]),marks=roles.map(role=>token('chart-'+role));
-  marks.forEach((mark,i)=>assert.ok(ratio(mark,token('surface'))>=3,theme+' '+roles[i]+' on the panel'));
+  const token=name=>linear(body.match(new RegExp('--'+name+':(#[0-9a-f]+)'))[1]);
+  for(const role of sets.flat())assert.ok(ratio(token('chart-'+role),token('surface'))>=3,theme+' '+role+' on the panel');
   // Step bars also cross the two shaded areas.
   for(const name of ['green','orange'])assert.ok(ratio(token('chart-data'),token('chart-band-'+name))>=3,theme+' step bars on '+name);
-  for(const [name,matrix] of Object.entries(sight)){
-   const seen=marks.map(mark=>lab(times(matrix,mark).map(v=>Math.min(1,Math.max(0,v)))));
+  for(const roles of sets)for(const [name,matrix] of Object.entries(sight)){
+   const seen=roles.map(role=>lab(times(matrix,token('chart-'+role)).map(v=>Math.min(1,Math.max(0,v)))));
    seen.forEach((a,i)=>seen.slice(0,i).forEach((b,j)=>assert.ok(Math.hypot(...a.map((v,k)=>v-b[k]))>=8,[theme,name,roles[i],roles[j]].join(' '))));
   }
  }

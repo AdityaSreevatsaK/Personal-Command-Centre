@@ -13,21 +13,21 @@ export type WorkoutsPart='ready'|'loading'|'failed'|'none';
 const TITLE='Calories burnt',GAP=2,LEAST=5,NOTHING:Burnt={days:[],marked:null};
 const NOTES:Readonly<Record<WorkoutsPart,string>>={ready:'A low estimate from steps, workouts and weight.',loading:'Walking only so far. Workouts are loading.',failed:'Walking only. Workouts could not be loaded.',none:'Walking only. Workouts are not set up.'};
 const words=({kcal,unknown}:EnergyPart,none:string)=>kcal!==null?kcalText(kcal):unknown?'No weight known':none;
-// Workouts are striped, the one for every day is dotted, and each stands apart by a gap, so that nobody has to tell the
-// colours from each other.
-const filled=(fill:string|null)=>fill===null?{}:{style:{fill}};
-function Key({fill}:{fill:string|null}){return <svg className="wellness-swatch" width="26" height="12" aria-hidden="true"><rect className="wellness-bar" x="8" y="0" width="10" height="12" rx="3" {...filled(fill)}/></svg>;}
+// Each part is one plain colour. The parts always stand in the same order, with a gap between them, and the legend and the
+// readout name them, so that nobody has to go by the colour alone.
+type Part='walking'|'workouts'|'extra';
+function Key({part}:{part:Part}){return <svg className="wellness-swatch" width="26" height="12" aria-hidden="true"><rect className="wellness-bar" x="8" y="0" width="10" height="12" rx="3" data-part={part}/></svg>;}
 type Row=Readonly<{name:string;value:string;sign:ReactNode;note?:string}>;
 export function CaloriesChart({series,state,period}:{series:EnergySeries;state:WorkoutsPart;period:string}){
  const {points,unit,all}=series,id=useId(),[picked,setPicked]=useState<number|null>(null),[shown,setShown]=useState(false);
  const newest=points.map(({total})=>total!==null).lastIndexOf(true);
  if(newest<0)return <div className="wellness-chart wellness-calories"><h3>{TITLE}</h3><p className="wellness-chart-empty">{series.unweighed?'No weight is known for these days, so their calories cannot be worked out.':(state==='ready'?'No steps or workouts recorded ':'No steps recorded ')+period+'.'}</p></div>;
- const at=picked!==null&&picked<points.length?picked:newest,point=points[at]!,stops=points.map((_,i)=>i),stripes='url(#'+id+'stripes)',dots='url(#'+id+'dots)',{extra}=series,others=extra===null?'Workouts':'Home workout';
+ const at=picked!==null&&picked<points.length?picked:newest,point=points[at]!,stops=points.map((_,i)=>i),{extra}=series,others=extra===null?'Workouts':'Home workout';
  const withWorkouts=state==='ready'?all.workouts.kcal!==null:state==='loading',withExtra=extra!==null&&all.extra.kcal!==null;
  const ticks=axisTicks(points.map(({from,to,total,recorded})=>({from,to,value:total,recorded})),'steps'),high=ticks.at(-1)!,floor=TOP+HEIGHT,y=(kcal:number)=>floor-HEIGHT*kcal/high,x=(i:number)=>chartX(i,points.length),bar=barWidth(points.length);
  const averaged=averagedText(unit),recorded=all.recorded+' of '+series.total+(series.total===1?' day':' days')+' recorded';
  const none=state==='ready'?'None':state==='loading'?'Loading':'Not known';
- const rows=(p:EnergyPoint):readonly Row[]=>[{name:'Walking',value:words(p.walking,'Not recorded'),sign:<Key fill={null}/>},{name:others,value:words(p.workouts,none),sign:<Key fill={stripes}/>},...(extra===null?[]:[{name:extra,value:words(p.extra,none),sign:<Key fill={dots}/>}]),...(p.total===null?[]:[{name:'Total',value:kcalText(p.total),sign:<svg className="wellness-swatch" width="26" height="12" aria-hidden="true"/>,...(p.recorded>1?{note:'average of '+p.recorded+' days'}:{})}])];
+ const rows=(p:EnergyPoint):readonly Row[]=>[{name:'Walking',value:words(p.walking,'Not recorded'),sign:<Key part="walking"/>},{name:others,value:words(p.workouts,none),sign:<Key part="workouts"/>},...(extra===null?[]:[{name:extra,value:words(p.extra,none),sign:<Key part="extra"/>}]),...(p.total===null?[]:[{name:'Total',value:kcalText(p.total),sign:<svg className="wellness-swatch" width="26" height="12" aria-hidden="true"/>,...(p.recorded>1?{note:'average of '+p.recorded+' days'}:{})}])];
  const totals=points.flatMap(({total})=>total===null?[]:[total]),lowest=Math.min(...totals),highest=Math.max(...totals);
  const spoken=TITLE+': '+recorded+(averaged&&', '+averaged)+', from '+kcalText(lowest)+' to '+kcalText(highest)+'. A low estimate of what was burnt above rest'+(withExtra?', with walking below, '+(withWorkouts?others+' above it and ':'')+extra+' on top':withWorkouts?', with walking below and '+(extra===null?'workouts':others)+' on top':'')+'. Days without steps and without a workout are left blank.';
  // The upper part is rounded like any bar. A lower one is flat where the other stands on it. The workout for every day is
@@ -36,15 +36,15 @@ export function CaloriesChart({series,state,period}:{series:EnergySeries;state:W
  const drawn=({from,walking,workouts,extra:daily,total}:EnergyPoint,i:number)=>{
   if(total===null)return null;
   const chosen=shown&&i===at,place={x:percent(x(i)-bar/2),width:percent(bar),'data-picked':chosen},round=barRadius(points.length);
-  const parts=[{name:'walking',kcal:walking.kcal,fill:null},{name:'workouts',kcal:workouts.kcal,fill:stripes},{name:'extra',kcal:daily.kcal,fill:dots}].filter(({kcal},part)=>kcal||!part&&!total),least=daily.kcal?LEAST+GAP:0;
+  const parts=[{name:'walking',kcal:walking.kcal},{name:'workouts',kcal:workouts.kcal},{name:'extra',kcal:daily.kcal}].filter(({kcal},part)=>kcal||!part&&!total),least=daily.kcal?LEAST+GAP:0;
   let top=Math.min(y(total),floor-Math.max(2,parts.length*least)),below=total;
-  const bars=parts.reverse().map(({name,kcal,fill},part)=>{
-   below-=kcal??0;const last=part===parts.length-1,next=last?floor+4:Math.max(Math.min(y(below),floor-2),top+least),height=last?next-top:Math.max(2,next-GAP-top),own=<rect key={name} className="wellness-bar" {...place} y={top} height={height} rx={last&&!part?round:part?0:Math.min(round,2)} {...filled(fill)}/>;
+  const bars=parts.reverse().map(({name,kcal},part)=>{
+   below-=kcal??0;const last=part===parts.length-1,next=last?floor+4:Math.max(Math.min(y(below),floor-2),top+least),height=last?next-top:Math.max(2,next-GAP-top),own=<rect key={name} className="wellness-bar" data-part={name} {...place} y={top} height={height} rx={last&&!part?round:part?0:Math.min(round,2)}/>;
    top=next;return own;
   });
   return <g key={from}>{bars.reverse()}</g>;
  };
- return <figure className="wellness-chart wellness-calories"><svg className="wellness-stripes" width="0" height="0" aria-hidden="true"><defs><pattern id={id+'stripes'} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5"/><line y1="0" y2="5"/></pattern><pattern id={id+'dots'} className="wellness-dots" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4"/><circle cx="2" cy="2" r="1"/></pattern></defs></svg>
+ return <figure className="wellness-chart wellness-calories">
   <div className="wellness-chart-heading"><h3>{TITLE}</h3><small>{recorded}{averaged&&' · '+averaged}</small></div>
   <p className="wellness-reading"><strong>{kcalText(all.total!)}</strong><span>extra, above rest</span><small>{all.recorded>1?'Average of '+all.recorded+' recorded days':formatDay(points[newest]!.from)}</small></p>
   <div className="wellness-plot"><div className="wellness-scale">{ticks.map(tick=><span key={tick} style={{top:y(tick)}} aria-hidden="true">{tick.toLocaleString('en-GB')}</span>)}</div>
@@ -58,7 +58,7 @@ export function CaloriesChart({series,state,period}:{series:EnergySeries;state:W
    </div>
    <AxisDates points={points} unit={unit} total={series.total}/></div>
   <p className="wellness-hidden" id={id}>{spoken}</p>
-  <p className="wellness-legend"><span><Key fill={null}/>Walking</span>{withWorkouts&&<span><Key fill={stripes}/>{others}</span>}{withExtra&&<span><Key fill={dots}/><span>{extra}</span></span>}</p>
+  <p className="wellness-legend"><span><Key part="walking"/>Walking</span>{withWorkouts&&<span><Key part="workouts"/>{others}</span>}{withExtra&&<span><Key part="extra"/><span>{extra}</span></span>}</p>
  </figure>;
 }
 const nothing=()=>()=>{},zero=()=>0;
