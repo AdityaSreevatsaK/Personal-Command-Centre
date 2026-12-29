@@ -51,8 +51,8 @@ test('a stalled first session check ends retryable and admits nothing',async()=>
 // A session whose rechecks are answered by `reply`, on clocks the test moves.
 async function dropping(t,{timeoutMs}={}){
  const token='A'.repeat(43),me=(change={})=>Response.json({ok:true,data:{capabilities:['gateway','notes'],csrf:token,expiresAtMs,displayName:'Sample Owner',...change}});
- const f={me,wall:now,run:0,checks:0,reply:()=>me(),down:()=>{throw new TypeError('Failed to fetch');}};let views=0;
- f.session=createSessionClient(async(path,init)=>{if(path.endsWith('/auth/session'))return Response.json({authenticated:true,csrf:token,expiresAtMs});if(f.session.getSnapshot().status==='ready')f.checks++;return f.reply(init);},()=>f.wall,()=>'view-'+(++views),timeoutMs,()=>f.run);
+ const f={me,wall:now,run:0,checks:0,signedIn:()=>Response.json({authenticated:true,csrf:token,expiresAtMs}),reply:()=>me(),down:()=>{throw new TypeError('Failed to fetch');}};let views=0;
+ f.outs=0;f.session=createSessionClient(async(path,init)=>{if(path.endsWith('/auth/session'))return f.signedIn();if(path.endsWith('/logout')&&f.out){f.outs++;a.equal(init.headers['X-CSRF-Token'],token);return f.out();}if(f.session.getSnapshot().status==='ready')f.checks++;return f.reply(init);},()=>f.wall,()=>'view-'+(++views),timeoutMs,()=>f.run);
  t.after(()=>f.session.dispose());await f.session.verify();f.key=f.session.getSnapshot().instanceKey;
  f.check=(signal=new AbortController().signal)=>f.session.verifyFeature(f.key,'notes',signal);f.open=()=>f.session.getSnapshot().instanceKey===f.key;
  f.pass=(wall,run=wall)=>{f.wall+=wall;f.run+=run;};
@@ -62,7 +62,7 @@ const unreached={reason:'unreached'};
 const cutShort=()=>new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('{"ok":'));c.error(new TypeError('network error'));}}),{headers:{'Content-Type':'application/json'}});
 test('a check without any answer fails its caller, is never taken for approval, and leaves the workspace open',async t=>{
  const f=await dropping(t,{timeoutMs:20}),hang=init=>new Promise((_,no)=>init.signal.addEventListener('abort',()=>no(init.signal.reason)));
- for(const reply of [f.down,hang,cutShort]){
+ for(const reply of [f.down,hang,cutShort,...[500,503,522].map(status=>()=>new Response(null,{status}))]){
   f.reply=reply;await a.rejects(f.check(),unreached);a.equal(f.open(),true);a.equal(f.session.getSnapshot().closesAtMs,now+UNANSWERED_LIMIT_MS);
   f.reply=()=>f.me();a.equal(await f.check(),true);a.equal(f.session.getSnapshot().closesAtMs,null);
  }
@@ -72,7 +72,7 @@ test('a check without any answer fails its caller, is never taken for approval, 
  f.reply=hang;const left=new AbortController(),gone=f.check(left.signal);await Promise.resolve();left.abort();a.equal(await gone,false);await new Promise(r=>setTimeout(r,40));a.notEqual(f.session.getSnapshot().closesAtMs,null);
 });
 test('any real answer but the same session closes the workspace at once, also as the first one after a drop',async t=>{
- const status=code=>()=>new Response(null,{status:code}),answers={401:status(401),403:status(403),500:status(500),503:status(503),redirect:()=>new Response(null,{status:302,headers:{Location:'https://sign-in.invalid/'}}),
+ const status=code=>()=>new Response(null,{status:code}),answers={401:status(401),403:status(403),404:status(404),redirect:()=>new Response(null,{status:302,headers:{Location:'https://sign-in.invalid/'}}),
   malformed:()=>new Response('{"ok":',{headers:{'Content-Type':'application/json'}}),html:()=>new Response('<html>',{headers:{'Content-Type':'text/html'}}),
   session:f=>f.me({csrf:'B'.repeat(43)}),expiry:f=>f.me({expiresAtMs:expiresAtMs+1000}),person:f=>f.me({displayName:'Another Owner'}),capabilities:f=>f.me({capabilities:['notes']}),extra:f=>f.me({preferencesWritable:true})};
  for(const [name,answer] of Object.entries(answers))for(const after of [false,true]){
@@ -110,6 +110,46 @@ test('a page left alone asks again by itself, and closes itself at the limit',as
  const before=f.checks;await spend(60000);a.equal(f.checks,before,'nothing is asked while all is well');
  f.reply=f.down;await a.rejects(f.check(),unreached);await spend(179000);a.equal(f.open(),true);a.ok(f.checks-before<=20);await spend(1000);a.equal(f.open(),false);
  const last=f.checks;await spend(30000);a.equal(f.checks,last);
+});
+test('after the limit only the very same session is told apart as the one that goes on',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const closed=async()=>{const f=await dropping(t);f.reply=f.down;await a.rejects(f.check(),unreached);f.pass(UNANSWERED_LIMIT_MS);a.equal(f.open(),true);a.equal(f.session.current(f.key),false);return f;};
+ const waits=f=>{const {status,lapsedKey,instanceKey,capabilities}=f.session.getSnapshot();a.deepEqual([status,lapsedKey,instanceKey,capabilities.length],['unavailable',f.key,null,0]);a.equal(f.session.csrfFor(f.key),null);};
+ // No usable answer says nothing about the session.
+ const f=await closed();waits(f);for(const reply of [f.down,()=>new Response(null,{status:503}),cutShort]){f.reply=reply;await f.session.verify();waits(f);}
+ f.reply=()=>f.me();await f.session.verify();const {status,lapsedKey,instanceKey}=f.session.getSnapshot();a.deepEqual([status,lapsedKey],['ready',f.key]);a.notEqual(instanceKey,f.key);a.equal(f.session.canAccess(f.key,'notes'),false,'the old view stays shut');
+ const out=f.session.logout();a.equal(f.session.getSnapshot().lapsedKey,null);await out;
+ const other='B'.repeat(43),lost=()=>{throw new TypeError('Failed to fetch');},answers={signedOut:f=>{f.signedIn=()=>new Response(null,{status:401});},forbidden:f=>{f.reply=()=>new Response(null,{status:403});},session:f=>{f.signedIn=()=>Response.json({authenticated:true,csrf:other,expiresAtMs});f.reply=()=>f.me({csrf:other});},person:f=>{f.reply=()=>f.me({displayName:'Another Owner'});},capabilities:f=>{f.reply=()=>f.me({capabilities:['notes']});},
+  signedOutAlone:f=>{f.signedIn=()=>new Response(null,{status:401});f.reply=lost;},forbiddenAlone:f=>{f.signedIn=lost;f.reply=()=>new Response(null,{status:403});},sessionAlone:f=>{f.signedIn=()=>Response.json({authenticated:true,csrf:other,expiresAtMs});f.reply=()=>new Response(null,{status:503});}};
+ for(const [name,answer] of Object.entries(answers)){const g=await closed();g.reply=()=>g.me();answer(g);await g.session.verify();a.equal(g.session.getSnapshot().lapsedKey,null,name);g.signedIn=()=>Response.json({authenticated:true,csrf:'A'.repeat(43),expiresAtMs});g.reply=()=>g.me();await g.session.verify();a.equal(g.session.getSnapshot().lapsedKey,null,name+', also later');}
+ // Its expiry ends it by itself, while nothing answers.
+ const over=f=>a.deepEqual([f.session.getSnapshot().status,f.session.getSnapshot().lapsedKey],['anonymous',null]);
+ const late=await closed();late.pass(600000);t.mock.timers.tick(600000);over(late);
+ // The steady clock ends it too, when the wall clock was set back. Being given back meanwhile adds no time.
+ const back=await closed();back.pass(-3600000,1000);back.reply=()=>back.me();await back.session.verify();a.equal(back.session.getSnapshot().lapsedKey,back.key);
+ const next=back.session.getSnapshot().instanceKey;back.pass(600000-UNANSWERED_LIMIT_MS-1001);a.equal(back.session.current(next),true);back.pass(1);a.equal(back.session.current(next),false);over(back);
+ const held=await closed();held.pass(-3600000,1000);held.pass(600000-UNANSWERED_LIMIT_MS-1000);t.mock.timers.tick(600000);over(held);
+ // One answer is enough: what is held goes while the other is still awaited.
+ const slow=await closed();let send;slow.signedIn=()=>new Response(null,{status:401});slow.reply=()=>new Promise(r=>{send=r;});const asked=slow.session.verify();await new Promise(r=>setImmediate(r));a.equal(slow.session.getSnapshot().lapsedKey,null);send(slow.me());await asked;over(slow);
+ // So does a refusal of a request that the closed view had sent, but not a mere end of that view.
+ const sent=await closed();sent.session.invalidate('view-0');waits(sent);sent.session.invalidate(sent.key);a.equal(sent.session.getSnapshot().lapsedKey,null);
+});
+test('a 5xx until the limit holds the session like silence, and no other answer does',async t=>{
+ for(const code of [500,503]){const f=await dropping(t);f.reply=()=>new Response(null,{status:code});await a.rejects(f.check(),unreached);a.equal(f.open(),true);f.pass(UNANSWERED_LIMIT_MS);a.equal(f.session.current(f.key),false);
+  for(let i=0;i<2;i++){const {status,lapsedKey,instanceKey}=f.session.getSnapshot();a.deepEqual([status,lapsedKey,instanceKey],['unavailable',f.key,null]);a.equal(f.session.canAccess(f.key,'notes'),false);await f.session.verify();}
+  f.reply=()=>f.me();await f.session.verify();a.deepEqual([f.session.getSnapshot().status,f.session.getSnapshot().lapsedKey],['ready',f.key]);}
+ for(const reply of [()=>new Response(null,{status:404}),()=>new Response(null,{status:302}),()=>new Response('{',{headers:{'Content-Type':'application/json'}})]){const f=await dropping(t);f.reply=reply;await f.check();a.equal(f.session.getSnapshot().lapsedKey,null);}
+});
+test('a sign-out confirmed after the limit passed is sent once the server answers, and nothing opens again',async t=>{
+ const closing=async()=>{const f=await dropping(t);f.reply=f.down;await a.rejects(f.check(),unreached);f.pass(UNANSWERED_LIMIT_MS);f.states=[];f.session.subscribe(()=>f.states.push(f.session.getSnapshot().status));return f;};
+ for(const [answer,ends] of [[204,true],[403,true],[401,true],[503,false]]){
+  const f=await closing();f.out=f.down;await f.session.logout();a.deepEqual([f.session.getSnapshot().status,f.session.getSnapshot().lapsedKey,f.outs],['signing-out',null,1]);
+  // The session would still be confirmed, and is not even asked for.
+  f.reply=()=>f.me();await f.session.verify();a.equal(f.outs,2);f.out=()=>new Response(null,{status:answer});await f.session.verify();
+  a.equal(f.session.getSnapshot().status,ends?'anonymous':'signing-out');a.equal(f.outs,3);a.ok(!f.states.includes('ready')&&!f.states.includes('checking'));
+  if(!ends){f.pass(600000);await f.session.verify();a.deepEqual([f.session.getSnapshot().status,f.outs],['anonymous',3],'its expiry ends it');}
+ }
+ const f=await closing();f.out=()=>new Response(null,{status:204});await f.session.logout();a.deepEqual([f.session.getSnapshot().status,f.session.getSnapshot().notice,f.outs],['anonymous','Signed out.',1]);
 });
 test('a theme save without an answer is looked up, not sent again, and ends as saved, not saved or changed elsewhere',async t=>{
  quickWaits(t);const token='A'.repeat(43),deadline=Date.now()+600000;let stored={theme:'light',density:'comfortable',revision:1},patches=0,patch,down=false;

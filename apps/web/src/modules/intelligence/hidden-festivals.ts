@@ -18,7 +18,7 @@ export function createHiddenFestivals(session:FeatureSession,instanceKey:string,
  // What the owner asked for and is not known to be saved, by festival.
  const wanted=new Map<string,boolean>(),failed=new Map<string,string>();let saving=false;
  // Wishes sent without a known outcome, with the revision that save named. Until the list has a later one, they may be stored.
- const unanswered=new Map<string,number>();
+ const unanswered=new Map<string,Readonly<{hide:boolean;revision:number}>>();
  const saved=()=>{const {data}=reading.getSnapshot();return data?.available?data:null;};
  function shown():Set<string>{const keys=new Set(saved()?.hidden);for(const [key,hide] of wanted)if(hide)keys.add(key);else keys.delete(key);return keys;}
  function derive():HiddenFestivalsView{
@@ -26,7 +26,15 @@ export function createHiddenFestivals(session:FeatureSession,instanceKey:string,
   return Object.freeze({state:data?data.available?'ready':'unavailable':!failure?'loading':pending?'retrying':'failed',hidden:shown(),failed:new Map(failed)});
  }
  const store=createStore<HiddenFestivalsView>(derive()),publish=()=>store.set(derive());
- reading.subscribe(()=>{const base=saved();if(base)for(const [key,revision] of unanswered)if((base.revision??0)>revision)unanswered.delete(key);publish();});
+ // Once a later list is here, what is still said about such a wish is either no longer true or certain.
+ function settled(){
+  const base=saved();if(!base)return;
+  for(const [key,{hide,revision}] of unanswered)if((base.revision??0)>revision){
+   unanswered.delete(key);if(!failed.has(key))continue;
+   if(base.hidden.includes(key)===hide)failed.delete(key);else failed.set(key,REFUSED);
+  }
+ }
+ reading.subscribe(()=>{settled();publish();});
  // A festival changed again since `sent` keeps its newer wish.
  function drop(sent:ReadonlyMap<string,boolean>,problem?:string){for(const [key,hide] of sent)if(wanted.get(key)===hide){wanted.delete(key);if(problem)failed.set(key,unanswered.has(key)?UNSURE:problem);}}
  async function send(revision:number|null,hidden:readonly string[]):Promise<number|'refused'|'unreached'|'changed'|'lost'>{
@@ -61,7 +69,7 @@ export function createHiddenFestivals(session:FeatureSession,instanceKey:string,
    // Another device saved first, or no answer came back: read what is stored. A refused revision
    // proves that nothing was written, so the change goes on top of the newer list. A save without
    // an answer is only looked for, never sent again by itself.
-   const unsure=()=>{for(const key of sent.keys())unanswered.set(key,base.revision??0);};
+   const unsure=()=>{for(const [key,hide] of sent)unanswered.set(key,{hide,revision:base.revision??0});};
    if(result==='lost')unsure();
    try{
     const reply=await fetchSaved(AbortSignal.timeout(WRITE_TIMEOUT)),stored=new Set(reply.available?reply.hidden:[]);

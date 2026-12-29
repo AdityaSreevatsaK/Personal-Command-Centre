@@ -105,21 +105,22 @@ export function readerSnapshot(b:SourceBatch):string{
 // saved by the previous release stay readable until their next refresh is due.
 export function importReaderSnapshot(s:Source,json:string,p:SourcePolicy,now:string):SourceBatch|null{
  try{
-  const raw:unknown=JSON.parse(json);let rows:readonly unknown[],observedAt:unknown,earlier=false;
+  const raw:unknown=JSON.parse(json);let rows:readonly unknown[],observedAt:unknown,held:unknown=p,earlier=false;
   if(exact(raw,['version','revision','validUntil','observedAt','rows'])){
-   if(raw.version!==2||raw.revision!==p.revision||raw.validUntil!==p.validUntil||!Array.isArray(raw.rows))return null;
-   rows=raw.rows;observedAt=raw.observedAt;
+   if(raw.version!==2||!Array.isArray(raw.rows))return null;
+   // A renewed policy has another revision and date. What was saved before stays valid until its own date.
+   held={...p,revision:raw.revision,validUntil:raw.validUntil};rows=raw.rows;observedAt=raw.observedAt;
   }else if(exact(raw,['policy','observedAt','items'])){
    if(JSON.stringify(raw.policy)!==JSON.stringify(p)||!Array.isArray(raw.items)||raw.items.length>4)return null;
    earlier=true;rows=raw.items.map((x:unknown)=>object(x)?[x.title,x.url,x.date]:null);observedAt=raw.observedAt;
   }else return null;
-  if(!source(s)||!policy(p,s,now)||!instant(observedAt)||observedAt>now||rows.length<1||rows.length>MAX_READER_ITEMS)return null;
+  if(!source(s)||!policy(p,s,now)||!policy(held,s,now)||!instant(observedAt)||observedAt>now||rows.length<1||rows.length>MAX_READER_ITEMS)return null;
   const items:PublicHeadline[]=[];
   for(const row of rows){
    if(!Array.isArray(row)||row.length!==3&&(row.length!==4||typeof row[3]!=='string'||readerImage(s,row[3])!==row[3]))return null;
    const h=normalize(s,row[0],row[1],row[2],observedAt);if(!h||items.some(x=>x.id===h.id))return null;items.push(row.length===4?{...h,image:row[3]}:h);
   }
-  const batch:SourceBatch={policy:{...p},observedAt,items};
+  const batch:SourceBatch={policy:{...held},observedAt,items};
   return (earlier?JSON.stringify(batch):readerSnapshot(batch))===json?batch:null;
  }catch{return null;}
 }

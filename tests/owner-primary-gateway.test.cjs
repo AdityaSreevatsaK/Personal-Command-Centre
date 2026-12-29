@@ -215,3 +215,19 @@ test('opening a link never blocks the page or says anything, whatever becomes of
  // A star that another tab has already changed is not flipped back.
  const now=(await ok('shortcuts')).preferences.revision;await ok('shortcuts','PUT',star,'other-star',now);await p.shortcuts.submit(star);a.deepEqual((await ok('shortcuts')).preferences.favourites,[]);a.deepEqual(p.state(),[false,'',false,'This application was already removed from your favourites.']);
 });
+test('Applications clears a planner save that broke off, and leaves any other open attempt alone',async t=>{
+ const waits=quickWaits(t),f=await fixture(t),ok=async(...args)=>{const r=await f.call(...args);a.equal(r.status,200,JSON.stringify(r.body));return r.body.data;},add=(key,label)=>ok('categories','POST',{label,order:0},key);
+ const left=()=>f.db().prepare("SELECT idem_key FROM tx_attempt WHERE state='open'").all().map(x=>x.idem_key);
+ const open=(key,operation)=>f.db().prepare("INSERT INTO tx_attempt(receipt_key,owner,recipient,authority_epoch,recovery_epoch,kind,target_id,operation,idem_key,digest,expected_revision,capture_binding_digest,state) VALUES(?,?,?,1,1,?,?,?,?,?,?,?,'open')").run(JSON.stringify([owner,recipient,operation,key]),owner,recipient,...(operation.startsWith('POST:task')?['task',null]:['finance','ledger']),operation,key,'a'.repeat(64),operation.startsWith('POST:task')?null:0,'b'.repeat(64));
+ open('broken','POST:task:collection');a.equal((await ok('getApplications')).directory.writeAdmission,'clear');a.deepEqual(left(),['broken'],'a read settles nothing');
+ a.equal((await add('cat1','Saved')).outcome,'committed');a.deepEqual([left(),waits],[[],[1000,1000]]);
+ // Only a task or goal attempt is known to be harmless once it is unused.
+ open('foreign','POST:finance:commands');a.equal((await ok('getApplications')).directory.writeAdmission,'blocked');a.deepEqual([(await add('cat2','Held')).outcome,left()],['unresolved',['foreign']]);
+});
+test('Applications limits count what exists, not what was ever added',async t=>{
+ const f=await fixture(t),ok=async(...args)=>{const r=await f.call(...args);a.equal(r.status,200,JSON.stringify(r.body));return r.body.data;},add=(key,label)=>ok('categories','POST',{label,order:0},key);
+ for(let i=0;i<700;i++)f.db().prepare('INSERT INTO tx_retention VALUES(?,?,?,?,?)').run(JSON.stringify([owner,i<70?'gateway-category':'gateway-link','gone-'+i]),owner,recipient,1,0);
+ let last;for(let i=0;i<30;i++){last=await add('cat'+i,'Category '+i);a.equal(last.outcome,'committed');}
+ a.equal((await add('over','One too many')).outcome,'not-applied');const gone=last.snapshot.projection.categories[0];
+ a.equal((await ok('categories/'+gone.id,'DELETE',undefined,'delete1',1)).outcome,'committed');a.equal((await add('again','Room again')).outcome,'committed');
+});

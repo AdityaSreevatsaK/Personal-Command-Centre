@@ -1,0 +1,49 @@
+/* Workouts, on top of wellness.css. Every control is at least 44px. */
+.wk-view{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--wellness-gap)}.wk-view:focus{outline:none}
+.pcc-workspace main.ws-main .workouts :is(.wk-view,.wk-columns,.wk-stack,.wk-session,.wk-main)>section{margin:0}
+.pcc-workspace .workouts :is(button,a.ws-view),.wellness.workouts :is(input,select):not([type=range]){min-height:44px}
+.pcc-workspace .workouts .wellness-tags button{min-height:44px}
+.wk-plain{margin:0;padding:0;list-style:none}
+.workouts dl{margin:0}.workouts dd{margin:0}.workouts h5{font-size:15px}.workouts small{line-height:1.45}
+.wellness .wk-tap{display:inline-flex;align-items:center;min-height:44px}
+.workouts .wellness-links{gap:0 4px}.wellness.workouts summary{display:flex;align-items:center;min-height:44px;font-size:14px;font-weight:600}.workouts summary::before{content:"";width:7px;height:7px;margin:0 11px 0 4px;border:solid currentColor;border-width:0 2px 2px 0;rotate:-45deg}.workouts details[open]>summary::before{rotate:45deg}.workouts details{font-size:14px}.workouts details p+p{margin-top:8px}
+.wk-columns{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--wellness-gap);align-items:start}.wk-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--wellness-gap);min-width:0}
+@media(min-width:1000px){.wk-columns{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+.pcc-workspace .workouts button.wk-big{min-height:54px;padding-inline:26px;border-radius:14px;font-size:16.5px}
+.pcc-workspace .workouts button.wk-square{display:grid;place-items:center;width:44px;padding:0}
+/* A state always has its own shape and its own word. Dashes mean planned; a filled mark means done. */
+.wk-mark{display:inline-grid;flex:none;color:var(--subtext)}.wk-mark[data-kind=done],.wk-mark[data-kind=part]{color:var(--accent)}.wk-cut{stroke:var(--surface);stroke-width:2.4}
+.wk-pill{display:inline-flex;flex:none;align-items:center;gap:6px;padding:2px 11px 2px 7px;border:1px solid var(--line);border-radius:999px;color:var(--text);font:600 12.5px/1.7 Inter,"Segoe UI",sans-serif;white-space:nowrap}
+.wk-pill[data-kind=plan]{border-style:dashed}.wk-pill[data-kind=done]{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}.wk-pill[data-kind=done] .wk-cut{stroke:var(--accent)}.wk-pill[data-kind=part]{border-color:var(--accent);background:var(--pale)}.wk-pill[data-kind=none]{border-color:transparent;padding-inline:0;color:var(--subtext);font-weight:400}
+/* The parts of a workout, and the exercises of a circuit held together by a line at their side. */
+.wk-groups{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}.wk-groups>div>h4{margin-bottom:6px;color:var(--accent);font:650 14px/1.4 Inter,"Segoe UI",sans-serif}
+.wk-circuit-lines{margin-top:10px;padding-left:12px;border-left:3px solid var(--accent)}.wk-groups>div>.wk-circuit-lines:first-child,.wk-groups>div>h4+.wk-circuit-lines{margin-top:0}
+.wk-circuit-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:4px 0 8px}.wk-circuit-head p{flex:1 1 180px;margin:0;font-size:14.5px}.wk-circuit-head small{display:block;color:var(--subtext);font-size:13px}
+.pcc-workspace .workouts .wk-view:focus-visible{outline:none}
+.wk-choose{display:flex;flex-wrap:wrap;gap:8px}.wk-saved{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 0}.wk-saved>div{flex:1 1 180px}.wk-saved small{display:block}.pcc-workspace .workouts button[aria-disabled=true]{opacity:.6}
+.wellness-empty .wellness-actions{justify-content:center}
+/* Week */
+.wk-week-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;text-align:center}.wk-week-nav small{display:block;margin-top:3px;font-family:Inter,"Segoe UI",sans-serif}
+.wk-week .wk-choose{grid-column:1/-1}.wk-day-end{display:flex;flex-wrap:wrap;align-items:center;justify-content:end;gap:8px}
+.workouts .wk-items dl>div{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;font-size:14px}.workouts .wk-items dt{color:var(--subtext)}
+/* Lists that open */
+.wk-list>li{border-top:1px solid var(--border)}.wk-list>li:first-child{border:0}
+.pcc-workspace .workouts button.wk-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;padding:9px 10px;border-color:transparent;background-color:transparent;text-align:left;font-size:14.5px}.wk-row small{display:block;font-size:13px}.wk-row strong{font-weight:600}.wk-row>span:first-child{min-width:0;overflow-wrap:anywhere}
+.pcc-workspace .workouts button.wk-row[aria-current=true]{border-color:var(--accent);background-color:var(--pale)}
+.pcc-workspace .workouts button.wk-row:hover{translate:none;box-shadow:none}.pcc-workspace .workouts button.wk-row[aria-expanded]:not(:has(.wk-pill))::after{content:"";flex:none;width:8px;height:8px;margin:0 6px;border:solid var(--subtext);border-width:0 2px 2px 0;rotate:45deg}.pcc-workspace .workouts button.wk-row[aria-expanded=true]:not(:has(.wk-pill))::after{rotate:-135deg}
+.wk-detail{display:grid;gap:14px;padding:4px 10px 18px}.wk-items>li{padding:10px 0;border-top:1px solid var(--border)}.wk-item-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}
+.wk-about{display:grid;gap:9px;font-size:14px}.wk-about dt{color:var(--subtext);font-size:12.5px;font-weight:600}
+.wk-bars{display:grid;gap:2px}.wk-bars li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;align-items:center;padding:7px 0;font-size:14px}.wk-bars small{display:block}.wk-bars strong{font-weight:600}.wk-bar{display:block;margin-bottom:3px}.wk-bar i{display:block;height:11px;border-radius:0 5px 5px 0;background:var(--chart-data)}
+/* Plan */
+.wk-days li{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;align-items:center;padding:4px 0}.wellness .wk-days label{font-size:14px}
+.wk-edit{padding:14px 0}.wk-lines{display:grid;gap:12px}.wk-lines>li{display:grid;gap:10px;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--bg)}.wk-numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end;max-width:460px}
+/* The new exercises of a file, before they are imported. */
+.wk-file{max-height:min(46vh,380px);overflow:auto;padding:2px 14px;border:1px solid var(--border);border-radius:14px;background:var(--bg)}.wk-file li{padding:9px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}.wk-file li:first-child{border:0}.wk-file strong{font-weight:600}.wk-file small{display:block;color:var(--subtext)}.wellness .wellness-error ul{margin:4px 0 0;padding-left:20px;font-weight:400}
+.wk-care{padding:10px 14px;border:1px solid var(--warm);border-radius:12px;background:var(--warm-soft);font-size:14px}
+.wk-saving{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 8px;color:var(--subtext);font-size:13px}.wk-saving>span:empty{margin-right:-8px}
+.pcc-workspace .workouts :is(h1,h2,h3,h4)[tabindex="-1"]:focus-visible,.pcc-workspace .ws-main:focus-visible{outline:none}
+@media(max-width:700px){
+ .workouts .wellness-form>.wellness-actions>button.wk-big{flex:1 1 100%}
+ .workouts .wellness-figures{grid-template-columns:repeat(2,minmax(0,1fr))}.workouts .wellness-figure:last-child:nth-child(odd){grid-column:1/-1}
+}
+@media(max-width:420px){.wk-bars li{grid-template-columns:92px minmax(0,1fr)}}

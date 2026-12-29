@@ -1,0 +1,69 @@
+// The calories of a day: its walking, worked out here, and its workouts (workout-energy.ts). Like those it is an
+// estimate that is meant to be too low rather than too high, and only what is above rest. Pure functions.
+//
+// Walking. The steps of a day at an ordinary 100 a minute give its minutes. Their effort is that of slow level walking
+// in the 2024 Adult Compendium of Physical Activities (17152, 2.0 to 2.4 mph, level, firm surface: 2.8 MET), less the
+// 1 MET that the body uses at rest. kcal = 1.8 x weight x hours, rounded once, at the end. The weight is the latest one of
+// the 90 days up to that day and counts as it does for a workout. Without one there is no estimate, which is not zero.
+//
+// The steps made in a finished workout are among those of the day too. So that they never count twice, 100 steps are
+// taken off for each minute of logged work in the parts where one steps about (`stepsWithin` in workout-energy.ts).
+//
+// Limits: it knows neither the pace, the slope, the load nor the length of a step, so it is no measurement. Movement
+// without steps is not counted, and steps that a workout did not make are taken off as well.
+import type {WellnessDay} from '../../../../api/src/modules/health/wellness';
+import {addDays,rangeStart,slotsOf,type Series,type WellnessRange} from './wellness-series';
+export const STEPS_A_MINUTE=100;
+const WALKING_MET=2.8,WEIGHT_DAYS=90;
+export type Body=Readonly<{kg:number;heightCm:number|null}>;
+// The latest weight on or before a day, unless it is older than 90 days. The days are gone through once, so that
+// years of them can be asked about.
+export function bodies(days:readonly WellnessDay[]):(date:string,heightMm:number|null)=>Body|null{
+ const weighed=days.filter(({weightG})=>weightG!==null).sort((a,b)=>a.date<b.date?-1:1);
+ return (date,heightMm)=>{
+  let low=0,high=weighed.length;
+  while(low<high){const middle=(low+high)>>1;if(weighed[middle]!.date<=date)low=middle+1;else high=middle;}
+  const last=weighed[low-1];
+  return last&&last.date>=addDays(date,-WEIGHT_DAYS)?{kg:last.weightG!/1000,heightCm:heightMm===null?null:heightMm/10}:null;
+ };
+}
+export const bodyOn=(days:readonly WellnessDay[],heightMm:number|null,date:string)=>bodies(days)(date,heightMm);
+export function countedKg({kg,heightCm}:Body):number{
+ if(heightCm===null)return kg*.85;
+ const usual=25*(heightCm/100)**2;return Math.min(kg,usual+(kg-usual)/4);
+}
+export const kcalText=(kcal:number)=>kcal.toLocaleString('en-GB')+' kcal';
+// Not rounded yet. Null when the weight is not known. `within` are the steps that belong to workouts.
+export const walkingKcal=(steps:number,within:number,body:Body|null):number|null=>body&&Math.max(0,steps-within)/STEPS_A_MINUTE/60*(WALKING_MET-1)*countedKg(body);
+// The finished workouts of one day together. `kcal` is null when the weight is not known, and `steps` are those within them.
+export type WorkoutDay=Readonly<{date:string;kcal:number|null;steps:number}>;
+// Null is nothing to show: there was none, or, with `unknown`, no weight to work it out with.
+export type EnergyPart=Readonly<{kcal:number|null;unknown:boolean}>;
+export type EnergyPoint=Readonly<{from:string;to:string;walking:EnergyPart;workouts:EnergyPart;total:number|null;recorded:number}>;
+// `all` is the whole period as one point. `unweighed`: something was done on a day without a known weight.
+export type EnergySeries=Readonly<{unit:Series['unit'];points:readonly EnergyPoint[];all:EnergyPoint;total:number;unweighed:boolean}>;
+// Undefined when there was nothing to count.
+type DayEnergy=Readonly<{date:string;walking:number|null|undefined;workouts:number|null|undefined}>;
+// Both parts are averages over the same recorded days, each rounded to a whole number. The total is the sum of those
+// two, so that what is shown always adds up.
+function averageOf(from:string,to:string,days:readonly DayEnergy[]):EnergyPoint{
+ const recorded=days.filter(({walking,workouts})=>typeof walking==='number'||typeof workouts==='number').length;
+ const part=(name:'walking'|'workouts'):EnergyPart=>{
+  const there=days.flatMap(day=>day[name]===undefined?[]:[day[name]]),known=there.filter(kcal=>kcal!==null);
+  return known.length?{kcal:Math.round(known.reduce((a,b)=>a+b,0)/recorded),unknown:false}:{kcal:null,unknown:there.length>0};
+ };
+ const walking=part('walking'),workouts=part('workouts');
+ return {from,to,walking,workouts,total:recorded?(walking.kcal??0)+(workouts.kcal??0):null,recorded};
+}
+// The points of the graph, in days, weeks or months exactly as the steps graph has them.
+export function energySeries(days:readonly WellnessDay[],workouts:readonly WorkoutDay[],heightMm:number|null,range:WellnessRange,today:string):EnergySeries{
+ const bodyFor=bodies(days),steps=new Map(days.flatMap(day=>day.steps===null?[]:[[day.date,day.steps] as const])),done=new Map(workouts.map(day=>[day.date,day]));
+ const first=rangeStart(days,range,today,['steps']),start=range==='all'?[...done.keys()].reduce((a,b)=>a<b?a:b,first):first;
+ const each=[...new Set([...steps.keys(),...done.keys()])].filter(date=>date>=start&&date<=today).sort().map((date):DayEnergy=>{
+  const walked=steps.get(date),workout=done.get(date);
+  return {date,walking:walked===undefined?undefined:walkingKcal(walked,workout?.steps??0,bodyFor(date,heightMm)),workouts:workout?.kcal};
+ });
+ const {unit,total,slots}=slotsOf(start,today,true);let next=0;
+ const points=slots.map(({from,to})=>{const begin=next;while(next<each.length&&each[next]!.date<=to)next++;return averageOf(from,to,each.slice(begin,next));});
+ return {unit,points,all:averageOf(start,today,each),total,unweighed:each.some(({walking,workouts:kcal})=>walking===null||kcal===null)};
+}

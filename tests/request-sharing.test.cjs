@@ -1,6 +1,6 @@
 // Request sharing on the homepage and the Applications page: synthetic transport, no browser, React or server.
 const {test}=require('node:test');const a=require('node:assert/strict');
-const {createSessionClient}=require('../.build/apps/web/src/modules/workspace/session-client');
+const {createSessionClient,UNANSWERED_LIMIT_MS}=require('../.build/apps/web/src/modules/workspace/session-client');
 const {createGatewayHost,openGatewayViews,shortcutsCover}=require('../.build/apps/web/src/modules/gateway/gateway-host');
 const {createGatewayTransport}=require('../.build/apps/web/src/modules/gateway/transport');
 const {createLinkIconStore,iconsIn,ICONS_FRESH_MS}=require('../.build/apps/web/src/modules/gateway/link-icons');
@@ -231,16 +231,25 @@ test('the last forecast shows at once on return, stays quiet while re-checked, a
 test('Applications keeps its lists, shortcuts and session through a dropped connection, and sends nothing meanwhile',async t=>{
  const lost=()=>{throw new TypeError('Failed to fetch');};let down=false,scopeLost=false;
  const row={ownerId:scope.ownerId,visibility:'approved',order:0},projection={scope,complete:true,categories:[{...row,id:'cat-1',label:'Reference',revision:1}],links:[{...row,id:'link-1',label:'Example',revision:1,categoryId:'cat-1',url:'https://example.invalid/'}]},star={kind:'toggle-favourite',link:{id:'link-1',revision:1}};
- const f=await open(t,{[ALL]:()=>down?lost():{...answer(),directory:{scope,projection,writeAdmission:'clear'}},[SESSION]:body=>down?lost():body(),[SCOPE]:body=>down||scopeLost?lost():body(),[LINK]:lost,[SHORTCUTS]:lost}),{controller,shortcuts}=f.views;f.log.length=0;
+ const f=await open(t,{[ALL]:()=>down?lost():{...answer(),directory:{scope,projection,writeAdmission:'clear'}},[SESSION]:body=>down?lost():body(),[SCOPE]:body=>down||scopeLost?lost():body(),[LINK]:lost,[SHORTCUTS]:lost,[DIRECTORY]:lost}),{controller,shortcuts}=f.views;f.log.length=0;
  down=true;a.deepEqual(await controller.mutate(edit),{ok:false,code:'UNREACHED'});await shortcuts.submit(star);
  // Only the second of the two checks is lost.
  down=false;scopeLost=true;a.deepEqual(await controller.mutate(edit),{ok:false,code:'UNREACHED'});await shortcuts.submit(star);
  a.equal(f.count(LINK)+f.count(SHORTCUTS),0);a.equal(f.session.getSnapshot().status,'ready');
  const shown=controller.getSnapshot(),stars=shortcuts.getSnapshot();a.deepEqual([shown.directory.links.length,shown.writeBlocked,shown.canReconcile,stars.blocked,stars.canReconcile],[1,false,false,false,false]);a.match(stars.notice,/could not be reached, so nothing was changed/);
+ // A failed refresh leaves the list, and with it the editor and its text, as they are: with no connection, or with only the list lost.
+ for(const [gone,said] of [[true,/could not be reached/],[false,/could not be refreshed/]]){
+  down=gone;scopeLost=false;await controller.refresh();const kept=controller.getSnapshot();a.deepEqual([kept.status,kept.directory.links.length,kept.writeBlocked,kept.canReconcile],['ready',1,false,false]);a.match(kept.notice,said);
+ }
  // Sent, then no answer: unknown, so only its original key may be checked.
  quickWaits(t);scopeLost=false;a.equal((await controller.mutate(edit)).code,'UNAVAILABLE');a.equal(f.count(LINK),1);a.equal(controller.getSnapshot().canReconcile,true);
 });
 test('another scope closes Applications at once, even when the other check had no answer',async t=>{
  let moved=false;const f=await open(t,{[ALL]:()=>answer(),[SCOPE]:body=>moved?{...scope,authorityEpoch:2}:body(),[SESSION]:body=>{if(moved)throw new TypeError('Failed to fetch');return body();}});
  moved=true;await f.views.controller.refresh();a.equal(f.session.getSnapshot().instanceKey,null);
+});
+test('a check of Applications after the limit does not end what is held for the same session',async t=>{
+ let failing=false,passed=0;const now=Date.now;t.mock.method(Date,'now',()=>now()+passed);const {session,key,transport}=await connect(t,{[SESSION]:body=>failing?new Response(null,{status:503}):body()}),{directory}=createGatewayHost(session,key,transport).bind(scope);
+ const check=()=>directory.verifyCurrent(scope,new AbortController().signal);failing=true;await a.rejects(check(),{reason:'unreached'});a.equal(session.getSnapshot().status,'ready');
+ passed=UNANSWERED_LIMIT_MS;a.equal(await check(),false);a.deepEqual([session.getSnapshot().status,session.getSnapshot().lapsedKey],['unavailable',key]);
 });

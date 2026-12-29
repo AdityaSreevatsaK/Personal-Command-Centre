@@ -1,6 +1,7 @@
 import {BILL_COUNTS_PATH,BILL_LIMITS,BILLS_PATH,billCounts,billsDocument,decodeBillCounts,decodeBills,documentBytes,holdsCardNumber,type BillCounts,type BillsDocument,type BillsReply} from '../../../../../packages/shared-core/bills';
 import {istDate} from '../../../../../packages/shared-core/recurrence';
 import {noAnswer,ReadError} from '../../core/scoped-read';
+import {isSettled,steadyNow} from '../../core/settle-write';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createResilientRead,createStore,type ResilientRead,type Store} from '../workspace/resilient-read';
 import {emptyBills} from './bills-model';
@@ -13,9 +14,6 @@ export type Bills=Readonly<{reading:ResilientRead<BillsReply>;counts:ResilientRe
  change:(edit:(doc:BillsDocument)=>BillsDocument,say:(doc:BillsDocument)=>string)=>Promise<boolean>;undo:()=>Promise<boolean>;check:()=>void;dismiss:()=>void;today:()=>string}>;
 type Pending=Readonly<{expected:number|null;before:BillsDocument;after:BillsDocument;text:string;undo:boolean;done:(saved:boolean)=>void}>;
 const WRITE_TIMEOUT=20000,quiet:BillsNotice=Object.freeze({phase:'idle',text:'',undo:false});
-// The server does not begin a write whose first check took over ten seconds, and gives up on it eight
-// seconds after that check, so this long after it was sent a missing one will not arrive.
-export const SETTLED_MS=30000;
 const elsewhere='Your bills were changed in another tab or device, so nothing was overwritten. The newer version is shown.';
 // Null when a saved document cannot be opened with the current key.
 export const openBills=(reply:Extract<BillsReply,{available:true}>,today:string)=>reply.content??(reply.revision===null?emptyBills(today):null);
@@ -30,7 +28,7 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
  const fetchBills=async(signal:AbortSignal)=>{const reply=decodeBills(await readData(read,BILLS_PATH,signal));if(!reply||signal.aborted||!current())throw new ReadError('failed');return reply;};
  const reading=createResilientRead<BillsReply>(fetchBills,current);
  const notice=createStore<BillsNotice>(quiet),say=(phase:BillsNotice['phase'],text:string,undo=false)=>notice.set({phase,text,undo});
- let pending:Pending|null=null,sentAt=0,last:Readonly<{revision:number;before:BillsDocument}>|null=null;
+ let pending:Pending|null=null,lostAt=0,last:Readonly<{revision:number;before:BillsDocument}>|null=null;
  function show(reply:BillsReply){
   reading.accept(reply);
   const doc=reply.available?openBills(reply,today()):null;if(doc)counts.accept(billCounts(doc,today()));
@@ -42,23 +40,23 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
  // A failed Undo is offered again, since only `last` still holds the earlier version. It cannot apply twice: it names the revision it replaces.
  function failed(command:Pending,phase:'refused'|'full'|'changed',text:string){pending=null;if(command.undo||phase==='changed')last=null;say(phase,text,last!==null);command.done(false);}
  async function send({expected,after}:Pending):Promise<number|'refused'|'full'|'changed'|'lost'|'unreached'>{
-  let sent=false;
+  let sent=false;const lose=()=>{lostAt=steadyNow();return 'lost' as const;};
   try{
    const signal=AbortSignal.timeout(WRITE_TIMEOUT);
    if(!await session.verifyFeature(instanceKey,'notes',signal)||signal.aborted)return 'refused';
    const csrf=session.csrfFor(instanceKey);if(!csrf)return 'refused';
-   sent=true;sentAt=clock();
+   sent=true;
    const r=await transport(BILLS_PATH,{method:expected===null?'POST':'PATCH',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf,'Idempotency-Key':crypto.randomUUID(),...(expected===null?{}:{'If-Match':'"'+expected+'"'})},body:JSON.stringify({content:after}),credentials:'same-origin',cache:'no-store',redirect:'error',signal});
    if(r.status===401||r.status===403)session.invalidate(instanceKey);
    if(r.status===412)return 'changed';if(r.status===409)return 'full';if(r.status>=400&&r.status<500)return 'refused';
    const reply:unknown=r.ok?await r.json():null,revision=object(reply)&&object(reply.data)?reply.data.revision:null;
-   return revision===(expected??0)+1?revision:'lost';
-  }catch(error){return sent?'lost':noAnswer(error)?'unreached':'refused';}
+   return revision===(expected??0)+1?revision:lose();
+  }catch(error){return sent?lose():noAnswer(error)?'unreached':'refused';}
  }
  // Reads what is stored and compares it with what was sent.
  async function settle(command:Pending,lost:boolean){
   // Known before the read: a write can still arrive while a read is on its way back.
-  const tooLate=clock()-sentAt>=SETTLED_MS;let reply:BillsReply;
+  const tooLate=isSettled(lostAt);let reply:BillsReply;
   try{reply=await fetchBills(AbortSignal.timeout(WRITE_TIMEOUT));}
   catch{if(pending!==command)return;if(lost)return say('unconfirmed','No answer came back, so the last change may or may not be saved.');reading.load();return failed(command,'changed',elsewhere);}
   if(pending!==command)return;

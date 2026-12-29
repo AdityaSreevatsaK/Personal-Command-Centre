@@ -17,7 +17,7 @@ export type Block=
  |Readonly<{type:'quote';children:readonly Block[]}>
  |Readonly<{type:'table';head:readonly (readonly Inline[])[];rows:readonly (readonly (readonly Inline[])[])[]}>
  |Readonly<{type:'rule'}>;
-const DEPTH=8,COLUMNS=20,ADDRESS=2048;
+const DEPTH=8,COLUMNS=20,ADDRESS=2048,BRACKETS=32;
 
 type Address=Readonly<{href:string;site:string}>;
 // Only plain web and mail addresses. One that carries a user name or password can pass for another site.
@@ -52,12 +52,13 @@ function flanks(text:string,at:number,end:number):Readonly<{opens:boolean;closes
  // Marks quoted on their own, as in "*", are both, and then neither.
  return {opens:opens&&!closes,closes:closes&&!opens};
 }
-// The address in [words](address), with an optional title. Brackets inside it must pair up.
+// The address in [words](address), with an optional title. Brackets inside it must pair up. No real
+// address nests them deeply or holds a <, so a text full of unfinished links is given up on early.
 function destination(text:string,at:number):Readonly<{address:string;title:string;end:number}>|null{
  let end=at,depth=0;const angled=text[at]==='<',last=Math.min(text.length,at+ADDRESS);
  // Any character up to a space ends it. safeAddress refuses the rarer kinds of space.
  if(angled)end++;
- for(;end<last&&text.charCodeAt(end)>32;end++){const c=text[end];if(angled){if(c==='>')break;}else if(c==='(')depth++;else if(c===')'&&depth--===0)break;}
+ for(;end<last&&text.charCodeAt(end)>32;end++){const c=text[end];if(angled){if(c==='>')break;if(c==='<')return null;}else if(c==='('){if(++depth>BRACKETS)return null;}else if(c===')'&&depth--===0)break;}
  if(angled&&text[end]!=='>')return null;
  const address=text.slice(angled?at+1:at,end);if(angled)end++;
  const title=matchAt(TITLE,text,end)?.[0]??'';end+=title.length;

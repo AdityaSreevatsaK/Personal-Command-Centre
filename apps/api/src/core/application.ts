@@ -79,6 +79,8 @@ export function featureFor(path:string):FeatureId|null{
  if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';
  if(path==='/api/v1/intelligence/v2'||path==='/api/v1/intelligence/calendar'||path.startsWith(NEWS_IMAGE_PATH))return 'intelligence';
  if(path==='/api/v1/productivity/write-status'||path==='/api/v1/productivity/reconcile')return 'productivity';
+ // One part longer than any other address, so the general rule below does not know it.
+ if(/^\/api\/v1\/health\/wellness\/[A-Za-z0-9_-]{1,60}\/workouts\/pictures\/[0-9a-f-]{36}$/.test(path))return 'health';
  const m=/^\/api\/v1\/([a-z]+)(?:\/[A-Za-z0-9_-]{1,128}){0,4}$/.exec(path);
  if(path==='/api/v1/health/ingest'||path.startsWith('/api/v1/health/ingest/'))return null;
  return m&&Object.hasOwn(roots,m[1]!)?roots[m[1]!]!:null;
@@ -137,7 +139,10 @@ export function createApplication(ports:ApplicationPorts){
   const id=crypto.randomUUID();try{
    const url=new URL(request.url),headerOrigin=request.headers.get('Origin'),site=request.headers.get('Sec-Fetch-Site');let path=url.pathname;
    if(url.origin!==ports.origin||(headerOrigin!==null&&headerOrigin!==ports.origin)||(site!==null&&!['same-origin','none'].includes(site)))return fail('FORBIDDEN',id);
-   const arrived=clock(),verified=await ports.verify(request);if(!verified)return fail('UNAUTHENTICATED',id);
+   const arrived=clock();let verified:ApplicationContext|null;
+   // Without an answer about the session nothing is released or begun, but it has not ended either.
+   try{verified=await ports.verify(request);}catch{return request.method==='GET'?fail('UNAVAILABLE',id):notStarted(id);}
+   if(!verified)return fail('UNAUTHENTICATED',id);
    const clone=structuredClone(verified),ctx=Object.freeze({...clone,principal:Object.freeze(clone.principal)});
    if(!current(ctx,clock()))return fail('FORBIDDEN',id);
    if(request.method!=='GET'&&clock()-arrived>FIRST_CHECK_MS)return notStarted(id);

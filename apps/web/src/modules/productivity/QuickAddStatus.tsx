@@ -12,7 +12,7 @@ export function QuickAddStatus({port}:{port:QuickAdd}){
 }
 const idle=()=>()=>{},none=()=>0;
 // Said once for each save, whichever box sent it and whichever page is open by then.
-export function useAddedToast(port:QuickAdd|undefined):void{
+export function useAddedToast(port:QuickAdd|undefined,closed:(now:number)=>boolean):void{
  const saved=useSyncExternalStore(port?.subscribe??idle,port?()=>port.getSnapshot().saved:none),seen=useRef(saved);
- useEffect(()=>{if(seen.current===saved)return;seen.current=saved;const last=port?.getSnapshot().last;if(last)showToast(addedMessage(last,Date.now()));},[port,saved]);
+ useEffect(()=>{if(seen.current===saved)return;seen.current=saved;const last=port?.getSnapshot().last;if(last){const now=Date.now();showToast(addedMessage(last,now,closed(now)));}},[port,saved]);
 }

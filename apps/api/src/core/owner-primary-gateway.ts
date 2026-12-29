@@ -4,6 +4,7 @@ import type {ApplicationContext,ModuleHandler} from './application';
 import type {AdmissionDatabase} from './productivity-admission';
 import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import {noBlockingAttempts} from './productivity-attempt-integrity';
+import {settleOpenAttempt} from './productivity-settlement';
 import type {PilotConfig} from '../auth/pilot-readiness';
 import {apply,httpsUrl,LIMITS,type Directory,type Command} from '../modules/gateway/domain';
 import {projectDirectory,type ViewScope} from '../modules/gateway/view-acceptance';
@@ -19,7 +20,7 @@ type Retained=Readonly<{sourceKey:string;allowed:number;recoveryEpoch:number}>;
 type Meta=Readonly<{kind:'gateway-directory';targetId:'directory';revision:number;directoryDigest:string;favourites:readonly Ref[];recent:readonly Ref[]}>;
 type Receipt=Readonly<{key:string;digest:string;revision:number;action:Action;created:readonly Ref[]}>;
 type Loaded=Readonly<{snapshot:Snapshot;receipt:Receipt|null}>;
-type Snapshot=Readonly<{epoch:number;meta:Meta;payload:string;rows:readonly Row[];rowsJson:string;retention:readonly Retained[];retentionJson:string;directory:Directory;clear:boolean;rollback:Receipt|null}>;
+type Snapshot=Readonly<{epoch:number;meta:Meta;payload:string;rows:readonly Row[];rowsJson:string;retention:readonly Retained[];retentionJson:string;directory:Directory;clear:boolean;open:boolean;rollback:Receipt|null}>;
 type Action='directory'|'shortcut'|'import'|'rollback';
 type Change=Readonly<{rows:readonly Row[];retention:readonly Retained[];favourites:readonly Ref[];recent:readonly Ref[];created:readonly Ref[];action:Action}>;
 const KIND='gateway-directory',TARGET='directory',OP='POST:gateway-directory:command';
@@ -60,7 +61,10 @@ export function parseOwnerPrimaryGatewayPolicy(raw:unknown,c:Pick<PilotConfig,'m
 }
 // Canonical JSON order is fixed in both SQL and the domain serializer.
 const ROWS="(SELECT COALESCE(json_group_array(json_object('id',id,'kind',kind,'label',label,'order',sort_order,'revision',revision,'categoryId',category_id,'destination',destination)),'[]') FROM (SELECT id,kind,label,sort_order,revision,category_id,destination FROM gateway_directory_rows WHERE owner_id=? ORDER BY id COLLATE BINARY LIMIT 331))";
-const RET="(SELECT COALESCE(json_group_array(json_object('sourceKey',source_key,'allowed',allowed,'recoveryEpoch',recovery_epoch)),'[]') FROM (SELECT source_key,allowed,recovery_epoch FROM tx_retention WHERE owner=? AND recipient=? AND CASE WHEN json_valid(source_key) THEN json_extract(source_key,'$[1]') IN('gateway-directory','gateway-category','gateway-link') ELSE 0 END ORDER BY source_key COLLATE BINARY LIMIT 662))";
+// Retention of what exists now: the directory itself and at most LIMITS.categories+LIMITS.links rows. One more
+// is read, so that a surplus shows. Rows of deleted entries stay in the table, but no longer count or grow a read.
+const RETAINED=1+LIMITS.categories+LIMITS.links;
+const RET="(SELECT COALESCE(json_group_array(json_object('sourceKey',source_key,'allowed',allowed,'recoveryEpoch',recovery_epoch)),'[]') FROM (SELECT source_key,allowed,recovery_epoch FROM tx_retention WHERE owner=? AND recipient=? AND allowed=1 AND CASE WHEN json_valid(source_key) THEN json_extract(source_key,'$[1]') IN('gateway-directory','gateway-category','gateway-link') ELSE 0 END ORDER BY source_key COLLATE BINARY LIMIT "+(RETAINED+1)+"))";
 const AUTH="EXISTS(SELECT 1 FROM tx_authority WHERE owner=? AND recipient=? AND authority_epoch=? AND recovery_epoch=? AND config_revision=? AND session IS NULL AND authority IS NULL AND enabled=1 AND reconciled=1 AND mutation_epoch=?)";
 // The current write authority and the one directory record. Every snapshot and scope read requires both.
 const CURRENT="FROM tx_authority a JOIN tx_source s ON s.owner=a.owner AND s.source_key=? AND s.kind='gateway-directory' AND s.id='directory' AND s.generation IS NULL WHERE a.owner=? AND a.recipient=? AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.session IS NULL AND a.authority IS NULL AND a.enabled=1 AND a.reconciled=1 AND NOT EXISTS(SELECT 1 FROM gateway_directory_rows WHERE owner_id=a.owner AND visibility<>'approved') AND NOT EXISTS(SELECT 1 FROM tx_source WHERE owner=a.owner AND kind='gateway-shortcuts') AND ";
@@ -105,7 +109,7 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
  // for a write or a receipt check, that attempt. Each statement carries its own session and scope guard.
  function readStatements(c:ApplicationContext,deadline:number,key:string|null){
   const g=canonicalProductivityGuard(c,deadline);
-  return [stmt("SELECT a.mutation_epoch AS epoch,s.revision,s.payload,"+ROWS+" AS rows,"+RET+" AS retained,CASE WHEN "+noBlockingAttempts()+" THEN 1 ELSE 0 END AS clear "+CURRENT+g.sql,[owner,owner,recipient,owner,source,...scopeArgs,...g.args]),
+  return [stmt("SELECT a.mutation_epoch AS epoch,s.revision,s.payload,"+ROWS+" AS rows,"+RET+" AS retained,CASE WHEN "+noBlockingAttempts(false,true)+" THEN 1 ELSE 0 END AS clear,EXISTS(SELECT 1 FROM tx_attempt WHERE owner=a.owner AND state='open') AS open "+CURRENT+g.sql,[owner,owner,recipient,owner,source,...scopeArgs,...g.args]),
    receiptStatement(c,deadline,null),...(key===null?[]:[receiptStatement(c,deadline,key)])];
  }
  async function decodeRead(results:Awaited<ReturnType<AdmissionDatabase['batch']>>,key:string|null):Promise<Loaded|null>{
@@ -114,27 +118,27 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
   return snapshot&&{snapshot,receipt:found?.key===key?found:null};
  }
  async function decodeSnapshot(x:Record<string,unknown>|null,latest:Receipt|null):Promise<Snapshot|null>{
-  if(!x||!Number.isSafeInteger(x.epoch)||Number(x.epoch)<0||!positive(x.revision)||typeof x.payload!=='string'||typeof x.rows!=='string'||typeof x.retained!=='string'||(x.clear!==0&&x.clear!==1))return null;
+  if(!x||!Number.isSafeInteger(x.epoch)||Number(x.epoch)<0||!positive(x.revision)||typeof x.payload!=='string'||typeof x.rows!=='string'||typeof x.retained!=='string'||(x.clear!==0&&x.clear!==1)||(x.open!==0&&x.open!==1))return null;
   const meta:unknown=JSON.parse(x.payload),raw:unknown=JSON.parse(x.rows),rr:unknown=JSON.parse(x.retained);
-  if(!exact(meta,['kind','targetId','revision','directoryDigest','favourites','recent'])||meta.kind!==KIND||meta.targetId!==TARGET||meta.revision!==x.revision||!digest(meta.directoryDigest)||await hash(x.rows)!==meta.directoryDigest||!Array.isArray(raw)||raw.length>330||!Array.isArray(rr)||rr.length>661)return null;
+  if(!exact(meta,['kind','targetId','revision','directoryDigest','favourites','recent'])||meta.kind!==KIND||meta.targetId!==TARGET||meta.revision!==x.revision||!digest(meta.directoryDigest)||await hash(x.rows)!==meta.directoryDigest||!Array.isArray(raw)||raw.length>330||!Array.isArray(rr)||rr.length>RETAINED)return null;
   const parsed:Row[]=[];
   for(const v of raw){if(!exact(v,['id','kind','label','order','revision','categoryId','destination'])||!opaque(v.id)||(v.kind!=='category'&&v.kind!=='link')||typeof v.label!=='string'||typeof v.order!=='number'||!positive(v.revision))return null;
    if(v.kind==='category'?(v.categoryId!==null||v.destination!==null):(!opaque(v.categoryId)||ordinary(v.destination)!==v.destination))return null;
    parsed.push(v as Row);}
   const d=projectDirectory(scope,projection(scope,parsed));if(!d||JSON.stringify(rows(d))!==x.rows)return null;
   const favourites=refs(meta.favourites,300),recent=refs(meta.recent,20);if(!favourites||!recent||retainedRefs(favourites,d).length!==favourites.length||retainedRefs(recent,d).length!==recent.length)return null;
-  const retention:Retained[]=[],live=new Set(parsed.map(sourceOf)),seen=new Set<string>();let cats=0,links=0,aggregate=false;
-  for(const v of rr){if(!exact(v,['sourceKey','allowed','recoveryEpoch'])||typeof v.sourceKey!=='string'||(v.allowed!==0&&v.allowed!==1)||v.recoveryEpoch!==p.recoveryEpoch||seen.has(v.sourceKey))return null;seen.add(v.sourceKey);
+  const retention:Retained[]=[],live=new Set(parsed.map(sourceOf)),seen=new Set<string>();let aggregate=false;
+  for(const v of rr){if(!exact(v,['sourceKey','allowed','recoveryEpoch'])||typeof v.sourceKey!=='string'||v.allowed!==1||v.recoveryEpoch!==p.recoveryEpoch||seen.has(v.sourceKey))return null;seen.add(v.sourceKey);
    const tuple:unknown=JSON.parse(v.sourceKey);if(!Array.isArray(tuple)||tuple.length!==3||JSON.stringify(tuple)!==v.sourceKey||tuple[0]!==owner||!opaque(tuple[2]))return null;
-   if(tuple[1]===KIND){if(v.sourceKey!==source||v.allowed!==1)return null;aggregate=true;}
-   else{if(tuple[1]==='gateway-category')cats++;else if(tuple[1]==='gateway-link')links++;else return null;if((v.allowed===1)!==live.has(v.sourceKey))return null;}
+   if(tuple[1]===KIND){if(v.sourceKey!==source)return null;aggregate=true;}
+   else if(!live.has(v.sourceKey))return null;
    retention.push({sourceKey:v.sourceKey,allowed:v.allowed,recoveryEpoch:p.recoveryEpoch});
   }
-  if(!aggregate||cats>60||links>600||[...live].some(k=>!seen.has(k))||JSON.stringify(retSort(retention))!==x.retained)return null;
+  if(!aggregate||[...live].some(k=>!seen.has(k))||JSON.stringify(retSort(retention))!==x.retained)return null;
   const normalized:Meta={kind:KIND,targetId:TARGET,revision:x.revision,directoryDigest:meta.directoryDigest,favourites,recent};
   if(JSON.stringify(normalized)!==x.payload)return null;
   const rollback=p.importEnabled&&latest?.action==='import'&&latest.revision===normalized.revision?latest:null;
-  return {epoch:Number(x.epoch),meta:normalized,payload:x.payload,rows:parsed,rowsJson:x.rows,retention,retentionJson:x.retained,directory:d,clear:x.clear===1,rollback};
+  return {epoch:Number(x.epoch),meta:normalized,payload:x.payload,rows:parsed,rowsJson:x.rows,retention,retentionJson:x.retained,directory:d,clear:x.clear===1,open:x.open===1,rollback};
  }
  // Not yet releasable: the caller still owes a session and scope check made after this read.
  const read=async(c:ApplicationContext,deadline:number,key:string|null=null)=>decodeRead(await db.batch(readStatements(c,deadline,key)),key);
@@ -162,10 +166,10 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
   return await fresh(r,c,deadline)?ok(r.method==='GET'?{scope,...stored}:stored):fail(id);
  }
  // All mutations, including import and shortcuts, advance the same explicit aggregate.
+ // The domain limits what exists. A deleted entry leaves the list here; its row stays, no longer allowed.
  function next(s:Snapshot,d:Directory,action:Action,created:readonly Ref[]=[],fav=s.meta.favourites,recent=s.meta.recent):Change|null{
-  const nextRows=rows(d),after=new Set(nextRows.map(sourceOf)),old=new Set(s.rows.map(sourceOf)),ret=s.retention.map(t=>old.has(t.sourceKey)&&!after.has(t.sourceKey)?{...t,allowed:0}:t);
+  const nextRows=rows(d),after=new Set(nextRows.map(sourceOf)),old=new Set(s.rows.map(sourceOf)),ret=s.retention.filter(t=>!old.has(t.sourceKey)||after.has(t.sourceKey));
   for(const row of nextRows){const k=sourceOf(row);if(!old.has(k)){if(ret.some(t=>t.sourceKey===k))return null;ret.push({sourceKey:k,allowed:1,recoveryEpoch:p.recoveryEpoch});}}
-  if(ret.filter(t=>JSON.parse(t.sourceKey)[1]==='gateway-category').length>60||ret.filter(t=>JSON.parse(t.sourceKey)[1]==='gateway-link').length>600)return null;
   return {rows:nextRows,retention:retSort(ret),favourites:retainedRefs(fav,d),recent:retainedRefs(recent,d),created,action};
  }
  function directoryChange(s:Snapshot,command:Readonly<Command>):Change|null{
@@ -235,7 +239,7 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
   for(const kind of ['category','link'] as const){const values=inserted.filter(x=>x.kind===kind);if(values.length)batch.push(stmt("INSERT INTO gateway_directory_rows(owner_id,id,kind,visibility,label,sort_order,revision,category_id,destination) SELECT ?,json_extract(q.value,'$.id'),?,'approved',json_extract(q.value,'$.label'),json_extract(q.value,'$.order'),json_extract(q.value,'$.revision'),json_extract(q.value,'$.categoryId'),json_extract(q.value,'$.destination') FROM json_each(?) q",[owner,kind,JSON.stringify(values)]));}
   const edited=change.rows.filter(x=>prior.has(x.id)&&JSON.stringify(prior.get(x.id))!==JSON.stringify(x));if(edited.length>1)return null;
   for(const x of edited){const old=prior.get(x.id)!;batch.push(stmt('UPDATE gateway_directory_rows SET label=?,sort_order=?,revision=?,category_id=?,destination=? WHERE owner_id=? AND id=? AND revision=?',[x.label,x.order,x.revision,x.categoryId,x.destination,owner,x.id,old.revision]));}
-  const prevRet=new Map(s.retention.map(t=>[t.sourceKey,t.allowed])),addedRet=change.retention.filter(x=>!prevRet.has(x.sourceKey)),retired=change.retention.filter(x=>prevRet.get(x.sourceKey)===1&&x.allowed===0).map(x=>x.sourceKey);
+  const prevRet=new Set(s.retention.map(t=>t.sourceKey)),nextRet=new Set(change.retention.map(t=>t.sourceKey)),addedRet=change.retention.filter(x=>!prevRet.has(x.sourceKey)),retired=[...prevRet].filter(k=>!nextRet.has(k));
   if(addedRet.length)batch.push(stmt("INSERT INTO tx_retention(source_key,owner,recipient,recovery_epoch,allowed) SELECT json_extract(q.value,'$.sourceKey'),?,?,?,1 FROM json_each(?) q",[owner,recipient,p.recoveryEpoch,JSON.stringify(addedRet)]));
   if(retired.length)batch.push(stmt("UPDATE tx_retention SET allowed=0 WHERE owner=? AND recipient=? AND recovery_epoch=? AND allowed=1 AND source_key IN(SELECT value FROM json_each(?))",[owner,recipient,p.recoveryEpoch,JSON.stringify(retired)]));
   batch.push(stmt('UPDATE tx_source SET revision=?,payload=? WHERE source_key=? AND revision=? AND payload=?',[rev,payload,source,s.meta.revision,s.payload]),
@@ -274,14 +278,16 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
     }else{const k=r.headers.get('Idempotency-Key'),h=r.headers.get('If-Match');if(r.method!=='PUT'||!opaque(k)||!h||!/^"[1-9][0-9]*"$/.test(h)||!positive(Number(h.slice(1,-1))))return fail(id,400,'INVALID_INPUT');key=k;expected=Number(h.slice(1,-1));raw=await bounded(r,4096,deadline-clock());}action='shortcut';
    }else if(path==='/api/v1/launcher/import'||path==='/api/v1/launcher/import/rollback'){const k=r.headers.get('Idempotency-Key');if(!p.importEnabled||r.method!=='POST'||!opaque(k)||r.headers.has('If-Match'))return fail(id,400,'INVALID_INPUT');key=k;raw=await bounded(r,importBytes,deadline-clock());action=path.endsWith('/rollback')?'rollback':'import';
    }else{const d=await decodeDirectoryRequest(r,AbortSignal.timeout(Math.max(1,deadline-clock())));if(!d.ok)return fail(id,d.code==='PRECONDITION_REQUIRED'?428:d.code==='UNAVAILABLE'?503:400,d.code);key=d.request.attemptKey;reconcile=d.request.kind==='reconcile';raw=d.request.kind==='mutation'?d.request.command:null;action='directory';}
-   const before=await load(r,c,deadline,key);if(!before)return fail(id);
+   let before=await load(r,c,deadline,key);if(!before)return fail(id);
+   // A planner save broke off, or is still on its way. Settle it, then read once more.
+   if(!reconcile&&!before.receipt&&before.snapshot.clear&&before.snapshot.open&&await settleOpenAttempt(db,c,deadline)){before=await load(r,c,deadline,key);if(!before)return fail(id);}
    const {snapshot:s,receipt:saved}=before;
    const answer=(v:Snapshot)=>shortcuts?{snapshot:shortcutRead(v)}:{snapshot:snapshotRead(v),...(r.headers.get(INCLUDE)==='shortcuts'?{shortcuts:shortcutRead(v)}:{})};
    const terminal=(v:Snapshot)=>({attemptKey:key,outcome:'committed' as const,...answer(v)});
    if(reconcile)return ok(saved&&shortcuts===(saved.action==='shortcut')?terminal(s):held(key));
    const commandDigest=await hash(JSON.stringify([KIND,action,expected,raw]));
    if(saved)return ok(saved.digest===commandDigest&&shortcuts===(saved.action==='shortcut')?terminal(s):held(key));
-   if(!s.clear)return ok(held(key));
+   if(!s.clear||s.open)return ok(held(key));
    const change=action==='shortcut'?(expected===s.meta.revision?shortcutChange(s,raw):null):action==='import'?importChange(s,raw):action==='rollback'?rollbackChange(s,raw):directoryChange(s,raw as Command);
    if(!change)return ok({attemptKey:key,outcome:'not-applied',...answer(s),...(shortcuts?{}:{code:'CONFLICT'})});
    // No automatic replay on ambiguous dispatch. Exact receipt lookup only.

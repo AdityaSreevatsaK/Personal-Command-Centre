@@ -14,7 +14,7 @@ export function SlipQuestion({id,slips,blocked,onSave,onChange}:{id:string;slips
  return <div className="wellness-confirm" role="group" aria-label="Check before saving"><div id={id+'-why'}>{slips.map(({field,text})=><p key={field}>{text}</p>)}</div><div className="wellness-actions"><button type="button" disabled={blocked} onClick={save}>Save anyway</button><button type="button" id={id+'-change'} aria-describedby={id+'-why'} onClick={onChange}>Change it</button></div></div>;
 }
 const choices=<K extends string>(items:Readonly<Record<K,string>>)=>(Object.keys(items) as K[]).map(key=><option key={key} value={key}>{items[key]}</option>);
-export function BillFormPanel({bills,base,blocked,onDone,onFocus}:{bills:Bills;base:Bill|null;blocked:boolean;onDone:()=>void;onFocus:(id:string)=>void}){
+export function BillFormPanel({bills,change,base,blocked,onDone,onFocus}:{bills:Bills;change:Bills['change'];base:Bill|null;blocked:boolean;onDone:()=>void;onFocus:(id:string)=>void}){
  // The bill this form was opened from. It changes only when the person chooses the saved values.
  const [opened,setOpened]=useState(base),[id]=useState(()=>base?.id??crypto.randomUUID()),[form,setForm]=useState<BillForm>(()=>base?formOf(base):newForm()),[errors,setErrors]=useState<FormErrors>({}),[slips,setSlips]=useState<readonly Slip[]>([]);
  // Any edit withdraws the question, so an answer covers only what was shown.
@@ -27,7 +27,7 @@ export function BillFormPanel({bills,base,blocked,onDone,onFocus}:{bills:Bills;b
   if(!read.bill){setErrors(read.errors);const first=FIELD_ORDER.find(field=>read.errors[field]);if(first)onFocus('bill-'+first);return;}
   const bill=read.bill,found=sure?[]:billSlips(bill,opened,bills.today());setErrors({});
   if(found.length){setSlips(found);onFocus('bill-change');return;}
-  void bills.change(doc=>put(doc,bill),()=>(opened?'Saved ':'Added ')+bill.name+'.').then(saved=>{if(saved)onDone();});
+  void change(doc=>put(doc,bill),()=>(opened?'Saved ':'Added ')+bill.name+'.').then(saved=>{if(saved)onDone();});
  };
  return <form className="wellness-panel wellness-form" onSubmit={(event:FormEvent)=>{event.preventDefault();save(false);}} noValidate aria-labelledby="bill-form-title"><h3 id="bill-form-title" tabIndex={-1}>{opened?'Edit '+opened.name:'Add a bill or renewal'}</h3>
   <div className="wellness-fields">

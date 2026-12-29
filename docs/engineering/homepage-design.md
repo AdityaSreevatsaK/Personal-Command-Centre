@@ -16,12 +16,13 @@ Addresses are real paths, changed with the History API and parsed strictly by `w
 | `/news`, `/news/<desk>` | All desks or one desk (`karnataka`, `national`, `international`, `politics`, `economy`, `technology`, `ai-ml`, `sport`) |
 | `/festivals`, `/festivals/<list>`, `/festivals/<list>/day/<date>` | Festival list (`hindu`, `major`, `other`, `holidays`, `all`), with one date in view and marked. Without a list, `hindu`; the older `/festivals/day/<date>` still opens among all dates |
 | `/calendar` | The owner's Google Calendar events, read only |
-| `/planner`, `/planner/tasks`, `/planner/goals`, each optionally `/open` or `/complete` | Planner list |
+| `/planner`, `/planner/tasks`, `/planner/goals`, the last two optionally with `/open` or `/complete` | Planner list. `/planner` shows open tasks; without a status, the other two show all |
 | `/planner/today`, `/planner/day/<date>`, `/planner/task/<id>`, `/planner/goal/<id>` | Focused planner view |
 | `/wellness/<profile>`, `/wellness/<profile>/<7-days, 30-days or 90-days>`, `/wellness/<profile>/medical`, `/wellness/<profile>/entries`, `/wellness/<profile>/entries/<7-days, 30-days or 90-days>`, `/wellness/<profile>/setup` | One profile |
+| `/wellness/<profile>/workouts`, and below it `/week`, `/history`, `/plan` or `/log` | Workouts of one profile. `/log` is the workout being logged and never says which one |
 | `/wellness-doctor` | Doctor visit page. It never names the profile, because browsers print the address |
 | `/applications`, `/applications/<view>`, `/applications/category/<id>`, `/applications/<view>/category/<id>` | Application view (`favourites`, `recent`, `entertainment`, `engineering`) and category |
-| `/prompts/<id>`, `/prompts/<id>/edit`, `/prompts/new` | One prompt, its form, or the form for a new one. An id that is not there says so |
+| `/notes/<id>`, `/notes/<id>/edit`, `/notes/new`, and the same under `/prompts` | One note or prompt, its form, or the form for a new one. An id that is not there says so |
 | `/weather`, `/credits`, `/notifications`, `/finance`, `/notes`, `/prompts`, `/bills` | That page |
 
 Paths carry record ids, dates and filter names. The one exception is `<profile>`, a slug made at run time from the Wellness profile name, at the owner's request: it therefore appears in browser history and in the request address the host receives. Search text, tags and record content never go in an address. Old `#/` links are rewritten to paths, and unknown addresses go to the Overview.
@@ -82,7 +83,7 @@ While the day is closed, the three tabs give way to two tiles side by side, stac
 
 - No task is in both: a task of Tomorrow that repeats is not named again in the second tile.
 - What today still holds is one quiet line under the tiles, "3 still open from today or earlier", which opens Today in the planner. With nothing left there is no line.
-- A new task is for Tomorrow unless another day is chosen. "Open it again" brings the three tabs back, as does the next day.
+- A new task is for Tomorrow unless another day is chosen. "Tomorrow" stays the day it meant when the task was begun, also when it is added after midnight, and from then on its date is shown beside the buttons. A task added for today is said to be still open from today, because there is no Today tab. "Open it again" brings the three tabs back, as does the next day.
 
 A task can be ticked off in any tab or tile, with Undo. The box is the planner's green one (`DoneBox.tsx`); its tick stays faint until it is pressed, and priority is said in words, not by its colour. The change is the planner's own guarded write (`task-actions.ts`): it carries the revision shown, is sent once, and one that gets no receipt is looked up, never repeated. Nothing else is sent meanwhile. Finished tasks keep their place, struck through, for the rest of the day. No completion time is stored, so "Done 11:18 AM" is the time of the task's last change. Goals are changed in the planner only.
 
@@ -100,6 +101,7 @@ From 8 pm IST the page offers to close the day, in its own card under the priori
 - A repeating task always needs a date, so it has no Later, and it is not moved when that would change its later dates.
 - The device keeps ids, dates and choices for the evening, never a title (`pcc.home.evening.v1`). Another day's choices are forgotten.
 - "Good night" closes the day at once, unless the owner is signed in and Wellness has no steps for that day for one of its profiles. Then one small form asks for the missing ones only, by the profile's own name (`closing-steps.ts`). "Not now" closes the day without them, also when Wellness cannot be read or a save fails, and a number already saved stays saved.
+- The profiles and days are read once for the evening close, the Wellness pages, Workouts and the doctor page, and the answer is shared for up to five minutes, sleep included, each profile apart (`held-reads.ts`). An answer already held is shown only after a session check. Any save, "Try again" and signing out empty it, and nothing is shared while a save is unconfirmed.
 - Steps go through the Wellness client: its limits, its question about unusual numbers, the month's revision and its check of a lost save. Only an empty place is filled. If the server refuses because the month has changed, the month is read again and the save tried once more; steps that arrived from another device meanwhile are kept and shown. The day asked about is the one the evening began on, also after midnight.
 - The server decides who is asked. At present it admits only the owner. For a session that is not the owner's own, its answer must say `remembered: true`, and such a session is never asked. The browser already understands that mark; the server does not send it yet.
 - "Open it again" opens the day, not the dialog; its Start button does that.

@@ -1,15 +1,17 @@
-// The main Wellness screen for one profile: the period, logging a reading, and four graphs.
+// The main Wellness screen for one profile: the period, logging a reading, and five graphs.
 import React,{useState} from 'react';
 import type {WellnessDays,WellnessProfile} from '../../../../api/src/modules/health/wellness';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {buildSeries,carriedIn,rangeStart,stepMarks,stepStretches,summarise,trendLine,type WellnessRange} from './wellness-series';
 import {stepFacts,weightFacts} from './wellness-facts';
 import {WellnessChart} from './WellnessChart';
+import {CaloriesPanel} from './CaloriesChart';
+import type {WorkoutsEntry} from './workouts-entry';
 import {LogReading} from './WellnessLog';
 import {FactLine,PeriodSwitch,periodText,VitalCharts} from './WellnessVitals';
 import {blocked} from './WellnessForms';
-type Props={client:WellnessClient;write:WellnessWrite;profile:WellnessProfile;data:WellnessDays;today:string;fresh:boolean;range:WellnessRange;rangeHref:(range:WellnessRange)=>string;setupHref:string};
-export function WellnessRecords({client,write,profile,data,today,fresh,range,rangeHref,setupHref}:Props){
+type Props={client:WellnessClient;write:WellnessWrite;profile:WellnessProfile;data:WellnessDays;today:string;fresh:boolean;range:WellnessRange;rangeHref:(range:WellnessRange)=>string;setupHref:string;workouts:WorkoutsEntry|undefined;version:number;attempt:number};
+export function WellnessRecords({client,write,profile,data,today,fresh,range,rangeHref,setupHref,workouts,version,attempt}:Props){
  const [logging,setLogging]=useState(false),[picked,setPicked]=useState<number|null>();
  // Until a value is picked on the graph's scale, the steps highlight follows the profile's step target.
  const threshold=picked===undefined?profile.targetSteps:picked;
@@ -23,6 +25,7 @@ export function WellnessRecords({client,write,profile,data,today,fresh,range,ran
   {days.length===0?!logging&&<div className="wellness-panel wellness-empty"><h3>No entries yet</h3><p>Log today’s weight, steps, blood sugar or blood pressure, or <a href={setupHref}>import your history from a CSV file</a>.</p></div>:<div className="wellness-charts">
    <section className="wellness-panel" aria-label="Weight graph"><WellnessChart key={'w'+range} series={weightSeries} metric="weightG" name="Weight" title="Weight" goal={profile.targetWeightG} summary={weight} enters={carriedIn(days,'weightG',rangeStart(days,range,today,['weightG']),today)} empty={'No weight recorded '+period+'.'}/><FactLine facts={weightFacts(days,profile,from,today)} setupHref={setupHref}/></section>
    <section className="wellness-panel" aria-label="Steps graph"><WellnessChart key={'s'+range} series={stepSeries} metric="steps" name="Steps" title="Daily steps" goal={profile.targetSteps} summary={steps} empty={'No steps recorded '+period+'.'} trend={trendLine(days,'steps',stepSeries)} marks={stepMarks(days,range,today)} threshold={threshold} stretches={stretches} onThreshold={pick}/><FactLine facts={stepFacts(days,profile.targetSteps,today)} setupHref={setupHref}/></section>
+   <CaloriesPanel entry={workouts} profileId={profile.id} days={days} heightMm={profile.heightMm} range={range} today={today} period={period} version={version} attempt={attempt}/>
    <VitalCharts days={days} range={range} today={today} period={period} own={profile} setupHref={setupHref}/>
   </div>}
  </>;
