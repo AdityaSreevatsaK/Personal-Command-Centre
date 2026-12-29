@@ -1,7 +1,7 @@
 // Today: the workout of the day as pictures, with one bar to start it or to say that it was done. The workout for every
 // day has a card of its own, and neither of the two ever counts for the other.
 import React,{useEffect,useRef,useState,type ReactNode} from 'react';
-import {plannedOn,type Saved,type Session,type Template} from '../../../../api/src/modules/health/workouts';
+import {plannedOn,type PlanContent,type Saved,type Session,type Template} from '../../../../api/src/modules/health/workouts';
 import {isExtra,usualMinutes} from '../../../../api/src/modules/health/workout-daily';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {blocked,ConfirmDelete} from './WellnessForms';
@@ -10,7 +10,7 @@ import type {Keeper} from './workout-keeper';
 import {lineOf} from './workout-library';
 import {kcalText,workoutKcal,type Body} from './workout-energy';
 import {minutesOf,sessionChips,shortSets} from './workout-lines';
-import {completeSession,extraOn,longDate,plannedTemplate,plural,sessionStatus,shortDate,STATUS,templateSets} from './workout-model';
+import {completeSession,extraOn,longDate,plannedTemplate,plural,sameNameDays,sessionStatus,shortDate,STATUS,templateSets} from './workout-model';
 import {createPress} from './workout-press';
 import {DailyCard,type Face} from './WorkoutDaily';
 import {markLabel,useMarking,type Marking} from './WorkoutMarking';
@@ -23,8 +23,9 @@ type Editing=Marking&Readonly<{edit:(session:Saved<Session>)=>void}>;
 // Workouts of today that were started and left before their first set.
 type Begun=Readonly<{begun:readonly SessionKeeper[];back:(keeper:SessionKeeper)=>void}>;
 type Props=OpenActions&Editing&Begun&{data:WorkoutsData;body:Body|null;climbs:Keeper<number>;client:WellnessClient;write:WellnessWrite;fresh:boolean;discard:(id:string)=>boolean;newWorkout:()=>void;notices:ReactNode};
-export function Chooser({templates,date,start}:{templates:readonly Template[];date:string;start:OpenActions['start']}){
- return <div className="wk-choose" role="group" aria-label={'Choose a workout for '+longDate(date)}>{templates.map(template=><button key={template.id} type="button" onClick={()=>void start(template,date)}>{template.name}</button>)}<button type="button" onClick={()=>void start(null,date)}>Blank workout</button></div>;
+export function Chooser({templates,week,date,start}:{templates:readonly Template[];week:PlanContent['week'];date:string;start:OpenActions['start']}){
+ const days=sameNameDays(templates,week);
+ return <div className="wk-choose" role="group" aria-label={'Choose a workout for '+longDate(date)}>{templates.map(template=><button key={template.id} type="button" onClick={()=>void start(template,date)}>{template.name}{days.has(template.id)&&<> <small>{days.get(template.id)}</small></>}</button>)}<button type="button" onClick={()=>void start(null,date)}>Blank workout</button></div>;
 }
 function Hero({at,face:{state,title,chips,lines=[]},today}:{at:React.Ref<HTMLElement>;face:Face;today:string}){
  const line=lines.find(({section})=>section==='main')??lines[0];
@@ -86,10 +87,10 @@ export function WorkoutsToday({climbs,client,write,fresh,discard,notices,...own}
   <Hero at={mark.box} face={face} today={today}/><WeekMarks data={data}/><p className="wellness-hidden" role="status">{mark.said}</p>{mark.notice&&<p className="wk-care" role="alert">{mark.notice}</p>}{notices}
   {earlier.length>0&&<Unfinished profileId={profileId} entries={earlier} client={client} write={write} fresh={fresh} resume={own.resume} discard={discard}/>}
   {daily&&<DailyCard at={mark.card} face={daily} data={data}/>}
-  {free&&<Chooser templates={templates} date={today} start={start}/>}
+  {free&&<Chooser templates={templates} week={plan?.week??[]} date={today} start={start}/>}
   {face.lines&&face.lines.length>0&&<Tiles key={'tiles '+face.key} lines={face.lines} circuits={face.circuits??[]} data={data} {...(face.session?{session:face.session}:{})}/>}
   {others.length>0&&<section className="wellness-panel" aria-label="Also today"><h4>Also today</h4><ul className="wk-plain">{others.map(({key,title,chips,quick,bar})=><li key={key} className="wk-saved"><div><strong>{title}</strong><small>{chips.join(' · ')}</small></div><div className="wellness-actions">{quick}{bar}</div></li>)}</ul></section>}
   {(plannedOn(plan,today)?.kind!=='rest'||climbs.getSnapshot().data!==0||climbs.unsaved())&&face.key!=='new'&&<Stairs climbs={climbs} still={still}/>}
-  {!free&&!ongoing&&face.key!=='new'&&(choosing?<Chooser templates={templates} date={today} start={start}/>:<button type="button" className="wellness-quiet wk-other" aria-expanded={false} onClick={()=>setChoosing(true)}>Another workout</button>)}
+  {!free&&!ongoing&&face.key!=='new'&&(choosing?<Chooser templates={templates} week={plan?.week??[]} date={today} start={start}/>:<button type="button" className="wellness-quiet wk-other" aria-expanded={false} onClick={()=>setChoosing(true)}>Another workout</button>)}
   {face.bar&&<div className="wk-go" key={'bar '+face.key}>{face.bar}</div>}</div>;
 }
