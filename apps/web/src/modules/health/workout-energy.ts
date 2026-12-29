@@ -6,7 +6,7 @@
 // between rounds). All sets together never take longer than the minutes of the workout. Each part of a
 // workout has one effort value in MET, less the 1 MET that the body uses at rest: at or below the light entries of
 // the 2024 Adult Compendium of Physical Activities (mild stretching 2.3, light calisthenics 2.8, light circuit
-// training 3.5, slow stair climbing 4.5). kcal = (MET - 1) x weight x hours, rounded down to ten.
+// training 3.5, slow stair climbing 4.5). kcal = (MET - 1) x weight x hours, as a whole number.
 // Weight above a BMI of 25 counts for a quarter, and without a height the weight counts for 85%.
 //
 // Limits: it knows neither the pulse nor the pace, the load or the person, so it is no measurement. A rest that
@@ -14,7 +14,7 @@
 //
 // Method 1 counted only one side. What it stored stays as it is, and is worked out again when it is shown (`restated`).
 import {doneSets,WORKOUT_LIMITS,type Energy,type Saved,type Section,type Session,type SessionItem,type Unit} from '../../../../api/src/modules/health/workouts';
-import {countedKg,downToTen,STEPS_A_MINUTE,type Body,type WorkoutDay} from './day-energy';
+import {countedKg,STEPS_A_MINUTE,type Body,type WorkoutDay} from './day-energy';
 export {bodyOn,kcalText,type Body} from './day-energy';
 export const METHOD=2;
 const MET:Readonly<Record<Section,number>>={neck:1,'warm-up':2.3,main:2.8,stairs:4,extra:2.8,stretch:2},CIRCUIT_MET=3.3;
@@ -32,10 +32,10 @@ function metHours({items,circuits,minutes}:Session):number{
  }
  return seconds?effort*Math.min(1,minutes===null?1:minutes*60/seconds)/3600:0;
 }
-// Null when the weight is not known, or when there is too little to speak of.
+// Null when the weight is not known, or when it does not come to 1 kcal.
 export function workoutKcal(session:Session,body:Body|null):number|null{
- const kcal=body?downToTen(metHours(session)*countedKg(body)):0;
- return kcal<10?null:Math.min(kcal,WORKOUT_LIMITS.kcal);
+ const kcal=body?Math.round(metHours(session)*countedKg(body)):0;
+ return kcal<1?null:Math.min(kcal,WORKOUT_LIMITS.kcal);
 }
 // The workout with its estimate: one that has ended has it, and an open one has none. `body` is undefined while the
 // weight could not be read. The estimate of `before` then stays only when the work in both is the same.
@@ -61,7 +61,7 @@ export function workoutDays(sessions:readonly Saved<Session>[],bodyFor:(date:str
  const days=new Map<string,WorkoutDay>();
  for(const {data} of sessions){
   if(data.status!=='finished'||!data.items.some(item=>doneSets(item).length>0))continue;
-  // With a known weight, a workout without an estimate was too short for one.
+  // With a known weight, a workout without an estimate did not come to 1 kcal.
   const {date}=data,before=days.get(date),kcal=data.energy?.kcal??(bodyFor(date)?0:null);
   days.set(date,{date,kcal:kcal===null?before?.kcal??null:kcal+(before?.kcal??0),steps:stepsWithin(data)+(before?.steps??0)});
  }
