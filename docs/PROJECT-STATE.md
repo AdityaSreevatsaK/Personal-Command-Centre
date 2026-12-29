@@ -53,7 +53,7 @@ Successor integration after the annual calendar: private scoped display name, dy
 
 ### 23 December 2026: news freshness (source, not yet deployed)
 
-- Opening the homepage or News page, or returning to its tab, refreshes news in the background when a feed is due. One automatic attempt per waiting period, silent on failure, no migration or setting.
+- Opening the homepage or News page, or returning to its tab, refreshes news in the background when a feed is due. One automatic attempt per waiting period, silent on failure, no migration or setting. A pressed refresh fetches at once, except within five minutes of a feed's last attempt (30 December 2026, source only until released).
 
 ### 23 December 2026: four-hour news schedule (source, not activated)
 
