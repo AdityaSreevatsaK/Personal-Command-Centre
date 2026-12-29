@@ -4,6 +4,7 @@ const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-reco
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {MAX_SEALED_WORKOUT}=require('../.build/apps/api/src/core/workout-records');
 const {decodeExercise,decodePlanInput,decodeSession,exerciseHistory,nextVersions,planImportFrom,plannedOn,readPlanFile,resolveTemplate,stageOn,summariseWeek}=require('../.build/apps/api/src/modules/health/workouts');
+const {isExtra}=require('../.build/apps/api/src/modules/health/workout-daily');
 const {featureFor}=require('../.build/apps/api/src/core/application');
 const {decodePictures,webpInfo}=require('../.build/apps/api/src/modules/health/workout-pictures');
 const ROOT='https://fixture.invalid/api/v1/health/wellness',WORKOUTS='optional/0018_wellness_workouts.sql';
@@ -477,10 +478,52 @@ test('a week counts confirmed work only, against what was planned at the time',(
  const week=summariseWeek({plan:content,sessions,stairs:[{date:'2026-03-05',climbs:3},{date:'2026-03-09',climbs:9}],day:'2026-03-05',today:'2026-03-05'});
  const {more,...counts}=week;
  // Monday was before the first plan, so it is not known to have been planned. Friday has nothing confirmed.
- a.deepEqual(counts,{from:'2026-03-02',to:'2026-03-08',planned:2,plannedSoFar:1,kept:1,workouts:2,full:1,sets:3,exercises:1,climbs:3,minutes:20,kcal:null});
+ a.deepEqual(counts,{from:'2026-03-02',to:'2026-03-08',planned:2,plannedSoFar:1,kept:1,workouts:2,full:1,extras:0,sets:3,exercises:1,climbs:3,minutes:20,kcal:null});
  const counted=sessions.map(({data,...x},i)=>({...x,data:{...data,energy:{kcal:[40,10,500,900][i],method:1}}}));a.equal(summariseWeek({plan:content,sessions:counted,stairs:[],day:'2026-03-05',today:'2026-03-05'}).kcal,50,'the one with nothing confirmed and the week before are left out');
+ const beside=summariseWeek({plan:content,sessions,stairs:[],day:'2026-03-05',today:'2026-03-05',extra:({date})=>date==='2026-03-04'});a.deepEqual([beside.kept,beside.workouts,beside.extras,beside.sets,beside.minutes],[0,1,1,3,20],'an extra keeps no planned day, and its work counts');
  a.deepEqual(more,[],'the latest total, 9, is not more than 20');
  a.deepEqual(exerciseHistory(sessions,uuid(101)).map(x=>[x.date,x.total]),[['2026-02-25',20],['2026-03-02',24],['2026-03-04',9]]);
  const better=summariseWeek({plan:null,sessions:sessions.filter(x=>x.id!==uuid(2)),stairs:[],day:'2026-03-02',today:'2026-03-05'});
  a.deepEqual([better.planned,better.kept,better.more.map(x=>[x.before.total,x.now.total])],[null,0,[[20,24]]]);
+});
+// A workout for every day: exercises, one workout and how long it usually takes.
+const dailyFile=(more,...names)=>({exercises:names.map(paced),daily:{workout:{...fileTemplate('Evening stretches',...names.map(name=>fileLine(name))),steady:true},minutes:15,...more}});
+test('a workout for every day that waits is added once, sealed and for its own profile, and everything else stays',async t=>{
+ const f=await fixture(t),id=uuid(5),take=(more,key)=>f.put({command:'import-waiting-daily',profileId:f.one,id,...more},key),file=dailyFile({},'sample  ONE','Sample two'),mine={...plan(),buildUp:{from:'2026-03-02',stages:[stage(null,3,null)]}};
+ await f.save('save-exercise',{id:uuid(101),data:{...paced('Sample one'),how:'My own words'}});await f.save('save-plan',{plan:mine});const {counts}=await leave(f,file,{id});a.deepEqual([counts.exercises,counts.workouts,counts.lines],[2,1,2]);
+ // Data of before this has no word of it, and only the own profile hears that something waits.
+ const base=await f.base();a.deepEqual([base.waitingDaily,'waiting' in base,'daily' in base,'waitingDaily' in await f.base(f.two)],[{id,wrong:null},false,false,false]);
+ const before=f.stored(TABLES),same=()=>a.equal(f.stored(TABLES),before);
+ for(const more of [{profileId:f.two},{id:uuid(6)}])a.equal((await take(more)).status,404);a.equal((await f.put({command:'import-waiting-plan',profileId:f.one,id,expected:1})).status,400);same();
+ // The plan, or the file, changes between the check and the write: nothing of it is stored.
+ for(const sql of ["UPDATE wellness_workout SET revision=revision+1 WHERE kind='workout-plan'",'DELETE FROM wellness_workout_waiting']){let changed;const rows=f.db.prepare('SELECT * FROM wellness_workout').all();f.beforeWrite=()=>{f.db.exec(sql);changed=f.stored(TABLES);};a.equal((await take()).status,503);a.equal(f.stored(TABLES),changed);
+  f.db.exec('DELETE FROM wellness_workout');for(const row of rows)f.db.prepare('INSERT INTO wellness_workout VALUES(?,?,?,?,?,?,?)').run(...Object.values(row));if(!f.db.prepare('SELECT 1 FROM wellness_workout_waiting').get())await leave(f,file,{id});}
+ a.deepEqual((await take({},'first')).data.imported,{added:1,duplicates:1,conflicts:0});a.deepEqual((await take({},'first')).data,{saved:true},'the reply was lost');a.equal((await take()).status,404);a.ok(!f.stored(TABLES).includes('Sample'),'nothing readable is left');
+ const after=await f.base(),{templates,week,buildUp}=after.plan.data,added=templates[2];
+ a.deepEqual([templates.slice(0,2),week,buildUp,after.exercises.length,after.exercises.find(x=>x.id===uuid(101)).data.how],[mine.templates,mine.week,mine.buildUp,2,'My own words']);
+ a.deepEqual([added.name,added.steady,added.lines[0].exerciseId],['Evening stretches',true,uuid(101)]);a.deepEqual(after.daily,{revision:1,spans:[{templateId:added.id,minutes:15,from:'2026-03-04',to:null}]});
+ // The same file once more adds nothing, and only the length can change.
+ await leave(f,dailyFile({minutes:25},'Sample one','Sample two'),{id});a.deepEqual((await take()).data.imported,{added:0,duplicates:2,conflicts:0});
+ const again=await f.base();a.deepEqual([again.plan,again.exercises],[after.plan,after.exercises]);a.deepEqual(again.daily,{revision:2,spans:[{...after.daily.spans[0],minutes:25}]});a.ok(!('daily' in await f.base(f.two)));
+ // A profile without a plan gets one with nothing in its week.
+ await leave(f,file,{id,profile:f.two});a.equal((await take({profileId:f.two})).status,200);const other=await f.base(f.two);a.deepEqual([other.plan.data.templates.length,other.plan.data.week,other.daily.spans[0].templateId===other.plan.data.templates[0].id],[1,Array(7).fill(null),true]);
+});
+test('a file with a workout for every day that is wrong names its place, stores nothing and says nothing of itself',async t=>{
+ const f=await fixture(t),id=uuid(5),secret='Secret',put=file=>f.db.prepare('INSERT OR REPLACE INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.one,id,Buffer.byteLength(JSON.stringify(file)),JSON.stringify(file)),good=dailyFile({},secret);
+ await f.save('save-plan',{plan:{...plan(),templates:[...plan().templates,...['t3','t4'].map(id=>template(id,'Twice'))]}});
+ for(const [file,place,field] of [[{...good,plan:null},'file',''],[{exercises:[],daily:null},'daily',''],[dailyFile({minutes:0},secret),'daily','minutes'],[dailyFile({extra:1},secret),'daily',''],[dailyFile({workout:fileTemplate(secret)},secret),'workout 1','lines'],[dailyFile({workout:fileTemplate(secret,fileLine('Nobody'))},secret),'workout 1, line 1','exercise'],[dailyFile({workout:fileTemplate('twice',fileLine(secret))},secret),'workout 1','name']]){
+  put(file);const kept=f.stored(TABLES),{waitingDaily}=await f.base(),refused=await f.put({command:'import-waiting-daily',profileId:f.one,id});
+  a.deepEqual([waitingDaily,refused.status,refused.error.place],[{id,wrong:{place,field}},400,place],place+' '+field);a.ok(!JSON.stringify([waitingDaily,refused]).includes(secret));a.equal(f.stored(TABLES),kept);
+ }
+});
+test('the mark for every day is kept beside the plan, and what was done under an old one stays an extra',async t=>{
+ const f=await fixture(t),mark=(templateId,minutes,expected,profileId=f.one)=>f.save('save-daily',{mark:templateId&&{templateId,minutes}},expected,profileId);
+ await f.save('save-plan',{plan:plan()});const row=()=>JSON.stringify(f.db.prepare("SELECT * FROM wellness_workout WHERE kind='workout-plan'").all()),before=row();
+ a.equal(await mark('t9',20,0),412,'not in the plan');a.equal(await mark('t1',20,0,f.two),412);a.equal(await mark('t2',0,0),400);a.equal(await mark('t2',20,1),404);
+ a.equal(await mark('t2',20,0),200);a.equal(await mark('t1',null,0),412,'another device was faster');a.ok(!('daily' in await f.base(f.two)));a.equal(row(),before);
+ f.today='2026-03-10';a.equal(await mark('t1',null,1),200);f.today='2026-03-12';a.equal(await mark(null,null,2),200);
+ const {plan:{data},daily}=await f.base();a.deepEqual(daily,{revision:3,spans:[{templateId:'t2',minutes:20,from:'2026-03-04',to:'2026-03-10'},{templateId:'t1',minutes:null,from:'2026-03-10',to:'2026-03-12'}]});
+ const extra=(templateId,date)=>isExtra(daily.spans,data,{templateId,date});
+ // 2026-03-06 is a Friday, which plans the second workout itself.
+ a.deepEqual([extra('t2','2026-03-05'),extra('t2','2026-03-06'),extra('t1','2026-03-05'),extra('t1','2026-03-12'),extra('t1','2026-03-13'),extra(null,'2026-03-05')],[true,false,false,true,false,false]);
 });

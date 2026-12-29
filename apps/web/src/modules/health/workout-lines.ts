@@ -1,6 +1,7 @@
 // How the lines of a workout are laid out and put into words: headings, circuits, pace, rest and the
 // stage of the build-up. Pure functions.
 import {setCounts,stageOn,type BuildUp,type Circuit,type Pace,type PlanLine,type Section,type Session,type SessionItem,type Template} from '../../../../api/src/modules/health/workouts';
+import {usualMinutes,type Daily} from '../../../../api/src/modules/health/workout-daily';
 import {kcalText} from './workout-energy';
 import {kilos,plural,rangeText,shortDate} from './workout-model';
 export const SECTIONS:Readonly<Record<Section,string>>={neck:'Neck and shoulders','warm-up':'Warm-up',main:'Main',stairs:'Stairs',extra:'Extra',stretch:'Stretch'};
@@ -43,6 +44,8 @@ function secondsOf(lines:readonly Line[],circuits:readonly Circuit[]):number{
  return circuits.reduce((sum,{rounds,roundRestS})=>sum+(rounds-1)*roundRestS,sets);
 }
 export const plannedMinutes=({lines,circuits}:Template)=>Math.max(5,Math.round(secondsOf(lines,circuits)/300)*5);
+// What the person said it takes counts before what is worked out from its sets.
+export const minutesOf=(template:Template,extras:Daily)=>usualMinutes(extras,template.id)??plannedMinutes(template);
 // The note of the plan. In a workout, `note` is the person's own and never shown as this one.
 export const planNote=(line:Line)=>'lineNote' in line?line.lineNote:line.note;
 // "Lower for 3 seconds, hold for 2, wait 1 before the next".

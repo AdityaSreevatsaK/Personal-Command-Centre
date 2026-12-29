@@ -7,11 +7,13 @@ import {problemText} from './exercise-import';
 import {blocked,ConfirmDelete} from './WellnessForms';
 import {replaced} from './WorkoutImportPanel';
 import type {PlanProps} from './WorkoutsPlan';
-// Spare exercises are stored while the page loads, so this too shows only what went wrong.
-export function SparesWaiting({person,wrong,retry}:{person:string;wrong:FileFault|null;retry:()=>void}){
- if(!wrong)return <div className="wellness-notice"><p>New exercises are waiting for {person}, but they could not be stored just now.</p><button type="button" onClick={retry}>Try again</button></div>;
+// Spare exercises and a workout for every day are stored while the page loads, so this too shows only what went wrong.
+const ADDED={spares:['New exercises are waiting','they','It must hold "spares" and "grows", and nothing else beside them.'],daily:['A workout for every day is waiting','it','It must hold "exercises" and "daily", and nothing else beside them.']} as const;
+export function AddedWaiting({what,person,wrong,retry}:{what:keyof typeof ADDED;person:string;wrong:FileFault|null;retry:()=>void}){
+ const [waits,it,both]=ADDED[what];
+ if(!wrong)return <div className="wellness-notice"><p>{waits} for {person}, but {it} could not be stored just now.</p><button type="button" onClick={retry}>Try again</button></div>;
  const whole=wrong.place==='file'&&!wrong.field;
- return <div className="wellness-notice"><p>New exercises are waiting for {person}, but they cannot be used yet. {whole?'File: It must hold "spares" and "grows", and nothing else beside them.':problemText(wrong)}</p></div>;
+ return <div className="wellness-notice"><p>{waits} for {person}, but {it} cannot be used yet. {whole?'File: '+both:problemText(wrong)}</p></div>;
 }
 export function WorkoutWaiting({waiting:{id,wrong},profileId,person,data:{plan,planRevision},client,write,fresh,retry}:PlanProps&{waiting:WaitingPlan;retry:()=>void}){
  const [asked,setAsked]=useState<number|null>(null),busy=blocked(write)||!fresh;
