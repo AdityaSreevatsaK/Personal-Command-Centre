@@ -354,9 +354,56 @@ test('pictures that wait are stored sealed for their own exercise and profile, a
  a.equal(await f.save('delete-exercise',{id:one},2),200);a.equal(await pictures(f,one),404);a.ok(!(await f.base()).pictures.some(x=>x.exerciseId===one));
  // One that arrived in part does not count, and leaving it again puts it right.
  const {files:[text]}=await leavePictures(f,[['Sample two',big,big]],{run:false}),[first,...rest]=text.split(/;\n(?=UPDATE |$)/).filter(Boolean);f.db.exec(first);a.ok(rest.length>0&&!('waitingPictures' in await f.base()));f.db.exec(text);a.deepEqual(await takeAll(f),[200]);
- // Sixty exercises at most have pictures; one that has them can still get others.
+ // 120 exercises at most have pictures; one that has them can still get others.
  const fill=n=>f.db.prepare("WITH RECURSIVE n(i) AS(SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?) INSERT INTO wellness_workout SELECT 'owner',?,'workout-picture','x'||i,NULL,1,? FROM n").run(n,f.one,'x'.repeat(40));
- f.db.prepare("DELETE FROM wellness_workout WHERE kind='workout-picture' AND id=?").run(three);fill(59);await leavePictures(f,[['Sample two',webp()],['Sample three',webp()]]);a.deepEqual((await takeAll(f)).sort(),[200,409]);
+ f.db.prepare("DELETE FROM wellness_workout WHERE kind='workout-picture' AND id=?").run(three);fill(119);await leavePictures(f,[['Sample two',webp()],['Sample three',webp()]]);a.deepEqual((await takeAll(f)).sort(),[200,409]);
+});
+// "Ready for a bit more?": a harder plan and the way back are one save, and spare exercises come in like a plan that waits.
+const spare=(name,more)=>({exercise:exercise(name),group:'strength',part:'legs',quieterOf:null,...more}),grow=(name,more)=>({exercise:name,addS:10,everyWeeks:2,capS:90,...more});
+test('a harder plan and its way back are stored together or not at all, and going back is exact',async t=>{
+ const f=await fixture(t),before={...plan(),buildUp:{from:'2026-02-02',stages:[stage(2,2,null),stage(null,4,null)]}},harder=plan(5),step=async(profile=f.one)=>(await f.base(profile)).step,input=async()=>{const {versions:_,...rest}=(await f.base()).plan.data;return rest;};
+ const raise=(more,key)=>f.put({command:'raise-workout-plan',profileId:f.one,plan:harder,refused:[uuid(7)],expected:1,stepExpected:0,...more},key),back=(expected,stepExpected,profileId=f.one)=>f.put({command:'restore-workout-plan',profileId,expected,stepExpected});
+ a.equal(await f.save('save-plan',{plan:before}),200);a.equal(await step(),undefined);const kept=f.stored(),same=()=>a.equal(f.stored(),kept);
+ for(const [more,status] of [[{expected:2},412],[{expected:0},400],[{stepExpected:1},404],[{profileId:f.two},404],[{profileId:'nobody'},404],[{refused:['x']},400],[{plan:{...harder,versions:[]}},400]])a.equal((await raise(more)).status,status);same();
+ // Another device changes either record between the check and the write: neither is stored.
+ for(const sql of ["UPDATE wellness_workout SET revision=2 WHERE kind='workout-plan'","INSERT INTO wellness_workout SELECT owner,profile,'workout-step','step',NULL,1,sealed FROM wellness_workout WHERE kind='workout-plan'"]){
+  let changed;f.beforeWrite=()=>{f.db.exec(sql);changed=f.stored();};a.equal((await raise()).status,503);a.equal(f.stored(),changed);f.db.exec("DELETE FROM wellness_workout WHERE kind='workout-step'");f.db.exec("UPDATE wellness_workout SET revision=1");same();
+ }
+ f.trips=0;a.equal((await raise({},'first')).status,200);a.equal(f.trips,2);a.deepEqual((await raise({},'first')).data,{saved:true},'the reply was lost');
+ a.deepEqual(await input(),harder);f.trips=0;a.deepEqual(await step(),{revision:1,quietUntil:'2026-03-18',refusals:0,refused:[uuid(7)],spares:[],grows:[],back:{changedOn:'2026-03-04',planRevision:2}});a.equal(f.trips,1);
+ // The other profile neither sees nor uses it, and a copied record does not open there.
+ a.equal(await step(f.two),undefined);a.equal((await back(2,1,f.two)).status,404);f.db.exec("INSERT INTO wellness_workout SELECT owner,'"+f.two+"',kind,id,month,revision,sealed FROM wellness_workout WHERE kind='workout-step'");a.equal((await f.get('/'+f.two+'/workouts')).status,503);f.db.exec("DELETE FROM wellness_workout WHERE profile='"+f.two+"'");
+ a.equal((await back(2,2)).status,412);f.today='2026-03-10';a.equal((await back(2,1)).status,200);a.deepEqual(await input(),before);a.deepEqual([(await step()).back,(await step()).quietUntil],[null,'2026-03-24']);a.equal((await back(3,2)).status,412,'only once');
+ a.deepEqual(['2026-03-04','2026-03-09','2026-03-16'].map(day=>plannedOn({...before,versions:[]},day)),[null,null,null]);const {data}=(await f.base()).plan;a.deepEqual(['2026-03-04','2026-03-09','2026-03-16'].map(day=>plannedOn(data,day).sets),[5,5,4],'past days keep what they asked');
+ // After any other change of the plan there is no way back.
+ a.equal((await raise({expected:3,stepExpected:2})).status,200);a.equal(await f.save('save-plan',{plan:plan(3)},4),200);const now=f.stored();a.equal((await back(5,3)).status,412);a.equal(f.stored(),now);
+ // "Not now" is quiet for two weeks, then for four, and pain never makes that shorter.
+ const quiet=async why=>{const {revision}=await step();a.equal((await f.put({command:'rest-workout-step',profileId:f.one,why,expected:revision})).status,200);return (await step()).quietUntil;};
+ f.today='2026-04-01';a.deepEqual([await quiet('not-now'),await quiet('not-now'),await quiet('hurts')],['2026-04-15','2026-04-29','2026-04-29']);
+});
+test('spare exercises that wait are stored once, sealed and for their own profile, and keep what is there',async t=>{
+ const f=await fixture(t),id=uuid(5),take=(more,key)=>f.put({command:'import-waiting-spares',profileId:f.one,id,...more},key),timed={...exercise('Sample walk'),unit:'seconds'};
+ await f.save('save-exercise',{id:uuid(101),data:{...exercise('Sample one'),how:'My own words'}});await f.save('save-exercise',{id:uuid(102),data:timed});await f.save('save-plan',{plan:plan()});
+ const file={spares:[spare('sample  ONE'),spare('Sample jump',{group:'cardio',part:'whole'}),spare('Sample quiet',{group:'cardio',part:'whole',quieterOf:'SAMPLE jump'})],grows:[grow('sample walk')]};
+ const {counts}=await leave(f,file,{id});a.deepEqual([counts.spares,counts.grows],[3,1]);const base=await f.base();a.deepEqual([base.waitingSpares,'waiting' in base,'waitingSpares' in await f.base(f.two)],[{id,wrong:null},false,false]);
+ const before=f.stored(TABLES),same=()=>a.equal(f.stored(TABLES),before);
+ for(const more of [{profileId:f.two},{id:uuid(6)}])a.equal((await take(more)).status,404);a.equal((await f.put({command:'import-waiting-plan',profileId:f.one,id,expected:1})).status,400);same();
+ for(const sql of ["DELETE FROM wellness_workout WHERE id='"+uuid(102)+"'",'DELETE FROM wellness_workout_waiting']){let changed;f.beforeWrite=()=>{f.db.exec(sql);changed=f.stored(TABLES);};const rows=f.db.prepare('SELECT * FROM wellness_workout').all();a.equal((await take()).status,503);a.equal(f.stored(TABLES),changed);
+  for(const row of rows)f.db.prepare('INSERT OR IGNORE INTO wellness_workout VALUES(?,?,?,?,?,?,?)').run(...Object.values(row));if(!f.db.prepare('SELECT 1 FROM wellness_workout_waiting').get())await leave(f,file,{id});}
+ a.deepEqual((await take({},'first')).data.imported,{added:2,duplicates:1,conflicts:0});a.deepEqual((await take({},'first')).data,{saved:true},'the reply was lost');a.equal((await take()).status,404);
+ const {exercises,step,plan:{revision}}=await f.base(),idOf=name=>exercises.find(x=>x.data.name===name).id;a.equal(revision,1);a.equal(exercises.find(x=>x.id===uuid(101)).data.how,'My own words');a.ok(!f.stored(TABLES).includes('Sample'),'nothing readable is left');
+ a.deepEqual(step.spares.map(x=>[x.exerciseId,x.group,x.quieterOf]),[[uuid(101),'strength',null],[idOf('Sample jump'),'cardio',null],[idOf('Sample quiet'),'cardio',idOf('Sample jump')]]);a.deepEqual(step.grows,[{exerciseId:uuid(102),from:'2026-03-04',addS:10,everyWeeks:2,capS:90}]);
+ // A later file adds to the lists. A line that grows already keeps its first day.
+ f.today='2026-05-04';await leave(f,{spares:[spare('Sample new')],grows:[grow('Sample walk',{capS:120})]},{id});a.equal((await take()).status,200);const later=(await f.base()).step;a.deepEqual([later.spares.length,later.grows],[4,[{...step.grows[0],capS:120}]]);
+});
+test('a file of spare exercises that is wrong names its place, stores nothing and says nothing of itself',async t=>{
+ const f=await fixture(t),id=uuid(5),secret='Secret',put=file=>f.db.prepare('INSERT OR REPLACE INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.one,id,Buffer.byteLength(JSON.stringify(file)),JSON.stringify(file));
+ for(const [file,place,field] of [[{spares:[]},'file',''],[{spares:[],grows:[]},'file',''],[{spares:[spare(secret)],grows:[],plan:null},'file',''],[{spares:{},grows:[]},'file','spares'],[{spares:[spare('Sample one'),spare(secret,{group:'other'})],grows:[]},'spare 2','group'],[{spares:[spare(secret,{part:'toe'})],grows:[]},'spare 1','part'],
+  [{spares:[{...spare(secret),exercise:{...exercise(secret),unit:'miles'}}],grows:[]},'spare 1, exercise','unit'],[{spares:[spare(secret,{quieterOf:'Nobody'})],grows:[]},'spare 1','quieterOf'],[{spares:[spare(secret,{quieterOf:secret})],grows:[]},'spare 1','quieterOf'],[{spares:[spare(secret),spare(secret.toLowerCase())],grows:[]},'spare 2, exercise','name'],
+  [{spares:[],grows:[grow(secret)]},'grow 1','exercise'],[{spares:[spare(secret)],grows:[grow(secret)]},'grow 1','exercise'],[{spares:[],grows:[grow(secret,{everyWeeks:0})]},'grow 1','everyWeeks'],[{spares:[],grows:[{...grow(secret),note:''}]},'grow 1','']]){
+  put(file);const kept=f.stored(TABLES),{waitingSpares}=await f.base(),refused=await f.put({command:'import-waiting-spares',profileId:f.one,id});
+  a.deepEqual([waitingSpares,refused.status,refused.error.place],[{id,wrong:{place,field}},400,place],place+' '+field);a.ok(!JSON.stringify([waitingSpares,refused]).includes(secret));a.equal(f.stored(TABLES),kept);
+ }
 });
 test('the operator script writes the whole file safely, in parts that D1 accepts, and refuses what the app would',async t=>{
  const f=await fixture(t),name=i=>"It's "+i+" \u0c95\u{1f3cb} \"; DROP TABLE x; --",file={exercises:Array.from({length:40},(_,i)=>({...paced(name(i)),how:"Don't.\n".repeat(150)+'\u0c95'.repeat(140)})),plan:planFile({templates:[fileTemplate("O'A",fileLine(name(1)))],week:Array(7).fill(null)})};

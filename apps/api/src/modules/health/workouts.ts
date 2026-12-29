@@ -3,6 +3,7 @@
 // The limits are technical bounds, not training advice.
 import {date,opaque,shift} from './domain';
 import {exact,monthOf} from './wellness';
+import type {ReadStep,StepCommand} from './workout-step';
 export type Unit='reps'|'seconds'|'climbs';
 export type Side=''|'arm'|'leg'|'side';
 export type LoadKind='body'|'weight';
@@ -51,7 +52,7 @@ export type WaitingPlan=Readonly<{id:string;wrong:FileFault|null}>;
 // Which exercise has pictures, and pictures that an operator left for one. Both only by id: the pictures have a read of their own.
 export type PictureStamp=Readonly<{exerciseId:string;revision:number}>;
 export type WaitingPictures=Readonly<{id:string;exerciseId:string}>;
-export type WorkoutBase=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profileId:string;plan:Readonly<{revision:number;data:PlanContent}>|null;exercises:readonly Saved<Exercise>[];waiting?:WaitingPlan;pictures?:readonly PictureStamp[];waitingPictures?:readonly WaitingPictures[]}>;
+export type WorkoutBase=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profileId:string;plan:Readonly<{revision:number;data:PlanContent}>|null;exercises:readonly Saved<Exercise>[];waiting?:WaitingPlan;waitingSpares?:WaitingPlan;step?:ReadStep;pictures?:readonly PictureStamp[];waitingPictures?:readonly WaitingPictures[]}>;
 export type WorkoutMonths=Readonly<{profileId:string;from:string;to:string;sessions:readonly Saved<Session>[];stairs:readonly Readonly<{month:string;revision:number;days:readonly StairDay[]}>[]}>;
 // Expected is the revision the browser last read, or zero for a new record. For stairs it is the month's.
 export type WorkoutCommand=
@@ -71,7 +72,8 @@ export type WorkoutCommand=
  |Readonly<{command:'save-workout-session'|'complete-workout-session';profileId:string;id:string;data:Session;expected:number}>
  |Readonly<{command:'delete-workout-session';profileId:string;id:string;expected:number}>
  // Climbs is the day's total. Zero removes the day.
- |Readonly<{command:'save-workout-stairs';profileId:string;date:string;climbs:number;expected:number}>;
+ |Readonly<{command:'save-workout-stairs';profileId:string;date:string;climbs:number;expected:number}>
+ |StepCommand;
 // Months is what one request may read: the free Workers plan ends a request that takes much more than 10 ms of CPU time.
 export const WORKOUT_LIMITS={name:80,short:120,note:1200,templates:14,lines:24,circuits:4,circuitLines:10,items:36,sets:30,targetSets:20,amount:3600,paceS:60,restS:600,workS:5,stages:12,weeks:52,loadG:500000,discomfort:5,climbs:200,minutes:1440,kcal:3000,methods:99,versions:60,exercises:200,months:1} as const;
 // A file with a plan, before it is read.
@@ -82,20 +84,20 @@ const LAST_TIME_MS=8.64e15,CLOCK_AHEAD_MS=10*60000;
 // Control characters, and half a character (a lone surrogate): that one would take six bytes when stored, not three.
 const NOT_IN_LINE=/[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u,NOT_IN_LINES=/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ud800-\udfff]/u;
 export const text=(v:unknown,min:number,max:number,lines=false):v is string=>typeof v==='string'&&v.length>=min&&v.length<=max&&v.trim()===v&&!(lines?NOT_IN_LINES:NOT_IN_LINE).test(v);
-const whole=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
+export const whole=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
 const oneOf=<T extends string>(v:unknown,all:readonly T[]):v is T=>all.includes(v as T);
 const load=(v:unknown):v is number|null=>v===null||whole(v,1,WORKOUT_LIMITS.loadG);
 const effort=(v:unknown):v is Effort=>oneOf(v,['','easy','right','hard']);
 const id=(v:unknown):v is string=>opaque(v)&&v.length<=60;
-const expectedRevision=(v:unknown):v is number=>whole(v,0,Number.MAX_SAFE_INTEGER-1);
-function list<T>(v:unknown,max:number,read:(x:unknown)=>T|null):readonly T[]|null{
+export const expectedRevision=(v:unknown):v is number=>whole(v,0,Number.MAX_SAFE_INTEGER-1);
+export function list<T>(v:unknown,max:number,read:(x:unknown)=>T|null):readonly T[]|null{
  if(!Array.isArray(v)||v.length>max)return null;
  const out:T[]=[];for(const raw of v){const x=read(raw);if(x===null)return null;out.push(x);}
  return Object.freeze(out);
 }
 // Record ids stay readable in the database, so only a random UUID is accepted, which cannot
 // hold a date or a name.
-const randomId=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
+export const randomId=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
 export const validSessionId=randomId;
 export const validExerciseId=randomId;
 export const validMonth=(v:unknown):v is string=>typeof v==='string'&&date(v+'-01');
@@ -228,24 +230,24 @@ export type PlanFile=Readonly<{exercises:readonly Exercise[];plan:Readonly<{temp
 // Where a file is wrong, such as "workout 3, line 2", and the name of the field when it is one
 // of the format's own. Never anything that the file says.
 export type FileFault=Readonly<{place:string;field:string}>;
-class Misplaced extends Error{
+export class Misplaced extends Error{
  readonly fault:FileFault;
  constructor(place:string,field=''){super('INVALID_INPUT');this.fault={place,field};}
 }
-const located=<T extends object>(read:()=>T):T|Readonly<{wrong:FileFault}>=>{try{return read();}catch(error){if(error instanceof Misplaced)return {wrong:error.fault};throw error;}};
+export const located=<T extends object>(read:()=>T):T|Readonly<{wrong:FileFault}>=>{try{return read();}catch(error){if(error instanceof Misplaced)return {wrong:error.fault};throw error;}};
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 // Each field is tried in an entry that is otherwise right, so that the fault can name it.
 function wrongField(raw:unknown,right:object,read:(v:unknown)=>unknown):string{
  return record(raw)?Object.keys(right).find(key=>{const {[key]:_,...others}=right as Record<string,unknown>;return read(Object.hasOwn(raw,key)?{...others,[key]:raw[key]}:others)===null;})??'':'';
 }
-function entries<T>(v:unknown,min:number,max:number,whole:readonly [place:string,field:string],place:(n:number)=>string,right:object,read:(v:unknown)=>T|null):readonly T[]{
+export function entries<T>(v:unknown,min:number,max:number,whole:readonly [place:string,field:string],place:(n:number)=>string,right:object,read:(v:unknown)=>T|null):readonly T[]{
  if(!Array.isArray(v)||v.length<min||v.length>max)throw new Misplaced(...whole);
  return Object.freeze(v.map((raw,i)=>{const x=read(raw);if(x===null)throw new Misplaced(place(i+1),wrongField(raw,right,read));return x;}));
 }
 const ONE_SET:Target={sets:1,low:1,high:1,loadG:null},ANY_ID='00000000-0000-4000-8000-000000000000';
 const LEFT_OUT={unit:'reps',side:'',load:'body',pace:null,restS:null} as const;
 const GIVEN=Object.keys(LEFT_OUT) as readonly (keyof typeof LEFT_OUT)[];
-const RIGHT_EXERCISE:Exercise={...LEFT_OUT,name:'x',muscles:'',equipment:'',target:ONE_SET,video:'',level:'',how:'',safety:'',progression:''};
+export const RIGHT_EXERCISE:Exercise={...LEFT_OUT,name:'x',muscles:'',equipment:'',target:ONE_SET,video:'',level:'',how:'',safety:'',progression:''};
 const RIGHT_LINE:FileLine={...LEFT_OUT,exercise:'x',target:ONE_SET,section:'main',note:'',circuit:null};
 const RIGHT_CIRCUIT:Omit<Circuit,'id'>={name:'x',workS:WORKOUT_LIMITS.workS,restS:0,roundRestS:0,rounds:1};
 const RIGHT_STAGE:Stage={weeks:1,mainSets:null,rounds:null,climbs:null,note:''};
@@ -328,9 +330,10 @@ export const planImportFrom=(saved:readonly Saved<Exercise>[],{exercises,plan}:P
  // Not decoded again: all of it is what readPlanFile and the saved exercises gave, with new ids for the names.
  return {add,skipped,plan:{templates,week:plan.week.map(day=>day===null||day==='rest'?day:ids.get(nameKey(day))!),buildUp:plan.buildUp}};
 });
-// What a file that waits in the database brings to these exercises, or where it is wrong.
-export function waitingImport(saved:readonly Saved<Exercise>[],text:string,newId:()=>string):PlanImport|Readonly<{wrong:FileFault}>{
- let raw:unknown;try{raw=JSON.parse(text);}catch{return {wrong:{place:'file',field:''}};}
+// The file that waits, or undefined when it is not JSON, which no reader takes.
+export function waitingFile(text:string):unknown{try{return JSON.parse(text);}catch{return undefined;}}
+// What a plan that waits in the database brings to these exercises, or where it is wrong.
+export function waitingImport(saved:readonly Saved<Exercise>[],raw:unknown,newId:()=>string):PlanImport|Readonly<{wrong:FileFault}>{
  const file=readPlanFile(raw);if('wrong' in file)return file;
  const made=planImportFrom(saved,file,newId);
  return 'wrong' in made||saved.length+made.add.length<=WORKOUT_LIMITS.exercises?made:{wrong:{place:'file',field:'exercises'}};
