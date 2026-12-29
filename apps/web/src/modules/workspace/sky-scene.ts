@@ -58,13 +58,16 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
  const back=plane('sky-back'),veil=box('sky-veil'),track=box('sky-track');
  track.innerHTML='<svg class="sky-arc" viewBox="0 0 1000 300" preserveAspectRatio="none"><path d="M0 300Q500 -210 1000 300" vector-effect="non-scaling-stroke"/></svg>';
  const sun=box('sky-body sky-sun',track);box('sky-disc',sun);
- // The moon stands in front of a grey sky but behind its drifting cloud, so it can shine through.
+ // The moon stands in front of a grey sky and behind its drifting cloud.
  const plate=box('sky-plate'),moon=box('sky-body sky-moon',box('sky-track')),deck=strip('sky-deck',host,'deck',.75,1,'deck'),clouds=strip('sky-clouds',host,'clouds',.85,1.15,'cloud');
  const glow=box('sky-track'),patch=box('sky-patch',glow),ghost=box('sky-body sky-ghost',glow);
  const hills=box('sky-hills');hills.innerHTML=HILLS;
  const ridge=plane('sky-ridge'),hazeFar=box('sky-haze',plane()),shafts=strip('sky-shafts',box('sky-shaft-box'),'shafts',1,1.6,'stormTop'),mid=plane('sky-mid');
  const mists=plane(),hazeMid=box('sky-haze sky-haze-mid',mists),mistFar=strip('sky-mist-far',mists,'mist',.5,1.25,'mist');
  const greyVeil=box('sky-grey-veil'); // over the haze, so its edge never shows as a band
+ // The same moon again with its glow, over the haze and cut off along the ridge. It lets a little of what
+ // passes in front of the first one through, so cloud and mist are seen on the moon but never dim it much.
+ const moonFront=box('sky-body sky-moon',box('sky-track',box('sky-open',plane('sky-above-ridge')))),moons=[moon,moonFront];
  const near=plane('sky-near'),nearMists=plane(),hazeNear=box('sky-haze sky-haze-near',nearMists),mistNear=strip('sky-mist-near',nearMists,'mist',.5,1.9,'mist');
  const sheets=rainSheets(host),strips=[deck,clouds,mistFar,mistNear,shafts],lands:Readonly<Record<Land,HTMLElement>>={back,ridge,mid,near};
  // ---- State
@@ -110,11 +113,11 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
  }
  function drawMoon(){
   const phase=sky.moon,path=phase===null?'':moonPath(phase);if(path===moonDrawn)return;moonDrawn=path;
-  if(phase===null){moonlight=0;moon.replaceChildren();return;}
+  if(phase===null){moonlight=0;for(const element of moons)element.replaceChildren();return;}
   const disc='x="-30" y="-30" width="60" height="60"';
   // The full disc is one image; a softened mask leaves the lit part, and earthshine the rest.
-  moon.innerHTML=`<svg viewBox="-32 -32 64 64"><defs><filter id="sky-terminator" x="-40" y="-40" width="80" height="80" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="1.3"/></filter><mask id="sky-lit" x="-40" y="-40" width="80" height="80" maskUnits="userSpaceOnUse"><g filter="url(#sky-terminator)"><path d="${path}" fill="#fff"/><path d="${moonLimb(phase)}" fill="none" stroke="#fff" stroke-width="7"/></g></mask></defs><circle class="sky-moon-dark" r="29.7"/><image class="sky-earthshine" href="${MOON}" ${disc}/><g class="sky-moon-lit" mask="url(#sky-lit)"><circle class="sky-moon-plain" r="29.4"/><image href="${MOON}" ${disc}/></g></svg>`;
-  moonlight=.25+.375*(1-Math.cos(2*Math.PI*phase));put(moon,'--glow',moonlight.toFixed(2));
+  for(const element of moons)element.innerHTML=`<svg viewBox="-32 -32 64 64"><defs><filter id="sky-terminator" x="-40" y="-40" width="80" height="80" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="1.3"/></filter><mask id="sky-lit" x="-40" y="-40" width="80" height="80" maskUnits="userSpaceOnUse"><g filter="url(#sky-terminator)"><path d="${path}" fill="#fff"/><path d="${moonLimb(phase)}" fill="none" stroke="#fff" stroke-width="7"/></g></mask></defs><circle class="sky-moon-dark" r="29.7"/><image class="sky-earthshine" href="${MOON}" ${disc}/><g class="sky-moon-lit" mask="url(#sky-lit)"><circle class="sky-moon-plain" r="29.4"/><image href="${MOON}" ${disc}/></g></svg>`;
+  moonlight=.25+.375*(1-Math.cos(2*Math.PI*phase));put(moonFront,'--glow',moonlight.toFixed(2));
  }
  // ---- Painting. A style is written only when its value changes.
  const written=new Map<HTMLElement,Map<string,string>>();
@@ -199,11 +202,11 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
   const day=(minute-sunrise)/(sunset-sunrise),dark=sinceSunset/night;
   const sunShare=smooth((minute-sunrise+14)/14)*(1-smooth((minute-sunset)/14)),moonShare=up?0:smooth((sinceSunset-12)/28)*smooth((night-sinceSunset-12)/28);
   const position=(element:HTMLElement,t:number)=>{const {left,top}=onArc(t);put(element,'left',left.toFixed(2)+'%');put(element,'top',top.toFixed(2)+'%');return top;};
-  put(sun,'--noon',sunHeight(position(sun,clamp(day,-.03,1.03)))+'%');position(moon,clamp(dark,0,1));show(sun,sunShare*look.disc);
-  put(moon,'--soft',look.soft.toFixed(2));show(moon,moonlight?moonShare*look.moon:0);
+  put(sun,'--noon',sunHeight(position(sun,clamp(day,-.03,1.03)))+'%');for(const element of moons)position(element,clamp(dark,0,1));show(sun,sunShare*look.disc);
+  for(const element of moons)show(element,moonlight?moonShare:0);
   const spot=clamp(up?day:dark,.03,.97),{left,top}=onArc(spot);for(const element of [patch,ghost])position(element,spot);
   put(handle,'left',(arc.left+arc.width*left/100).toFixed(1)+'px');put(handle,'top',(arc.top+arc.height*top/100).toFixed(1)+'px');
-  show(patch,look.patch*(up?sunShare:moonShare*.7*moonlight));show(ghost,up?look.ghost*sunShare:0);
+  show(patch,up?look.patch*sunShare:0);show(ghost,up?look.ghost*sunShare:0);
  }
  // ---- One loop for everything, which ends as soon as nothing moves or nobody can see it
  // While previewing, neighbouring pictures blend across each change of light, as far as they have arrived.
