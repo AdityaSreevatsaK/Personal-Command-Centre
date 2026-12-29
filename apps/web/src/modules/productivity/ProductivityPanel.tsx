@@ -26,6 +26,7 @@ import {eventCoversDay} from '../../../../../packages/shared-core/calendar';
 import {classifyDeadline,indiaDateKey} from '../../../../../packages/shared-core/daily-overview';
 import {navigate,useRouteFocus,useWhileShown} from '../workspace/route-focus';
 import {useSettling} from '../../core/use-settling';
+import {useToday} from '../../core/use-today';
 import {workspaceHref,type PlannerStatus} from '../workspace/workspace-navigation';
 import {ViewLink} from '../workspace/ViewLink';
 const longDay=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long',year:'numeric'});
@@ -48,7 +49,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  // What the planner held when a change was refused because someone else got there first.
  const [newer,setNewer]=useState<Detail|null>(null);
  const [listError,setListError]=useState(false),[unreached,setUnreached]=useState(false),[search,setSearch]=useState('');
- const focus=routed.focus?.view==='today'||routed.focus?.view==='day'||routed.focus?.view==='task'||routed.focus?.view==='goal'?routed.focus:null,focusKey=focus?workspaceHref('productivity',focus):null;
+ const focus=routed.focus?.view==='today'||routed.focus?.view==='day'||routed.focus?.view==='task'||routed.focus?.view==='goal'?routed.focus:null,focusKey=focus?workspaceHref('productivity',focus):null,today=useToday();
  const cursor=paged.kind===kind?paged.cursor:null,setCursor=(next:string|null)=>setPaged({kind,cursor:next});
  const listHref=(nextKind:Kind,status:PlannerStatus)=>workspaceHref('productivity',{view:'list',kind:nextKind,status})!;
  // The selected type keeps the current address, so choosing it again changes nothing.
@@ -67,7 +68,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  // A focused view has its own list, so the page filters do not apply to it.
  const held=useRef<{key:string;scope:PlanScope}|null>(null);
  const plan=focus?focusPlan(items,focus,Date.now(),held.current?.key===focusKey?held.current.scope:null):null;
- const eventDate=focus?.view==='day'?focus.date:focus?.view==='today'?indiaDateKey(Date.now()):null;
+ const eventDate=focus?.view==='day'?focus.date:focus?.view==='today'?today:null;
  const dayEvents=eventDate===null?[]:events.data?.events.filter(event=>eventCoversDay(event,eventDate))??[],eventNotice=eventDate===null?null:calendarNotice(events);
  const upcoming=plan?.upcoming??[],alsoListed=dayEvents.length+upcoming.length>0;
  const wanted=search.trim().toLocaleLowerCase(),found=(...texts:readonly string[])=>texts.some(text=>text.toLocaleLowerCase().includes(wanted));

@@ -13,6 +13,7 @@ const {readWorkoutFile}=require('../.build/apps/web/src/modules/health/exercise-
 const {createKeeper}=require('../.build/apps/web/src/modules/health/workout-keeper');
 const {createDay}=require('../.build/apps/web/src/modules/health/workout-day');
 const {createPress}=require('../.build/apps/web/src/modules/health/workout-press');
+const {otherDay,tileParts}=require('../.build/apps/web/src/modules/health/workout-tile');
 const {canReopen,completeToday,endWorkout,keepGoing,reopenMarked,startedElsewhere,undoComplete}=require('../.build/apps/web/src/modules/health/workout-complete');
 const {bodyOn,stepsWithin,workoutDays,workoutKcal}=require('../.build/apps/web/src/modules/health/workout-energy');
 const {energySeries,walkingKcal}=require('../.build/apps/web/src/modules/health/day-energy');
@@ -291,6 +292,17 @@ test('spare exercises that wait come in beside a plan by themselves, once, also 
  // One that cannot be used is named and never sent.
  const f=await fixture(t);f.db.prepare('INSERT INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.id,own.id,13,'{"spares":[]}');const read=await f.load();a.deepEqual(read.waitingSpares.wrong,{place:'file',field:''});a.equal(f.puts().length,0);
 });
+test('new names that wait come in by themselves, and logged workouts show them without being stored again',async t=>{
+ const {waitingPlanSQL}=await import('../scripts/pcc-waiting-plan.mjs'),f=await fixture(t),file={names:[{from:'Sample A',to:'Sample Strength'}]},other={...template,id:'t2',name:'Sample B'},input={templates:[template,other],week:Array(7).fill('t1'),buildUp:null};
+ a.ok(await f.wellness.write({command:'save-workout-plan',profileId:f.id,plan:input,expected:0}));
+ for(const own of [template,other]){const keeper=f.client.open(f.id,model.startSession(own,today,1,library),true);f.done(keeper,0,0,7);await f.settled(keeper);}
+ const stored=()=>JSON.stringify(f.db.prepare("SELECT * FROM wellness_workout WHERE kind='workout-session'").all()),kept=stored(),{sql,counts}=waitingPlanSQL(Buffer.from(JSON.stringify(file)),'owner',f.id);a.equal(counts.names,1);f.db.exec(sql);f.calls.length=0;
+ const client=f.connect(),read=await f.load(client),names=()=>client.current(read.months).sessions.map(x=>x.data.name).sort();a.deepEqual([f.puts().map(x=>x.body.command),'waitingNames' in read,names()],[['import-waiting-names'],false,['Sample B','Sample Strength']]);a.equal(stored(),kept);
+ // Correcting one starts from what is stored, so the shown name is never sent.
+ const entry=client.current(read.months).sessions.find(x=>x.data.templateId==='t1');a.equal(client.open(f.id,entry,false).getSnapshot().data.name,'Sample A');a.equal(client.anyUnsaved(),false);
+ // A workout that is gone from the plan is shown as it was logged.
+ a.ok(await f.wellness.write({command:'save-workout-plan',profileId:f.id,plan:{...input,templates:[other],week:Array(7).fill('t2')},expected:2}));await f.load(client);a.deepEqual(names(),['Sample A','Sample B']);
+});
 test('mark complete records the numbers of the day once, also after a double press or a lost reply',async t=>{
  for(const lost of ['no','request','reply']){
   const f=await planned(t);let cut=lost!=='no';const cutting=async call=>{if(cut&&call.method==='PUT'){cut=false;throw Error('Connection lost');}};f[lost==='request'?'before':'after']=cutting;
@@ -350,14 +362,14 @@ test('calories are counted from logged sets only, and always on the low side',()
  // Invented bodies. One main set of 10 reps with a minute of rest is 100 seconds, so 36 of them are an hour.
  const sets=(count,value,state='done')=>Array.from({length:count},()=>({planned:true,state,value:state==='done'?value:null,loadG:null})),item=(section,made,more)=>({...lines[0],section,restS:60,...more,sets:made});
  const work=(items,more)=>({minutes:null,circuits:[],items,...more}),hour=[item('main',sets(36,10))],body={kg:70,heightCm:170};
- a.equal(workoutKcal(work(hour),body),126,'1.8 x 70 kg');a.equal(workoutKcal(work(hour),{kg:70,heightCm:null}),107);a.equal(workoutKcal(work(hour),{kg:100,heightCm:170}),143,'the weight above a BMI of 25 counts for a quarter');
- a.equal(workoutKcal(work(hour,{minutes:30}),body),63,'never longer than the workout was');a.equal(workoutKcal(work(hour,{minutes:300}),body),126);
- a.equal(workoutKcal(work([...hour,item('main',sets(30,0,'open')),item('main',sets(30,0,'skipped'))]),body),126);a.equal(workoutKcal(work([item('main',sets(36,10),{restS:600})]),body),126,'a long rest counts for a minute');
+ a.equal(workoutKcal(work(hour),body),105,'1.5 x 70 kg');a.equal(workoutKcal(work(hour),{kg:70,heightCm:null}),89);a.equal(workoutKcal(work(hour),{kg:100,heightCm:170}),119,'the weight above a BMI of 25 counts for a quarter');
+ a.equal(workoutKcal(work(hour,{minutes:30}),body),53,'never longer than the workout was');a.equal(workoutKcal(work(hour,{minutes:1440}),body),105,'and minutes add nothing');
+ a.equal(workoutKcal(work([...hour,item('main',sets(30,0,'open')),item('main',sets(30,0,'skipped'))]),body),105);a.equal(workoutKcal(work([item('main',sets(36,10),{restS:600})]),body),105,'a long rest counts for a minute');
  const circuits=[{id:'c1',name:'Sample round',workS:40,restS:20,roundRestS:60,rounds:2}];a.equal(workoutKcal(work([item('extra',sets(48,40),{unit:'seconds',circuit:'c1'})],{circuits}),body),161);
  // An hour with 40 s of work and a minute of rest a set. The second side adds its 40 s, never another rest, and nothing in a circuit.
- a.equal(workoutKcal(work([item('main',sets(36,10),{side:'leg'})]),body),176,'80 s of work and one rest a set: 84 minutes');a.equal(workoutKcal(work([item('main',sets(36,10),{side:'leg'})],{minutes:60}),body),126);
+ a.equal(workoutKcal(work([item('main',sets(36,10),{side:'leg'})]),body),147,'80 s of work and one rest a set: 84 minutes');a.equal(workoutKcal(work([item('main',sets(36,10),{side:'leg'})],{minutes:60}),body),105);
  a.equal(workoutKcal(work([item('extra',sets(48,40),{unit:'seconds',circuit:'c1',side:'arm'})],{circuits}),body),161);
- a.equal(workoutKcal(work([item('neck',sets(36,10))]),body),null);a.equal(workoutKcal(work([item('main',sets(2,10))]),body),7);a.equal(workoutKcal(work([item('main',sets(1,1),{restS:0})]),body),null,'nothing below 1');a.equal(workoutKcal(work(hour),null),null);
+ a.equal(workoutKcal(work([item('neck',sets(36,10))]),body),null);a.equal(workoutKcal(work([item('main',sets(2,10))]),body),6);a.equal(workoutKcal(work([item('stairs',sets(30,3),{unit:'climbs'})]),body),175,'an hour of climbs, and none of the rest after them');a.equal(workoutKcal(work([item('main',sets(1,1),{restS:0})]),body),null,'nothing below 1');a.equal(workoutKcal(work(hour),null),null);
  a.equal(workoutKcal(work([item('stairs',sets(200,200),{unit:'climbs'})]),{kg:300,heightCm:null}),3000,'what the server still accepts');
  const day=(date,weightG)=>({date,weightG,steps:null}),days=[day('2026-01-01',71000),day('2026-01-20',null),day('2026-01-10',70000),day('2026-02-01',69000)];
  a.deepEqual(bodyOn(days,1700,'2026-01-31'),body);a.deepEqual(bodyOn(days.slice(0,1),null,'2026-04-01'),{kg:71,heightCm:null});a.equal(bodyOn(days.slice(0,1),null,'2026-04-02'),null,'91 days old');
@@ -365,42 +377,78 @@ test('calories are counted from logged sets only, and always on the low side',()
 test('an ended workout is stored with its calories, and a correction works them out again',async t=>{
  const f=await fixture(t),body=()=>({kg:70,heightCm:170}),end=session=>model.finishSession(session,{minutes:30,effort:'',note:''}),stored=async id=>(await f.load(f.connect())).months.sessions.find(x=>x.id===id).data;
  f.client.weigh(f.id,body);const keeper=f.begin();f.done(keeper,0,0,90);await f.settled(keeper);a.equal(keeper.getSnapshot().data.energy,undefined,'not while it is open');
- const before=keeper.getSnapshot().data;endWorkout(keeper,before,end(before));await f.settled(keeper);a.deepEqual((await stored(keeper.id)).energy,{kcal:13,method:2});
- f.done(keeper,0,1,90);await f.settled(keeper);a.deepEqual((await stored(keeper.id)).energy,{kcal:25,method:2});a.ok(!JSON.stringify(f.puts().map(x=>x.body)).includes('heightCm'),'the body is never sent');
+ const before=keeper.getSnapshot().data;endWorkout(keeper,before,end(before));await f.settled(keeper);a.deepEqual((await stored(keeper.id)).energy,{kcal:11,method:3});
+ f.done(keeper,0,1,90);await f.settled(keeper);a.deepEqual((await stored(keeper.id)).energy,{kcal:21,method:3});a.ok(!JSON.stringify(f.puts().map(x=>x.body)).includes('heightCm'),'the body is never sent');
  // Without a weight they stay as long as the work does, and are never made up.
  const other=f.connect(),found=(await f.load(other)).months.sessions.find(x=>x.id===keeper.id),again=other.open(f.id,found,true);
- again.change(model.editItem(found.data,0,{note:'Mine'}));await f.settled(again);a.equal((await stored(keeper.id)).energy.kcal,25);
+ again.change(model.editItem(found.data,0,{note:'Mine'}));await f.settled(again);a.equal((await stored(keeper.id)).energy.kcal,21);
  f.done(again,0,1,9);await f.settled(again);a.equal((await stored(keeper.id)).energy,undefined);
- const g=await fixture(t);g.client.weigh(g.id,body);const whole=g.client.complete(g.id,model.completeSession({...template,lines:[{...lines[0],target:{sets:2,low:90,high:90,loadG:null}}]},today,library));await g.settled(whole);a.equal((await g.load()).months.sessions[0].data.energy.kcal,25,'marked complete, as planned');
+ const g=await fixture(t);g.client.weigh(g.id,body);const whole=g.client.complete(g.id,model.completeSession({...template,lines:[{...lines[0],target:{sets:2,low:90,high:90,loadG:null}}]},today,library));await g.settled(whole);a.equal((await g.load()).months.sessions[0].data.energy.kcal,21,'marked complete, as planned');
 });
 test('steps give calories on the low side, never those of a finished workout again, and none without a weight',()=>{
  // Invented days. 6,000 steps are an hour, so 1.8 x 70 kg.
  const body={kg:70,heightCm:170},sets=(count,value)=>Array.from({length:count},()=>({planned:true,state:'done',value,loadG:null})),item=(section,made,more)=>({...lines[0],section,restS:60,...more,sets:made});
- a.deepEqual([walkingKcal(6000,0,body),walkingKcal(6000,3000,body),walkingKcal(6000,9000,body)].map(Math.round),[126,63,0]);a.equal(walkingKcal(6000,0,null),null);
+ a.deepEqual([0,3000,9000].map(steps=>Math.round(walkingKcal(6000,[{steps,kcal:999}],body))),[126,63,0]);a.equal(walkingKcal(6000,[],null),null);
  const moving=[item('warm-up',sets(1,60),{unit:'seconds'}),item('stairs',sets(3,2),{unit:'climbs'}),item('extra',sets(3,20),{unit:'seconds',circuit:'c1'})],still=[item('main',sets(3,10)),item('neck',sets(2,10)),item('stretch',sets(2,30),{unit:'seconds'})],session=(items,more)=>({date:'2026-12-10',status:'finished',minutes:null,circuits:[],items,...more});
- a.equal(stepsWithin(session([...moving,...still])),600,'1 + 4 + 1 minutes of work, and no rest');a.equal(stepsWithin(session(moving,{minutes:3})),300);a.equal(stepsWithin(session(still)),0);
- const saved=(id,data)=>({id,revision:1,data}),done=workoutDays([saved('a',session(moving,{energy:{kcal:40,method:2}})),saved('b',session(still)),saved('c',session(moving,{status:'open'}))],()=>body);a.deepEqual(done,[{date:'2026-12-10',kcal:40,steps:600}]);
- const day=(date,steps,weightG=null)=>({date,steps,weightG}),days=[day('2026-08-01',9000),day('2026-12-08',null,70000),day('2026-12-09',6000),day('2026-12-10',6600)],series=energySeries(days,done,1700,7,'2026-12-12'),at=date=>series.points.find(({from})=>from===date);
- a.deepEqual([at('2026-12-09').total,at('2026-12-10').walking.kcal,at('2026-12-10').total,at('2026-12-11').total,at('2026-12-08').total],[126,126,166,null,null],'a day with neither is blank');a.deepEqual([series.all.recorded,series.all.total],[2,146]);
- a.equal(energySeries(days,[],1700,7,'2026-12-12').points[4].total,139,'without its workouts a day keeps all of its steps');
- const early=energySeries(days,[],1700,'all','2026-08-02');a.deepEqual([early.points[0].walking,early.points[0].total,early.unweighed],[{kcal:null,unknown:true},null,true],'no weight is not zero');
+ a.equal(stepsWithin(session([...moving,...still]),false),1000,'2 + 4 + 4 minutes that count, so none of the rest after climbs');a.equal(stepsWithin(session(moving,{minutes:3}),false),300);a.equal(stepsWithin(session(still),false),0);
+ const saved=(id,data)=>({id,revision:1,data}),done=workoutDays([saved('a',session(moving,{energy:{kcal:40,method:2}})),saved('b',session(still)),saved('c',session(moving,{status:'open'}))],()=>body,()=>null);a.deepEqual(done,[{date:'2026-12-10',workouts:40,extra:undefined,extraNames:[],within:[{steps:1000,kcal:40},{steps:0,kcal:0}]}]);
+ const day=(date,steps,weightG=null)=>({date,steps,weightG}),days=[day('2026-08-01',9000),day('2026-12-08',null,70000),day('2026-12-09',6000),day('2026-12-10',7000)],series=energySeries(days,{days:done,marked:null},1700,7,'2026-12-12'),at=date=>series.points.find(({from})=>from===date);
+ a.deepEqual([at('2026-12-09').total,at('2026-12-10').walking.kcal,at('2026-12-10').total,at('2026-12-11').total,at('2026-12-08').total],[126,126,166,null,null],'a day with neither is blank');a.deepEqual([series.all.recorded,series.all.total,series.extra],[2,146,null]);
+ a.equal(energySeries(days,{days:[],marked:null},1700,7,'2026-12-12').points[4].total,147,'without its workouts a day keeps all of its steps');
+ const early=energySeries(days,{days:[],marked:null},1700,'all','2026-08-02');a.deepEqual([early.points[0].walking,early.points[0].total,early.unweighed],[{kcal:null,unknown:true},null,true],'no weight is not zero');
+});
+test('no workout ever lowers the total of its day, whatever else was done',()=>{
+ // Invented days of a 70 kg body, 1.70 m.
+ const body={kg:70,heightCm:170},sets=(count,value)=>Array.from({length:count},()=>({planned:true,state:'done',value,loadG:null})),item=(section,made,more)=>({...lines[0],section,restS:60,...more,sets:made});
+ const session=(date,items,more)=>({date,status:'finished',minutes:null,circuits:[],items,...more}),saved=list=>list.map((data,i)=>({id:'s'+i,revision:1,data}));
+ const total=(date,steps,list,weighed)=>{
+  const done=workoutDays(saved(list),()=>weighed,x=>x.daily?'Sample daily':null);
+  return energySeries([{date,steps,weightG:weighed&&70000}],{days:done,marked:null},1700,7,date).all.total??0;
+ };
+ // 30 minutes of main work are 53 kcal and take no steps off. 20 minutes of it for every day are 35, and as many as 2,000 steps.
+ const made=(minutes,more)=>{const data=session(today,[item('main',sets(minutes,0),{unit:'seconds'})],more);return {...data,energy:{kcal:workoutKcal(data,body),method:3}};};
+ const planned=made(30),daily=made(20,{daily:true}),timed=data=>({...data,items:data.items.map(x=>({...x,sets:x.sets.map(set=>({...set,value:0}))}))});
+ a.deepEqual([planned.energy.kcal,daily.energy.kcal],[53,35]);
+ a.deepEqual([total(today,8000,[timed(planned)],body),total(today,8000,[timed(planned),timed(daily)],body)],[221,221]);
+ let seed=1;const random=n=>(seed=seed*48271%2147483647)%n,sections=['neck','warm-up','main','stairs','extra','stretch'];
+ for(let day=0;day<400;day++){
+  const weighed=day%9?body:null,list=Array.from({length:1+random(4)},()=>{
+   const items=Array.from({length:1+random(3)},()=>item(sections[random(6)],sets(1+random(20),random(90)),{unit:'seconds'})),data=session(today,items,{daily:random(2)===0,minutes:random(3)?null:1+random(40)});
+   // Some have a number that is unknown, or none at all.
+   const kcal=random(7)?workoutKcal(data,weighed):null;return kcal===null?data:{...data,energy:{kcal,method:3}};
+  }),steps=[0,random(500),random(4000),random(25000)][random(4)],all=total(today,steps,list,weighed);
+  for(let i=0;i<list.length;i++)a.ok(total(today,steps,list.filter((_,n)=>n!==i),weighed)<=all,'day '+day+' without workout '+i);
+ }
 });
 test('calories stand in the weeks and months of the steps graph, and their parts add up',()=>{
  for(const [length,unit] of [[120,'day'],[121,'week'],[1101,'month']]){
-  const today='2026-12-20',days=Array.from({length},(_,i)=>({date:addDays(today,i+1-length),steps:i%3<2?5000+i%7*900:null,weightG:i%30?null:71000})),done=days.filter((_,i)=>i%5===0).map(({date})=>({date,kcal:70,steps:400}));
-  const {unit:own,points}=energySeries(days,done,1650,'all',today),steps=buildSeries(days,'steps','all',today);a.equal(own,unit);a.equal(steps.unit,unit);
+  const today='2026-12-20',days=Array.from({length},(_,i)=>({date:addDays(today,i+1-length),steps:i%3<2?5000+i%7*900:null,weightG:i%30?null:71000})),done=days.filter((_,i)=>i%5===0).map(({date},i)=>({date,workouts:i%2?70:undefined,extra:i%3?11:undefined,extraNames:i%3?['Sample daily']:[],within:[{steps:400,kcal:11}]}));
+  const {unit:own,points}=energySeries(days,{days:done,marked:null},1650,'all',today),steps=buildSeries(days,'steps','all',today);a.equal(own,unit);a.equal(steps.unit,unit);
   a.deepEqual(points.map(({from,to})=>[from,to]),steps.points.map(({from,to})=>[from,to]));
-  for(const {walking,workouts,total} of points)if(total!==null)a.equal(total,(walking.kcal??0)+(workouts.kcal??0));
+  for(const {walking,workouts,extra,total} of points)if(total!==null)a.equal(total,(walking.kcal??0)+(workouts.kcal??0)+(extra.kcal??0));
+  a.ok(points.some(({extra})=>extra.kcal));
  }
+});
+test('the workout for every day has a part of its own, and none of its time counts as walking too',async t=>{
+ const f=await fixture(t),before=addDays(today,-1),daily=name=>({...template,id:'t2',name,lines:[{...lines[0],unit:'seconds',target:{sets:1,low:1200,high:1200,loadG:null}}]}),write=async command=>a.ok(await f.wellness.write({profileId:f.id,...command}));
+ const plan=(templates,expected)=>write({command:'save-workout-plan',plan:{templates,week:Array(7).fill('t1'),buildUp:null},expected}),put=(n,own,date)=>write({command:'save-workout-session',id:'00000000-0000-4000-8000-0000000000b'+n,data:model.completeSession(own,date,library,own===template?null:20),expected:0});
+ const burnt=async()=>{await f.load();await f.client.history(f.id,'',month,AbortSignal.timeout(5000));return f.client.burnt(f.id,'',month);};
+ await plan([template,daily('Sample daily')],0);f.client.weigh(f.id,()=>({kg:70,heightCm:170}));a.equal((await burnt()).marked,null);
+ // The one from before the mark is like any other workout. In the new one 20 minutes of the main part are 35 kcal, and as many as 2,000 steps.
+ await write({command:'save-workout-daily',mark:{templateId:'t2',minutes:20},expected:0});await put(1,daily('Sample daily'),before);await put(2,daily('Sample daily'),today);await put(3,template,today);
+ const found=await burnt(),days=[{date:before,steps:6000,weightG:70000},{date:today,steps:6000,weightG:null}],series=energySeries(days,found,1700,7,today),[old,now]=series.points.slice(-2);
+ a.deepEqual([old.walking.kcal,old.workouts.kcal,old.extra.kcal,old.total],[126,35,null,161]);a.deepEqual([now.walking.kcal,now.workouts.kcal,now.extra.kcal,now.total],[91,1,35,127],'each workout takes no more off the walking than it adds');a.equal(series.extra,'Sample daily');
+ await plan([template,daily('Sample new name')],1);const renamed=await burnt();a.deepEqual([renamed.marked,renamed.days.at(-1).extraNames],['Sample new name',['Sample new name']]);
+ await plan([template],2);const gone=await burnt();a.deepEqual([gone.marked,gone.days.at(-1).extraNames,gone.days.at(-1).extra],[null,['Sample daily'],35],'deleted from the plan');
 });
 test('calories by the older method are shown by the current one, and nothing is changed or sent until the workout is',async t=>{
  const f=await fixture(t),begun=model.startSession(template,today,1,library),made=model.finishSession(model.confirmSet({...begun,items:begun.items.map(item=>({...item,side:'leg'}))},0,0,60,null),{minutes:null,effort:'',note:''}),id='00000000-0000-4000-8000-0000000000aa';
  a.ok(await f.wellness.write({command:'save-workout-session',profileId:f.id,id,data:{...made,energy:{kcal:10,method:1}},expected:0}));f.calls.length=0;
  const shown=async()=>f.client.current((await f.load()).months).sessions[0];a.deepEqual((await shown()).data.energy,{kcal:10,method:1},'as long as no weight is known');
  f.client.weigh(f.id,()=>null);a.equal((await shown()).data.energy.kcal,10);f.client.weigh(f.id,()=>({kg:85,heightCm:190}));
- const entry=await shown();a.deepEqual([entry.revision,entry.data.energy],[1,{kcal:20,method:2}]);a.equal(f.client.burnt(f.id,month,month)[0].kcal,20);
+ const entry=await shown();a.deepEqual([entry.revision,entry.data.energy],[1,{kcal:17,method:3}]);a.equal(f.client.burnt(f.id,month,month).days[0].workouts,17);
  const keeper=f.client.open(f.id,entry,false);keeper.save();await new Promise(next=>setTimeout(next,30));a.deepEqual([keeper.unsaved(),f.puts().length,keeper.getSnapshot().data.energy],[false,0,{kcal:10,method:1}]);
- keeper.change(model.editItem(keeper.getSnapshot().data,0,{note:'Mine'}));keeper.save();await f.settled(keeper);const [{body}]=f.puts();a.deepEqual([body.expected,body.data.energy],[1,{kcal:20,method:2}]);
+ keeper.change(model.editItem(keeper.getSnapshot().data,0,{note:'Mine'}));keeper.save();await f.settled(keeper);const [{body}]=f.puts();a.deepEqual([body.expected,body.data.energy],[1,{kcal:17,method:3}]);
 });
 test('old pain is marked as gone in the workout that holds it, and not over a change of another device',async t=>{
  const f=await fixture(t),{openPain,painGone}=require('../.build/apps/web/src/modules/health/workout-harder'),id='00000000-0000-4000-8000-0000000000ab',signal=AbortSignal.timeout(5000);
@@ -419,7 +467,7 @@ test('the graph of calories asks only for months that nothing has read, and once
  a.equal(await f.client.history(f.id,'2027-03','2027-04',signal),true);await card;a.deepEqual(asked(),['','/2027-03_2027-03','/2027-04_2027-04']);
  a.equal(f.client.burnt(f.id,'','2027-04'),null,'months that are missing are never taken for empty ones');
  const before=f.client.getSnapshot();a.equal(await f.client.history(f.id,'','2027-04',signal),true);a.notEqual(f.client.getSnapshot(),before,'the graph is told');a.deepEqual(asked().sort(),['/2026-12_2026-12','/2027-01_2027-01','/2027-02_2027-02']);
- a.equal(await f.client.history(f.id,'','2027-04',signal),true);a.deepEqual([asked(),f.client.burnt(f.id,'','2027-04')],[[],[]]);
+ a.equal(await f.client.history(f.id,'','2027-04',signal),true);a.deepEqual([asked(),f.client.burnt(f.id,'','2027-04')],[[],{days:[],marked:null}]);
  const bare=await fixture(t,{table:false});a.equal(await bare.client.history(bare.id,'','2027-04',signal),false);a.equal(bare.client.burnt(bare.id,'','2027-04'),null);
 });
 test('nothing waits for the weight in a workspace that has closed, and a held workout keeps its calories',async t=>{
@@ -433,12 +481,12 @@ test('nothing waits for the weight in a workspace that has closed, and a held wo
   if(end==='the limit, and back'){s.down=false;await session.verify();client.weigh(f.id,body);}
   weigh();const made=await pressed;
   if(end!=='the limit, and back'){a.deepEqual([made,client.anyUnsaved(),client.unsaved(f.id),(await f.load()).months.sessions],['unread',false,[],[]],end);continue;}
-  await f.settled(made);const [saved,...more]=(await f.load()).months.sessions;a.deepEqual([more.length,saved.data.energy],[0,{kcal:25,method:2}]);
+  await f.settled(made);const [saved,...more]=(await f.load()).months.sessions;a.deepEqual([more.length,saved.data.energy],[0,{kcal:21,method:3}]);
  }
  // It ended without a connection, and gets a note after the workspace is back but before the weight is.
  const {f,s,session,client,keeper,silence,limit}=await closing(t);client.weigh(f.id,body);f.online=false;f.done(keeper,0,0,90);f.done(keeper,0,1,90);keeper.change(model.finishSession(keeper.getSnapshot().data,{minutes:30,effort:'',note:''}));
  await until(()=>keeper.getSnapshot().phase==='waiting','waiting');await silence();await limit();s.down=false;await session.verify();
- keeper.change(model.editItem(keeper.getSnapshot().data,0,{note:'Mine'}));f.online=true;client.retry();await f.settled(keeper);const [{data}]=(await f.load()).months.sessions;a.deepEqual([data.items[0].note,data.energy],['Mine',{kcal:25,method:2}]);
+ keeper.change(model.editItem(keeper.getSnapshot().data,0,{note:'Mine'}));f.online=true;client.retry();await f.settled(keeper);const [{data}]=(await f.load()).months.sessions;a.deepEqual([data.items[0].note,data.energy],['Mine',{kcal:21,method:3}]);
 });
 test('a second tap of one thumb does nothing on the screen that the first one brought, and every other press acts at once',async()=>{
  let now=1000,logged=0;const press=createPress(()=>now),set=press.once(()=>{logged++;}),tap=(x,y,after,many)=>{now+=after;if(press.early({clientX:x,clientY:y,timeStamp:now},many))return false;set();return true;};
@@ -510,7 +558,7 @@ test('a saved workout and a running one keep their own copy after plan and exerc
  const keeper=f.begin();f.done(keeper,0,0,8);await f.settled(keeper);const [before]=(await f.load()).months.sessions;
  a.ok(await write({command:'save-workout-plan',plan:{templates:[{...template,name:'Renamed',lines:[{...lines[0],target:{sets:5,low:20,high:30,loadG:7500}}]}],week,buildUp:null},expected:1}));
  a.ok(await write({command:'save-workout-exercise',id:own.id,data:{...own.data,name:'Own name',unit:'seconds'},expected:0}));
- const read=await f.load();a.deepEqual(read.months.sessions,[before]);a.deepEqual(f.client.current(read.months).sessions,[before]);
+ const read=await f.load();a.deepEqual(read.months.sessions,[before]);a.deepEqual(f.client.current(read.months).sessions,[{...before,data:{...before.data,name:'Renamed'}}],'only the name is the present one');
  f.done(keeper,0,1,9);await f.settled(keeper);const [{data}]=(await f.load()).months.sessions;
  a.deepEqual([data.name,data.items[0].name,data.items[0].unit,data.items[0].target],['Sample A',own.data.name,'reps',lines[0].target]);
 });
@@ -569,13 +617,42 @@ test('a timed set stops at its length, also when that is seen late, and one stop
  start();pass(12900);timers.pause();pass(30000);timers.end();a.deepEqual([shows(),timers.getSnapshot().ended],[['running',12],true]);timers.resume();pass(5000);a.equal(timers.stop(),17);
  timers.hold(hold(),30);pass(1000);timers.pause();pass(30000);a.equal(timers.stop(),0,'paused before it began');
 });
+test('on the tile the planned workout and the one for every day each keep their own state, in every combination',()=>{
+ const every={...template,id:'t2',name:'Evening stretches'},plan={templates:[template,every],week:Array(7).fill('t1'),versions:[{from:'2026-01-01',week:Array(7).fill('t1')}],buildUp:null},extras=[{templateId:'t2',minutes:15,from:today,to:null}];
+ const session=(own,status)=>({...model.startSession(own,today,null,library),status}),entry=(own,status)=>({id:own.id+status,revision:1,data:session(own,status)}),left=own=>({date:today,name:own.name,getSnapshot:()=>({data:session(own,'open')})});
+ const add={todo:()=>{},open:(own,day)=>day.sessions.push(entry(own,'open')),begun:(own,day)=>day.begun.push(left(own)),saved:(own,day)=>day.sessions.push(entry(own,'finished'))};
+ const see=(of,{sessions,begun},more={})=>{const {home,extra}=tileParts({plan:{...plan,...of},sessions,today,extras,grows:[],...more},begun),name=part=>part&&[part.state,(part.entry?.data??part.keeper??part.template)?.name];return [name(home),name(extra)];};
+ for(const home of Object.keys(add))for(const extra of Object.keys(add)){
+  const day={sessions:[],begun:[]};add[extra](every,day);add[home](template,day);a.deepEqual(see({},day),[[home,'Sample A'],[extra,'Evening stretches']],home+' and '+extra);
+  // On a rest day the extra one is still only the extra one.
+  if(home==='todo')a.deepEqual(see({week:Array(7).fill('rest')},day),[['none',undefined],[extra,'Evening stretches']]);
+ }
+ // Without the mark, or on a day that plans that very workout, there is only one part.
+ const none={sessions:[],begun:[]};a.deepEqual(see({},none,{extras:[]}),[['todo','Sample A'],null]);a.deepEqual(see({week:Array(7).fill('t2')},{sessions:[entry(every,'finished')],begun:[]}),[['saved','Evening stretches'],null]);
+});
+test('another day on the tile shows what that day holds, and nothing that could be saved to today',()=>{
+ const React=require('react'),ts=require('typescript'),{renderToStaticMarkup}=require('react-dom/server'),built='../.build/apps/web/src/modules/health/',source=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/health/WorkoutCardParts.tsx'),'utf8');
+ const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}}),loaded={exports:{}},stubs={react:React,'../workspace/route-focus':{},'./WorkoutMarking':{},'./WorkoutParts':{Shape:()=>null}};
+ new Function('require','module','exports',outputText)(name=>stubs[name]??require(built+name.slice(2)),loaded,loaded.exports);
+ // Wednesday is today, Thursday is for rest, and the workout for every day was marked on Tuesday.
+ const every={...template,id:'t2',name:'Evening stretches'},week=['t1','t1','t1','rest','t1',null,'t1'],plan={templates:[template,every],week,versions:[{from:'2026-01-01',week:week.map(id=>id==='t1'?{kind:'workout',templateId:id,name:'Sample A'}:id&&{kind:'rest'})}],buildUp:null},extras=[{templateId:'t2',minutes:15,from:'2026-03-03',to:null}];
+ const done=own=>({id:own.id,revision:1,data:{...model.completeSession(own,'2026-03-03',library,null)}}),shown=(date,sessions=[],begun={plan,sessions,today:'2026-03-04',extras,grows:[]})=>{
+  const other={date,...otherDay(begun,date,()=>5)},html=renderToStaticMarkup(React.createElement(loaded.exports.OtherParts,{...other,see(){},week(){}}));
+  return [[other.home,other.extra].map(card=>card&&[card.title,card.facts[0]]),[...html.matchAll(/<button[^>]*>([^<]*)/g)].map(([,label])=>label)];
+ };
+ a.deepEqual(shown('2026-03-03',[done(template),done(every)]),[[['Sample A','Done'],['Evening stretches','Done']],['See it','See it']]);
+ a.deepEqual(shown('2026-03-03'),[[['Sample A','Nothing recorded'],['Evening stretches','Nothing recorded']],['See it']]);
+ a.deepEqual(shown('2026-03-02'),[[['Sample A','Nothing recorded'],null],['See it']],'not missed before it was marked');
+ a.deepEqual(shown('2026-03-05'),[[['Recovery','Rest day'],['Evening stretches','Planned']],['See it']]);
+ a.deepEqual(shown('2026-03-06'),[[['Sample A','Planned'],['Evening stretches','Planned']],['See it']]);
+});
 test('the planned workout and the one for every day are each marked once on one day, in either order, and the usual length is stored',async t=>{
  const {waitingPlanSQL}=await import('../scripts/pcc-waiting-plan.mjs'),line={exercise:'Sample one',section:'main',target:{sets:1,low:30,high:30,loadG:null},pace:null,restS:null,circuit:null,note:''},file={exercises:[sample(1,'Sample one').data],daily:{workout:{name:'Evening stretches',steady:true,circuits:[],lines:[line]},minutes:15}};
  for(const order of [['plan','extra'],['extra','plan']]){
   const f=await planned(t);f.db.exec(waitingPlanSQL(Buffer.from(JSON.stringify(file)),'owner',f.id).sql);const read=await f.load(),{plan:{data},daily:{spans}}=read,names={plan:'Sample A',extra:'Evening stretches'};a.ok(!('waitingDaily' in read));
   const press=async(which,client=f.client)=>{const own=which==='extra'?model.extraOn(data,spans,today,[]):model.plannedTemplate(data,today);return completeToday({workouts:client,profileId:f.id,today,months:read.months,shown:model.completeSession(own,today,libraryOf(read.exercises),which==='extra'?15:null),still:()=>true});};
   const marks=async()=>(await f.saved()).map(({data})=>[data.name,data.minutes]).sort(),[first,second]=order,status=async()=>model.dayStatus(data,await f.saved(),today,today,spans);
-  a.equal(typeof await press(first),'object');await f.quiet();const alone=await status();a.equal(alone,first==='plan'?'done':'planned',first);
+  a.equal(typeof await press(first),'object');await f.quiet();const alone=await status();a.equal(alone,first==='plan'?'done':'planned',first);if(first==='extra')a.equal(await press(first),'there');
   // Two tabs press the second one at once, and another tab the first one again. Each is stored once.
   const others=[f.connect(),f.connect()],pressed=await Promise.all(others.map(client=>press(second,client)));a.ok(pressed.some(x=>typeof x==='object'));await Promise.all(others.map(f.quiet));a.equal(await press(first,f.connect()),'there');
   a.deepEqual(await marks(),[[names.extra,15],[names.plan,null]]);a.equal(await status(),'done');

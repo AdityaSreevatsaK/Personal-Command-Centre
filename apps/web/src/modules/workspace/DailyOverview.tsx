@@ -4,7 +4,7 @@ import {formatPlannerDeadline,formatPlannerTime,isDateOnlyDeadline} from '../pro
 import type {QuickAdd} from '../productivity/quick-add';
 import type {Festival,View} from '../intelligence/public-intelligence-model';
 import {workspaceHref} from './workspace-navigation';
-import {plannerLines} from './home-priorities';
+import {dayTurn,plannerLines,type HomeSummary} from './home-priorities';
 import {dayTotals,dueGroups} from './home-day';
 import {DueTabs,DueTiles,TaskNotice,useClearedLight,useFirstTask,useTaskActions,type DueDay} from './PriorityTasks';
 import type {TaskActions} from '../productivity/task-actions';
@@ -20,15 +20,16 @@ import {useCalendar,type CalendarClient} from '../calendar/calendar-client';
 import {BillsLine,useBillsLine} from '../bills/BillsLine';
 import type {Bills} from '../bills/bills-client';
 import {HomeIcon,type HomeIconName} from './HomeIcon';
-import {HomeClock,SkyScene} from './HomeSky';
+import {HomeClock,HomeTithi,SkyScene} from './HomeSky';
 import {Festivals,NewsBriefing,Note,Placeholder,QuickAddTask,Shortcuts} from './HomeCards';
 import type {WeatherClient} from '../weather/weather-client';
 import type {NewsRefresh,PublicNews} from './public-news';
 import {useNewsRefresh} from './use-news-refresh';
+import {useNow} from '../../core/use-today';
 import {useWorthSaying} from '../../core/use-worth-saying';
 import {createStore,type Reading,type ResilientRead} from './resilient-read';
-import {indiaDateKey,type DailyPriorities as DailyOverviewData} from '../../../../../packages/shared-core/daily-overview';
-export type DailyOverviewPort=ResilientRead<DailyOverviewData>&Readonly<{tasks?:TaskActions;evening?:EveningClose;steps?:ClosingSteps}>;
+import {indiaDateKey} from '../../../../../packages/shared-core/daily-overview';
+export type DailyOverviewPort=ResilientRead<HomeSummary>&Readonly<{tasks?:TaskActions;evening?:EveningClose;steps?:ClosingSteps}>;
 export type Destination={id:string;title:string;description:string;icon:HomeIconName};
 // Optional: the festival card has a complete layout without a picture.
 export type FestivalPicture=(festival:Festival)=>string|null;
@@ -36,17 +37,32 @@ export type FestivalPicture=(festival:Festival)=>string|null;
 const LIST_WAIT_MS=1000;
 const todayHref=workspaceHref('productivity',{view:'today'})!;
 const dateFormatter=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:'long',day:'numeric',month:'long',year:'numeric'});
-const notConnected:Reading<DailyOverviewData>=Object.freeze({data:null,pending:false,failure:null}),noBriefing:Reading<View>=Object.freeze({data:null,pending:false,failure:null}),notRefreshing:NewsRefresh=Object.freeze({running:false,automatic:false,result:null});
+const notConnected:Reading<HomeSummary>=Object.freeze({data:null,pending:false,failure:null}),noBriefing:Reading<View>=Object.freeze({data:null,pending:false,failure:null}),notRefreshing:NewsRefresh=Object.freeze({running:false,automatic:false,result:null});
 const idle=()=>()=>{};
+// Reads the planner summary when the page opens, and once more on each new day that finds it open.
+// `day` is the day that the rest of the page may be read for. It is null after midnight until the summary is asked for.
+function useSummary(port:DailyOverviewPort|undefined,now:number):Readonly<{reading:Reading<HomeSummary>;expired:boolean;day:string|null}>{
+ const kept=useSyncExternalStore(port?.subscribe??idle,port?.getSnapshot??(()=>notConnected)),today=indiaDateKey(now);
+ const [asked,setAsked]=useState(today),[spread]=useState(Math.random),{expired,turning,wait}=dayTurn(kept.data,asked,now,spread);
+ // Without a connection nothing is asked: the page says that the summary is missing, and coming back online looks again.
+ const waiting=turning&&navigator.onLine;
+ useEffect(()=>{if(!port)return;port.load();return()=>port.cancel()},[port]);
+ useEffect(()=>{
+  if(!port||!waiting)return;
+  // A page hidden by now asks when it is seen again, because `now` moves on then.
+  const timer=setTimeout(()=>{if(document.visibilityState!=='visible')return;setAsked(indiaDateKey(Date.now()));port.load();},wait);
+  return()=>clearTimeout(timer);
+ },[port,waiting,now]);
+ // Until it is asked for, the missing summary is like one still on its way, and yesterday's failure is over.
+ return {reading:waiting?{data:kept.data,pending:true,failure:null}:kept,expired,day:turning?null:today};
+}
 // The same width as the two columns in workspace-home.css.
 const columnQuery=()=>matchMedia('(min-width:1061px)'),twoColumns=()=>columnQuery().matches,onColumns=(changed:()=>void)=>{const query=columnQuery();query.addEventListener('change',changed);return()=>query.removeEventListener('change',changed);};
 export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festivalImage,sky:style='living',destinations,displayName,calendar,forecast,bills}:{bills?:Bills|undefined;forecast?:WeatherClient|undefined;calendar?:CalendarClient|undefined;displayName?:string|undefined;port?:DailyOverviewPort|undefined;briefing?:PublicNews|undefined;quickAdd?:QuickAdd|undefined;shortcuts?:HomeShortcuts|undefined;weather?:ReactNode;festivalImage?:FestivalPicture|undefined;sky?:SkyStyle;destinations:readonly Destination[]}){
- const [now,setNow]=useState(Date.now),[preview]=useState(()=>createStore<number|null>(null)),reading=useSyncExternalStore(port?.subscribe??idle,port?.getSnapshot??(()=>notConnected));
+ const now=useNow(),[preview]=useState(()=>createStore<number|null>(null)),{reading,expired,day:readFor}=useSummary(port,now);
  const news=useSyncExternalStore(briefing?.briefing.subscribe??idle,briefing?.briefing.getSnapshot??(()=>noBriefing)),refreshing=useSyncExternalStore(briefing?.refreshing.subscribe??idle,briefing?.refreshing.getSnapshot??(()=>notRefreshing));
- useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),60000);return()=>clearInterval(timer)},[]);
  // The morning brief, since removed, kept a date in this browser.
  useEffect(()=>{try{localStorage.removeItem('pcc.home.brief.v1');}catch{/* nothing is kept */}},[]);
- useEffect(()=>{if(!port)return;port.load();return()=>port.cancel()},[port]);
  useEffect(()=>{if(!briefing)return;briefing.open();return()=>briefing.briefing.cancel()},[briefing]);
  const {data:summary,pending,failure}=reading,settled=!port||!pending;
  // The refresh waits for the planner summary, so the two never compete.
@@ -55,7 +71,6 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const [asked,setAsked]=useState(false);
  useEffect(()=>{if(!pending)setAsked(false);},[pending]);
  const reload=useCallback(()=>port?.load(),[port]);
- const expired=summary!==null&&indiaDateKey(Date.parse(summary.observedAt))!==indiaDateKey(now);
  const data=expired?null:summary;
  // Ticks need the revisions of the newer reply; an older one is still shown, without them.
  const changes=useTaskActions(port?.tasks,reading,reload),tasks=data?.done?port?.tasks:undefined;
@@ -66,7 +81,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const sky=skyAt(now),next=data?[...data.today.items,...data.upcoming.items].find(item=>Date.parse(item.due)>now):undefined;
  const today=indiaDateKey(now),greeting=greetingAt(now)+(displayName?', '+displayName:'')+'.';
  const festivals=useHomeFestivals(briefing,news.data,today);
- const events=useCalendar(calendar),billsLine=useBillsLine(bills,settled);
+ const events=useCalendar(calendar),billsLine=useBillsLine(bills,settled,readFor);
  // The list fills in once, when the planner, calendar and festivals have all answered, so that no
  // row moves under a finger. After the planner has, a slower one is waited for only briefly, and
  // a list already shown stays.
@@ -87,9 +102,10 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
   <div className="home-greeting" data-sky={style==='calm'?'calm':'living'} data-phase={sky.phase}>{style!=='calm'&&<SkyScene now={now} still={style==='still'} weather={forecast} onPreview={preview.set}/>}
    <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2 style={{'--greeting-ems':greetingEms(greeting)} as CSSProperties}>{greeting}</h2>{port&&<p className="home-sentence">{data?<a href={todayHref}>{lines.banner}</a>:lines.banner||'\u00a0'}</p>}</div>
    <div className="home-aside">{next&&<a className="home-next" href={workspaceHref('productivity',{view:next.kind,id:next.id})!}><strong>Next</strong> {plainTitle(next.title)}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</a>}<HomeClock sky={sky} preview={preview}/></div>
+   <HomeTithi now={now}/>
   </div>
   <nav className="home-destinations" aria-label="Your destinations">{destinations.filter(item=>item.id!=='automation').map(item=>{const href=workspaceHref(item.id);return href?<a key={item.id} className="home-destination" href={href} title={item.description}><span><HomeIcon name={item.icon}/></span><strong>{item.title}</strong></a>:null;})}<a className="home-destination home-entertainment" href="https://taiyous-shared-core.pages.dev/" rel="noreferrer" referrerPolicy="no-referrer"><span><HomeIcon name="entertainment"/></span><strong>Entertainment</strong></a></nav>
-  {(port||weather||eventsOnly||notice||briefing)&&<div className="home-row">{port?<div ref={column.ref} {...column.hold} className="home-column home-main"><section ref={card.ref} {...card.hold} className="home-panel home-today home-hit-panel" data-light={light} aria-label="What’s due?" aria-busy={waiting&&!asked}><div className="home-card-heading"><h3><a className="home-stretch" href={todayHref}>What’s due?</a></h3></div>{!data||!totals||waiting?pending||waiting?<Placeholder shape="today">{!data&&(lines.card||asked)&&<Note icon="planner" live>{lines.card||'Checking your planner…'}</Note>}</Placeholder>:<><Note icon="planner" live>{lines.card}</Note><button type="button" onClick={()=>{setAsked(true);port.load();}}>{failure?'Try again':'Refresh'}</button></>:<><small className={lines.stale?'home-stale':undefined} role="status">{lines.card}</small>{list}{tasks&&<TaskNotice tasks={tasks} state={changes} cleared={totals.cleared}/>}{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}</>}{eventsOnly&&list}{!waiting&&(notice||unread)&&<p className="calendar-notice" role="status">{notice??'Your calendar is still being read, so its events aren’t shown yet.'}</p>}<BillsLine text={billsLine.text}/>{quickAdd&&<QuickAddTask port={quickAdd} now={now} usual={closed?'tomorrow':'none'} onSaved={reload}/>}</section>
+  {(port||weather||eventsOnly||notice||briefing)&&<div className="home-row">{port?<div ref={column.ref} {...column.hold} className="home-column home-main"><section ref={card.ref} {...card.hold} className="home-panel home-today home-hit-panel" data-light={light} aria-label="What’s due?" aria-busy={waiting&&!asked}><div className="home-card-heading"><h3><a className="home-stretch" href={todayHref}>What’s due?</a></h3></div>{!data||!totals||waiting?pending||waiting?<Placeholder shape="today">{!data&&(lines.card||asked)&&<Note icon="planner" live>{lines.card||'Checking your planner…'}</Note>}</Placeholder>:<><Note icon="planner" live>{lines.card}</Note><button type="button" onClick={()=>{setAsked(true);port.load();}}>Try again</button></>:<><small className={lines.stale?'home-stale':undefined} role="status">{lines.card}</small>{list}{tasks&&<TaskNotice tasks={tasks} state={changes} cleared={totals.cleared}/>}{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}</>}{eventsOnly&&list}{!waiting&&(notice||unread)&&<p className="calendar-notice" role="status">{notice??'Your calendar is still being read, so its events aren’t shown yet.'}</p>}<BillsLine text={billsLine.text}/>{quickAdd&&<QuickAddTask port={quickAdd} now={now} usual={closed?'tomorrow':'none'} onSaved={reload}/>}</section>
   {port.evening&&evening&&<EveningPanel steps={port.steps} evening={port.evening} state={evening} changes={changes} data={data} events={events} now={now}/>}</div>
   :(eventsOnly||notice)&&<div className="home-column home-main"><section className="home-panel home-today" aria-label="On your calendar"><div className="home-card-heading"><h3><a href={workspaceHref('google-calendar')!}>On your calendar</a></h3></div>{list}{notice&&<p className="calendar-notice" role="status">{notice}</p>}</section></div>}
    {side&&<div className="home-column home-side">{weather}

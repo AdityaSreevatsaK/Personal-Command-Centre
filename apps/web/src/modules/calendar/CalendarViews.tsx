@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import {CALENDAR_DAYS,calendarDates,eventCoversDay,type CalendarEvent} from '../../../../../packages/shared-core/calendar';
 import {formatPlannerTime} from '../productivity/planner-presentation';
 import {indiaDateKey} from '../../../../../packages/shared-core/daily-overview';
+import {useToday} from '../../core/use-today';
 import {createCalendarClient,useCalendar,type CalendarView} from './calendar-client';
 import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
 import './calendar.css';
@@ -45,7 +46,7 @@ export function CalendarAgenda({view,now,retry}:{view:CalendarView;now:number;re
 }
 // Self-contained: loads with the Calendar page and keeps its data only while open.
 function CalendarPanel(){
- const [client]=useState(()=>createCalendarClient()),view=useCalendar(client);
+ const [client]=useState(()=>createCalendarClient()),view=useCalendar(client);useToday();
  return <CalendarAgenda view={view} now={Date.now()} retry={client.load}/>;
 }
 // A page of its own, before the planner. Like the server's read it needs only the

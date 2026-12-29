@@ -1,5 +1,8 @@
 /* Bills and renewals. Panels, forms and figures are the ones Wellness uses. */
-.wellness.bills h4{font:600 15.5px/1.4 Inter,"Segoe UI",sans-serif}.bills :is(h2,h3):focus-visible{outline-offset:6px;border-radius:4px}
+/* A column and not a grid, because a grid would hold the sticky message inside its own row. */
+.wellness.bills{display:flex;flex-direction:column}.wellness.bills h4{font:600 15.5px/1.4 Inter,"Segoe UI",sans-serif}.bills :is(h2,h3):focus-visible{outline-offset:6px;border-radius:4px}
+/* Below the title at every width: the toast about an added bill takes the top right corner, where the next one could then not be added. */
+.bills>.wellness-head{flex-direction:column;align-items:flex-start}
 .pcc-workspace .wellness.bills.bills>section{margin:0;padding:var(--wellness-padding)}
 .bills .bill-tile{background:var(--pale);color:var(--text)}.bills [data-late=true]>.bill-tile{background:var(--warm-soft);color:var(--warm)}
 .bill-list,.bill-check-list{list-style:none;margin:0;padding:0}
@@ -14,13 +17,11 @@
 .wellness label.bill-check{display:flex;align-items:center;gap:10px;min-height:32px;width:fit-content;max-width:100%;font-size:14px;font-weight:500}.pcc-workspace .wellness .bill-check input:not([type=range]){flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--accent)}
 .bill-check-list li{padding:8px 0;border-top:1px solid var(--border);font-size:14px}.bill-check-list li:first-child{border:0}.bill-check-list span{color:var(--subtext)}
 .bill-error{font-weight:650;font-size:13px}.bill-error::before{content:'! ';font-weight:800}.pcc-workspace .wellness [aria-invalid=true]{border:2px solid var(--warm)}
-/* Stays until it is closed or replaced, so Undo is never a race. */
-.bill-notice{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:14;display:flex;align-items:center;gap:10px;max-width:min(460px,calc(100vw - 32px));padding:11px 14px;border:1px solid var(--accent);border-radius:14px;background:var(--surface);color:var(--text);box-shadow:0 9px 26px #05121a59;font-size:14px}.bill-notice p{min-width:0;overflow-wrap:anywhere}.bill-notice[data-phase=idle]{padding:0;border:0;background:none;box-shadow:none}
-.pcc-workspace .wellness .bill-notice button{flex:none;font-weight:650}.pcc-workspace .wellness .bill-notice .bill-dismiss{min-width:36px;padding:0;border-color:transparent;background:transparent;font-size:20px;line-height:1}
+/* What became of a save stays in sight while the page is scrolled. Keyboard focus stops below it, never behind it. */
+.bills>.bill-notice:not([data-empty=true]){position:sticky;top:calc(env(safe-area-inset-top) + 8px);z-index:4;border:1px solid var(--accent);background:var(--surface);box-shadow:var(--shadow);font-size:14px}.bills>.bill-notice p{flex:1;min-width:0;overflow-wrap:anywhere}.bills>.bill-notice button{flex:none}
+html:has(.bill-notice:not([data-empty=true])){scroll-padding-top:calc(env(safe-area-inset-top) + 8rem)}
 @media(max-width:700px){
  .bill-row{grid-template-columns:52px minmax(0,1fr)}.bill-row>.bill-tile{align-self:start}.wellness .bill-row p.bill-amount{grid-column:2;text-align:left}.bill-row .bill-actions{grid-column:2}
  .bill-row.bill-still{grid-template-columns:minmax(0,1fr)}.bill-still .bill-actions{grid-column:auto}
- .pcc-workspace .bills :is(button:not(.bill-dismiss),select){min-height:44px}
- /* Clear of the phone bar, whose height is unset where there is no bar. */
- .bill-notice{left:16px;right:16px;bottom:calc(9px + var(--phone-bar,env(safe-area-inset-bottom)));max-width:none}
+ .pcc-workspace .bills :is(button,select){min-height:44px}
 }

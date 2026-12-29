@@ -8,6 +8,7 @@ import {monthOf} from '../modules/health/wellness';
 import {decodePictures,PICTURE_LIMITS,type Pictures,type ReadPictures} from '../modules/health/workout-pictures';
 import {bySessionDate,decodeExercise,decodePlan,decodeStairs,nameKey,nextVersions,planExerciseImport,planImportFrom,validExerciseId,validMonth,waitingFile,waitingImport,WORKOUT_LIMITS,type Exercise,type PlanContent,type PlanInput,type PlannedDay,type Saved,type Session,type StairDay,type WaitingPictures,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../modules/health/workouts';
 import {dailyImportFrom,decodeDaily,isDailyFile,markDaily,packDaily,readDailyFile,type Daily,type DailyCommand,type ReadDaily} from '../modules/health/workout-daily';
+import {isNamesFile,namesImportFrom,readNamesFile,stepWithNames,withNames,type NamesCommand} from '../modules/health/workout-names';
 import {decodeStep,EMPTY_STEP,fitsStep,isSpareFile,raisedStep,readSpareFile,readStepOf,rested,restoredStep,spareImportFrom,withSpares,type ReadStep,type StepCommand,type WorkoutStep} from '../modules/health/workout-step';
 export type WorkoutKind='workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs'|'workout-picture'|'workout-step'|'workout-daily';
 export type WorkoutPort=Readonly<{
@@ -42,11 +43,11 @@ function unpackPlan(value:unknown):Record<keyof PlanContent,unknown>|null{
 const monthsBetween=(from:string,to:string)=>(Number(to.slice(0,4))-Number(from.slice(0,4)))*12+Number(to.slice(5))-Number(from.slice(5))+1;
 export const validMonths=(from:string,to:string)=>validMonth(from)&&validMonth(to)&&monthsBetween(from,to)>=1&&monthsBetween(from,to)<=WORKOUT_LIMITS.months;
 type Target=Readonly<{kind:WorkoutKind;id:string;month:string|null;limit:number|null}>;
-type ImportCommand=Exclude<Extract<WorkoutCommand,{command:`import-${string}`}>,StepCommand|DailyCommand>;
+type ImportCommand=Exclude<Extract<WorkoutCommand,{command:`import-${string}`}>,StepCommand|DailyCommand|NamesCommand>;
 type DropCommand=Extract<WorkoutCommand,{command:'delete-waiting-plan'}>;
 type PictureCommand=Extract<WorkoutCommand,{command:'take-waiting-pictures'}>;
 // Every other command is about one record.
-type RecordCommand=Exclude<WorkoutCommand,ImportCommand|DropCommand|PictureCommand|StepCommand|DailyCommand>;
+type RecordCommand=Exclude<WorkoutCommand,ImportCommand|DropCommand|PictureCommand|StepCommand|DailyCommand|NamesCommand>;
 const STEP_COMMANDS:readonly string[]=['raise-workout-plan','restore-workout-plan','rest-workout-step','save-workout-refused','import-waiting-spares'] satisfies readonly StepCommand['command'][];
 const isStep=(x:WorkoutCommand):x is StepCommand=>STEP_COMMANDS.includes(x.command);
 const isDaily=(x:WorkoutCommand):x is DailyCommand=>x.command==='save-workout-daily'||x.command==='import-waiting-daily';
@@ -54,6 +55,8 @@ const isDaily=(x:WorkoutCommand):x is DailyCommand=>x.command==='save-workout-da
 function spareImport(saved:readonly Saved<Exercise>[],raw:unknown,newId:()=>string){const file=readSpareFile(raw);return 'wrong' in file?file:spareImportFrom(saved,file,newId);}
 // The same for the workout for every day that waits.
 function dailyImport(saved:readonly Saved<Exercise>[],plan:PlanInput|null,raw:unknown,newId:()=>string){const file=readDailyFile(raw);return 'wrong' in file?file:dailyImportFrom(saved,plan,file,newId);}
+// The same for the new names that wait.
+function namesImport(plan:PlanInput,raw:unknown){const file=readNamesFile(raw);return 'wrong' in file?file:namesImportFrom(plan,file);}
 function targetOf(x:RecordCommand):Target{
  switch(x.command){
   case 'save-workout-plan':return {kind:'workout-plan',id:PLAN_ID,month:null,limit:null};
@@ -114,7 +117,8 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   const {waiting,file}=owned![0]!,waits=typeof waiting==='string',plan=plans![0]?await readPlan(c,profile,plans![0]):null,saved=await openExercises(c,profile,exercises!,waits?decodeExercise:value=>value as Exercise);
   // A read never writes, so it only says what kind of file waits, and where it is wrong.
   const raw=waits?waitingFile(String(file)):null,newId=()=>crypto.randomUUID();
-  const [name,made]=!waits?[null,null]:isSpareFile(raw)?['waitingSpares',spareImport(saved,raw,newId)] as const:isDailyFile(raw)?['waitingDaily',dailyImport(saved,plan&&plan.data,raw,newId)] as const:['waiting',waitingImport(saved,raw,newId)] as const;
+  // New names wait without a word until there is a plan.
+  const [name,made]=!waits||!plan&&isNamesFile(raw)?[null,null]:plan&&isNamesFile(raw)?['waitingNames',namesImport(plan.data,raw)] as const:isSpareFile(raw)?['waitingSpares',spareImport(saved,raw,newId)] as const:isDailyFile(raw)?['waitingDaily',dailyImport(saved,plan&&plan.data,raw,newId)] as const:['waiting',waitingImport(saved,raw,newId)] as const;
   const waitingPictures=matched(saved,left!);
   return {state:'ready',profileId:profile,plan:plan&&{revision:plan.revision,data:plan.data},exercises:saved,...(made?{[name]:{id:waiting as string,wrong:'wrong' in made?made.wrong:null}}:{}),...(steps![0]?{step:await readStep(c,profile,steps![0],plan&&plan.data)}:{}),...(dailies![0]?{daily:await readDaily(c,profile,dailies![0])}:{}),
    ...(pictures!.length?{pictures:pictures!.map(({id,revision})=>({exerciseId:id as string,revision:revision as number}))}:{}),...(waitingPictures.length?{waitingPictures}:{})};
@@ -259,6 +263,23 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   for(const {checks:more,changes:all} of [await addAll(c,profile,saved,made.add),dropWaiting(c,x)]){checks.push(...more);changes.push(...all);}
   return finish(markDaily(spans,made.mark,today),{added:made.add.length,duplicates:made.skipped.length,conflicts:0});
  }
+ // The names that wait: the plan with them, its way back if there is one, and the readable copy gone. Either all of it is
+ // stored or nothing, and only while every record is still the one that was read here.
+ async function changeNames(c:ApplicationContext,x:NamesCommand,today:string):Promise<Plan|Refusal>{
+  const owner=c.principal.ownerId,profile=x.profileId,planKey=[owner,profile,'workout-plan',PLAN_ID] as const,stepKey=[owner,profile,'workout-step',STEP_ID] as const;
+  const [owned,plans,steps]=await select(c,[waitingRow(c,profile),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),rows(c,profile,'workout-step',' AND id=?',[STEP_ID])]),row=plans![0],held=steps![0];
+  if(owned!.length!==1||owned![0]!.waiting!==x.id||!row)return {refused:'NOT_FOUND'};
+  const {revision,data:plan}=await openPlan(c,profile,row),names=namesImport(plan,waitingFile(String(owned![0]!.file)));if('wrong' in names)return {refused:'INVALID_INPUT',fault:names.wrong};
+  const drop=dropWaiting(c,x),checks=[atRevision(planKey,revision),...drop.checks],changes=[...drop.changes];
+  if(!names.named.size)return {checks,changes};
+  const value=planValue(plan,withNames(plan,names),today);if(!fits(value))return {refused:'CONFLICT'};
+  changes.push(store(planKey,null,revision+1,await seal(c,profile,'workout-plan',PLAN_ID,revision+1,value)));
+  const step=stepWithNames(await openStep(c,profile,held),names,revision);if(!held||!step)return {checks,changes};
+  if(bytesOf(step)>MAX_STEP_RECORD_BYTES)return {refused:'CONFLICT'};
+  const stepRevision=held.revision as number;checks.push(atRevision(stepKey,stepRevision));
+  changes.push(store(stepKey,null,stepRevision+1,await seal(c,profile,'workout-step',STEP_ID,stepRevision+1,step)));
+  return {checks,changes};
+ }
  // Refusals happen here, before anything is written. The caller checks the same conditions
  // again inside the write transaction, together with the session.
  async function plan(c:ApplicationContext,x:WorkoutCommand,today:string):Promise<Plan|Refusal>{
@@ -270,6 +291,7 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   if(x.command==='take-waiting-pictures')return takePictures(c,x);
   if(isStep(x))return changeStep(c,x,today);
   if(isDaily(x))return changeDaily(c,x,today);
+  if(x.command==='import-waiting-names')return changeNames(c,x,today);
   const owner=c.principal.ownerId,profile=x.profileId,{kind,id,month,limit}=targetOf(x),key=[owner,profile,kind,id] as const;
   const room=limit===null?null:roomFor(key,month,limit);
   const once=x.command==='complete-workout-session';
