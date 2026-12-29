@@ -87,7 +87,7 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  // Water is offered only as a screen or a set comes up, never in the middle of one, and not while something is timed.
  const [sipped,setSipped]=useState(()=>sips?.opening===keeper.opening?sips.at:0),turn=session?.items[current]?openSet(session.items[current]!):-1,thirsty=useMemo(()=>ticking!==null&&waterDue(ticking,sipped,Date.now()),[screen,turn,sipped]);
  const water=thirsty&&!ended&&turn>=0&&(!timer||timer.kind==='rest'||timer.owner!==null&&timer.ended);
- const place=[screen,panel?.kind,timer?.owner&&(timer.ended?'stopped':'timed'),water].join(' ');
+ const place=[screen,panel?.kind,timer?.owner&&(timer.ended?'stopped':timer.since===null?'paused':'timed'),water].join(' ');
  // What has just come onto the screen can lie where the press before it was.
  useLayoutEffect(()=>press.drawn(),[place]);
  useEffect(()=>{if(shown.current===screen)return;shown.current=screen;page.current?.querySelector<HTMLElement>('h2[tabindex]')?.focus({preventScroll:true});window.scrollTo(0,0);},[screen]);
@@ -195,11 +195,13 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  const count=(go:()=>void)=>{if(mine){const {value:_,...others}=mine;setTyped(others);}setError('');withdraw();go();},resume=()=>count(clock.resume);
  const start=()=>{const length=wholeNumber(box.value,1,WORKOUT_LIMITS.amount);if(length===null){wrong('Enter a whole number of 1 or more.','value');return;}setAside(false);count(()=>clock.hold(owner!,length));};
  // Less than a second is no time at all.
- const halt=()=>{const {timers}=clock,none=timers.elapsed()<1000;if(none)timers.stop();else timers.end();setSaid(none||own?.kind==='pace'?'Stopped':'Stopped at '+plural(Math.floor(timers.elapsed()/1000),'second'));refocus.current=true;};
+ const halt=()=>{const {timers}=clock,none=timers.elapsed()<1000;if(none)timers.stop();else timers.end();setSaid(none||own?.kind==='pace'?'Ended':'Ended at '+plural(Math.floor(timers.elapsed()/1000),'second'));refocus.current=true;};
+ // "End set" has a key of its own, so that the focus goes to the main button once it is gone, and not to what follows it.
+ const paused=own?.since===null,turnTimer=()=>{setSaid(paused?'':'Paused');if(paused)clock.resume();else clock.timers.pause();};
  // A set counted in seconds starts its stopwatch, and one of a circuit the whole circuit, which has its own times. So
  // once a number is typed there, it is logged.
  const seconds=item.unit==='seconds',circuitHere=session.circuits.find(({id})=>id===item.circuit),course=circuitHere?courseOf(circuitHere):[],ready=!!set&&editing===null&&!own&&timing&&seconds&&(!course.length||mine?.value===undefined);
- const [word,step]:readonly [string,()=>void]=running?['Stop',halt]:!set?closing||next<0?[auto?'Finish':'Save workout',finishUp]:['Next',()=>go(next)]:editing!==null?['Save',()=>log(false)]
+ const [word,step]:readonly [string,()=>void]=running?[paused?'Resume':'Pause',turnTimer]:!set?closing||next<0?[auto?'Finish':'Save workout',finishUp]:['Next',()=>go(next)]:editing!==null?['Save',()=>log(false)]
   :ready&&course.length?['Start circuit',()=>begin(course)]:ready&&owner?['Start',start]:['Done',()=>log(false)];
  const longer=auto?longerBy(item,session.date,sessions,grows):null;
  return live(<><div className="wk-screen">{top(true)}{signs}{stage(current)}
@@ -216,8 +218,8 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
     {box.weighted?<Amount name="load" label="Weight in kg" unit="kg" value={box.load} step={1} wide onChange={load=>type({load})}/>:item.unit==='reps'&&<button type="button" className="wk-plus" aria-label="Add weight" onClick={()=>type({weighted:true})}>+ kg</button>}</div>}
    <p className="wellness-error" role="alert">{error}</p>
    {odd.length>0?<OddQuestion odd={odd} busy={false} onSave={()=>log(true)} onChange={withdraw}/>:<div className="wk-foot">{editing!==null?<button type="button" className="wk-ghost" aria-label="Mark this set as not done" onClick={once(()=>act(clearSet(session,current,at,item.ended?'skipped':'open'),'Set '+(at+1)+' is not done'))}>Not done</button>:item.ended&&<button type="button" className="wk-ghost" onClick={once(()=>act(resumeItem(session,current),item.name+' put back'))}>Put back</button>}
-     {running?<button type="button" className="wk-ghost" onClick={once(own.since===null?clock.resume:clock.timers.pause)}>{own.since===null?'Resume':'Pause'}</button>:own?own.kept<own.length!&&<button type="button" className="wk-ghost" onClick={once(resume)}>Resume</button>:ready&&<button type="button" className="wk-ghost" aria-label="Done, without the timer" onClick={once(()=>log(false))}>Done</button>}
-     <button ref={main} type="submit" className="wk-do" data-stop={running||undefined}>{word}</button>{editing!==null&&<button type="button" className="wk-ghost" onClick={settle}>Cancel</button>}</div>}
+     {running?paused&&<button key="end" type="button" className="wk-ghost" onClick={once(halt)}>End set</button>:own?own.kept<own.length!&&<button type="button" className="wk-ghost" onClick={once(resume)}>Resume</button>:ready&&<button type="button" className="wk-ghost" aria-label="Done, without the timer" onClick={once(()=>log(false))}>Done</button>}
+     <button ref={main} type="submit" className="wk-do" data-stop={running&&!paused||undefined}>{word}</button>{editing!==null&&<button type="button" className="wk-ghost" onClick={settle}>Cancel</button>}</div>}
   </form>{usualRest===0&&next>=0&&<PictureAhead key={next} exerciseId={items[next]!.exerciseId}/>}</div>{sheet()}</>);
 }
 type Tile=readonly [icon:IconName,word:string,act:()=>void,on?:boolean];

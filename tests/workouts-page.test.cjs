@@ -555,4 +555,7 @@ test('a timed set stops at its length, also when that is seen late, and one stop
  timers.resume();pass(5000);a.equal(timers.stop(),30,'nothing is left to go on with');
  start();timers.pause();pass(30000);timers.resume();pass(30400);timers.check();a.equal(timers.stop(),30);
  timers.free(null);pass(70000);timers.check();a.equal(timers.stop(),70);
+ // Ended while it is paused: the pause does not count, and it can still go on.
+ start();pass(12900);timers.pause();pass(30000);timers.end();a.deepEqual([shows(),timers.getSnapshot().ended],[['running',12],true]);timers.resume();pass(5000);a.equal(timers.stop(),17);
+ timers.hold(hold(),30);pass(1000);timers.pause();pass(30000);a.equal(timers.stop(),0,'paused before it began');
 });
