@@ -12,6 +12,7 @@ import {featureTransport,readData} from './feature-read';
 import {createResilientRead} from './resilient-read';
 import {decodeDailyPriorities,DAILY_PRIORITIES_FORM,workspaceOperations} from '../../../../../packages/shared-core/daily-overview';
 import type {DailyOverviewPort} from './DailyOverview';
+import type {HomeSummary} from './home-priorities';
 import {createEveningClose,forgetEvening} from './evening-close';
 import {createClosingSteps} from './closing-steps';
 import type {WellnessClient} from '../health/wellness-client';
@@ -63,7 +64,7 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  // and is dropped with this session instance. It is never written to storage.
  const dailyOverview=useMemo<DailyOverviewPort|undefined>(()=>{if(!capabilities.includes('productivity'))return undefined;
   const {path}=workspaceOperations.getDailyPriorities,read=featureTransport(session,instanceKey,'productivity',p=>p===path,(input,init)=>fetch(input,{...init,headers:{[DAILY_PRIORITIES_FORM]:'3'}})),current=()=>session.canAccess(instanceKey,'productivity');
-  return createResilientRead(async signal=>{const summary=decodeDailyPriorities(await readData(read,path,signal));if(!summary||signal.aborted||!current())throw new ReadError('failed');return summary;},current);
+  return createResilientRead<HomeSummary>(async signal=>{const askedAt=Date.now(),summary=decodeDailyPriorities(await readData(read,path,signal));if(!summary||signal.aborted||!current())throw new ReadError('failed');return {...summary,askedAt};},current);
  },[session,instanceKey,capabilities]);
  // Carried by the summary they change, so the layout between them need not know of them.
  const tasks=modules.find(module=>module.tasks)?.tasks,wellness=modules.find(module=>module.wellness)?.wellness;

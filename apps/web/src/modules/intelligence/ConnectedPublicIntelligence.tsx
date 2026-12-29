@@ -7,6 +7,7 @@ import {ViewLink} from '../workspace/ViewLink';
 import {NewsImage} from './NewsImage';
 import {NewsReports} from './NewsReports';
 import {LABELS,READER_SOURCE_LABELS,buildDailyPublicBrief,filterNews,homeTopStories,newsDay,type Category,type Headline} from './public-intelligence-model';
+import {useToday} from '../../core/use-today';
 import {newsNotice} from '../workspace/home-briefing';
 import type {PublicNews} from '../workspace/public-news';
 import {useNewsRefresh} from '../workspace/use-news-refresh';
@@ -18,7 +19,7 @@ const ist=(t:string)=>new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata
 // memory per session's news instance only; unlike the desk, it never goes in the address.
 const savedSearch=new WeakMap<PublicNews,string>();
 export function ConnectedPublicIntelligence({news,page='briefing'}:{news:PublicNews;page?:'briefing'|'calendar'}){
- const active=useSyncExternalStore(news.subscribe,news.current,()=>false);
+ const active=useSyncExternalStore(news.subscribe,news.current,()=>false);useToday();
  const source=page==='calendar'?news.calendar:news.briefing,{data:view,pending,failure}=useSyncExternalStore(source.subscribe,source.getSnapshot),refreshing=useSyncExternalStore(news.refreshing.subscribe,news.refreshing.getSnapshot);
  // The desk, festival list and linked date come from the address.
  const {focus}=useRouteFocus(),desk=page==='briefing'&&focus?.view==='desk'?focus.desk:null,date=page==='calendar'&&focus?.view==='day'?focus.date:null;

@@ -15,7 +15,9 @@ Owner-only page at `/bills`. Signing in is enough. Live since 24 December 2026 (
 - Paying or skipping moves on by exactly one date, even when late. Starting a paused bill again moves to its next date from today.
 - While a change is being saved, and for 0.6 seconds after the list changes, the buttons that save wait. A second press on Paid therefore never records a second payment, or one for the bill that moved into its place.
 - A save without an answer is looked for, not sent again. "Not saved" is said only from 30 seconds after the answer was given up.
-- Undo saves the earlier document again as a new revision. Only the latest change can be undone, until the page is reloaded. An Undo that fails is offered again, unless the bills were changed elsewhere.
+- A saved change shows the green toast at the top right, with Undo in it. It stays for ten seconds, longer while the pointer or the focus is on it, also after leaving the page. F8 moves the focus to Undo.
+- Undo saves the earlier document again as a new revision. Only the latest change can be undone: the toast goes away when another change is made, or when the bills turn out to have been changed elsewhere. An Undo that fails is offered again, unless the bills were changed elsewhere.
+- A save that takes long, was refused or has no answer is said at the top of the page, not in green, and stays until it is dealt with. On other pages a refused or unanswered save shows an amber toast with "Open Bills", which stays too.
 - The page totals the next 30 days, a usual month and a usual year. Paused and cancelled bills are left out.
 - Every three months the page offers an autopay check-up, a list to compare with the UPI app and card statement. It is shown on this page only.
 
