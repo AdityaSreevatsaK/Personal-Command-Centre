@@ -4,6 +4,9 @@ const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('no
 const {DatabaseSync}=require('node:sqlite'),{tmpdir}=require('node:os');
 const {createOwnerPrimaryGateway,parseOwnerPrimaryGatewayPolicy}=require('../.build/apps/api/src/core/owner-primary-gateway');
 const {quickWaits}=require('./quick-waits.cjs');
+const {setTimeout:sleep}=require('node:timers/promises');
+// Bounded by time, as event-loop turns can pass faster than an answer. These timers stay real under quickWaits.
+const until=async done=>{for(const end=Date.now()+5000;!done()&&Date.now()<end;)await sleep(5);};
 const origin='https://fixture.pages.dev',owner='fixture-owner',recipient='fixture-recipient',csrf='s'.repeat(32);
 const mig=n=>fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot',n),'utf8');
 const cfg=JSON.stringify({mode:'owner-read-only',origin,ownerId:owner,subject:'fixture-subject',recipient,authorityEpoch:1,recoveryEpoch:1,configRevision:1});
@@ -197,7 +200,7 @@ test('an old page: other rows do not matter, a changed item is refused with its 
  const p=await page(t,f),mine={kind:'editLink',id:link.id,revision:1,...fields,label:'Mine'};
  await ok('categories','POST',{label:'Added elsewhere',order:1},'cat2');await ok('links/'+link.id,'PATCH',{...fields,label:'Theirs'},'edit1',1);
  // The star and the edit both name the older link. Neither lands on the newer one, and each brings the newer list.
- await p.shortcuts.submit({kind:'toggle-favourite',link:{id:link.id,revision:1}});a.match(p.state()[3],/was not saved/);for(let i=0;i<200&&p.labels().length<2;i++)await new Promise(r=>setImmediate(r));a.deepEqual(p.labels(),['Reference','Added elsewhere']);
+ await p.shortcuts.submit({kind:'toggle-favourite',link:{id:link.id,revision:1}});a.match(p.state()[3],/was not saved/);await until(()=>p.labels().length===2);a.deepEqual(p.labels(),['Reference','Added elsewhere']);
  a.deepEqual(await p.controller.mutate(mine),{ok:false,code:'PRECONDITION_FAILED'});a.deepEqual([p.controller.getSnapshot().directory.links[0].label,...p.state().slice(0,2)],['Theirs',false,'']);
  await ok('links/'+link.id,'DELETE',undefined,'delete1',2);a.deepEqual(await p.controller.mutate({...mine,revision:2}),{ok:false,code:'NOT_FOUND'});
  a.deepEqual(await p.controller.mutate({kind:'createCategory',label:'New',order:2}),{ok:true});
