@@ -24,17 +24,25 @@ const mean=(values:readonly number[])=>Math.round(values.reduce((a,b)=>a+b,0)/va
 // a list of everything leaves it out.
 export const rangeStart=(days:readonly WellnessDay[],range:WellnessRange,today:string,kinds:readonly WellnessMetric[]=METRICS)=>range==='all'?days.find(day=>kinds.some(kind=>(day[kind]??null)!==null))?.date??today:addDays(today,1-range);
 const inRange=(days:readonly WellnessDay[],metric:WellnessMetric,from:string,to:string)=>days.flatMap(day=>{const value=day[metric]??null;return value!==null&&day.date>=from&&day.date<=to?[{date:day.date,value}]:[];});
+// A period day by day, or, with `grouped`, by week or month once it is too long for a bar a day.
+export function slotsOf(start:string,today:string,grouped:boolean):Readonly<{unit:Series['unit'];total:number;slots:readonly Readonly<{from:string;to:string}>[]}>{
+ const total=between(start,today)+1,unit=!grouped||total<=120?'day':total<=1100?'week':'month',slots:Readonly<{from:string;to:string}>[]=[];
+ for(let from=start;from<=today;){
+  const last=unit==='day'?from:unit==='week'?addDays(from,(7-new Date(from+'T00:00:00Z').getUTCDay())%7):addDays(new Date(Date.UTC(Number(from.slice(0,4)),Number(from.slice(5,7)),1)).toISOString().slice(0,10),-1);
+  const to=last>today?today:last;slots.push({from,to});from=addDays(to,1);
+ }
+ return {unit,total,slots};
+}
 // Long step histories are averaged by week or month so each bar stays readable. Weight, blood
 // sugar and blood pressure are readings: every recorded day keeps its own point. Lines that
 // share a graph pass all their kinds as `together`, so that they share its first day.
 export function buildSeries(days:readonly WellnessDay[],metric:WellnessMetric,range:WellnessRange,today:string,together:readonly WellnessMetric[]=[metric]):Series{
- const start=rangeStart(days,range,today,together),total=between(start,today)+1,unit=metric!=='steps'||total<=120?'day':total<=1100?'week':'month',values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
+ const start=rangeStart(days,range,today,together),{unit,total,slots}=slotsOf(start,today,metric==='steps'),values=inRange(days,metric,start,today),points:SeriesPoint[]=[];
  let next=0;
- for(let from=start;from<=today;){
-  const last=unit==='day'?from:unit==='week'?addDays(from,(7-new Date(from+'T00:00:00Z').getUTCDay())%7):addDays(new Date(Date.UTC(Number(from.slice(0,4)),Number(from.slice(5,7)),1)).toISOString().slice(0,10),-1);
-  const to=last>today?today:last,inside:number[]=[];
+ for(const {from,to} of slots){
+  const inside:number[]=[];
   while(next<values.length&&values[next]!.date<=to)inside.push(values[next++]!.value);
-  points.push(Object.freeze({from,to,value:inside.length?mean(inside):null,recorded:inside.length}));from=addDays(to,1);
+  points.push(Object.freeze({from,to,value:inside.length?mean(inside):null,recorded:inside.length}));
  }
  return Object.freeze({unit,points:Object.freeze(points),recorded:values.length,total});
 }
@@ -227,4 +235,4 @@ export const formatValue=(value:number,metric:WellnessMetric)=>metric==='weightG
 export const TAG_NAMES:Readonly<Record<Tag,string>>={fasting:'Fasting','after-meal':'After meal','poor-sleep':'Poor sleep',medicine:'Medicine taken',unwell:'Unwell',exercise:'Exercise'};
 export const formatPressure=(systolic:number,diastolic:number)=>systolic+'/'+diastolic+' mmHg';
 export const formatDay=(day:string,year=true)=>date(day)?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',...(year?{year:'numeric' as const}:{}),timeZone:'UTC'}).format(new Date(day+'T00:00:00Z')):'';
-export const formatPoint=(point:SeriesPoint,unit:Series['unit'])=>unit==='month'?new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(point.from+'T00:00:00Z')):unit==='week'&&point.from!==point.to?formatDay(point.from,false)+' to '+formatDay(point.to):formatDay(point.from);
+export const formatPoint=(point:Pick<SeriesPoint,'from'|'to'>,unit:Series['unit'])=>unit==='month'?new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(point.from+'T00:00:00Z')):unit==='week'&&point.from!==point.to?formatDay(point.from,false)+' to '+formatDay(point.to):formatDay(point.from);

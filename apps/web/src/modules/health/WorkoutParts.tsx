@@ -25,16 +25,6 @@ export function useToday():readonly [today:string,still:()=>boolean]{
  },[active]);
  return [today,()=>{const same=day.still(today);if(!same)showToast('A new day has started, so nothing was saved. Check the page and press again.');return same;}];
 }
-// Goes up when the page is seen again or the connection is back, so that an old list is read again.
-export function useSeenAgain(on:boolean):number{
- const [times,setTimes]=useState(0);
- useEffect(()=>{
-  if(!on)return;const again=()=>{if(document.visibilityState==='visible')setTimes(n=>n+1);};
-  document.addEventListener('visibilitychange',again);window.addEventListener('online',again);
-  return()=>{document.removeEventListener('visibilitychange',again);window.removeEventListener('online',again);};
- },[on]);
- return times;
-}
 // Asked before a workout of today is started: reads the day again, so that a second one is never begun by accident.
 // No answer is waited for without a connection.
 export function useStarting(workouts:WorkoutsClient,profileId:string,still:()=>boolean){
