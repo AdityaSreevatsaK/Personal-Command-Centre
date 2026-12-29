@@ -54,7 +54,9 @@ export function createTimers(now:()=>number,raise:(mark:Mark,late:number,timer:T
   if(timer.course.length){
    const turn=lastTurn(timer.course,before,at);if(!turn)return;
    if(!turn.step)over(timer);
-   raise(turn.step&&['work','lower','hold','reset'].includes(turn.step.part)?'go':'end',at-turn.at,timer,turn.step);return;
+   // Without a rest between them, the next exercise begins as one ends. The end is what must be heard.
+   const {step}=turn,ended=step?.part==='work'&&timer.course[timer.course.indexOf(step)-1]?.part==='work';
+   raise(step&&!ended&&['work','lower','hold','reset'].includes(step.part)?'go':'end',at-turn.at,timer,step);return;
   }
   if(before<0&&at>=0)raise('go',at,timer,null);
   if(timer.length!==null&&before<timer.length&&at>=timer.length){if(timer.kind!=='rest')over(timer);raise('end',at-timer.length,timer,null);}
