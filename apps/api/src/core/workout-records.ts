@@ -2,12 +2,13 @@
 // 0018), so that older code never meets a record it cannot read. The session guard, sealing,
 // receipts and reconcile are those of wellness-records.ts and are passed in, not repeated.
 import type {ApplicationContext} from './application';
-import {MAX_WORKOUT_RECORD_BYTES,sealedLength} from './private-records';
+import {MAX_STEP_RECORD_BYTES,MAX_WORKOUT_RECORD_BYTES,sealedLength} from './private-records';
 import type {OpenedRecord,Part,Plan,Refusal,Row} from './wellness-records';
 import {monthOf} from '../modules/health/wellness';
 import {decodePictures,PICTURE_LIMITS,type Pictures,type ReadPictures} from '../modules/health/workout-pictures';
-import {bySessionDate,decodeExercise,decodePlan,decodeStairs,nameKey,nextVersions,planExerciseImport,planImportFrom,validExerciseId,validMonth,waitingImport,WORKOUT_LIMITS,type Exercise,type PlanContent,type PlanInput,type PlannedDay,type Saved,type Session,type StairDay,type WaitingPictures,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../modules/health/workouts';
-export type WorkoutKind='workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs'|'workout-picture';
+import {bySessionDate,decodeExercise,decodePlan,decodeStairs,nameKey,nextVersions,planExerciseImport,planImportFrom,validExerciseId,validMonth,waitingFile,waitingImport,WORKOUT_LIMITS,type Exercise,type PlanContent,type PlanInput,type PlannedDay,type Saved,type Session,type StairDay,type WaitingPictures,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../modules/health/workouts';
+import {decodeStep,EMPTY_STEP,fitsStep,isSpareFile,raisedStep,readSpareFile,readStepOf,rested,restoredStep,spareImportFrom,withSpares,type ReadStep,type StepCommand,type WorkoutStep} from '../modules/health/workout-step';
+export type WorkoutKind='workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs'|'workout-picture'|'workout-step';
 export type WorkoutPort=Readonly<{
  select(c:ApplicationContext,parts:readonly Part[]):Promise<readonly (readonly Row[])[]>;
  profileRow(c:ApplicationContext,profile:string):Part;
@@ -20,9 +21,10 @@ export type WorkoutPort=Readonly<{
 export const MAX_SEALED_WORKOUT=sealedLength(MAX_WORKOUT_RECORD_BYTES);
 // Keeps one read bounded. Far above any real month.
 export const MAX_MONTH_SESSIONS=100;
-const PLAN_ID='plan',COLUMNS='SELECT id,month,revision,sealed FROM wellness_workout WHERE owner=? AND profile=? AND kind=?';
+const PLAN_ID='plan',STEP_ID='step',COLUMNS='SELECT id,month,revision,sealed FROM wellness_workout WHERE owner=? AND profile=? AND kind=?';
 const MAX_ROWS=WORKOUT_LIMITS.months*(MAX_MONTH_SESSIONS+1);
-const fits=(value:unknown)=>sealedLength(new TextEncoder().encode(JSON.stringify(value)).length)<=MAX_SEALED_WORKOUT;
+const bytesOf=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length;
+const fits=(value:unknown)=>sealedLength(bytesOf(value))<=MAX_SEALED_WORKOUT;
 // Plan versions repeat the same few days, so each different day is stored once and a
 // version holds seven places in that list.
 function packPlan({templates,week,buildUp,versions}:PlanContent){
@@ -39,11 +41,15 @@ function unpackPlan(value:unknown):Record<keyof PlanContent,unknown>|null{
 const monthsBetween=(from:string,to:string)=>(Number(to.slice(0,4))-Number(from.slice(0,4)))*12+Number(to.slice(5))-Number(from.slice(5))+1;
 export const validMonths=(from:string,to:string)=>validMonth(from)&&validMonth(to)&&monthsBetween(from,to)>=1&&monthsBetween(from,to)<=WORKOUT_LIMITS.months;
 type Target=Readonly<{kind:WorkoutKind;id:string;month:string|null;limit:number|null}>;
-type ImportCommand=Extract<WorkoutCommand,{command:`import-${string}`}>;
+type ImportCommand=Exclude<Extract<WorkoutCommand,{command:`import-${string}`}>,StepCommand>;
 type DropCommand=Extract<WorkoutCommand,{command:'delete-waiting-plan'}>;
 type PictureCommand=Extract<WorkoutCommand,{command:'take-waiting-pictures'}>;
 // Every other command is about one record.
-type RecordCommand=Exclude<WorkoutCommand,ImportCommand|DropCommand|PictureCommand>;
+type RecordCommand=Exclude<WorkoutCommand,ImportCommand|DropCommand|PictureCommand|StepCommand>;
+const STEP_COMMANDS:readonly string[]=['raise-workout-plan','restore-workout-plan','rest-workout-step','save-workout-refused','import-waiting-spares'] satisfies readonly StepCommand['command'][];
+const isStep=(x:WorkoutCommand):x is StepCommand=>STEP_COMMANDS.includes(x.command);
+// What the spare exercises that wait bring to these exercises, or where the file is wrong.
+function spareImport(saved:readonly Saved<Exercise>[],raw:unknown,newId:()=>string){const file=readSpareFile(raw);return 'wrong' in file?file:spareImportFrom(saved,file,newId);}
 function targetOf(x:RecordCommand):Target{
  switch(x.command){
   case 'save-workout-plan':return {kind:'workout-plan',id:PLAN_ID,month:null,limit:null};
@@ -67,6 +73,12 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  // limits to 10 ms. Whatever goes into a write is decoded in full.
  const openPlan=(c:ApplicationContext,profile:string,row:Row)=>openAs<PlanContent>(c,profile,'workout-plan',row,value=>decodePlan(unpackPlan(value)));
  const readPlan=(c:ApplicationContext,profile:string,row:Row)=>openAs(c,profile,'workout-plan',row,value=>unpackPlan(value) as PlanContent|null);
+ const openStep=async(c:ApplicationContext,profile:string,row:Row|undefined):Promise<WorkoutStep>=>row?(await openAs<WorkoutStep>(c,profile,'workout-step',row,decodeStep)).data:EMPTY_STEP;
+ // The browser never gets the earlier plan, only which workouts of `plan` differ from it.
+ async function readStep(c:ApplicationContext,profile:string,row:Row,plan:PlanInput|null):Promise<ReadStep>{
+  const {revision,data}=await openAs<WorkoutStep>(c,profile,'workout-step',row,value=>Array.isArray((value as Partial<WorkoutStep>|null)?.spares)?value as WorkoutStep:null);
+  return readStepOf(revision,data,plan);
+ }
  // The month beside a record is not authenticated, so it must agree with what is sealed.
  const openStairs=(c:ApplicationContext,profile:string,row:Row)=>openAs<readonly StairDay[]>(c,profile,'workout-stairs',row,(value,id)=>row.month===id?decodeStairs(id,value):null);
  const readSession=(c:ApplicationContext,profile:string,row:Row)=>openAs<Session>(c,profile,'workout-session',row,value=>{const data=value as Partial<Session>|null;return typeof data?.date==='string'&&monthOf(data.date)===row.month&&(data.templateId===null||typeof data.templateId==='string')?data as Session:null;});
@@ -90,14 +102,14 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  }
  // Null means that the profile does not exist.
  async function base(c:ApplicationContext,profile:string):Promise<WorkoutBase|null>{
-  const [owned,plans,exercises,pictures,left]=await select(c,[waitingRow(c,profile),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),exerciseRows(c,profile),...pictureLists(c,profile)]);
+  const [owned,plans,exercises,steps,pictures,left]=await select(c,[waitingRow(c,profile),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),exerciseRows(c,profile),rows(c,profile,'workout-step',' AND id=?',[STEP_ID]),...pictureLists(c,profile)]);
   if(owned!.length!==1)return null;
-  // The names of the exercises decide what a waiting plan brings, so they are then decoded.
+  // The names of the exercises decide what a waiting file brings, so they are then decoded.
   const {waiting,file}=owned![0]!,waits=typeof waiting==='string',plan=plans![0]?await readPlan(c,profile,plans![0]):null,saved=await openExercises(c,profile,exercises!,waits?decodeExercise:value=>value as Exercise);
-  // A read never writes, so it only says that a plan waits, and where that one is wrong.
-  const made=waits?waitingImport(saved,String(file),()=>crypto.randomUUID()):null;
+  // A read never writes, so it only says that a plan or spare exercises wait, and where the file is wrong.
+  const raw=waits?waitingFile(String(file)):null,spares=isSpareFile(raw),made=waits?(spares?spareImport:waitingImport)(saved,raw,()=>crypto.randomUUID()):null;
   const waitingPictures=matched(saved,left!);
-  return {state:'ready',profileId:profile,plan:plan&&{revision:plan.revision,data:plan.data},exercises:saved,...(made?{waiting:{id:waiting as string,wrong:'wrong' in made?made.wrong:null}}:{}),
+  return {state:'ready',profileId:profile,plan:plan&&{revision:plan.revision,data:plan.data},exercises:saved,...(made?{[spares?'waitingSpares':'waiting']:{id:waiting as string,wrong:'wrong' in made?made.wrong:null}}:{}),...(steps![0]?{step:await readStep(c,profile,steps![0],plan&&plan.data)}:{}),
    ...(pictures!.length?{pictures:pictures!.map(({id,revision})=>({exerciseId:id as string,revision:revision as number}))}:{}),...(waitingPictures.length?{waitingPictures}:{})};
  }
  // Null means that the profile or the pictures do not exist. The browser decodes them in full.
@@ -116,18 +128,18 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   return {profileId:profile,from,to,sessions:opened.sort(bySessionDate),stairs:(await Promise.all(stairs!.map(row=>openStairs(c,profile,row)))).map(({id,revision,data})=>({month:id,revision,days:data}))};
  }
  // The stored plan after a save, with the versions that the saved one makes necessary.
- async function planValue(c:ApplicationContext,profile:string,row:Row|undefined,input:PlanInput,today:string){
-  const saved=row?(await openPlan(c,profile,row)).data:null;
+ function planValue(saved:PlanContent|null,input:PlanInput,today:string){
   let versions=nextVersions(saved,input,today),value=packPlan({...input,versions});
   // Long names and weeks that all differ can fill the record before sixty versions. The
   // oldest go first. The newest is the current plan and always stays.
   while(versions.length>1&&!fits(value)){versions=versions.slice(1);value=packPlan({...input,versions});}
   return value;
  }
+ const savedPlan=async(c:ApplicationContext,profile:string,row:Row|undefined)=>row?(await openPlan(c,profile,row)).data:null;
  // What the record will hold, or the refusal when there is nothing to change.
  async function content(c:ApplicationContext,x:Exclude<RecordCommand,{command:`delete-${string}`}>,row:Row|undefined,today:string):Promise<Readonly<{value:unknown}>|Refusal>{
   if(x.command==='save-workout-plan'){
-   return {value:await planValue(c,x.profileId,row,x.plan,today)};
+   return {value:planValue(await savedPlan(c,x.profileId,row),x.plan,today)};
   }
   if(x.command!=='save-workout-stairs')return {value:x.data};
   const days=row?(await openStairs(c,x.profileId,row)).data:[],others=days.filter(day=>day.date!==x.date);
@@ -143,26 +155,29 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   const from='FROM '+table+' WHERE owner=? AND profile=? AND id=?',args=[c.principal.ownerId,profileId,id];
   return {checks:[{sql:'EXISTS(SELECT 1 '+from+')',args}],changes:[{sql:'DELETE '+from,args}]};
  }
+ // Adds these exercises in one statement, only while the list is exactly the one that was read here.
+ async function addAll(c:ApplicationContext,profile:string,saved:readonly Saved<Exercise>[],add:readonly Readonly<{id:string;data:Exercise}>[]):Promise<{checks:Part[];changes:Part[]}>{
+  const key=[c.principal.ownerId,profile,'workout-exercise'] as const,sealed=await Promise.all(add.map(async({id,data})=>[id,await seal(c,profile,'workout-exercise',id,1,data)] as const));
+  return {checks:[sameList(key,null,saved)],changes:add.length?[{sql:"INSERT INTO wellness_workout(owner,profile,kind,id,month,revision,sealed) SELECT ?,?,?,json_extract(value,'$[0]'),NULL,1,json_extract(value,'$[1]') FROM json_each(?)",args:[...key,JSON.stringify(sealed)]}]:[]};
+ }
  // Adds the exercises whose names are not in the list yet, in one statement, and with them the
  // plan of the file. The names are sealed, so the write holds only while the list is exactly
  // the one that was read here, and the plan still the one that the person agreed to replace.
  async function importFile(c:ApplicationContext,x:ImportCommand,today:string):Promise<Plan|Refusal>{
-  const {profileId:profile}=x,key=[c.principal.ownerId,profile,'workout-exercise'] as const,planKey=[c.principal.ownerId,profile,'workout-plan',PLAN_ID] as const,withPlan=x.command!=='import-workout-exercises',waits=x.command==='import-waiting-plan';
+  const {profileId:profile}=x,planKey=[c.principal.ownerId,profile,'workout-plan',PLAN_ID] as const,withPlan=x.command!=='import-workout-exercises',waits=x.command==='import-waiting-plan';
   const [owned,found,plans]=await select(c,[waits?waitingRow(c,profile):profileRow(c,profile),exerciseRows(c,profile),...(withPlan?[rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID])]:[])]);
   if(owned!.length!==1)return {refused:'NOT_FOUND'};
   const row=plans?.[0];
   if(waits&&owned![0]!.waiting!==x.id)return {refused:'NOT_FOUND'};
   if(withPlan&&(row?.revision??0)!==x.expected)return {refused:row?'PRECONDITION_FAILED':'NOT_FOUND'};
   const saved=await openExercises(c,profile,found!),newId=()=>crypto.randomUUID();
-  const made=x.command==='import-waiting-plan'?waitingImport(saved,String(owned![0]!.file),newId):x.command==='import-workout-plan'?planImportFrom(saved,x,newId):null;if(made&&'wrong' in made)return {refused:'INVALID_INPUT',fault:made.wrong};
+  const made=x.command==='import-waiting-plan'?waitingImport(saved,waitingFile(String(owned![0]!.file)),newId):x.command==='import-workout-plan'?planImportFrom(saved,x,newId):null;if(made&&'wrong' in made)return {refused:'INVALID_INPUT',fault:made.wrong};
   const fresh=x.command==='import-workout-exercises'?planExerciseImport(saved.map(({data})=>data),x.rows):null;
   const add=made?.add??fresh!.add.map(data=>({id:newId(),data})),skipped=(made??fresh!).skipped.length;
   if(saved.length+add.length>WORKOUT_LIMITS.exercises)return {refused:'CONFLICT'};
-  const sealed=await Promise.all(add.map(async({id,data})=>[id,await seal(c,profile,'workout-exercise',id,1,data)] as const));
-  const checks:Part[]=[sameList(key,null,saved)];
-  const changes:Part[]=add.length?[{sql:"INSERT INTO wellness_workout(owner,profile,kind,id,month,revision,sealed) SELECT ?,?,?,json_extract(value,'$[0]'),NULL,1,json_extract(value,'$[1]') FROM json_each(?)",args:[...key,JSON.stringify(sealed)]}]:[];
+  const {checks,changes}=await addAll(c,profile,saved,add);
   if(withPlan&&made){
-   const next=x.expected+1,value=await planValue(c,profile,row,made.plan,today);if(!fits(value))return {refused:'CONFLICT'};
+   const next=x.expected+1,value=planValue(await savedPlan(c,profile,row),made.plan,today);if(!fits(value))return {refused:'CONFLICT'};
    checks.push(atRevision(planKey,x.expected));changes.push(store(planKey,null,next,await seal(c,profile,'workout-plan',PLAN_ID,next,value)));
   }
   if(waits){const drop=dropWaiting(c,x);checks.push(...drop.checks);changes.push(...drop.changes);}
@@ -187,6 +202,34 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   const next=x.expected+1,drop=dropWaiting(c,x,'wellness_workout_waiting_picture');
   return {checks:[atRevision(exerciseKey,exercise.revision),atRevision(key,x.expected),room,...drop.checks],changes:[store(key,null,next,await seal(c,profile,'workout-picture',x.exerciseId,next,found)),...drop.changes]};
  }
+ // Everything that changes the step record: alone, together with the plan, or together with the spare exercises that wait.
+ // Either all of it is stored or nothing, and only while every record is still the one that was read here.
+ async function changeStep(c:ApplicationContext,x:StepCommand,today:string):Promise<Plan|Refusal>{
+  const owner=c.principal.ownerId,profile=x.profileId,key=[owner,profile,'workout-step',STEP_ID] as const,planKey=[owner,profile,'workout-plan',PLAN_ID] as const,waits=x.command==='import-waiting-spares',withPlan=x.command==='raise-workout-plan'||x.command==='restore-workout-plan';
+  const [owned,steps,others]=await select(c,[waits?waitingRow(c,profile):profileRow(c,profile),rows(c,profile,'workout-step',' AND id=?',[STEP_ID]),...(withPlan?[rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID])]:waits?[exerciseRows(c,profile)]:[])]);
+  if(owned!.length!==1||waits&&owned![0]!.waiting!==x.id)return {refused:'NOT_FOUND'};
+  const held=steps![0],revision=held?.revision as number|undefined??0;
+  if(!waits&&revision!==(withPlan?x.stepExpected:x.expected))return {refused:held?'PRECONDITION_FAILED':'NOT_FOUND'};
+  const step=await openStep(c,profile,held),checks:Part[]=[atRevision(key,revision)],changes:Part[]=[];
+  // Seals the record as the last thing, once it is known.
+  const finish=async(next:WorkoutStep,imported?:Plan['imported']):Promise<Plan|Refusal>=>!fitsStep(next)||bytesOf(next)>MAX_STEP_RECORD_BYTES?{refused:'CONFLICT'}
+   :{checks,changes:[...changes,store(key,null,revision+1,await seal(c,profile,'workout-step',STEP_ID,revision+1,next))],...(imported?{imported}:{})};
+  if(waits){
+   const saved=await openExercises(c,profile,others!),made=spareImport(saved,waitingFile(String(owned![0]!.file)),()=>crypto.randomUUID());if('wrong' in made)return {refused:'INVALID_INPUT',fault:made.wrong};
+   for(const {checks:more,changes:all} of [await addAll(c,profile,saved,made.add),dropWaiting(c,x)]){checks.push(...more);changes.push(...all);}
+   return finish(withSpares(step,made,today),{added:made.add.length,duplicates:made.skipped.length,conflicts:0});
+  }
+  if(x.command==='rest-workout-step')return finish(rested(step,x.why,today));
+  if(x.command==='save-workout-refused')return finish({...step,refused:x.refused});
+  const row=others![0];if(!row)return {refused:'NOT_FOUND'};
+  if(row.revision!==x.expected)return {refused:'PRECONDITION_FAILED'};
+  const {back}=step,raises=x.command==='raise-workout-plan';
+  // A plan that was changed after the step is not the one that the way back belongs to.
+  if(!raises&&back?.planRevision!==x.expected)return {refused:'PRECONDITION_FAILED'};
+  const saved=(await openPlan(c,profile,row)).data,next=x.expected+1,value=planValue(saved,raises?x.plan:back!.plan,today);if(!fits(value))return {refused:'CONFLICT'};
+  checks.push(atRevision(planKey,x.expected));changes.push(store(planKey,null,next,await seal(c,profile,'workout-plan',PLAN_ID,next,value)));
+  return finish(raises?raisedStep(step,x.refused,saved,next,today):restoredStep(step,today));
+ }
  // Refusals happen here, before anything is written. The caller checks the same conditions
  // again inside the write transaction, together with the session.
  async function plan(c:ApplicationContext,x:WorkoutCommand,today:string):Promise<Plan|Refusal>{
@@ -196,6 +239,7 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
    return owned![0]?.waiting===x.id?dropWaiting(c,x):{refused:'NOT_FOUND'};
   }
   if(x.command==='take-waiting-pictures')return takePictures(c,x);
+  if(isStep(x))return changeStep(c,x,today);
   const owner=c.principal.ownerId,profile=x.profileId,{kind,id,month,limit}=targetOf(x),key=[owner,profile,kind,id] as const;
   const room=limit===null?null:roomFor(key,month,limit);
   const once=x.command==='complete-workout-session';

@@ -57,7 +57,7 @@ function Hero({at,face:{state,title,chips,lines=[]},today}:{at:React.Ref<HTMLEle
 }
 function useFaces({data,body,begun,back,start,resume,deleting,see,newWorkout,...marking}:OpenActions&Marking&Begun&{data:WorkoutsData;body:Body|null;newWorkout:()=>void}){
  const mark=useMarking(data,marking),{adding,removing}=mark,busy=adding||marking.starting,{plan,library,sessions,today}=data,[press]=useState(createPress),{once}=press;
- const here=sessions.filter(x=>x.data.date===today),open=here.filter(x=>x.data.status==='open'),saved=here.filter(x=>x.data.status==='finished'),template=plannedTemplate(plan,today);
+ const here=sessions.filter(x=>x.data.date===today),open=here.filter(x=>x.data.status==='open'),saved=here.filter(x=>x.data.status==='finished'),template=plannedTemplate(plan,today,data.grows);
  const main=(label:string,act:()=>void,more:React.ButtonHTMLAttributes<HTMLButtonElement>={})=><button type="button" className="wellness-primary" {...more} onClick={once(act)}>{label}</button>;
  const kept=(entry:Saved<Session>):Face=>{
   const {id,data:session}=entry,{name}=session,undo=markedWhole(session);

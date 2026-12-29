@@ -63,7 +63,7 @@ export const WELLNESS_PATH='/api/v1/health/wellness';
 export const MAX_COMMAND_BYTES=65536,MAX_IMPORT_MONTHS=12,MAX_IMPORT_ROWS=MAX_IMPORT_MONTHS*31*2,MAX_MEDICAL_RECORDS=100,MAX_MONTHS=1200;
 // The most bytes of one request. The largest workout plan and the largest workout that the rules
 // allow fit, in any script. Everything else is small.
-export const commandBytes=(command:unknown)=>command==='save-workout-plan'||command==='import-workout-plan'||command==='save-workout-session'||command==='complete-workout-session'?400*1024:MAX_COMMAND_BYTES;
+export const commandBytes=(command:unknown)=>command==='save-workout-plan'||command==='raise-workout-plan'||command==='import-workout-plan'||command==='save-workout-session'||command==='complete-workout-session'?400*1024:MAX_COMMAND_BYTES;
 export const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 // The optional keys a value has, for the exact shape checks.
 const present=(v:unknown,keys:readonly string[]):readonly string[]=>v&&typeof v==='object'?keys.filter(key=>Object.hasOwn(v,key)):[];

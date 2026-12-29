@@ -28,7 +28,7 @@ export async function completeToday({workouts,profileId,today,months:{from,to},s
  if(!still())return 'late';
  if(saving())return 'saving';
  if(workouts.current(read.months).sessions.some(({data})=>data.date===today))return 'there';
- const plan=read.plan?.data??null,library=libraryOf(read.exercises),template=plannedTemplate(plan,today),session=template&&completeSession(template,today,library);
+ const plan=read.plan?.data??null,library=libraryOf(read.exercises),template=plannedTemplate(plan,today,read.step?.grows),session=template&&completeSession(template,today,library);
  if(!template||!session||JSON.stringify(session)!==JSON.stringify(shown))return 'changed';
  const keeper=workouts.complete(profileId,session);beforeEnd.set(keeper,startSession(template,today,null,library));return keeper;
 }

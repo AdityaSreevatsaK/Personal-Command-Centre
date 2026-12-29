@@ -2,11 +2,17 @@
 // stored while the page loads, so this shows only what needs a word: there is a plan already, the
 // file is wrong, or it could not be stored just now.
 import React,{useState} from 'react';
-import type {WaitingPlan} from '../../../../api/src/modules/health/workouts';
+import type {FileFault,WaitingPlan} from '../../../../api/src/modules/health/workouts';
 import {problemText} from './exercise-import';
 import {blocked,ConfirmDelete} from './WellnessForms';
 import {replaced} from './WorkoutImportPanel';
 import type {PlanProps} from './WorkoutsPlan';
+// Spare exercises are stored while the page loads, so this too shows only what went wrong.
+export function SparesWaiting({person,wrong,retry}:{person:string;wrong:FileFault|null;retry:()=>void}){
+ if(!wrong)return <div className="wellness-notice"><p>New exercises are waiting for {person}, but they could not be stored just now.</p><button type="button" onClick={retry}>Try again</button></div>;
+ const whole=wrong.place==='file'&&!wrong.field;
+ return <div className="wellness-notice"><p>New exercises are waiting for {person}, but they cannot be used yet. {whole?'File: It must hold "spares" and "grows", and nothing else beside them.':problemText(wrong)}</p></div>;
+}
 export function WorkoutWaiting({waiting:{id,wrong},profileId,person,data:{plan,planRevision},client,write,fresh,retry}:PlanProps&{waiting:WaitingPlan;retry:()=>void}){
  const [asked,setAsked]=useState<number|null>(null),busy=blocked(write)||!fresh;
  if(wrong)return <div className="wellness-notice"><p>A plan is waiting for {person}, but it cannot be used yet. {problemText(wrong)}</p></div>;

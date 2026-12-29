@@ -1,6 +1,7 @@
 // The rules and words of the Workouts page. Pure functions: no storage, network or logging.
 // `confirmSet` is the only place that makes a set done, and only a person's press leads there.
 import {doneSets,exerciseHistory,plannedOn,resolveTemplate,sessionResult,setCounts,WORKOUT_LIMITS,type Discomfort,type Exercise,type ExerciseTime,type LoggedSet,type Movement,type PlanContent,type PlanLine,type Saved,type Session,type SessionItem,type Side,type Target,type Template,type Unit} from '../../../../api/src/modules/health/workouts';
+import {grownTemplate,type Grow} from '../../../../api/src/modules/health/workout-step';
 import {currentLine,lineOf,type LibraryEntry} from './workout-library';
 import {addDays,formatDay,kilograms} from './wellness-series';
 export const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'] as const;
@@ -126,10 +127,13 @@ export function confirmRest(session:Session):Session{
  for(const at of session.items.keys())for(let item=next.items[at]!,set=openSet(item);set>=0;item=next.items[at]!,set=openSet(item))next=confirmSet(next,at,set,usualAmount(item),usualLoad(item));
  return next;
 }
-// The workout planned for a day, with that day's stage of the build-up.
-export function plannedTemplate(plan:PlanContent|null,date:string):Template|null{
+// A workout as it is on a day: with that day's stage of the build-up, and with the time of the lines that get longer by
+// themselves. Every place that shows or starts a planned workout goes through here. It reads the plan's own workout, so one
+// that has been through here already, as on Today, does not get longer twice.
+export const templateOn=(plan:PlanContent,template:Template,date:string,grows:readonly Grow[]):Template=>grownTemplate(resolveTemplate(plan,plan.templates.find(({id})=>id===template.id)??template,date),grows,date);
+export function plannedTemplate(plan:PlanContent|null,date:string,grows:readonly Grow[]=[]):Template|null{
  const planned=plannedOn(plan,date),own=planned?.kind==='workout'?plan!.templates.find(x=>x.id===planned.templateId):undefined;
- return own?resolveTemplate(plan!,own,date):null;
+ return own?templateOn(plan!,own,date,grows):null;
 }
 // A planned workout that was done but not logged. Nobody timed it, so it has no start and no minutes.
 export const completeSession=(template:Template,date:string,library:readonly LibraryEntry[]):Session=>finishSession(confirmRest(startSession(template,date,null,library)),{minutes:null,effort:'',note:''});
