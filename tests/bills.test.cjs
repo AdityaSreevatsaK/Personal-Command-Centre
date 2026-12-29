@@ -5,7 +5,7 @@ const {createPrivateRecordBox,MAX_PRIVATE_RECORD_BYTES}=require('../.build/apps/
 const {createBillsRoute}=require('../.build/apps/api/src/modules/library/bills-route');
 const model=require('../.build/apps/web/src/modules/bills/bills-model'),{createBills,withoutOldFinance}=require('../.build/apps/web/src/modules/bills/bills-client'),{SETTLED_MS}=require('../.build/apps/web/src/core/settle-write');
 const {BILL_LIMITS,BILLS_PATH,billCounts,billsDocument,decodeBillCounts,decodeBills,documentBytes,looksLikeCardNumber,nextBillDate}=require('../.build/packages/shared-core/bills');
-const {ReadError}=require('../.build/apps/web/src/core/scoped-read');
+const {ReadError}=require('../.build/apps/web/src/core/scoped-read'),{toastStore}=require('../.build/apps/web/src/core/toast-store');
 const {createHiddenFestivalsRoute}=require('../.build/apps/api/src/modules/library/hidden-festivals-route'),{createLibraryRoute}=require('../.build/apps/api/src/modules/library/library-route');
 const {createHiddenFestivals}=require('../.build/apps/web/src/modules/intelligence/hidden-festivals');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8');
@@ -90,6 +90,15 @@ test('Paid moves on by one date, and Undo puts the bill back exactly',async t=>{
  a.equal(now().bills[0].due,'2026-12-31');a.deepEqual(now().bills[0].paid,[['2026-11-30',45000,TODAY]]);a.equal(bills.notice.getSnapshot().text,'Next: 2026-12-31');
  a.equal(await bills.undo(),true);a.deepEqual(now(),before);a.deepEqual((await call('GET')).data.content,before);
  a.equal(bills.notice.getSnapshot().undo,false,'an undo is not undone');a.equal(phase(),'saved');
+});
+test('the toast undoes the change it names, and goes once another change makes that impossible',async t=>{
+ toastStore.subscribe(()=>{})();t.after(toastStore.subscribe(()=>{}));const toasts=()=>toastStore.getSnapshot(),undo=()=>toasts().find(x=>x.action),until=async done=>{for(let i=0;i<200&&!done();i++)await new Promise(r=>setTimeout(r,5));a.ok(done());};
+ const {call}=await fixture(t),{bills,load,doc:now}=tab(t,call),other=tab(t,call),add=id=>bills.change(d=>model.put(d,bill(id,'2026-12-31')),()=>'Added '+id+'.'),names=()=>now().bills.map(b=>b.id);await load();
+ await add('rent');const second=add('water');a.equal(undo(),undefined,'not while the next change is being saved');await second;
+ a.deepEqual(toasts().filter(x=>x.action).map(x=>x.message),['Added water.']);
+ undo().action.run();await until(()=>toasts().some(x=>x.message==='Undone.'));a.deepEqual(names(),['rent']);a.equal(undo(),undefined,'an undo is not undone');
+ await add('power');await other.load();a.equal(await other.bills.change(d=>model.remove(d,'rent'),()=>'Deleted elsewhere.'),true);
+ const mine=toasts().find(x=>x.message==='Added power.');a.ok(mine);await load();a.equal(toasts().includes(mine),false,'changed elsewhere');a.deepEqual(names(),['power']);
 });
 test('an Undo that fails is offered again, and it applies once however often it is sent',async t=>{
  const {call}=await fixture(t);await call('POST','',{content:doc(bill('rent','2026-12-31'))});

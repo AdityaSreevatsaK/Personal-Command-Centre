@@ -666,3 +666,13 @@ test('a list that does not know who is asked for never falls back to another per
  // An open screen stays through its own refresh. An older list in which the name and the choice differ may predate a rename.
  a.deepEqual([found([A,B],asks('person-b','b'),false),found([A,B],asks(null,'b'),false),found([A,B],asks('person-a','b'),false)],['b','b','wait']);
 });
+test('logging a reading opens on steps for today, with the total the day already has',()=>{
+ const React=require('react'),ts=require('typescript'),{renderToStaticMarkup}=require('react-dom/server'),built='../.build/apps/web/src/modules/health/';
+ const source=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/health/WellnessLog.tsx'),'utf8'),{outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}});
+ // Only what the first drawing of the form calls is stood in for.
+ const stubs={react:React,'./wellness-log.css':{},'./WellnessForms':{blocked:()=>false,useCheckedSave:()=>()=>{},useOpeningFocus:()=>({current:null})},'./OddQuestion':{useOddQuestion:()=>({odd:[],withdraw(){},asks:()=>false})},'./WellnessVitals':{},'./WellnessEntryForm':{}},loaded={exports:{}};
+ new Function('require','module','exports',outputText)(name=>stubs[name]??require(name.startsWith('./')?built+name.slice(2):name.replace('../../../../','../.build/apps/')),loaded,loaded.exports);
+ const today='2026-12-20',html=renderToStaticMarkup(React.createElement(loaded.exports.LogReading,{today,write:{phase:'idle',notice:''},data:{profileId:'one',revisions:{},days:[{date:today,weightG:null,steps:8200}]}}));
+ a.deepEqual([...html.matchAll(/aria-pressed="(true|false)">(Steps|Weight|Blood pressure|Blood sugar|Whole day)</g)].map(([,pressed,name])=>[name,pressed]),[['Steps','true'],['Weight','false'],['Blood pressure','false'],['Blood sugar','false'],['Whole day','false']]);
+ a.match(html,/data-field="steps"/);a.match(html,/This day already has 8,200/);a.ok(html.includes('value="'+today+'"'));
+});

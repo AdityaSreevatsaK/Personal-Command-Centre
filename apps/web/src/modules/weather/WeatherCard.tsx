@@ -2,6 +2,7 @@ import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {airQualityBand,daysAhead,hourLabel,hoursAhead,istDate,umbrellaAdvice,uvBand,weatherCondition,weatherOutlook,type Umbrella,type Weather,type WeatherDay} from '../../../../../packages/shared-core/weather';
 import {formatPlannerTime} from '../productivity/planner-presentation';
 import type {Reading} from '../workspace/resilient-read';
+import {useNow} from '../../core/use-today';
 import {useWorthSaying} from '../../core/use-worth-saying';
 import {weatherStatus,type WeatherClient} from './weather-client';
 import {workspaceHref} from '../workspace/workspace-navigation';
@@ -79,12 +80,10 @@ export function WeatherPanel({reading,now,retry,troubled,lost,detail=false}:{rea
 // Loads after the page has drawn. The workspace owns the client, so the last good
 // reading survives page changes and is dropped with the session. It is never stored.
 function LiveWeather({client,detail}:{client:WeatherClient;detail:boolean}){
- const [now,setNow]=useState(Date.now),reading=useSyncExternalStore(client.subscribe,client.getSnapshot);
- useEffect(()=>{
-  const tick=()=>{setNow(Date.now());if(document.visibilityState==='visible')client.open();};
-  client.open();const timer=setInterval(tick,60000);document.addEventListener('visibilitychange',tick);
-  return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick);client.close();};
- },[client]);
+ const now=useNow(),reading=useSyncExternalStore(client.subscribe,client.getSnapshot);
+ // The client decides whether a new reading is due. `now` stands still while the page is hidden.
+ useEffect(()=>{client.open();},[client,now]);
+ useEffect(()=>()=>client.close(),[client]);
  const {data,pending,failure}=reading,failed=!pending&&failure!==null;
  const troubled=useWorthSaying(!pending&&!failure,failed,failure===null?(data?null:QUIET_LOAD_MS):failure==='timeout'?0:QUIET_RETRY_MS);
  const lost=useWorthSaying(data!==null,failed,null);

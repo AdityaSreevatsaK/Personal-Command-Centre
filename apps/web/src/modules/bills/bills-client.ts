@@ -2,10 +2,11 @@ import {BILL_COUNTS_PATH,BILL_LIMITS,BILLS_PATH,billCounts,billsDocument,decodeB
 import {istDate} from '../../../../../packages/shared-core/recurrence';
 import {noAnswer,ReadError} from '../../core/scoped-read';
 import {isSettled,steadyNow} from '../../core/settle-write';
+import {dismissToast,showToast} from '../../core/toast-store';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createResilientRead,createStore,type ResilientRead,type Store} from '../workspace/resilient-read';
 import {emptyBills} from './bills-model';
-// saved: done, and `undo` says whether it can be taken back. unconfirmed: it was sent
+// saved: done, and `undo` says whether it can be taken back. The toast says both. unconfirmed: it was sent
 // and no answer came back, so only a check may follow. refused, full and changed: not saved;
 // `undo` then means that an Undo failed and can be tried again.
 export type BillsNotice=Readonly<{phase:'idle'|'sending'|'saved'|'refused'|'full'|'changed'|'unconfirmed'|'checking';text:string;undo:boolean}>;
@@ -25,17 +26,22 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
  const read=featureTransport(session,instanceKey,'notes',path=>path===BILLS_PATH||path===BILL_COUNTS_PATH,transport);
  // The homepage line is an extra: a failed read is not repeated and shows nothing.
  const counts=createResilientRead<BillCounts|'unavailable'>(async signal=>{const found=decodeBillCounts(await readData(read,BILL_COUNTS_PATH,signal));if(!found||!current())throw new ReadError('failed');return found;},current,[]);
- const fetchBills=async(signal:AbortSignal)=>{const reply=decodeBills(await readData(read,BILLS_PATH,signal));if(!reply||signal.aborted||!current())throw new ReadError('failed');return reply;};
+ const fetchBills=async(signal:AbortSignal)=>{const reply=decodeBills(await readData(read,BILLS_PATH,signal));if(!reply||signal.aborted||!current())throw new ReadError('failed');
+  // Changed elsewhere meanwhile, so the Undo on offer would only be refused.
+  if(reply.available&&last&&reply.revision!==last.revision)dismissToast(offer);
+  return reply;
+ };
  const reading=createResilientRead<BillsReply>(fetchBills,current);
  const notice=createStore<BillsNotice>(quiet),say=(phase:BillsNotice['phase'],text:string,undo=false)=>notice.set({phase,text,undo});
- let pending:Pending|null=null,lostAt=0,last:Readonly<{revision:number;before:BillsDocument}>|null=null;
+ let pending:Pending|null=null,lostAt=0,last:Readonly<{revision:number;before:BillsDocument}>|null=null,offer=0;
  function show(reply:BillsReply){
   reading.accept(reply);
   const doc=reply.available?openBills(reply,today()):null;if(doc)counts.accept(billCounts(doc,today()));
  }
  function saved(command:Pending,revision:number){
   pending=null;show({available:true,revision,content:command.after});
-  last=command.undo?{revision,before:command.before}:null;say('saved',command.text,command.undo);command.done(true);
+  last=command.undo?{revision,before:command.before}:null;say('saved',command.text,command.undo);
+  offer=showToast(command.text,command.undo?{label:'Undo',run:()=>void undo()}:undefined);command.done(true);
  }
  // A failed Undo is offered again, since only `last` still holds the earlier version. It cannot apply twice: it names the revision it replaces.
  function failed(command:Pending,phase:'refused'|'full'|'changed',text:string){pending=null;if(command.undo||phase==='changed')last=null;say(phase,text,last!==null);command.done(false);}
@@ -75,7 +81,7 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
   if(documentBytes(after)>BILL_LIMITS.documentBytes){say('full',full);return false;}
   const next=after;
   return new Promise<boolean>(done=>{
-   const command:Pending={expected:view.revision,before,after:next,text:text(next),undo,done};pending=command;say('sending','Saving…');
+   const command:Pending={expected:view.revision,before,after:next,text:text(next),undo,done};pending=command;dismissToast(offer);say('sending','Saving…');
    void send(command).then(result=>{
     if(pending!==command)return;
     if(typeof result==='number')return saved(command,result);
@@ -90,14 +96,14 @@ export function createBills(session:FeatureSession,instanceKey:string,transport:
    });
   });
  }
- return Object.freeze({reading,counts,today,notice:Object.freeze({getSnapshot:notice.getSnapshot,subscribe:notice.subscribe}),
+ // The earlier version is saved again as a new revision, and only over the change it belongs to.
+ async function undo():Promise<boolean>{
+  const mine=last,view=reading.getSnapshot().data;if(pending||!mine)return false;
+  if(!view?.available||view.revision!==mine.revision){last=null;say('changed',elsewhere);return false;}
+  return write(()=>mine.before,()=>'Undone.',false);
+ }
+ return Object.freeze({reading,counts,today,undo,notice:Object.freeze({getSnapshot:notice.getSnapshot,subscribe:notice.subscribe}),
   change:(edit:(doc:BillsDocument)=>BillsDocument,text:(doc:BillsDocument)=>string)=>write(edit,text,true),
-  // The earlier version is saved again as a new revision, and only over the change it belongs to.
-  async undo(){
-   const mine=last,view=reading.getSnapshot().data;if(pending||!mine)return false;
-   if(!view?.available||view.revision!==mine.revision){last=null;say('changed',elsewhere);return false;}
-   return write(()=>mine.before,()=>'Undone.',false);
-  },
   check(){const command=pending;if(!command||notice.getSnapshot().phase!=='unconfirmed')return;say('checking','Checking…');void settle(command,true);},
   dismiss(){if(!pending){last=null;notice.set(quiet);}}
  });
