@@ -284,7 +284,7 @@ The failed deployment's first exception was discarded. Never infer the root caus
 
 ## Four-hour news schedule (not activated)
 
-[pcc-public-news-schedule.yml](../../.github/workflows/pcc-public-news-schedule.yml) calls `POST /api/v1/scheduler/news` at minute 17 of every fourth hour (UTC). Without the flag the job is skipped, and without the token or the table the route answers 404. Signed-in refreshes keep the six-hour table until both exist; from then on they share the four-hour table with the schedule, so a feed is never fetched twice for one period. A claimed feed that fails waits for its next period. Because GitHub starts scheduled runs late by varying amounts, the scheduled run may claim a feed up to 30 minutes early.
+[pcc-public-news-schedule.yml](../../.github/workflows/pcc-public-news-schedule.yml) calls `POST /api/v1/scheduler/news` at minute 17 of every fourth hour (UTC). Without the flag the job is skipped, and without the token or the table the route answers 404. Signed-in refreshes keep the six-hour table until both exist; from then on they share the four-hour table with the schedule, so a feed is never fetched twice for one period. A claimed feed that fails waits for its next period, unless the owner presses a refresh button: a press may claim any feed again five minutes after its last attempt, on either table, and the next period then starts from that press. Because GitHub starts scheduled runs late by varying amounts, the scheduled run may claim a feed up to 30 minutes early.
 
 Activate in this order. Each production step needs the owner's approval.
 

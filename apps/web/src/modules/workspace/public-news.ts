@@ -1,4 +1,5 @@
 import {controllerPath,type ControllerOperationId} from '../../../../../packages/shared-core/controller-routes';
+import {NEWS_PRESSED_HEADER} from '../../../../../packages/shared-core/news-refresh';
 import {readError,ReadError,readFailure,type ReadFailure} from '../../core/scoped-read';
 import {createHiddenFestivals,type HiddenFestivals} from '../intelligence/hidden-festivals';
 import {decodePublicIntelligence,READER_SOURCE_LABELS,type View} from '../intelligence/public-intelligence-model';
@@ -21,12 +22,12 @@ export function createPublicNews(session:FeatureSession,instanceKey:string,trans
  const tried=new Set<string>();
  const windows=()=>{const {data}=briefing.getSnapshot();return data?eligibleFeeds(data,Date.now()).map(s=>s.source+'@'+s.nextAttemptAt):[];};
  const due=()=>{const {pending,failure}=briefing.getSnapshot();return !pending&&!failure&&!refreshing.getSnapshot().running&&current()&&windows().some(key=>!tried.has(key));};
- async function request(){
+ async function request(automatic:boolean){
   const signal=AbortSignal.timeout(REFRESH_TIMEOUT),verify=async()=>{if(!await session.verifyFeature(instanceKey,'intelligence',signal)||signal.aborted)throw new ReadError('ended');};
   try{
    await verify();
    const csrf=session.csrfFor(instanceKey);if(!csrf)throw new ReadError('ended');
-   const r=await transport(controllerPath('refreshNews'),{method:'POST',headers:{'X-CSRF-Token':csrf},credentials:'same-origin',cache:'no-store',redirect:'error',signal});
+   const r=await transport(controllerPath('refreshNews'),{method:'POST',headers:{'X-CSRF-Token':csrf,...(automatic?{}:{[NEWS_PRESSED_HEADER]:'1'})},credentials:'same-origin',cache:'no-store',redirect:'error',signal});
    if(!r.ok)throw new ReadError('declined');
    await verify();
    const x:unknown=await r.json();if(!object(x)||x.ok!==true||Object.keys(x).length!==3||!Object.hasOwn(x,'data')||!object(x.refresh)||Object.keys(x.refresh).length!==2)throw new ReadError('failed');
@@ -38,7 +39,7 @@ export function createPublicNews(session:FeatureSession,instanceKey:string,trans
  function start(automatic:boolean){
   if(refreshing.getSnapshot().running||!current())return;
   for(const key of windows())tried.add(key);refreshing.set({running:true,automatic,result:null});
-  void request().then(({view,claimed,published})=>{briefing.accept(view);refreshing.set({running:false,automatic,result:{ok:true,claimed,published}});},error=>{
+  void request(automatic).then(({view,claimed,published})=>{briefing.accept(view);refreshing.set({running:false,automatic,result:{ok:true,claimed,published}});},error=>{
    refreshing.set({running:false,automatic,result:{ok:false,failure:readFailure(error)}});
    // The server may have finished after we stopped waiting, so read what it saved.
    if(current())briefing.load();

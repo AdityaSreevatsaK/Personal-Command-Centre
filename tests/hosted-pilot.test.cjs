@@ -397,8 +397,14 @@ test('actual Pages expanded private newsreader is opt-in, attributed, reloadable
  a.equal((await f.req('/api/v1/intelligence/v2','POST',refreshHeaders,env,JSON.stringify({source:'ht-india'}))).status,404);
  const calendarOnly=await f.req('/api/v1/intelligence/calendar','GET',h,env);a.equal(calendarOnly.status,200);a.equal((await calendarOnly.json()).data.briefing.freshness.status,'unavailable');a.equal(calls,8);
  a.equal((await f.req('/api/v1/intelligence/calendar','POST',refreshHeaders,env)).status,405);
+ // A press waits five minutes after the last attempt; a refresh the page starts by itself keeps the six hours.
+ const post=async pressed=>{const r=await f.req('/api/v1/intelligence/refreshNews','POST',{...refreshHeaders,'Content-Length':'0',...(pressed?{'X-PCC-News-Pressed':'1'}:{})},env,streamBody());a.equal(r.status,200);return (await r.json()).refresh.claimed;};
+ const age=ms=>f.db.prepare('UPDATE pcc_public_news_cache SET attempted_ms=attempted_ms-?,next_ms=next_ms-?').run(ms,ms);
+ age(240000);a.equal(await post(true),0);a.equal(calls,8);
+ age(60000);a.equal(await post(false),0);a.equal(calls,8);
+ const claims=await Promise.all([post(true),post(true)]);a.equal(claims[0]+claims[1],3,'two presses claim each feed once');a.equal(calls,14);
  f.db.prepare('UPDATE app_owner_scope SET enabled=0').run();
- a.equal((await f.req('/api/v1/intelligence/v2','GET',h,env)).status,401);a.equal(calls,8);
+ a.equal((await f.req('/api/v1/intelligence/v2','GET',h,env)).status,401);a.equal(calls,14);
 });
 
 test('news images are relayed by saved story key only, to the owner only, and anything unexpected is refused',async t=>{
