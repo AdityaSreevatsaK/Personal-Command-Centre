@@ -2,35 +2,39 @@ const {test}=require('node:test');const assert=require('node:assert/strict');
 const {festivalList,workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyMark,stepsToPreviousScreen,profileSlugs}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
 const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
 const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
-const {plannerLines,todayPrioritySummary}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
+const {dayTurn,plannerLines}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
+const {indiaDateKey}=require('../.build/packages/shared-core/daily-overview.js');
 const {newsLines}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
-const {emptyDayLine,weekLine}=require('../.build/apps/web/src/modules/workspace/home-week.js');
-const admitted=['intelligence','calendar','google-calendar','productivity','health','health-medical','health-entries','health-setup','health-doctor','gateway','finance','automation','notes','prompts','bills','outings','github'];
-const expected=['news','festivals','calendar','planner','wellness','wellness-medical','wellness-entries','wellness-setup','wellness-doctor','applications','finance','notifications','notes','prompts','bills','outings','github'];
+const admitted=['intelligence','calendar','google-calendar','productivity','health','health-medical','health-entries','health-setup','health-doctor','health-workouts','gateway','finance','automation','notes','prompts','bills','outings','github'];
+const expected=['news','festivals','calendar','planner','wellness','wellness-medical','wellness-entries','wellness-setup','wellness-doctor','wellness-workouts','applications','finance','notifications','notes','prompts','bills','outings','github'];
 const at=address=>{const [pathname,fragment]=address.split('#');return {pathname:pathname||'/',hash:fragment===undefined?'':'#'+fragment};};
 const resolve=(address,ids=admitted)=>resolveWorkspaceRoute(at(address),ids);
 const home=replace=>({id:'',href:'/',replace});
 test('every page is a real path, and the overview is the root',()=>{for(let i=0;i<admitted.length;i++){const href='/'+expected[i];assert.equal(workspaceHref(admitted[i]),href);assert.deepEqual(resolve(href),{id:admitted[i],href,replace:false});assert.equal(isAppPath(href),true);}assert.equal(workspaceHref(''),'/');assert.deepEqual(resolve('/',[]),home(false));assert.deepEqual(resolve('/overview'),home(true));});
 test('old fragment links are followed once and rewritten as paths',()=>{
- for(const [old,href] of [['/#/overview','/'],['/#/news','/news'],['/#/planner/today','/planner/today'],['/#/planner/task/a1','/planner/task/a1'],['/#/news/desk/ai_ml','/news/ai-ml'],['/#/festivals/day/2027-01-15','/festivals/day/2027-01-15'],['/#/wellness-medical','/wellness-medical'],['/news#/applications','/applications']]){const route=resolve(old);assert.deepEqual([route.href,route.replace],[href,true],old);}
+ for(const [old,href] of [['/#/overview','/'],['/#/news','/news'],['/#/planner/today','/planner/today'],['/#/planner/task/a1','/planner/task/a1'],['/#/news/desk/ai_ml','/news/ai-ml'],['/#/festivals/day/2027-01-15','/festivals/day/2027-01-15'],['/#/wellness-medical','/wellness-medical'],['/#/notes','/notes'],['/news#/applications','/applications']]){const route=resolve(old);assert.deepEqual([route.href,route.replace],[href,true],old);}
 });
 test('every view and selection has its own path that resolves back to it',()=>{
  for(const [id,focus,href] of [['productivity',{view:'today'},'/planner/today'],['productivity',{view:'day',date:'2027-01-15'},'/planner/day/2027-01-15'],['productivity',{view:'task',id:'a1_B-2'},'/planner/task/a1_B-2'],['productivity',{view:'goal',id:'g1'},'/planner/goal/g1'],['productivity',{view:'list',kind:'goal',status:'all'},'/planner/goals'],['productivity',{view:'list',kind:'task',status:'complete'},'/planner/tasks/complete'],
-  ['calendar',{view:'day',date:'2027-01-15'},'/festivals/day/2027-01-15'],['calendar',{view:'filter',filter:'major'},'/festivals/major'],['calendar',{view:'filter',filter:'hindu'},'/festivals/hindu'],['calendar',{view:'filter',filter:'other'},'/festivals/other'],['calendar',{view:'filter',filter:'holiday'},'/festivals/holidays'],['calendar',{view:'filter',filter:'all'},'/festivals/all'],
+  ['calendar',{view:'day',date:'2027-01-15'},'/festivals/day/2027-01-15'],['calendar',{view:'day',date:'2027-01-26',filter:'holiday'},'/festivals/holidays/day/2027-01-26'],['calendar',{view:'filter',filter:'major'},'/festivals/major'],['calendar',{view:'filter',filter:'hindu'},'/festivals/hindu'],['calendar',{view:'filter',filter:'other'},'/festivals/other'],['calendar',{view:'filter',filter:'holiday'},'/festivals/holidays'],['calendar',{view:'filter',filter:'all'},'/festivals/all'],
   ['intelligence',{view:'desk',desk:'ai_ml'},'/news/ai-ml'],['intelligence',{view:'desk',desk:'sport'},'/news/sport'],['gateway',{view:'apps',tab:'favourites',category:null},'/applications/favourites'],['gateway',{view:'apps',tab:'all',category:'c1'},'/applications/category/c1'],['gateway',{view:'apps',tab:'recent',category:'c1'},'/applications/recent/category/c1'],
-  ['health',{view:'profile',slug:'sample-person',range:'all'},'/wellness/sample-person'],['health',{view:'profile',slug:'sample-person',range:30},'/wellness/sample-person/30-days'],['health-medical',{view:'profile',slug:'sample-person',range:'all'},'/wellness/sample-person/medical'],['health-entries',{view:'profile',slug:'sample-person',range:'all'},'/wellness/sample-person/entries'],['health-entries',{view:'profile',slug:'entries',range:90},'/wellness/entries/entries/90-days'],['health-setup',{view:'profile',slug:'sample-person',range:'all'},'/wellness/sample-person/setup'],['health',{view:'profile',slug:'medical',range:'all'},'/wellness/medical'],['health',{view:'profile',slug:'setup',range:7},'/wellness/setup/7-days'],['health',{view:'profile',slug:'परीक्षण',range:'all'},'/wellness/'+encodeURIComponent('परीक्षण')]]){
+  ['prompts',{view:'record',id:'00000000-0000-4000-8000-000000000001',editing:false},'/prompts/00000000-0000-4000-8000-000000000001'],['prompts',{view:'record',id:'00000000-0000-4000-8000-000000000001',editing:true},'/prompts/00000000-0000-4000-8000-000000000001/edit'],['prompts',{view:'new-record'},'/prompts/new'],
+  ['notes',{view:'record',id:'00000000-0000-4000-8000-000000000001',editing:false},'/notes/00000000-0000-4000-8000-000000000001'],['notes',{view:'record',id:'00000000-0000-4000-8000-000000000001',editing:true},'/notes/00000000-0000-4000-8000-000000000001/edit'],['notes',{view:'new-record'},'/notes/new'],
+  // Not a record's id, but still the library's page, which says that it was not found.
+  ['prompts',{view:'record',id:'a%20b',editing:false},'/prompts/a%20b'],['notes',{view:'record',id:'a%20b',editing:false},'/notes/a%20b'],
+  ['health',{view:'profile',slug:'sample-person',range:'all'},'/wellness/sample-person'],['health',{view:'profile',slug:'sample-person',range:30},'/wellness/sample-person/30-days'],['health-medical',{view:'profile',slug:'sample-person',range:'all'},'/wellness/sample-person/medical'],['health-entries',{view:'profile',slug:'sample-person',range:'all'},'/wellness/sample-person/entries'],['health-entries',{view:'profile',slug:'entries',range:90},'/wellness/entries/entries/90-days'],['health-setup',{view:'profile',slug:'sample-person',range:'all'},'/wellness/sample-person/setup'],['health-workouts',{view:'profile',slug:'sample-person',range:'all'},'/wellness/sample-person/workouts'],['health-workouts',{view:'profile',slug:'sample-person',range:'all',tab:'week'},'/wellness/sample-person/workouts/week'],['health-workouts',{view:'profile',slug:'workouts',range:'all',tab:'log'},'/wellness/workouts/workouts/log'],['health',{view:'profile',slug:'medical',range:'all'},'/wellness/medical'],['health',{view:'profile',slug:'setup',range:7},'/wellness/setup/7-days'],['health',{view:'profile',slug:'परीक्षण',range:'all'},'/wellness/'+encodeURIComponent('परीक्षण')]]){
   assert.equal(workspaceHref(id,focus),href);assert.deepEqual(resolve(href),{id,href,replace:false,focus},href);assert.equal(isAppPath(href),true,href);
   assert.deepEqual(resolve(href,admitted.filter(x=>x!==id)),home(true));
  }
  for(const id of ['weather','credits'])assert.equal(resolve('/'+id,[id]).id,id);
 });
 test('Festivals opens on the Hindu list unless the address names a list or a day',()=>{
- for(const [address,list] of [['/festivals','hindu'],['/#/festivals','hindu'],['/festivals/hindu','hindu'],['/festivals/major','major'],['/festivals/holidays','holiday'],['/festivals/day/2027-01-15','all']])assert.equal(festivalList(resolve(address).focus),list,address);
+ for(const [address,list] of [['/festivals','hindu'],['/#/festivals','hindu'],['/festivals/hindu','hindu'],['/festivals/major','major'],['/festivals/holidays','holiday'],['/festivals/hindu/day/2027-01-15','hindu'],['/festivals/day/2027-01-15','all']])assert.equal(festivalList(resolve(address).focus),list,address);
 });
 test('unknown, malformed and unavailable addresses go home',()=>{
- for(const address of ['/unknown','/Planner','/planner/','/%70lanner','//example.com','/constructor','/__proto__','/notes/record-id','/bills/rent','/outings/2009','/planner/today/x','/planner/task/','/planner/task/a%20b','/planner/day/2027-02-30','/planner/day/today','/planner/tasks/late','/festivals/today','/festivals/constructor','/calendar/day/2027-01-15','/news/__proto__','/news/other','/news/desk/ai_ml','/wellness/%','/wellness/a.b','/wellness/a%2Fb','/wellness/a/b','/wellness/a/medical/7-days','/wellness/a/setup/7-days','/wellness/a/entries/today','/wellness/a/7-days/entries','/wellness/a/constructor','/wellness/a/entries/constructor','/wellness-doctor/sample-person','/applications/unknown','/finance/x','/#/unknown','/#/planner?token=x','/#//example.com','/#/%70lanner'])assert.deepEqual(resolve(address,[...admitted,'constructor','__proto__','toString']),home(true),address);
+ for(const address of ['/unknown','/Planner','/planner/','/%70lanner','//example.com','/constructor','/__proto__','/notes/','/notes/new/edit','/notes/a1/delete','/notes/a1/edit/x','/notes/a.b','/prompts/','/prompts/new/edit','/prompts/a1/delete','/prompts/a1/edit/x','/prompts/a.b','/bills/rent','/outings/2009','/planner/today/x','/planner/task/','/planner/task/a%20b','/planner/day/2027-02-30','/planner/day/today','/planner/tasks/late','/festivals/today','/festivals/hindu/2027-01-15','/festivals/hindu/day','/festivals/hindu/day/2027-02-30','/festivals/late/day/2027-01-15','/festivals/constructor','/calendar/day/2027-01-15','/news/__proto__','/news/other','/news/desk/ai_ml','/wellness/%','/wellness/a.b','/wellness/a%2Fb','/wellness/a/b','/wellness/a/medical/7-days','/wellness/a/setup/7-days','/wellness/a/entries/today','/wellness/a/7-days/entries','/wellness/a/workouts/today','/wellness/a/workouts/7-days','/wellness/a/workouts/week/x','/wellness/a/week','/wellness/a/medical/week','/workouts/a','/wellness-workouts/a','/wellness/a/constructor','/wellness/a/entries/constructor','/wellness-doctor/sample-person','/applications/unknown','/finance/x','/#/unknown','/#/planner?token=x','/#//example.com','/#/%70lanner'])assert.deepEqual(resolve(address,[...admitted,'constructor','__proto__','toString']),home(true),address);
  for(const id of ['constructor','__proto__','toString','https://example.com','planner?x=1'])assert.equal(workspaceHref(id),null);
- assert.equal(workspaceHref('productivity',{view:'task',id:'Call the bank'}),null);assert.equal(workspaceHref('gateway',{view:'today'}),null);
+ assert.equal(workspaceHref('productivity',{view:'task',id:'Call the bank'}),null);assert.equal(workspaceHref('gateway',{view:'today'}),null);for(const id of ['notes','prompts'])assert.equal(workspaceHref(id,{view:'record',id:'A private title',editing:false}),null);
  for(const path of ['/api/v1/me','/assets/main.js','/_worker.js','/_routes.json','/.well-known/oauth-cimd','/news/../api','/planner/a/b/c/d'])assert.equal(isAppPath(path),false,path);
 });
 test('profile slugs stay readable and distinct',()=>{
@@ -59,10 +63,6 @@ test('completing the item opened from Today keeps the Today list, and a day list
  assert.deepEqual([day.rows.length,day.upcoming.map(r=>r.id)],[0,['daily']]);
 });
 test('only an unmodified primary click is classified as ordinary navigation',()=>{const event={button:0,ctrlKey:false,metaKey:false,shiftKey:false,altKey:false,defaultPrevented:false};assert.equal(plainWorkspaceClick(event),true);for(const key of ['ctrlKey','metaKey','shiftKey','altKey','defaultPrevented'])assert.equal(plainWorkspaceClick({...event,[key]:true}),false);for(const button of [1,2])assert.equal(plainWorkspaceClick({...event,button}),false);});
-test('unavailable overview never fabricates zero counts',()=>{assert.equal(todayPrioritySummary(null),null);});
-test('verified empty overview displays real zero counts',()=>{assert.deepEqual(todayPrioritySummary({overdue:{total:0,items:[]},today:{total:0,items:[]}}),{overdue:0,today:0,items:[],hidden:0});});
-test('counts reflect full bounded summary, overdue rows first, maximum five shown',()=>{const data={overdue:{total:9,items:['o1','o2','o3','o4']},today:{total:7,items:['t1','t2','t3','t4']}};const before=JSON.stringify(data);assert.deepEqual(todayPrioritySummary(data),{overdue:9,today:7,items:['o1','o2','o3','o4','t1'],hidden:11});assert.equal(JSON.stringify(data),before);});
-test('hidden count includes omitted upstream rows even when fewer than five shown',()=>{assert.deepEqual(todayPrioritySummary({overdue:{total:7,items:['a','b','c','d']},today:{total:0,items:[]}}),{overdue:7,today:0,items:['a','b','c','d'],hidden:3});});
 // Follows addresses as the app does, keeping each entry's saved state.
 const visit=(addresses,previous=null)=>addresses.map(address=>{previous=historyMark(null,previous,address,resolve(address).id);return {pccDepth:previous.depth,pccStart:previous.start};});
 test('Back leaves the screen in one step, whatever was chosen on it',()=>{
@@ -79,6 +79,7 @@ test('Back leaves the screen in one step, whatever was chosen on it',()=>{
  // The browser's own Back lands inside a stay, and that entry still knows where the stay began.
  assert.equal(stepsToPreviousScreen(visit(['/','/news','/news/sport','/news/economy'])[2]),2);
 });
+test('a prompt and its form belong to one stay in the library',()=>{assert.equal(stepsToPreviousScreen(visit(['/','/prompts','/prompts/a1','/prompts/a1/edit']).at(-1)),3);});
 test('Back goes home instead of leaving when the visitor arrived on this screen',()=>{
  assert.deepEqual(visit(['/news','/news/sport','/news/economy']).map(stepsToPreviousScreen),[0,0,0]);
  assert.deepEqual(visit(['#/news','/news','/notes']).map(stepsToPreviousScreen),[0,0,1]);
@@ -101,8 +102,29 @@ test('the planner lines stay silent during routine checks and never hide a failu
   assert.match(lines({data,pending:true,failure:'declined'},{expired,...trouble})[0],/^Still trying to reach your planner/);
   assert.match(lines({data,failure:'timeout'},{expired,...trouble})[0],/couldn’t be loaded: the server took too long/);
  }
- assert.match(lines({},{expired:true})[0],/^Today has changed/);
+ assert.equal(lines({},{expired:true})[0],'Your planner summary couldn’t be loaded.','yesterday’s list is never read out as today’s');
  for(const [reading,state] of [[{pending:true,failure:'declined'},/Still trying to update/],[{failure:'declined'},/Couldn’t update: the server declined/]]){const [banner,card]=lines(reading,trouble);assert.equal(banner,'Nothing due today. (as of 10:16 AM IST)');assert.match(card,state);}
+});
+test('an open page asks once for a new day, whatever the clocks say and whether or not the answer arrives',()=>{
+ const HOUR=3600000,evening=Date.parse('2027-01-10T22:00:00+05:30'),midnight=evening+2*HOUR;
+ // Two nights on one page. `off`: how far the computer's clock is ahead of the server's. Times are the computer's.
+ const night=({off=0,answers=true})=>{
+  const reply=now=>({observedAt:new Date(now-off).toISOString(),askedAt:now}),asks=[];
+  let summary=reply(evening),asked=indiaDateKey(evening);
+  for(let now=evening;now<evening+30*HOUR;now+=1000){
+   const turn=dayTurn(summary,asked,now,.5);
+   if(now>=midnight&&now<midnight+HOUR&&!asks.length)assert.equal(turn.expired,true,'yesterday’s list is out at midnight');
+   if(!turn.turning||turn.wait>0)continue;
+   asks.push(now-midnight);asked=indiaDateKey(now);if(answers)summary=reply(now);
+  }
+  return {asks,left:dayTurn(summary,asked,evening+30*HOUR,.5)};
+ };
+ assert.deepEqual(night({}).asks,[6000,24*HOUR+6000],'once each day, a few seconds after midnight');
+ assert.deepEqual(night({answers:false}).asks,[6000,24*HOUR+6000],'a failed read is left to its button');
+ for(const off of [5000,-5000,26*HOUR,-26*HOUR]){const {asks,left}=night({off});assert.ok(asks.length<=2,off+': '+asks);assert.equal(left.expired,false,'an answer to a question of today is taken');}
+ assert.ok(night({off:30000}).asks[0]>30000,'waits until the server’s day has turned too');
+ // Seen again in the morning: at once.
+ assert.equal(dayTurn({observedAt:new Date(evening).toISOString(),askedAt:evening},'2027-01-10',midnight+8*HOUR,1).wait,0);
 });
 test('the news card is silent through a routine load and first fetch, and explains a slow, requested or failed one',()=>{
  const now=Date.parse('2027-01-10T09:00:00+05:30'),view=data=>({briefing:{data,freshness:{observedAt:'2027-01-10T03:00:00Z'}},sources:[{source:'s',nextAttemptAt:null}]}),empty=view(null),saved=view({items:[]});
@@ -116,16 +138,4 @@ test('the news card is silent through a routine load and first fetch, and explai
  const failed=lines({data:empty},{running:false,automatic:true,result:{ok:false,failure:'timeout'}});assert.equal(failed[0],false);assert.match(failed[1],/^Couldn’t fetch headlines: the server took too long/);
  assert.match(lines({pending:true},idle,{troubled:true})[1],/^Still trying to load/);assert.match(lines({failure:'declined'},idle,{troubled:true})[1],/couldn’t be loaded: the server declined/);
  assert.match(lines({data:saved,failure:'declined'},idle,{troubled:true})[2],/^Couldn’t update: the server declined/);
-});
-test('the week never says nothing is due before every source has answered',()=>{
- const line=(state,week={})=>weekLine({beyond:0,empty:true,...week},{waiting:false,known:true,pending:false,complete:true,...state});
- assert.equal(line({waiting:true}),'');assert.equal(line({complete:false}),'Times in IST');assert.match(line({}),/^Nothing is due/);
- assert.match(line({known:false,pending:true}),/^Still trying/);assert.match(line({known:false}),/can’t be checked/);assert.equal(line({},{beyond:2,empty:false}),'2 more in your planner');
-});
-test('an empty day is called free only when nothing can be missing from it',()=>{
- const now=Date.parse('2027-01-10T06:30:00Z'),listed=[{kind:'task',id:'a',title:'a',due:'2027-01-12T18:29:59.999Z',priority:'normal'}];
- const line=(date,{overdue=0,carried=0,upcoming=1,complete=true}={})=>emptyDayLine({overdue:{total:overdue,items:[]},carried,upcoming:{total:upcoming,items:listed}},date,now,complete);
- assert.equal(line('2027-01-10'),'Nothing planned');assert.equal(line('2027-01-10',{overdue:2,carried:2}),'Nothing planned');assert.equal(line('2027-01-10',{overdue:2,carried:1}),'Nothing more today');
- assert.equal(line('2027-01-14'),'Nothing planned');assert.equal(line('2027-01-11',{upcoming:5}),'Nothing planned');assert.equal(line('2027-01-14',{upcoming:5}),'Nothing listed here');
- assert.equal(line('2027-01-11',{complete:false}),'Nothing listed here');assert.equal(emptyDayLine(null,'2027-01-11',now,true),'Nothing listed here');
 });

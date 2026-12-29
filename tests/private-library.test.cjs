@@ -51,11 +51,11 @@ test('private records are refused for a revoked session, a paused scope or anoth
  for(const [off,on] of [['UPDATE auth_session SET revoked=1','UPDATE auth_session SET revoked=0'],['UPDATE app_owner_scope SET enabled=0','UPDATE app_owner_scope SET enabled=1']]){db.exec(off);await denied();db.exec(on);}
 });
 test('the page keeps typed text until a save is proven: a lost answer is only checked, and a conflict overwrites nothing',async t=>{
- const {createLibrary,SETTLED_MS}=require('../.build/apps/web/src/modules/library/library-client');
+ const {createLibrary}=require('../.build/apps/web/src/modules/library/library-client'),{SETTLED_MS}=require('../.build/apps/web/src/core/settle-write');
  const {toastStore}=require('../.build/apps/web/src/core/toast-store'),toasts=()=>toastStore.getSnapshot().map(toast=>toast.message);
  const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},sent=[];
- let answer,now=1000;const data=x=>Response.json({ok:true,data:x}),stamp=(record,revision)=>({id:record,revision,createdAt:'2026-12-23T00:00:00.000Z',updatedAt:'2026-12-23T00:00:00.000Z'});
- const library=createLibrary(session,'instance','note',async(path,init)=>{sent.push(init.method+' '+path);return answer(path,init);},()=>now);
+ let answer,now=1000;t.mock.method(performance,'now',()=>now);const data=x=>Response.json({ok:true,data:x}),stamp=(record,revision)=>({id:record,revision,createdAt:'2026-12-23T00:00:00.000Z',updatedAt:'2026-12-23T00:00:00.000Z'});
+ const library=createLibrary(session,'instance','note',async(path,init)=>{sent.push(init.method+' '+path);return answer(path,init);});
  // A conflict reloads the list, and its retries would keep the process alive for eight seconds.
  t.after(()=>library.reading.cancel());
  const state=()=>library.editing.getSnapshot(),settle=()=>new Promise(done=>setTimeout(done,20));
@@ -71,9 +71,34 @@ test('the page keeps typed text until a save is proven: a lost answer is only ch
  answer=()=>new Response(null,{status:412});library.save();await settle();
  a.equal(state().write.phase,'changed');a.equal(state().draft.fields.body,'Second thoughts');
  library.discard();library.create();library.change({body:'Never arrived'});
- answer=()=>{throw Error('lost');};library.save();await settle();
+ // The wait begins when the answer is given up, not when the save was sent.
+ answer=()=>{now+=SETTLED_MS;throw Error('lost');};library.save();await settle();
+ answer=()=>data({saved:null});library.check();await settle();a.equal(state().write.phase,'unconfirmed','too soon after a slow save');
  now+=SETTLED_MS;answer=()=>data({saved:null});library.check();await settle();
  a.equal(state().write.phase,'refused');a.equal(state().draft.fields.body,'Never arrived');
+});
+test('a private read is one guarded trip, and an ended session gets neither a record nor the answer that a table is missing',async t=>{
+ const {db,c,D1}=await fixture(t),route=n=>require('../.build/apps/api/src/modules/library/'+n);
+ let trips=0,after=null;const counted={prepare:D1.prepare,async batch(list){trips++;try{return await D1.batch(list);}finally{after?.();}}};
+ const port={db:counted,box:await createPrivateRecordBox('ab'.repeat(32))},never=async()=>{throw Error('a read asked for the session again');};
+ const library=route('library-route').createLibraryRoute(port,never),bills=route('bills-route').createBillsRoute(port,never),festivals=route('hidden-festivals-route').createHiddenFestivalsRoute(port,never),outings=route('outings-route').createOutingsRoute(port,never);
+ const reads=[[library,'notes'],[library,'prompts'],[library,'task-notes'],[library,'task-notes/'+id(1)],[bills,'bills'],[bills,'bills/summary'],[festivals,'festivals'],[outings,'outings']];
+ const read=async([handler,path])=>{trips=0;const r=await handler(new Request('https://fixture.invalid/api/v1/library/'+path),c,'fixture-correlation');return [r.status,(await r.json()).data,trips];};
+ const end=()=>db.exec('UPDATE auth_session SET revoked=1'),resume=()=>{after=null;db.exec('UPDATE auth_session SET revoked=0');};
+ const check=async(there,missing)=>{
+  for(const one of there){
+   const [status,,count]=await read(one);a.deepEqual([status,count],[200,1],one[1]);
+   end();a.deepEqual((await read(one)).slice(0,2),[503,undefined],one[1]);resume();
+  }
+  for(const one of missing){
+   a.deepEqual(await read(one),[200,{available:false},2],one[1]);
+   after=end;a.deepEqual((await read(one)).slice(0,2),[503,undefined],one[1]);resume();
+  }
+ };
+ // Notes have their table here and the others do not, then the other way round.
+ await check(reads.slice(0,4),reads.slice(4));
+ db.exec('DROP TABLE private_record');db.exec(sql('optional/0016_bill_records.sql'));db.exec(sql('optional/0021_page_records.sql'));
+ await check(reads.slice(4),reads.slice(0,4));
 });
 test('a task note is sealed, stays with its own task, is never overwritten by a stale edit and cannot be deleted',async t=>{
  const {db,c,D1}=await fixture(t),{createLibraryRoute}=require('../.build/apps/api/src/modules/library/library-route');
@@ -95,7 +120,8 @@ test('a task note is sealed, stays with its own task, is never overwritten by a 
 });
 test('typed task note text survives a lost answer, a conflict and leaving the planner, and replaces a newer note only when asked',async()=>{
  const {createTaskNotes}=require('../.build/apps/web/src/modules/productivity/task-note-client');
- const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},sent=[];
+ const {ReadError}=require('../.build/apps/web/src/core/scoped-read');
+ let cut=false;const session={verifyFeature:async()=>{if(cut)throw new ReadError('unreached');return true;},invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},sent=[];
  let stored=null,drop=false;const reply=(data,status=200)=>Response.json({ok:true,data},{status}),times={createdAt:'2026-12-24T00:00:00.000Z',updatedAt:'2026-12-24T00:00:00.000Z'};
  const notes=createTaskNotes(session,'instance',async(path,{method,headers,body})=>{
   if(method==='GET')return reply({available:true,note:stored&&{id:id(1),revision:stored.revision,...times,content:{body:stored.body}}});
@@ -106,7 +132,10 @@ test('typed task note text survives a lost answer, a conflict and leaving the pl
  const note=()=>notes.getSnapshot().open.get(id(1)),settle=()=>new Promise(done=>setTimeout(done,20));
  notes.open(id(1),'Sample task');await settle();notes.change(id(1),'First');drop=true;notes.save(id(1));await settle();
  a.equal(note().save,'unconfirmed');a.equal(note().body,'First');
- notes.change(id(1),'First, longer');notes.save(id(1));await settle();
+ // Tried again without a connection: the first save is stored, so it is not called unsaved. Another text is.
+ cut=true;notes.save(id(1));await settle();a.deepEqual([note().save,sent.length],['unconfirmed',1]);
+ notes.change(id(1),'First, longer');notes.save(id(1));await settle();a.equal(note().save,'unreached');
+ cut=false;notes.save(id(1));await settle();
  a.equal(note().save,null);a.deepEqual(stored,{revision:2,body:'First, longer'},'our own lost save is recognised, not reported as a conflict');
  notes.change(id(1),'Mine');stored={revision:3,body:'Theirs'};notes.retire();a.equal(note().body,'Mine','unsaved text is kept when the planner is left');
  notes.save(id(1));await settle();

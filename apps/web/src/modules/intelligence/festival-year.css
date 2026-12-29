@@ -1,5 +1,5 @@
-/* Festivals page: picture-led cards on workspace tokens, so every theme applies.
- * Pictures are 4:5 and sized before they load, so nothing shifts. */
+/* Festivals page: one card size in every list, on workspace tokens, so every theme applies.
+ * Pictures are 4:5, shown whole, and sized before they load, so nothing shifts. */
 /* The page is a set of cards, so its own workspace card is removed. */
 .pcc-workspace .ws-main>section>.intel-editorial:has(>.festival-year){padding:0;background:none;border:0}
 .intel-editorial:has(>.festival-year)>.intel-toolbar:empty{display:none}
@@ -15,70 +15,39 @@
 .festival-month{min-width:0}
 .festival-month>h3{display:flex;align-items:center;gap:14px;margin:0 0 14px;font-size:1.3rem;font-weight:500;color:var(--muted)}
 .festival-month>h3::after{content:'';flex:1;height:1px;background:var(--border)}
-.festival-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:18px;margin:0;padding:0;list-style:none}
-.festival-item{position:relative;display:flex;flex-direction:column;min-width:0;overflow:hidden;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
-.festival-art{position:relative;flex:none;aspect-ratio:4/5;overflow:hidden;background:var(--surface-soft)}
-.festival-art img{display:block;width:100%;height:100%;object-fit:cover}
-.festival-motif{position:absolute;inset:0;width:58%;height:auto;margin:auto;fill:none;stroke:var(--accent);stroke-width:1;opacity:.6}
-.festival-when{position:absolute;top:12px;left:12px;display:grid;justify-items:center;min-width:54px;padding:7px 9px 6px;background:var(--surface);color:var(--text);border-radius:11px;box-shadow:0 2px 12px #0005;line-height:1}
+.festival-grid{display:grid;gap:18px;margin:0;padding:0;list-style:none}
+.festival-item{position:relative;display:flex;align-items:center;min-width:0;overflow:hidden;background:var(--surface);border:1px solid var(--border);border-radius:var(--panel-radius,18px)}
+.festival-when{flex:none;display:grid;justify-items:center;min-width:68px;padding:7px 9px 6px;line-height:1}
 .festival-when strong{font:500 1.8rem/1 Georgia,serif;font-variant-numeric:lining-nums}
 .festival-when span{margin-top:4px;font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
-.festival-copy{display:grid;align-content:start;gap:6px;min-width:0;padding:14px 16px 16px;font-size:13px;line-height:1.55}
-.festival-copy h4{font-size:1.3rem;font-weight:500;line-height:1.2;overflow-wrap:anywhere}
+.festival-art{position:relative;flex:none;width:104px;aspect-ratio:4/5;margin-block:12px;overflow:hidden;background:var(--surface-soft);border-radius:10px}
+.festival-art img{display:block;width:100%;height:100%;object-fit:cover}
+.festival-motif{position:absolute;inset:0;width:58%;height:auto;margin:auto;fill:none;stroke:var(--accent);stroke-width:1;opacity:.6}
+.festival-copy{flex:1;display:grid;gap:3px;min-width:0;padding:12px 16px;font-size:13px;line-height:1.55}
+.festival-copy h4{font-size:1.12rem;font-weight:500;line-height:1.2;overflow-wrap:anywhere}
 .festival-copy p{margin:0;color:var(--muted)}
 .festival-copy .festival-away{font-size:12px;font-weight:650;color:var(--accent)}
 .festival-copy .festival-leave{width:fit-content;padding:3px 9px;font-size:11.5px;color:var(--text);background:var(--pale);border-radius:7px}
 .festival-copy .festival-refs{font-size:11px}
-/* The next festival takes a full row. */
-.festival-item[data-size=lead]{grid-column:1/-1;flex-direction:row}
-.festival-item[data-size=lead] .festival-art{width:clamp(220px,30%,360px)}
-.festival-item[data-size=lead] .festival-when{top:16px;left:16px;min-width:76px;padding:11px 13px 9px;border-radius:14px}
-.festival-item[data-size=lead] .festival-when strong{font-size:2.8rem}
-.festival-item[data-size=lead] .festival-when span{font-size:13px}
-.festival-item[data-size=lead] .festival-copy{align-content:center;gap:12px;padding:clamp(20px,4vw,52px);font-size:15px}
-.festival-item[data-size=lead] h4{font-size:clamp(2rem,4.4vw,3.6rem);line-height:1.05}
-.festival-item[data-size=lead] .festival-copy>p{max-width:52ch}
-.festival-item[data-size=lead] .festival-away{font-size:14px}
-/* Past dates and the longer lists are compact rows. */
-.festival-item[data-size=line]{grid-column:1/-1;flex-direction:row;align-items:stretch;box-shadow:none}
-.festival-item[data-size=line] .festival-art{width:92px;aspect-ratio:auto;min-height:112px}
-.festival-item[data-size=line] .festival-art img{position:absolute;inset:0;object-position:50% 22%}
-.festival-item[data-size=line] .festival-when{position:static;order:-1;flex:none;align-content:center;min-width:68px;background:none;box-shadow:none}
-.festival-item[data-size=line] .festival-copy{align-content:center;gap:3px;padding:12px 16px}
-.festival-item[data-size=line] h4{font-size:1.12rem}
+/* The mark is quiet: a hidden festival is still fully listed here. */
+.festival-copy .festival-off{width:fit-content;padding:2px 9px;font-size:11.5px;border:1px dashed var(--line,var(--border));border-radius:7px}
+.festival-foot{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;min-width:0}
+.pcc-workspace .ws-main .intel-editorial .festival-foot button{min-height:44px;margin:0 -10px 0 auto;padding:6px 10px;text-align:end;font-size:12.5px;font-weight:600;color:var(--accent);background-color:transparent;border-color:transparent}
+.festival-copy .festival-unsaved{color:var(--text);font-weight:600}
+.festival-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .festival-item[data-past=true] .festival-art img{filter:saturate(.55);opacity:.8}
 .festival-credits ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:10px 22px;margin:12px 0 4px;padding:0;list-style:none}
 .festival-credits li{display:grid;gap:2px;min-width:0}.festival-credits a{text-decoration:underline;text-underline-offset:3px}.festival-credits span{color:var(--muted)}
-@media(min-width:1000px){.festival-grid:has([data-size=line]){grid-template-columns:repeat(2,minmax(0,1fr))}.festival-item[data-size=line]{grid-column:auto}}
-/* In the picture view, short months share a row instead of leaving most of it empty. */
-@media(min-width:760px){
- .festival-upcoming:has([data-size=lead]){--columns:3;grid-template-columns:repeat(var(--columns),minmax(0,1fr));column-gap:18px}
- .festival-upcoming:has([data-size=lead]) :is(.festival-month,.festival-grid){display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-content:start}
- .festival-upcoming:has([data-size=lead]) .festival-month>h3{grid-column:1/-1}
- .festival-upcoming:has([data-size=lead]) .festival-month[data-count="1"]:not(:has([data-size=lead])){grid-column:span 1}
- .festival-upcoming:has([data-size=lead]) .festival-month[data-count="2"]:not(:has([data-size=lead])){grid-column:span 2}
-}
+/* Two columns. Two months with one festival each share a row instead of leaving half of it empty. */
 @media(min-width:1000px){
- .festival-upcoming:has([data-size=lead]){--columns:4}
- .festival-upcoming:has([data-size=lead]) .festival-month[data-count="3"]:not(:has([data-size=lead])){grid-column:span 3}
-}
-@media(min-width:1280px){
- .festival-upcoming:has([data-size=lead]){--columns:5}
- .festival-upcoming:has([data-size=lead]) .festival-month[data-count="4"]:not(:has([data-size=lead])){grid-column:span 4}
+ .festival-year-months{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+ .festival-month:not([data-count="1"]){grid-column:1/-1}
+ .festival-month:not([data-count="1"]) .festival-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:600px){
  .festival-year-months{gap:26px}.festival-grid{gap:12px}
- /* The date moves beside the picture, where it would otherwise cover a face. */
- .festival-item[data-size=card]{display:grid;grid-template:auto 1fr/40% minmax(0,1fr)}
- .festival-item[data-size=card] .festival-art{grid-row:1/-1;aspect-ratio:auto;min-height:190px}
- .festival-item[data-size=card] .festival-when{position:static;display:flex;align-items:baseline;gap:6px;padding:14px 16px 0;background:none;box-shadow:none}
- .festival-item[data-size=card] .festival-art img{position:absolute;inset:0;object-position:50% 25%}
- .festival-item[data-size=card] .festival-copy{padding-top:6px}
- .festival-item[data-size=lead]{flex-direction:column}
- .festival-item[data-size=lead] .festival-art{width:100%}
- .festival-item[data-size=line] .festival-art{width:76px}
- .festival-item[data-size=line] .festival-when{min-width:58px;padding:7px 5px}
+ .festival-when{min-width:58px;padding-inline:5px}
+ .festival-art{width:76px}
 }
-.festival-item{border-radius:var(--panel-radius,18px)}
 .pcc-workspace .intel-editorial .festival-filters :is(button,:where(a.ws-view)){border-radius:999px;padding:6px 14px;font-size:13px}
 .festival-item[data-focus]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent)}

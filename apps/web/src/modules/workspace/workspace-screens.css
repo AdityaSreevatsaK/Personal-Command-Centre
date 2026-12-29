@@ -8,7 +8,7 @@
 .pcc-workspace .ws-main :is(.pd-overline,.gw-overline,.pa-kicker){display:block;margin:0 0 4px;color:var(--accent);font-size:12.5px;font-weight:600;letter-spacing:0;text-transform:none}
 .pcc-workspace .ws-main :is(.pcc-productivity,.gateway,.pcc-automation-live,.intel-editorial,.finance-feature) :is(button,:where(a.ws-view)){border-radius:11px}
 /* Bare loading and failure messages get the same quiet panel as the rest of the page. */
-.pcc-workspace main.ws-main>section>p:is([role=status],[role=alert]),.pcc-workspace .gateway>p:not(.gw-empty,:empty){margin:0;padding:14px 18px;border:1px solid var(--border);border-radius:16px;background:var(--pale);color:var(--text);font-size:14px}
+.pcc-workspace main.ws-main>section>p:is([role=status],[role=alert]),.pcc-workspace .gateway>p:not(.gw-empty,.gw-said,:empty){margin:0;padding:14px 18px;border:1px solid var(--border);border-radius:16px;background:var(--pale);color:var(--text);font-size:14px}
 .pcc-workspace .ws-navigation nav a{display:flex;align-items:center;min-height:44px;border-radius:11px}
 .pcc-workspace .ws-navigation nav a[aria-current=page]{box-shadow:inset 3px 0 var(--accent)}
 .pcc-workspace .ws-nav-title strong{font-weight:500}
@@ -27,7 +27,7 @@
 /* Where the page shows its own heading, the page name stays for assistive technology only. */
 .pcc-workspace .ws-main:has(>section:not([hidden]) :is(h1,h2)) .ws-page-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Credits, reached from the footer. */
-.pcc-workspace .ws-footer a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.pcc-workspace .ws-footer a{display:inline-grid;place-items:center;min-width:44px;min-height:44px;font-size:13px;color:inherit;text-decoration:underline;text-underline-offset:3px}
 .ws-credits-page{max-width:900px;margin:0 auto;font-size:14px;line-height:1.6;overflow-wrap:anywhere}.ws-credits-page h3{margin:20px 0 6px}.ws-credits-page ul{margin:0;padding-left:20px}.ws-credits-page a{color:var(--accent)}
 /* These headings come first on their page, so the bar collapses and Back overlaps the page's top. */
 .pcc-workspace .ws-main:has(>section:not([hidden]) :is(.wellness-head,.wellness-empty>h2,.pd-heading,.gw-header,.gw-empty>h2,.pa-head,.intel-toolbar>h2)) .ws-page-bar{align-items:flex-start;height:0;min-height:0;margin-bottom:0}
@@ -35,15 +35,22 @@
 .pcc-workspace .ws-main:has(>section:not([hidden]) .pd-heading) .ws-page-bar a.ws-back{margin-top:14px}
 .pcc-workspace .ws-main:has(>section:not([hidden]) .pa-head) .ws-page-bar a.ws-back{margin-top:calc(var(--home-padding) + 10px)}
 .pcc-workspace .ws-main:has(>section:not([hidden]) :is(.wellness-empty>h2,.gw-empty>h2)) .ws-page-bar a.ws-back{margin-top:12px}
-/* Wide screens: Back stands in the left margin, clear of the content. */
+/* Wide screens: Back stands in the left margin, clear of the content. A phone on its side needs no such margin. */
 @media(min-width:900px){
- .pcc-workspace .ws-main:has(>.ws-page-bar){padding-inline:68px}
+ @media not all and (max-height:480px) and (pointer:coarse){.pcc-workspace .ws-main:has(>.ws-page-bar){padding-inline:68px}}
  .pcc-workspace .ws-page-bar a.ws-back{position:absolute;top:0;right:calc(100% + 12px)}
 }
 /* Narrow screens: the heading makes room for Back on its own line. */
 @media(max-width:899.98px){
- .pcc-workspace .ws-main:has(>.ws-page-bar) :is(.wellness-head>div:first-child,.pd-heading>div:first-child,.gw-header>h2,.intel-toolbar>h2){align-content:center;min-height:44px;padding-left:56px}
- .pcc-workspace .ws-main:has(>.ws-page-bar) .pa-head>div{padding-left:56px}
+ .pcc-workspace .ws-main:has(>.ws-page-bar) :is(.wellness-head>div:first-child,.pd-heading>div:first-child,.gw-header>h2,.intel-toolbar>h2){align-content:center;min-height:44px;padding-left:var(--back-room,56px)}
+ .pcc-workspace .ws-main:has(>.ws-page-bar) .pa-head>div{padding-left:var(--back-room,56px)}
  .pcc-workspace .ws-main:has(>section:not([hidden]) .pa-head) .ws-page-bar a.ws-back{margin-left:calc(var(--home-padding) + 1px)}
  .pcc-workspace .ws-main:has(>section:not([hidden]) :is(.wellness-empty>h2,.gw-empty>h2)) .ws-page-bar a.ws-back{margin-left:12px}
+}
+/* Phones, upright (as wide as phone-bar.css has it) or on their side: no Back and no room for it. The phone has its own. */
+@media(max-width:700px),(max-height:480px) and (pointer:coarse){
+ .pcc-workspace{--back-room:0px}
+ .pcc-workspace .ws-page-bar a.ws-back{display:none}
+ /* Without the page name in it the bar would be an empty row. */
+ .pcc-workspace .ws-main:has(>section:not([hidden]) :is(h1,h2)) .ws-page-bar{min-height:0;margin-bottom:0}
 }

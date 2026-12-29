@@ -1,6 +1,6 @@
 import type {Festival,Headline,View} from '../intelligence/public-intelligence-model';
 import {homeTopStories} from '../intelligence/public-intelligence-model';
-import {festivalMatches,festivalTitle,isMajorFestival} from '../intelligence/festival-year-model';
+import {festivalMatches,festivalTitle,homepageFestivals,isMajorFestival} from '../intelligence/festival-year-model';
 import {formatPlannerInstant} from '../productivity/planner-presentation';
 import type {NewsRefresh} from './public-news';
 import {failureReason,type Reading} from './resilient-read';
@@ -20,9 +20,9 @@ export type UpcomingFestival=Readonly<{festival:Festival;title:string;days:numbe
 // Hindu festivals only, by the same rule as the Festivals page's Hindu filter, which
 // leaves out rows that only record a day of leave. One entry per date, named as on
 // that page. The first is today's or the next one of any size; only major ones
-// follow it. A major one leads its date.
-export function upcomingFestivals(view:View,now:number,limit=3):readonly UpcomingFestival[]{
- const today=dayOf(now),rows=(view.calendar.data??[]).filter(e=>e.date>=today&&festivalMatches(e,'hindu'));
+// follow it. A major one leads its date. Hidden ones are passed over.
+export function upcomingFestivals(view:View,now:number,limit=3,hidden:ReadonlySet<string>=new Set()):readonly UpcomingFestival[]{
+ const today=dayOf(now),rows=homepageFestivals(view.calendar.data??[],hidden).filter(e=>e.date>=today&&festivalMatches(e,'hindu'));
  const first=rows.map(e=>e.date).sort()[0];
  if(first===undefined)return [];
  const later=rows.filter(e=>e.date>first&&isMajorFestival(e)).map(e=>e.date);
@@ -39,25 +39,22 @@ export function festivalDay(date:string,now:number):string{
 export const countdown=(days:number)=>days===0?'Today':days===1?'Tomorrow':'in '+days+' days';
 export const eligibleFeeds=(view:View,now:number)=>(view.sources??[]).filter(s=>s.nextAttemptAt===null||Date.parse(s.nextAttemptAt)<=now);
 export const hasEligibleFeed=(view:View,now:number)=>eligibleFeeds(view,now).length>0;
-// Earliest next attempt, only while every feed is still waiting for its turn.
-function nextAttempt(view:View,now:number):string|null{
- return hasEligibleFeed(view,now)?null:(view.sources??[]).flatMap(s=>s.nextAttemptAt===null?[]:[s.nextAttemptAt]).sort()[0]??null;
-}
 // What happened to the last fetch, in terms of what is really saved. Null means
 // there are headlines and nothing to explain. A background refresh stays silent
 // while headlines are shown, because their age is already on the page.
 export function newsNotice(view:View,{running,automatic,result}:NewsRefresh,now:number):string|null{
- const {briefing}=view,due=nextAttempt(view,now),next=due===null?'':' The feeds can be tried again after '+formatPlannerInstant(due)+'.';
+ const {briefing}=view,recent=!running&&!automatic&&result?.ok&&result.claimed===0?'The feeds were checked less than five minutes ago.':null;
  if(briefing.data===null){
   if(running)return 'No headlines saved yet. Fetching them now…';
-  if(result&&!result.ok)return 'Couldn’t fetch headlines: '+failureReason(result.failure)+'. Nothing is saved yet.'+next;
-  return due===null?'No headlines saved yet.':'The news feeds were tried but returned no headlines.'+next;
+  if(result&&!result.ok)return 'Couldn’t fetch headlines: '+failureReason(result.failure)+'. Nothing is saved yet.';
+  if(recent)return recent+' No headlines are saved yet.';
+  return !view.sources?.length||hasEligibleFeed(view,now)?'No headlines saved yet.':'The news feeds were tried but returned no headlines.';
  }
  if(running||automatic||!result)return null;
- const saved=' Still showing headlines saved '+formatPlannerInstant(briefing.freshness.observedAt)+'.';
+ const at=formatPlannerInstant(briefing.freshness.observedAt),saved=' Still showing headlines saved '+at+'.';
  if(!result.ok)return 'Couldn’t refresh: '+failureReason(result.failure)+'.'+saved;
- if(result.claimed===0)return 'No feeds are due yet.'+saved+next;
- if(result.published===0)return 'The feeds returned nothing new.'+saved+next;
+ if(recent)return recent+' Showing headlines saved '+at+'.';
+ if(result.published===0)return 'The feeds returned nothing new.'+saved;
  return result.published+' of '+result.claimed+' feeds updated.'+(result.published<result.claimed?' Earlier headlines from the others are shown where available.':'');
 }
 // Nothing is saved, but a fetch is running or the page is about to start one, so the

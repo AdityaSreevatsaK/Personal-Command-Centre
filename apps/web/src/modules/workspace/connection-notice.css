@@ -1,0 +1,19 @@
+/* Outside the workspace element, so the colours are fixed and read the same in every theme. */
+.ws-connection{position:fixed;top:max(66px,calc(56px + env(safe-area-inset-top)));left:0;right:0;z-index:19000;box-sizing:border-box;display:flex;align-items:center;gap:14px;width:min(620px,calc(100vw - 32px));margin:0 auto;padding:11px 14px;border:1px solid #c79a4a;border-radius:11px;color:#fff1d6;background:#3f2c0c;box-shadow:0 9px 26px #05121a73;font-size:13px;line-height:1.45}
+.ws-connection p{flex:1;min-width:0;margin:0}
+.ws-connection button{flex:none;min-height:36px;padding:0 14px;border:1px solid #c79a4a;border-radius:9px;background:#5d4315;color:#fff1d6;font:inherit;font-weight:700;cursor:pointer}
+.ws-connection button:hover{background:#73541d}
+.ws-connection button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media(max-width:480px){.ws-connection{flex-wrap:wrap}}
+/* In an open dialog it takes its own row at the top, so it covers nothing. The dialogs' own text and button rules are undone. */
+.ws-connection-layer,.ws-connection-place{display:contents}
+dialog .ws-connection{position:sticky;top:0;z-index:1;flex:none;width:auto;margin:10px;box-shadow:none}
+dialog .ws-connection.ws-connection button{min-height:44px;border-color:#c79a4a;border-radius:9px;background:#5d4315;color:#fff1d6;font-size:inherit}
+dialog .ws-connection.ws-connection button:hover{background:#73541d}
+dialog .ws-connection.ws-connection p{margin:0;color:inherit;font-size:inherit;line-height:inherit}
+/* In the top line of a workout it is a row of its own, and stays in view with that line. */
+.ws-connection-place .ws-connection{position:static;z-index:auto;grid-column:1/-1;flex-wrap:nowrap;gap:10px;width:auto;margin:0;padding:8px 10px;box-shadow:none}
+.ws-connection-place .ws-connection.ws-connection p{display:block;color:inherit;font-size:13px;line-height:1.4}
+.ws-connection-place .ws-connection.ws-connection button{min-height:44px;border-color:#c79a4a;border-radius:9px;background:#5d4315;color:#fff1d6;font-size:inherit}
+.ws-connection-place .ws-connection.ws-connection button:hover{background:#73541d}
+.ws-connection-back{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

@@ -3,8 +3,11 @@ const test=require('node:test'),a=require('node:assert/strict'),fs=require('node
 const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox,MAX_PRIVATE_RECORD_BYTES}=require('../.build/apps/api/src/core/private-records');
 const {createBillsRoute}=require('../.build/apps/api/src/modules/library/bills-route');
-const model=require('../.build/apps/web/src/modules/bills/bills-model'),{createBills,SETTLED_MS,withoutOldFinance}=require('../.build/apps/web/src/modules/bills/bills-client');
+const model=require('../.build/apps/web/src/modules/bills/bills-model'),{createBills,withoutOldFinance}=require('../.build/apps/web/src/modules/bills/bills-client'),{SETTLED_MS}=require('../.build/apps/web/src/core/settle-write');
 const {BILL_LIMITS,BILLS_PATH,billCounts,billsDocument,decodeBillCounts,decodeBills,documentBytes,looksLikeCardNumber,nextBillDate}=require('../.build/packages/shared-core/bills');
+const {ReadError}=require('../.build/apps/web/src/core/scoped-read'),{toastStore}=require('../.build/apps/web/src/core/toast-store');
+const {createHiddenFestivalsRoute}=require('../.build/apps/api/src/modules/library/hidden-festivals-route'),{createLibraryRoute}=require('../.build/apps/api/src/modules/library/library-route');
+const {createHiddenFestivals}=require('../.build/apps/web/src/modules/intelligence/hidden-festivals');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8');
 const TODAY='2026-12-24',NOW=Date.parse(TODAY+'T09:00:00+05:30');
 const bill=(id,due,more={})=>({id,name:'Sample '+id,category:'Home',method:'bank',amount:45000,unit:'month',every:1,lastDay:false,start:due,due,decideDays:null,decidedFor:null,state:'active',note:'',paid:[],...more});
@@ -19,9 +22,9 @@ async function fixture(t,table=true){
  db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)').run('fixture-token','fixture-session','fixture-owner','https://issuer.invalid','fixture-subject',1,now-1000,expires,'fixture-csrf',0);
  const D1={prepare:text=>({bind:(...args)=>({text,args})}),async batch(list){db.exec('BEGIN');try{const out=list.map(({text,args})=>{const q=db.prepare(text);return /^\s*SELECT/i.test(text)?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}};});db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const c={principal:{kind:'owner',ownerId:'fixture-owner',sessionId:'fixture-session',issuer:'https://issuer.invalid',subject:'fixture-subject',csrf:'fixture-csrf',expiresAtMs:expires,revoked:false},recipientScope:'fixture-recipient',authorityEpoch:1,recoveryEpoch:1,configRevision:1,requestNowMs:now,scopeExpiresAtMs:expires};
- const route=createBillsRoute({db:D1,box:await createPrivateRecordBox('ab'.repeat(32))},async()=>true,()=>NOW);let n=0;
+ const port={db:D1,box:await createPrivateRecordBox('ab'.repeat(32))},route=createBillsRoute(port,async()=>true,()=>NOW);let n=0;
  const call=async(method,suffix='',{match,content,raw}={})=>{const text=raw??(content===undefined?undefined:JSON.stringify({content})),r=await route(new Request('https://fixture.invalid/api/v1/library/bills'+suffix,{method,headers:{...(method==='GET'?{}:{'Idempotency-Key':'k'+n++}),...(match?{'If-Match':'"'+match+'"'}:{}),...(text===undefined?{}:{'Content-Type':'application/json'})},...(text===undefined?{}:{body:text})}),c,'fixture-correlation');return {status:r.status,text:await r.clone().text(),data:(await r.json()).data};};
- return {db,call,activate};
+ return {db,call,activate,port,c};
 }
 test('before its table exists nothing fails: the page and the homepage are told bills are not set up',async t=>{
  const {db,call,activate}=await fixture(t,false);
@@ -73,9 +76,9 @@ test('dates keep their month end and leap day, and paying late still moves by on
  a.equal(billsDocument(doc(bill('x','2027-02-30'))),null);
 });
 // Two tabs of the page, each with its own copy, over the real route.
-function tab(t,call,lose=()=>false,clock=()=>NOW){
+function tab(t,call,lose=()=>false,clock=()=>NOW,cut={}){
  const transport=async(url,init={})=>{const body=init.body?JSON.parse(init.body).content:undefined,match=init.headers?.['If-Match']?.replaceAll('"',''),r=await call(init.method??'GET',url.slice(BILLS_PATH.length),{match,content:body});if(lose(init.method??'GET'))throw new TypeError('no answer');return new Response(r.text,{status:r.status,headers:{'Content-Type':'application/json'}});};
- const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},bills=createBills(session,'tab',transport,clock);
+ const session={verifyFeature:async()=>{if(cut.now)throw new ReadError('unreached');return true;},invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},bills=createBills(session,'tab',transport,clock);
  t.after(()=>{bills.reading.cancel();bills.counts.cancel();});
  return {bills,async load(){bills.reading.load();for(let i=0;i<200&&bills.reading.getSnapshot().pending;i++)await new Promise(r=>setTimeout(r,5));},doc:()=>bills.reading.getSnapshot().data.content,phase:()=>bills.notice.getSnapshot().phase};
 }
@@ -88,18 +91,37 @@ test('Paid moves on by one date, and Undo puts the bill back exactly',async t=>{
  a.equal(await bills.undo(),true);a.deepEqual(now(),before);a.deepEqual((await call('GET')).data.content,before);
  a.equal(bills.notice.getSnapshot().undo,false,'an undo is not undone');a.equal(phase(),'saved');
 });
+test('the toast undoes the change it names, and goes once another change makes that impossible',async t=>{
+ toastStore.subscribe(()=>{})();t.after(toastStore.subscribe(()=>{}));const toasts=()=>toastStore.getSnapshot(),undo=()=>toasts().find(x=>x.action),until=async done=>{for(let i=0;i<200&&!done();i++)await new Promise(r=>setTimeout(r,5));a.ok(done());};
+ const {call}=await fixture(t),{bills,load,doc:now}=tab(t,call),other=tab(t,call),add=id=>bills.change(d=>model.put(d,bill(id,'2026-12-31')),()=>'Added '+id+'.'),names=()=>now().bills.map(b=>b.id);await load();
+ await add('rent');const second=add('water');a.equal(undo(),undefined,'not while the next change is being saved');await second;
+ a.deepEqual(toasts().filter(x=>x.action).map(x=>x.message),['Added water.']);
+ undo().action.run();await until(()=>toasts().some(x=>x.message==='Undone.'));a.deepEqual(names(),['rent']);a.equal(undo(),undefined,'an undo is not undone');
+ await add('power');await other.load();a.equal(await other.bills.change(d=>model.remove(d,'rent'),()=>'Deleted elsewhere.'),true);
+ const mine=toasts().find(x=>x.message==='Added power.');a.ok(mine);await load();a.equal(toasts().includes(mine),false,'changed elsewhere');a.deepEqual(names(),['power']);
+});
 test('an Undo that fails is offered again, and it applies once however often it is sent',async t=>{
  const {call}=await fixture(t);await call('POST','',{content:doc(bill('rent','2026-12-31'))});
- let status=0,late=null,now=NOW;const serve=async(method,...rest)=>{if(method==='GET'||!status)return call(method,...rest);if(status===504)late=()=>call(method,...rest);return {status,text:'{}'};},revision=async()=>(await call('GET')).data.revision;
- const {bills,load,doc:shown,phase}=tab(t,serve,undefined,()=>now),offered=()=>bills.notice.getSnapshot().undo;await load();const before=shown();
+ let status=0,late=null,now=0;t.mock.method(performance,'now',()=>now);const serve=async(method,...rest)=>{if(method==='GET'||!status)return call(method,...rest);if(status===504){now+=SETTLED_MS;late=()=>call(method,...rest);}return {status,text:'{}'};},revision=async()=>(await call('GET')).data.revision;
+ const {bills,load,doc:shown,phase}=tab(t,serve),offered=()=>bills.notice.getSnapshot().undo;await load();const before=shown();
  a.equal(await bills.change(d=>model.remove(d,'rent'),say),true);
  status=400;a.equal(await bills.undo(),false);a.deepEqual([phase(),offered(),shown().bills.length],['refused',true,0]);
- // No answer, and nothing stored after the wait. It arrives after all, before the second try.
+ // No answer, and nothing stored after the wait, which begins when the answer is given up and not when it was
+ // sent. It arrives after all, before the second try.
  status=504;const second=bills.undo();for(let i=0;i<200&&phase()!=='unconfirmed';i++)await new Promise(r=>setTimeout(r,5));a.equal(offered(),false,'not while it is open');
+ bills.check();for(let i=0;i<200&&phase()!=='unconfirmed';i++)await new Promise(r=>setTimeout(r,5));a.equal(phase(),'unconfirmed','too early to say that it was not saved');
  now+=SETTLED_MS;bills.check();a.equal(await second,false);a.deepEqual([phase(),offered()],['refused',true]);
  status=0;await late();a.equal(await revision(),3);a.equal(await bills.undo(),true);a.deepEqual([phase(),offered(),await revision()],['saved',false,3]);a.deepEqual(shown(),before);
  // A change that is not an Undo offers nothing when it fails.
  status=400;a.equal(await bills.change(d=>model.remove(d,'rent'),say),false);a.equal(offered(),false);
+});
+test('a dropped connection sends nothing and keeps the Undo that was offered',async t=>{
+ const {call}=await fixture(t);await call('POST','',{content:doc(bill('rent','2026-12-31'),bill('water','2027-01-05'))});
+ const writes=[],cut={now:false},serve=(method,...rest)=>{if(method!=='GET')writes.push(method);return call(method,...rest);},{bills,load,doc:shown}=tab(t,serve,undefined,undefined,cut),notice=()=>bills.notice.getSnapshot();
+ await load();const before=shown();a.equal(await bills.change(d=>model.remove(d,'rent'),say),true);
+ cut.now=true;a.equal(await bills.change(d=>model.skip(d,'water'),say),false);a.match(notice().text,/could not be reached, so that was not saved. Try again/);a.equal(notice().undo,true);
+ a.equal(await bills.undo(),false);a.match(notice().text,/not undone. Try again/);a.equal(notice().undo,true);a.equal(shown().bills.length,1);a.equal(writes.length,1);
+ cut.now=false;a.equal(await bills.undo(),true);a.deepEqual((await call('GET')).data.content,before);a.equal(writes.length,2);
 });
 test('an amount far outside what this bill has cost is questioned, and a normal change is not',()=>{
  const fixed=bill('x','2027-01-05',{amount:49900,paid:[['2026-12-05',49900,'2026-12-05']]}),power=bill('p','2027-01-05',{amount:null,paid:[90000,310000,120000,80000].map(paise=>['2026-12-05',paise,'2026-12-05'])});
@@ -137,4 +159,48 @@ test('amounts are read as paise, an edit keeps the date rule, and the old financ
  a.deepEqual(sum,{soon:50000,month:1720000/12,year:1720000,estimated:0,unknown:1});
  a.deepEqual([model.homeLine({week:3,late:1,decide:2}),model.homeLine({week:0,late:0,decide:1}),model.homeLine({week:0,late:0,decide:0})],['3 bills this week, 1 past its date','1 renewal to decide on',null]);
  const finance={id:'finance'},notes={id:'notes',additional:[{id:'bills'}]};a.deepEqual(withoutOldFinance([finance,notes]),[notes]);a.deepEqual(withoutOldFinance([finance]),[finance]);
+});
+// The Festivals page and the homepage on one device, over the real route beside the bills.
+function festivals(t,{port,c},route=createHiddenFestivalsRoute(port,async()=>true)){
+ const writes=[],net={answer:null,cut:false},send=(url,init)=>route(new Request('https://fixture.invalid'+url,{method:init.method,headers:init.headers,body:init.body}),c,'fixture-correlation');
+ const transport=async(url,init)=>{if(init.method==='GET')return send(url,init);writes.push(init.method);return net.answer?net.answer(()=>send(url,init)):send(url,init);};
+ const session={verifyFeature:async()=>{if(net.cut)throw new ReadError('unreached');return true;},invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},store=createHiddenFestivals(session,'device',transport),until=async done=>{for(let i=0;i<400&&!done();i++)await new Promise(r=>setTimeout(r,5));a.ok(done());};
+ const now=()=>store.getSnapshot(),shown=()=>[...now().hidden].sort();let loads=0;
+ return {writes,net,shown,now,set:store.set,until,async load(){const seen=now();store.load();loads++;await until(()=>now()!==seen&&(loads>1||now().state!=='loading'));await new Promise(r=>setTimeout(r,30));}};
+}
+const stored=async f=>(await (await createHiddenFestivalsRoute(f.port,async()=>true)(new Request('https://fixture.invalid/api/v1/library/festivals'),f.c,'x')).json()).data;
+test('hidden festivals: quick changes are all kept, for every year, and another device adds to them',async t=>{
+ const f=await fixture(t),phone=festivals(t,f),computer=festivals(t,f);await phone.load();await computer.load();
+ phone.set('yugadi',true);phone.set('christmas-2026',true);phone.set('onam',true);phone.set('onam',false);
+ a.deepEqual(phone.shown(),['christmas','yugadi'],'shown before any answer');
+ await phone.until(()=>phone.writes.length>1);await new Promise(r=>setTimeout(r,40));
+ a.deepEqual((await stored(f)).hidden,['christmas','yugadi']);
+ // The computer still has the empty list, and adds to the newer one instead of replacing it.
+ computer.set('kailpodh',true);await computer.until(()=>computer.shown().length===3);await new Promise(r=>setTimeout(r,40));
+ a.deepEqual((await stored(f)).hidden,['christmas','kailpodh','yugadi']);
+ await phone.load();phone.set('christmas',false);await new Promise(r=>setTimeout(r,40));a.deepEqual((await stored(f)).hidden,['kailpodh','yugadi']);
+ a.doesNotMatch(JSON.stringify(f.db.prepare('SELECT * FROM bill_record').all()),/yugadi/);
+});
+test('a festival that could not be saved goes back and says so, and a lost answer is looked for, not sent again',async t=>{
+ const f=await fixture(t),page=festivals(t,f);await page.load();
+ page.net.cut=true;page.set('yugadi',true);a.deepEqual(page.shown(),['yugadi']);await page.until(()=>page.now().failed.size===1);
+ a.deepEqual(page.shown(),[]);a.match(page.now().failed.get('yugadi'),/could not be reached/);a.equal(page.writes.length,0);page.net.cut=false;
+ page.net.answer=async go=>{await go();throw new TypeError('no answer');};page.set('yugadi',true);await new Promise(r=>setTimeout(r,60));
+ a.deepEqual([page.shown(),page.now().failed.size,page.writes.length],[['yugadi'],0,1],'it had been saved');
+ page.net.answer=async()=>{throw new TypeError('no answer');};page.set('onam',true);await page.until(()=>page.now().failed.size===1);
+ a.deepEqual([page.shown(),page.writes.length],[['yugadi'],2]);a.match(page.now().failed.get('onam'),/may not be saved/);
+ // Tried again without a connection: that save may still arrive, until a newer list shows that it cannot.
+ const again=async()=>{page.net.cut=true;page.set('onam',true);a.equal(page.now().failed.size,0);await page.until(()=>page.now().failed.size===1);page.net.cut=false;return page.now().failed.get('onam');};
+ a.match(await again(),/may not be saved/);
+ const other=festivals(t,f);await other.load();other.set('diwali',true);await new Promise(r=>setTimeout(r,60));await page.load();
+ a.equal(page.now().failed.get('onam'),'Not saved. Try again.','the newer list settles it');
+ a.match(await again(),/^Not saved: the server could not be reached/);a.equal(page.writes.length,2);
+});
+test('hidden festivals and bills share a table without touching each other, and an older server only refuses the list',async t=>{
+ const f=await fixture(t),page=festivals(t,f);await page.load();page.set('yugadi',true);await page.until(()=>page.writes.length===1);await new Promise(r=>setTimeout(r,40));
+ a.deepEqual((await f.call('GET')).data,{available:true,revision:null,content:null});a.deepEqual((await f.call('GET','/summary')).data,{week:0,late:0,decide:0});
+ a.equal((await f.call('POST','',{content:doc(bill('rent','2026-12-31'))})).status,201,'the first bill after a hidden festival');
+ a.deepEqual((await stored(f)).hidden,['yugadi']);
+ const older=festivals(t,f,createLibraryRoute(f.port,async()=>true));await older.load();a.equal(older.now().state,'retrying');older.set('onam',true);a.deepEqual([older.shown(),older.writes.length],[[],0]);
+ const bare=festivals(t,await fixture(t,false));await bare.load();a.equal(bare.now().state,'unavailable');
 });

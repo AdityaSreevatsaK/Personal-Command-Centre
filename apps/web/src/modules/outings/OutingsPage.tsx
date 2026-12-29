@@ -1,10 +1,14 @@
 import React,{useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {isFullDate,OUTING_KINDS,OUTING_LIMITS,type Outing,type OutingItem,type OutingKind} from '../../../../../packages/shared-core/outings';
 import {plural,rupees} from '../bills/bills-model';
+import {dismissToast,showProblem} from '../../core/toast-store';
+import {useToday} from '../../core/use-today';
+import {useWorthSaying} from '../../core/use-worth-saying';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {SectionIcon} from '../workspace/SectionIcon';
 import {failureReason,staleNotice} from '../workspace/resilient-read';
-import {useRouteFocus} from '../workspace/route-focus';
+import {navigate,useRouteFocus} from '../workspace/route-focus';
+import {workspaceHref} from '../workspace/workspace-navigation';
 import {AGAIN,dateText,dayOf,foundIn,groupOutings,isAhead,isOnNow,isReadable,KINDS,lengthOf,matches,monthOf,MONTHS,shortMonth,shownYear,sortOutings,spanText,summary,untilText,weekday,yearOf,type SavedOuting,type Sorted} from './outings-model';
 import {Chevron,OutingFormPanel,type FormView} from './OutingForm';
 import {draftChanged,type Outings,type OutingsNotice} from './outings-client';
@@ -65,18 +69,26 @@ function Timeline({list,drawn,ahead,years,year,filter,choose,showAll,row}:{list:
   {drawn.length<list.length&&<div className="wellness-actions out-middle"><button type="button" onClick={()=>{showAll();row.focus('out-open-'+list[drawn.length]!.id);}}>Show {list.length-drawn.length} more</button></div>}
   {!filtered&&earlier!==undefined&&<div className="wellness-actions out-middle"><button type="button" onClick={()=>{choose({year:earlier});row.focus('out-show-year');}}>Show {earlier}</button></div>}</div>;
 }
+const PROBLEMS:readonly OutingsNotice['phase'][]=['refused','full','changed','unconfirmed'];
+// Everything but a success, which is a toast. A save that is over in a moment is not mentioned.
 function Notice({outings,notice:{phase,text,undo},onClosed}:{outings:Outings;notice:OutingsNotice;onClosed:()=>void}){
- return <div className="bill-notice" data-phase={phase}><p role="status">{text}</p>
-  {undo&&<button type="button" id="out-undo" onClick={outings.undo}>Undo</button>}{phase==='unconfirmed'&&<button type="button" id="out-check" onClick={outings.check}>Check now</button>}
-  {['saved','refused','full','changed'].includes(phase)&&<button type="button" className="bill-dismiss" aria-label="Dismiss" onClick={()=>{outings.dismiss();onClosed();}}>×</button>}</div>;
+ const slow=useWorthSaying(phase!=='sending',false,700),shown=phase==='checking'||slow||PROBLEMS.includes(phase);
+ return <div className="wellness-notice bill-notice" data-phase={phase} data-empty={!shown}><p role="status">{shown?text:''}</p>{shown&&<>
+  {undo&&<button type="button" id="out-undo" onClick={outings.undo}>Undo</button>}{phase==='unconfirmed'&&<button type="button" id="out-check" className="wellness-primary" onClick={outings.check}>Check now</button>}
+  {['refused','full','changed'].includes(phase)&&<button type="button" onClick={()=>{outings.dismiss();onClosed();}}>Close</button>}</>}</div>;
 }
 const closed:FormView={more:false,errors:new Map(),waiting:false};
 const hasMore=({end,who,paise,again,note,places,details}:Outing)=>!!(end||who||paise!==null||again||note||places.length||details.length);
 export function OutingsPage({outings}:{outings:Outings}){
  const reading=useSyncExternalStore(outings.reading.subscribe,outings.reading.getSnapshot),{draft,notice,done}=useSyncExternalStore(outings.editing.subscribe,outings.editing.getSnapshot),{active}=useRouteFocus();
- const [today,setToday]=useState(outings.today),[filter,setFilter]=useState<Filter>({year:null,...unfiltered}),[open,setOpen]=useState<string|null>(null),[asking,setAsking]=useState<string|null>(null),[fresh,setFresh]=useState<string|null>(null),[view,setView]=useState<FormView>(closed),[all,setAll]=useState('');
+ const today=useToday(),[filter,setFilter]=useState<Filter>({year:null,...unfiltered}),[open,setOpen]=useState<string|null>(null),[asking,setAsking]=useState<string|null>(null),[fresh,setFresh]=useState<string|null>(null),[view,setView]=useState<FormView>(closed),[all,setAll]=useState('');
  // Each visit reads again, so a change made on another device is seen.
- useEffect(()=>{if(!active)return;setToday(outings.today());outings.reading.load();const timer=setInterval(()=>setToday(outings.today()),60000);return()=>{clearInterval(timer);outings.reading.cancel();};},[outings,active]);
+ useEffect(()=>{if(!active)return;outings.reading.load();return()=>outings.reading.cancel();},[outings,active]);
+ // Undo can be pressed on any page. If it fails there, or a save does, a toast leads back to the message here.
+ useEffect(()=>{
+  if(active||!PROBLEMS.includes(notice.phase))return;
+  const id=showProblem('Outings: '+notice.text,{label:'Open Outings',run:()=>navigate(workspaceHref('outings')!)});return()=>dismissToast(id);
+ },[active,notice]);
  // A control that has just been used may be gone, so focus moves only once its new place is drawn.
  const target=useRef<Readonly<{id:string;show:boolean}>|null>(null),[,redraw]=useState(0);
  const focus=(id:string,show=false)=>{target.current={id,show};redraw(n=>n+1);};
@@ -86,19 +98,22 @@ export function OutingsPage({outings}:{outings:Outings}){
   if(wanted.show)element?.closest('.out-card')?.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
  });
  const choose=(change:Partial<Filter>)=>{setFilter(now=>({...now,...change}));if(change.kind===undefined){setOpen(null);setAsking(null);}};
- // A finished change is shown where it now belongs, whatever was filtered before.
- const items=reading.data?.items??[],seen=useRef(done);
+ // A finished change is shown where it now belongs, whatever was filtered before. The toast can undo one while
+ // the next is being typed, or from another page: then nothing moves, and the field in use gets its focus back.
+ const items=reading.data?.items??[],seen=useRef(done),field=useRef<HTMLElement|null>(null);
  useEffect(()=>{
   if(!done||seen.current===done)return;seen.current=done;
   const item=items.find(x=>x.id===done.id),saved=item&&isReadable(item)?item:null;
   setAsking(null);setView(now=>done.did==='another'?{...closed,more:now.more}:done.did==='saved'?closed:now);setFresh(saved?.id??null);
+  if(done.did==='undone'&&draft){if(document.activeElement===document.body)field.current?.focus({preventScroll:true});return;}
   if(done.did!=='another')setOpen(now=>saved&&done.did==='saved'&&now===saved.id?now:null);
   if(saved&&!isAhead(saved.content.date,today)){const {date,kind}=saved.content;setFilter(now=>({year:yearOf(date),month:now.month===monthOf(date)?now.month:null,kind:now.kind===kind?kind:null,query:matches(saved,now.query)?now.query:''}));}
+  if(!active)return;
   if(done.did==='another')focus('out-title');else if(saved)focus('out-open-'+saved.id,true);else focus('out-top');
  });
  // While a change is on its way the form is switched off, which drops the focus. It comes back with the answer.
  const {phase}=notice;
- useEffect(()=>{if(document.activeElement!==document.body)return;if(phase==='unconfirmed')focus('out-check');else if(notice.undo&&phase!=='saved')focus('out-undo');else if(draft&&['refused','full','changed'].includes(phase))focus('out-save');},[phase]);
+ useEffect(()=>{if(!active||document.activeElement!==document.body)return;if(phase==='unconfirmed')focus('out-check');else if(notice.undo&&phase!=='saved')focus('out-undo');else if(draft&&['refused','full','changed'].includes(phase))focus('out-save');},[phase]);
  const {data,pending,failure}=reading;
  if(!data)return <div className="wellness"><div className="wellness-panel wellness-loading"><p role="status">{pending?failure?'Still trying to load your outings…':'Loading your outings…':'Your outings couldn’t be loaded: '+failureReason(failure??'failed')+'.'}</p>{!pending&&<button type="button" onClick={outings.reading.load}>Try again</button>}</div></div>;
  if(!data.available&&!draft)return <div className="wellness bills outings"><div className="wellness-head"><div><h2>Outings</h2></div></div><div className="wellness-panel wellness-empty"><h3>Not set up yet</h3><p role="status">Outings are not switched on for this site, so nothing is loaded or saved here. The rest of Taiyou Home works as usual.</p><button type="button" disabled={pending} onClick={outings.reading.load}>Check again</button></div></div>;
@@ -114,7 +129,7 @@ export function OutingsPage({outings}:{outings:Outings}){
  // The form stands in the row it edits, or at the top when that row is not on screen.
  const visible=[...soon,...drawn].some(x=>edits(x.id));
  const add=<button type="button" id="out-add" className="wellness-primary" disabled={blocked} onClick={()=>start(outings.add,false)}>Add an outing</button>;
- return <div className="wellness bills outings"><div className="wellness-head"><div><h2 id="out-top" tabIndex={-1}>Outings</h2><p>{empty||unreadable>0&&!sorted.done.length?'':summary(sorted,today)}</p></div>{!draft&&!empty&&add}</div>
+ return <div className="wellness bills outings" onFocus={({target})=>{if(target.closest('.out-form'))field.current=target;}}><div className="wellness-head"><div><h2 id="out-top" tabIndex={-1}>Outings</h2><p>{empty||unreadable>0&&!sorted.done.length?'':summary(sorted,today)}</p></div>{!draft&&!empty&&add}</div>
   <Notice outings={outings} notice={notice} onClosed={()=>focus('out-top')}/>
   {stale&&failure&&<div className="wellness-notice"><p role="status">{stale}</p>{!pending&&<button type="button" onClick={outings.reading.load}>Try again</button>}</div>}
   {unreadable>0&&<div className="wellness-notice"><p role="alert">{plural(unreadable,'saved outing')} can’t be opened. {unreadable===1?'It doesn’t':'They don’t'} open with this site’s current encryption key, or a newer version of the app saved {unreadable===1?'it':'them'}. Nothing has been deleted.</p></div>}

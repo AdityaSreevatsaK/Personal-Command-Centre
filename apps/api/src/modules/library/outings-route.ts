@@ -6,7 +6,7 @@ import {createPrivateRecordStore,type RecordStamp,type RecordWrite} from '../../
 import {OUTINGS_PATH,OUTING_LIMITS,outingContent} from '../../../../../packages/shared-core/outings';
 import {parseIfMatch,type ErrorCode} from '../../../../../packages/shared-core/contracts';
 import {isLibraryId,isWriteKey} from '../../../../../packages/shared-core/private-library';
-import {BadInput,body,fail,ok,REQUEST_MS,type LibraryPort} from './library-route';
+import {answer,BadInput,body,fail,ok,REQUEST_MS,type LibraryPort} from './library-route';
 const kind='outing';
 export const isOutingsPath=(path:string)=>path===OUTINGS_PATH||path.startsWith(OUTINGS_PATH+'/');
 const stamped=({id,revision}:RecordStamp)=>({id,revision});
@@ -40,13 +40,14 @@ export function createOutingsRoute(port:LibraryPort|null,current:(r:Request,c:Ap
    if(r.method==='GET'){
     const part=range(url);if(!part)return fail('INVALID_INPUT',id);
     const {after,until}=part;
-    // Without the key or the table there is nothing to read, which is not a failure. A later
-    // page follows one that was read, so it does not look for the table again.
-    if(!store||after===null&&!await store.ready())return await reply({available:false});
-    const page=await store.list(c,kind,after,deadline,until);
-    // A record that opens but is not an outing this release knows is reported, not guessed at.
-    const items=page.items.map(({id,revision,value})=>({id,revision,content:value===null?null:outingContent(value)}));
-    return await reply({available:true,items,nextCursor:page.nextCursor,marks:after===null&&page.nextCursor!==null?await store.marks(c,kind,deadline):[]});
+    // Without the key or the table there is nothing to read, which is not a failure.
+    if(!store)return await reply({available:false});
+    return await answer(store,c,deadline,async()=>{
+     const page=await store.list(c,kind,after,deadline,until);
+     // A record that opens but is not an outing this release knows is reported, not guessed at.
+     const items=page.items.map(({id,revision,value})=>({id,revision,content:value===null?null:outingContent(value)}));
+     return ok({available:true,items,nextCursor:page.nextCursor,marks:after===null&&page.nextCursor!==null?await store.marks(c,kind,deadline):[]});
+    });
    }
    if(url.search)return fail('INVALID_INPUT',id);
    if(!store)return fail('UNAVAILABLE',id);

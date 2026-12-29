@@ -14,6 +14,8 @@ export const dayAfter=(date:string,days=1)=>plannerToday(Date.parse(date+'T12:00
 // `choices` holds 'tomorrow', 'later', 'drop' or a date. `firsts` holds each day's first task.
 export type EveningMemory=Readonly<{date:string;state:'open'|'skipped'|'closed';choices:Readonly<Record<string,string>>;firsts:Readonly<Record<string,string>>}>;
 const EVENING_KEY='pcc.home.evening.v1';
+// The memory names no person, so signing out removes it: the next one on this browser starts with an open day.
+export function forgetEvening(storage:()=>Readonly<{removeItem:(key:string)=>void}>=()=>localStorage){try{storage().removeItem(EVENING_KEY);}catch{/* nothing was kept */}}
 const opaque=(x:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(x),validChoice=(x:unknown)=>x==='tomorrow'||x==='later'||x==='drop'||typeof x==='string'&&validPlannerDate(x);
 const entries=(x:unknown,valid:(key:string,value:unknown)=>boolean):Record<string,string>=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).filter(([key,value])=>valid(key,value)).slice(0,400)) as Record<string,string>:{};
 // Another day's choices are forgotten. A first task lasts until its own day is over.
@@ -22,6 +24,8 @@ export function parseEvening(raw:string|null,today:string):EveningMemory{
  const same=x.date===today,firsts=entries(x.firsts,(date,id)=>validPlannerDate(date)&&date>=today&&typeof id==='string'&&opaque(id));
  return {date:today,state:same&&(x.state==='closed'||x.state==='skipped')?x.state:'open',choices:same?entries(x.choices,(id,choice)=>opaque(id)&&validChoice(choice)):{},firsts};
 }
+// The homepage shows the days ahead only while the card that can open the day again is there too.
+export const dayClosed=({date,state}:EveningMemory,now:number)=>state==='closed'&&date===plannerToday(now)&&eveningOffered(now);
 export type OpenTask=Detail&Readonly<{due:string}>;
 // The one change a choice stands for, or null when it cannot be made. A repeating task
 // always needs a date, and is not moved when that would change its later dates.
@@ -35,11 +39,11 @@ export function closingStep(task:OpenTask,choice:string|undefined,today:string):
 }
 // `choice` is null when the planner turned out to hold something else.
 export type SavedChoice=Readonly<{task:OpenTask;choice:string|null}>;
-export type EveningState=Readonly<{memory:EveningMemory;list:'idle'|'loading'|'failed'|'ready';left:readonly OpenTask[];ahead:readonly OpenTask[];goals:number;saved:readonly SavedChoice[];saving:boolean;stopped:Readonly<{id:string|null;title:string;reason:Exclude<TaskOutcome,'saved'>|'lost'}>|null}>;
+export type EveningState=Readonly<{memory:EveningMemory;list:'idle'|'loading'|'failed'|'ready';left:readonly OpenTask[];ahead:readonly OpenTask[];goals:number;saved:readonly SavedChoice[];saving:boolean;stopped:Readonly<{id:string|null;title:string;reason:Exclude<TaskOutcome,'saved'>|'lost'|'unsure'}>|null}>;
 export type EveningClose=Store<EveningState>&Readonly<{
  // Moves to a new day at midnight, and otherwise does nothing.
  turn:()=>void;open:()=>Promise<void>;choose:(id:string,choice:string|null)=>void;save:()=>Promise<void>;check:()=>Promise<void>;restore:(id:string)=>Promise<void>;
- first:(id:string|null)=>void;finish:(state:'closed'|'skipped')=>void;
+ first:(id:string|null)=>void;finish:(state:EveningMemory['state'])=>void;
 }>;
 type Storage=Readonly<{getItem:(key:string)=>string|null;setItem:(key:string,value:string)=>void}>;
 export const waitingChoices=({left,memory}:Pick<EveningState,'left'|'memory'>)=>left.filter(task=>closingStep(task,memory.choices[task.id],memory.date)!==null);
@@ -77,7 +81,7 @@ export function createEveningClose(actions:TaskActions,storage:()=>Storage=()=>l
  }
  async function change(task:OpenTask,step:TaskStep,done:()=>void):Promise<TaskOutcome>{
   const outcome=await actions.send(task,step,true);
-  if(outcome==='saved')done();else{landed=outcome==='unconfirmed'?done:null;set({stopped:{id:task.id,title:task.title,reason:outcome}});}
+  if(outcome==='saved')done();else{landed=outcome==='unconfirmed'?done:null;set({stopped:{id:task.id,title:task.title,reason:outcome==='refused'&&actions.getSnapshot().unknown?'unsure':outcome}});}
   return outcome;
  }
  // One at a time, in the order shown, and nothing after the first that is not confirmed.
@@ -117,6 +121,6 @@ export function createEveningClose(actions:TaskActions,storage:()=>Storage=()=>l
    if(get().saving||get().list==='loading'||landed&&actions.getSnapshot().phase!=='idle')return;
    landed=null;set({stopped:null});await load();
   },
-  finish:(state:'closed'|'skipped')=>remember({state})
+  finish:(state:EveningMemory['state'])=>remember({state})
  });
 }

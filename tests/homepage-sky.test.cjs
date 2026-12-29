@@ -1,5 +1,8 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-const {groupFestivalYear,festivalLeave,festivalTitle}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
+const {festivalHref,groupFestivalYear,festivalEnglish,festivalLeave,festivalMatches,festivalTitle,hidingKey,homepageFestivals}=require('../.build/apps/web/src/modules/intelligence/festival-year-model.js');
+const {festivalKey,hiddenFestivals}=require('../.build/packages/shared-core/hidden-festivals.js');
+const {KANNADA_FESTIVAL_NAMES}=require('../.build/apps/web/src/modules/intelligence/festival-names.js');
+const {festivalList,resolveWorkspaceRoute}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
 const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
 const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
 const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
@@ -49,9 +52,23 @@ test('the festival card lists Hindu festivals only: the next of any size, then m
  assert.deepEqual(card(reviewed,ist('2026-12-23','23:59')),[['datta-jayanti-2026',0],['makara-sankranti',23],['maha-shivaratri',73]]);
  assert.deepEqual(card(reviewed,ist('2026-12-24','00:00')),[['ellu-amavasya',14],['makara-sankranti',22],['maha-shivaratri',72]]);
  // The leave row for Ugadi never leads or repeats the festival, and another religion's never joins a shared day.
- assert.deepEqual(card([festival('ugadi-holiday','2027-04-07'),festival('good-friday','2027-04-07'),festival('huttari','2027-04-07'),festival('yugadi','2027-04-07')],now),[['yugadi',87,'huttari']]);
+ assert.deepEqual(card([festival('ugadi-holiday','2027-04-07'),festival('good-friday','2027-04-07'),festival('huttari','2027-04-07'),festival('yugadi','2027-04-07')],now),[['yugadi',87,'ಹುತ್ತರಿ ಹಬ್ಬ']]);
  assert.deepEqual(card([festival('christmas','2027-12-25'),festival('republic-day','2027-01-26')],now),[]);});
-test('next festival counts IST days and skips past rows',()=>{const rows=[festival('ratha-saptami','2027-01-12'),festival('madhva-navami','2027-01-13'),festival('makara-sankranti','2027-01-15')],at=when=>upcomingFestivals(view(null,'fresh',rows),when);let r=at(now)[0];assert.equal(r.festival.id,'ratha-saptami');assert.equal(r.days,2);r=at(now)[1];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.title,'Makara Sankranti');assert.equal(r.days,5);r=at(ist('2027-01-15','00:01'));assert.equal(r.length,1);assert.equal(r[0].festival.id,'makara-sankranti');assert.equal(r[0].days,0);assert.equal(at(ist('2027-01-16','00:01')).length,0);});
+test('a hidden festival leaves the homepage in every year, with its leave row and without its neighbours',()=>{const reviewed=reviewedKarnatakaCalendar(ist('2026-12-24','09:00')),card=(rows,at,...hidden)=>upcomingFestivals(view(null,'fresh',rows),at,3,new Set(hidden)).map(f=>[f.festival.id,...f.sameDay]),names=(date,...hidden)=>homepageFestivals(reviewed,new Set(hidden)).filter(e=>e.date===date).map(e=>e.id);
+ assert.deepEqual(card(reviewed,ist('2026-12-23','09:00'),'datta-jayanti','makara-sankranti'),[['ellu-amavasya'],['maha-shivaratri'],['holi-colours']]);
+ assert.deepEqual([names('2027-04-07'),names('2027-04-07','yugadi')],[['yugadi'],[]]);
+ // The holiday for these two is the day after, under an id of its own. It goes and comes back with the festival, and other festivals on both days stay.
+ for(const [festival,holiday,day,after,others] of [['deepavali-observance','deepavali','2027-10-29','2027-10-30',['bali-padyami']],['dasara-observance','vijaya-dashami','2027-10-09','2027-10-10',['mahanavami']]]){
+  const both=(...hidden)=>[...names(day,...hidden),...names(after,...hidden)].sort(),row=id=>reviewed.find(e=>e.id===id);
+  assert.deepEqual(both(),[festival,holiday,...others].sort());assert.deepEqual(both(festival),others);
+  assert.deepEqual([festival,holiday,...others].map(id=>hidingKey(row(id),reviewed)),[festival,festival,...others]);
+ }
+ // Datta Jayanti comes back a year later under another id. The next festival on a shared day takes the lead.
+ assert.deepEqual(['datta-jayanti-2026','datta-jayanti'].map(festivalKey),['datta-jayanti','datta-jayanti']);assert.equal(reviewed.filter(e=>festivalKey(e.id)==='datta-jayanti').length,2);assert.equal(homepageFestivals(reviewed,new Set(['datta-jayanti'])).some(e=>e.id.startsWith('datta')),false);
+ const shared=[festival('yugadi','2027-04-07'),festival('huttari','2027-04-07')];assert.deepEqual([card(shared,now,'yugadi'),card(shared,now,'huttari'),card(shared,now,'yugadi','huttari')],[[['huttari']],[['yugadi']],[]]);
+ // Dates of one festival share a name, and every id can be saved.
+ const keys=[...new Set(reviewed.map(e=>festivalKey(e.id)))];assert.equal(hiddenFestivals(keys)?.length,keys.length);for(const key of keys)assert.equal(new Set(reviewed.filter(e=>festivalKey(e.id)===key).map(festivalTitle)).size,1,key);});
+test('next festival counts IST days and skips past rows',()=>{const rows=[festival('ratha-saptami','2027-01-12'),festival('madhva-navami','2027-01-13'),festival('makara-sankranti','2027-01-15')],at=when=>upcomingFestivals(view(null,'fresh',rows),when);let r=at(now)[0];assert.equal(r.festival.id,'ratha-saptami');assert.equal(r.days,2);r=at(now)[1];assert.equal(r.festival.id,'makara-sankranti');assert.equal(r.title,'ಮಕರ ಸಂಕ್ರಾಂತಿ');assert.equal(r.days,5);r=at(ist('2027-01-15','00:01'));assert.equal(r.length,1);assert.equal(r[0].festival.id,'makara-sankranti');assert.equal(r[0].days,0);assert.equal(at(ist('2027-01-16','00:01')).length,0);});
 test('the festival card names the full date and adds only a different year',()=>{assert.equal(festivalDay('2027-01-15',now),'Friday, 15 January');assert.equal(festivalDay('2027-01-15',ist('2026-12-23','08:00')),'Friday, 15 January 2027');assert.deepEqual([0,1,23].map(countdown),['Today','Tomorrow','in 23 days']);});
 const settled=async(store,done=x=>!x.pending)=>{while(!done(store.getSnapshot()))await new Promise(next=>{const stop=store.subscribe(()=>{stop();next();});});return store.getSnapshot();};
 test('a failed summary retries within its budget and keeps the last good value labelled',async()=>{
@@ -66,12 +83,12 @@ test('a failed summary retries within its budget and keeps the last good value l
 test('due news is fetched once per window, never in a loop, and is never called retained',async()=>{
  const sources=['ht-india','ht-world','ht-technology'],none={freshness:{status:'unavailable',observedAt:null},coverage:'unknown',data:null};
  const empty=nextAttemptAt=>({version:2,briefing:none,calendar:none,sources:sources.map(source=>({source,status:'unavailable',observedAt:null,nextAttemptAt}))});
- let posts=0,saved=empty(null);const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'csrf',subscribe:()=>()=>{}};
- const news=createPublicNews(session,'instance',async(_path,init)=>{if(init.method==='POST'){posts++;assert.equal(init.headers['X-CSRF-Token'],'csrf');return new Response(null,{status:503});}return Response.json({ok:true,data:saved});});
+ let posts=0,pressed=0,saved=empty(null);const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'csrf',subscribe:()=>()=>{}};
+ const news=createPublicNews(session,'instance',async(_path,init)=>{if(init.method==='POST'){posts++;if(init.headers['X-PCC-News-Pressed']==='1')pressed++;assert.equal(init.headers['X-CSRF-Token'],'csrf');return new Response(null,{status:503});}return Response.json({ok:true,data:saved});});
  news.open();await settled(news.briefing);news.refreshIfDue();news.refreshIfDue();assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Fetching them now/);
  await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.open();await settled(news.briefing);news.refreshIfDue();news.resume();assert.equal(news.briefing.getSnapshot().pending,false);assert.equal(posts,1);
  const {result}=news.refreshing.getSnapshot(),view=news.briefing.getSnapshot().data;assert.deepEqual(result,{ok:false,failure:'declined'});assert.equal(newsNotice(view,{running:false,automatic:true,result},Date.now()),'Couldn’t fetch headlines: the server declined the request. Nothing is saved yet.');
- assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,automatic:true,result:{ok:true,claimed:3,published:0}},now),/tried but returned no headlines\. The feeds can be tried again after/);
+ assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,automatic:true,result:{ok:true,claimed:3,published:0}},now),/tried but returned no headlines\.$/);
  // Saved but older than the interval: refreshed once in the background and silent on failure.
  const observedAt=new Date(Date.now()-10*3600000).toISOString(),title='Synthetic court orders survey',date=new Date(Date.parse(observedAt)+19800000).toISOString().slice(0,10);
  const older=nextAttemptAt=>({...empty(null),sources:sources.map(source=>({source,status:'stale',observedAt,nextAttemptAt})),briefing:{freshness:{status:'stale',observedAt},coverage:'partial',data:{categories:Object.fromEntries(['karnataka','national','international','economy','technology','ai_ml','sport'].map(d=>[d,d==='national'?'partial':'unknown'])),items:[{id:'ht:101797829934101',source:'ht-india',title,category:'national',date,dateKind:'published',publisher:'Hindustan Times',url:'https://www.hindustantimes.com/india-news/story-101797829934101.html',kind:'publisher_headline',observedAt,acquisition:'feed'}]}}});
@@ -80,8 +97,9 @@ test('due news is fetched once per window, never in a loop, and is never called 
  await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.refreshIfDue();news.resume();assert.equal(posts,2);assert.equal(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),null);
  // A recorded attempt opens a new window; one still closed starts nothing.
  saved=older(new Date(Date.now()+3600000).toISOString());news.open();await settled(news.briefing);news.refreshIfDue();assert.equal(posts,2);
- saved=older(new Date(Date.now()-1000).toISOString());news.open();await settled(news.briefing);news.refreshIfDue();await settled(news.refreshing,x=>!x.running);assert.equal(posts,3);
- news.refresh();assert.equal(news.refreshing.getSnapshot().running,true,'manual refresh always works');await settled(news.refreshing,x=>!x.running);assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Couldn’t refresh/);
+ saved=older(new Date(Date.now()-1000).toISOString());news.open();await settled(news.briefing);news.refreshIfDue();await settled(news.refreshing,x=>!x.running);assert.deepEqual([posts,pressed],[3,0],'no automatic refresh counts as a press');
+ news.refresh();assert.equal(news.refreshing.getSnapshot().running,true,'manual refresh always works');await settled(news.refreshing,x=>!x.running);assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Couldn’t refresh/);assert.deepEqual([posts,pressed],[4,1]);
+ assert.match(newsNotice(saved,{running:false,automatic:false,result:{ok:true,claimed:0,published:0}},Date.now()),/^The feeds were checked less than five minutes ago\. Showing headlines saved [^.]+\.$/);
 });
 const {homeTopStories}=require('../.build/apps/web/src/modules/intelligence/public-intelligence-model.js');
 const {importFeed,importReaderSnapshot,readerSnapshot,readerFeedUrls,fetchReaderGroup,readerHeadlineLink,readerImage}=require('../.build/apps/api/src/modules/intelligence/upstream/public-feeds.js');
@@ -119,7 +137,6 @@ test('a reader group merges its feeds, needs its primary one and accepts only it
  assert.equal(await read({}),null);assert.equal(readerImage('ht-technology',picture.replace('th-i.thgim.com','th-i.thgim.com.evil.example')),null);
 });
 const {quickAddCommand,createQuickAdd}=require('../.build/apps/web/src/modules/productivity/quick-add.js');
-const {weekAhead}=require('../.build/apps/web/src/modules/workspace/home-week.js');
 test('quick add dates are whole IST days and never in the past',()=>{
  const late=ist('2027-01-10','23:59'),due=(choice,picked,at=late)=>quickAddCommand(' Water plants ',choice,picked??'',at)?.due;
  assert.equal(due('today'),'2027-01-10T18:29:59.999Z');assert.equal(due('today','',late+60000),'2027-01-11T18:29:59.999Z');assert.equal(due('tomorrow'),'2027-01-11T18:29:59.999Z');
@@ -135,12 +152,6 @@ test('an uncertain quick add is only ever checked with its original key, never s
  found=true;const done=await run(quick.check);assert.equal(done.phase,'idle');assert.equal(done.saved,1);assert.deepEqual(checks,['key-1','key-1']);
  fail='';quick.submit(form);quick.submit(form);await run(()=>{});assert.equal(keys.length,3,'a double click sends one task');
 });
-test('the week strip counts every deadline it cannot place',()=>{
- const item=(id,due)=>({kind:'task',id,title:id,due,priority:'normal'}),data={today:{total:1,items:[item('a','2027-01-10T18:29:59.999Z')]},upcoming:{total:9,items:[item('b','2027-01-10T18:30:00.000Z'),item('c','2027-02-01T10:00:00.000Z')]}};
- const week=weekAhead(data,[{id:'f',title:'F',date:'2027-01-15'}],now);assert.equal(week.days.length,7);assert.equal(week.days[0].items[0].id,'a');assert.equal(week.days[1].items[0].id,'b');assert.equal(week.days[5].festivals.length,1);assert.equal(week.beyond,8);assert.equal(week.empty,false);
- // Minor reviewed dates belong in the strip as much as major festivals.
- const today=weekAhead(null,reviewedKarnatakaCalendar(ist('2026-12-23','09:00')),ist('2026-12-23','09:00')).days[0];assert.deepEqual(today.festivals.map(x=>x.title),['Dattatreya Jayanti']);
-});
 test('major festivals start at the current IST month and keep earlier dates apart',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),ids=months=>months.flatMap(m=>m.rows.map(e=>e.id));
  let y=groupFestivalYear(rows,'major',ist('2027-01-01','00:30'));assert.deepEqual(ids(y.earlier),['vaikuntha-ekadashi-2026','hanumad-vrata-2026','christmas-2026']);assert.equal(y.upcoming[0].month,'2027-01');assert.equal(y.nextId,'makara-sankranti');
  for(const id of ['ramzan-holiday','good-friday','eid-milad','christmas'])assert.ok(ids(y.upcoming).includes(id),id);for(const id of ['republic-day','ugadi-holiday','ratha-saptami'])assert.ok(!ids(y.upcoming).includes(id),id);
@@ -151,12 +162,25 @@ test('holiday tags are short and untagged government dates stay in the holiday l
  for(const id of ['christmas','onam','yugadi','madhva-navami','kailpodh'])assert.ok(ids.includes(id),id);
  assert.deepEqual(['republic-day','madhva-navami','christmas'].map(id=>festivalLeave(row(id),'all')),['General holiday','Restricted holiday',null]);
  assert.deepEqual(['republic-day','madhva-navami'].map(id=>festivalLeave(row(id),'holiday')),[null,'Restricted holiday']);
- assert.equal(festivalTitle(row('ugadi-holiday')),'Ugadi');});
+ assert.equal(festivalEnglish(row('ugadi-holiday')),'Ugadi');
+ // Leave under the festival's own name is one row that keeps both facts, and no date is named twice.
+ for(const filter of ['holiday','hindu','all']){const {earlier,upcoming}=groupFestivalYear(rows,filter,now),all=[...earlier,...upcoming].flatMap(m=>m.rows),april=all.filter(e=>e.date==='2027-04-07');
+  assert.deepEqual(april.map(e=>[e.id,e.kind,e.sources.length,festivalLeave(e,'all')]),[['yugadi','public_holiday',3,'General holiday']],filter);assert.equal(new Set(all.map(e=>e.date+festivalTitle(e))).size,all.length);}});
+test('a festival link opens the list of its own kind, and that list holds the festival',()=>{const now=ist('2027-01-01','00:30'),rows=reviewedKarnatakaCalendar(now),row=id=>rows.find(e=>e.id===id);
+ assert.deepEqual(['makara-sankranti','republic-day','christmas'].map(id=>festivalHref(row(id))),['/festivals/hindu/day/2027-01-15','/festivals/holidays/day/2027-01-26','/festivals/other/day/2027-12-25']);
+ for(const e of rows){const {focus}=resolveWorkspaceRoute({pathname:festivalHref(e),hash:''},['calendar']),{earlier,upcoming}=groupFestivalYear(rows,festivalList(focus),now);
+  assert.ok([...earlier,...upcoming].some(m=>m.rows.some(x=>x.date===focus.date&&festivalTitle(x)===festivalTitle(e))),e.id);}});
+test('every Hindu festival is named in Kannada, and of the other dates only four leave rows',()=>{const rows=reviewedKarnatakaCalendar(ist('2027-01-01','00:30')),hindu=rows.filter(e=>festivalMatches(e,'hindu'));
+ assert.deepEqual([...KANNADA_FESTIVAL_NAMES.keys()].sort(),[...hindu.map(e=>e.id),'ugadi-holiday','mahanavami','vijaya-dashami','deepavali'].sort());
+ // Kannada words only, and one name for two festivals only when they are a year apart.
+ for(const [id,name] of KANNADA_FESTIVAL_NAMES)assert.match(name,/^[\u0C80-\u0CFF]+(,? [\u0C80-\u0CFF]+)*$/,id);
+ assert.equal(new Set(hindu.map(e=>festivalTitle(e)+e.date.slice(0,4))).size,hindu.length);
+ assert.equal(festivalTitle({id:'a-later-festival',title:'A Later Festival'}),'A Later Festival');});
 test('every calendar date has a shipped picture that matches its pinned digest',async()=>{const {festivalAssets}=await import('../scripts/pcc-festival-assets.mjs'),dir=path.join(__dirname,'../apps/web/public'),names=FESTIVAL_PICTURE_NAMES.map(festivalAssetPath);
  assert.deepEqual(Object.keys(festivalAssets).map(n=>'/assets/'+n).sort(),[...names].sort());assert.deepEqual(fs.readdirSync(path.join(dir,'assets')).filter(n=>n.startsWith('festival-')).sort(),Object.keys(festivalAssets).sort());
  for(const [name,digest] of Object.entries(festivalAssets))assert.equal(createHash('sha256').update(fs.readFileSync(path.join(dir,'assets',name))).digest('hex'),digest,name);
  for(const e of reviewedKarnatakaCalendar(ist('2027-01-01','00:30')))assert.ok(names.includes(festivalImage(e.id)?.src),e.id);assert.equal(festivalImage('unreviewed-date'),null);});
-test('week strip colours stay readable in every theme',()=>{
+test('homepage list colours stay readable in every theme',()=>{
  const css=name=>fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/',name),'utf8'),home=css('workspace-home.css');
  const rgb=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).map(x=>parseInt(x,16));
  const lum=c=>c.reduce((sum,v,i)=>sum+[.2126,.7152,.0722][i]*(v<=10?v/3294.6:((v/255+.055)/1.055)**2.4),0);
@@ -167,13 +191,13 @@ test('week strip colours stay readable in every theme',()=>{
  const palettes=[...css('workspace.css').matchAll(/\.pcc-workspace\[data-theme=(\w+)\]\{([^}]*)\}/g)];assert.ok(palettes.length>=6);
  for(const [,theme,body] of palettes){
   const t=Object.fromEntries([...body.matchAll(/--([\w-]+):(#[0-9a-f]+)/g)].map(x=>[x[1],rgb(x[2])]));
-  const warm=rgb(darkThemes.includes('data-theme='+theme+']')?darkWarm:lightWarm),weekend=mix(warm,t.surface,share('weekend'));
-  for(const [name,fore,back] of [['text',t.text,weekend],['secondary',t.subtext,weekend],['secondary today',t.subtext,t.pale],['weekend name',warm,weekend],['festival chip',warm,t.surface],['today label',t['accent-ink'],t.accent]])assert.ok(ratio(fore,back)>=4.5,theme+' '+name);
-  for(const [name,mark] of [['day box',mix(t.subtext,t.surface,share('line'))],['weekend box',mix(warm,t.surface,share('weekend-line'))],['today box',t.accent]])assert.ok(ratio(mark,t.surface)>=3,theme+' '+name);
+  const warm=rgb(darkThemes.includes('data-theme='+theme+']')?darkWarm:lightWarm);
+  for(const [name,fore,back] of [['repeat',t.text,t.pale],['when it repeats',t.subtext,t.pale],['festival',warm,t.surface],['ticked',t['accent-ink'],t.accent]])assert.ok(ratio(fore,back)>=4.5,theme+' '+name);
+  for(const [name,mark] of [['tick',mix(t.subtext,t.surface,share('line'))],['calendar mark',t.accent]])assert.ok(ratio(mark,t.surface)>=3,theme+' '+name);
  }
 });
 test('graph colours stand out from the panel and from each other, also with colour blindness',()=>{
- const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8'),roles=['data','second','third','average','target','highlight'];
+ const css=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/workspace/workspace.css'),'utf8'),sets=[['data','second','third','average','target','highlight'],['reading','reading-second','reading-third']];
  const linear=hex=>hex.slice(1).replace(/^(.)(.)(.)$/,'$1$1$2$2$3$3').match(/../g).map(x=>{const v=parseInt(x,16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
  const times=(m,v)=>m.map(row=>row.reduce((sum,x,i)=>sum+x*v[i],0)),lum=c=>times([[.2126,.7152,.0722]],c)[0];
  const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
@@ -183,12 +207,12 @@ test('graph colours stand out from the panel and from each other, also with colo
  const sight={normal:[[1,0,0],[0,1,0],[0,0,1]],protanopia:[[.152286,1.052583,-.204868],[.114503,.786281,.099216],[-.003882,-.048116,1.051998]],deuteranopia:[[.367322,.860646,-.227968],[.280085,.672501,.047413],[-.01182,.04294,.968881]],tritanopia:[[1.255528,-.076749,-.178779],[-.078411,.930809,.147602],[.004733,.691367,.3039]]};
  const palettes=[...css.matchAll(/\.pcc-workspace\[data-theme=(\w+)\]\{([^}]*)\}/g)];assert.ok(palettes.length>=6);
  for(const [,theme,body] of palettes){
-  const token=name=>linear(body.match(new RegExp('--'+name+':(#[0-9a-f]+)'))[1]),marks=roles.map(role=>token('chart-'+role));
-  marks.forEach((mark,i)=>assert.ok(ratio(mark,token('surface'))>=3,theme+' '+roles[i]+' on the panel'));
+  const token=name=>linear(body.match(new RegExp('--'+name+':(#[0-9a-f]+)'))[1]);
+  for(const role of sets.flat())assert.ok(ratio(token('chart-'+role),token('surface'))>=3,theme+' '+role+' on the panel');
   // Step bars also cross the two shaded areas.
   for(const name of ['green','orange'])assert.ok(ratio(token('chart-data'),token('chart-band-'+name))>=3,theme+' step bars on '+name);
-  for(const [name,matrix] of Object.entries(sight)){
-   const seen=marks.map(mark=>lab(times(matrix,mark).map(v=>Math.min(1,Math.max(0,v)))));
+  for(const roles of sets)for(const [name,matrix] of Object.entries(sight)){
+   const seen=roles.map(role=>lab(times(matrix,token('chart-'+role)).map(v=>Math.min(1,Math.max(0,v)))));
    seen.forEach((a,i)=>seen.slice(0,i).forEach((b,j)=>assert.ok(Math.hypot(...a.map((v,k)=>v-b[k]))>=8,[theme,name,roles[i],roles[j]].join(' '))));
   }
  }

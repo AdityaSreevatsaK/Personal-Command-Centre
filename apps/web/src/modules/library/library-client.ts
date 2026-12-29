@@ -1,5 +1,6 @@
 import {decodeLibraryPage,decodeLibraryStamp,libraryContent,libraryPath,type LibraryContent,type LibraryItem,type LibraryKind,type LibraryPage,type LibraryStamp} from '../../../../../packages/shared-core/private-library';
-import {ReadError} from '../../core/scoped-read';
+import {noAnswer,ReadError} from '../../core/scoped-read';
+import {isSettled,steadyNow} from '../../core/settle-write';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createResilientRead,createStore,type ResilientRead,type Store} from '../workspace/resilient-read';
 import {showToast} from '../../core/toast-store';
@@ -10,17 +11,14 @@ export type DraftFields=Readonly<{title:string;body:string;tags:string;pinned:bo
 export type Draft=Readonly<{id:string;revision:number|null;base:DraftFields;fields:DraftFields}>;
 type Operation='save'|'pin'|'delete';
 // refused: not saved, or (after a check) possibly saved and since replaced.
+// unreached: not sent, because the server could not be reached.
 // changed: another edit came first. unconfirmed: it was sent and no answer came
 // back, so only a check by its original key may follow.
-export type LibraryWrite=Readonly<{operation:Operation;phase:'sending'|'refused'|'changed'|'full'|'unconfirmed'|'checking';title:string;checked:boolean}>;
+export type LibraryWrite=Readonly<{operation:Operation;phase:'sending'|'refused'|'unreached'|'changed'|'full'|'unconfirmed'|'checking';title:string;checked:boolean}>;
 export type LibraryEditing=Readonly<{openId:string|null;draft:Draft|null;write:LibraryWrite|null}>;
 type Command=Readonly<{operation:Operation;id:string;key:string;expected:number|null;content:LibraryContent|null;title:string}>;
 export type Library=Readonly<{kind:LibraryKind;reading:ResilientRead<LibraryView>;editing:Store<LibraryEditing>;open:(id:string|null)=>void;create:()=>void;edit:(item:OpenItem)=>void;change:(fields:Partial<DraftFields>)=>void;discard:()=>void;save:()=>void;saveAsNew:()=>void;pin:(item:OpenItem)=>void;remove:(item:OpenItem)=>void;check:()=>void}>;
 const WRITE_TIMEOUT=20000,MAX_PAGES=100;
-// The server gives up on a write after eight seconds. Once this has passed, a
-// check that finds nothing means the write will not happen later. It may still
-// have been saved and then replaced: only the latest write key is kept.
-export const SETTLED_MS=30000;
 const blank:DraftFields=Object.freeze({title:'',body:'',tags:'',pinned:false});
 export const untitled=(kind:LibraryKind)=>kind==='note'?'Untitled note':'Untitled prompt';
 export const draftDirty=({base,fields}:Draft)=>base.title!==fields.title||base.body!==fields.body||base.tags!==fields.tags||base.pinned!==fields.pinned;
@@ -44,7 +42,7 @@ export function allTags(items:readonly LibraryItem[]):readonly string[]{
 }
 // One per session and page. Text and drafts live only in this object, so they
 // survive moving between pages and end with the session. Nothing is stored.
-export function createLibrary(session:FeatureSession,instanceKey:string,kind:LibraryKind,transport:typeof fetch=fetch,clock:()=>number=Date.now):Library{
+export function createLibrary(session:FeatureSession,instanceKey:string,kind:LibraryKind,transport:typeof fetch=fetch):Library{
  const path=libraryPath(kind),current=()=>session.canAccess(instanceKey,'notes');
  const read=featureTransport(session,instanceKey,'notes',p=>p===path||p.startsWith(path+'?cursor='),transport);
  const reading=createResilientRead<LibraryView>(async signal=>{
@@ -58,7 +56,7 @@ export function createLibrary(session:FeatureSession,instanceKey:string,kind:Lib
   throw new ReadError('failed');
  },current);
  const editing=createStore<LibraryEditing>({openId:null,draft:null,write:null});
- let pending:(Command&{sentAt:number})|null=null,held=false;
+ let pending:Command|null=null,lostAt=0,held=false;
  const warn=(event:BeforeUnloadEvent)=>{if(current())event.preventDefault();};
  function set(change:Partial<LibraryEditing>){
   editing.set({...editing.getSnapshot(),...change});
@@ -87,27 +85,29 @@ export function createLibrary(session:FeatureSession,instanceKey:string,kind:Lib
  const data=async(r:Response):Promise<unknown>=>{const x:unknown=await r.json();if(!object(x)||x.ok!==true||!Object.hasOwn(x,'data'))throw new ReadError('failed');return x.data;};
  async function send(command:Command){
   if(busy()||!current())return;
-  pending={...command,sentAt:clock()};phase(command,'sending');let sent=false;
-  const {id,key,expected,content}=command,end=(next:'refused'|'changed'|'full')=>{pending=null;phase(command,next);if(next==='changed')reading.load();};
+  pending=command;phase(command,'sending');let sent=false;
+  const {id,key,expected,content}=command,end=(next:'refused'|'unreached'|'changed'|'full')=>{pending=null;phase(command,next);if(next==='changed')reading.load();};
   try{
    const headers={'Idempotency-Key':key,...(expected===null?{}:{'If-Match':'"'+expected+'"'})};
-   const r=await request(expected===null?path:libraryPath(kind,id),expected===null?'POST':content?'PATCH':'DELETE',headers,expected===null?{id,content}:content?{content}:undefined,()=>{sent=true;pending={...command,sentAt:clock()};});
+   const r=await request(expected===null?path:libraryPath(kind,id),expected===null?'POST':content?'PATCH':'DELETE',headers,expected===null?{id,content}:content?{content}:undefined,()=>{sent=true;});
    if(r.status===412)return end('changed');if(r.status===409)return end('full');if(r.status>=400&&r.status<500)return end('refused');
    const stamp=r.ok?decodeLibraryStamp(await data(r)):null;
    if(stamp?.id!==id||stamp.revision!==(expected??0)+1)throw new ReadError('failed');
    if(current())saved(command,stamp);
-  }catch{if(sent)phase(command,'unconfirmed');else end('refused');}
+  }catch(error){if(sent){lostAt=steadyNow();phase(command,'unconfirmed');}else end(noAnswer(error)?'unreached':'refused');}
  }
  async function check(){
   const command=pending;if(!command||editing.getSnapshot().write?.phase!=='unconfirmed')return;
-  phase(command,'checking');
+  // Known before the check: a write can still arrive while the answer is on its way back. After that, no
+  // record means it will not be saved later. It may have been saved and then replaced: only the latest key is kept.
+  const tooLate=isSettled(lostAt);phase(command,'checking');
   try{
    const x=await data(await request(libraryPath(kind,'reconcile'),'POST',{'Idempotency-Key':command.key},{id:command.id},()=>{}));
    if(!object(x)||!Object.hasOwn(x,'saved'))throw new ReadError('failed');
    const stamp=x.saved===null?null:decodeLibraryStamp(x.saved);
    if(stamp?.id===command.id&&stamp.revision===(command.expected??0)+1)return saved(command,stamp);
    if(x.saved!==null)throw new ReadError('failed');
-   if(clock()-command.sentAt>=SETTLED_MS){pending=null;phase(command,'refused',true);return;}
+   if(tooLate){pending=null;phase(command,'refused',true);return;}
   }catch{/* still unconfirmed */}
   phase(command,'unconfirmed',true);
  }

@@ -3,7 +3,7 @@ import {controllerPath} from '../../../../../packages/shared-core/controller-rou
 import {projectDirectory,type ViewScope} from '../../../../api/src/modules/gateway/view-acceptance';
 import {shareQueued} from '../../core/share-queued';
 import type {Directory} from '../../../../api/src/modules/gateway/domain';
-import {createScopedReadTransport} from '../../core/scoped-read';
+import {createScopedReadTransport,noAnswer,ReadError,timedOut} from '../../core/scoped-read';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createDirectoryController,type DirectoryRead,type GatewayPort} from './directory-controller';
 import {readReply} from './transport';
@@ -50,7 +50,15 @@ export function createGatewayHost(session:FeatureSession,instanceKey:string,tran
    currentScope:()=>session.canAccess(instanceKey,'gateway')?scope:null,subscribeScope:session.subscribe,
    // Both are asked now, together, and both must agree. Neither answer is older than this call, so a check
    // made after a write is evidence from after that write.
-   verifyCurrent:async(s:ViewScope,signal:AbortSignal)=>{try{const [held,found]=await Promise.all([session.verifyFeature(instanceKey,'gateway',signal),confirmed(signal)]);if(held&&equal(s,found))return true;}catch{}if(!signal.aborted)session.invalidate(instanceKey);return false;},
+   // An answer that does not agree is final, whatever became of the other. No answer only fails this check.
+   verifyCurrent:async(s:ViewScope,signal:AbortSignal)=>{
+    const answers=await Promise.allSettled([session.verifyFeature(instanceKey,'gateway',signal),confirmed(signal).then(found=>equal(s,found))]);
+    if(answers.every(x=>x.status==='fulfilled'&&x.value))return true;
+    const late=timedOut(signal),lost=(error:unknown)=>noAnswer(error)||late&&!(error instanceof ReadError);
+    if(answers.every(x=>x.status==='fulfilled'?x.value:lost(x.reason)))throw new ReadError('unreached');
+    // Once the workspace has closed, a failed check is no refusal.
+    if((late||!signal.aborted)&&session.canAccess(instanceKey,'gateway'))session.invalidate(instanceKey);return false;
+   },
    csrfFor:(s:ViewScope)=>equal(s,scope)&&session.canAccess(instanceKey,'gateway')?session.csrfFor(instanceKey):null,invalidate:()=>session.invalidate(instanceKey)
   };
   const shortcuts=session.canAccess(instanceKey,'gateway-shortcuts')?bindShortcutScope({
@@ -67,7 +75,8 @@ export function createGatewayHost(session:FeatureSession,instanceKey:string,tran
 
 // `first` is shown once, on opening. Every later read or write makes its own checks and requests.
 export function openGatewayViews(port:GatewayPort,shortcutScope:Scope|undefined,first:Opening['first']=null,transport:typeof fetch=fetch){
- const shortcuts=shortcutScope?createPersistentShortcuts(shortcutScope,transport):null,controller=createDirectoryController(port,undefined,x=>shortcuts?.adopt(x)??false);
+ const shortcuts=shortcutScope?createPersistentShortcuts(shortcutScope,transport,undefined,()=>void controller.reread()):null;
+ const controller=createDirectoryController(port,undefined,x=>shortcuts?.adopt(x)??false,()=>shortcuts?.recording()??null);
  void controller.refresh(first?.directory);void shortcuts?.refresh(first?.shortcuts);
  return {controller,shortcuts,dispose:()=>{controller.dispose();shortcuts?.dispose();}};
 }

@@ -7,6 +7,7 @@ import type {PrivateRecordBox} from './private-records';
 import {createLibraryRoute} from '../modules/library/library-route';
 import {createBillsRoute,isBillsPath} from '../modules/library/bills-route';
 import {createOutingsRoute,isOutingsPath} from '../modules/library/outings-route';
+import {createHiddenFestivalsRoute,isHiddenFestivalsPath} from '../modules/library/hidden-festivals-route';
 import {createNotesSharedPort,type NotesSharedProofPort} from './notes-shared-admission';
 // Explicit authenticated composition. All feature reads use existing services and primary storage.
 // No default authority, provider, credential, mutation admission or scheduler.
@@ -32,7 +33,7 @@ import type {Database} from './productivity-d1-batch';
 import {createInboxPageReadStorage} from '../jobs/storage';
 import {createInboxService,type InboxBinding} from '../jobs/inbox';
 import type {PreferencesDatabase} from './preferences-storage';
-import {createPublicNewsRead,createPublicNewsCacheRefresh,type PublicNewsCachePort} from '../modules/intelligence/public-news-cache';
+import {createFestivalRead,createPublicNewsRead,createPublicNewsCacheRefresh,type PublicNewsCachePort} from '../modules/intelligence/public-news-cache';
 import {createV2PrimaryPort,type V2PrimaryDatabase} from '../modules/intelligence/v2-primary-read';
 import {readAuthenticatedPublicV2} from '../modules/intelligence/public-v2-read';
 import {V2_PRIMARY_SELECT} from '../modules/intelligence/v2-primary-query';
@@ -62,7 +63,7 @@ export type ReadPorts=Readonly<{
  intelligence?:IntelligenceReadPort;
  publicNewsCache?:PublicNewsCachePort;
 }>;
-export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;ownerPrimaryProductivity?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryProductivityPolicy;cursorKey:CryptoKey}>;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>;gatewayDirectory?:GatewayDirectoryWritePort;ownerPrimaryGateway?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryGatewayPolicy}>;privateRecords?:Readonly<{db:AdmissionDatabase;box:PrivateRecordBox}>;ownerNotes?:boolean};
+export type AssemblyOptions=Omit<CompositionOptions,'features'|'featureFactory'>&{readPorts:ReadPorts;productivityWrites?:ProductivityWritePort;ownerPrimaryProductivity?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryProductivityPolicy;cursorKey:CryptoKey}>;healthWrites?:HealthWritePort;finance?:FinanceRoutePort;notes?:Readonly<{db:AdmissionDatabase;proof:NotesSharedProofPort}>;gatewayShortcuts?:Readonly<{db:AdmissionDatabase;proof:ShortcutSharedProofPort}>;gatewayDirectory?:GatewayDirectoryWritePort;ownerPrimaryGateway?:Readonly<{db:AdmissionDatabase;policy:OwnerPrimaryGatewayPolicy}>;privateRecords?:Readonly<{db:AdmissionDatabase;box:PrivateRecordBox}>;ownerNotes?:boolean;festivals?:boolean};
 const opaque=(x:unknown):x is string=>typeof x==='string'&&x.length>=1&&x.length<=128&&!/[^A-Za-z0-9_-]/.test(x);
 function binding(c:ApplicationContext):ReadBinding{
  const {kind,ownerId,sessionId,issuer,subject,expiresAtMs,revoked}=c.principal;
@@ -206,7 +207,7 @@ function notesHandler(port:NonNullable<AssemblyOptions['notes']>,resolve:Resolve
  };
 }
 export function createAssembledApplication(options:AssemblyOptions){
- const {readPorts,productivityWrites,ownerPrimaryProductivity,healthWrites,finance,notes,gatewayShortcuts,gatewayDirectory,ownerPrimaryGateway,privateRecords,ownerNotes,...auth}=options,clock=auth.clock??Date.now;
+ const {readPorts,productivityWrites,ownerPrimaryProductivity,healthWrites,finance,notes,gatewayShortcuts,gatewayDirectory,ownerPrimaryGateway,privateRecords,ownerNotes,festivals,...auth}=options,clock=auth.clock??Date.now;
  return createAuthenticatedApplication({...auth,features:{},featureFactory:resolve=>{
   const write=productivityWrites&&readPorts.productivity&&productivityWrites.db===readPorts.productivity.db&&(!productivityWrites.canonicalOnly||Object.is(productivityWrites.db,auth.db))?createProductivityWriteRoute(productivityWrites,resolve,clock):null;
   const health=readPorts.health;
@@ -234,8 +235,8 @@ export function createAssembledApplication(options:AssemblyOptions){
   // Notes and Prompts have their own feature and records: nothing here can hold back the planner.
   // Mounted without a key too, so the pages can say they are unavailable.
   const records=privateRecords&&Object.is(privateRecords.db,auth.db)?privateRecords:null,held=async(r:Request,c:ApplicationContext)=>await fresh(resolve,r,binding(c),clock)!==null;
-  const texts=createLibraryRoute(records,held,clock),bills=createBillsRoute(records,held,clock),outings=createOutingsRoute(records,held,clock);
-  const library:ModuleHandler|null=ownerNotes?(r,c,id)=>{const {pathname}=new URL(r.url);return (isBillsPath(pathname)?bills:isOutingsPath(pathname)?outings:texts)(r,c,id);}:null;
+  const texts=createLibraryRoute(records,held,clock),bills=createBillsRoute(records,held,clock),hiddenFestivals=createHiddenFestivalsRoute(records,held,clock),outings=createOutingsRoute(records,held,clock);
+  const library:ModuleHandler|null=ownerNotes?(r,c,id)=>{const {pathname}=new URL(r.url);return (isBillsPath(pathname)?bills:isHiddenFestivalsPath(pathname)?hiddenFestivals:isOutingsPath(pathname)?outings:texts)(r,c,id);}:null;
   const financeRoute=finance&&Object.is(finance.db,auth.db)?createFinanceRoute(finance,resolve,auth.origin,clock):null;
   const g=readPorts.gateway;
   const primaryGateway=ownerPrimaryGateway&&!g&&!gatewayDirectory&&!gatewayShortcuts&&Object.is(ownerPrimaryGateway.db,auth.db)?createOwnerPrimaryGateway(ownerPrimaryGateway.db,ownerPrimaryGateway.policy,resolve,clock):null;
@@ -253,7 +254,7 @@ export function createAssembledApplication(options:AssemblyOptions){
   const wellness=privateRecords&&!health&&Object.is(privateRecords.db,auth.db)?createWellnessRecords(privateRecords.db,privateRecords.box,clock):null;
   const publicNews=readPorts.publicNewsCache&&!intelligence&&Object.is(readPorts.publicNewsCache.db,auth.db)?readPorts.publicNewsCache:null;
   const features:FeatureRegistry={
-   ...(publicNews?{intelligence:{enabled:true,read:createPublicNewsRead(publicNews,resolve,clock),mutate:createPublicNewsCacheRefresh(publicNews,resolve,clock)} as const}:{}),
+   ...(publicNews?{intelligence:{enabled:true,read:createPublicNewsRead(publicNews,resolve,clock),mutate:createPublicNewsCacheRefresh(publicNews,resolve,clock)} as const}:festivals&&!intelligence?{intelligence:{enabled:true,read:createFestivalRead(clock)} as const}:{}),
    ...(shortcut?{'gateway-shortcuts':{enabled:true,read:shortcut,mutate:shortcut,reconcile:shortcut} as const}:{}),
    ...(primaryGateway?{gateway:{enabled:true,read:primaryGateway.directory,combined:primaryGateway.applications,mutate:primaryGateway.directory,reconcile:primaryGateway.directory},'gateway-shortcuts':{enabled:true,read:primaryGateway.shortcuts,mutate:primaryGateway.shortcuts,reconcile:primaryGateway.shortcuts}} as const:{}),
    ...(library?{notes:{enabled:true,read:library,mutate:library} as const}:{}),

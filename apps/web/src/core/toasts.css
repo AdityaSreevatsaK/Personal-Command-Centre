@@ -3,8 +3,21 @@
 .pcc-toast{display:flex;align-items:center;gap:11px;max-width:100%;box-sizing:border-box;padding:11px 12px;border-radius:11px;color:#dcffec;background:#143c2c;border:1px solid #4b9f75;box-shadow:0 9px 26px #05121a73;pointer-events:auto;animation:pcc-toast-arrive .19s ease-out}
 .pcc-toast-mark{flex:0 0 27px;width:27px;height:27px;display:inline-grid;place-items:center;border-radius:50%;background:#2d8057;color:#eafff3;font-size:16px;font-weight:850}
 .pcc-toast-message{min-width:0;font-size:13px;font-weight:750;overflow-wrap:anywhere}
+.pcc-toast[data-problem=true]{color:#fff1d6;background:#3f2c0c;border-color:#c79a4a}.pcc-toast[data-problem=true] .pcc-toast-mark{background:#7a5a1f;color:#fff1d6}
+.pcc-workspace .pcc-toasts .pcc-toast button.pcc-toast-action{flex:none;min-height:32px;padding:0 13px;border:1px solid #5fb98c;border-radius:9px;background:#1f5e41;color:#eafff3;font-size:13px;font-weight:750;cursor:pointer}
+.pcc-workspace .pcc-toasts .pcc-toast button.pcc-toast-action:hover{background:#27714f}
+.pcc-workspace .pcc-toasts .pcc-toast[data-problem=true] button.pcc-toast-action{border-color:#c79a4a;background:#5d4315;color:#fff1d6}
+.pcc-workspace .pcc-toasts .pcc-toast[data-problem=true] button.pcc-toast-action:hover{background:#73541d}
 .pcc-workspace .pcc-toasts .pcc-toast button.pcc-toast-close{flex:0 0 32px;width:32px;height:32px;padding:0;border:0;background:transparent;color:#c5e4d2;font-size:21px;line-height:1;cursor:pointer}
 .pcc-workspace .pcc-toasts .pcc-toast button.pcc-toast-close:hover{background:#ffffff1f}
-.pcc-workspace .pcc-toasts .pcc-toast button.pcc-toast-close:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.pcc-workspace .pcc-toasts .pcc-toast button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+/* Fingers need more room. */
+@media(max-width:700px),(any-pointer:coarse){
+ .pcc-toast{gap:9px;padding:8px 6px 8px 12px}
+ .pcc-workspace .pcc-toasts .pcc-toast button.pcc-toast-action{min-width:44px;min-height:44px}
+ .pcc-workspace .pcc-toasts .pcc-toast button.pcc-toast-close{flex-basis:44px;width:44px;height:44px}
+}
+/* Open settings take the same corner and are what the person is using, so they lie above. */
+.pcc-workspace:has(.ws-settings[open])>.pcc-toasts{z-index:19}
 @keyframes pcc-toast-arrive{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.pcc-toast{animation:none}}

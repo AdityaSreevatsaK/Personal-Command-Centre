@@ -2,9 +2,11 @@ import React,{useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,typ
 import type {Preferences} from '../../../../api/src/core/home';
 import {skyStyle,type SkyStyle} from './sky-model';
 import {DailyOverview,type DailyOverviewPort,type Destination} from './DailyOverview';
+import {dayClosed} from './evening-close';
 import {HomeIcon} from './HomeIcon';
 import {Toasts} from '../../core/Toasts';
 import {SeasonalSnow,SeasonalSnowChoice} from '../snow/SeasonalSnow';
+import {useToday} from '../../core/use-today';
 import {useDismiss} from '../../core/use-dismiss';
 import {useWorthSaying} from '../../core/use-worth-saying';
 import {PageBar,useHistoryDepth} from './PageBar';
@@ -27,6 +29,7 @@ import {FindBox} from './FindBox';
 import {PhoneBar} from './PhoneBar';
 import {PAGE_WORDS,type FindMode,type FindPage} from './finder';
 import {useAddedToast} from '../productivity/QuickAddStatus';
+import {OwnPagesContext} from '../gateway/own-pages';
 import type {SectionIconName} from './section-art';
 import './workspace.css';
 import './workspace-home.css';
@@ -67,18 +70,19 @@ const catalogue:readonly (Destination&Readonly<{icon:SectionIconName}>)[]=[
  {id:'notes',title:'Notes',description:'Your private notes',icon:'notes'},
  {id:'prompts',title:'Prompt Library',description:'Reusable private prompts',icon:'prompts'},
  {id:'bills',title:'Bills',description:'Bills and renewals',icon:'finance'},
+ {id:'outings',title:'Outings',description:'Days out and trips',icon:'outings'},
  {id:'health',title:'Wellness',description:'Personal health workspace',icon:'wellness'},
  {id:'gateway',title:'Applications',description:'Your personal gateway',icon:'applications'},
  {id:'finance',title:'Finance',description:'Bills and deadlines',icon:'finance'},
  {id:'automation',title:'Notifications',description:'Verified reminders',icon:'notifications'}
 ];
 // Reached from the homepage and footer, not listed in the menu. Always available.
-const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather',title:'Weather',content:<WeatherPage client={weather}/>},{id:'credits',title:'Credits',content:<CreditsPage/>}];
+const standalone=(weather:WeatherClient):readonly WorkspacePage[]=>[{id:'weather',title:'Weather',content:<WeatherPage client={weather}/>},{id:'credits',title:'Credits',unlisted:true,content:<CreditsPage/>}];
 // These pages reload when opened again, so a hidden one is not kept. The doctor visit page
 // also forgets the name and questions typed into it.
 const discarded=['intelligence','calendar','google-calendar','automation','notes','prompts','github','weather','credits','health-doctor'];
 const address=()=>({pathname:window.location.pathname,hash:window.location.hash});
-const menuIcon=(id:string):SectionIconName=>id==='github'?'openitems':id==='outings'?'outings':catalogue.find(item=>item.id===(['health-medical','health-entries','health-setup','health-doctor'].includes(id)?'health':id))?.icon??'applications';
+const menuIcon=(id:string):SectionIconName=>id==='github'?'openitems':id==='health-workouts'?'workouts':catalogue.find(item=>item.id===(['health-medical','health-entries','health-setup','health-doctor'].includes(id)?'health':id))?.icon??'applications';
 const ENTERTAINMENT='https://taiyous-shared-core.pages.dev/';
 function findPage({id,title}:Readonly<{id:string;title:string}>,icon=menuIcon(id)):FindPage{
  const known=catalogue.find(item=>item.id===id);
@@ -101,7 +105,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  if(selected)pageFocus.current.set(selected,route.focus??null);
  const destinations=catalogue.filter(item=>pages.some(page=>page.id===item.id));
  const currentScreen=()=>resolveWorkspaceRoute(address(),views.map(page=>page.id)).id;
- useHistoryDepth(currentScreen);
+ // A workout being logged is a screen of its own, so Back leads to the tabs around it.
+ useHistoryDepth(()=>{const {id,focus}=resolveWorkspaceRoute(address(),views.map(page=>page.id));return focus?.view==='profile'&&focus.tab==='log'?id+'/log':id;});
  useEffect(()=>{const sync=()=>setLocation(previous=>{const next=address();return next.pathname===previous.pathname&&next.hash===previous.hash?previous:next;});const events=['popstate','hashchange',LOCATION_EVENT];for(const name of events)window.addEventListener(name,sync);sync();return()=>{for(const name of events)window.removeEventListener(name,sync);};},[]);
  useEffect(()=>{if(route.replace&&window.location.pathname===location.pathname&&window.location.hash===location.hash)navigate(route.href,true);},[location,route.href,route.replace]);
  // Retain visited ordinary planner/receipt state. History navigation
@@ -138,9 +143,11 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  useEffect(()=>{if(requested&&!state.pending){if(saved&&saved.theme===baseTheme(requested.palette)&&saved.density===requested.density&&(saved.revision===requested.revision||saved.revision===requested.revision+1))commitLocal(requested.palette);setRequested(null);setPreview(null);}},[requested,saved,state.pending]);
  const showSettings=()=>{if(settings.current?.open){settings.current.close();return;}if(settings.current){setPreview(null);settings.current.show();setSettingsOpen(true);}};
  const choose=(next:{palette:Palette;density:Density})=>{if(state.pending)return;if(!saved){commitLocal(next.palette);setPreview(null);settings.current?.close();return;}if(blocked||requested)return;setPreview(null);if(baseTheme(next.palette)===saved.theme&&next.density===saved.density){commitLocal(next.palette);settings.current?.close();return;}setRequested({...next,revision:saved.revision});preferences.change({theme:baseTheme(next.palette),density:next.density},saved.revision);settings.current?.close();};
- const [finding,setFinding]=useState<FindMode|null>(null);
- useAddedToast(quickAdd);
+ const today=useToday(),[finding,setFinding]=useState<FindMode|null>(null);
+ useAddedToast(quickAdd,now=>{const evening=dailyOverview?.evening?.getSnapshot();return evening!==undefined&&dayClosed(evening.memory,now);});
  const findable:readonly FindPage[]=[findPage({id:'',title:'Overview'},'overview'),...pages.map(page=>findPage(page)),findPage({id:'weather',title:'Weather'},'weather'),findPage({id:'credits',title:'Credits'},'credits'),{id:'entertainment',title:'Entertainment',icon:'entertainment',href:ENTERTAINMENT,words:'films music'}];
+ // What the menu offers, and Weather. The Applications page shows these first.
+ const ownPages=findable.filter(page=>page.id!=='gateway'&&views.some(view=>view.id===page.id&&!view.unlisted));
  useDismiss(()=>settings.current?.open===true,()=>[settings.current,settingsButton.current],()=>settings.current?.close());
  useEffect(()=>{const icon=document.getElementById('taiyou-favicon') as HTMLLinkElement|null;if(icon)icon.href='/assets/taiyou-favicon-transparent-'+baseTheme(appearance)+'.svg';},[appearance]);
  return <div className="pcc-workspace" onClick={follow} data-theme={appearance} data-density={density} data-preferences={saved?'verified':'unavailable'}>
@@ -164,8 +171,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
    {showNotice&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {active&&<PageBar id={active.id} title={active.title}/>}
    {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} forecast={weather} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations} bills={modules.find(module=>module.bills)?.bills}/>}
-   {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}>{page.content}</RouteFocusContext.Provider>:null}</section>)}
-  </main><footer className="ws-footer collection-footer"><span>© {new Intl.DateTimeFormat("en-GB",{year:"numeric",timeZone:"Asia/Kolkata"}).format(new Date())} Taiyou Home · Created by Taiyou</span><a href={workspaceHref('credits')!}>Credits</a></footer></div>
+   {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}><OwnPagesContext.Provider value={ownPages}>{page.content}</OwnPagesContext.Provider></RouteFocusContext.Provider>:null}</section>)}
+  </main><footer className="ws-footer collection-footer"><span>© {today.slice(0,4)} Taiyou Home · Created by Taiyou</span><a href={workspaceHref('credits')!}>Credits</a></footer></div>
   <SeasonalSnow/>
   <PhoneBar here={selected} planner={destinations.some(item=>item.id==='productivity')} menuOpen={menuOpen} find={()=>setFinding('find')} add={quickAdd&&(()=>setFinding('add'))} more={showMenu}/>
   <FindBox mode={finding} open={setFinding} close={()=>setFinding(null)} here={selected} pages={findable} quickAdd={quickAdd} priorities={dailyOverview} shortcuts={shortcuts} news={homeBriefing} calendar={pages.some(page=>page.id==='google-calendar')?calendar:undefined}/>

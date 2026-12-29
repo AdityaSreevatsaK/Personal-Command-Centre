@@ -1,5 +1,6 @@
-/* Outings. Panels, forms, buttons and the message at the bottom are the ones Wellness and Bills use. */
-.outings{--day:var(--chart-target);--trip:var(--chart-data);--meal:color-mix(in srgb,var(--chart-average) 90%,var(--text));--show:var(--chart-highlight);--visit:var(--chart-second);--other:var(--subtext)}
+/* Outings. Panels, forms, buttons and the message at the top are the ones Wellness and Bills use. */
+/* Six colours that differ in every theme. The target and average of the graphs are greys, too close to `other`. */
+.outings{--day:var(--level-good);--trip:var(--chart-data);--meal:var(--level-caution);--show:var(--chart-third);--visit:var(--chart-second);--other:var(--subtext)}
 .outings [data-kind=day]{--kind:var(--day)}.outings [data-kind=trip]{--kind:var(--trip)}.outings [data-kind=meal]{--kind:var(--meal)}.outings [data-kind=show]{--kind:var(--show)}.outings [data-kind=visit]{--kind:var(--visit)}.outings [data-kind=other]{--kind:var(--other)}
 .pcc-workspace .outings :is(button,input,select,textarea){min-height:44px}.out-plain{margin:0;padding:0;list-style:none}.out-middle{justify-content:center}
 .pcc-workspace .outings button.out-square{display:grid;place-items:center;flex:none;width:44px;padding:0}.out-flip svg{transform:scaleX(-1)}
@@ -69,7 +70,6 @@
 .out-place-row{display:grid;grid-template-columns:20px minmax(0,2fr) minmax(0,3fr) auto;gap:8px;align-items:start}.out-number{color:var(--subtext);font-size:13.5px;line-height:44px;text-align:right}
 .out-row-tools{display:flex;gap:4px}
 .out-detail-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:8px;align-items:start}
-.pcc-workspace .outings .bill-notice button{min-height:44px}.pcc-workspace .wellness.outings .bill-notice .bill-dismiss{min-width:44px}
 .out-empty{padding-block:56px}.out-empty .section-icon{width:64px;height:64px}
 @media(max-width:700px){
  .out-group{grid-template-columns:minmax(0,1fr);gap:10px}.wellness .out-group>h3{position:static;padding:4px 0 0 2px}.out-group>h3 small{display:inline;margin-left:6px}

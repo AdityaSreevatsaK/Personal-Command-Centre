@@ -4,7 +4,7 @@
 .home-panel[data-hold]:not(.home-today)>button{align-self:flex-start}
 .home-wait{position:relative;flex:1;margin-top:20px;border-radius:16px;background:var(--pale)}
 .home-wait>.home-note{margin:0}
-.home-wait[data-shape=today]{min-height:190px}.home-wait[data-shape=news]{min-height:460px}.home-wait[data-shape=apps]{min-height:126px}
+.home-wait[data-shape=today]{min-height:400px}.home-wait[data-shape=news]{min-height:460px}.home-wait[data-shape=apps]{min-height:126px}
 .home-panel.home-festivals-wait{min-height:540px}
 @media(max-width:759px){.home-wait[data-shape=news]{min-height:820px}}
 @media(max-width:600px){.home-wait[data-shape=apps]{min-height:224px}}

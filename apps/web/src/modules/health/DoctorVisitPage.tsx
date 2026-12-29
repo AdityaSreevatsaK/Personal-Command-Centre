@@ -1,12 +1,15 @@
 // A sheet of a profile's own records to print for a doctor. The name and questions are typed
 // each time: they live only in this page's memory, which is dropped when the page is left.
 import React,{useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties} from 'react';
-import {wellnessToday,type Medicine,type WellnessDay,type WellnessDays,type WellnessMedical,type WellnessOverview} from '../../../../api/src/modules/health/wellness';
+import type {Medicine,WellnessDay,WellnessDays,WellnessMedical,WellnessOverview} from '../../../../api/src/modules/health/wellness';
 import {workspaceHref} from '../workspace/workspace-navigation';
+import {useWhileShown} from '../workspace/route-focus';
+import {useToday} from '../../core/use-today';
 import type {WellnessClient} from './wellness-client';
 import {addDays,formatDay,type Own} from './wellness-series';
 import {countPages,ownRangesLine,PAGE,visitDatesError,visitMedicines,visitReport,type Piece,type Topic} from './doctor-visit';
-import {Failed,Loading,useReading,WellnessUnavailable} from './WellnessPage';
+import {useReading} from './use-reading';
+import {Failed,Loading,WellnessUnavailable} from './WellnessPage';
 import './doctor-visit.css';
 const TOPICS:readonly Readonly<{topic:Topic;label:string}>[]=[{topic:'pressure',label:'Blood pressure'},{topic:'sugar',label:'Blood sugar'},{topic:'weight',label:'Weight'},{topic:'steps',label:'Steps'}];
 type SheetProps={days:readonly WellnessDay[];own:Own;medicines:readonly Medicine[]|null;from:string;to:string;topics:ReadonlySet<Topic>;name:string;questions:readonly string[]};
@@ -64,13 +67,13 @@ function Visit({client,profileId,own,today,version,attempt,retry,saving}:{client
   <div className="visit-result">{failure&&<Failed reason={failure} retry={retry}/>}{!read?!failure&&<Loading/>:!error&&(nothing?<p className="wellness-hint">Choose something to include.</p>:ready&&<Paper days={days.data!.days} own={own} medicines={medicines} from={from} to={to} topics={topics} name={name.trim()} questions={questions}/>)}</div></div>;
 }
 export function DoctorVisitPage({client}:{client:WellnessClient}){
- const {profileId,version,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),[attempt,setAttempt]=useState(0),retry=()=>setAttempt(n=>n+1);
+ const {profileId,version:newest,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),version=useWhileShown(newest),today=useToday(),[attempt,setAttempt]=useState(0),retry=()=>{client.forget();setAttempt(n=>n+1);};
  const overview=useReading<WellnessOverview>(client.overview,'profiles',version,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[],selected=profiles.find(p=>p.id===profileId)??profiles[0]??null;
  if(overview.data?.state==='unavailable')return <WellnessUnavailable retry={retry}/>;
  return <div className="wellness"><header className="wellness-head"><div><h2>Doctor visit</h2><p>Your own records on a sheet to print and take with you</p></div></header>
   {!overview.data?overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>:!selected?<div className="wellness-panel wellness-empty"><p>There is no Wellness profile yet. <a href={workspaceHref('health')!}>Open Wellness</a> to add one.</p></div>:<>
    {/* The address names no profile, so these are buttons. A new choice starts a new sheet, so a typed name never sits above another person's readings. */}
    {profiles.length>1&&<div className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><button key={profile.id} type="button" aria-pressed={profile.id===selected.id} onClick={()=>client.choose(profile.id)}>{profile.name}</button>)}</div></div>}
-   <Visit key={selected.id} client={client} profileId={selected.id} own={selected} today={wellnessToday(Date.now())} version={version} attempt={attempt} retry={retry} saving={write.phase==='saving'}/></>}
+   <Visit key={selected.id} client={client} profileId={selected.id} own={selected} today={today} version={version} attempt={attempt} retry={retry} saving={write.phase==='saving'}/></>}
  </div>;
 }

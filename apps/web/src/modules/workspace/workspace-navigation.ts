@@ -6,25 +6,32 @@ import type {WellnessRange} from '../health/wellness-series';
 // names, record ids, dates, filter names and, for Wellness only, a slug of the
 // chosen profile's name. Search text, tags and record content never go in it.
 // `calendar` is the older id of the Festivals page. The owner's Google Calendar is `google-calendar`.
-const routes={intelligence:'news',calendar:'festivals','google-calendar':'calendar',productivity:'planner',health:'wellness','health-medical':'wellness-medical','health-entries':'wellness-entries','health-setup':'wellness-setup','health-doctor':'wellness-doctor',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts',bills:'bills',outings:'outings',github:'github',weather:'weather',credits:'credits'} as const;
+const routes={intelligence:'news',calendar:'festivals','google-calendar':'calendar',productivity:'planner',health:'wellness','health-medical':'wellness-medical','health-entries':'wellness-entries','health-setup':'wellness-setup','health-doctor':'wellness-doctor','health-workouts':'wellness-workouts',gateway:'applications',finance:'finance',automation:'notifications',notes:'notes',prompts:'prompts',bills:'bills',outings:'outings',github:'github',weather:'weather',credits:'credits'} as const;
 export type PlannerStatus='all'|'open'|'complete';
+// The tabs of the Workouts page, and the workout being logged. Without one, today.
+export type WorkoutView='week'|'history'|'plan'|'log';
 // One view, selection, item or day within a page.
 export type RouteFocus=
- Readonly<{view:'today'}|{view:'day';date:string}|{view:'task'|'goal';id:string}|{view:'desk';desk:Category}>
+ Readonly<{view:'today'}|{view:'day';date:string;filter?:FestivalFilter}|{view:'task'|'goal';id:string}|{view:'desk';desk:Category}>
  |Readonly<{view:'list';kind:'task'|'goal';status:PlannerStatus}>
  |Readonly<{view:'filter';filter:FestivalFilter}>
  |Readonly<{view:'apps';tab:ShortcutView;category:string|null}>
- |Readonly<{view:'profile';slug:string;range:WellnessRange}>;
+ |Readonly<{view:'profile';slug:string;range:WellnessRange;tab?:WorkoutView}>
+ // One note or prompt, its form, or the form for a new one.
+ |Readonly<{view:'record';id:string;editing:boolean}|{view:'new-record'}>;
 const desks:Readonly<Record<Category,string>>={karnataka:'karnataka',national:'national',international:'international',politics:'politics',economy:'economy',technology:'technology',ai_ml:'ai-ml',sport:'sport'};
 const filters:Readonly<Record<FestivalFilter,string>>={major:'major',hindu:'hindu',other:'other',holiday:'holidays',all:'all'};
 const tabs:readonly ShortcutView[]=['all','favourites','recent','entertainment','engineering'];
+const workoutViews:readonly WorkoutView[]=['week','history','plan','log'];
 const ranges:Readonly<Record<string,WellnessRange>>={'7-days':7,'30-days':30,'90-days':90};
 // The other Wellness pages of one profile live under the same address, each by its own word.
-const sections:Readonly<Record<string,string>>={'health-medical':'medical','health-entries':'entries','health-setup':'setup'};
+const sections:Readonly<Record<string,string>>={'health-medical':'medical','health-entries':'entries','health-setup':'setup','health-workouts':'workouts'};
 const hasPeriod=(id:string)=>id==='health'||id==='health-entries';
 const named=<K extends string>(map:Readonly<Record<K,string>>,segment:string):K|null=>(Object.keys(map) as K[]).find(key=>map[key]===segment)??null;
 const calendarDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const recordId=(value:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(value);
+// Whatever a browser may be sent to in place of a record's id, so that page can say it was not found.
+const addressPart=(value:string)=>/^(?:[A-Za-z0-9_-]|%[0-9A-Fa-f]{2})+$/.test(value);
 const slugShape=(value:string)=>/^[\p{L}\p{M}\p{N}-]{1,80}$/u.test(value);
 function decoded(segment:string):string|null{try{return decodeURIComponent(segment);}catch{return null;}}
 
@@ -33,9 +40,11 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
  const [first='',second,third,...rest]=segments;
  if(rest.length>0)return null;
  if(id==='health'||Object.hasOwn(sections,id)){
-  const slug=decoded(first),section=sections[id],[period,extra]=section===undefined?[second,third]:[third];
-  const range=period===undefined?'all':hasPeriod(id)?ranges[period]:undefined;
-  return slug!==null&&slugShape(slug)&&(section===undefined||second===section)&&range!==undefined&&extra===undefined?{view:'profile',slug,range}:null;
+  const slug=decoded(first),section=sections[id],[part,extra]=section===undefined?[second,third]:[third];
+  if(slug===null||!slugShape(slug)||section!==undefined&&second!==section||extra!==undefined)return null;
+  if(part===undefined)return {view:'profile',slug,range:'all'};
+  const range=hasPeriod(id)?ranges[part]:undefined,tab=id==='health-workouts'?workoutViews.find(view=>view===part):undefined;
+  return range!==undefined?{view:'profile',slug,range}:tab?{view:'profile',slug,range:'all',tab}:null;
  }
  if(id==='gateway'){
   const tab=tabs.find(t=>t===first);
@@ -43,7 +52,12 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
   if(!tab||second!==undefined&&!(second==='category'&&third!==undefined&&recordId(third)))return null;
   return {view:'apps',tab,category:third??null};
  }
+ if(id==='calendar'&&second==='day'){const filter=named(filters,first);return filter&&third!==undefined&&calendarDate(third)?{view:'day',date:third,filter}:null;}
  if(third!==undefined)return null;
+ if(id==='notes'||id==='prompts'){
+  if(first==='new')return second===undefined?{view:'new-record'}:null;
+  return addressPart(first)&&(second===undefined||second==='edit')?{view:'record',id:first,editing:second!==undefined}:null;
+ }
  if(id==='productivity'){
   if(first==='today')return second===undefined?{view:'today'}:null;
   if(first==='tasks'||first==='goals'){
@@ -61,13 +75,15 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
 function focusSegments(id:string,focus:RouteFocus):string[]{
  switch(focus.view){
   case 'today':return ['today'];
-  case 'day':return ['day',focus.date];
+  case 'day':return [...(id==='calendar'&&focus.filter?[filters[focus.filter]??'']:[]),'day',focus.date];
   case 'task':case 'goal':return [focus.view,focus.id];
   case 'desk':return [desks[focus.desk]??''];
   case 'list':return focus.status==='all'?[focus.kind+'s']:[focus.kind+'s',focus.status];
   case 'filter':return [filters[focus.filter]??''];
   case 'apps':return [...(focus.tab==='all'&&focus.category!==null?[]:[focus.tab]),...(focus.category===null?[]:['category',focus.category])];
-  case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(focus.range==='all'||!hasPeriod(id)?[]:[focus.range+'-days'])];
+  case 'record':return focus.editing?[focus.id,'edit']:[focus.id];
+  case 'new-record':return ['new'];
+  case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(id==='health-workouts'&&focus.tab?[focus.tab]:focus.range!=='all'&&hasPeriod(id)?[focus.range+'-days']:[])];
  }
 }
 export function workspaceHref(id:string,focus?:RouteFocus):string|null{
@@ -79,8 +95,9 @@ export function workspaceHref(id:string,focus?:RouteFocus):string|null{
  if(!parseFocus(id,segments))return null;
  return (Object.hasOwn(sections,id)?'/wellness':page)+'/'+segments.join('/');
 }
-// The festival list an address opens. A linked day lists every date, so its festival is always there.
-export const festivalList=(focus:RouteFocus|null|undefined):FestivalFilter=>focus?.view==='filter'?focus.filter:focus?.view==='day'?'all':'hindu';
+// The festival list an address opens. A day without a list is an older address: it lists every date,
+// so its festival is always there.
+export const festivalList=(focus:RouteFocus|null|undefined):FestivalFilter=>focus?.view==='filter'?focus.filter:focus?.view==='day'?focus.filter??'all':'hindu';
 export type WorkspaceRoute=Readonly<{id:string;href:string;replace:boolean;focus?:RouteFocus}>;
 const overview=(replace:boolean):WorkspaceRoute=>({id:'',href:'/',replace});
 // `#/…` addresses from before real paths are still followed, then rewritten.

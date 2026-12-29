@@ -1,12 +1,14 @@
 import {decodeOutingsPage,decodeOutingStamp,OUTING_LIMITS,outingPath,OUTINGS_PATH,type Outing,type OutingItem} from '../../../../../packages/shared-core/outings';
 import {istDate} from '../../../../../packages/shared-core/recurrence';
-import {ReadError} from '../../core/scoped-read';
+import {noAnswer,ReadError} from '../../core/scoped-read';
+import {isSettled,steadyNow} from '../../core/settle-write';
+import {dismissToast,showToast} from '../../core/toast-store';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createResilientRead,createStore,type ResilientRead,type Store} from '../workspace/resilient-read';
 import {followingForm,formOf,isReadable,newForm,type OutingForm,type SavedOuting} from './outings-model';
 export type OutingsView=Readonly<{available:boolean;items:readonly OutingItem[]}>;
-// saved: done, and `undo` says whether it can be taken back. unconfirmed: it was sent and no
-// answer came back, so only a check by its original key may follow. The others: not saved, and
+// saved: done, and `undo` says whether it can be taken back. The toast says both. unconfirmed: it was
+// sent and no answer came back, so only a check by its original key may follow. The others: not saved, and
 // `undo` then means that an Undo failed and can be tried again.
 export type OutingsNotice=Readonly<{phase:'idle'|'sending'|'saved'|'refused'|'full'|'changed'|'unconfirmed'|'checking';text:string;undo:boolean}>;
 // revision: the saved version this was typed over, or null for a new outing. base: the form as
@@ -18,13 +20,10 @@ export type OutingsEditing=Readonly<{draft:OutingDraft|null;notice:OutingsNotice
 type Command=Readonly<{id:string;key:string;expected:number|null;content:Outing|null;text:string;did:OutingDone['did'];
  // What Undo would bring back: the earlier content, or null to delete what was added. Left out, there is no Undo.
  before?:Outing|null;fromDraft:boolean}>;
-export type Outings=Readonly<{reading:ResilientRead<OutingsView>;editing:Store<OutingsEditing>;today:()=>string;
+export type Outings=Readonly<{reading:ResilientRead<OutingsView>;editing:Store<OutingsEditing>;
  add:()=>void;edit:(item:SavedOuting)=>void;change:(form:OutingForm)=>void;discard:()=>void;takeSaved:(item:SavedOuting)=>void;keepTyped:(item:OutingItem|null)=>void;
  save:(outing:Outing,another:boolean)=>void;remove:(item:SavedOuting)=>void;undo:()=>void;check:()=>void;dismiss:()=>void}>;
 const WRITE_TIMEOUT=20000,MOST_PAGES=OUTING_LIMITS.records;
-// The server gives up on a write after eight seconds. Once this has passed, a check that finds
-// nothing means that the write will not happen later.
-export const SETTLED_MS=30000;
 const quiet:OutingsNotice=Object.freeze({phase:'idle',text:'',undo:false});
 const kept=' What you typed is still here.';
 export const draftChanged=({base,form}:OutingDraft)=>JSON.stringify(base)!==JSON.stringify(form);
@@ -50,15 +49,21 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   throw new ReadError('failed');
  }
  // The first page says where the others start, and those are read side by side.
- const reading=createResilientRead<OutingsView>(async signal=>{
+ async function everything(signal:AbortSignal):Promise<OutingsView>{
   const first=await page(null,null,signal);if(!first.available)return {available:false,items:[]};
   const {nextCursor}=first;if(nextCursor===null)return {available:true,items:first.items};
   const starts=[nextCursor,...first.marks.filter(id=>id>nextCursor)];
   const others=await Promise.all(starts.map((after,i)=>rest(after,starts[i+1]??null,signal)));
   return {available:true,items:[...first.items,...others.flat()]};
+ }
+ const reading=createResilientRead<OutingsView>(async signal=>{
+  const view=await everything(signal),mine=last;
+  // Changed elsewhere meanwhile, so the Undo on offer would only be refused. One that brings a deleted outing back stays.
+  if(view.available&&mine&&mine.expected!==null&&!view.items.some(item=>item.id===mine.id&&item.revision===mine.expected))dismissToast(offer);
+  return view;
  },current);
  const editing=createStore<OutingsEditing>({draft:null,notice:quiet,done:null});
- let pending:(Command&{sentAt:number})|null=null,last:Command|null=null,held=false;
+ let pending:Command|null=null,lostAt=0,last:Command|null=null,offer=0,held=false;
  const warn=(event:BeforeUnloadEvent)=>{if(current())event.preventDefault();};
  function set(change:Partial<OutingsEditing>){
   editing.set({...editing.getSnapshot(),...change});
@@ -76,6 +81,7 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   if(view)reading.accept({...view,items:[...view.items.filter(item=>item.id!==id),...(content?[{id,revision,content}]:[])]});
   const next=!fromDraft?draft:did==='another'&&draft?open(crypto.randomUUID(),null,'',followingForm(draft.form),true):null;
   say('saved',command.text,{draft:next,done:{did,id}},last!==null);
+  offer=showToast(command.text,last?{label:'Undo',run:undo}:undefined);
  }
  // Only `last` still holds what a failed Undo would bring back, so it is offered again. It keeps
  // its id and key, so the server applies it once even if an earlier try arrives after all.
@@ -86,6 +92,11 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   const text={refused:undo?'That was not undone. Try again.':'That was not saved. Try again.',full:'There is room for '+OUTING_LIMITS.records.toLocaleString('en-IN')+' outings, and all of it is used'+(undo?', so that was not undone.':'. Delete one, then save again.'),changed:'That outing was changed or deleted in another tab or on another device, so nothing was overwritten.'}[phase];
   say(phase,text+(command.fromDraft?kept:phase==='changed'?' The newer version is shown.':''),{},undo);
   if(phase==='changed')reading.load();
+ }
+ // The session check had no answer, so nothing was sent and an earlier Undo still holds.
+ function unreached(command:Command){
+  const undo=isUndo(command);pending=null;
+  say('refused','The server could not be reached, so that was not '+(undo?'undone':command.content?'saved':'deleted')+'. Try again.'+(command.fromDraft?kept:'')+(last&&!undo?' The change before it can still be undone.':''),{},last!==null);
  }
  async function request(target:string,method:string,headers:Record<string,string>,body:unknown,onSend:()=>void):Promise<Response>{
   const signal=AbortSignal.timeout(WRITE_TIMEOUT);
@@ -99,21 +110,22 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
  const data=async(r:Response):Promise<unknown>=>{const x:unknown=await r.json();if(!object(x)||x.ok!==true||!Object.hasOwn(x,'data'))throw new ReadError('failed');return x.data;};
  async function send(command:Command){
   if(pending||!current())return;
-  pending={...command,sentAt:clock()};say('sending',command.content?'Saving…':'Deleting…',{done:null});let sent=false;
+  pending=command;dismissToast(offer);say('sending',command.content?'Saving…':'Deleting…',{done:null});let sent=false;
   const {id,key,expected,content}=command;
   try{
    const headers={'Idempotency-Key':key,...(expected===null?{}:{'If-Match':'"'+expected+'"'})};
-   const r=await request(expected===null?OUTINGS_PATH:outingPath(id),expected===null?'POST':content?'PATCH':'DELETE',headers,expected===null?{id,content}:content?{content}:undefined,()=>{sent=true;pending={...command,sentAt:clock()};});
+   const r=await request(expected===null?OUTINGS_PATH:outingPath(id),expected===null?'POST':content?'PATCH':'DELETE',headers,expected===null?{id,content}:content?{content}:undefined,()=>{sent=true;});
    if(r.status===412)return failed(command,'changed');if(r.status===409)return failed(command,'full');if(r.status>=400&&r.status<500)return failed(command,'refused');
    const stamp=r.ok?decodeOutingStamp(await data(r)):null;
    if(stamp?.id!==id||stamp.revision!==(expected??0)+1)throw new ReadError('failed');
    if(current())saved(command,stamp.revision);
-  }catch{if(sent)await settle();else failed(command,'refused');}
+  }catch(error){if(sent){lostAt=steadyNow();await settle();}else if(noAnswer(error))unreached(command);else failed(command,'refused');}
  }
  // Asks whether the change that got no answer was saved, by its original key. Never sends it again.
  async function settle(){
   const command=pending;if(!command)return;
-  say('checking','No answer came back. Checking whether it was saved…');
+  // Known before the check: a write can still arrive while the answer is on its way back.
+  const tooLate=isSettled(lostAt);say('checking','No answer came back. Checking whether it was saved…');
   try{
    const x=await data(await request(outingPath('reconcile'),'POST',{'Idempotency-Key':command.key},{id:command.id},()=>{}));
    if(!object(x)||!Object.hasOwn(x,'saved'))throw new ReadError('failed');
@@ -122,12 +134,13 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
     return saved(command,stamp.revision);
    }
    // Only the latest change of an outing is kept under its key, so another device may have replaced it.
-   if(clock()-command.sentAt>=SETTLED_MS){const undo=isUndo(command);pending=null;if(!undo)last=null;say('refused','That change was not found. Either it was not saved, or it was changed again elsewhere.'+(command.fromDraft?kept:''),{},undo);reading.load();return;}
+   if(tooLate){const undo=isUndo(command);pending=null;if(!undo)last=null;say('refused','That change was not found. Either it was not saved, or it was changed again elsewhere.'+(command.fromDraft?kept:''),{},undo);reading.load();return;}
    say('unconfirmed','No answer came back, and the last change is not saved yet. Check again shortly.');
   }catch{say('unconfirmed','No answer came back, so the last change may or may not be saved.');}
  }
  const command=(change:Omit<Command,'key'>)=>{void send({...change,key:crypto.randomUUID()});};
- return Object.freeze({reading,today,editing:Object.freeze({getSnapshot:editing.getSnapshot,subscribe:editing.subscribe}),
+ function undo(){if(last)void send(last);}
+ return Object.freeze({reading,undo,editing:Object.freeze({getSnapshot:editing.getSnapshot,subscribe:editing.subscribe}),
   add:()=>{if(!pending)set({draft:open(crypto.randomUUID(),null,'',newForm(today())),done:null});},
   edit:({id,revision,content}:SavedOuting)=>{if(!pending)set({draft:open(id,revision,content.title,formOf(content)),done:null});},
   change:(form:OutingForm)=>{const {draft}=editing.getSnapshot();if(draft&&!pending)set({draft:{...draft,form}});},
@@ -141,7 +154,6 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
    command({id:draft.id,expected:draft.revision,content:outing,text:(draft.revision===null?'Added ':'Saved ')+outing.title+'.',did:another?'another':'saved',fromDraft:true,...(draft.revision===null?{before:null}:old&&isReadable(old)?{before:old.content}:{})});
   },
   remove:({id,revision,content}:SavedOuting)=>command({id,expected:revision,content:null,text:'Deleted '+content.title+'.',did:'deleted',before:content,fromDraft:false}),
-  undo:()=>{if(last)void send(last);},
   check:()=>{if(editing.getSnapshot().notice.phase==='unconfirmed')void settle();},
   dismiss:()=>{if(!pending){last=null;set({notice:quiet});}}
  });

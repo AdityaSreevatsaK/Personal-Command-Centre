@@ -9,11 +9,31 @@ Owner-only private notes and reusable prompts, at `/notes` and `/prompts`. Signi
 - Title, text, tags and pin are encrypted by the server before D1 stores them: see [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server).
 - Every write names the revision it replaces, so an older copy never overwrites a newer one. A write whose answer is lost is checked by its original key, never sent again.
 - Unsaved text is held in page memory only. It survives moving between pages, not a reload, sign-out or session expiry.
+- Each note and prompt has its own address, `/notes/<id>` or `/prompts/<id>`. Its form is at `…/edit` and a new one at `/notes/new` or `/prompts/new`. The address holds the record id only, never the title, and the browser tab names the section only. The entries of the list are real links. Both pages share one component, `AddressedLibrary.tsx`.
+- Back and Forward move between the list, a record and its form. The list keeps its search, tag and scroll position until the page is left or reloaded. Saving, cancelling or deleting steps back where it can, so no finished form is left behind Back.
+- Leaving a form by Back keeps the typed text and shows "Continue editing" and "Discard" above the record or the list. Until one is chosen, no other record of that kind can be changed.
+- A form opens only once the list has been read again, so it never starts from the text of an earlier visit while the current one is on its way. If that read fails, it opens on the text held; saving over a newer version is refused as always.
+- The page finds a record in the owner's own list and sends no request for one id. An unknown, deleted or malformed id shows "This note was not found" or "This prompt was not found". A signed-out visitor sees the sign-in page for any id and returns to the address afterwards.
 - A note write never pauses task or goal edits. The older `notes` assembly option (device-encrypted records) is separate and stays unused.
+
+## Database trips
+
+Reading notes, prompts, task notes, [bills](bills.md) or the hidden festivals takes two D1 trips: the session check before the handler, and one statement that reads the records and proves the session, owner scope and release settings again. That statement is the last trip before the reply, so a session that ended before it gets no data. Only when the read fails does a third trip ask whether the optional table exists, with the same proof, so that a missing table is reported as not set up. A save still takes four.
+
+## Formatting
+
+The text of prompts, notes and task notes is shown with common Markdown. The titles of tasks, goals, milestones, prompts and notes use a small part of it. What is stored, its limits and the Copy button do not change: the text stays exactly as typed, and "Show original text" shows it in a prompt or note.
+
+- In text: paragraphs with their line breaks, headings, bold, italic, strikethrough, `code` and fenced code, bulleted, numbered and nested lists, quotes, rules, simple tables, links and bare addresses. In titles: bold, italic, code and links. `[ ]` and `[x]` stay as typed.
+- Not supported: raw HTML, reference links, footnotes, headings underlined with `===`, code marked only by indentation, column alignment and emoji names. They stay as typed, except that column alignment is ignored. Words on the opening line of fenced code are shown above the code, and a link's quoted title is shown after the link.
+- `packages/shared-core/formatted-text.ts` reads the text into a typed tree, and `apps/web/src/core/FormattedText.tsx` builds elements from it. Neither makes HTML, so a typed `<tag>` always shows as text. Nesting stops at eight levels, an address may hold up to 32 brackets inside each other, and the time taken grows with the length of the text. If reading a text ever fails, it is shown as typed.
+- Only `http`, `https` and `mailto` addresses without a user name or password become links. Web links open in a new tab and send no referrer. The site is shown after the link's words, unless they are the address itself. A site typed with letters of other scripts is always shown, in its `xn--` spelling. The rest of the address is in the link's tooltip. A mail link opens only its one address: anything after a `?`, such as copies or a subject, is left out. A picture becomes a link, because the page loads nothing from other sites. Two typed parts are shown nowhere, not even in the tooltip, though the stored text keeps them: the address of a picture inside a link, and what follows the `?` in a mail link with its own words.
+- The rules are stricter than Markdown so that ordinary text keeps its look: a mark must stand at the edge of a word, so `snake_case`, `2*3*4`, `src/**/*.ts` and `__init__` are unchanged.
+- Small places, such as card previews, the homepage, search and spoken labels, show the words without the marks (`plainText` and `plainTitle`). These are for showing only: a task change always sends the stored title back.
 
 ## Task notes
 
-Each task and goal in the planner has a Notes button that opens one plain-text note for it, of up to 8 KB. Milestones share their goal's note.
+Each task and goal in the planner has a Notes button that opens one note for it, of up to 8 KB. A saved note is shown with its [formatting](#formatting) and an Edit note button; an empty or unsaved one opens in the editor. Milestones share their goal's note.
 
 - Stored in the same encrypted records as Notes (kind `task-note`, under the item's id), so they need the same key and table and switch on with them. No further migration. Until then the note area says notes aren't set up and the planner works as usual.
 - A repeating task is one record that moves to its next date, so its note stays with every occurrence. Completing, reopening and editing keep the note too. Deleting the item keeps its note, still encrypted.

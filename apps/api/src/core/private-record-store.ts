@@ -28,10 +28,11 @@ export function createPrivateRecordStore(db:AdmissionDatabase,box:PrivateRecordB
  }
  const single=(rows:unknown):Row=>{if(!Array.isArray(rows)||rows.length!==1||!rows[0]||typeof rows[0]!=='object'||(rows[0] as Row).current!==1)throw unavailable();return rows[0] as Row;};
  return Object.freeze({
-  // False until the reviewed migration has been applied.
-  async ready():Promise<boolean>{
-   const [r]=await run([db.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='table' AND name=?").bind(table)]);
-   return (r!.results?.[0] as Row|undefined)?.n===1;
+  // False until the reviewed migration has been applied. A trip of its own, so only a read that failed asks.
+  async ready(c:ApplicationContext,deadline:number):Promise<boolean>{
+   const g=canonicalProductivityGuard(c,deadline);
+   const [r]=await run([db.prepare(`SELECT CASE WHEN ${g.sql} THEN 1 ELSE 0 END AS current,(SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name=?) AS n`).bind(...g.args,table)]);
+   return single(r!.results).n===1;
   },
   // This and the calls below repeat the planner's session and scope check in SQL.
   // Ids from after to until, or to the end: '~' sorts behind every character an id may hold.

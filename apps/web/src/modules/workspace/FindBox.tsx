@@ -1,20 +1,22 @@
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
-import {indiaDateKey,type DailyPriorities} from '../../../../../packages/shared-core/daily-overview';
+import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
 import type {CalendarData} from '../../../../../packages/shared-core/calendar';
 import type {CalendarClient} from '../calendar/calendar-client';
 import type {View} from '../intelligence/public-intelligence-model';
+import {FestivalNames} from '../intelligence/FestivalNames';
 import type {QuickAdd,QuickAddState} from '../productivity/quick-add';
 import {QuickAddStatus} from '../productivity/QuickAddStatus';
 import {LAPSED,TypedDate,useTypedTask,type Typed} from '../productivity/TypedDate';
 import {taskDateText,typedTaskCommand} from '../productivity/typed-task';
 import {findEntries,findItems,searchedText,sourceTrouble,type FindMode,type FindPage,type NamedSource,type SourceState} from './finder';
 import {HomeIcon} from './HomeIcon';
+import {isOfToday,type HomeSummary} from './home-priorities';
 import type {HomeApps,HomeShortcuts} from './home-shortcuts';
 import type {PublicNews} from './public-news';
 import type {Reading,ResilientRead,Store} from './resilient-read';
 import './find-box.css';
 // What the workspace already reads for its pages. Each part is absent when it is not admitted.
-export type FindPorts=Readonly<{quickAdd?:QuickAdd|undefined;priorities?:ResilientRead<DailyPriorities>|undefined;shortcuts?:HomeShortcuts|undefined;news?:PublicNews|undefined;calendar?:CalendarClient|undefined}>;
+export type FindPorts=Readonly<{quickAdd?:QuickAdd|undefined;priorities?:ResilientRead<HomeSummary>|undefined;shortcuts?:HomeShortcuts|undefined;news?:PublicNews|undefined;calendar?:CalendarClient|undefined}>;
 const idle=()=>()=>{},absent=():null=>null;
 const useReading=<T,>(port:Store<Reading<T>>|undefined):Reading<T>|null=>useSyncExternalStore<Reading<T>|null>(port?.subscribe??idle,port?.getSnapshot??absent);
 const useQuick=(port:QuickAdd|undefined):QuickAddState|null=>useSyncExternalStore<QuickAddState|null>(port?.subscribe??idle,port?.getSnapshot??absent);
@@ -68,16 +70,16 @@ function FindPanel({mode,here,pages,ports,typed,submit,dismiss}:{mode:FindMode;h
  const {quickAdd}=ports,{text,task}=typed,field=useRef<HTMLInputElement>(null),results=useRef<HTMLUListElement>(null);
  const quick=useQuick(quickAdd),phase=quick?.phase??'idle',locked=phase!=='idle'&&phase!=='refused';
  const {shortcuts,calendar:events}=ports,[festivalPort]=useState(()=>festivalRead(ports.news,here));
- const summary=useReading<DailyPriorities>(ports.priorities),apps=useReading<HomeApps>(shortcuts),dates=useReading<View>(festivalPort),calendar=useReading<CalendarData>(events);
+ const summary=useReading<HomeSummary>(ports.priorities),apps=useReading<HomeApps>(shortcuts),dates=useReading<View>(festivalPort),calendar=useReading<CalendarData>(events);
  useEffect(()=>{
   events?.open();
   if(shortcuts&&missing(shortcuts.getSnapshot(),here===''))shortcuts.load();
   if(festivalPort&&missing(festivalPort.getSnapshot(),here==='calendar'||festivalPort===ports.news?.briefing))festivalPort.load();
   // Once for each opening. The box closes before the page can change.
  },[]);
- const [opened]=useState(Date.now),today=indiaDateKey(opened);
+ const [opened]=useState(Date.now);
  // Yesterday's summary is not today's list.
- const priorities=summary?.data&&indiaDateKey(Date.parse(summary.data.observedAt))===today?summary.data:null;
+ const priorities=summary?.data&&isOfToday(summary.data,opened)?summary.data:null;
  const festivals=dates?.data?.calendar.data??null,connected=calendar?.data?.connected===false?null:calendar;
  const items=useMemo(()=>findItems({pages,directory:apps?.data?.directory??null,festivals:festivals??[],events:calendar?.data?.connected?calendar.data.events:[],priorities},opened),[pages,apps?.data,festivals,calendar?.data,priorities,opened]);
  const sources:readonly NamedSource[]=[{name:'pages',state:'ready'},{name:'applications',state:stateOf(apps)},{name:'festivals',state:stateOf(dates)==='ready'&&!festivals?'failed':stateOf(dates)},{name:'your calendar for the next month',state:stateOf(connected)},{name:'the tasks and goals due soon that the homepage has loaded',state:priorities?'ready':'absent'}];
@@ -102,11 +104,11 @@ function FindPanel({mode,here,pages,ports,typed,submit,dismiss}:{mode:FindMode;h
   <div className="find-top"><HomeIcon name="search"/><input ref={field} type="text" role="combobox" aria-expanded={entries.length>0} aria-controls="find-results" aria-autocomplete="list" aria-activedescendant={current>=0?'find-result-'+current:undefined} aria-label={quickAdd?'Find anything, or type a new task':'Find anything'} placeholder={mode==='add'?'New task':quickAdd?'Find anything, or type a new task':'Find anything'} autoComplete="off" spellCheck={false} enterKeyHint="go" maxLength={200} value={text} readOnly={phase==='saving'||phase==='checking'} onChange={event=>{setChosen(null);typed.type(event.target.value);}} onKeyDown={press}/><button type="button" className="find-close" aria-label="Close" onClick={dismiss}><HomeIcon name="close"/></button></div>
   <div className="find-results"><ul ref={results} id="find-results" role="listbox" aria-label="Results">{entries.map((entry,index)=><li key={entry.key} id={'find-result-'+index} role="option" aria-selected={index===current} onPointerMove={event=>{if(event.pointerType==='mouse')setChosen(entry.key);}}>{entry.kind==='add'
     ?<button type="button" tabIndex={-1} onClick={add}><HomeIcon name="plus"/><span>Add task: {task.title}{when&&', '+when}</span><small>New</small></button>
-    :<a tabIndex={-1} href={entry.href} {...(entry.kind==='app'?{target:'_blank'}:{})} {...(entry.href.startsWith('/')?{}:{rel:'noopener noreferrer',referrerPolicy:'no-referrer' as const})} onClick={dismiss}><HomeIcon name={entry.icon}/><span>{entry.title}</span><small>{entry.detail}</small></a>}</li>)}</ul>
+    :<a tabIndex={-1} href={entry.href} {...(entry.kind==='app'?{target:'_blank'}:{})} {...(entry.href.startsWith('/')?{}:{rel:'noopener noreferrer',referrerPolicy:'no-referrer' as const})} onClick={dismiss}><HomeIcon name={entry.icon}/><span>{entry.kind==='festival'?<FestivalNames names={[entry.title]}/>:entry.title}</span><small>{entry.detail}</small></a>}</li>)}</ul>
    <p className="find-note" role="status">{[count,sourceTrouble(sources)].filter(Boolean).join(' ')}</p></div>
   <div className="find-foot">{quickAdd&&(asked||locked)?<>
     {!locked&&<div className="find-preview"><small>New task</small><p><strong>{task.title||'…'}</strong><TypedDate typed={typed} locked={locked} chosen={()=>field.current?.focus()}/></p><small>{!task.title?'Add a few words to name the task.':[task.note,task.when?'Nothing is added until you choose Add task.':'No date, so it goes to the planner only.'].filter(Boolean).join(' ')}</small>{typed.lapsed&&<small role="alert">{LAPSED}</small>}</div>}
-    {phase==='saving'&&<p className="find-preview" role="status">Adding “{quick?.last?.title}”…</p>}
+    {phase==='saving'&&<p className="find-preview" role="status">Adding “{plainTitle(quick?.last?.title??'')}”…</p>}
     <QuickAddStatus port={quickAdd}/>
     {!locked&&<button type="button" className="find-add" disabled={!task.title} onClick={add}>Add task</button>}</>
    :<small className="find-scope">{searchedText(sources)}</small>}</div>

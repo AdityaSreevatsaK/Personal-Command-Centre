@@ -1,0 +1,35 @@
+name: PCC encrypted backup
+# Does nothing unless the repository variable PCC_BACKUP_ENABLED is exactly 'true'.
+# The app makes, encrypts and stores the backup. This job only asks it to, and its
+# public log shows a status number and nothing else.
+# Activation steps: docs/operations/ENCRYPTED-BACKUP.md.
+on:
+  schedule:
+    # 02:17 and 05:17 in India. The second run does nothing if the first one worked.
+    - cron: '47 20,23 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: pcc-encrypted-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: >-
+      (github.repository == 'AdityaSreevatsaK/Personal-Command-Centre' || github.repository == 'AdityaSreevatsaK/Taiyou-Home') &&
+      github.ref == 'refs/heads/master' &&
+      vars.PCC_BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Ask the app for today's backup
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.PCC_BACKUP_SCHEDULER_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$TOKEN" =~ ^[a-f0-9]{64}$ ]] || { echo 'PCC_BACKUP_TOKEN_INVALID'; exit 1; }
+          # The token goes to curl on standard input, never in its arguments or output.
+          status="$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl -q --config - --proto '=https' --data '' --connect-timeout 10 --max-time 180 --retry 0 --silent --max-filesize 1024 --output /dev/null --write-out '%{http_code}' https://taiyou-home.pages.dev/api/v1/scheduler/backup)" || status=000
+          # A failed run makes GitHub notify the owner.
+          [[ "$status" == 200 ]] || { echo "PCC_BACKUP_HTTP_$status"; exit 1; }
+          echo 'PCC_BACKUP_OK'

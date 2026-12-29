@@ -3,7 +3,8 @@ const test=require('node:test'),a=require('node:assert/strict'),fs=require('node
 const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox,MAX_PRIVATE_RECORD_BYTES}=require('../.build/apps/api/src/core/private-records');
 const {createOutingsRoute}=require('../.build/apps/api/src/modules/library/outings-route');
-const {createOutings,draftChanged,SETTLED_MS}=require('../.build/apps/web/src/modules/outings/outings-client'),model=require('../.build/apps/web/src/modules/outings/outings-model');
+const {createOutings,draftChanged}=require('../.build/apps/web/src/modules/outings/outings-client'),model=require('../.build/apps/web/src/modules/outings/outings-model');
+const {SETTLED_MS}=require('../.build/apps/web/src/core/settle-write'),{ReadError}=require('../.build/apps/web/src/core/scoped-read'),{toastStore}=require('../.build/apps/web/src/core/toast-store');
 const {decodeOutingsPage,isOutingDate,OUTING_LIMITS:LIMITS,OUTINGS_PATH,outingContent}=require('../.build/packages/shared-core/outings');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8');
 const TODAY='2026-12-26',NOW=Date.parse(TODAY+'T09:00:00+05:30');
@@ -61,14 +62,14 @@ test('limits: the largest outing fits one record, a rough date is kept as rough,
  a.equal((await call('POST','',{body:{id:id(9999),content:base}})).status,409);a.equal((await call('PATCH','/'+id(1),{match:1,body:{content:base}})).status,200,'a full list can still be edited');
 });
 // The page's client over the real route. `lose` drops the answer after the server has worked.
-function tab(t,call,{lose=()=>false,clock=()=>NOW}={}){
+function tab(t,call,{lose=()=>false,cut={}}={}){
  const sent=[];let active=0,most=0;
  const transport=async(url,init={})=>{
   const method=init.method??'GET';sent.push(method+' '+url.slice(OUTINGS_PATH.length));most=Math.max(most,++active);
   const r=await call(method,url.slice(OUTINGS_PATH.length),{match:init.headers?.['If-Match']?.replaceAll('"',''),key:init.headers?.['Idempotency-Key'],body:init.body?JSON.parse(init.body):undefined});await new Promise(done=>setTimeout(done,2));active--;
   if(lose(method,url))throw new TypeError('no answer');return new Response(r.text,{status:r.status,headers:{'Content-Type':'application/json'}});
  };
- const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},page=createOutings(session,'tab',transport,clock);
+ const session={verifyFeature:async()=>{if(cut.now)throw new ReadError('unreached');return true;},invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},page=createOutings(session,'tab',transport,()=>NOW);
  t.after(()=>page.reading.cancel());
  const until=async ready=>{for(let i=0;i<400&&!ready();i++)await new Promise(done=>setTimeout(done,5));a.ok(ready());},edit=()=>page.editing.getSnapshot(),phase=()=>edit().notice.phase;
  return {page,sent,most:()=>most,edit,phase,async load(){page.reading.load();await until(()=>!page.reading.getSnapshot().pending);},settled:()=>until(()=>!['sending','checking'].includes(phase())),
@@ -98,9 +99,9 @@ test('several in a row: each save clears the form and keeps the year or rough da
  page.add();await write({title:'Mistake'});page.undo();await settled();a.deepEqual(titles(),['Sample hill','Sample lake']);
 });
 test('an Undo that fails is offered again, and it applies once however often it is sent',async t=>{
- const {db,call}=await fixture(t);let status=0,late=null,now=NOW;
+ const {db,call}=await fixture(t);let status=0,late=null,now=0;t.mock.method(performance,'now',()=>now);
  const serve=async(method,suffix,...rest)=>{if(method==='GET'||!status||status===504&&suffix==='/reconcile')return call(method,suffix,...rest);if(status===504)late=()=>call(method,suffix,...rest);return {status,text:'{}'};};
- const {page,edit,phase,load,titles,items,settled,write}=tab(t,serve,{clock:()=>now}),undo=async()=>{page.undo();await settled();return [phase(),edit().notice.undo];};
+ const {page,edit,phase,load,titles,items,settled,write}=tab(t,serve),undo=async()=>{page.undo();await settled();return [phase(),edit().notice.undo];};
  const first=outing('Sample hill','2009-03-14',{note:'Sample note'});await call('POST','',{body:{id:id(1),content:first}});await load();
  const lost=async()=>{status=504;a.deepEqual(await undo(),['unconfirmed',false]);now+=SETTLED_MS;page.check();await settled();a.deepEqual([phase(),edit().notice.undo],['refused',true]);status=0;await late();};
  // A deleted outing: refused, then unanswered until the wait is over, then the lost try arrives after all.
@@ -113,9 +114,26 @@ test('an Undo that fails is offered again, and it applies once however often it 
  page.edit(items()[0]);await write({title:'Third'});await call('PATCH','/'+items()[0].id,{match:4,body:{content:outing('Elsewhere','2010')}});
  a.deepEqual(await undo(),['changed',false]);await load();a.deepEqual(titles(),['Elsewhere']);
 });
+test('the toast undoes the change it names, keeps what is being typed, and goes once the outing has changed elsewhere',async t=>{
+ t.after(toastStore.subscribe(()=>{}));const toasts=()=>toastStore.getSnapshot(),offered=()=>toasts().filter(x=>x.action).map(x=>x.message);
+ const {call}=await fixture(t),{page,edit,write,load,titles,items,settled}=tab(t,call);await load();
+ page.add();await write({title:'First'},true);a.deepEqual(offered(),['Added First.']);await write({title:'Second'},true);a.deepEqual(offered(),['Added Second.'],'only the latest');
+ page.change({...edit().draft.form,title:'Typed'});toasts().find(x=>x.action).action.run();await settled();
+ a.deepEqual(titles(),['First']);a.equal(edit().draft.form.title,'Typed');a.deepEqual(offered(),[],'an undo is not undone');page.discard();
+ page.edit(items()[0]);await write({title:'Mine'});await load();a.deepEqual(offered(),['Saved Mine.']);
+ await call('PATCH','/'+items()[0].id,{match:2,body:{content:outing('Elsewhere','2010')}});await load();a.deepEqual(offered(),[]);
+ page.remove(items()[0]);await settled();await load();a.deepEqual(offered(),['Deleted Elsewhere.'],'a deleted one can still come back');
+});
+test('without a connection nothing is sent, the typing stays and the earlier Undo still works',async t=>{
+ const {call}=await fixture(t),cut={},{page,sent,edit,phase,load,titles,items,settled,write}=tab(t,call,{cut});await call('POST','',{body:{id:id(1),content:outing('First','2020')}});await load();
+ page.remove(items()[0]);await settled();const before=sent.length;cut.now=true;
+ page.add();await write({title:'Typed'});a.deepEqual([phase(),edit().notice.undo,edit().draft.form.title],['refused',true,'Typed']);a.match(edit().notice.text,/could not be reached, so that was not saved/);
+ page.undo();await settled();a.match(edit().notice.text,/was not undone/);a.equal(sent.length,before);
+ cut.now=false;page.undo();await settled();a.deepEqual([phase(),titles()],['saved',['First']]);a.equal(edit().draft.form.title,'Typed');
+});
 test('a lost answer is checked and never sent again, a conflict keeps what was typed, and only one change is sent at a time',async t=>{
  const {call}=await fixture(t);await call('POST','',{body:{id:id(1),content:outing('First','2020')}});
- let lost=false,now=NOW;const one=tab(t,call),two=tab(t,call,{lose:()=>lost,clock:()=>now});await one.load();await two.load();
+ let lost=false,now=0;t.mock.method(performance,'now',()=>now);const one=tab(t,call),two=tab(t,call,{lose:()=>lost});await one.load();await two.load();
  // The write and the check both go unanswered; the later check finds the write by its key.
  two.page.edit(two.items()[0]);lost=true;await two.write({title:'Second'});a.equal(two.phase(),'unconfirmed');
  two.page.change({...two.edit().draft.form,title:'Typed meanwhile'});a.equal(two.edit().draft.form.title,'Second','nothing can be typed over a change that is still open');
@@ -125,7 +143,7 @@ test('a lost answer is checked and never sent again, a conflict keeps what was t
  one.page.edit(one.items()[0]);await one.write({title:'Mine'});a.equal(one.phase(),'changed');a.equal(one.edit().draft.form.title,'Mine');
  await one.load();a.deepEqual(one.titles(),['Second']);one.page.keepTyped(one.items()[0]);await one.write({});a.equal(one.phase(),'saved');a.equal((await call('GET')).data.items[0].content.title,'Mine');
  // Never arrived: it stays open until it can no longer arrive, then the form can be used again.
- const never=tab(t,async(method,...rest)=>method==='PATCH'?{status:503,text:'{}'}:call(method,...rest),{clock:()=>now});await never.load();
+ const never=tab(t,async(method,...rest)=>method==='PATCH'?{status:503,text:'{}'}:call(method,...rest));await never.load();
  never.page.edit(never.items()[0]);await never.write({title:'Never'});a.equal(never.phase(),'unconfirmed');now+=SETTLED_MS;never.page.check();await never.settled();a.equal(never.phase(),'refused');a.equal(never.edit().draft.form.title,'Never');
 });
 test('rough dates sort last in their month or year, are never given a day, and say what is not known',()=>{

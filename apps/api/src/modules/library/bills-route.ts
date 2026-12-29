@@ -8,11 +8,13 @@ import {BILLS_PATH,BILL_COUNTS_PATH,BILL_LIMITS,billCounts,billsDocument,documen
 import {parseIfMatch} from '../../../../../packages/shared-core/contracts';
 import {isWriteKey} from '../../../../../packages/shared-core/private-library';
 import {istDate} from '../../../../../packages/shared-core/recurrence';
-import {BadInput,body,fail,ok,REQUEST_MS,type LibraryPort} from './library-route';
+import {answer,BadInput,body,fail,ok,REQUEST_MS,type LibraryPort} from './library-route';
 const KIND='bill',ID='bills';
+// The bills document and the list of hidden festivals (hidden-festivals-route.ts).
+export const BILL_TABLE_RECORDS=2;
 export const isBillsPath=(path:string)=>path===BILLS_PATH||path===BILL_COUNTS_PATH;
 export function createBillsRoute(port:LibraryPort|null,current:(r:Request,c:ApplicationContext)=>Promise<boolean>,clock:()=>number=Date.now):ModuleHandler{
- const store=port?createPrivateRecordStore(port.db,port.box,{records:1,page:1},clock,'bill_record'):null;
+ const store=port?createPrivateRecordStore(port.db,port.box,{records:BILL_TABLE_RECORDS,page:1},clock,'bill_record'):null;
  return async(r,c,id)=>{
   const url=new URL(r.url),counts=url.pathname===BILL_COUNTS_PATH,deadline=Math.min(c.scopeExpiresAtMs,c.requestNowMs+REQUEST_MS);
   if(!isBillsPath(url.pathname)||!(counts?['GET']:['GET','POST','PATCH']).includes(r.method))return fail('NOT_FOUND',id);
@@ -21,12 +23,14 @@ export function createBillsRoute(port:LibraryPort|null,current:(r:Request,c:Appl
   try{
    if(r.method==='GET'){
     // Without the key or the table there is nothing to read, which is not a failure.
-    if(!store||!await store.ready())return await reply({available:false});
-    const found=await store.get(c,KIND,ID,deadline),content=found?billsDocument(found.value):null;
-    if(!counts)return await reply({available:true,revision:found?.revision??null,content});
-    // Counts only: no name, date or amount leaves this route for the homepage.
-    if(found&&!content)return await reply({available:false});
-    return await reply(content?billCounts(content,istDate(clock())):{week:0,late:0,decide:0});
+    if(!store)return await reply({available:false});
+    return await answer(store,c,deadline,async()=>{
+     const found=await store.get(c,KIND,ID,deadline),content=found?billsDocument(found.value):null;
+     if(!counts)return ok({available:true,revision:found?.revision??null,content});
+     // Counts only: no name, date or amount leaves this route for the homepage.
+     if(found&&!content)return ok({available:false});
+     return ok(content?billCounts(content,istDate(clock())):{week:0,late:0,decide:0});
+    });
    }
    if(!store)return fail('UNAVAILABLE',id);
    const key=r.headers.get('Idempotency-Key'),create=r.method==='POST';if(!isWriteKey(key)||create&&r.headers.has('If-Match'))return fail('INVALID_INPUT',id);

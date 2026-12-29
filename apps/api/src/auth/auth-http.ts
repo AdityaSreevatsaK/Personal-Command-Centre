@@ -1,7 +1,7 @@
 import type {CallbackMark} from './callback-diagnostic';
 // Unmounted auth transport for trusted same-origin core composition. No provider defaults.
 import {createOidcFlow,secret,instant,type OidcConfig,type OidcVerifier,type LoginStore} from './oidc-flow';
-import {createSessionService,type SessionStore} from './session-service';
+import {createSessionService,SessionStoreError,type SessionStore} from './session-service';
 import type {Statement} from './auth-storage';
 const SESSION='__Host-pcc-session',LOGIN='__Host-pcc-login';
 const START='/api/v1/auth/start',STATUS='/api/v1/auth/session',LOGOUT='/api/v1/auth/logout';
@@ -24,10 +24,11 @@ export function createAuthHttp(config:Readonly<{origin:string;oidc:OidcConfig}>,
  const service=createSessionService(ports.session,clock),flow=ports.verifier?createOidcFlow(c.oidc,ports.login,ports.verifier,clock,mark):null;
  const url=(req:Request)=>{const u=new URL(req.url);return u.origin===c.origin&&!u.username&&!u.password&&!u.hash&&req.url.length<=8192?u:null;};
  const originOK=(req:Request,required:boolean)=>{const o=req.headers.get('origin'),site=req.headers.get('sec-fetch-site');return (required?o===c.origin:o===null||o===c.origin)&&(site===null||site==='same-origin'||(!required&&site==='none'));};
+ // Null refuses. Rejects with SessionStoreError when the session could not be read; handle() answers that with 503.
  async function resolve(req:Request,also?:readonly Statement[]){try{
   const write=['POST','PUT','PATCH','DELETE'].includes(req.method);if(!url(req)||(!write&&!['GET','HEAD'].includes(req.method))||!originOK(req,write))return null;
   const token=cookie(req,SESSION);if(!token)return null;const r=await service.resolve(token,also);if(!r||(write&&req.headers.get('x-csrf-token')!==r.principal.csrf))return null;return r;
- }catch{return null;}}
+ }catch(error){if(error instanceof SessionStoreError)throw error;return null;}}
  // S01 dispatches only these explicit paths. No fallback login, bearer header, or demo principal.
  async function handle(req:Request):Promise<Response|null>{try{
   const u=url(req);if(!u)return denied();const path=u.pathname;

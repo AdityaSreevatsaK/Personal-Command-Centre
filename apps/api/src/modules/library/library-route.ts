@@ -2,7 +2,7 @@
 // before any write arrives here; the store repeats the session check in SQL.
 import type {ApplicationContext,ModuleHandler} from '../../core/application';
 import {emptyBody} from '../../core/empty-body';
-import {createPrivateRecordStore,type RecordWrite} from '../../core/private-record-store';
+import {createPrivateRecordStore,type PrivateRecordStore,type RecordWrite} from '../../core/private-record-store';
 import type {AdmissionDatabase} from '../../core/productivity-admission';
 import type {PrivateRecordBox} from '../../core/private-records';
 import {HTTP_STATUS,parseIfMatch,type ErrorCode} from '../../../../../packages/shared-core/contracts';
@@ -22,6 +22,12 @@ export async function body(r:Request,keys:readonly string[],limit:number=LIBRARY
  let v:unknown;try{v=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw new BadInput();}
  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==keys.length||!keys.every(k=>Object.hasOwn(v as object,k)))throw new BadInput();
  return v as Record<string,unknown>;
+}
+// `read` answers from one statement that also proved the session and scope, so its reply needs no
+// closing check. Only when it fails is the database asked whether the table is there yet: a missing
+// table is not a failure, and that answer carries the same proof.
+export async function answer(store:PrivateRecordStore,c:ApplicationContext,deadline:number,read:()=>Promise<Response>):Promise<Response>{
+ try{return await read();}catch(error){if(await store.ready(c,deadline))throw error;return ok({available:false});}
 }
 export type LibraryPort=Readonly<{db:AdmissionDatabase;box:PrivateRecordBox}>;
 // Without a key the route still answers, so the pages can say they are unavailable.
@@ -53,22 +59,23 @@ export function createLibraryRoute(port:LibraryPort|null,current:(r:Request,c:Ap
     let unknown=false;url.searchParams.forEach((_v,k)=>{if(k!=='cursor')unknown=true;});const after=url.searchParams.get('cursor');
     if(unknown||url.searchParams.getAll('cursor').length>1||after!==null&&!isLibraryId(after))return fail('INVALID_INPUT',id);
     if(kind==='task-note'&&url.search)return fail('INVALID_INPUT',id);
-    if(!records||!await records.ready())return await current(r,c)?ok({available:false}):fail('UNAVAILABLE',id);
-    if(one){
-     const found=await records.get(c,kind,target!,deadline);
-     const note=found&&{id:found.id,revision:found.revision,createdAt:found.createdAt,updatedAt:found.updatedAt,content:found.value===null?null:taskNoteContent(found.value)};
-     return await current(r,c)?ok({available:true,note}):fail('UNAVAILABLE',id);
-    }
-    if(kind==='task-note'){
-     // Sealing hides the text, not its length, so a cleared note is told apart without opening any.
-     const cleared=(await port!.box.seal({owner:c.principal.ownerId,kind,id:'cleared',revision:1},{body:''})).length;
-     const noted=await records.longer(c,kind,cleared,deadline);
-     return await current(r,c)?ok({available:true,noted}):fail('UNAVAILABLE',id);
-    }
-    const page=await records.list(c,kind,after,deadline);
-    // A record that opens but breaks the content rules is reported, not guessed at.
-    const items=page.items.map(({value,...stamp})=>({...stamp,content:value===null?null:libraryContent(value)}));
-    return await current(r,c)?ok({available:true,items,nextCursor:page.nextCursor}):fail('UNAVAILABLE',id);
+    if(!records)return await current(r,c)?ok({available:false}):fail('UNAVAILABLE',id);
+    return await answer(records,c,deadline,async()=>{
+     if(one){
+      const found=await records.get(c,kind,target!,deadline);
+      const note=found&&{id:found.id,revision:found.revision,createdAt:found.createdAt,updatedAt:found.updatedAt,content:found.value===null?null:taskNoteContent(found.value)};
+      return ok({available:true,note});
+     }
+     if(kind==='task-note'){
+      // Sealing hides the text, not its length, so a cleared note is told apart without opening any.
+      const cleared=(await port!.box.seal({owner:c.principal.ownerId,kind,id:'cleared',revision:1},{body:''})).length;
+      return ok({available:true,noted:await records.longer(c,kind,cleared,deadline)});
+     }
+     const page=await records.list(c,kind,after,deadline);
+     // A record that opens but breaks the content rules is reported, not guessed at.
+     const items=page.items.map(({value,...stamp})=>({...stamp,content:value===null?null:libraryContent(value)}));
+     return ok({available:true,items,nextCursor:page.nextCursor});
+    });
    }
    if(url.search)return fail('INVALID_INPUT',id);
    if(!records)return fail('UNAVAILABLE',id);
