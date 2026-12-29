@@ -81,8 +81,8 @@ test('a private read is one guarded trip, and an ended session gets neither a re
  const {db,c,D1}=await fixture(t),route=n=>require('../.build/apps/api/src/modules/library/'+n);
  let trips=0,after=null;const counted={prepare:D1.prepare,async batch(list){trips++;try{return await D1.batch(list);}finally{after?.();}}};
  const port={db:counted,box:await createPrivateRecordBox('ab'.repeat(32))},never=async()=>{throw Error('a read asked for the session again');};
- const library=route('library-route').createLibraryRoute(port,never),bills=route('bills-route').createBillsRoute(port,never),festivals=route('hidden-festivals-route').createHiddenFestivalsRoute(port,never);
- const reads=[[library,'notes'],[library,'prompts'],[library,'task-notes'],[library,'task-notes/'+id(1)],[bills,'bills'],[bills,'bills/summary'],[festivals,'festivals']];
+ const library=route('library-route').createLibraryRoute(port,never),bills=route('bills-route').createBillsRoute(port,never),festivals=route('hidden-festivals-route').createHiddenFestivalsRoute(port,never),outings=route('outings-route').createOutingsRoute(port,never);
+ const reads=[[library,'notes'],[library,'prompts'],[library,'task-notes'],[library,'task-notes/'+id(1)],[bills,'bills'],[bills,'bills/summary'],[festivals,'festivals'],[outings,'outings']];
  const read=async([handler,path])=>{trips=0;const r=await handler(new Request('https://fixture.invalid/api/v1/library/'+path),c,'fixture-correlation');return [r.status,(await r.json()).data,trips];};
  const end=()=>db.exec('UPDATE auth_session SET revoked=1'),resume=()=>{after=null;db.exec('UPDATE auth_session SET revoked=0');};
  const check=async(there,missing)=>{
@@ -95,9 +95,9 @@ test('a private read is one guarded trip, and an ended session gets neither a re
    after=end;a.deepEqual((await read(one)).slice(0,2),[503,undefined],one[1]);resume();
   }
  };
- // Notes have their table here and bills do not, then the other way round.
+ // Notes have their table here and the others do not, then the other way round.
  await check(reads.slice(0,4),reads.slice(4));
- db.exec('DROP TABLE private_record');db.exec(sql('optional/0016_bill_records.sql'));
+ db.exec('DROP TABLE private_record');db.exec(sql('optional/0016_bill_records.sql'));db.exec(sql('optional/0021_page_records.sql'));
  await check(reads.slice(4),reads.slice(0,4));
 });
 test('a task note is sealed, stays with its own task, is never overwritten by a stale edit and cannot be deleted',async t=>{

@@ -844,6 +844,11 @@ test('private notes: unavailable without key or table, sealed in D1, no silent o
  // The festivals hidden from the homepage are a second record in that table, behind the same session, origin and CSRF checks.
  const festivals='/api/v1/library/festivals',hide={hidden:['yugadi']};a.equal((await f.req(festivals)).status,401);a.equal((await send(festivals,'POST',{'Idempotency-Key':'h1',Origin:'https://foreign.invalid'},hide)).status,403);a.equal((await send(festivals,'POST',{'Idempotency-Key':'h1'},{hidden:['Not an id']})).status,400);
  a.equal((await send(festivals,'POST',{'Idempotency-Key':'h1'},hide)).status,201);a.equal((await send(festivals,'PATCH',{'Idempotency-Key':'h2'},hide)).status,428);a.deepEqual(await list(env,festivals),{available:true,revision:1,...hide});a.equal((await list(env,bills)).revision,2);
+ // Outings the same, in a table of their own.
+ const outings='/api/v1/library/outings',trip={id,content:{v:1,title:'Synthetic trip',kind:'trip',date:'2009',end:null,who:'',paise:null,again:null,note:'',places:[],details:[]}};a.deepEqual(await list(env,outings),{available:false});
+ f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0021_page_records.sql'),'utf8'));
+ for(const bad of [{Origin:'https://foreign.invalid'},{'X-CSRF-Token':''}])a.ok([401,403].includes((await send(outings,'POST',{'Idempotency-Key':'o1',...bad},trip)).status));a.equal((await send(outings,'POST',{'Idempotency-Key':'o1'},trip)).status,201);
+ a.equal((await send(outings+'/'+id,'DELETE',{'Idempotency-Key':'o2','If-Match':'"1"'})).status,200);a.deepEqual((await list(env,outings)).items,[]);
  const create={id,content:content('Synthetic title')};
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1','X-CSRF-Token':'x'.repeat(43)},create)).status,401);a.equal((await send(notes,'POST',{'Idempotency-Key':'n1',Origin:'https://foreign.invalid'},create)).status,403);a.equal((await send(notes,'POST',{},create)).status,400);
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1'},{id,content:content('Large','x'.repeat(32769))})).status,400);
