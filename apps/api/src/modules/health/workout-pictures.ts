@@ -2,7 +2,7 @@
 // limits and the check that they really are WebP. Pure functions: no storage, network or logging.
 import {exact} from './wellness';
 import {text} from './workouts';
-export const PICTURE_LIMITS={frames:2,frameBytes:60*1024,bytes:110*1024,exercises:60,side:1600,alt:120} as const;
+export const PICTURE_LIMITS={frames:2,frameBytes:60*1024,bytes:110*1024,exercises:120,side:1600,alt:120} as const;
 // `data` is the WebP file in base64, as a data: address takes it. The rest but `alt` is what the file itself says.
 export type Picture=Readonly<{data:string;width:number;height:number;animated:boolean;alt:string}>;
 // In the order shown: start and end position, or one still or moving picture.

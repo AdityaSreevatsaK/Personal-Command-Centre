@@ -1,7 +1,7 @@
 // The large card at the top of Wellness: what today is, one action, and the marks of the week.
 // Its name leads to today's exercises, or straight back into a workout that is open.
 import React,{useEffect,useId,useLayoutEffect,useRef,useSyncExternalStore,type ReactNode} from 'react';
-import {mondayOf,plannedOn,resolveTemplate} from '../../../../api/src/modules/health/workouts';
+import {mondayOf,plannedOn} from '../../../../api/src/modules/health/workouts';
 import {monthOf,type WellnessDay} from '../../../../api/src/modules/health/wellness';
 import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {plainWorkspaceClick,type WorkoutView} from '../workspace/workspace-navigation';
@@ -10,7 +10,7 @@ import {useReading,useSeenAgain} from './use-reading';
 import {addDays} from './wellness-series';
 import {bodyOn,kcalText,workoutKcal} from './workout-energy';
 import {plannedMinutes,sessionChips,shortSets} from './workout-lines';
-import {completeSession,longDate,plural,sessionStatus,startSession,STATUS} from './workout-model';
+import {completeSession,longDate,plannedTemplate,plural,sessionStatus,startSession,STATUS} from './workout-model';
 import {keepSpace} from './workout-card-space';
 import {useStarting,useToday,WeekMarks,workoutsData,type WorkoutsData} from './WorkoutParts';
 import {newestRead,type WorkoutsClient,type WorkoutsRead} from './workouts-client';
@@ -24,7 +24,7 @@ function nextPlanned({plan,today}:WorkoutsData):string{
 }
 // Null without a plan, unless something was logged today: one small line is enough then.
 function face(data:WorkoutsData,starting:boolean,free:()=>Promise<boolean>,{workouts,profileId,href,days,heightMm}:Props):Face|null{
- const {plan,library,sessions,today}=data,here=sessions.filter(x=>x.data.date===today),open=here.filter(x=>x.data.status==='open').at(-1),saved=here.at(-1),planned=plannedOn(plan,today),own=planned?.kind==='workout'?plan!.templates.find(x=>x.id===planned.templateId):undefined,template=own&&resolveTemplate(plan!,own,today);
+ const {plan,library,sessions,today}=data,here=sessions.filter(x=>x.data.date===today),open=here.filter(x=>x.data.status==='open').at(-1),saved=here.at(-1),planned=plannedOn(plan,today),template=plannedTemplate(plan,today,data.grows);
  if(open)return {state:'started',title:open.data.name,word:STATUS.doing[0],chips:[shortSets(open.data)],action:'Continue',main:true,wait:workouts.deleting(open.id),to:href('log'),same:true,act:()=>{if(workouts.deleting(open.id))return;workouts.open(profileId,open,true);navigate(href('log'));}};
  const begun=workouts.begun(profileId).find(({date})=>date===today);
  if(begun)return {state:'started',title:begun.name,word:STATUS.doing[0],chips:[],action:'Continue',main:true,to:href('log'),same:true,act:()=>{workouts.reopen(begun);navigate(href('log'));}};
