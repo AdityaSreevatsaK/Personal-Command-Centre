@@ -6,7 +6,7 @@ const {festivalList,resolveWorkspaceRoute}=require('../.build/apps/web/src/modul
 const {festivalImage}=require('../.build/apps/web/src/modules/intelligence/festival-images.js');
 const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/shared-core/festival-assets.js');
 const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
-const {skyAt,sunTimes,moonPhase,moonPath,clockLabel,skyStyle,greetingAt,greetingEms,sunHeight}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
+const {skyAt,sunTimes,moonPhase,moonPath,tithiAt,tithiUntil,clockLabel,skyStyle,greetingAt,greetingEms,sunHeight}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
 const {snowShare,besideWords}=require('../.build/apps/web/src/modules/workspace/sky-snow.js');
 const {WEATHER}=require('../.build/apps/web/src/modules/workspace/sky-tones.js');
 const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
@@ -20,7 +20,24 @@ test('Bengaluru sun times stay within five minutes across the year',()=>{let t=s
 test('sky phases follow the IST clock on any host timezone',()=>{for(const [time,phase] of [['03:00','night'],['06:30','dawn'],['12:00','day'],['17:40','dusk'],['22:00','night']])assert.equal(skyAt(ist('2026-12-22',time)).phase,phase,time);});
 test('sun and moon stay inside the banner for every minute',()=>{for(let m=0;m<1440;m++){const s=skyAt(ist('2026-12-22','00:00')+m*60000);assert.equal(s.minute,m);assert.ok(s.left>=3&&s.left<=97);assert.ok(s.top>=14&&s.top<=100,String(s.top));}});
 test('the next sun event rolls over to tomorrow after sunset',()=>{assert.equal(skyAt(ist('2026-12-22','05:00')).next.kind,'Sunrise');assert.equal(skyAt(ist('2026-12-22','12:00')).next.kind,'Sunset');assert.equal(skyAt(ist('2026-12-22','20:00')).next.kind,'Sunrise');});
-test('moon phase matches known new and full moons',()=>{const p=moonPhase(Date.parse('2024-04-08T18:21:00Z'));assert.ok(Math.min(p,1-p)<0.03);assert.ok(Math.abs(moonPhase(Date.parse('2024-09-18T02:34:00Z'))-0.5)<0.03);for(const x of [0,0.1,0.3,0.6,0.9])assert.match(moonPath(x),/^M0 -30A30 30 0 0 [01] 0 30A[\d.]+ 30 0 0 [01] 0 -30Z$/);});
+test('the lunar day and the drawn moon match published instants',()=>{
+ // US Naval Observatory, UTC. The model may be five minutes out.
+ for(const at of ['2026-01-18T19:52','2026-06-15T02:54','2026-08-12T17:37','2027-01-07T20:24'])for(const [side,name] of [[-5,'ಅಮಾವಾಸ್ಯೆ'],[5,'ಶುಕ್ಲ ಪಾಡ್ಯ']])assert.equal(tithiAt(Date.parse(at+'Z')+side*60000).name,name,at);
+ for(const at of ['2026-01-03T10:03','2026-08-28T04:18','2026-12-24T01:28','2027-01-22T12:17'])for(const [side,name] of [[-5,'ಹುಣ್ಣಿಮೆ'],[5,'ಕೃಷ್ಣ ಪಾಡ್ಯ']])assert.equal(tithiAt(Date.parse(at+'Z')+side*60000).name,name,at);
+ // Ends in a published panchanga, in India time.
+ for(const [day,time,name] of [['2026-06-14','12:20','ಕೃಷ್ಣ ಚತುರ್ದಶಿ'],['2026-08-29','09:57','ಕೃಷ್ಣ ಪಾಡ್ಯ'],['2026-12-25','23:26','ಕೃಷ್ಣ ಬಿದಿಗೆ'],['2026-12-30','12:36','ಕೃಷ್ಣ ಸಪ್ತಮಿ'],['2027-01-21','21:30','ಶುಕ್ಲ ಚತುರ್ದಶಿ']]){
+  const end=ist(day,time),tithi=tithiAt(end-6*60000);assert.equal(tithi.name,name);assert.ok(Math.abs(tithi.ends-end)<=5*60000,name);assert.notEqual(tithiAt(tithi.ends+1000).name,name);}
+ const said=(day,time)=>{const now=ist(day,time);return tithiUntil(tithiAt(now),now);};
+ assert.equal(said('2026-12-30','22:00'),'until 12:33 pm tomorrow');assert.equal(said('2026-12-30','09:00'),'until 12:36 pm');
+});
+test('there is no moon during Amavasya, a full one during Purnima, and a crescent on the right side between',()=>{
+ assert.equal(moonPhase(ist('2027-01-07','05:00')),null);assert.equal(moonPhase(ist('2027-01-08','01:30')),null);
+ for(const time of ['2027-01-21T22:00','2027-01-22T17:00'])assert.equal(moonPhase(Date.parse(time+':00+05:30')),.5);
+ // The first sweep is the lit edge: 1 on the right, 0 on the left. The second bends the inner edge.
+ const drawn=day=>{const [,edge,inner,side]=moonPath(moonPhase(ist(day,'22:00'))).match(/^M0 -30A30 30 0 0 ([01]) 0 30A([\d.]+) 30 0 0 ([01]) 0 -30Z$/);return [edge,side,Number(inner)];};
+ for(const [day,edge,side] of [['2027-01-08','1','0'],['2027-02-04','0','1']]){const [a,b,inner]=drawn(day);assert.deepEqual([a,b],[edge,side],day);assert.ok(inner>24&&inner<27,'thin, but wide enough to see');}
+ assert.deepEqual(drawn('2027-01-18').slice(0,2),['1','1']);assert.deepEqual(drawn('2027-01-25').slice(0,2),['0','0']);
+});
 test('the banner draws the reported weather, and one rule covers the banner and the weather card',()=>{
  const now=ist('2026-12-24','12:00'),drawn=(code,wind=5)=>bannerWeather({observedAt:new Date(now).toISOString(),current:{code,wind}},now);
  const expected={clear:[0,1],partly:[2],mist:[45,48],light:[51,53,55,56,57,61,63,66,80,81],heavy:[65,67,82,95,96,97,99],overcast:[3,71,73,75,77,85,86,42]};
