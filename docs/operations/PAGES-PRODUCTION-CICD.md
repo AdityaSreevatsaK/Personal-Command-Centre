@@ -140,7 +140,7 @@ When the profile already has a plan, nothing is replaced: the page says that ano
 - `grows` makes a warm-up line in seconds longer by itself, from the day the file is taken in. The exercise must be in the profile or in the same file.
 - Both lists must be there, and one of them may be empty. The file may have 120 KB.
 
-The script tells the kinds of files apart by itself and prints the numbers of `spares` and `grows`. Workouts takes the file in when it or the card on Wellness is opened, also when there is a plan, and the row is gone afterwards. Names that the profile has already are kept as they are and only tagged. A second file adds to the lists; for the same exercise its tags and numbers count, but a warm-up line keeps its first day. A file that does not fit stays, and the page names the place only ("spare 2, exercise"). One profile can have one waiting file: a plan, spare exercises and a workout for every day go one after the other. Pictures for spare exercises are left as below, before or after.
+The script tells the kinds of files apart by itself and prints the numbers of `spares` and `grows`. Workouts takes the file in when it or the card on Wellness is opened, also when there is a plan, and the row is gone afterwards. Names that the profile has already are kept as they are and only tagged. A second file adds to the lists; for the same exercise its tags and numbers count, but a warm-up line keeps its first day. A file that does not fit stays, and the page names the place only ("spare 2, exercise"). One profile can have one waiting file: a plan, spare exercises, a workout for every day and new names go one after the other. Pictures for spare exercises are left as below, before or after.
 
 **Going back to a release without this.** The plan, exercises and workouts stay readable and can be changed there, and the extra record is left alone. A step that was used stays in the plan, without "Undo". A file that still waits is shown there as a plan that is wrong, so remove it before a rollback, after approval. If the plan is changed on the older release, "Go back" is no longer offered after the next update. A page that was open during the update may need one reload.
 
@@ -164,6 +164,23 @@ A workout that is done every day beside the planned one can be marked on the Pla
 The script prints the numbers of `exercises`, `workouts` and `lines`. Workouts takes the file in when it or the card on Wellness is opened: all of it or nothing, and the row is gone afterwards. It keeps every workout, the week, the build-up and all exercises of the profile. An exercise of the same name is used as it is; when it is counted in another way than in the file, the file does not fit. A workout of the same name also stays as it is and only gets the mark, so the same file twice adds nothing. Only one workout has the mark: an earlier one loses it and stays in the plan. A file that does not fit stays, and the page names the place only ("workout 1, line 2"). Pictures for the new exercises are left as below, before or after. Adding the workout changes the plan, so "Undo" and "Go back" of a harder plan are no longer offered then. A whole new plan replaces this workout like every other; leave the file again after it.
 
 **Going back to a release without this.** The older release does not read the mark and leaves it alone. The workout stays in the plan as an ordinary one that no day plans; it can be started with "Another workout", and what was saved stays readable. While that release runs, a day on which only this workout was done looks done there, and it counts for "Ready for a bit more?". A file that still waits is shown there as a plan that is wrong, so remove it before a rollback, after approval; nothing else has to be done. After the next update the mark works again. A page that was open during the update may need one reload.
+
+### Leaving new names for workouts
+
+A workout can be renamed on the Plan tab, one at a time. An operator can also rename several at once, without touching anything else in the plan: in the same table and with the same steps 1 to 5 above, with this file in place of `plan.json`. The warning about the readable copy holds here too, and there is no import for it on the page. It needs no migration.
+
+```json
+{"names":[{"from":"Sample day one","to":"Sample Strength"},
+  {"from":"Sample day two","to":"Sample Strength"}]}
+```
+
+- One to 14 entries, with names of 1 to 80 characters. `from` is the name that the workout has now, whatever its capitals and spaces, and stands in the file once.
+- Two workouts may get the same name. Lists then show the days of each beside it. A later file cannot tell them apart, so it can only rename them after one was renamed on the Plan tab. A workout for every day cannot be left under a name that two workouts have.
+- A `to` cannot be the `from` of another entry, because the same file a second time would then rename again. To swap two names, use two files and a third name.
+
+The script prints the number of `names`. Workouts takes the file in when it or the card on Wellness is opened, when there is a plan: all of it or nothing, and the row is gone afterwards. Without a plan the file waits, and the page says nothing about it. Every workout keeps its exercises, its days and the mark for every day, the build-up stays, and "Undo" and "Go back" of a harder plan are still offered and keep the new names. A workout that has its new name already counts as done, so the same file twice changes nothing. A name that no workout has, or that two have, makes the file wrong: it stays, and the page names the place only ("Name 2"). Saved workouts are not stored again. The page shows them, and past days of the plan, under the present name for as long as the workout is in the plan, and under the one they were stored with after it is deleted; an exercise that was logged keeps its own name.
+
+**Going back to a release without this.** The plan is an ordinary one there and keeps the new names. Saved workouts and past days show the names they were stored with again. A file that still waits is shown there as a plan that is wrong, so remove it before a rollback, after approval; nothing else has to be done. A page that was open during the update may need one reload.
 
 ### Leaving pictures for a profile
 
@@ -284,7 +301,7 @@ The failed deployment's first exception was discarded. Never infer the root caus
 
 ## Four-hour news schedule (not activated)
 
-[pcc-public-news-schedule.yml](../../.github/workflows/pcc-public-news-schedule.yml) calls `POST /api/v1/scheduler/news` at minute 17 of every fourth hour (UTC). Without the flag the job is skipped, and without the token or the table the route answers 404. Signed-in refreshes keep the six-hour table until both exist; from then on they share the four-hour table with the schedule, so a feed is never fetched twice for one period. A claimed feed that fails waits for its next period. Because GitHub starts scheduled runs late by varying amounts, the scheduled run may claim a feed up to 30 minutes early.
+[pcc-public-news-schedule.yml](../../.github/workflows/pcc-public-news-schedule.yml) calls `POST /api/v1/scheduler/news` at minute 17 of every fourth hour (UTC). Without the flag the job is skipped, and without the token or the table the route answers 404. Signed-in refreshes keep the six-hour table until both exist; from then on they share the four-hour table with the schedule, so a feed is never fetched twice for one period. A claimed feed that fails waits for its next period, unless the owner presses a refresh button: a press may claim any feed again five minutes after its last attempt, on either table, and the next period then starts from that press. Because GitHub starts scheduled runs late by varying amounts, the scheduled run may claim a feed up to 30 minutes early.
 
 Activate in this order. Each production step needs the owner's approval.
 

@@ -1,4 +1,4 @@
-// Run by the operator, on their own machine: turns one file with a plan, with spare exercises or with a workout for every day, or the pictures of exercises, into
+// Run by the operator, on their own machine: turns one file with a plan, with spare exercises, with a workout for every day or with new names for workouts, or the pictures of exercises, into
 // SQL that leaves them waiting for one Wellness profile. It connects to nothing and prints sizes and
 // counts, never what a file says. The SQL is readable, so it is never written into a Git checkout.
 import fs from 'node:fs';import path from 'node:path';import {createRequire} from 'node:module';import {randomUUID} from 'node:crypto';import {fileURLToPath} from 'node:url';
@@ -12,7 +12,7 @@ const quoted=text=>"'"+text.replaceAll("'","''")+"'",size=text=>Buffer.byteLengt
 // The app's own decoders, compiled by `tsc -p tsconfig.local.json`.
 function decoder(){
  const load=createRequire(import.meta.url);
- try{return Object.assign({},...['workouts','workout-step','workout-daily','workout-pictures','wellness','domain'].map(name=>load(path.join(ROOT,BUILT,name+'.js'))));}
+ try{return Object.assign({},...['workouts','workout-step','workout-daily','workout-names','workout-pictures','wellness','domain'].map(name=>load(path.join(ROOT,BUILT,name+'.js'))));}
  catch{throw Error('The decoder is not built. Run "npx tsc -p tsconfig.local.json" in this checkout first.');}
 }
 function inParts(text){
@@ -23,12 +23,12 @@ function inParts(text){
 function parsed(bytes){try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw Error('The file is not JSON in UTF-8.');}}
 function checkIds(opaque,owner,profile){if(!opaque(owner)||!opaque(profile))throw Error('The owner id or the profile id is not one that this app gives.');}
 export function waitingPlanSQL(bytes,owner,profile,id=randomUUID()){
- const {isDailyFile,isSpareFile,MAX_PLAN_FILE_BYTES,opaque,readDailyFile,readPlanFile,readSpareFile}=decoder();
+ const {isDailyFile,isNamesFile,isSpareFile,MAX_PLAN_FILE_BYTES,opaque,readDailyFile,readNamesFile,readPlanFile,readSpareFile}=decoder();
  checkIds(opaque,owner,profile);
  if(bytes.length>MAX_PLAN_FILE_BYTES)throw Error('The file is larger than '+MAX_PLAN_FILE_BYTES/1024+' KB.');
- const raw=parsed(bytes),spare=isSpareFile(raw),daily=!spare&&isDailyFile(raw);
- // An exercise that a line names may also be one that the profile has already, so names are left to the app.
- const file=(spare?readSpareFile:daily?readDailyFile:readPlanFile)(raw);if('wrong' in file)throw Error('The file is wrong at '+file.wrong.place+(file.wrong.field?', field "'+file.wrong.field+'"':'')+'.');
+ const raw=parsed(bytes),spare=isSpareFile(raw),daily=!spare&&isDailyFile(raw),names=!spare&&!daily&&isNamesFile(raw);
+ // What a line or a new name stands for may be something that the profile has already, so that is left to the app.
+ const file=(spare?readSpareFile:daily?readDailyFile:names?readNamesFile:readPlanFile)(raw);if('wrong' in file)throw Error('The file is wrong at '+file.wrong.place+(file.wrong.field?', field "'+file.wrong.field+'"':'')+'.');
  const text=JSON.stringify(raw),total=size(text),[first,...rest]=inParts(text),where=' WHERE owner='+quoted(owner)+' AND profile='+quoted(profile)+' AND id='+quoted(id)+';';
  if(total>MAX_PLAN_FILE_BYTES)throw Error('The file is larger than '+MAX_PLAN_FILE_BYTES/1024+' KB.');
  // A file that waits already, such as one that was refused, gives its place to this one.
@@ -36,6 +36,7 @@ export function waitingPlanSQL(bytes,owner,profile,id=randomUUID()){
   ...rest.map(part=>'UPDATE wellness_workout_waiting SET file=file||'+quoted(part)+where)];
  if(spare)return {sql:statements.join('\n')+'\n',counts:{spares:file.spares.length,grows:file.grows.length,bytes:total,statements:statements.length}};
  if(daily)return {sql:statements.join('\n')+'\n',counts:{exercises:file.exercises.length,workouts:1,lines:file.workout.lines.length,bytes:total,statements:statements.length}};
+ if(names)return {sql:statements.join('\n')+'\n',counts:{names:file.names.length,bytes:total,statements:statements.length}};
  const {exercises,plan}=file;
  return {sql:statements.join('\n')+'\n',counts:{exercises:exercises.length,workouts:plan.templates.length,lines:plan.templates.reduce((sum,{lines})=>sum+lines.length,0),stages:plan.buildUp?.stages.length??0,bytes:total,statements:statements.length}};
 }
@@ -99,7 +100,7 @@ function runPictures([from,owner,profile,to]){
 }
 function run(args){
  const pictures=args[0]==='--pictures',own=pictures?args.slice(1):args;
- if(own.length!==4)throw Error('Usage: node scripts/pcc-waiting-plan.mjs <plan.json, spares.json or daily.json> <owner id> <profile id> <new file.sql>\n   or: node scripts/pcc-waiting-plan.mjs --pictures <pictures.json> <owner id> <profile id> <new folder>');
+ if(own.length!==4)throw Error('Usage: node scripts/pcc-waiting-plan.mjs <plan.json, spares.json, daily.json or names.json> <owner id> <profile id> <new file.sql>\n   or: node scripts/pcc-waiting-plan.mjs --pictures <pictures.json> <owner id> <profile id> <new folder>');
  (pictures?runPictures:runPlan)(own);
 }
 // A system error holds a path, so only its code is shown.

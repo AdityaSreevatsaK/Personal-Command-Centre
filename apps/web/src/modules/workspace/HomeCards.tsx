@@ -9,7 +9,7 @@ import {festivalDetail,festivalHref} from '../intelligence/festival-year-model';
 import {FestivalNames} from '../intelligence/FestivalNames';
 import {NewsImage} from '../intelligence/NewsImage';
 import {LABELS,type Category,type Festival,type Headline,type View} from '../intelligence/public-intelligence-model';
-import {awaitingHeadlines,countdown,festivalDay,hasEligibleFeed,homeHeadlines,newsLines,type UpcomingFestival} from './home-briefing';
+import {awaitingHeadlines,countdown,festivalDay,homeHeadlines,newsLines,type UpcomingFestival} from './home-briefing';
 import {QUIET_MS,useSteadyHeight,useTroubled} from './home-loading';
 import {firstShortcuts,type HomeShortcuts} from './home-shortcuts';
 import {TileIcon,useSharedIcons} from '../gateway/LinkIcons';
@@ -84,7 +84,7 @@ export function NewsBriefing({port,reading,refreshing,troubled,now}:{port:Public
  const desk=(category:Category)=><a href={workspaceHref('intelligence',{view:'desk',desk:category})!}>{LABELS[category]}</a>;
  return <section ref={ref} {...hold} className="home-panel home-news home-hit-panel" aria-label="News briefing" aria-busy={waiting&&!note} data-briefing={pending?'loading':failure?'unavailable':waiting?'loading':'ready'}><div className="home-card-heading"><h3><a className="home-stretch" href={workspaceHref('intelligence')!}>News briefing</a></h3>{news&&<small>{news.state==='current'?'Updated ':'Older stories · updated '}{formatPlannerInstant(news.observedAt)} · <a href={workspaceHref('intelligence')!}>All news</a></small>}</div>
   {waiting?<Placeholder shape="news">{message}</Placeholder>:message}
-  {view&&note&&!pending&&!failure&&!refreshing.running&&hasEligibleFeed(view,now)&&<button type="button" onClick={port.refresh}>Fetch headlines</button>}
+  {view&&note&&!pending&&!failure&&!refreshing.running&&!!view.sources?.length&&<button type="button" onClick={port.refresh}>Fetch headlines</button>}
   {news&&!news.lead&&<Note icon="news">No major stories in the saved headlines. Everything else is on the News page.</Note>}
   {news?.lead&&<div className="home-stories" data-more={news.more.length>0}><article className="home-lead-story home-hit">{news.lead.image?<NewsImage key={news.lead.image} name={news.lead.image}/>:null}<p className="home-desk">{desk(news.lead.category)}</p><p className="home-lead">{link(news.lead)}</p><small>{news.lead.publisher} · {festivalDay(news.lead.date,now)}</small></article>
    {news.more.length>0&&<ul>{news.more.map(h=><li key={h.id} className="home-hit"><span><small className="home-desk">{desk(h.category)}</small>{link(h)}<small>{h.publisher}</small></span>{news.more.some(x=>x.image)?<NewsImage key={h.image} name={h.image}/>:null}</li>)}</ul>}</div>}

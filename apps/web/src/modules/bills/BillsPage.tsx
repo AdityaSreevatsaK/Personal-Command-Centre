@@ -1,8 +1,12 @@
 import React,{useEffect,useRef,useState,useSyncExternalStore,type FormEvent} from 'react';
 import {addDays,BILL_LIMITS,billCounts,decideBy,documentBytes,toDecide,type Bill,type BillsDocument} from '../../../../../packages/shared-core/bills';
 import {failureReason,staleNotice} from '../workspace/resilient-read';
-import {useRouteFocus} from '../workspace/route-focus';
+import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {useSettling} from '../../core/use-settling';
+import {dismissToast,showProblem} from '../../core/toast-store';
+import {useToday} from '../../core/use-today';
+import {useWorthSaying} from '../../core/use-worth-saying';
+import {workspaceHref} from '../workspace/workspace-navigation';
 import {openBills,type Bills,type BillsNotice} from './bills-client';
 import {activeBills,amountSlip,amountText,checked,cycleText,datesUntil,dayMonth,dayOnly,estimate,expected,followingDates,fullDate,homeLine,keep,listed,METHODS,monthOnly,parseAmount,pay,plural,remind,remove,resume,rupees,setAside,skip,totals,typedAmount,when,type Slip} from './bills-model';
 import {BillFormPanel,described,Field,SlipQuestion} from './BillFormPanel';
@@ -78,17 +82,24 @@ function List({doc,actions}:{doc:BillsDocument;actions:Actions}){
   {still.length>0&&<section className="wellness-panel" aria-labelledby="bills-still"><h3 id="bills-still" tabIndex={-1}>Paused and cancelled</h3><ul className="bill-list">{still.map(b=><li key={b.id} className="bill-row bill-still"><div className="bill-name"><h4>{b.name}</h4><small>{b.state==='paused'?'Paused':'Cancelled'} · {amountText(b)} · {cycleText(b)} · not in any total</small></div><div className="bill-actions"><button type="button" disabled={blocked} aria-label={'Start again: '+b.name} onClick={()=>void actions.run(before=>resume(before,b.id,today),after=>'Started '+b.name+' again. Next: '+nextOf(after,b.id)+'.','bills-due')}>Start again</button><DeleteBill bill={b} actions={actions}/></div></li>)}</ul></section>}
   <div className="wellness-columns"><Checkup doc={doc} actions={actions}/><section className="wellness-panel" aria-labelledby="bills-home"><h3 id="bills-home">Homepage line</h3><p>{line?<>The homepage says: <strong>{line}</strong></>:'Nothing is due this week, so the homepage says nothing.'}</p><p className="wellness-hint">It never shows a name or an amount, because the homepage is often open where others can see it.</p></section></div></>;
 }
-function Notice({bills,notice,settling,onUndone}:{bills:Bills;notice:BillsNotice;settling:boolean;onUndone:()=>void}){
- const {phase,text,undo}=notice;
- return <div className="bill-notice" data-phase={phase}><p role="status">{text}</p>
-  {undo&&<button type="button" disabled={settling} onClick={()=>void bills.undo().then(onUndone)}>Undo</button>}{phase==='unconfirmed'&&<button type="button" onClick={bills.check}>Check now</button>}
-  {['saved','refused','full','changed'].includes(phase)&&<button type="button" className="bill-dismiss" aria-label="Dismiss" onClick={()=>{bills.dismiss();onUndone();}}>×</button>}</div>;
+const PROBLEMS:readonly BillsNotice['phase'][]=['refused','full','changed','unconfirmed'];
+// Everything but a success, which is a toast. A save that is over in a moment is not mentioned.
+function Notice({bills,notice:{phase,text,undo},settling,onUndone}:{bills:Bills;notice:BillsNotice;settling:boolean;onUndone:()=>void}){
+ const slow=useWorthSaying(phase!=='sending',false,700),shown=phase==='checking'||slow||PROBLEMS.includes(phase);
+ return <div className="wellness-notice bill-notice" data-phase={phase} data-empty={!shown}><p role="status">{shown?text:''}</p>{shown&&<>
+  {undo&&<button type="button" disabled={settling} onClick={()=>void bills.undo().then(onUndone)}>Undo</button>}{phase==='unconfirmed'&&<button type="button" className="wellness-primary" onClick={bills.check}>Check now</button>}
+  {['refused','full','changed'].includes(phase)&&<button type="button" onClick={()=>{bills.dismiss();onUndone();}}>Close</button>}</>}</div>;
 }
 export function BillsPage({bills}:{bills:Bills}){
  const reading=useSyncExternalStore(bills.reading.subscribe,bills.reading.getSnapshot),notice=useSyncExternalStore(bills.notice.subscribe,bills.notice.getSnapshot),{active}=useRouteFocus();
- const [today,setToday]=useState(bills.today),[open,setOpen]=useState<string|null>(null),[form,setForm]=useState<string|null>(null),target=useRef('');
+ const today=useToday(),[open,setOpen]=useState<string|null>(null),[form,setForm]=useState<string|null>(null),target=useRef('');
  // Each visit reads again, so a change made on another device is seen.
- useEffect(()=>{if(!active)return;setToday(bills.today());bills.reading.load();const timer=setInterval(()=>setToday(bills.today()),60000);return()=>{clearInterval(timer);bills.reading.cancel();};},[bills,active]);
+ useEffect(()=>{if(!active)return;bills.reading.load();return()=>bills.reading.cancel();},[bills,active]);
+ // Undo can be pressed on any page. If it fails there, or a save does, a toast leads back to the message here.
+ useEffect(()=>{
+  if(active||!PROBLEMS.includes(notice.phase))return;
+  const id=showProblem('Bills: '+notice.text,{label:'Open Bills',run:()=>navigate(workspaceHref('bills')!)});return()=>dismissToast(id);
+ },[active,notice]);
  // A control that has just been used may be gone, so focus moves only once its new place is drawn.
  const [,redraw]=useState(0),focus=(id:string)=>{target.current=id;redraw(n=>n+1);};
  useEffect(()=>{const id=target.current,element=id?document.getElementById(id):null;if(element){target.current='';element.focus();}});
