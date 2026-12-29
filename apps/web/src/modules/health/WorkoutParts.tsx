@@ -1,6 +1,7 @@
 // Small pieces that the Workouts tabs share: marks, status words, choices and lists of facts.
 import React,{useEffect,useId,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {mondayOf,type Circuit,type PlanContent,type PlanLine,type Saved,type Session,type SessionItem} from '../../../../api/src/modules/health/workouts';
+import type {Daily} from '../../../../api/src/modules/health/workout-daily';
 import type {Grow,ReadStep} from '../../../../api/src/modules/health/workout-step';
 import {showToast} from '../../core/toast-store';
 import {useRouteFocus} from '../workspace/route-focus';
@@ -12,9 +13,9 @@ import {circuitText,groupLines,paceText,partsOf,planNote,shortTarget,type Entry}
 import type {MonthsRead,WorkoutsClient,WorkoutsRead} from './workouts-client';
 import {addDays} from './wellness-series';
 import {DAYS,dayStatus,discomfortText,doneText,FELT,itemStatus,repeatedDiscomfort,replacement,STATUS,targetText,type Mark as MarkName,type Status} from './workout-model';
-// What was read of one profile. Sessions are oldest first.
-export type WorkoutsData=Readonly<{plan:PlanContent|null;planRevision:number;library:readonly LibraryEntry[];sessions:readonly Saved<Session>[];today:string;step:ReadStep|null;grows:readonly Grow[]}>;
-export const workoutsData=({plan,exercises,months,step}:Extract<WorkoutsRead,{state:'ready'}>,workouts:WorkoutsClient,today:string):WorkoutsData=>({plan:plan?.data??null,planRevision:plan?.revision??0,library:libraryOf(exercises),sessions:workouts.current(months).sessions,today,step:step??null,grows:step?.grows??[]});
+// What was read of one profile. Sessions are oldest first. `extras` are the workouts for every day, now and before.
+export type WorkoutsData=Readonly<{plan:PlanContent|null;planRevision:number;library:readonly LibraryEntry[];sessions:readonly Saved<Session>[];today:string;step:ReadStep|null;grows:readonly Grow[];extras:Daily;dailyRevision:number}>;
+export const workoutsData=({plan,exercises,months,step,daily}:Extract<WorkoutsRead,{state:'ready'}>,workouts:WorkoutsClient,today:string):WorkoutsData=>({plan:plan?.data??null,planRevision:plan?.revision??0,library:libraryOf(exercises),sessions:workouts.current(months).sessions,today,step:step??null,grows:step?.grows??[],extras:daily?.spans??[],dailyRevision:daily?.revision??0});
 const day=createDay();
 // Moves on by itself while the page stays open, and at once when it is seen again.
 export function useToday():readonly [today:string,still:()=>boolean]{
@@ -27,15 +28,15 @@ export function useToday():readonly [today:string,still:()=>boolean]{
  return [today,()=>{const same=day.still(today);if(!same)showToast('A new day has started, so nothing was saved. Check the page and press again.');return same;}];
 }
 // Asked before a workout of today is started: reads the day again, so that a second one is never begun by accident.
-// No answer is waited for without a connection.
+// No answer is waited for without a connection. `starting` is the workout that is asked about, or an empty text for a blank one.
 export function useStarting(workouts:WorkoutsClient,profileId:string,still:()=>boolean){
- const [starting,setStarting]=useState(false);
- return {starting,free:async({sessions,today}:Pick<WorkoutsData,'sessions'|'today'>,months:Pick<MonthsRead,'from'|'to'>):Promise<boolean>=>{
-  if(starting||!still())return false;
+ const [starting,setStarting]=useState<string|null>(null);
+ return {starting,free:async({sessions,today}:Pick<WorkoutsData,'sessions'|'today'>,months:Pick<MonthsRead,'from'|'to'>,templateId:string|null):Promise<boolean>=>{
+  if(starting!==null||!still())return false;
   if(!navigator.onLine)return true;
-  const at=window.location.pathname;setStarting(true);
-  const there=await startedElsewhere({workouts,profileId,today,months,shown:sessions.filter(({data})=>data.date===today).map(({id})=>id)});
-  setStarting(false);if(window.location.pathname!==at||!still())return false;
+  const at=window.location.pathname;setStarting(templateId??'');
+  const there=await startedElsewhere({workouts,profileId,today,months,templateId,shown:sessions.filter(({data})=>data.date===today).map(({id})=>id)});
+  setStarting(null);if(window.location.pathname!==at||!still())return false;
   if(there)showToast('Today already has a workout, begun on another device or in another tab. It is shown here now.');
   return !there;
  }};
@@ -56,9 +57,9 @@ export function Pill({status,word}:{status:Status;word?:string}){const [name,mar
 const TICK='m6.5 12.6 3.7 3.7 7.3-8',PLAY='M8 5.5v13l10.5-6.5z';
 export function Tick(){return <svg className="wk-tick" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d={TICK}/></svg>;}
 // The seven days of this week, round and with one letter. A done day has a tick, a planned one a dot, and today a ring or a filled ground.
-export function WeekMarks({data:{plan,sessions,today}}:{data:WorkoutsData}){
+export function WeekMarks({data:{plan,sessions,today,extras}}:{data:WorkoutsData}){
  const monday=mondayOf(today);
- return <ol className="wk-plain wk-seven" aria-label="This week">{DAYS.map((name,i)=>{const date=addDays(monday,i),status=dayStatus(plan,sessions,date,today),now=date===today;return <li key={name} data-kind={STATUS[status][1]} data-today={now||undefined}><DayMark letter={name[0]!} kind={STATUS[status][1]}/><span className="wellness-hidden">{name}: {STATUS[status][0]}{now&&', today'}</span></li>;})}</ol>;
+ return <ol className="wk-plain wk-seven" aria-label="This week">{DAYS.map((name,i)=>{const date=addDays(monday,i),status=dayStatus(plan,sessions,date,today,extras),now=date===today;return <li key={name} data-kind={STATUS[status][1]} data-today={now||undefined}><DayMark letter={name[0]!} kind={STATUS[status][1]}/><span className="wellness-hidden">{name}: {STATUS[status][0]}{now&&', today'}</span></li>;})}</ol>;
 }
 export function DayMark({letter,kind}:{letter:string;kind:MarkName}){return <span className="wk-round" data-kind={kind} aria-hidden="true">{kind==='done'?<Tick/>:letter}</span>;}
 const ARROWS={up:'M12 19V5m-6 6 6-6 6 6',down:'M12 5v14m-6-6 6 6 6-6',before:'M19 12H5m6-6-6 6 6 6',after:'M5 12h14m-6-6 6 6-6 6'} as const;

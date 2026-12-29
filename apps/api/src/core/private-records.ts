@@ -1,6 +1,6 @@
 // Encryption at rest for private records. The key is a Worker secret, so this
 // protects a leaked database, not the content from whoever runs the Worker.
-export type PrivateRecordKind='note'|'prompt'|'task-note'|'bill'|'health-day'|'health-profile'|'health-condition'|'health-medicine'|'workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs'|'workout-picture'|'workout-step';
+export type PrivateRecordKind='note'|'prompt'|'task-note'|'bill'|'health-day'|'health-profile'|'health-condition'|'health-medicine'|'workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs'|'workout-picture'|'workout-step'|'workout-daily';
 export type PrivateRecordScope=Readonly<{owner:string;kind:PrivateRecordKind;id:string;revision:number}>;
 export interface PrivateRecordBox{
  // Throws one fixed error for a bad scope or an oversized or non-JSON value.
@@ -20,7 +20,7 @@ const FORMAT='pcc1',KEY_VERSION='k1',NONCE_BYTES=12,TAG_BYTES=16;
 // The length of the sealed text for this many bytes of JSON.
 export const sealedLength=(bytes:number)=>FORMAT.length+KEY_VERSION.length+2+Math.ceil((bytes+NONCE_BYTES+TAG_BYTES)*4/3);
 const mostBytes=(kind:PrivateRecordKind)=>kind==='workout-plan'||kind==='workout-session'?MAX_WORKOUT_RECORD_BYTES:kind==='workout-step'?MAX_STEP_RECORD_BYTES:kind==='workout-picture'?MAX_PICTURE_RECORD_BYTES:MAX_PRIVATE_RECORD_BYTES;
-const KINDS:readonly string[]=['note','prompt','task-note','bill','health-day','health-profile','health-condition','health-medicine','workout-plan','workout-exercise','workout-session','workout-stairs','workout-picture','workout-step'];
+const KINDS:readonly string[]=['note','prompt','task-note','bill','health-day','health-profile','health-condition','health-medicine','workout-plan','workout-exercise','workout-session','workout-stairs','workout-picture','workout-step','workout-daily'];
 const encoder=new TextEncoder();
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
 const validScope=(s:PrivateRecordScope)=>!!s&&opaque(s.owner)&&KINDS.includes(s.kind)&&opaque(s.id)&&Number.isSafeInteger(s.revision)&&s.revision>=1;
