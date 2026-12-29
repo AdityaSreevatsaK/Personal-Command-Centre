@@ -48,6 +48,8 @@ export function differences(there:Session,here:Session):readonly string[]{
   return was!==now?[b.name+': '+was+' there, '+now+' here']:others(b.name,[[states(a)!==states(b),'open or skipped sets'],[a.effort!==b.effort,'feeling'],[a.note!==b.note,'note'],[hurts(a)!==hurts(b),'discomfort record']]);
  }),...others('The whole workout',[[there.minutes!==here.minutes,'minutes'],[there.effort!==here.effort,'feeling'],[there.note!==here.note,'note']])];
 }
+// The days on which the week plans each workout that shares its name with another one, so that a list can tell them apart.
+export const sameNameDays=(templates:readonly Template[],week:PlanContent['week']):ReadonlyMap<string,string>=>new Map(templates.filter(({id,name})=>templates.some(other=>other.id!==id&&other.name===name)).map(({id})=>[id,listed(DAYS.filter((_,at)=>week[at]===id))||'not in your week']));
 export const templateSets=({lines}:Template)=>lines.reduce((sum,{target})=>sum+target.sets,0);
 
 // Each status has its own word and its own mark, so none depends on colour alone.

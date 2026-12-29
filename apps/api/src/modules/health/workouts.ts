@@ -4,6 +4,7 @@
 import {date,opaque,shift} from './domain';
 import {exact,monthOf} from './wellness';
 import type {DailyCommand,ReadDaily} from './workout-daily';
+import type {NamesCommand} from './workout-names';
 import type {ReadStep,StepCommand} from './workout-step';
 export type Unit='reps'|'seconds'|'climbs';
 export type Side=''|'arm'|'leg'|'side';
@@ -53,7 +54,7 @@ export type WaitingPlan=Readonly<{id:string;wrong:FileFault|null}>;
 // Which exercise has pictures, and pictures that an operator left for one. Both only by id: the pictures have a read of their own.
 export type PictureStamp=Readonly<{exerciseId:string;revision:number}>;
 export type WaitingPictures=Readonly<{id:string;exerciseId:string}>;
-export type WorkoutBase=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profileId:string;plan:Readonly<{revision:number;data:PlanContent}>|null;exercises:readonly Saved<Exercise>[];waiting?:WaitingPlan;waitingSpares?:WaitingPlan;waitingDaily?:WaitingPlan;step?:ReadStep;daily?:ReadDaily;pictures?:readonly PictureStamp[];waitingPictures?:readonly WaitingPictures[]}>;
+export type WorkoutBase=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profileId:string;plan:Readonly<{revision:number;data:PlanContent}>|null;exercises:readonly Saved<Exercise>[];waiting?:WaitingPlan;waitingSpares?:WaitingPlan;waitingDaily?:WaitingPlan;waitingNames?:WaitingPlan;step?:ReadStep;daily?:ReadDaily;pictures?:readonly PictureStamp[];waitingPictures?:readonly WaitingPictures[]}>;
 export type WorkoutMonths=Readonly<{profileId:string;from:string;to:string;sessions:readonly Saved<Session>[];stairs:readonly Readonly<{month:string;revision:number;days:readonly StairDay[]}>[]}>;
 // Expected is the revision the browser last read, or zero for a new record. For stairs it is the month's.
 export type WorkoutCommand=
@@ -74,7 +75,7 @@ export type WorkoutCommand=
  |Readonly<{command:'delete-workout-session';profileId:string;id:string;expected:number}>
  // Climbs is the day's total. Zero removes the day.
  |Readonly<{command:'save-workout-stairs';profileId:string;date:string;climbs:number;expected:number}>
- |StepCommand|DailyCommand;
+ |StepCommand|DailyCommand|NamesCommand;
 // Months is what one request may read: the free Workers plan ends a request that takes much more than 10 ms of CPU time.
 export const WORKOUT_LIMITS={name:80,short:120,note:1200,templates:14,lines:24,circuits:4,circuitLines:10,items:36,sets:30,targetSets:20,amount:3600,paceS:60,restS:600,workS:5,stages:12,weeks:52,loadG:500000,discomfort:5,climbs:200,minutes:1440,kcal:3000,methods:99,versions:60,exercises:200,months:1} as const;
 // A file with a plan, before it is read.
@@ -451,11 +452,14 @@ export function nextVersions(content:PlanContent|null,input:PlanInput,today:stri
  if(!last||[last.from,...stageTurns(input.buildUp,last.from,today),today].some(day=>!sameWeek(plannedWeek(input,day),last.week)))versions.push({from:today,week:plannedWeek(input,today)});
  return versions.slice(-WORKOUT_LIMITS.versions);
 }
-// What was planned on a date. Null before the first version: not known, and so not missed.
+// What was planned on a date. Null before the first version: not known, and so not missed. A workout that is still in the
+// plan has its present name on every day, like the workouts that were logged.
 // The newest version is the current plan with its build-up, so it also answers for later days.
 export function plannedOn(content:PlanContent|null,day:string):PlannedDay|null{
  const known=content?.versions.filter(version=>version.from<=day)??[];if(!content||!known.length)return null;
- return known.length===content.versions.length?plannedDay(content,weekdayOf(day),day):known.at(-1)!.week[weekdayOf(day)]??null;
+ if(known.length===content.versions.length)return plannedDay(content,weekdayOf(day),day);
+ const planned=known.at(-1)!.week[weekdayOf(day)]??null;if(planned?.kind!=='workout')return planned;
+ const now=content.templates.find(template=>template.id===planned.templateId);return now?{...planned,name:now.name}:planned;
 }
 export const bySessionDate=(a:Saved<Session>,b:Saved<Session>)=>a.data.date<b.data.date?-1:a.data.date>b.data.date?1:(a.data.startedAtMs??0)-(b.data.startedAtMs??0)||(a.id<b.id?-1:1);
 export const doneSets=(item:SessionItem)=>item.sets.filter((set):set is LoggedSet&{readonly value:number}=>set.state==='done');

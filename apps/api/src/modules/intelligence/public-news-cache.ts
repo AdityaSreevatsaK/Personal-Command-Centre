@@ -9,6 +9,7 @@ import {fetchReaderGroup,importReaderSnapshot,projectReader,readerBatchStale,rea
 import type {V2Projection,V2View} from './upstream/v2-projection';
 import {fetchNewsImage,NEWS_IMAGE_TIMEOUT} from './news-image';
 import {isNewsImageKey,newsImageKey,NEWS_IMAGE_PATH} from '../../../../../packages/shared-core/news-image';
+import {NEWS_PRESSED_HEADER} from '../../../../../packages/shared-core/news-refresh';
 import type {NewsDesk} from '../../../../../packages/shared-core/news-importance';
 import {reviewedKarnatakaCalendar,CALENDAR_CHECKED_AT} from './reviewed-karnataka-calendar';
 // News publishers only. Rows saved earlier for arXiv and UN Geneva stay in the
@@ -26,6 +27,9 @@ const SCHEDULED_LEDGER:Ledger={table:'pcc_public_news_cache_4h',interval:1440000
 // GitHub starts scheduled runs late by varying amounts. Without this margin, a
 // run that follows a more delayed one would skip every feed for four more hours.
 const SCHEDULE_EARLY=1800000,SCHEDULE_DEADLINE=30000;
+// A pressed refresh waits only this long after a feed's last attempt, so repeated
+// presses do not reach the publishers.
+const PRESS_PAUSE=300000;
 const enc=new TextEncoder();
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const exact=(v:unknown,ks:readonly string[]):v is Record<string,unknown>=>object(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
@@ -164,7 +168,7 @@ function createReadHandler(port:ReadPort,resolve:(r:Request)=>Promise<Applicatio
     await fresh();return Response.json({ok:true,data});
    }
    const ledger=await activeLedger(port,now);
-   const result=acquire?await acquire({guard:gate,fresh,clock:now,deadline,signal:r.signal},ledger):null;
+   const result=acquire?await acquire({guard:gate,fresh,clock:now,deadline,signal:r.signal,earlyMs:r.headers.get(NEWS_PRESSED_HEADER)==='1'?ledger.interval-PRESS_PAUSE:0},ledger):null;
    const snapshots=result?result.snapshots:await readAll(port.db,ledger,gate,now);
    // Final scoped release: nothing below awaits, so the validated cache, its
    // projection and this authority check cannot drift apart on slow round trips.

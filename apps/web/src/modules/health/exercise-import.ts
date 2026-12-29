@@ -18,8 +18,10 @@ const FIELDS:Readonly<Record<string,string>>={
  minutes:'It must be null or a whole number from 1 to '+WORKOUT_LIMITS.minutes,workout:'There is no room for another workout in the plan',
  from:'It must be a Monday, such as 2027-01-04',weeks:'Every stage has its weeks, except the last one, which has null',video:'It must be empty or one https address of a YouTube video'
 };
+// In a file with new names for workouts these two words mean something else.
+const NAMES:Readonly<Record<string,string>>={from:'It must be the name that one workout in the plan has now, and stand there once in the file',to:'It must be a name of 1 to '+WORKOUT_LIMITS.name+' characters that the file does not change again'};
 export function problemText({place,field}:FileFault):string{
- const why=field?FIELDS[field]:WHOLE[place]??(place.startsWith('week')?'It must be the name of a workout in the file, "rest" or null':/circuit \d+$/.test(place)?'It needs all of its fields and 1 to '+WORKOUT_LIMITS.circuitLines+' exercises':'A field is missing, or does not belong there');
+ const why=field?(place.startsWith('name ')?NAMES:FIELDS)[field]:WHOLE[place]??(place.startsWith('week')?'It must be the name of a workout in the file, "rest" or null':/circuit \d+$/.test(place)?'It needs all of its fields and 1 to '+WORKOUT_LIMITS.circuitLines+' exercises':'A field is missing, or does not belong there');
  return place[0]!.toUpperCase()+place.slice(1)+': '+(field?'check "'+field+'".'+(why?' '+why+'.':''):why+'.');
 }
 // Each part is tried in an exercise that is otherwise right, so the message can name what is wrong.

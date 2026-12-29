@@ -292,6 +292,17 @@ test('spare exercises that wait come in beside a plan by themselves, once, also 
  // One that cannot be used is named and never sent.
  const f=await fixture(t);f.db.prepare('INSERT INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.id,own.id,13,'{"spares":[]}');const read=await f.load();a.deepEqual(read.waitingSpares.wrong,{place:'file',field:''});a.equal(f.puts().length,0);
 });
+test('new names that wait come in by themselves, and logged workouts show them without being stored again',async t=>{
+ const {waitingPlanSQL}=await import('../scripts/pcc-waiting-plan.mjs'),f=await fixture(t),file={names:[{from:'Sample A',to:'Sample Strength'}]},other={...template,id:'t2',name:'Sample B'},input={templates:[template,other],week:Array(7).fill('t1'),buildUp:null};
+ a.ok(await f.wellness.write({command:'save-workout-plan',profileId:f.id,plan:input,expected:0}));
+ for(const own of [template,other]){const keeper=f.client.open(f.id,model.startSession(own,today,1,library),true);f.done(keeper,0,0,7);await f.settled(keeper);}
+ const stored=()=>JSON.stringify(f.db.prepare("SELECT * FROM wellness_workout WHERE kind='workout-session'").all()),kept=stored(),{sql,counts}=waitingPlanSQL(Buffer.from(JSON.stringify(file)),'owner',f.id);a.equal(counts.names,1);f.db.exec(sql);f.calls.length=0;
+ const client=f.connect(),read=await f.load(client),names=()=>client.current(read.months).sessions.map(x=>x.data.name).sort();a.deepEqual([f.puts().map(x=>x.body.command),'waitingNames' in read,names()],[['import-waiting-names'],false,['Sample B','Sample Strength']]);a.equal(stored(),kept);
+ // Correcting one starts from what is stored, so the shown name is never sent.
+ const entry=client.current(read.months).sessions.find(x=>x.data.templateId==='t1');a.equal(client.open(f.id,entry,false).getSnapshot().data.name,'Sample A');a.equal(client.anyUnsaved(),false);
+ // A workout that is gone from the plan is shown as it was logged.
+ a.ok(await f.wellness.write({command:'save-workout-plan',profileId:f.id,plan:{...input,templates:[other],week:Array(7).fill('t2')},expected:2}));await f.load(client);a.deepEqual(names(),['Sample A','Sample B']);
+});
 test('mark complete records the numbers of the day once, also after a double press or a lost reply',async t=>{
  for(const lost of ['no','request','reply']){
   const f=await planned(t);let cut=lost!=='no';const cutting=async call=>{if(cut&&call.method==='PUT'){cut=false;throw Error('Connection lost');}};f[lost==='request'?'before':'after']=cutting;
@@ -547,7 +558,7 @@ test('a saved workout and a running one keep their own copy after plan and exerc
  const keeper=f.begin();f.done(keeper,0,0,8);await f.settled(keeper);const [before]=(await f.load()).months.sessions;
  a.ok(await write({command:'save-workout-plan',plan:{templates:[{...template,name:'Renamed',lines:[{...lines[0],target:{sets:5,low:20,high:30,loadG:7500}}]}],week,buildUp:null},expected:1}));
  a.ok(await write({command:'save-workout-exercise',id:own.id,data:{...own.data,name:'Own name',unit:'seconds'},expected:0}));
- const read=await f.load();a.deepEqual(read.months.sessions,[before]);a.deepEqual(f.client.current(read.months).sessions,[before]);
+ const read=await f.load();a.deepEqual(read.months.sessions,[before]);a.deepEqual(f.client.current(read.months).sessions,[{...before,data:{...before.data,name:'Renamed'}}],'only the name is the present one');
  f.done(keeper,0,1,9);await f.settled(keeper);const [{data}]=(await f.load()).months.sessions;
  a.deepEqual([data.name,data.items[0].name,data.items[0].unit,data.items[0].target],['Sample A',own.data.name,'reps',lines[0].target]);
 });

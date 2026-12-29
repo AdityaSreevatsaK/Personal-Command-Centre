@@ -7,8 +7,8 @@ import {problemText} from './exercise-import';
 import {blocked,ConfirmDelete} from './WellnessForms';
 import {replaced} from './WorkoutImportPanel';
 import type {PlanProps} from './WorkoutsPlan';
-// Spare exercises and a workout for every day are stored while the page loads, so this too shows only what went wrong.
-const ADDED={spares:['New exercises are waiting','they','It must hold "spares" and "grows", and nothing else beside them.'],daily:['A workout for every day is waiting','it','It must hold "exercises" and "daily", and nothing else beside them.']} as const;
+// Spare exercises, a workout for every day and new names are stored while the page loads, so this too shows only what went wrong.
+const ADDED={spares:['New exercises are waiting','they','It must hold "spares" and "grows", and nothing else beside them.'],daily:['A workout for every day is waiting','it','It must hold "exercises" and "daily", and nothing else beside them.'],names:['New names for workouts are waiting','they','It must hold "names", and nothing else beside it.']} as const;
 export function AddedWaiting({what,person,wrong,retry}:{what:keyof typeof ADDED;person:string;wrong:FileFault|null;retry:()=>void}){
  const [waits,it,both]=ADDED[what];
  if(!wrong)return <div className="wellness-notice"><p>{waits} for {person}, but {it} could not be stored just now.</p><button type="button" onClick={retry}>Try again</button></div>;
