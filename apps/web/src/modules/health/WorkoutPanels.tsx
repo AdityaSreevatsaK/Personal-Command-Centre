@@ -46,17 +46,18 @@ export function PickPanel({swap,library,retry,planHref,sessions,today,onPick}:Ch
 }
 // What marking the rest as done would record, exercise by exercise.
 const restOf=(session:Session,marked:Session)=>session.items.flatMap((item,at)=>{const sets=marked.items[at]!.sets.filter((_,i)=>!item.ended&&item.sets[i]!.state==='open');return sets.length?[{at,name:item.name,sets:sets.length,text:doneText({...item,sets})}]:[];});
-type Finish={keeper:SessionKeeper;session:Session;sessions:readonly Saved<Session>[];auto:boolean;clockMinutes:number|null;sign:ReactNode;onBack:()=>void;onLeave:(notice:string)=>void};
+type Finish={keeper:SessionKeeper;session:Session;sessions:readonly Saved<Session>[];auto:boolean;clockMinutes:number|null;usual:number|null;sign:ReactNode;onBack:()=>void;onLeave:(notice:string)=>void};
 // Finishing waits for a clear answer, so "Well done" is never said too early. A workout that is being logged is
 // asked about once, and only while sets are open or its clock may be wrong. Marking sets never touches one that was
-// logged or skipped. `sign` says how the saving goes.
-export function FinishPanel({keeper,session,sessions,auto,clockMinutes,sign,onBack,onLeave}:Finish){
+// logged or skipped. `sign` says how the saving goes, `usual` is what the person said that this workout takes, and
+// `sessions` are the workouts that the marks of the week are about.
+export function FinishPanel({keeper,session,sessions,auto,clockMinutes,usual,sign,onBack,onLeave}:Finish){
  const {phase,stored}=keeper.getSnapshot(),{done,extra}=setCounts(session),nothing=!worthStoring(session),closed=auto&&session.status==='finished',ended=closed&&stored.data?.status==='finished';
  // The clock says how long someone logged. Without a set logged it says nothing about the workout.
  const clocked=done+extra?clockMinutes:null;
  // One that was forgotten has too many minutes. They stand at the top then, instead of folded away.
  const [long]=useState(()=>session.minutes===null&&clocked!==null&&clockIsLong(clocked)),[first]=useState(session.minutes);
- const [minutes,setMinutes]=useState(()=>String(session.minutes??clocked??'')),[effort,setEffort]=useState<Effort>(session.effort),[note,setNote]=useState(session.note),[error,setError]=useState(''),[asking,setAsking]=useState(false),[ending,setEnding]=useState(false);
+ const [minutes,setMinutes]=useState(()=>String(session.minutes??clocked??(auto?usual:null)??'')),[effort,setEffort]=useState<Effort>(session.effort),[note,setNote]=useState(session.note),[error,setError]=useState(''),[asking,setAsking]=useState(false),[ending,setEnding]=useState(false);
  const {odd,withdraw,asks}=useOddQuestion(),field=useRef<HTMLInputElement>(null),title=useRef<HTMLHeadingElement>(null),wanted=useRef(session);
  // A correction is over once it is stored. The page of a workout that ended stays until it is closed.
  const settled=!auto&&ending&&phase==='idle'&&!keeper.unsaved()&&stored.data?.status==='finished',busy=ending&&(phase==='saving'||phase==='waiting');

@@ -139,9 +139,30 @@ When the profile already has a plan, nothing is replaced: the page says that ano
 - `grows` makes a warm-up line in seconds longer by itself, from the day the file is taken in. The exercise must be in the profile or in the same file.
 - Both lists must be there, and one of them may be empty. The file may have 120 KB.
 
-The script tells the two files apart by itself and prints the numbers of `spares` and `grows`. Workouts takes the file in when it or the card on Wellness is opened, also when there is a plan, and the row is gone afterwards. Names that the profile has already are kept as they are and only tagged. A second file adds to the lists; for the same exercise its tags and numbers count, but a warm-up line keeps its first day. A file that does not fit stays, and the page names the place only ("spare 2, exercise"). One profile can have one waiting file: a plan and spare exercises go one after the other. Pictures for spare exercises are left as below, before or after.
+The script tells the kinds of files apart by itself and prints the numbers of `spares` and `grows`. Workouts takes the file in when it or the card on Wellness is opened, also when there is a plan, and the row is gone afterwards. Names that the profile has already are kept as they are and only tagged. A second file adds to the lists; for the same exercise its tags and numbers count, but a warm-up line keeps its first day. A file that does not fit stays, and the page names the place only ("spare 2, exercise"). One profile can have one waiting file: a plan, spare exercises and a workout for every day go one after the other. Pictures for spare exercises are left as below, before or after.
 
 **Going back to a release without this.** The plan, exercises and workouts stay readable and can be changed there, and the extra record is left alone. A step that was used stays in the plan, without "Undo". A file that still waits is shown there as a plan that is wrong, so remove it before a rollback, after approval. If the plan is changed on the older release, "Go back" is no longer offered after the next update. A page that was open during the update may need one reload.
+
+### Leaving a workout for every day
+
+A workout that is done every day beside the planned one can be marked on the Plan tab. An operator can also add one, with its exercises, without touching the plan that is there: in the same table and with the same steps 1 to 5 above, with this file in place of `plan.json`. The warning about the readable copy holds here too, and there is no import for it on the page. It needs no migration.
+
+```json
+{"exercises":[{"name":"Sample reach","muscles":"","equipment":"","unit":"reps","side":"","load":"body",
+  "target":{"sets":1,"low":30,"high":30,"loadG":null},"pace":null,"restS":null,
+  "video":"","level":"easy","how":"","safety":"","progression":""}],
+ "daily":{"workout":{"name":"Evening stretches","steady":true,"circuits":[],
+   "lines":[{"exercise":"Sample reach","target":{"sets":1,"low":30,"high":30,"loadG":null},
+     "section":"main","note":"","circuit":null}]},"minutes":15}}
+```
+
+- `exercises` and `workout` have exactly the fields that they have in a plan file. Every exercise that a line names must be in the file, and the workout needs at least one line. The file may have 120 KB.
+- `minutes` is the usual length, from 1 to 1440, or null. "Done" saves it, and the calories are not counted for longer than it. Without it a rep counts as 4 seconds, which is far too much for many quick reps.
+- `"steady":true` keeps a build-up by week away from this workout. Without it the build-up of the plan changes its sets too.
+
+The script prints the numbers of `exercises`, `workouts` and `lines`. Workouts takes the file in when it or the card on Wellness is opened: all of it or nothing, and the row is gone afterwards. It keeps every workout, the week, the build-up and all exercises of the profile. An exercise of the same name is used as it is; when it is counted in another way than in the file, the file does not fit. A workout of the same name also stays as it is and only gets the mark, so the same file twice adds nothing. Only one workout has the mark: an earlier one loses it and stays in the plan. A file that does not fit stays, and the page names the place only ("workout 1, line 2"). Pictures for the new exercises are left as below, before or after. Adding the workout changes the plan, so "Undo" and "Go back" of a harder plan are no longer offered then. A whole new plan replaces this workout like every other; leave the file again after it.
+
+**Going back to a release without this.** The older release does not read the mark and leaves it alone. The workout stays in the plan as an ordinary one that no day plans; it can be started with "Another workout", and what was saved stays readable. While that release runs, a day on which only this workout was done looks done there, and it counts for "Ready for a bit more?". A file that still waits is shown there as a plan that is wrong, so remove it before a rollback, after approval; nothing else has to be done. After the next update the mark works again. A page that was open during the update may need one reload.
 
 ### Leaving pictures for a profile
 

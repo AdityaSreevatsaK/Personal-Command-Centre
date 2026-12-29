@@ -17,7 +17,7 @@ function history(plan,{from='2026-03-02',to=addDays(today,-1),skip=[],change=x=>
  const all=[];for(let day=from,n=100;day<=to;day=addDays(day,1),n++){const own=model.plannedTemplate(plan,day);if(own&&!skip.includes(day))all.push({id:uuid(n),revision:1,data:change(model.completeSession(own,day,[]),all.length)});}
  return all;
 }
-const known=(more={},sessions)=>{const plan=more.plan??planOf();return {plan,library,step:step(),today,sessions:sessions??history(plan),...more};};
+const known=(more={},sessions)=>{const plan=more.plan??planOf();return {plan,library,step:step(),today,extras:[],sessions:sessions??history(plan),...more};};
 const item=(session,at,more)=>({...session,items:session.items.map((x,i)=>i===at?{...x,...more}:x)}),last=(more,ago=0)=>(session,at)=>at===11-ago?more(session):session;
 test('the question comes after enough time and workouts, and stays away whenever something speaks against it',()=>{
  const plan=planOf(),ask=(options,more,begun=false)=>rules.askNow(known({plan,...more},history(plan,options)),begun);a.equal(history(plan).length,12);
@@ -120,4 +120,17 @@ test('pain is stored when it is said and only once, and a harder plan keeps what
  // Both ways out of the sheet send what is stored by now, and beside it what was refused here.
  const now=step({refused:[uuid(24)]}),refused=[uuid(24),uuid(22)];open('choose',now,{here:[uuid(22)]})['Use this plan']();a.deepEqual([sent[1].command,sent[1].refused],['raise-workout-plan',refused]);
  open('choose',now,{here:[uuid(22)]}).leave();a.deepEqual(sent[2],{command:'save-workout-refused',profileId:'one',refused,expected:1});open('choose',now,{here:[]}).leave();a.equal(sent.length,3);
+});
+test('the workout for every day is never asked about, never changed and never counted, but pain in it is heard',()=>{
+ const own=template('x',[line(4,5,10,10)]),plan=planOf({templates:[A,B,own]}),extras=[{templateId:'x',minutes:20,from:'2026-03-02',to:null}],usual=history(plan);
+ const daily=change=>Array.from({length:28},(_,i)=>({id:uuid(500+i),revision:1,data:change(model.completeSession(own,addDays('2026-03-02',i),[],20))})),all=(change=x=>x,kept=usual)=>[...kept,...daily(change)].sort((x,y)=>x.data.date<y.data.date?-1:1);
+ const ask=(...args)=>rules.askNow(known({plan,extras},all(...args)),false),alone=rules.askNow(known({},history(planOf())),false);a.ok(alone);a.deepEqual(ask(),alone);
+ // Done every day, it stands neither for a planned day that was left out nor for the two workouts that have to be whole.
+ const skip=['2026-03-04','2026-03-09','2026-03-13'];a.equal(ask(undefined,history(plan,{skip})),null);a.equal(rules.askNow(known({plan,extras},daily(x=>x)),false),null);
+ // Neither "Hard" nor an early stop in it says something about the plan. Pain does.
+ a.deepEqual(ask(session=>({...item(session,0,{ended:'stopped'}),effort:'hard'})),alone);
+ a.equal(ask(session=>item(session,0,{discomfort:[{kind:'pain',place:'Knee',severity:'mild',lasted:'',resolved:'yes',action:'carried-on'}]})),null);
+ // What is proposed is the same as without it, and it comes out of a harder plan as it went in.
+ const setup=known({plan,extras}),changes=rules.changesFor(setup,['reps','sets']);a.deepEqual(changes,rules.changesFor(known(),['reps','sets']));a.ok(changes.length);
+ a.deepEqual(rules.harderPlan(setup,changes,[]).templates.find(({id})=>id==='x'),own);
 });

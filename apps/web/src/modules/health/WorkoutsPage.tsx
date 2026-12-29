@@ -12,6 +12,7 @@ import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {blocked} from './WellnessForms';
 import {useReading,useSeenAgain} from './use-reading';
 import {Failed,Loading} from './WellnessPage';
+import {isExtra,usualMinutes} from '../../../../api/src/modules/health/workout-daily';
 import {Pictures} from './ExercisePicture';
 import {createLeaving} from './workout-leaving';
 import {bodies} from './day-energy';
@@ -20,7 +21,7 @@ import {HarderToday} from './WorkoutHarder';
 import {WorkoutLog} from './WorkoutLog';
 import {useStarting,useToday,workoutsData} from './WorkoutParts';
 import {SaveChoice,SaveLine} from './WorkoutSaving';
-import {SparesWaiting,WorkoutWaiting} from './WorkoutWaiting';
+import {AddedWaiting,WorkoutWaiting} from './WorkoutWaiting';
 import {WorkoutsHistory} from './WorkoutsHistory';
 import {WorkoutsPlan} from './WorkoutsPlan';
 import {WorkoutsToday} from './WorkoutsToday';
@@ -78,10 +79,10 @@ function Page({workouts,client,write,version,attempt,retry,profile,tab,active,hr
  function returnTo(keeper:SessionKeeper){workouts.reopen(keeper);if(tab!=='log')go('log');}
  const start=async(template:Template|null,date:string)=>{
   if(!data||read?.state!=='ready')return;
-  const session=startSession(template&&templateOn(data.plan!,template,date,data.grows),date,date===today?Date.now():null,data.library),same=begun.find(x=>x.date===date&&x.name===session.name);
+  const session=startSession(template&&templateOn(data.plan!,template,date,data.grows),date,date===today?Date.now():null,data.library),same=begun.find(x=>x.date===date&&x.name===session.name&&x.getSnapshot().data?.templateId===session.templateId);
   // The same one was started before and left, so it goes on with what was entered in it.
   if(same){returnTo(same);return;}
-  if(date===today&&!await free(data,read.months))return;
+  if(date===today&&!await free(data,read.months,session.templateId))return;
   workouts.open(profileId,session,true);go('log');
  };
  const resume=(entry:Saved<Session>,finish:boolean)=>{if(workouts.deleting(entry.id))return;workouts.open(profileId,entry,true,finish);go('log');},edit=(entry:Saved<Session>)=>{workouts.open(profileId,entry,false);go('log');};
@@ -90,14 +91,16 @@ function Page({workouts,client,write,version,attempt,retry,profile,tab,active,hr
  const see=(id:string)=>{workouts.show(id);go('history');};
  const leave=(notice:string)=>leaving.leave(notice,href('log'),href());
  if(read?.state==='unavailable'&&!opened)return <div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="workouts"/></span><h3>Workouts is not set up yet</h3><p>Its private storage has not been switched on. Your other Wellness records work as usual.</p><button type="button" onClick={retry}>Try again</button></div>;
- if(opened)return <WorkoutLog key={opened.keeper.opening} keeper={opened.keeper} workouts={workouts} auto={opened.keeper.auto} library={data&&(reading.fresh||data.library.length>0)?data.library:null} retry={reading.failure||read?.state==='unavailable'?retry:null} planHref={href('plan')} listHref={href()} sessions={data?.sessions??[]} grows={data?.grows??[]} today={today} finish={opened.finish} onLeave={leave}/>;
+ // The end of a workout shows the week of its own kind: the planned ones, or the one for every day.
+ const running=opened?.keeper.getSnapshot().data,kind=(session:Session)=>!!data&&isExtra(data.extras,data.plan,session);
+ if(opened)return <WorkoutLog key={opened.keeper.opening} keeper={opened.keeper} workouts={workouts} auto={opened.keeper.auto} library={data&&(reading.fresh||data.library.length>0)?data.library:null} retry={reading.failure||read?.state==='unavailable'?retry:null} planHref={href('plan')} listHref={href()} sessions={data?.sessions??[]} grows={data?.grows??[]} usual={usualMinutes(data?.extras??[],running?.templateId??null)} alike={running?(data?.sessions??[]).filter(x=>kind(x.data)===kind(running)):[]} today={today} finish={opened.finish} onLeave={leave}/>;
  const failed=reading.failure&&<Failed reason={reading.failure} retry={retry}/>;
  if(!data||!ready||tab==='log')return failed||(tab==='log'?<Loading/>:<div className="wk-look wk-page"><Loading/></div>);
  // An earlier week may start in the month before, and its comparison needs the week before it.
  const older=(date:string)=>{const wanted=monthOf(date);setBack(now=>{let next=now;while(shiftMonth(month,-next)>wanted)next++;return next;});};
  const props={profileId,person:profile.name,data,client,write,fresh:reading.fresh,discard},waiting=[...workouts.unsaved(profileId).filter(({auto,getSnapshot})=>{const {phase}=getSnapshot();return phase!=='saving'&&(!auto||phase!=='idle');}),...begun.filter(({date})=>date!==today||tab!==undefined)];
  const first=read.months.from+'-01',climbs=workouts.unsavedStairs(profileId).filter(({date})=>date!==today);
- const notices=<>{failed}{waiting.length+climbs.length>0&&<Waiting keepers={waiting} climbs={climbs} begun={begun} back={returnTo}/>}{read.waiting&&(tab===undefined||tab==='plan')&&<WorkoutWaiting key={read.waiting.id} {...props} waiting={read.waiting} retry={retry}/>}{read.waitingSpares&&(tab===undefined||tab==='plan')&&<SparesWaiting person={profile.name} wrong={read.waitingSpares.wrong} retry={retry}/>}{tab===undefined&&data.plan&&<HarderToday {...props} workouts={workouts} begun={begun.length>0||workouts.unsaved(profileId).length>0}/>}</>;
+ const notices=<>{failed}{waiting.length+climbs.length>0&&<Waiting keepers={waiting} climbs={climbs} begun={begun} back={returnTo}/>}{read.waiting&&(tab===undefined||tab==='plan')&&<WorkoutWaiting key={read.waiting.id} {...props} waiting={read.waiting} retry={retry}/>}{(tab===undefined||tab==='plan')&&([['spares',read.waitingSpares],['daily',read.waitingDaily]] as const).map(([what,file])=>file&&<AddedWaiting key={what} what={what} person={profile.name} wrong={file.wrong} retry={retry}/>)}{tab===undefined&&data.plan&&<HarderToday {...props} workouts={workouts} begun={begun.length>0||workouts.unsaved(profileId).length>0}/>}</>;
  return <div className="wk-look wk-page" data-tab={tab??'today'}><nav className="wk-tabs" aria-label="Workouts">{TABS.map(([id,label])=><ViewLink key={label} href={href(id)} selected={tab===id}>{label}</ViewLink>)}</nav><div ref={view} className="wk-view" tabIndex={-1}>
   {tab===undefined?<WorkoutsToday {...props} begun={begun.filter(({date})=>date===today)} back={returnTo} workouts={workouts} months={read.months} body={workouts.body(profileId,today)??null} weighed={weighed} notices={notices} starting={starting} edit={edit} retry={retry} climbs={workouts.stairs(profileId,today,read.months)} still={still} newWorkout={()=>{firstForm.current=true;go('plan');}} start={start} resume={resume} deleting={workouts.deleting} see={see}/>
    :<>{notices}{tab==='week'?<WorkoutsWeek data={data} stairs={workouts.current(read.months).stairs.flatMap(x=>x.days)} from={first} failed={!!reading.failure} older={older} start={start} see={see}/>

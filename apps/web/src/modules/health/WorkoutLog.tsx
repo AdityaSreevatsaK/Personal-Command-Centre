@@ -75,8 +75,8 @@ function Top({session,auto,listHref,leave,children}:{session:Session;auto:boolea
   <div className="wk-of">{total>0&&<p><span aria-hidden="true"><b>{over}</b>/{total}</span><span className="wellness-hidden">{over} of {plural(total,'exercise')} done</span></p>}</div>{children}<div className="ws-connection-place"/></header>;
 }
 const progress=({done,planned,extra}:ReturnType<typeof setCounts>)=>planned?done+' of '+plural(planned,'set')+(extra?', '+extra+' extra':''):plural(extra,'set');
-type Props=Choice&{keeper:SessionKeeper;workouts:WorkoutsClient;listHref:string;auto:boolean;sessions:readonly Saved<Session>[];grows:readonly Grow[];today:string;finish:boolean;onLeave:(notice:string)=>void};
-export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref,sessions,grows,today,finish,onLeave}:Props){
+type Props=Choice&{keeper:SessionKeeper;workouts:WorkoutsClient;listHref:string;auto:boolean;sessions:readonly Saved<Session>[];grows:readonly Grow[];usual:number|null;alike:readonly Saved<Session>[];today:string;finish:boolean;onLeave:(notice:string)=>void};
+export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref,sessions,grows,usual,alike,today,finish,onLeave}:Props){
  const {data:session,phase,stored}=keeper.getSnapshot(),{active}=useRouteFocus();
  const [chosen,setCurrent]=useState(()=>left?.opening===keeper.opening&&session?.items[left.at]&&openSet(session.items[left.at]!)>=0?left.at:firstOpen(session)),[editing,setEditing]=useState<number|null>(null),[typed,setTyped]=useState<Typed|null>(null),[panel,setPanel]=useState<Panel>(finish?{kind:'finish'}:null);
  const [aside,setAside]=useState(false),[removing,setRemoving]=useState<number|null>(null),[error,setError]=useState(''),[said,setSaid]=useState('');
@@ -120,13 +120,13 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  const clockMinutes=()=>ticking===null?null:Math.max(1,minutesSince(ticking));
  // With nothing left to log there is nothing to ask, so Finish finishes.
  const finishUp=()=>{
-  const minutes=session.minutes??clockMinutes(),forgotten=session.minutes===null&&minutes!==null&&clockIsLong(minutes);
+  const ran=clockMinutes(),minutes=session.minutes??ran??(auto?usual:null),forgotten=session.minutes===null&&ran!==null&&clockIsLong(ran);
   if(auto&&!forgotten&&openSets(session)===0&&worthStoring(session)&&!oddMinutes(minutes,stored.data?.minutes??null,'minutes').length)endWorkout(keeper,session,finishSession(session,{...session,minutes}));
   open({kind:'finish'});
  };
  // A correction is kept or dropped before the page is left, unless it is just being saved.
  const leaveEdit=()=>{if(auto||phase==='saving'||phase==='waiting')return false;if(keeper.unsaved())setPanel({kind:'drop'});else onLeave('');return true;};
- const finishing=(ended||panel?.kind==='finish')&&<FinishPanel keeper={keeper} session={session} sessions={sessions} auto={auto} clockMinutes={clockMinutes()} sign={sign} onBack={shut} onLeave={onLeave}/>;
+ const finishing=(ended||panel?.kind==='finish')&&<FinishPanel keeper={keeper} session={session} sessions={alike} auto={auto} clockMinutes={clockMinutes()} usual={usual} sign={sign} onBack={shut} onLeave={onLeave}/>;
  if(ended)return live(finishing);
  const top=(menu:boolean)=><Top session={session} auto={auto} listHref={listHref} leave={leaveEdit}>{!auto&&<button type="button" className="wk-chip wk-save" onClick={finishUp}>Save</button>}{menu&&<button type="button" className="wk-x" aria-label="Menu" aria-haspopup="dialog" onClick={()=>open({kind:'menu'})}><Icon name="more"/></button>}</Top>;
  // How to do an exercise belongs to the person's own list. A workout keeps only its name.

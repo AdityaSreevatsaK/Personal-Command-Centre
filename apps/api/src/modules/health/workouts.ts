@@ -3,6 +3,7 @@
 // The limits are technical bounds, not training advice.
 import {date,opaque,shift} from './domain';
 import {exact,monthOf} from './wellness';
+import type {DailyCommand,ReadDaily} from './workout-daily';
 import type {ReadStep,StepCommand} from './workout-step';
 export type Unit='reps'|'seconds'|'climbs';
 export type Side=''|'arm'|'leg'|'side';
@@ -52,7 +53,7 @@ export type WaitingPlan=Readonly<{id:string;wrong:FileFault|null}>;
 // Which exercise has pictures, and pictures that an operator left for one. Both only by id: the pictures have a read of their own.
 export type PictureStamp=Readonly<{exerciseId:string;revision:number}>;
 export type WaitingPictures=Readonly<{id:string;exerciseId:string}>;
-export type WorkoutBase=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profileId:string;plan:Readonly<{revision:number;data:PlanContent}>|null;exercises:readonly Saved<Exercise>[];waiting?:WaitingPlan;waitingSpares?:WaitingPlan;step?:ReadStep;pictures?:readonly PictureStamp[];waitingPictures?:readonly WaitingPictures[]}>;
+export type WorkoutBase=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profileId:string;plan:Readonly<{revision:number;data:PlanContent}>|null;exercises:readonly Saved<Exercise>[];waiting?:WaitingPlan;waitingSpares?:WaitingPlan;waitingDaily?:WaitingPlan;step?:ReadStep;daily?:ReadDaily;pictures?:readonly PictureStamp[];waitingPictures?:readonly WaitingPictures[]}>;
 export type WorkoutMonths=Readonly<{profileId:string;from:string;to:string;sessions:readonly Saved<Session>[];stairs:readonly Readonly<{month:string;revision:number;days:readonly StairDay[]}>[]}>;
 // Expected is the revision the browser last read, or zero for a new record. For stairs it is the month's.
 export type WorkoutCommand=
@@ -73,7 +74,7 @@ export type WorkoutCommand=
  |Readonly<{command:'delete-workout-session';profileId:string;id:string;expected:number}>
  // Climbs is the day's total. Zero removes the day.
  |Readonly<{command:'save-workout-stairs';profileId:string;date:string;climbs:number;expected:number}>
- |StepCommand;
+ |StepCommand|DailyCommand;
 // Months is what one request may read: the free Workers plan ends a request that takes much more than 10 ms of CPU time.
 export const WORKOUT_LIMITS={name:80,short:120,note:1200,templates:14,lines:24,circuits:4,circuitLines:10,items:36,sets:30,targetSets:20,amount:3600,paceS:60,restS:600,workS:5,stages:12,weeks:52,loadG:500000,discomfort:5,climbs:200,minutes:1440,kcal:3000,methods:99,versions:60,exercises:200,months:1} as const;
 // A file with a plan, before it is read.
@@ -477,18 +478,19 @@ export type WeekSummary=Readonly<{
  planned:number|null;plannedSoFar:number|null;
  // Planned days on which something was done: the "2" in "2 of 5 planned".
  kept:number;
- // Workouts with at least one confirmed set, and those with every planned set done.
- workouts:number;full:number;
+ // Workouts with at least one confirmed set, and those with every planned set done. Those done as the extra of their day are only in `extras`.
+ workouts:number;full:number;extras:number;
  sets:number;exercises:number;climbs:number;minutes:number;
  // The estimates of those workouts together. Null when none has one.
  kcal:number|null;
  // More than in the same workout the week before: a higher total or weight, and neither lower.
  more:readonly Readonly<{now:ExerciseTime;before:ExerciseTime}>[];
 }>;
-// Facts about the week that holds `day`, from Monday. Give it the week before as well, or `more` stays empty.
-export function summariseWeek({plan,sessions,stairs,day,today}:Readonly<{plan:PlanContent|null;sessions:readonly Saved<Session>[];stairs:readonly StairDay[];day:string;today:string}>):WeekSummary{
+// Facts about the week that holds `day`, from Monday. Give it the week before as well, or `more` stays empty. `extra` says
+// which workouts were done beside the planned ones: their sets, minutes and calories count, and they never keep a planned day.
+export function summariseWeek({plan,sessions,stairs,day,today,extra=()=>false}:Readonly<{plan:PlanContent|null;sessions:readonly Saved<Session>[];stairs:readonly StairDay[];day:string;today:string;extra?:(session:Session)=>boolean}>):WeekSummary{
  const from=mondayOf(day),to=shift(from,6),before=shift(from,-7),within=(x:{readonly date:string})=>x.date>=from&&x.date<=to;
- const did=sessions.filter(({data})=>within(data)&&sessionResult(data)!=='none'),items=did.flatMap(({data})=>data.items).filter(item=>doneSets(item).length>0),ids=[...new Set(items.map(item=>item.exerciseId))];
+ const did=sessions.filter(({data})=>within(data)&&sessionResult(data)!=='none'),own=did.filter(({data})=>!extra(data)),items=did.flatMap(({data})=>data.items).filter(item=>doneSets(item).length>0),ids=[...new Set(items.map(item=>item.exerciseId))];
  const days=Array.from({length:7},(_,i)=>shift(from,i)).map(on=>({on,plan:plannedOn(plan,on)})),known=days.some(x=>x.plan!==null),workoutDays=days.filter(x=>x.plan?.kind==='workout').map(x=>x.on);
  const more=ids.flatMap(exerciseId=>{
   const times=exerciseHistory(sessions,exerciseId),now=times.filter(within).at(-1);if(!now)return [];
@@ -496,8 +498,8 @@ export function summariseWeek({plan,sessions,stairs,day,today}:Readonly<{plan:Pl
   return earlier&&now.total>=earlier.total&&now.heaviestG>=earlier.heaviestG&&(now.total>earlier.total||now.heaviestG>earlier.heaviestG)?[{now,before:earlier}]:[];
  });
  return {from,to,planned:known?workoutDays.length:null,plannedSoFar:known?workoutDays.filter(on=>on<=today).length:null,
-  kept:workoutDays.filter(on=>did.some(({data})=>data.date===on)).length,
-  workouts:did.length,full:did.filter(({data})=>sessionResult(data)==='full').length,
+  kept:workoutDays.filter(on=>own.some(({data})=>data.date===on)).length,
+  workouts:own.length,full:own.filter(({data})=>sessionResult(data)==='full').length,extras:did.length-own.length,
   sets:items.reduce((sum,item)=>sum+doneSets(item).length,0),exercises:ids.length,
   climbs:items.filter(item=>item.unit==='climbs').flatMap(doneSets).reduce((sum,set)=>sum+set.value,0)+stairs.filter(within).reduce((sum,x)=>sum+x.climbs,0),
   minutes:did.reduce((sum,{data})=>sum+(data.minutes??0),0),kcal:did.reduce<number|null>((sum,{data})=>data.energy?(sum??0)+data.energy.kcal:sum,null),more};

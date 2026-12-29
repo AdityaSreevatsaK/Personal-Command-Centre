@@ -1,6 +1,7 @@
 // The rules and words of the Workouts page. Pure functions: no storage, network or logging.
 // `confirmSet` is the only place that makes a set done, and only a person's press leads there.
 import {doneSets,exerciseHistory,plannedOn,resolveTemplate,sessionResult,setCounts,WORKOUT_LIMITS,type Discomfort,type Exercise,type ExerciseTime,type LoggedSet,type Movement,type PlanContent,type PlanLine,type Saved,type Session,type SessionItem,type Side,type Target,type Template,type Unit} from '../../../../api/src/modules/health/workouts';
+import {dailyTemplate,isExtra,type Daily} from '../../../../api/src/modules/health/workout-daily';
 import {grownTemplate,type Grow} from '../../../../api/src/modules/health/workout-step';
 import {currentLine,lineOf,type LibraryEntry} from './workout-library';
 import {addDays,formatDay,kilograms} from './wellness-series';
@@ -63,9 +64,10 @@ export function itemStatus(session:Session,at:number,live:boolean):Status{
  return live&&item.sets.some(set=>set.state==='open')?'doing':item.sets.some(set=>set.planned&&set.state!=='done')?'part':'done';
 }
 export const sessionStatus=(session:Session):Status=>session.status==='open'?'open':({none:'not',part:'part',full:'done'} as const)[sessionResult(session)];
-// What a day shows. A day before the first plan is not known, so it is never called missed.
-export function dayStatus(plan:PlanContent|null,sessions:readonly Saved<Session>[],date:string,today:string):Status{
- const held=sessions.filter(({data})=>data.date===date).map(({data})=>sessionStatus(data));
+// What a day shows. A day before the first plan is not known, so it is never called missed. A workout that was done as the
+// extra of its day says nothing about the planned one, so it does not count here.
+export function dayStatus(plan:PlanContent|null,sessions:readonly Saved<Session>[],date:string,today:string,extras:Daily=[]):Status{
+ const held=sessions.filter(({data})=>data.date===date&&!isExtra(extras,plan,data)).map(({data})=>sessionStatus(data));
  if(held.length)return held.includes('done')?'done':held.includes('part')?'part':held.includes('open')?date===today?'doing':'open':'not';
  const planned=plannedOn(plan,date);
  if(!planned)return date<today?'unknown':'free';
@@ -135,11 +137,16 @@ export function plannedTemplate(plan:PlanContent|null,date:string,grows:readonly
  const planned=plannedOn(plan,date),own=planned?.kind==='workout'?plan!.templates.find(x=>x.id===planned.templateId):undefined;
  return own?templateOn(plan!,own,date,grows):null;
 }
-// A planned workout that was done but not logged. Nobody timed it, so it has no start and no minutes.
-export const completeSession=(template:Template,date:string,library:readonly LibraryEntry[]):Session=>finishSession(confirmRest(startSession(template,date,null,library)),{minutes:null,effort:'',note:''});
+// The workout for every day as it is on a date, or null when there is none beside the planned one.
+export function extraOn(plan:PlanContent|null,extras:Daily,date:string,grows:readonly Grow[]):Template|null{
+ const own=dailyTemplate(plan,extras,date);return own&&templateOn(plan!,own,date,grows);
+}
+// A workout that was done but not logged. Nobody timed it, so it has no start, and only the minutes that the person said
+// it usually takes.
+export const completeSession=(template:Template,date:string,library:readonly LibraryEntry[],usual:number|null=null):Session=>finishSession(confirmRest(startSession(template,date,null,library)),{minutes:usual,effort:'',note:''});
 // Whether a workout holds just what was planned and nothing of the person's own, so that it can be taken
-// back without a question and made again with one press.
-export const markedWhole=({status,startedAtMs,minutes,effort,note,items}:Session)=>status==='finished'&&startedAtMs===null&&minutes===null&&!effort&&!note&&items.length>0
+// back without a question and made again with one press. `usual` are the minutes that such a press stores.
+export const markedWhole=({status,startedAtMs,minutes,effort,note,items}:Session,usual:number|null=null)=>status==='finished'&&startedAtMs===null&&(minutes===null||minutes===usual)&&!effort&&!note&&items.length>0
  &&items.every(({target,added,ended,effort,note,discomfort,sets})=>!added&&!ended&&!effort&&!note&&!discomfort.length&&sets.length===target.sets&&sets.every(set=>set.planned&&set.state==='done'&&set.value===target.low&&set.loadG===target.loadG));
 export const lastTime=(sessions:readonly Saved<Session>[],exerciseId:string,before:string):ExerciseTime|null=>exerciseHistory(sessions,exerciseId).filter(({date})=>date<before).at(-1)??null;
 

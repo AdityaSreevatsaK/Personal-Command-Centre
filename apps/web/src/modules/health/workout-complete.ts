@@ -1,10 +1,11 @@
-// Records today's planned workout with one press, every planned set done with the numbers of the day.
+// Records a workout of today with one press, the planned one or the one for every day: every planned set done with the numbers of the day.
 // It is stored like any logged workout: one request under its own key, and a lost reply is checked.
 import {libraryOf} from './workout-library';
-import {completeSession,markedWhole,openSets,plannedTemplate,startSession} from './workout-model';
+import {samePlace,usualMinutes} from '../../../../api/src/modules/health/workout-daily';
+import {completeSession,extraOn,markedWhole,openSets,plannedTemplate,startSession} from './workout-model';
 import type {MonthsRead,SessionKeeper,WorkoutsClient} from './workouts-client';
 import type {Saved,Session} from '../../../../api/src/modules/health/workouts';
-// Why nothing was recorded. `there`: today has a workout already. `saving`: one of today is still being stored
+// Why nothing was recorded. `there`: today has this workout already, or another one in the place of the planned one. `saving`: one of today is still being stored
 // or removed. `changed`: the plan is not the one that was shown. `unread`: nothing could be read.
 export type NotCompleted='there'|'saving'|'changed'|'unread'|'late';
 type Day=Readonly<{workouts:WorkoutsClient;profileId:string;today:string;months:Pick<MonthsRead,'from'|'to'>;
@@ -27,21 +28,22 @@ export async function completeToday({workouts,profileId,today,months:{from,to},s
  // From here to the end nothing waits, so a second press always finds what the first one began.
  if(!still())return 'late';
  if(saving())return 'saving';
- if(workouts.current(read.months).sessions.some(({data})=>data.date===today))return 'there';
- const plan=read.plan?.data??null,library=libraryOf(read.exercises),template=plannedTemplate(plan,today,read.step?.grows),session=template&&completeSession(template,today,library);
+ const plan=read.plan?.data??null,extras=read.daily?.spans??[],library=libraryOf(read.exercises);
+ if(workouts.current(read.months).sessions.some(({data})=>data.date===today&&samePlace(extras,plan,shown,data)))return 'there';
+ const extra=extraOn(plan,extras,today,read.step?.grows??[]),template=extra?.id===shown.templateId?extra:plannedTemplate(plan,today,read.step?.grows),session=template&&completeSession(template,today,library,usualMinutes(extras,template.id));
  if(!template||!session||JSON.stringify(session)!==JSON.stringify(shown))return 'changed';
  const keeper=workouts.complete(profileId,session);beforeEnd.set(keeper,startSession(template,today,null,library));return keeper;
 }
 // Takes it back. Only for a workout that holds nothing but the plan, so nothing the person wrote is lost.
-export function undoComplete(workouts:WorkoutsClient,profileId:string,entry:Saved<Session>):void{
- if(!markedWhole(entry.data))return;
+export function undoComplete(workouts:WorkoutsClient,profileId:string,entry:Saved<Session>,usual:number|null=null):void{
+ if(!markedWhole(entry.data,usual))return;
  const keeper=workouts.open(profileId,entry,true);keeper.change(null);workouts.close();
 }
-// Whether today has a workout that `shown` does not name: another device began it after the list was read. Without an
-// answer in time it says no, because a gym often has no connection and a workout can always be started.
-export async function startedElsewhere({workouts,profileId,today,months:{from,to},shown}:Pick<Day,'workouts'|'profileId'|'today'|'months'>&Readonly<{shown:readonly string[]}>,wait=3000):Promise<boolean>{
+// Whether today has a workout that `shown` does not name, in the place of the one to be started: another device began it
+// after the list was read. Without an answer in time it says no, because a gym often has no connection and a workout can always be started.
+export async function startedElsewhere({workouts,profileId,today,months:{from,to},shown,templateId=null}:Pick<Day,'workouts'|'profileId'|'today'|'months'>&Readonly<{shown:readonly string[];templateId?:string|null}>,wait=3000):Promise<boolean>{
  const read=await workouts.load(profileId,from,to,AbortSignal.timeout(wait)).catch(()=>null);
- return read?.state==='ready'&&workouts.current(read.months).sessions.some(({id,data})=>data.date===today&&!shown.includes(id));
+ return read?.state==='ready'&&workouts.current(read.months).sessions.some(({id,data})=>data.date===today&&!shown.includes(id)&&samePlace(read.daily?.spans??[],read.plan?.data??null,{templateId,date:today},data));
 }
 // Workouts as they were before their end, for as long as each is held here. In memory only.
 const beforeEnd=new WeakMap<SessionKeeper,Session>();

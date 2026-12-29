@@ -1,6 +1,7 @@
 // When the app may ask "Ready for a bit more?", and what it then proposes. Pure functions. The person decides:
 // nothing here changes a plan. The numbers are what is usual, not a proven dose.
 import {plannedOn,resolveTemplate,SECTION_KEYS,sessionResult,stageOn,WORKOUT_LIMITS,type Discomfort,type PlanContent,type PlanInput,type PlanLine,type Saved,type Section,type Session,type SessionItem,type Target,type Template} from '../../../../api/src/modules/health/workouts';
+import {dailyMark,isExtra,type Daily} from '../../../../api/src/modules/health/workout-daily';
 import {grownTemplate,type BodyPart,type Grow,type ReadStep,type Spare,type SpareGroup} from '../../../../api/src/modules/health/workout-step';
 import {lineOf,type LibraryEntry} from './workout-library';
 import {plannedMinutes} from './workout-lines';
@@ -22,13 +23,20 @@ export const HARDER={
  sameDays:42,minutes:45,fewSets:4
 } as const;
 export type Kind='reps'|'sets'|'new';
-export type Setup=Readonly<{plan:PlanContent;library:readonly LibraryEntry[];step:ReadStep|null;today:string}>;
+export type Setup=Readonly<{plan:PlanContent;library:readonly LibraryEntry[];step:ReadStep|null;today:string;extras:Daily}>;
 type Known=Setup&Readonly<{sessions:readonly Saved<Session>[]}>;
 const DAY_MS=86400000,daysBetween=(from:string,to:string)=>Math.round((Date.parse(to)-Date.parse(from))/DAY_MS);
 
 // A finished build-up says how many sets every line has, so its numbers go into the plan and it is taken off. Going
 // back puts it there again, because the whole earlier plan returns.
 export const foldedPlan=(plan:PlanContent,today:string):PlanInput=>({templates:plan.templates.map(template=>resolveTemplate(plan,template,today)),week:plan.week,buildUp:null});
+// The same without the workout for every day, which stays as it is and never counts as work of the week. Whatever is
+// proposed starts from here.
+function askedPlan({plan,today,extras}:Pick<Setup,'plan'|'today'|'extras'>):PlanInput{
+ const folded=foldedPlan(plan,today),own=dailyMark(extras)?.templateId;return own===undefined?folded:{...folded,templates:folded.templates.filter(({id})=>id!==own)};
+}
+// The workouts that say something about the planned ones.
+const others=({plan,sessions,extras}:Pick<Known,'plan'|'sessions'|'extras'>)=>{const own=dailyMark(extras)?.templateId;return sessions.filter(({data})=>data.templateId!==own&&!isExtra(extras,plan,data));};
 export function buildUpAhead({buildUp}:Pick<PlanContent,'buildUp'>,today:string):boolean{const here=stageOn(buildUp,today);return !!buildUp&&!!here&&(today<buildUp.from||here.at<buildUp.stages.length-1);}
 // Left out: neck, warm-up, stretching, circuits and stairs. Extras are no hard work either.
 const isWork=({section,circuit,unit}:Pick<PlanLine,'section'|'circuit'|'unit'>)=>section==='main'&&circuit===null&&unit!=='climbs';
@@ -46,9 +54,9 @@ export const weeklySets=(plan:PlanInput)=>usedIn(plan).reduce((sum,{template,day
 const CALM:readonly Section[]=['neck','warm-up','stretch'];
 const content=(lines:readonly (PlanLine|SessionItem)[])=>JSON.stringify(lines.filter(({section})=>!CALM.includes(section)).map(({exerciseId,target:{sets,low,high,loadG}})=>[exerciseId,sets,low,high,loadG]));
 // The latest finished workouts that asked for just what the plan asks for now, without a break between them. Oldest first.
-function sameRun({plan,sessions,today}:Known):readonly Session[]{
- const now=new Map(foldedPlan(plan,today).templates.map(template=>[template.id,content(template.lines)])),run:Session[]=[];let next=today;
- for(const {data} of [...sessions].reverse()){
+function sameRun(known:Known):readonly Session[]{
+ const {today}=known,now=new Map(askedPlan(known).templates.map(template=>[template.id,content(template.lines)])),run:Session[]=[];let next=today;
+ for(const {data} of [...others(known)].reverse()){
   if(data.templateId===null||data.status!=='finished'||sessionResult(data)==='none')continue;
   if(now.get(data.templateId)!==content(data.items.filter(({added})=>!added))||daysBetween(data.date,next)>=HARDER.breakDays)break;
   run.unshift(data);next=data.date;
@@ -75,14 +83,15 @@ export type Asking=Readonly<{days:number;weeks:number}>;
 // How long the workouts have been the same, or null when the app has to stay silent. `hurtOn` is the day on which the
 // person said that something hurts, also when that could not be stored.
 export function askNow(known:Known,begun:boolean,hurtOn:string|null=null):Asking|null{
- const {plan,sessions,step,today}=known;
+ const {plan,sessions,step,today,extras}=known,own=others(known),recent=(data:Session)=>data.date>addDays(today,-HARDER.recentDays);
  if(hurtOn!==null&&today<addDays(hurtOn,HARDER.recentDays))return null;
  if(begun||sessions.some(({data})=>data.status==='open')||step?.quietUntil&&today<step.quietUntil||buildUpAhead(plan,today))return null;
- if(sessions.some(({data})=>data.date>addDays(today,-HARDER.recentDays)&&tooMuch(data))||openPain(sessions).length)return null;
+ // How hard the workout for every day was says nothing about the plan. Pain counts wherever it was noted.
+ if(own.some(({data})=>recent(data)&&tooMuch(data))||sessions.some(({data})=>recent(data)&&data.items.some(hurt))||openPain(sessions).length)return null;
  const run=sameRun(known),[first]=run;if(!first||run.length<HARDER.workouts||run.slice(-HARDER.complete).some(session=>sessionResult(session)!=='full'))return null;
  const days=daysBetween(first.date,today);if(days<HARDER.days)return null;
  // Today is not over, so it is not counted as missed.
- const planned=Array.from({length:days},(_,i)=>addDays(first.date,i)).filter(day=>plannedOn(plan,day)?.kind==='workout'),done=new Set(sessions.filter(({data})=>sessionResult(data)!=='none').map(({data})=>data.date));
+ const planned=Array.from({length:days},(_,i)=>addDays(first.date,i)).filter(day=>{const planned=plannedOn(plan,day);return planned?.kind==='workout'&&planned.templateId!==dailyMark(extras)?.templateId;}),done=new Set(own.filter(({data})=>sessionResult(data)!=='none').map(({data})=>data.date));
  if(planned.filter(day=>done.has(day)).length<planned.length*HARDER.kept)return null;
  return suggested(known,days).kinds.length?{days,weeks:Math.floor(days/7)}:null;
 }
@@ -98,8 +107,8 @@ const changeOf=(templateId:string,at:number,kind:Change['kind'],line:PlanLine,to
 const costOf=(changes:readonly Change[],used:readonly Used[])=>changes.reduce((sum,{kind,templateId})=>sum+(kind==='sets'?used.find(({template})=>template.id===templateId)!.days:0),0);
 // The changes of these kinds. A line gets more reps or one more set, never both at once, and all of it together stays
 // within what a week may grow by. With new exercises beside them, sets take half of that at most.
-export function changesFor({plan,today}:Setup,kinds:readonly Kind[]):readonly Change[]{
- const folded=foldedPlan(plan,today),all=Math.floor(weeklySets(folded)*HARDER.weekly);let left=kinds.includes('new')?Math.floor(all/2):all;
+export function changesFor(setup:Setup,kinds:readonly Kind[]):readonly Change[]{
+ const folded=askedPlan(setup),all=Math.floor(weeklySets(folded)*HARDER.weekly);let left=kinds.includes('new')?Math.floor(all/2):all;
  return growing(folded).flatMap(({template:{id,lines},days})=>{
   const work=lines.flatMap((line,at)=>isWork(line)?[{line,at}]:[]),sets=new Set<number>();
   if(kinds.includes('sets')){
@@ -130,7 +139,7 @@ export type Picks=Readonly<Record<string,string|null>>;
 const slotKey=(templateId:string,extra:boolean)=>templateId+(extra?' extra':' new');
 const roomIn=({lines}:Template)=>lines.length<WORKOUT_LIMITS.lines;
 export function slotsFor(setup:Setup,changes:readonly Change[]):readonly Slot[]{
- const folded=foldedPlan(setup.plan,setup.today),used=growing(folded),tagged=new Map(setup.step?.spares.map(spare=>[spare.exerciseId,spare.group]));
+ const folded=askedPlan(setup),used=growing(folded),tagged=new Map(setup.step?.spares.map(spare=>[spare.exerciseId,spare.group]));
  let left=Math.floor(weeklySets(folded)*HARDER.weekly)-costOf(changes,used);
  const work=new Map<string,number>();
  // The shortest workouts first, because they have the most time left.
@@ -153,7 +162,7 @@ const heldBy=(all:readonly Choice[],picks:Picks,not?:string)=>new Set(Object.ent
 // One spare exercise for every place, each only once: first for a part of the body that gets little work, then for one
 // that this workout does not have yet, and easy ones before hard ones.
 export function firstPicks(setup:Setup):Picks{
- const all=sparesLeft(setup,setup.step?.refused??[]),little=littleWork(setup),used=growing(foldedPlan(setup.plan,setup.today)),picks:Record<string,string|null>={};
+ const all=sparesLeft(setup,setup.step?.refused??[]),little=littleWork(setup),used=growing(askedPlan(setup)),picks:Record<string,string|null>={};
  for(const extra of [false,true])for(const {template} of used){
   const parts=new Set(template.lines.filter(isWork).flatMap(line=>partsOf(line.exerciseId,setup)));
   const [best]=sorted(offered(all,extra,heldBy(all,picks)),({spare:{part},entry})=>[little.includes(part)?0:1,parts.has(part)?1:0,LEVELS.indexOf(entry.data.level)]);
@@ -204,7 +213,7 @@ function partsOf(exerciseId:string,{library,step}:Pick<Setup,'library'|'step'>):
 // Parts with few sets in a week, as far as there is a spare exercise for them. Nothing is said when the parts of
 // most exercises are not known.
 function littleWork(setup:Setup):readonly BodyPart[]{
- const lines=usedIn(foldedPlan(setup.plan,setup.today)).flatMap(({template,days})=>template.lines.filter(isWork).map(line=>({parts:partsOf(line.exerciseId,setup),sets:line.target.sets*days})));
+ const lines=usedIn(askedPlan(setup)).flatMap(({template,days})=>template.lines.filter(isWork).map(line=>({parts:partsOf(line.exerciseId,setup),sets:line.target.sets*days})));
  if(lines.filter(({parts})=>parts.length).length*2<=lines.length)return [];
  const spare=new Set(sparesLeft(setup,setup.step?.refused??[]).filter(({spare:{group}})=>!EXTRA.includes(group)).map(({spare:{part}})=>part));
  return PART_WORDS.map(([part])=>part).filter(part=>spare.has(part)&&lines.reduce((sum,{parts,sets})=>parts.includes(part)?sum+sets:sum,0)<HARDER.fewSets);
@@ -213,7 +222,7 @@ function littleWork(setup:Setup):readonly BodyPart[]{
 // plan was the same for long or the reps are high already; more reps while there is room; more sets when there is none
 // and time is left. `days` is how long the workouts were the same.
 export function suggested(setup:Setup,days:number):Readonly<{kinds:readonly Kind[];why:string}>{
- const {plan,today}=setup,folded=foldedPlan(plan,today),lines=growing(folded).flatMap(({template})=>template.lines.filter(isWork)),reps=changesFor(setup,['reps']),sets=changesFor(setup,['sets']);
+ const folded=askedPlan(setup),lines=growing(folded).flatMap(({template})=>template.lines.filter(isWork)),reps=changesFor(setup,['reps']),sets=changesFor(setup,['sets']);
  const picks=firstPicks(setup),fresh=slotsFor(setup,[]).some(({key,extra})=>!extra&&picks[key]),little=fresh?littleWork(setup):[],high=reps.length*2<lines.length;
  const kinds:Kind[]=[...(!high&&reps.length?['reps' as const]:[]),...(high&&sets.length&&growing(folded).every(({template})=>plannedMinutes(template)<HARDER.minutes)?['sets' as const]:[]),...(fresh&&(little.length>0||days>=HARDER.sameDays||high)?['new' as const]:[])];
  const why=[...(little.length?['your '+listed(little.slice(0,2).map(part=>PART_NAMES[part]))+' '+(little.slice(0,2).length>1||/s$/.test(PART_NAMES[little[0]!])?'get':'gets')+' little work']:[]),...(high&&lines.length?['your reps are high already']:[]),...(days>=HARDER.sameDays?['your workouts have been the same for '+Math.floor(days/7)+' weeks']:[])];
@@ -230,7 +239,7 @@ export const wayBack=({step,planRevision}:Back)=>step?.back?.planRevision===plan
 export function canUndo(known:Known&Back,begun:boolean):boolean{
  const back=wayBack(known);if(!back||begun)return false;
  const now=new Set(foldedPlan(known.plan,known.today).templates.map(({id,lines})=>id+content(lines)));
- return !known.sessions.some(({data})=>data.date>back.changedOn||data.date===back.changedOn&&(data.status==='open'||back.workouts.includes(data.templateId??'')&&now.has(data.templateId+content(data.items.filter(({added})=>!added)))));
+ return !others(known).some(({data})=>data.date>back.changedOn||data.date===back.changedOn&&(data.status==='open'||back.workouts.includes(data.templateId??'')&&now.has(data.templateId+content(data.items.filter(({added})=>!added)))));
 }
 // How much longer a line that grows by itself is than it was the last time. Null when it is not, or nobody knows.
 export function longerBy({exerciseId,section,unit,added,target}:SessionItem,date:string,sessions:readonly Saved<Session>[],grows:readonly Grow[]):number|null{
