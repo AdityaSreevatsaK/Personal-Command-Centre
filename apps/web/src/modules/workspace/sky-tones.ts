@@ -22,7 +22,8 @@ const colours=(tones:Readonly<Record<ToneName,string>>)=>Object.fromEntries(Obje
 export const TONE:Readonly<Record<SkyPhase,Readonly<Record<ToneName,Colour>>>>={dawn:colours(TONES.dawn),day:colours(TONES.day),dusk:colours(TONES.dusk),night:colours(TONES.night)};
 export const TONE_NAMES=Object.keys(TONES.day) as ToneName[];
 // Strengths run from 0 to 1. `saturation`, `contrast` and `brightness` grade the land, `lift` brightens it
-// by night, and `drift` is the speed of cloud and mist in px a second.
+// by night, and `drift` is the speed of cloud and mist in px a second. `disc` is the sun and `ghost` its pale
+// disc in mist, and `patch` the light around it behind a grey sky. The moon is the same in every weather.
 const CLEAR={plate:0,deck:0,clouds:0,disc:1,patch:0,ghost:0,saturation:1,contrast:1,brightness:1,storm:0,fog:0,lift:0,hazeFar:0,hazeMid:0,hazeNear:0,mistFar:0,mistNear:0,shafts:0,rain:0,drift:5};
 export type Look=typeof CLEAR;
 export const LOOK_NAMES=Object.keys(CLEAR) as (keyof Look)[];
