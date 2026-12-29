@@ -70,6 +70,20 @@ Rolling back the application code is safe: older code ignores the table and show
 
 Once the table exists, a gate that does not list 0016 stops every release with a history error, so never revert that pin. Rolling back the application code is safe: older code does not know the table or the kind, so bills disappear from view, stay sealed and return with the newer code. Removing the table destroys the bills and needs separate approval.
 
+## Switching on outings
+
+[0021_page_records.sql](../../migrations/optional/0021_page_records.sql) adds one table, `page_record`, and does not change the release stage. It uses the existing `PCC_PRIVATE_DATA_KEY`. Numbers 0014, 0017, 0019 and 0020 belong to changes that are not merged, and the gate accepts the gaps. The owner runs or approves each step, in this order:
+
+1. Release the code. It is safe before the table exists: Outings says "Not set up yet" and everything else works. The release changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once.
+2. Confirm that the release is verified in production and that protected master, which runs the gate, lists 0021. An older gate stops every release once the table exists.
+3. Back up D1, then stage and apply only this file with the steps for [private records](#switching-on-private-records-notes-prompts-wellness) in a new folder. Expect only 0021 as pending, then 0021 in `d1_migrations` and the `page_record` table.
+4. Run the release gate and expect `PCC_PRODUCTION_SCHEMA_COMPATIBLE`.
+5. Reload the Outings page. No new deployment is needed. Add a sample outing, edit it, delete it, undo in the green message, then delete it again.
+
+Never revert the pin of 0021 while the table exists. Rolling back the application code is safe: older code does not know the table or the kind, so outings disappear from view, stay sealed and return with the newer code. Removing the table destroys them and needs separate approval.
+
+A later small page can keep its records in the same table under a new kind, without a migration. It needs its own kind in `core/private-records.ts` and its own limits.
+
 ## Switching on Workouts
 
 [0018_wellness_workouts.sql](../../migrations/optional/0018_wellness_workouts.sql) adds three tables and an index, and does not change the release stage. It needs the Wellness tables (0012) and uses the existing `PCC_PRIVATE_DATA_KEY`. Number 0017 is reserved for a change that is not merged, and the gate accepts the gap. The code stores up to 400 KB of JSON in a record (546,179 characters when sealed), so that the largest plan or workout that the rules allow fits. The record for "Ready for a bit more?" also holds the plan from before and may have 480 KB. The table allows 1,900,000 characters, because raising its limit later would mean rebuilding it; D1 allows 2,000,000 bytes in a row. The owner runs or approves each step, in this order:
