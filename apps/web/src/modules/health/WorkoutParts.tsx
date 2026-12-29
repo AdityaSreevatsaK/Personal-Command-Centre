@@ -67,6 +67,11 @@ export function ArrowButton({to,label,disabled=false,onClick}:{to:keyof typeof A
  // Not `disabled`, which would drop the keyboard focus at the last step.
  return <button type="button" className="wk-square" aria-label={label} aria-disabled={disabled||undefined} onClick={()=>{if(!disabled)onClick();}}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={ARROWS[to]}/></svg></button>;
 }
+// The round buttons of a workout: play goes into it, and the tick saves it as done. They differ in shape and not only in
+// their green. Never `disabled`, which would drop the keyboard focus while something is on its way.
+export function DoButton({to,label,disabled=false,waiting=false,onClick}:{to:'play'|'tick';label:string;disabled?:boolean;waiting?:boolean;onClick:()=>void}){
+ return <button type="button" className="wk-do" data-do={to} data-waiting={waiting||undefined} aria-label={label} title={label} aria-disabled={disabled||undefined} onClick={()=>{if(!disabled)onClick();}}>{to==='tick'?<Tick/>:<svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" d={PLAY}/></svg>}</button>;
+}
 // One choice out of a few. With `optional`, pressing the chosen one clears it.
 export function Choices<T extends string>({title,items,value,optional=false,onPick}:{title:string;items:Readonly<Record<T,string>>;value:T|'';optional?:boolean;onPick:(value:T|'')=>void}){
  return <div className="wellness-tags" role="group" aria-label={title}><span aria-hidden="true">{title}</span>{(Object.keys(items) as T[]).map(key=><button key={key} type="button" aria-pressed={key===value} onClick={()=>onPick(optional&&key===value?'':key)}>{items[key]}</button>)}</div>;
