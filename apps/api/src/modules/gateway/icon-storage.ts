@@ -14,14 +14,16 @@ export function createLinkIconStorage(db:AdmissionDatabase){
   if(out.length!==statements.length||out.some(r=>r?.success!==true))throw Error('UNAVAILABLE');
   return out;
  }
- // False until the reviewed migration has been applied.
+ // False until the reviewed migration has been applied. A trip of its own, so a read asks only when it failed.
  async function ready():Promise<boolean>{
   const [r]=await run([db.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='table' AND name=?").bind('gateway_link_icon')]);
   return (r!.results?.[0] as Row|undefined)?.n===1;
  }
  // Every statement repeats the planner's session and scope check in SQL.
  async function list(c:ApplicationContext,deadline:number):Promise<StoredIcons>{
-  if(!await ready())return {available:false,icons:[]};
+  try{return await stored(c,deadline);}catch(error){if(await ready())throw error;return {available:false,icons:[]};}
+ }
+ async function stored(c:ApplicationContext,deadline:number):Promise<StoredIcons>{
   const g=canonicalProductivityGuard(c,deadline);
   const [r]=await run([db.prepare(`SELECT CASE WHEN ${g.sql} THEN 1 ELSE 0 END AS current,i.link_id,i.media,i.data FROM (SELECT 1) one LEFT JOIN gateway_link_icon i ON i.owner=? AND ${LIVE} ORDER BY i.link_id LIMIT ${ICON_LIMITS.links}`).bind(...g.args,c.principal.ownerId)]);
   const rows=(r!.results??[]) as Row[];

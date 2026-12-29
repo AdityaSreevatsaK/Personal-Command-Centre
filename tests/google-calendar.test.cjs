@@ -63,6 +63,30 @@ test('hostile repeating invitations cannot hide real ones or multiply work',()=>
  for(const rrule of ['FREQ=MONTHLY;BYDAY=99MO','FREQ=MONTHLY;BYDAY=0MO','FREQ=MONTHLY;BYDAY=-6FR','FREQ=YEARLY;BYMONTH=13'])assert.equal(read(event('x','20270105',rrule)).skipped,1,rrule);
 });
 
+test('events far from the listed days are passed over, but never one that still reaches them',()=>{
+ const london=';TZID=Europe/London:',single=(uid,start,end,...more)=>['UID:'+uid,'DTSTART'+start,'DTEND'+end,'SUMMARY:'+uid,...more],day=';VALUE=DATE:';
+ const weekly=['UID:w','DTSTART'+london+'20200106T090000','DTEND'+london+'20200106T100000','SUMMARY:w','RRULE:FREQ=WEEKLY'];
+ const moved=(from,to,...more)=>['UID:w','RECURRENCE-ID'+london+from+'T090000','DTSTART'+london+to+'T110000','DTEND'+london+to+'T120000','SUMMARY:moved',...more];
+ const result=read(weekly,
+  moved('20210104','20210105'),moved('20200113','20270105'),moved('20270111','20200101'),moved('20270118','20300101'),
+  single('trip',day+'20260901',day+'20270105'),single('over',day+'20260901',day+'20270104'),
+  ['UID:open','DTSTART;TZID=America/New_York:20261220T120000','DURATION:P16D','SUMMARY:open'],
+  single('edge',';TZID=Pacific/Pago_Pago:20270117T110000',';TZID=Pacific/Pago_Pago:20270117T120000'),
+  single('gone',day+'20300101',day+'20300102','STATUS:CANCELLED'),single('gone',day+'20270106',day+'20270107'),
+  single('later',day+'20300101',day+'20300102','RRULE:FREQ=DAILY'),single('strange',';TZID=Custom Zone:20270199T090000',';TZID=Custom Zone:20270199T100000'));
+ assert.deepEqual(starts(result),['trip 2026-09-01','open 2026-12-20T17:00:00.000Z','w 2027-01-04T09:00:00.000Z','moved 2027-01-05T11:00:00.000Z']);
+ assert.equal(result.skipped,1,'an impossible date is counted');
+ // The clocks go forward in London on 28 March 2027, during the listed days.
+ assert.deepEqual(readCalendarFeed(file(weekly),Date.UTC(2027,2,22)/86400000,14).events.map(e=>e.start),['2027-03-22T09:00:00.000Z','2027-03-29T08:00:00.000Z']);
+});
+
+test('a calendar of many years shows what is listed now, and is still refused when it is cut off',()=>{
+ const years=Array.from({length:12000},(_,i)=>['UID:o'+i,'DTSTART:20200105T0430'+String(i%60).padStart(2,'0')+'Z','DTEND:20200105T053000Z','SUMMARY:Old']);
+ const whole=file(...years.slice(6000),['UID:now','DTSTART:20270105T043000Z','SUMMARY:Now'],...years.slice(0,6000));
+ assert.deepEqual(starts(readCalendarFeed(whole,today,14)),['Now 2027-01-05T04:30:00.000Z']);
+ for(const bad of [whole.slice(0,-20),whole.slice(0,whole.length>>1),whole.replace('END:VEVENT\r\n','')])assert.throws(()=>readCalendarFeed(bad,today,14),/CALENDAR_CONTENT/);
+});
+
 test('a cut-off or foreign file is refused, never read as an empty calendar, and output is bounded',()=>{
  const whole=file(['UID:a','DTSTART:20270105T000000Z']);
  for(const bad of ['','<html></html>',whole.slice(0,-20),whole.replace('END:VEVENT\r\n','')])assert.throws(()=>readCalendarFeed(bad,today,14),/CALENDAR_CONTENT/);

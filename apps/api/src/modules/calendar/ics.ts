@@ -3,14 +3,17 @@
 // this cannot place correctly is counted as skipped instead of being guessed.
 import {CALENDAR_EVENT_LIMIT,CALENDAR_TEXT_LIMIT,type CalendarEvent} from '../../../../../packages/shared-core/calendar';
 const DAY=86400000,IST_ZONE='Asia/Kolkata';
+// Events that can touch the listed days; the others only count towards the size of the file.
 const MAX_EVENTS=5000,MAX_EXCEPTIONS=2000,MAX_RULE=512;
+// Days. No ordinary event of a series lasts longer.
+const LONG_SPAN=366;
 // The Workers free plan allows very little CPU, so repeating work is bounded twice:
 // no series may walk far, and all of them share one total (a period is at most about a month).
 const MAX_COUNT=5000,MAX_SERIES_PERIODS=1500,MAX_TOTAL_PERIODS=6000;
 const WEEKDAYS=['SU','MO','TU','WE','TH','FR','SA'];
 type Property=Readonly<{params:Readonly<Record<string,string>>;value:string}>;
 // Lines are split into name, parameters and value only when an event needs them.
-type Raw={lines:Map<string,string>;exdates:string[];overflow:boolean};
+type Raw={lines:Map<string,string>;exdates:string[];overflow:boolean;dayOnly:boolean};
 // A wall-clock value: days since 1970 and seconds into that day, in a named zone.
 type When=Readonly<{allDay:boolean;day:number;seconds:number;zone:string}>;
 type Ordinal=Readonly<{nth:number;weekday:number}>;
@@ -29,25 +32,81 @@ function property(line:string):Property{
  for(const [,name,value] of match[1]!.matchAll(PARAM))params[name!.toUpperCase()]=value!.replace(/^"|"$/g,'');
  return {params,value:match[2]!};
 }
-// The whole file must be present, so a cut-off download is never read as fewer events.
-function components(source:string):{events:Raw[];zone:string|null}{
- const lines=source.replace(/^\uFEFF/,'').replace(/\r?\n[ \t]/g,'').split(/\r?\n/);
- while(lines.length&&lines[lines.length-1]==='')lines.pop();
- if(lines[0]!=='BEGIN:VCALENDAR'||lines[lines.length-1]!=='END:VCALENDAR')throw Error('CALENDAR_CONTENT');
- const events:Raw[]=[],open:string[]=[];let current:Raw|null=null,zone:string|null=null;
- for(const line of lines){
-  if(line.startsWith('BEGIN:')){const name=line.slice(6);open.push(name);if(name==='VEVENT'){if(events.length>=MAX_EVENTS)throw Error('CALENDAR_CONTENT');current={lines:new Map(),exdates:[],overflow:false};}continue;}
-  if(line.startsWith('END:')){const name=line.slice(4);if(open.pop()!==name)throw Error('CALENDAR_CONTENT');if(name==='VEVENT'&&current){events.push(current);current=null;}continue;}
-  const end=line.search(/[;:]/);if(end<1)continue;
-  const name=line.slice(0,end).toUpperCase(),top=open[open.length-1];
-  if(top==='VCALENDAR'&&name==='X-WR-TIMEZONE')zone=property(line).value;
-  // Alarms and other nested parts carry their own summaries; only the event's own lines count.
-  if(top!=='VEVENT'||!current||!NAMES.has(name))continue;
-  if(name!=='EXDATE'){if(!current.lines.has(name))current.lines.set(name,line);}
-  else if(current.exdates.length<MAX_EXCEPTIONS)current.exdates.push(line);else current.overflow=true;
+// Calls `each` for every line that is not a BEGIN or END, with the part it stands in.
+function walk(text:string,open:string[],each:(line:string,name:string,inside:string|undefined)=>void){
+ for(const line of text.replace(/\r?\n[ \t]/g,'').split(/\r?\n/)){
+  if(line.startsWith('BEGIN:')){open.push(line.slice(6));continue;}
+  if(line.startsWith('END:')){if(open.pop()!==line.slice(4))throw Error('CALENDAR_CONTENT');continue;}
+  const end=line.search(/[;:]/);if(end>0)each(line,line.slice(0,end).toUpperCase(),open[open.length-1]);
  }
+}
+// The date on an event's own line as written, in whatever zone. Undefined when there is no such line, null when it is unusual.
+const DATE=String.raw`(?:;[^\n:]*)?:(\d{4})(0\d|1[0-2])([0-3]\d)(?:T\d{6}Z?)?\r?(?:\n|$)`;
+const WRITTEN={DTSTART:RegExp('\\nDTSTART'+DATE),DTEND:RegExp('\\nDTEND'+DATE),'RECURRENCE-ID':RegExp('\\nRECURRENCE-ID'+DATE)};
+function written(event:string,name:keyof typeof WRITTEN):number|null|undefined{
+ const m=WRITTEN[name].exec(event);if(!m)return event.includes('\n'+name)?null:undefined;
+ // A line inside an alarm or another nested part is not the event's own.
+ return event.lastIndexOf('\nBEGIN:',m.index)<0?Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3]))/DAY:null;
+}
+// Anything beyond one plain event: repeats, exceptions, an open length, or a cancellation that ends its series.
+const SPECIAL=/\n(?:RRULE|RDATE|DURATION|RECURRENCE-ID|STATUS[^\n]*CANCELLED)/i;
+// What the dates written in one raw event show about it, so that most of a large feed is never taken
+// apart. Written dates are within two days of India's. Unsure always means 'whole'.
+// 'none': cannot touch the listed days. 'day': a changed single date of a series that cannot either, but
+// may replace a listed day. 'change': such a date that replaces a day long past.
+type Part='whole'|'day'|'change'|'none';
+function needed(event:string,fromDay:number,toDay:number):Part{
+ const start=written(event,'DTSTART'),end=written(event,'DTEND');
+ if(start===undefined||start===null||end===null)return 'whole';
+ const ahead=start>toDay+2;if(!ahead&&(end??start)>=fromDay-2)return 'whole';
+ if(!SPECIAL.test(event))return 'none';
+ if(/\nRDATE/i.test(event)||!ahead&&/\nDURATION/i.test(event))return 'whole';
+ if(/\nRECURRENCE-ID/i.test(event)){
+  const replaces=written(event,'RECURRENCE-ID');
+  if(replaces===undefined||replaces===null||/\nRECURRENCE-ID[^\n]*RANGE=/i.test(event))return 'day';
+  return replaces<fromDay-LONG_SPAN?'change':replaces<=toDay+2?'day':'none';
+ }
+ if(/\nSTATUS[^\n]*CANCELLED/i.test(event))return 'whole';
+ if(ahead||!/\nRRULE/i.test(event))return 'none';
+ // A series that ended over a year ago cannot reach today.
+ const until=/\nRRULE[^\n]*[;:]UNTIL=(\d{4})(\d{2})(\d{2})/.exec(event);
+ return until&&Date.UTC(Number(until[1]),Number(until[2])-1,Number(until[3]))/DAY<fromDay-LONG_SPAN?'none':'whole';
+}
+// Where the next whole line with exactly this text starts, at the line break before it, or -1.
+function lineAt(source:string,line:'\nBEGIN:VEVENT'|'\nEND:VEVENT',from:number):number{
+ for(let at=source.indexOf(line,from);at>=0;at=source.indexOf(line,at+1))if('\r\n'.includes(source.charAt(at+line.length)))return at;
+ return -1;
+}
+// The whole file must be present, so a cut-off download is never read as fewer events.
+function components(source:string,fromDay:number,toDay:number):{events:Raw[];zone:string|null;changesLeftOut:boolean}{
+ const events:Raw[]=[],frame:string[]=[];
+ let zone:string|null=null,changesLeftOut=false,done=source.startsWith('\uFEFF')?1:0,begin=lineAt(source,'\nBEGIN:VEVENT',done);
+ const part=(from:number,to:number)=>source.slice(from,source.charAt(to-1)==='\r'?to-1:to);
+ while(begin>=0){
+  const from=begin+'\nBEGIN:VEVENT'.length,end=lineAt(source,'\nEND:VEVENT',from);
+  frame.push(part(done,begin));begin=lineAt(source,'\nBEGIN:VEVENT',from);
+  if(end<0||begin>=0&&begin<end)throw Error('CALENDAR_CONTENT');
+  done=end+'\nEND:VEVENT'.length;
+  const event=part(from,end),need=needed(event,fromDay,toDay);
+  if(need==='change')changesLeftOut=true;if(need==='change'||need==='none')continue;
+  if(events.length>=MAX_EVENTS)throw Error('CALENDAR_CONTENT');
+  const raw:Raw={lines:new Map(),exdates:[],overflow:false,dayOnly:need==='day'},open=['VEVENT'];
+  // Alarms and other nested parts carry their own summaries; only the event's own lines count.
+  walk(event,open,(line,name,inside)=>{
+   if(inside!=='VEVENT'||!NAMES.has(name))return;
+   if(name!=='EXDATE'){if(!raw.lines.has(name))raw.lines.set(name,line);}
+   else if(raw.exdates.length<MAX_EXCEPTIONS)raw.exdates.push(line);else raw.overflow=true;
+  });
+  if(open.length!==1)throw Error('CALENDAR_CONTENT');
+  events.push(raw);
+ }
+ // What is left is the calendar around its events, such as the zone definitions.
+ frame.push(source.slice(done));
+ const calendar=frame.join('').trimEnd(),open:string[]=[];
+ if(!/^BEGIN:VCALENDAR\r?\n/.test(calendar)||!/\nEND:VCALENDAR$/.test(calendar))throw Error('CALENDAR_CONTENT');
+ walk(calendar,open,(line,name,inside)=>{if(inside==='VCALENDAR'&&name==='X-WR-TIMEZONE')zone=property(line).value;});
  if(open.length)throw Error('CALENDAR_CONTENT');
- return {events,zone};
+ return {events,zone,changesLeftOut};
 }
 
 // Plain single-line text: no markup is interpreted anywhere, and control and
@@ -66,10 +125,22 @@ function formatter(zone:string):Intl.DateTimeFormat|null{
  }
  return format;
 }
+// Asking for an offset is by far the slowest step here, and it almost always holds for the whole UTC day.
+const midnights=new Map<string,number>();
+function midnight(zone:string,day:number):number{
+ const key=zone+' '+day;let value=midnights.get(key);
+ if(value===undefined){if(midnights.size>=5000)midnights.clear();midnights.set(key,value=exactOffset(zone,day*DAY));}
+ return value;
+}
 function offset(zone:string,at:number):number{
  if(zone==='UTC')return 0;
  // India has had one fixed offset for every date this can list.
  if((zone===IST_ZONE||zone==='Asia/Calcutta')&&at>0)return 19800000;
+ const day=Math.floor(at/DAY),value=midnight(zone,day);
+ // Only a day on which the clocks change needs the exact moment.
+ return value===midnight(zone,day+1)?value:exactOffset(zone,at);
+}
+function exactOffset(zone:string,at:number):number{
  const format=formatter(zone)??unsupported(),parts:Record<string,number>={};
  for(const part of format.formatToParts(at))if(part.type!=='literal')parts[part.type]=Number(part.value);
  return Date.UTC(parts.year!,parts.month!-1,parts.day!,parts.hour!,parts.minute!,parts.second!)-Math.floor(at/1000)*1000;
@@ -183,8 +254,8 @@ function cost(r:Rule,start:When,from:number,toDay:number):number{
 const weight=(r:Rule)=>r.frequency==='YEARLY'?r.byMonth.length||1:1;
 
 export function readCalendarFeed(source:string,fromDay:number,days:number):CalendarRead{
- const {events:raws,zone}=components(source),fallback=zone&&formatter(zone)?zone:IST_ZONE;
- const toDay=fromDay+days,fromMs=instant(fromDay,0,IST_ZONE),toMs=instant(toDay,0,IST_ZONE);
+ const toDay=fromDay+days,{events:raws,zone,changesLeftOut}=components(source,fromDay,toDay),fallback=zone&&formatter(zone)?zone:IST_ZONE;
+ const fromMs=instant(fromDay,0,IST_ZONE),toMs=instant(toDay,0,IST_ZONE);
  const placed:Placed[]=[];let skipped=0,budget=MAX_TOTAL_PERIODS;
  const get=(raw:Raw,name:string)=>{const line=raw.lines.get(name);return line===undefined?undefined:property(line);};
  const uid=(raw:Raw)=>get(raw,'UID')?.value??'';
@@ -201,24 +272,14 @@ export function readCalendarFeed(source:string,fromDay:number,days:number):Calen
    placed.push({at:begin,event:{title,start:new Date(begin).toISOString(),end:new Date(end).toISOString(),allDay:false,location}});
   }
  };
- // Old one-off events are dropped on their written date, before any time zone work.
- const longPast=(raw:Raw)=>{
-  const series=get(raw,'RRULE');
-  // A series that ended over a year ago cannot reach today, whatever else it holds.
-  if(series){const m=/UNTIL=(\d{4})(\d{2})(\d{2})/.exec(series.value);return m!==null&&!raw.lines.has('RDATE')&&Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3]))/DAY<fromDay-366;}
-  if(raw.lines.has('DURATION'))return false;
-  const written=(name:string)=>{const m=VALUE.exec(get(raw,name)?.value??'');return m?Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3]))/DAY:null;};
-  const last=written('DTEND')??written('DTSTART');return last!==null&&last<fromDay-2;
- };
  // Changed or cancelled single occurrences replace the one the rule would give.
- const replaced=new Map<string,Set<string>>(),ended=new Set<string>(),broken=new Set<string>();
+ const replaced=new Map<string,When[]>(),ended=new Set<string>(),broken=new Set<string>();
  for(const raw of raws){
   const id=get(raw,'RECURRENCE-ID');
   if(!id){if(cancelled(raw))ended.add(uid(raw));continue;}
   try{
    if(id.params.RANGE!==undefined)unsupported();
-   let keys=replaced.get(uid(raw));if(!keys)replaced.set(uid(raw),keys=new Set());
-   keys.add(keyOf(whenOf(id,fallback)));
+   const day=whenOf(id,fallback),known=replaced.get(uid(raw));if(known)known.push(day);else replaced.set(uid(raw),[day]);
   }catch(error){if(!(error instanceof Unsupported))throw error;broken.add(uid(raw));}
  }
  // Each event is atomic: one that cannot be placed adds nothing and is counted.
@@ -232,7 +293,7 @@ export function readCalendarFeed(source:string,fromDay:number,days:number):Calen
  const series:{cost:number;expand:()=>void}[]=[];
  for(const raw of raws){
   const override=raw.lines.has('RECURRENCE-ID');
-  if(longPast(raw)||cancelled(raw)||ended.size>0&&ended.has(uid(raw)))continue;
+  if(raw.dayOnly||cancelled(raw)||ended.size>0&&ended.has(uid(raw)))continue;
   attempt(()=>{
    // A series whose exceptions cannot be read would show wrong times, so none of it is shown.
    if(broken.has(uid(raw))||raw.overflow||raw.lines.has('RDATE'))unsupported();
@@ -240,10 +301,14 @@ export function readCalendarFeed(source:string,fromDay:number,days:number):Calen
    if(override||!recurrence){place(raw,start,span);return;}
    const r=rule(recurrence.value,start),reach=start.allDay?span:Math.ceil(span/DAY),from=fromDay-reach-2;
    series.push({cost:cost(r,start,from,toDay),expand:()=>{
-    const excluded=new Set(replaced.get(uid(raw))),excludedDays=new Set<number>();
+    // Changed dates left out above could still matter to an event that lasts longer than a year.
+    if(changesLeftOut&&reach>LONG_SPAN-4)unsupported();
+    // Only an exception near a day that is listed needs time zone work.
+    const near=({day}:When)=>day>=from-2&&day<=toDay+2;
+    const excluded=new Set((replaced.get(uid(raw))??[]).filter(near).map(keyOf)),excludedDays=new Set<number>();
     let exceptions=0;
     for(const line of raw.exdates.map(property))for(const value of line.value.split(',')){
-     if(++exceptions>MAX_EXCEPTIONS)unsupported();const gone=when(value,line.params.TZID,fallback);if(gone.allDay)excludedDays.add(gone.day);else excluded.add('t'+at(gone));}
+     if(++exceptions>MAX_EXCEPTIONS)unsupported();const gone=when(value,line.params.TZID,fallback);if(gone.allDay)excludedDays.add(gone.day);else if(near(gone))excluded.add('t'+at(gone));}
     const emit=(day:number)=>{const next={...start,day};if(!excludedDays.has(day)&&!excluded.has(keyOf(next)))place(raw,next,span);};
     // Days clearly before UNTIL need no time zone work.
     const after=(day:number)=>r.until!==null&&day>=r.until.day-2&&(r.until.allDay||start.allDay?day>r.until.day:at(start,day)>at(r.until));
