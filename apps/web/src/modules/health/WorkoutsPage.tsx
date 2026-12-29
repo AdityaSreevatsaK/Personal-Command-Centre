@@ -10,13 +10,14 @@ import {ViewLink} from '../workspace/ViewLink';
 import type {WorkoutView} from '../workspace/workspace-navigation';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {blocked} from './WellnessForms';
-import {Failed,Loading,useReading} from './WellnessPage';
+import {useReading,useSeenAgain} from './use-reading';
+import {Failed,Loading} from './WellnessPage';
 import {Pictures} from './ExercisePicture';
 import {createLeaving} from './workout-leaving';
-import {bodyOn} from './workout-energy';
+import {bodies} from './day-energy';
 import {plural,shortDate,startSession} from './workout-model';
 import {WorkoutLog} from './WorkoutLog';
-import {useSeenAgain,useStarting,useToday,workoutsData} from './WorkoutParts';
+import {useStarting,useToday,workoutsData} from './WorkoutParts';
 import {SaveChoice,SaveLine} from './WorkoutSaving';
 import {WorkoutWaiting} from './WorkoutWaiting';
 import {WorkoutsHistory} from './WorkoutsHistory';
@@ -51,7 +52,7 @@ function Page({workouts,client,write,version,attempt,retry,profile,tab,active,hr
  const reading=useReading<WorkoutsRead>(signal=>workouts.load(profileId,from,month,signal),profileId,version,round),read=newestRead(reading.data,workouts.latest(profileId),from,month),ready=read?.state==='ready',data=ready?workoutsData(read,workouts,today):null;
  // The weight comes after the workouts, and only for the calories. Without it they are left out.
  const weighing=useRef<Promise<unknown>>(Promise.resolve()),height=useRef(profile.heightMm);height.current=profile.heightMm;
- useReading<WellnessDays>(signal=>{const read=client.days(profileId,signal).then(found=>{workouts.weigh(profileId,date=>bodyOn(found.days,height.current,date));return found;});weighing.current=read.catch(()=>null);return read;},ready?profileId:null,version,attempt);
+ useReading<WellnessDays>(signal=>{const read=client.days(profileId,signal).then(found=>{const bodyFor=bodies(found.days);workouts.weigh(profileId,date=>bodyFor(date,height.current));return found;});weighing.current=read.catch(()=>null);return read;},ready?profileId:null,version,attempt);
  const weighed=()=>Promise.race([weighing.current,new Promise(done=>setTimeout(done,WEIGHT_MS))]);
  const begun=workouts.begun(profileId),held=workouts.opened(profileId),opened=tab==='log'?held:null;
  // The address of a workout says nothing about which one, so a reload goes on with the one that this

@@ -19,7 +19,7 @@
 .wk-tabs{position:relative;z-index:4;display:inline-grid;grid-auto-flow:column;justify-self:start;gap:2px;padding:0 3px;isolation:isolate}.wk-tabs::before,.wk-tabs a::before{content:"";position:absolute;z-index:-1;inset:4px 0;border-radius:999px}.wk-tabs::before{background:color-mix(in srgb,var(--text) 7%,transparent)}.wk-tabs a::before{inset:7px 0}
 .pcc-workspace .workouts .wk-tabs a.ws-view{position:relative;display:grid;place-items:center;min-width:0;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:none;box-shadow:none;color:var(--subtext);font-size:13.5px;font-weight:600;text-decoration:none}
 .pcc-workspace .workouts .wk-tabs a[aria-current=true]{color:var(--text)}.wk-tabs a[aria-current=true]::before{background:var(--surface);box-shadow:0 2px 8px #0000001f}
-.wk-page[data-tab=today] .wk-tabs{position:absolute;top:14px;left:14px}.wk-page[data-tab=today] .wk-tabs::before{background:color-mix(in srgb,var(--wk-bg) 66%,transparent);backdrop-filter:blur(14px)}
+.wk-page[data-tab=today] .wk-tabs{position:absolute;top:14px;left:14px}.wk-page[data-tab=today] .wk-tabs::before{background:color-mix(in srgb,var(--wk-bg) 70%,transparent);backdrop-filter:blur(14px)}
 .pcc-workspace .workouts .wk-page[data-tab=today] .wk-tabs a{color:var(--wk-tone-1)}.pcc-workspace .workouts .wk-page[data-tab=today] .wk-tabs a[aria-current=true]{color:#fff}.wk-page[data-tab=today] .wk-tabs a[aria-current=true]::before{background:#ffffff2b;box-shadow:none}
 /* Pictures. Each fills the place that holds it. */
 .wk-page :is(.wk-hero-picture,.wk-tile-picture,.wk-show-top,.wk-row-picture)>.wk-pic{display:block;position:relative;width:100%;height:100%;overflow:hidden;color:var(--wk-1)}
@@ -97,7 +97,7 @@
 }
 @media(min-width:700.02px){
  .wk-tiles{grid-template-columns:repeat(auto-fill,minmax(min(250px,30%),1fr));gap:14px}.pcc-workspace .wk-page button.wk-tile{min-height:168px}.wk-tile .wk-drawn,.wk-tile:has([data-phase=none]) .wk-tile-picture{height:116px}
- .pcc-workspace main.ws-main .workouts .wk-hero{min-height:340px}.wk-hero-words{padding:86px 34px 40px;background:none}.wk-today>.wk-seven{width:min(520px,100% - 48px);margin:-48px 24px 0}.wk-hero .wk-drawn{inset:0;width:100%;height:100%;stroke-width:2.2}.wk-page .wk-hero-picture>.wk-pic{width:min(56%,620px);margin-left:auto}.wk-hero-picture::after{content:"";position:absolute;inset:0;background:linear-gradient(270deg,transparent 12%,var(--wk-bg) 46%)}.wk-mini{border-radius:0 0 20px 20px}
+ .pcc-workspace main.ws-main .workouts .wk-hero{min-height:340px}.wk-hero-words{max-width:70%;padding:86px 34px 40px;background:none}.wk-today>.wk-seven{width:min(520px,100% - 48px);margin:-48px 24px 0}.wk-hero .wk-drawn{inset:0;width:100%;height:100%;stroke-width:2.2}.wk-page .wk-hero-picture>.wk-pic{width:min(56%,620px);margin-left:auto}.wk-hero-picture::after{content:"";position:absolute;inset:0;background:linear-gradient(270deg,transparent 12%,var(--wk-bg) 46%)}.wk-mini{border-radius:0 0 20px 20px}
  .wk-show{margin-block:auto;border-radius:30px}.wk-today>.wk-stairs{width:min(420px,100%)}.wk-other{align-self:start}
 }
 /* Between a phone and a wide screen, Back stands at the top left, so what comes first makes room for it. */

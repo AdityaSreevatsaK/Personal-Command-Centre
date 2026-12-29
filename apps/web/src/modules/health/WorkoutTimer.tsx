@@ -11,8 +11,8 @@ import {Icon,Sheet} from './WorkoutSheet';
 import type {WorkoutsClient} from './workouts-client';
 const LENGTHS={'0':'Stopwatch','60':'1 min','120':'2 min','180':'3 min','300':'5 min'} as const,RESTS={'60':'60 s','90':'90 s'} as const,SOUND={on:'On',off:'Off'} as const;
 // A tone that is seen this late, because the phone was locked, is left out: the screen shows it.
-// QUIET is longer than a tone takes, so the device is not told to be silent in the middle of one.
-const LATE=5000,QUIET=1500;
+// QUIET is longer than a tone takes, also one that the device holds back, so none is cut off.
+const LATE=5000,QUIET=3500;
 export function useEverySecond(timers:Timers,act:()=>void):Timer|null{
  const timer=useSyncExternalStore(timers.subscribe,timers.getSnapshot,timers.getSnapshot),run=useRef(act);run.current=act;
  useEffect(()=>{
@@ -68,7 +68,7 @@ export function useWorkoutTimer(workout:string,circuits:Pick<WorkoutsClient,'cir
   rest:planned=>{const seconds=planned??settings.rest;usual.current=planned===null;begin(()=>timers.rest(seconds),'Rest, '+plural(seconds,'second'));},
   hold:(owner,seconds)=>begin(()=>timers.hold(owner,seconds),'The stopwatch starts in 3 seconds'),
   free:seconds=>begin(()=>timers.free(seconds),seconds===null?'Stopwatch started':'Timer started, '+plural(seconds/60,'minute')),
-  resume:()=>begin(timers.resume,'Timer goes on'),
+  resume:()=>begin(timers.resume,'Timer resumed'),
   pace:(owner,course)=>begin(()=>timers.pace(owner,course),'The rep guide starts in 3 seconds'),
   circuit:course=>begin(()=>timers.circuit(course),'The circuit starts in 3 seconds'),
   skip:()=>{timers.skip();const now=timers.getSnapshot();if(now)setSaid(stepWords(stepAt(now.course,timers.elapsed())?.step??null));}
@@ -85,11 +85,11 @@ export function Ring({part,className='',children}:{part:number;className?:string
 // Where the ring will be a second from now, which is where it glides to.
 const ahead=(timer:Timer,at:number)=>timer.since===null?at:at+1000;
 const left=(length:number,at:number)=>(length-at)/length;
-// The ring of a stopwatch fills up to the planned time and then stays full. That of slow reps empties with each part of a rep.
+// The ring of a stopwatch fills up to the time of the set. That of slow reps empties with each part of a rep.
 export function SetRing({timers}:{timers:Timers}){
  const [,draw]=useState(0),timer=useEverySecond(timers,()=>draw(n=>n+1));if(!timer)return null;
  const at=timers.elapsed(),{phase,seconds}=readTimer(timer,at),step=stepAt(timer.course,at),soon=ahead(timer,at),lead=phase==='lead';
- const reps=roundsOf(timer.course),word=lead?'Get ready':timer.kind==='hold'?'of '+clockText(timer.length!/1000):step?PACE_WORDS[step.step.part]:'';
+ const reps=roundsOf(timer.course),word=timer.since===null?'Paused':lead?'Get ready':timer.kind==='hold'?'of '+clockText(timer.length!/1000):step?PACE_WORDS[step.step.part]:'';
  return <><Ring part={lead?0:step?left(step.to-step.from,soon-step.from):timer.length?soon/timer.length:0}><strong role="timer">{lead||timer.kind==='pace'?seconds:clockText(seconds)}</strong><small>{word}</small></Ring>
   {timer.kind==='pace'&&<p className="wk-under">{step&&!lead?'Rep '+(step.step.round+1)+' of '+reps:plural(reps,'rep')}</p>}</>;
 }
@@ -101,7 +101,7 @@ export function TimerScreen({clock,after}:{clock:WorkoutTimer;after:ReactNode}){
   <Ring part={length===null||over?1:left(length,ahead(timer,at))}><strong role="timer">{clockText(seconds)}</strong></Ring>
   <div className="wk-two">{rest?<><button type="button" aria-label="15 seconds more" onClick={()=>timers.more(15)}>+15 s</button><button type="button" aria-label="Skip the rest" onClick={()=>timers.stop()}>Skip</button></>
    :<><button type="button" onClick={timers.reset}>Reset</button><button type="button" onClick={()=>timers.stop()}>Close</button></>}</div>
-  <button type="button" className="wk-pause" onClick={()=>{if(paused)clock.resume();else timers.pause();}}><span><PauseShape paused={paused}/></span>{!paused?'Pause':at===0?'Start':'Go on'}</button>{after}</>;
+  <button type="button" className="wk-pause" onClick={()=>{if(!paused){timers.pause();return;}if(over)timers.reset();clock.resume();}}><span><PauseShape paused={paused}/></span>{!paused?'Pause':over?'Start again':at===0?'Start':'Resume'}</button>{after}</>;
 }
 const PauseShape=({paused}:{paused:boolean})=><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d={paused?'M8 5v14l11-7z':'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z'}/></svg>;
 // A timer that goes on while something else is on the screen. A press leads back to it.
