@@ -13,9 +13,9 @@
 //
 // The steps made in a finished workout are among those of the day too. So that they never count twice, 100 steps are
 // taken off for each minute that counts in the parts where one steps about, and in all of the workout for every day
-// (`stepsWithin` in workout-energy.ts). A workout can have less effort than the walking taken off for it, so what the
-// workouts of a day take off is never more than what they add (`walkingBeside`): a day is never lower for having worked
-// out. The steps of the whole day still bound it, so walking is never below zero.
+// (`stepsWithin` in workout-energy.ts). A workout can have less effort than the walking taken off for it, so what each
+// one takes off is never more than what it adds itself, and one without a number takes nothing off: adding a workout
+// never lowers the total of a day, whatever else was done. Walking is never below zero.
 //
 // Limits: it knows neither the pace, the slope, the load nor the length of a step, so it is no measurement. Movement
 // without steps is not counted, and steps that a workout did not make are taken off as well.
@@ -41,18 +41,17 @@ export function countedKg({kg,heightCm}:Body):number{
  const usual=25*(heightCm/100)**2;return Math.min(kg,usual+(kg-usual)/4);
 }
 export const kcalText=(kcal:number)=>kcal.toLocaleString('en-GB')+' kcal';
-// Not rounded yet. Null when the weight is not known. `within` are the steps that belong to workouts.
-export const walkingKcal=(steps:number,within:number,body:Body|null):number|null=>body&&Math.max(0,steps-within)/STEPS_A_MINUTE/60*(WALKING_MET-1)*countedKg(body);
-// The walking of a day beside its workouts. What they have no number for adds nothing, so it takes nothing off either.
-function walkingBeside(steps:number,workout:WorkoutDay|undefined,body:Body|null):number|null{
- const all=walkingKcal(steps,0,body),left=walkingKcal(steps,workout?.steps??0,body);
- return all===null||left===null?null:Math.max(left,all-(workout?.workouts??0)-(workout?.extra??0));
-}
+// The steps of one finished workout and the calories that it adds, 0 when it has no number.
+export type Within=Readonly<{steps:number;kcal:number}>;
+const stepsKcal=(steps:number,body:Body)=>steps/STEPS_A_MINUTE/60*(WALKING_MET-1)*countedKg(body);
+// The walking of a day beside its workouts, not rounded yet. Null when the weight is not known.
+export const walkingKcal=(steps:number,within:readonly Within[],body:Body|null):number|null=>
+ body&&Math.max(0,within.reduce((left,workout)=>left-Math.min(stepsKcal(workout.steps,body),workout.kcal),stepsKcal(steps,body)));
 // Undefined when there was nothing to count, and null when the weight is not known.
 type Kcal=number|null|undefined;
 // The finished workouts of one day: `extra` is what was done as the workout for every day, under `extraNames`, and
-// `workouts` are all others. `steps` are those within all of them.
-export type WorkoutDay=Readonly<{date:string;workouts:Kcal;extra:Kcal;extraNames:readonly string[];steps:number}>;
+// `workouts` are all others. `within` has each of them on its own.
+export type WorkoutDay=Readonly<{date:string;workouts:Kcal;extra:Kcal;extraNames:readonly string[];within:readonly Within[]}>;
 // `marked` is the name of the workout that is for every day now, or null without one.
 export type Burnt=Readonly<{days:readonly WorkoutDay[];marked:string|null}>;
 // Null is nothing to show: there was none, or, with `unknown`, no weight to work it out with.
@@ -80,7 +79,7 @@ export function energySeries(days:readonly WellnessDay[],{days:workouts,marked}:
  const first=rangeStart(days,range,today,['steps']),start=range==='all'?[...done.keys()].reduce((a,b)=>a<b?a:b,first):first;
  const each=[...new Set([...steps.keys(),...done.keys()])].filter(date=>date>=start&&date<=today).sort().map((date):DayEnergy=>{
   const walked=steps.get(date),workout=done.get(date);
-  return {date,walking:walked===undefined?undefined:walkingBeside(walked,workout,bodyFor(date,heightMm)),workouts:workout?.workouts,extra:workout?.extra};
+  return {date,walking:walked===undefined?undefined:walkingKcal(walked,workout?.within??[],bodyFor(date,heightMm)),workouts:workout?.workouts,extra:workout?.extra};
  });
  const names=[...new Set(each.flatMap(({date})=>done.get(date)?.extraNames??[]))],{unit,total,slots}=slotsOf(start,today,true);let next=0;
  const points=slots.map(({from,to})=>{const begin=next;while(next<each.length&&each[next]!.date<=to)next++;return averageOf(from,to,each.slice(begin,next));});
