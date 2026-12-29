@@ -2,7 +2,7 @@ import React,{useRef,useState} from 'react';
 import {stageOn,WORKOUT_LIMITS,type PlanInput,type Template} from '../../../../api/src/modules/health/workouts';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {blocked,ChangedNotice,ConfirmDelete} from './WellnessForms';
-import {DAYS,plural,templateOn} from './workout-model';
+import {DAYS,plural,sameNameDays,templateOn} from './workout-model';
 import {dailyMark} from '../../../../api/src/modules/health/workout-daily';
 import {DailyForm} from './WorkoutDaily';
 import {WorkoutBuildUp} from './WorkoutBuildUp';
@@ -19,10 +19,10 @@ export type PlanProps={profileId:string;person:string;data:WorkoutsData;client:W
 function Week({profileId,data:{plan,planRevision},client,write,fresh}:PlanProps){
  const templates=plan?.templates??[],saved=plan?.week??DAYS.map(()=>null),[draft,setDraft]=useState<Readonly<{week:PlanInput['week'];was:string}>|null>(null),now=JSON.stringify(saved);
  const week=(draft?.week??saved).map(day=>day==='rest'||templates.some(x=>x.id===day)?day:null),different=JSON.stringify(week)!==now,changed=!!draft&&different&&draft.was!==now&&!blocked(write);
- const word=(day:string|null|undefined)=>day==='rest'?'recovery':templates.find(x=>x.id===day)?.name??'nothing';
+ const word=(day:string|null|undefined)=>day==='rest'?'recovery':templates.find(x=>x.id===day)?.name??'nothing',days=sameNameDays(templates,saved);
  return <section className="wellness-panel" aria-label="Your week"><div className="wellness-heading"><h3>Your week</h3></div>
   <form className="wellness-form" onSubmit={event=>{event.preventDefault();void client.write({command:'save-workout-plan',profileId,plan:{templates,week,buildUp:plan?.buildUp??null},expected:planRevision});}}>
-   <ul className="wk-plain wk-days">{DAYS.map((name,i)=><li key={name}><label htmlFor={'wk-day-'+i}>{name}</label><select id={'wk-day-'+i} value={week[i]??''} onChange={event=>setDraft({week:week.map((day,x)=>x===i?event.target.value||null:day),was:draft?.was??now})}><option value="">Nothing planned</option><option value="rest">Recovery day</option>{templates.map(template=><option key={template.id} value={template.id}>{template.name}</option>)}</select></li>)}</ul>
+   <ul className="wk-plain wk-days">{DAYS.map((name,i)=><li key={name}><label htmlFor={'wk-day-'+i}>{name}</label><select id={'wk-day-'+i} value={week[i]??''} onChange={event=>setDraft({week:week.map((day,x)=>x===i?event.target.value||null:day),was:draft?.was??now})}><option value="">Nothing planned</option><option value="rest">Recovery day</option>{templates.map(template=><option key={template.id} value={template.id}>{template.name}{days.has(template.id)&&' ('+days.get(template.id)+')'}</option>)}</select></li>)}</ul>
    {changed&&<ChangedNotice saved={DAYS.map((name,i)=>name+' '+word(saved[i])).join(', ')+'.'} onLoad={()=>setDraft(null)} onKeep={()=>setDraft({week,was:now})}/>}
    {different&&<div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={blocked(write)||!fresh||changed}>Save week</button><button type="button" onClick={()=>setDraft(null)}>Cancel</button></div>}</form></section>;
 }

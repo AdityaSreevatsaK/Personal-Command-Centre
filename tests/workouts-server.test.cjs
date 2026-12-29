@@ -470,7 +470,7 @@ test('a plan that differs every week keeps saving, and only its oldest versions 
  const dates=Array.from({length:62},(_,i)=>new Date(Date.UTC(2026,2,4+7*i)).toISOString().slice(0,10));
  for(const [i,date] of dates.entries()){f.today=date;a.equal(await f.save('save-plan',{plan:weekly(i)},i),200,date);}
  const {data}=(await f.base()).plan,kept=data.versions.length;a.ok(kept>30&&kept<60,String(kept));
- a.deepEqual(data.versions.map(x=>x.from),dates.slice(-kept));a.equal(plannedOn(data,dates.at(-kept)).name,long(74)+' '+(62-kept)+' 2');
+ a.deepEqual(data.versions.map(x=>x.from),dates.slice(-kept));a.equal(data.versions[0].week[2].name,long(74)+' '+(62-kept)+' 2');a.equal(plannedOn(data,dates.at(-kept)).name,long(74)+' 61 2','shown under the present name');
 });
 test('a week counts confirmed work only, against what was planned at the time',()=>{
  const content={...plan(),versions:nextVersions(null,plan(),'2026-03-04')},saved=(n,...rest)=>({id:uuid(n),revision:1,data:session(...rest)});
@@ -514,6 +514,35 @@ test('a file with a workout for every day that is wrong names its place, stores 
  for(const [file,place,field] of [[{...good,plan:null},'file',''],[{exercises:[],daily:null},'daily',''],[dailyFile({minutes:0},secret),'daily','minutes'],[dailyFile({extra:1},secret),'daily',''],[dailyFile({workout:fileTemplate(secret)},secret),'workout 1','lines'],[dailyFile({workout:fileTemplate(secret,fileLine('Nobody'))},secret),'workout 1, line 1','exercise'],[dailyFile({workout:fileTemplate('twice',fileLine(secret))},secret),'workout 1','name']]){
   put(file);const kept=f.stored(TABLES),{waitingDaily}=await f.base(),refused=await f.put({command:'import-waiting-daily',profileId:f.one,id});
   a.deepEqual([waitingDaily,refused.status,refused.error.place],[{id,wrong:{place,field}},400,place],place+' '+field);a.ok(!JSON.stringify([waitingDaily,refused]).includes(secret));a.equal(f.stored(TABLES),kept);
+ }
+});
+// New names for workouts: only the names change, whatever points to a workout by its id.
+const renames=(...pairs)=>({names:pairs.map(([from,to])=>({from,to}))});
+test('new names that wait change names only, once, with the way back, and never a plan that changed meanwhile',async t=>{
+ const f=await fixture(t),id=uuid(5),take=(more,key)=>f.put({command:'import-waiting-names',profileId:f.one,id,...more},key),file=renames(['sample  A','Sample Strength'],['Sample B','Sample Strength']),before={...plan(),buildUp:{from:'2026-03-02',stages:[stage(null,3,null)]}},harder=plan(5);
+ // Without a plan the file waits, and nothing says a word of it.
+ await leave(f,file,{id});let base=await f.base();a.deepEqual([base.plan,'waiting' in base,'waitingNames' in base],[null,false,false]);a.equal((await take()).status,404);
+ await f.save('save-plan',{plan:before});await f.save('save-daily',{mark:{templateId:'t2',minutes:15}});await f.save('save-session',{id:uuid(1),data:session('2026-03-04',[set('done',9)])});f.today='2026-03-05';
+ a.equal((await f.put({command:'raise-workout-plan',profileId:f.one,plan:harder,refused:[],expected:1,stepExpected:0})).status,200);
+ base=await f.base();a.deepEqual(base.waitingNames,{id,wrong:null});a.equal((await take({profileId:f.two})).status,404);a.equal((await take({id:uuid(6)})).status,404);
+ // Another device changes the plan or its way back between the check and the write: nothing of the file is stored.
+ for(const kind of ['workout-plan','workout-step']){let changed;f.beforeWrite=()=>{f.db.exec("UPDATE wellness_workout SET revision=revision+1 WHERE kind='"+kind+"'");changed=f.stored(TABLES);};a.equal((await take()).status,503);a.equal(f.stored(TABLES),changed);f.db.exec("UPDATE wellness_workout SET revision=revision-1 WHERE kind='"+kind+"'");}
+ const rows=()=>JSON.stringify(f.db.prepare("SELECT * FROM wellness_workout WHERE kind IN ('workout-session','workout-daily')").all()),others=rows(),named=({templates,...rest})=>({...rest,templates:templates.map(x=>({...x,name:'Sample Strength'}))}),input=async()=>{const {versions:_,...rest}=(await f.base()).plan.data;return rest;};
+ a.equal((await take({},'first')).status,200);a.deepEqual((await take({},'first')).data,{saved:true},'the reply was lost');a.equal((await take()).status,404);a.equal(rows(),others);a.ok(!f.stored(TABLES).includes('Strength'),'nothing readable is left');
+ a.deepEqual(await input(),named(harder));base=await f.base();a.deepEqual([base.plan.revision,base.step.back],[3,{changedOn:'2026-03-05',planRevision:3,workouts:['t1','t2']}]);
+ const monday=plannedOn(base.plan.data,'2026-03-09'),friday=base.plan.data.versions[0].week[4];a.deepEqual([monday.name,friday.name],['Sample Strength','Sample B']);
+ // The same file once more changes nothing and goes.
+ await leave(f,file,{id});a.equal((await take()).status,200);const again=await f.base();a.deepEqual([again.plan,again.step,'waitingNames' in again],[base.plan,base.step,false]);
+ a.equal((await f.put({command:'restore-workout-plan',profileId:f.one,expected:3,stepExpected:2})).status,200);a.deepEqual(await input(),named(before),'back to the numbers from before, under the new names');
+});
+test('a file with new names that is wrong names its place, changes nothing and says nothing of itself',async t=>{
+ const f=await fixture(t),id=uuid(5),secret='Secret',put=file=>f.db.prepare('INSERT OR REPLACE INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.one,id,Buffer.byteLength(JSON.stringify(file)),JSON.stringify(file)),good=['Sample A',secret];
+ await f.save('save-plan',{plan:{...plan(),templates:[...plan().templates,...['t3','t4'].map(id=>template(id,'Twice'))]}});
+ for(const [file,place,field] of [[{...renames(good),plan:null},'file',''],[renames(),'file','names'],[renames(...Array.from({length:15},(_,i)=>['Sample '+i,secret])),'file','names'],[renames(good,['Sample B','x'.repeat(81)]),'name 2','to'],[renames(good,['sample a','Other']),'name 2','from'],[renames(good,['Nobody','Other']),'name 2','from'],[renames(good,['twice','Other']),'name 2','from'],
+  // One after the other, the same file a second time would rename again.
+  [renames(['Sample A','Sample B'],['Sample B',secret]),'name 1','to']]){
+  put(file);const kept=f.stored(TABLES),{waitingNames}=await f.base(),refused=await f.put({command:'import-waiting-names',profileId:f.one,id});
+  a.deepEqual([waitingNames,refused.status,refused.error.place],[{id,wrong:{place,field}},400,place],place+' '+field);a.ok(!JSON.stringify([waitingNames,refused]).includes(secret));a.equal(f.stored(TABLES),kept);
  }
 });
 test('the mark for every day is kept beside the plan, and what was done under an old one stays an extra',async t=>{
