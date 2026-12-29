@@ -8,7 +8,8 @@ import {createStore,type Store} from '../workspace/resilient-read';
 import {setUnsaved} from '../../core/unsaved-work';
 import {createWellnessSend,decodeReceipt,type WellnessClient} from './wellness-client';
 import {finishedWork} from './workout-course';
-import {withEnergy,type Body} from './workout-energy';
+import type {WorkoutDay} from './day-energy';
+import {restated,withEnergy,workoutDays,type Body} from './workout-energy';
 import {withPlainTexts} from './workout-model';
 import {createPictures,type PicturesClient} from './workout-pictures';
 import {createKeeper,type Answer,type Keeper,type KeeperPort,type Version} from './workout-keeper';
@@ -101,8 +102,14 @@ export type WorkoutsClient=Store<number>&Readonly<{
  weigh(profileId:string,bodyOn:(date:string)=>Body|null):void;
  // Undefined while nobody has said it.
  body(profileId:string,date:string):Body|null|undefined;
- // What was read, with everything that has been saved since.
+ // What was read, with everything that has been saved since. This is what every list and total shows, so finished workouts
+ // have their calories by the current method here. `open` still starts from what is stored.
  current(read:MonthsRead):MonthsRead;
+ // Reads what `burnt` needs of the months from one to another. It joins a read that is under way and asks only for months
+ // that no read of this workspace held yet. False when workouts are not set up.
+ history(profileId:string,from:string,to:string,signal:AbortSignal):Promise<boolean>;
+ // The days with finished workouts in those months, or null while one of the months is missing.
+ burnt(profileId:string,from:string,to:string):readonly WorkoutDay[]|null;
  // Closes a workout that is to be deleted. One that still has changes waiting is also deleted here, after
  // them and in the same order. False when it has none.
  discard(id:string):boolean;
@@ -125,6 +132,8 @@ export type WorkoutsClient=Store<number>&Readonly<{
 }>;
 // Beside the read of the plan and the exercises, which goes out at the same time.
 const MONTHS_AT_ONCE=3;
+// Workouts came with this month, so none before it is ever asked for.
+const FIRST_MONTH='2026-12';
 const LOST='A workout is not saved yet.';
 // Only the random id of the workout being logged, in this tab only. It says nothing about the workout.
 const LOGGING='pcc.workouts.logging.v1';
@@ -150,17 +159,20 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
  const sessions=new Map<string,Held<SessionKeeper>>(),replaced=new Map<string,number>(),leaving=new Set<string>(),climbs=new Map<string,Held<StairKeeper>>(),circuits=new Map<string,Timer>(),bodies=new Map<string,(date:string)=>Body|null>();
  const body=(profileId:string,date:string)=>bodies.get(profileId)?.(date);
  const get=(profileId:string,suffix:string,signal:AbortSignal)=>readData(read,WELLNESS_PATH+'/'+profileId+'/workouts'+suffix,signal);
+ // A few at a time, and no more after one that failed.
+ async function inTurn(all:readonly string[],one:(item:string,place:number)=>Promise<void>):Promise<void>{
+  let next=0,failed=false;
+  const go=async()=>{while(!failed&&next<all.length){const place=next++;try{await one(all[place]!,place);}catch(error){failed=true;throw error;}}};
+  await Promise.all(Array.from({length:MONTHS_AT_ONCE},go));
+ }
  // One that cannot be read fails the whole read, so that a missing month never looks empty.
  async function months(profileId:string,from:string,to:string,signal:AbortSignal):Promise<MonthsRead>{
-  const starts:string[]=[],all:WorkoutMonths[]=[],at=++clock;let next=0,failed=false;
+  const starts:string[]=[],all:WorkoutMonths[]=[],at=++clock;
   for(let start=from;start<=to;start=shiftMonth(start,WORKOUT_LIMITS.months))starts.push(start);
-  const readOn=async()=>{
-   while(!failed&&next<starts.length){
-    const place=next++,first=starts[place]!,last=shiftMonth(first,WORKOUT_LIMITS.months-1),end=last<to?last:to;
-    try{all[place]=decodeMonths(await get(profileId,'/'+first+'_'+end,signal),profileId,first,end);}catch(error){failed=true;throw error;}
-   }
-  };
-  await Promise.all(Array.from({length:MONTHS_AT_ONCE},readOn));
+  await inTurn(starts,async(first,place)=>{
+   const last=shiftMonth(first,WORKOUT_LIMITS.months-1),end=last<to?last:to;
+   all[place]=decodeMonths(await get(profileId,'/'+first+'_'+end,signal),profileId,first,end);
+  });
   return {profileId,from,to,at,sessions:all.flatMap(part=>part.sessions),stairs:all.flatMap(part=>part.stairs)};
  }
  // Stores a waiting plan with one ordinary command, because a read never writes. The page and the card
@@ -172,7 +184,21 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   const run=(async()=>{const key=crypto.randomUUID();if(await put({command:'import-waiting-plan',profileId,id,expected:0},key)==='unknown')await check(key);})().finally(()=>taking.delete(id));
   taking.set(id,run);return run;
  }
- async function load(profileId:string,from:string,to:string,signal:AbortSignal):Promise<WorkoutsRead>{
+ // The newest read that holds a month, by profile and month, and the read of a profile that is under way.
+ const kept=new Map<string,MonthsRead>(),loading=new Map<string,Promise<WorkoutsRead>>();
+ const monthsFrom=(from:string,to:string)=>{const all:string[]=[];for(let month=from<FIRST_MONTH?FIRST_MONTH:from;month<=to;month=shiftMonth(month,1))all.push(month);return all;};
+ function keep(found:MonthsRead):void{for(const month of monthsFrom(found.from,found.to)){const name=found.profileId+' '+month;if((kept.get(name)?.at??0)<found.at)kept.set(name,found);}}
+ function load(profileId:string,from:string,to:string,signal:AbortSignal):Promise<WorkoutsRead>{
+  const run=loadAll(profileId,from,to,signal).finally(()=>{if(loading.get(profileId)===run)loading.delete(profileId);});
+  loading.set(profileId,run);return run;
+ }
+ async function history(profileId:string,from:string,to:string,signal:AbortSignal):Promise<boolean>{
+  const {state}=await (loading.get(profileId)??known.get(profileId)??load(profileId,to,to,signal));if(state!=='ready')return false;
+  const missing=monthsFrom(from,to).filter(month=>!kept.has(profileId+' '+month));
+  if(missing.length){await inTurn(missing,async month=>keep(await months(profileId,month,month,signal)));changed();}
+  return true;
+ }
+ async function loadAll(profileId:string,from:string,to:string,signal:AbortSignal):Promise<WorkoutsRead>{
   const once=async()=>decodeBase(await get(profileId,'',signal),profileId);
   const base=async()=>{
    const found=await once();if(found.state!=='ready'||found.plan||!found.waiting||found.waiting.wrong)return found;
@@ -181,7 +207,8 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   // The months can only be read once the storage is known to be set up.
   const ready=known.get(profileId)?.state==='ready',[found,early]=await Promise.all([base(),ready?months(profileId,from,to,signal):null]);
   const read:WorkoutsRead=found.state==='unavailable'?found:{...found,months:early??await months(profileId,from,to,signal)};
-  known.set(profileId,read);if(found.state==='ready')pictures.learn(profileId,found);
+  known.set(profileId,read);if(read.state==='ready')keep(read.months);if(found.state==='ready')pictures.learn(profileId,found);
+  changed();
   return read;
  }
  async function put(command:WorkoutCommand,key:string):Promise<Answer>{
@@ -232,10 +259,10 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   if(opened){const {data,stored}=opened.keeper.getSnapshot();if(!waits(opened.keeper)&&data===stored.data)opened=null;}
   for(const [id,{keeper}] of sessions)if(!waits(keeper)&&keeper!==opened?.keeper)sessions.delete(id);
   for(const [name,{keeper}] of climbs)if(!keeper.unsaved())climbs.delete(name);
-  known.clear();leaving.clear();bodies.clear();shown=null;
+  known.clear();kept.clear();leaving.clear();bodies.clear();shown=null;
  }
  // Its session is over, so its unsaved work is gone too, and the next session never starts with it.
- function end(){stop();key=null;opened=null;shown=null;sessions.clear();climbs.clear();circuits.clear();known.clear();leaving.clear();bodies.clear();}
+ function end(){stop();key=null;opened=null;shown=null;sessions.clear();climbs.clear();circuits.clear();known.clear();kept.clear();leaving.clear();bodies.clear();}
  function retry(){for(const {keeper} of [...sessions.values(),...climbs.values()])keeper.retry();}
  // Follows the view. The next one is served only if the server confirmed the very same session for it.
  function follow(){
@@ -255,7 +282,8 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   return load(profileId,from,to,AbortSignal.timeout(20000)).then(():Answer=>'needless',():Answer=>'unsent');
  }
  function sessionKeeper(profileId:string,start:Saved<Session>|Session,auto:boolean,once=false):SessionKeeper{
-  const saved='revision' in start?start:null,data=saved?saved.data:start as Session,opening=saved?.id??crypto.randomUUID(),old=sessions.get(opening)?.keeper;
+  // The calories that were worked out again are only for showing: it starts from what is stored, so nothing has changed yet.
+  const saved='revision' in start?{...start,data:asStored.get(start.data)??start.data}:null,data=saved?saved.data:start as Session,opening=saved?.id??crypto.randomUUID(),old=sessions.get(opening)?.keeper;
   if(old?.unsaved())return old;
   let id=opening,existed=false;
   // A deleted workout never comes back under its old id: an old copy of it could then match again.
@@ -277,6 +305,29 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
    return Object.freeze({...own,change,get id(){return id;},opening,profileId,auto,name:data.name,date:data.date});
   });
  }
+ // By a workout as it is shown, the one that is stored.
+ const asStored=new WeakMap<Session,Session>();
+ function asShown(entry:Saved<Session>,profileId:string):Saved<Session>{
+  const data=restated(entry.data,body(profileId,entry.data.date));if(data===entry.data)return entry;
+  asStored.set(data,entry.data);return {...entry,data};
+ }
+ function current(found:MonthsRead):MonthsRead{
+  const later=[...sessions.values()].filter(({keeper,at})=>keeper.profileId===found.profileId&&at>found.at).map(({keeper})=>({id:keeper.id,...keeper.getSnapshot().stored})),newer=new Set(later.map(x=>x.id));
+  const since=later.flatMap(({id,revision:saved,data})=>data&&monthOf(data.date)>=found.from&&monthOf(data.date)<=found.to?[{id,revision:saved,data}]:[]);
+  const stairs=new Map(found.stairs.map(x=>[x.month,x]));
+  for(const {keeper,at} of climbs.values()){
+   const {date}=keeper,month=monthOf(date),{revision:saved,data}=keeper.getSnapshot().stored,read=stairs.get(month);
+   if(keeper.profileId!==found.profileId||at<=found.at||month<found.from||month>found.to||!read&&!data)continue;
+   const others=read?.days.filter(day=>day.date!==date)??[];
+   stairs.set(month,{month,revision:Math.max(saved,read?.revision??0),days:data?[...others,{date,climbs:data}].sort((a,b)=>a.date<b.date?-1:1):others});
+  }
+  return {...found,stairs:[...stairs.values()].sort((a,b)=>a.month<b.month?-1:1),sessions:[...found.sessions.filter(x=>!newer.has(x.id)&&(replaced.get(x.id)??0)<=found.at),...since].map(entry=>asShown(entry,found.profileId)).sort(bySessionDate)};
+ }
+ function burnt(profileId:string,from:string,to:string):readonly WorkoutDay[]|null{
+  const reads=new Map<MonthsRead,Set<string>>();if(known.get(profileId)?.state!=='ready')return null;
+  for(const month of monthsFrom(from,to)){const read=kept.get(profileId+' '+month);if(!read)return null;reads.set(read,(reads.get(read)??new Set()).add(month));}
+  return workoutDays([...reads].flatMap(([read,own])=>current(read).sessions.filter(({data})=>own.has(monthOf(data.date)))),date=>body(profileId,date));
+ }
  const stop=session.subscribe(follow);
  const show=(next:Opened|null)=>{opened=next;rememberLogged(next?.keeper.auto?next.keeper.id:null);changed();};
  return Object.freeze({serves:(view:string)=>key===view,getSnapshot:store.getSnapshot,subscribe:store.subscribe,pictures:pictures.client,load,latest:(profileId:string)=>known.get(profileId)??null,
@@ -293,19 +344,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
    const port:KeeperPort<number>={check,active,put:(total,expected,key)=>put({command:'save-workout-stairs',profileId,date,climbs:total??0,expected},key),newest:()=>newest<number>(profileId,date,of)},stored=of(found);
    return hold<number,StairKeeper>(climbs,name,onChange=>Object.freeze({...createKeeper<number>(port,{...tries,onChange,stored,data:stored.data,auto:true}),profileId,date}),found.at);
   },
-  weigh(profileId:string,bodyOn:(date:string)=>Body|null){if(active())bodies.set(profileId,bodyOn);},body,
-  current(found:MonthsRead){
-   const later=[...sessions.values()].filter(({keeper,at})=>keeper.profileId===found.profileId&&at>found.at).map(({keeper})=>({id:keeper.id,...keeper.getSnapshot().stored})),newer=new Set(later.map(x=>x.id));
-   const kept=later.flatMap(({id,revision:saved,data})=>data&&monthOf(data.date)>=found.from&&monthOf(data.date)<=found.to?[{id,revision:saved,data}]:[]);
-   const stairs=new Map(found.stairs.map(x=>[x.month,x]));
-   for(const {keeper,at} of climbs.values()){
-    const {date}=keeper,month=monthOf(date),{revision:saved,data}=keeper.getSnapshot().stored,read=stairs.get(month);
-    if(keeper.profileId!==found.profileId||at<=found.at||month<found.from||month>found.to||!read&&!data)continue;
-    const others=read?.days.filter(day=>day.date!==date)??[];
-    stairs.set(month,{month,revision:Math.max(saved,read?.revision??0),days:data?[...others,{date,climbs:data}].sort((a,b)=>a.date<b.date?-1:1):others});
-   }
-   return {...found,stairs:[...stairs.values()].sort((a,b)=>a.month<b.month?-1:1),sessions:[...found.sessions.filter(x=>!newer.has(x.id)&&(replaced.get(x.id)??0)<=found.at),...kept].sort(bySessionDate)};
-  },
+  weigh(profileId:string,bodyOn:(date:string)=>Body|null){if(!active())return;bodies.set(profileId,bodyOn);changed();},body,current,history,burnt,
   begun:(profileId:string)=>[...sessions.values()].map(({keeper})=>keeper).filter(x=>x.profileId===profileId&&isBegun(x)),
   circuit:(opening:string)=>circuits.get(opening)??null,
   keepCircuit(opening:string,timer:Timer|null){if(key===null)return;if(timer)circuits.set(opening,timer);else circuits.delete(opening);mark();},

@@ -14,8 +14,8 @@ export function createWorkoutsEntries(session:FeatureSession):(instanceKey:strin
   return ()=>loaded??=import('./WorkoutsPage').then(views=>({views,client:client=client?.serves(instanceKey)?client:views.createWorkoutsClient(session,instanceKey)})).catch(error=>{loaded=null;throw error;});
  };
 }
-export function useWorkouts(entry:WorkoutsEntry,wanted:boolean):Loaded|'failed'|null{
+export function useWorkouts(entry:WorkoutsEntry|undefined,wanted:boolean):Loaded|'failed'|null{
  const [state,setState]=useState<Loaded|'failed'|null>(null);
- useEffect(()=>{if(!wanted)return;let gone=false;entry().then(loaded=>{if(!gone)setState(loaded);},()=>{if(!gone)setState('failed');});return()=>{gone=true;};},[entry,wanted]);
+ useEffect(()=>{if(!wanted||!entry)return;let gone=false;entry().then(loaded=>{if(!gone)setState(loaded);},()=>{if(!gone)setState('failed');});return()=>{gone=true;};},[entry,wanted]);
  return state;
 }
