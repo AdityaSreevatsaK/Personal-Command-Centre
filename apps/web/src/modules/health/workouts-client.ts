@@ -105,6 +105,9 @@ export type WorkoutsClient=Store<number>&Readonly<{
  weigh(profileId:string,bodyOn:(date:string)=>Body|null):void;
  // Undefined while nobody has said it.
  body(profileId:string,date:string):Body|null|undefined;
+ // The day on which a person said that something hurts. Kept in memory, so that the page goes on resting when it could not be stored.
+ hurt(profileId:string,date:string):void;
+ hurtOn(profileId:string):string|null;
  // What was read, with everything that has been saved since. This is what every list and total shows, so finished workouts
  // have their calories by the current method here. `open` still starts from what is stored.
  current(read:MonthsRead):MonthsRead;
@@ -159,7 +162,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
  // closes, and with it the workout on the screen. The server still checks the session and its token.
  const sender=(view:string)=>createWellnessSend(session,view,transport,false);
  let send=sender(instanceKey);
- const sessions=new Map<string,Held<SessionKeeper>>(),replaced=new Map<string,number>(),leaving=new Set<string>(),climbs=new Map<string,Held<StairKeeper>>(),circuits=new Map<string,Timer>(),bodies=new Map<string,(date:string)=>Body|null>();
+ const sessions=new Map<string,Held<SessionKeeper>>(),replaced=new Map<string,number>(),leaving=new Set<string>(),climbs=new Map<string,Held<StairKeeper>>(),circuits=new Map<string,Timer>(),bodies=new Map<string,(date:string)=>Body|null>(),hurting=new Map<string,string>();
  const body=(profileId:string,date:string)=>bodies.get(profileId)?.(date);
  const get=(profileId:string,suffix:string,signal:AbortSignal)=>readData(read,WELLNESS_PATH+'/'+profileId+'/workouts'+suffix,signal);
  // A few at a time, and no more after one that failed.
@@ -270,7 +273,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   known.clear();kept.clear();leaving.clear();bodies.clear();shown=null;
  }
  // Its session is over, so its unsaved work is gone too, and the next session never starts with it.
- function end(){stop();key=null;opened=null;shown=null;sessions.clear();climbs.clear();circuits.clear();known.clear();kept.clear();leaving.clear();bodies.clear();}
+ function end(){stop();key=null;opened=null;shown=null;sessions.clear();climbs.clear();circuits.clear();known.clear();kept.clear();leaving.clear();bodies.clear();hurting.clear();}
  function retry(){for(const {keeper} of [...sessions.values(),...climbs.values()])keeper.retry();}
  // Follows the view. The next one is served only if the server confirmed the very same session for it.
  function follow(){
@@ -352,7 +355,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
    const port:KeeperPort<number>={check,active,put:(total,expected,key)=>put({command:'save-workout-stairs',profileId,date,climbs:total??0,expected},key),newest:()=>newest<number>(profileId,date,of)},stored=of(found);
    return hold<number,StairKeeper>(climbs,name,onChange=>Object.freeze({...createKeeper<number>(port,{...tries,onChange,stored,data:stored.data,auto:true}),profileId,date}),found.at);
   },
-  weigh(profileId:string,bodyOn:(date:string)=>Body|null){if(!active())return;bodies.set(profileId,bodyOn);changed();},body,current,history,burnt,
+  weigh(profileId:string,bodyOn:(date:string)=>Body|null){if(!active())return;bodies.set(profileId,bodyOn);changed();},hurt(profileId:string,date:string){if(!active())return;hurting.set(profileId,date);changed();},hurtOn:(profileId:string)=>hurting.get(profileId)??null,body,current,history,burnt,
   begun:(profileId:string)=>[...sessions.values()].map(({keeper})=>keeper).filter(x=>x.profileId===profileId&&isBegun(x)),
   circuit:(opening:string)=>circuits.get(opening)??null,
   keepCircuit(opening:string,timer:Timer|null){if(key===null)return;if(timer)circuits.set(opening,timer);else circuits.delete(opening);mark();},

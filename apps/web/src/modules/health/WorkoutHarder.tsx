@@ -5,14 +5,15 @@ import type {PlanContent,Template} from '../../../../api/src/modules/health/work
 import type {StepCommand} from '../../../../api/src/modules/health/workout-step';
 import {blocked,ConfirmDelete,useCheckedSave,WriteNotice} from './WellnessForms';
 import {ExercisePicture} from './ExercisePicture';
-import {askNow,buildUpAhead,canUndo,changesFor,firstPicks,foldedPlan,GROUP_NAMES,harderPlan,minutesOn,nextPick,offerFor,PART_NAMES,sameDays,slotsFor,suggested,wayBack,type Change,type Kind,type Offer,type Setup,type Slot} from './workout-harder';
+import {askNow,buildUpAhead,canUndo,changesFor,firstPicks,foldedPlan,GROUP_NAMES,harderPlan,minutesOn,nextPick,offerFor,PART_NAMES,refusedWith,sameDays,slotsFor,suggested,wayBack,type Change,type Kind,type Offer,type Setup,type Slot} from './workout-harder';
 import {shortTarget} from './workout-lines';
 import {CARE,longDate,plural,targetText} from './workout-model';
 import {Choices,type WorkoutsData} from './WorkoutParts';
 import {Sheet} from './WorkoutSheet';
 import type {PlanProps} from './WorkoutsPlan';
+import type {WorkoutsClient} from './workouts-client';
 import './workout-harder.css';
-type Props=Omit<PlanProps,'data'|'person'>&{data:WorkoutsData};
+type Props=Omit<PlanProps,'data'|'person'>&{data:WorkoutsData;workouts:Pick<WorkoutsClient,'hurt'|'hurtOn'>};
 type Planned=Omit<Props,'data'>&{data:WorkoutsData&{plan:PlanContent}};
 const hasPlan=(props:Props):props is Planned=>props.data.plan!==null;
 const revisionOf=({step}:WorkoutsData)=>step?.revision??0;
@@ -36,18 +37,19 @@ function NewExercise({offer,none,added,toggle,refuse,swap}:{offer:Offer|null;non
    {twin&&<button type="button" className="wellness-quiet" onClick={swap}>{spare.quieterOf===null?'Quieter version':'Version with jumps'}</button>}</div></li>;
 }
 // What the plan would become. Nothing is saved before "Use this plan", except that a refused exercise stays refused:
-// `refusals` holds those that are not stored yet, for whatever closes the sheet.
+// `refusals` holds the whole list while some of it is not stored yet, for whatever closes the sheet. It starts from what
+// is stored by now, so that nothing refused on another device meanwhile is lost.
 function Choosing({data,profileId,client,write,fresh,refusals,onDone,onCancel}:Planned&{refusals:React.RefObject<readonly string[]|null>;onDone:()=>void;onCancel:()=>void}){
  const {plan,planRevision,step,today,grows}=data,setup:Setup=data,[advice]=useState(()=>suggested(setup,sameDays(data))),[kinds,setKinds]=useState<readonly Kind[]>(advice.kinds),[left,setLeft]=useState<readonly string[]>([]),[added,setAdded]=useState<readonly string[]>([]);
- const [picks,setPicks]=useState(()=>firstPicks(setup)),[refused,setRefused]=useState<readonly string[]>(()=>step?.refused??[]),[said,setSaid]=useState(''),[opened]=useState(planRevision),box=useRef<HTMLDivElement>(null);
+ const [picks,setPicks]=useState(()=>firstPicks(setup)),[here,setHere]=useState<readonly string[]>([]),refused=refusedWith(step,here),[said,setSaid]=useState(''),[opened]=useState(planRevision),box=useRef<HTMLDivElement>(null);
  const save=useCheckedSave(client,write,onDone),stale=planRevision!==opened;
- useEffect(()=>{refusals.current=(step?.refused??[]).join()===refused.join()?null:refused;});
+ useEffect(()=>{refusals.current=refused.length>(step?.refused.length??0)?refused:null;});
  const changes=changesFor(setup,kinds),slots=kinds.includes('new')?slotsFor(setup,changes).filter(({key})=>picks[key]!==undefined):[],offers=new Map(slots.map(slot=>[slot.key,offerFor(setup,refused,picks,slot)])),kept=changes.filter(({key})=>!left.includes(key));
  const chosen=slots.flatMap(({key})=>{const offer=offers.get(key);return offer&&added.includes(key)?[offer]:[];}),folded=foldedPlan(plan,today),next=harderPlan(data,kept,chosen),busy=blocked(write)||!fresh||stale;
  const flip=<T,>(all:readonly T[],one:T)=>all.includes(one)?all.filter(x=>x!==one):[...all,one];
  function refuse(slot:Slot){
   const old=picks[slot.key],all=old?[...refused,old]:refused,pick=nextPick(setup,all,picks,slot),name=data.library.find(({id})=>id===pick)?.data.name;
-  setRefused(all);setPicks({...picks,[slot.key]:pick});setAdded(added.filter(key=>key!==slot.key));setSaid(name?'Now shown: '+name:'No other exercise is left.');
+  if(old)setHere([...here,old]);setPicks({...picks,[slot.key]:pick});setAdded(added.filter(key=>key!==slot.key));setSaid(name?'Now shown: '+name:'No other exercise is left.');
   if(!pick)requestAnimationFrame(()=>box.current?.querySelector<HTMLElement>('[data-slot="'+slot.key+'"] [data-none]')?.focus());
  }
  const place=(slot:Slot)=><ul className="wk-plain" key={slot.key} data-slot={slot.key}><NewExercise offer={offers.get(slot.key)??null} none="No other exercise is left for this place." added={added.includes(slot.key)} toggle={()=>setAdded(flip(added,slot.key))} refuse={()=>refuse(slot)} swap={()=>{const twin=offers.get(slot.key)?.twin;if(twin){setPicks({...picks,[slot.key]:twin.entry.id});setSaid('Now shown: '+twin.entry.data.name);}}}/></ul>;
@@ -68,22 +70,29 @@ function Choosing({data,profileId,client,write,fresh,refusals,onDone,onCancel}:P
    <div className="wellness-actions"><button type="button" className="wellness-primary" aria-disabled={busy||!kept.length&&!chosen.length||undefined} onClick={submit}>Use this plan</button><button type="button" onClick={onCancel}>Cancel</button></div></div></div>;
 }
 type Answer='yes'|'no';
+type End='raised'|'hurts'|null;
+const SAID={raised:'Your plan asks a bit more now.',hurts:'Your plan stays as it is.'} as const;
 // The short question first, always. With pain there is no offer, wherever the sheet was opened.
-function Harder({asked,onClose,...props}:Planned&{asked:boolean;onClose:(saved:boolean)=>void}){
- const {data,profileId,client}=props,[stage,setStage]=useState<'question'|'hurts'|'enough'|'choose'>('question'),[more,setMore]=useState<Answer|''>(''),[hurts,setHurts]=useState<Answer|''>(''),body=useRef<HTMLDivElement>(null),first=useRef(true),refusals=useRef<readonly string[]|null>(null);
+function Harder({asked,onClose,...props}:Planned&{asked:boolean;onClose:(end:End)=>void}){
+ const {data,profileId,client,write,workouts}=props,[stage,setStage]=useState<'question'|'hurts'|'enough'|'choose'>('question'),[more,setMore]=useState<Answer|''>(''),[hurts,setHurts]=useState<Answer|''>(''),body=useRef<HTMLDivElement>(null),first=useRef(true),refusals=useRef<readonly string[]|null>(null);
  useEffect(()=>{if(first.current){first.current=false;return;}body.current?.focus({preventScroll:true});body.current?.closest('dialog')?.scrollTo(0,0);},[stage]);
  const send=(command:StepCommand)=>void client.write(command),rest=(why:'not-now'|'hurts')=>send({command:'rest-workout-step',profileId,why,expected:revisionOf(data)});
- // Closing the calm notes, in whatever way, also keeps the card quiet for a while.
+ // An answer that something hurts is stored at once, because the page may be left before the calm note is closed.
+ function goOn(){
+  if(hurts==='yes'){workouts.hurt(profileId,data.today);rest('hurts');setStage('hurts');}
+  else if(hurts&&more)setStage(more==='yes'?'choose':'enough');
+ }
+ // Closing the note that the plan is right, in whatever way, also keeps the card quiet for a while.
  function close(){
-  if(stage==='hurts')rest('hurts');else if(stage==='enough'&&asked)rest('not-now');else if(refusals.current)send({command:'save-workout-refused',profileId,refused:refusals.current,expected:revisionOf(data)});
-  onClose(false);
+  if(stage==='enough'&&asked)rest('not-now');else if(refusals.current)send({command:'save-workout-refused',profileId,refused:refusals.current,expected:revisionOf(data)});
+  onClose(stage==='hurts'?'hurts':null);
  }
  return <Sheet title={{question:'Two short questions',hurts:'Not now',enough:'Your plan is right as it is',choose:'A bit more'}[stage]} onClose={close}><div ref={body} tabIndex={-1} className="wk-harder">
   {stage==='question'&&<><Choices title="Could you have done about 2 more of each?" items={{yes:'Yes',no:'No'}} value={more} onPick={setMore}/><Choices title="Does anything hurt, or are you ill?" items={{no:'No',yes:'Yes'}} value={hurts} onPick={setHurts}/>
-   <div className="wellness-actions"><button type="button" className="wellness-primary" aria-disabled={!hurts||hurts==='no'&&!more||undefined} onClick={()=>{if(hurts==='yes')setStage('hurts');else if(hurts&&more)setStage(more==='yes'?'choose':'enough');}}>Go on</button></div></>}
-  {stage==='hurts'&&<><p>Then your plan stays as it is. Rest as long as you need, or do an easier workout.</p><p>{CARE}</p><div className="wellness-actions"><button type="button" className="wellness-primary" onClick={close}>Close</button></div></>}
+   <div className="wellness-actions"><button type="button" className="wellness-primary" aria-disabled={!hurts||hurts==='no'&&!more||undefined} onClick={goOn}>Go on</button></div></>}
+  {stage==='hurts'&&<><p>Then your plan stays as it is. Rest as long as you need, or do an easier workout.</p><p>{CARE}</p>{write.phase!=='idle'&&write.phase!=='saving'&&<WriteNotice client={client} write={write}/>}<div className="wellness-actions"><button type="button" className="wellness-primary" onClick={close}>Close</button></div></>}
   {stage==='enough'&&<><p>It still asks enough of you. Stay with it for now.</p><div className="wellness-actions"><button type="button" className="wellness-primary" onClick={close}>Close</button><button type="button" onClick={()=>setStage('choose')}>Show me anyway</button></div></>}
-  {stage==='choose'&&<Choosing {...props} refusals={refusals} onDone={()=>onClose(true)} onCancel={close}/>}</div></Sheet>;
+  {stage==='choose'&&<Choosing {...props} refusals={refusals} onDone={()=>onClose('raised')} onCancel={close}/>}</div></Sheet>;
 }
 function useRestore({profileId,data,client}:Props){
  return ()=>client.write({command:'restore-workout-plan',profileId,expected:data.planRevision,stepExpected:revisionOf(data)});
@@ -91,14 +100,14 @@ function useRestore({profileId,data,client}:Props){
 // On Today, among the other notices and never over the page: the question, or the way back after a step.
 export function HarderToday(props:Props&{begun:boolean}){return hasPlan(props)?<Today {...props} begun={props.begun}/>:null;}
 function Today({begun,...props}:Planned&{begun:boolean}){
- const {data,profileId,client,write,fresh}=props,[open,setOpen]=useState(false),[gone,setGone]=useState(false),[said,setSaid]=useState(''),notice=useRef<HTMLDivElement>(null),status=useRef<HTMLParagraphElement>(null),restore=useRestore(props);
- const busy=blocked(write)||!fresh,undo=canUndo(data,begun),asking=undo||gone?null:askNow(data,begun);
+ const {data,profileId,client,write,fresh,workouts}=props,[open,setOpen]=useState(false),[gone,setGone]=useState(false),[said,setSaid]=useState(''),notice=useRef<HTMLDivElement>(null),status=useRef<HTMLParagraphElement>(null),restore=useRestore(props);
+ const busy=blocked(write)||!fresh,undo=canUndo(data,begun),asking=undo||gone?null:askNow(data,begun,workouts.hurtOn(profileId));
  useEffect(()=>{if(said&&focusLost())(notice.current??status.current)?.focus({preventScroll:!notice.current});},[said,undo]);
  return <><p ref={status} tabIndex={-1} className="wellness-hidden" role="status">{said}</p>
   {undo&&<div ref={notice} tabIndex={-1} className="wellness-notice wk-harder-undo"><p>Your plan asks a bit more now.</p><button type="button" aria-label="Undo: use the plan from before" disabled={busy} onClick={()=>void restore().then(done=>{if(done)setSaid('Your plan is as it was before.');})}>Undo</button></div>}
   {(asking||open)&&<section className="wellness-panel wk-harder-card" aria-label="Ready for a bit more?"><h4>Ready for a bit more?</h4>{asking&&<p>You have done the same workouts for {plural(asking.weeks,'week')}.</p>}
    <div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen(true)}>Show me</button><button type="button" disabled={busy} onClick={()=>void client.write({command:'rest-workout-step',profileId,why:'not-now',expected:revisionOf(data)}).then(done=>{if(done){setGone(true);setSaid('You will not be asked for a while.');}})}>Not now</button></div></section>}
-  {open&&<Harder {...props} asked onClose={saved=>{setOpen(false);setSaid(saved?'Your plan asks a bit more now.':'');}}/>}</>;
+  {open&&<Harder {...props} asked onClose={end=>{setOpen(false);setSaid(end?SAID[end]:'');}}/>}</>;
 }
 // On the Plan tab at any time. The waiting time does not count here, the question about pain does.
 export function HarderPlan(props:Props){return hasPlan(props)?<OnPlan {...props}/>:null;}
@@ -110,5 +119,5 @@ function OnPlan(props:Planned){
   {asking&&back?<ConfirmDelete label="Go back" question={<>Go back to the plan from before {longDate(back.changedOn)}? Workouts you have logged stay as they are.</>} busy={busy} onCancel={()=>setAsking(false)} onDelete={()=>void restore().then(done=>{if(done){setAsking(false);setSaid('Your plan is as it was before.');}})}/>
    :<div className="wellness-actions"><button type="button" className="wellness-primary" disabled={busy} onClick={()=>setOpen(true)}>Make it harder</button>{back&&<button type="button" aria-label="Go back to the plan from before" disabled={busy} onClick={()=>setAsking(true)}>Go back</button>}</div>}
   {refused.length>0&&<details><summary>Exercises you did not want ({refused.length})</summary><ul className="wk-plain">{refused.map(({id,name})=><li key={id} className="wk-saved"><div>{name}</div><button type="button" aria-label={'Allow '+name+' again'} disabled={busy} onClick={()=>void client.write({command:'save-workout-refused',profileId,refused:step!.refused.filter(x=>x!==id),expected:step!.revision}).then(done=>{if(done)setSaid(name+' can be shown again.');})}>Allow again</button></li>)}</ul></details>}
-  {open&&<Harder {...props} asked={false} onClose={saved=>{setOpen(false);if(saved)setSaid('Your plan asks a bit more now.');}}/>}</section>;
+  {open&&<Harder {...props} asked={false} onClose={end=>{setOpen(false);if(end)setSaid(SAID[end]);}}/>}</section>;
 }

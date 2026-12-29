@@ -57,9 +57,11 @@ function sameRun({plan,sessions,today}:Known):readonly Session[]{
 const hurt=({discomfort}:SessionItem)=>discomfort.some(entry=>entry.kind==='joint'||isWorrying(entry));
 const tooMuch=(session:Session)=>session.effort==='hard'||session.items.some((item,at)=>item.effort==='hard'||hurt(item)||item.ended==='stopped'&&!replacement(session,at));
 export type Asking=Readonly<{days:number;weeks:number}>;
-// How long the workouts have been the same, or null when the app has to stay silent.
-export function askNow(known:Known,begun:boolean):Asking|null{
+// How long the workouts have been the same, or null when the app has to stay silent. `hurtOn` is the day on which the
+// person said that something hurts, also when that could not be stored.
+export function askNow(known:Known,begun:boolean,hurtOn:string|null=null):Asking|null{
  const {plan,sessions,step,today}=known;
+ if(hurtOn!==null&&today<addDays(hurtOn,HARDER.recentDays))return null;
  if(begun||sessions.some(({data})=>data.status==='open')||step?.quietUntil&&today<step.quietUntil||buildUpAhead(plan,today))return null;
  if(sessions.some(({data})=>data.date>addDays(today,-HARDER.recentDays)&&tooMuch(data)))return null;
  const run=sameRun(known),[first]=run;if(!first||run.length<HARDER.workouts||run.slice(-HARDER.complete).some(session=>sessionResult(session)!=='full'))return null;
@@ -96,6 +98,9 @@ export function changesFor({plan,today}:Setup,kinds:readonly Kind[]):readonly Ch
   });
  });
 }
+
+// All exercises that are not to be offered: those stored by now, also by another device, and those refused here.
+export const refusedWith=(step:ReadStep|null,here:readonly string[]):readonly string[]=>[...new Set([...(step?.refused??[]),...here])];
 
 // Spare exercises. An extra is a few calm minutes and does not count as harder work.
 const EXTRA:readonly SpareGroup[]=['balance','mobility'];
@@ -205,11 +210,12 @@ export const sameDays=(known:Known)=>{const [first]=sameRun(known);return first?
 // The way back. It is there as long as nobody changed the plan since the step.
 type Back=Readonly<{step:ReadStep|null;planRevision:number}>;
 export const wayBack=({step,planRevision}:Back)=>step?.back?.planRevision===planRevision?step.back:null;
-// "Undo" stands on Today until the next workout has started. One of the same day counts when it asks for what the plan asks now.
+// "Undo" stands on Today until the next workout has started. One of the same day counts
+// when the step changed that workout and it asks for what the plan asks now.
 export function canUndo(known:Known&Back,begun:boolean):boolean{
  const back=wayBack(known);if(!back||begun)return false;
  const now=new Set(foldedPlan(known.plan,known.today).templates.map(({id,lines})=>id+content(lines)));
- return !known.sessions.some(({data})=>data.date>back.changedOn||data.date===back.changedOn&&(data.status==='open'||now.has(data.templateId+content(data.items.filter(({added})=>!added)))));
+ return !known.sessions.some(({data})=>data.date>back.changedOn||data.date===back.changedOn&&(data.status==='open'||back.workouts.includes(data.templateId??'')&&now.has(data.templateId+content(data.items.filter(({added})=>!added)))));
 }
 // How much longer a line that grows by itself is than it was the last time. Null when it is not, or nobody knows.
 export function longerBy({exerciseId,section,unit,added,target}:SessionItem,date:string,sessions:readonly Saved<Session>[],grows:readonly Grow[]):number|null{

@@ -370,7 +370,7 @@ test('a harder plan and its way back are stored together or not at all, and goin
   let changed;f.beforeWrite=()=>{f.db.exec(sql);changed=f.stored();};a.equal((await raise()).status,503);a.equal(f.stored(),changed);f.db.exec("DELETE FROM wellness_workout WHERE kind='workout-step'");f.db.exec("UPDATE wellness_workout SET revision=1");same();
  }
  f.trips=0;a.equal((await raise({},'first')).status,200);a.equal(f.trips,2);a.deepEqual((await raise({},'first')).data,{saved:true},'the reply was lost');
- a.deepEqual(await input(),harder);f.trips=0;a.deepEqual(await step(),{revision:1,quietUntil:'2026-03-18',refusals:0,refused:[uuid(7)],spares:[],grows:[],back:{changedOn:'2026-03-04',planRevision:2}});a.equal(f.trips,1);
+ a.deepEqual(await input(),harder);f.trips=0;a.deepEqual(await step(),{revision:1,quietUntil:'2026-03-18',refusals:0,refused:[uuid(7)],spares:[],grows:[],back:{changedOn:'2026-03-04',planRevision:2,workouts:['t1','t2']}});a.equal(f.trips,1);
  // The other profile neither sees nor uses it, and a copied record does not open there.
  a.equal(await step(f.two),undefined);a.equal((await back(2,1,f.two)).status,404);f.db.exec("INSERT INTO wellness_workout SELECT owner,'"+f.two+"',kind,id,month,revision,sealed FROM wellness_workout WHERE kind='workout-step'");a.equal((await f.get('/'+f.two+'/workouts')).status,503);f.db.exec("DELETE FROM wellness_workout WHERE profile='"+f.two+"'");
  a.equal((await back(2,2)).status,412);f.today='2026-03-10';a.equal((await back(2,1)).status,200);a.deepEqual(await input(),before);a.deepEqual([(await step()).back,(await step()).quietUntil],[null,'2026-03-24']);a.equal((await back(3,2)).status,412,'only once');

@@ -74,10 +74,10 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  const openPlan=(c:ApplicationContext,profile:string,row:Row)=>openAs<PlanContent>(c,profile,'workout-plan',row,value=>decodePlan(unpackPlan(value)));
  const readPlan=(c:ApplicationContext,profile:string,row:Row)=>openAs(c,profile,'workout-plan',row,value=>unpackPlan(value) as PlanContent|null);
  const openStep=async(c:ApplicationContext,profile:string,row:Row|undefined):Promise<WorkoutStep>=>row?(await openAs<WorkoutStep>(c,profile,'workout-step',row,decodeStep)).data:EMPTY_STEP;
- // The earlier plan is only looked for, not read: the browser never gets it.
- async function readStep(c:ApplicationContext,profile:string,row:Row):Promise<ReadStep>{
+ // The browser never gets the earlier plan, only which workouts of `plan` differ from it.
+ async function readStep(c:ApplicationContext,profile:string,row:Row,plan:PlanInput|null):Promise<ReadStep>{
   const {revision,data}=await openAs<WorkoutStep>(c,profile,'workout-step',row,value=>Array.isArray((value as Partial<WorkoutStep>|null)?.spares)?value as WorkoutStep:null);
-  return readStepOf(revision,data);
+  return readStepOf(revision,data,plan);
  }
  // The month beside a record is not authenticated, so it must agree with what is sealed.
  const openStairs=(c:ApplicationContext,profile:string,row:Row)=>openAs<readonly StairDay[]>(c,profile,'workout-stairs',row,(value,id)=>row.month===id?decodeStairs(id,value):null);
@@ -109,7 +109,7 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   // A read never writes, so it only says that a plan or spare exercises wait, and where the file is wrong.
   const raw=waits?waitingFile(String(file)):null,spares=isSpareFile(raw),made=waits?(spares?spareImport:waitingImport)(saved,raw,()=>crypto.randomUUID()):null;
   const waitingPictures=matched(saved,left!);
-  return {state:'ready',profileId:profile,plan:plan&&{revision:plan.revision,data:plan.data},exercises:saved,...(made?{[spares?'waitingSpares':'waiting']:{id:waiting as string,wrong:'wrong' in made?made.wrong:null}}:{}),...(steps![0]?{step:await readStep(c,profile,steps![0])}:{}),
+  return {state:'ready',profileId:profile,plan:plan&&{revision:plan.revision,data:plan.data},exercises:saved,...(made?{[spares?'waitingSpares':'waiting']:{id:waiting as string,wrong:'wrong' in made?made.wrong:null}}:{}),...(steps![0]?{step:await readStep(c,profile,steps![0],plan&&plan.data)}:{}),
    ...(pictures!.length?{pictures:pictures!.map(({id,revision})=>({exerciseId:id as string,revision:revision as number}))}:{}),...(waitingPictures.length?{waitingPictures}:{})};
  }
  // Null means that the profile or the pictures do not exist. The browser decodes them in full.

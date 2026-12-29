@@ -1,4 +1,4 @@
-const test=require('node:test'),a=require('node:assert/strict');
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {decodePlanInput,nextVersions}=require('../.build/apps/api/src/modules/health/workouts');
 const {EMPTY_STEP,grownTemplate,readStepOf}=require('../.build/apps/api/src/modules/health/workout-step');
 const rules=require('../.build/apps/web/src/modules/health/workout-harder'),model=require('../.build/apps/web/src/modules/health/workout-model');
@@ -11,7 +11,7 @@ const walk=line(9,1,60,60,{unit:'seconds',section:'warm-up'}),stairs=line(8,1,3,
 const template=(id,lines,more)=>({id,name:'Sample '+id,lines,circuits:[],steady:false,...more}),A=template('a',[walk,line(1,3,8,10),line(2,2,12,15),stairs,stretch]),B=template('b',[walk,line(3,3,8,12),line(4,5,15,15)]);
 const planOf=(more,since='2026-03-02')=>{const input={templates:[A,B],week:['a',null,'b',null,'a',null,'rest'],buildUp:null,...more};return {...input,versions:nextVersions(null,input,since)};};
 const spare=(n,group,part,quieterOf=null)=>({exerciseId:uuid(n),group,part,quieterOf}),SPARES=[spare(20,'cardio','whole'),spare(21,'cardio','whole',uuid(20)),spare(22,'strength','back'),spare(23,'strength','back'),spare(24,'strength','legs'),spare(25,'balance','legs'),spare(26,'mobility','hips'),spare(1,'strength','legs')];
-const library=[1,2,3,4,7,8,9,20,21,22,23,24,25,26].map(n=>entry(n,'Sample '+n)),step=more=>readStepOf(1,{...EMPTY_STEP,spares:SPARES,...more});
+const library=[1,2,3,4,7,8,9,20,21,22,23,24,25,26].map(n=>entry(n,'Sample '+n)),step=(more,plan=null)=>readStepOf(1,{...EMPTY_STEP,spares:SPARES,...more},plan);
 // Every planned day from the first Monday on, done as planned unless `skip` or `change` says otherwise.
 function history(plan,{from='2026-03-02',to=addDays(today,-1),skip=[],change=x=>x}={}){
  const all=[];for(let day=from,n=100;day<=to;day=addDays(day,1),n++){const own=model.plannedTemplate(plan,day);if(own&&!skip.includes(day))all.push({id:uuid(n),revision:1,data:change(model.completeSession(own,day,[]),all.length)});}
@@ -37,6 +37,8 @@ test('the question comes after enough time and workouts, and stays away whenever
  a.ok(ask({change:last(felt('fatigue'),3)}));
  // Quiet after "Not now" or a step, a build-up that goes on, another plan than the one that was done, and nothing left to offer.
  a.equal(ask({},{step:step({quietUntil:'2026-03-31'})}),null);a.ok(ask({},{step:step({quietUntil:today})}));
+ // Pain that was said but could not be stored.
+ const said=day=>rules.askNow(known({plan},history(plan)),false,day);a.equal(said(today),null);a.equal(said(addDays(today,-13)),null);a.ok(said(addDays(today,-14)));
  const stage=(weeks,mainSets)=>({weeks,mainSets,rounds:null,climbs:null,note:''}),built=weeks=>planOf({buildUp:{from:'2026-02-02',stages:[stage(weeks,3),stage(null,3)]}});a.ok(rules.askNow(known({plan:built(1)}),false));a.equal(rules.askNow(known({plan:built(40)}),false),null);
  a.equal(ask({},{plan:planOf({templates:[template('a',[line(1,4,8,10)]),template('b',[line(3,4,8,12)])]})}),null);
  const top=planOf({templates:[template('a',[line(1,5,15,15)]),template('b',[line(3,5,15,15)])]});a.equal(rules.askNow(known({plan:top,step:null}),false),null);a.ok(rules.askNow(known({plan:top}),false));
@@ -71,9 +73,12 @@ test('another exercise comes from the same group and part first, and a refused o
  const [extra]=slots.filter(x=>x.extra),plan=rules.harderPlan(setup,[],[rules.offerFor(setup,[],picks,extra)]),with1=known({plan:{...setup.plan,...plan}});a.equal(rules.weeklySets(plan),rules.weeklySets(setup.plan));a.ok(!rules.slotsFor(with1,[]).some(({key})=>key===extra.key));a.ok(decodePlanInput(plan));
 });
 test('the way back stands until the next workout begins, and later only while the plan is the same',()=>{
- const back={changedOn:'2026-03-29',planRevision:4},at=(more,sessions,begun=false)=>rules.canUndo({...known({step:step({back}),...more},sessions),planRevision:4,...more},begun),plan=planOf(),done=(day,own=plan.templates[0])=>({id:uuid(500),revision:1,data:model.completeSession(own,day,[])});
+ // The step changed workout a and left b alone. A build-up that ended before it counts with the numbers it had.
+ const before={templates:[template('a',[walk,line(1,2,8,10),line(2,2,12,15),stairs,stretch]),B],week:planOf().week,buildUp:null},back={changedOn:'2026-03-29',planRevision:4,plan:before},plan=planOf(),at=(more,sessions,begun=false)=>rules.canUndo({...known({step:step({back},plan),...more},sessions),planRevision:4,...more},begun),done=(day,own=plan.templates[0])=>({id:uuid(500),revision:1,data:model.completeSession(own,day,[])});
  a.equal(at({},history(plan,{to:'2026-03-28'})),true);a.equal(at({},[done(today)]),false);a.equal(at({},[],true),false);a.equal(at({planRevision:5},[]),false);
- // One of the same day counts only when it was done by the new plan.
+ const ended={from:'2026-01-05',stages:[{weeks:null,mainSets:5,rounds:null,climbs:null,note:''}]};a.deepEqual([before,{...before,templates:[A,template('b',[walk,line(3,2,8,12),line(4,2,15,15)])],buildUp:ended}].map(old=>step({back:{...back,plan:old}},old===before?plan:planOf({templates:[A,template('b',[walk,line(3,5,8,12),line(4,5,15,15)])]})).back.workouts),[['a'],['a']]);
+ // One of the same day counts only when it was done by the new plan, and never when the step left that workout alone.
+ a.equal(at({},[done('2026-03-29',B)]),true);a.equal(at({},[done('2026-03-30',B)]),false);
  a.equal(at({},[done('2026-03-29')]),false);a.equal(at({},[done('2026-03-29',template('a',[line(1,1,8,10)]))]),true);
 });
 test('a warm-up line gets longer by the week up to its cap, and a workout that was started never does',()=>{
@@ -86,4 +91,22 @@ test('a warm-up line gets longer by the week up to its cap, and a workout that w
  const shown=model.plannedTemplate(plan,'2026-03-16',grows);a.deepEqual(model.templateOn(plan,shown,'2026-03-16',grows),shown);a.equal(shown.lines[0].target.low,75);
  // The longer time does not count as another plan.
  const grown=history(plan,{change:session=>({...session,items:model.completeSession(model.plannedTemplate(plan,session.date,grows),session.date,[]).items})});a.ok(rules.askNow(known({plan,step:step({grows})},grown),false));
+});
+test('pain is stored when it is said and only once, and a harder plan keeps what another device refused',()=>{
+ const React=require('react'),ts=require('typescript'),{renderToStaticMarkup}=require('react-dom/server'),built='../.build/apps/web/src/modules/health/';
+ const source=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/health/WorkoutHarder.tsx'),'utf8'),{outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}});
+ const data={...known(),planRevision:3,grows:[]},sent=[],hurt=[],none=()=>null,client={write:async command=>{sent.push(command);return null;}};
+ // The sheet stands open at one stage with these answers and refusals, and what its buttons do is kept.
+ function open(stage,step,answers={}){
+  const press={},create=(type,props,...children)=>{if(type==='button')press[children.join('')]=props.onClick;if(type===Sheet)press.leave=props.onClose;return React.createElement(type,props,...children);},Sheet=({children})=>children;let texts=0,lists=0;
+  const useState=initial=>React.useState(initial===false?true:initial==='question'?stage:initial===''?++texts===3?answers.hurts??'':'':Array.isArray(initial)&&!initial.length?++lists===3?answers.here:[]:initial),loaded={exports:{}};
+  const stubs={react:{...React,default:{...React,createElement:create},createElement:create,useState,useEffect:run=>{run();}},'./WellnessForms':{blocked:()=>false,ConfirmDelete:none,WriteNotice:none,useCheckedSave:({write})=>write},'./ExercisePicture':{ExercisePicture:none},'./WorkoutParts':{Choices:none},'./WorkoutSheet':{Sheet}};
+  new Function('require','module','exports',outputText)(name=>name.endsWith('.css')?{}:stubs[name]??require(built+name),loaded,loaded.exports);
+  renderToStaticMarkup(React.createElement(loaded.exports.HarderPlan,{data:{...data,step},profileId:'one',client,write:{phase:'idle',notice:''},fresh:true,workouts:{hurt:(...x)=>hurt.push(x),hurtOn:none}}));return press;
+ }
+ open('question',step(),{hurts:'yes'})['Go on']();a.deepEqual([sent,hurt],[[{command:'rest-workout-step',profileId:'one',why:'hurts',expected:1}],[['one',today]]]);
+ open('hurts',step()).leave();a.equal(sent.length,1);
+ // Both ways out of the sheet send what is stored by now, and beside it what was refused here.
+ const now=step({refused:[uuid(24)]}),refused=[uuid(24),uuid(22)];open('choose',now,{here:[uuid(22)]})['Use this plan']();a.deepEqual([sent[1].command,sent[1].refused],['raise-workout-plan',refused]);
+ open('choose',now,{here:[uuid(22)]}).leave();a.deepEqual(sent[2],{command:'save-workout-refused',profileId:'one',refused,expected:1});open('choose',now,{here:[]}).leave();a.equal(sent.length,3);
 });

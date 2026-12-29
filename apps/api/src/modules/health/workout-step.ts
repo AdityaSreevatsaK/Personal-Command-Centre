@@ -3,7 +3,7 @@
 // earlier release has to go on reading them. Pure functions: no storage, network or logging.
 import {date,opaque,shift} from './domain';
 import {exact} from './wellness';
-import {decodeExercise,decodePlanInput,entries,expectedRevision,list,located,Misplaced,nameKey,planExerciseImport,randomId,RIGHT_EXERCISE,validExerciseId,whole,WORKOUT_LIMITS,type Exercise,type FileFault,type PlanInput,type Saved,type Template} from './workouts';
+import {decodeExercise,decodePlanInput,entries,expectedRevision,list,located,Misplaced,nameKey,planExerciseImport,randomId,resolveTemplate,RIGHT_EXERCISE,validExerciseId,whole,WORKOUT_LIMITS,type Exercise,type FileFault,type PlanInput,type Saved,type Template} from './workouts';
 export const SPARE_GROUPS=['strength','hold','cardio','balance','mobility'] as const;
 export type SpareGroup=typeof SPARE_GROUPS[number];
 export const BODY_PARTS=['legs','hips','chest','back','shoulders','arms','core','whole'] as const;
@@ -17,8 +17,9 @@ export type Grow=Readonly<{exerciseId:string;from:string;addS:number;everyWeeks:
 export type WayBack=Readonly<{changedOn:string;planRevision:number;plan:PlanInput}>;
 // `quietUntil` is the first day on which the app may ask again, and `refusals` how often it heard "Not now" since the last step.
 export type WorkoutStep=Readonly<{quietUntil:string|null;refusals:number;refused:readonly string[];back:WayBack|null;spares:readonly Spare[];grows:readonly Grow[]}>;
-// What the browser gets. The earlier plan stays on the server, which is the only one that puts it back.
-export type ReadStep=Omit<WorkoutStep,'back'>&Readonly<{revision:number;back:Omit<WayBack,'plan'>|null}>;
+// What the browser gets. The earlier plan stays on the server, which is the only one that puts it back. `workouts` are
+// the ids of those that the step changed.
+export type ReadStep=Omit<WorkoutStep,'back'>&Readonly<{revision:number;back:Omit<WayBack,'plan'>&Readonly<{workouts:readonly string[]}>|null}>;
 export type StepCommand=
  // Saves a harder plan together with the way back. `expected` is the revision of the plan, `stepExpected` that of the step record, or zero.
  |Readonly<{command:'raise-workout-plan';profileId:string;plan:PlanInput;refused:readonly string[];expected:number;stepExpected:number}>
@@ -69,10 +70,19 @@ export function decodeStep(v:unknown):WorkoutStep|null{
 }
 export function decodeReadStep(v:unknown):ReadStep|null{
  if(!exact(v,['revision',...STEP])||!whole(v.revision,1,Number.MAX_SAFE_INTEGER))return null;
- const others=decodeOthers(v),back=v.back===null?null:exact(v.back,['changedOn','planRevision'])?changed(v.back):undefined;
- return others&&(back!==undefined&&(v.back===null||back))?Object.freeze({revision:v.revision,...others,back}):null;
+ const others=decodeOthers(v);if(!others)return null;
+ if(v.back===null)return Object.freeze({revision:v.revision,...others,back:null});
+ const own=exact(v.back,['changedOn','planRevision','workouts'])?changed(v.back):null,workouts=own&&list((v.back as Record<string,unknown>).workouts,WORKOUT_LIMITS.templates,x=>opaque(x)?x:null);
+ return own&&workouts?Object.freeze({revision:v.revision,...others,back:Object.freeze({...own,workouts})}):null;
 }
-export const readStepOf=(revision:number,{back,...others}:WorkoutStep):ReadStep=>({revision,...others,back:back&&{changedOn:back.changedOn,planRevision:back.planRevision}});
+// Compared as they were asked for on the day of the step, because it writes the numbers of a build-up into the plan.
+const asked=(plan:PlanInput,template:Template,day:string)=>JSON.stringify(resolveTemplate(plan,template,day).lines.map(({exerciseId,target:{sets,low,high,loadG}})=>[exerciseId,sets,low,high,loadG]));
+function changedWorkouts({changedOn,plan:before}:WayBack,now:PlanInput):readonly string[]{
+ const old=new Map(before.templates.map(template=>[template.id,asked(before,template,changedOn)]));
+ return now.templates.filter(template=>old.get(template.id)!==asked(now,template,changedOn)).map(({id})=>id);
+}
+// `plan` is the one of now. The way back only counts while it is still the plan that the step made.
+export const readStepOf=(revision:number,{back,...others}:WorkoutStep,plan:PlanInput|null):ReadStep=>({revision,...others,back:back&&{changedOn:back.changedOn,planRevision:back.planRevision,workouts:plan?changedWorkouts(back,plan):[]}});
 const later=(a:string|null,b:string)=>a!==null&&a>b?a:b;
 // The step record after each thing that a person can say. Each only ever makes the app quieter.
 export const rested=(step:WorkoutStep,why:RestReason,today:string):WorkoutStep=>why==='hurts'?{...step,quietUntil:later(step.quietUntil,shift(today,QUIET_DAYS.first))}
