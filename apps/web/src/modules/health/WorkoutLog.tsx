@@ -1,7 +1,7 @@
 // The page of a running workout, and of correcting a saved one: one exercise fills the screen, and everything that
 // is needed less often is in one menu. A planned number only fills the box: a set is done when the person presses
 // its button, or says at the end that the rest was done as planned.
-import React,{useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {setCounts,WORKOUT_LIMITS,type Circuit,type Exercise,type Saved,type Session,type SessionItem} from '../../../../api/src/modules/health/workouts';
 import {goBack} from '../workspace/PageBar';
 import {useRouteFocus} from '../workspace/route-focus';
@@ -9,7 +9,7 @@ import {plainWorkspaceClick} from '../workspace/workspace-navigation';
 import {ExercisePicture,PictureAhead} from './ExercisePicture';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
 import {ConfirmDelete} from './WellnessForms';
-import {addExercise,addSet,amountText,clearSet,confirmSet,differences,discomfortText,doneText,dropSet,editItem,endItem,FELT,finishSession,itemStatus,lastTime,loadInput,nextItem,openSet,openSets,plural,repeatedDiscomfort,replacement,resumeItem,setsText,shortDate,STATUS,swapExercise,typedLoad,UNIT_NAMES,usualLoad,wholeNumber} from './workout-model';
+import {addExercise,addSet,amountText,clearSet,confirmSet,differences,discomfortText,doneText,dropSet,editItem,endItem,FELT,finishSession,itemStatus,lastTime,loadInput,nextItem,openSet,openSets,plural,repeatedDiscomfort,replacement,resumeItem,setsText,shortDate,STATUS,swapExercise,typedLoad,UNIT_NAMES,usualAmount,usualLoad,wholeNumber} from './workout-model';
 import {briefTarget,unitText} from './workout-brief';
 import {clockIsLong,oddMinutes,oddSet} from './workout-outliers';
 import {createPress} from './workout-press';
@@ -22,7 +22,7 @@ import {Choices,Shape} from './WorkoutParts';
 import {DiscomfortPanel,FinishPanel,PickPanel,type Choice} from './WorkoutPanels';
 import {SaveLine,SaveSign} from './WorkoutSaving';
 import {Icon,Sheet,type IconName} from './WorkoutSheet';
-import type {TimedSet} from './workout-timer';
+import {waterDue,type TimedSet} from './workout-timer';
 import {Ring,SetRing,TimerChip,TimerScreen,TimerSheet,useWorkoutTimer} from './WorkoutTimer';
 import {isNeedless,isOver,worthStoring,type SessionKeeper,type WorkoutsClient} from './workouts-client';
 import './workout-mode.css';
@@ -34,6 +34,9 @@ const CLOCK_MINUTES=6*60;
 const minutesSince=(from:number)=>Math.max(0,Math.floor((Date.now()-from)/60000));
 // Where the last workout was left, so that going back to it opens the same exercise. In memory only.
 let left:Readonly<{opening:string;at:number}>|null=null;
+// When a few sips of water were last ticked off, so that going back to the workout does not ask again. In memory only.
+let sips:Readonly<{opening:string;at:number}>|null=null;
+const WATER='Time for a few sips of water';
 const firstOpen=(session:Session|null)=>Math.max(0,session?.items.findIndex(item=>openSet(item)>=0)??0);
 // The exercise whose set the stopwatch is for, or -1 once that set is no longer there to be timed.
 function timedAt({items}:Session,{item,exerciseId,set}:TimedSet):number{
@@ -46,27 +49,28 @@ function Ticking({text}:{text:()=>string}){
  useEffect(()=>{if(!active)return;tick(n=>n+1);const timer=setInterval(()=>tick(n=>n+1),1000);return()=>clearInterval(timer);},[active]);
  return <>{text()}</>;
 }
-// One round mark for each set. A saved one can be corrected, and a skipped one put back.
-function SetMarks({item,at,onChange,onBack}:{item:SessionItem;at:number;onChange:(at:number)=>void;onBack:(at:number)=>void}){
+// One round mark for each set, and a plus for one more. A saved one can be corrected, and a skipped one put back.
+function SetMarks({item,at,onChange,onBack,onAdd}:{item:SessionItem;at:number;onChange:(at:number)=>void;onBack:(at:number)=>void;onAdd:(()=>void)|null}){
  return <ol className="wk-plain wk-marks">{item.sets.map((set,i)=>{
   const now=i===at,name='Set '+(i+1),kind=set.state==='open'&&item.ended?'none':set.state;
   return <li key={i}>{set.state==='done'?<button type="button" data-kind="done" data-now={now||undefined} aria-label={'Change set '+(i+1)+': '+amountText(set.value!,set.loadG,item)} aria-pressed={now} onClick={()=>onChange(i)}><Icon name="tick" size={22}/></button>
    :set.state==='skipped'&&!item.ended?<button type="button" data-kind="skipped" aria-label={'Put back set '+(i+1)} onClick={()=>onBack(i)}>–</button>
-   :<span data-kind={kind} data-now={now||undefined} aria-current={now?'step':undefined}><span aria-hidden="true">{kind==='open'?i+1:'–'}</span><span className="wellness-hidden">{name}{kind==='open'?now?', now':'':', not done'}</span></span>}</li>;})}</ol>;
+   :<span data-kind={kind} data-now={now||undefined} aria-current={now?'step':undefined}><span aria-hidden="true">{kind==='open'?i+1:'–'}</span><span className="wellness-hidden">{name}{kind==='open'?now?', now':'':', not done'}</span></span>}</li>;})}{onAdd&&<li><button type="button" data-kind="add" aria-label="Add a set" onClick={onAdd}>+</button></li>}</ol>;
 }
-// A large number with a minus and a plus, that can also be typed. In a ring the two stand at its sides.
-function Amount({name,label,unit,value,step,wide=false,ring=false,onChange}:{name:string;label:string;unit:string;value:string;step:number;wide?:boolean;ring?:boolean;onChange:(value:string)=>void}){
+// A large number with a minus and a plus, that can also be typed. In a ring the two stand at its sides. Enter presses
+// the main button, unless `onEnter` takes its place.
+function Amount({name,label,unit,value,step,wide=false,ring=false,onEnter=null,onChange}:{name:string;label:string;unit:string;value:string;step:number;wide?:boolean;ring?:boolean;onEnter?:(()=>void)|null;onChange:(value:string)=>void}){
  const move=(by:number)=>{const next=Math.max(0,Math.round(((Number(value.replace(',','.'))||0)+by)*1000)/1000);onChange(wide&&next===0?'':String(next));};
- const input=<input data-field={name} aria-label={label} data-long={value.length>3?value.length>4?'2':'1':undefined} placeholder={wide?'0':undefined} inputMode={wide?'decimal':'numeric'} enterKeyHint="done" maxLength={wide?7:4} autoComplete="off" value={value} onFocus={event=>{if(ring)onChange(value);event.target.select();}} onChange={event=>onChange(event.target.value)}/>;
+ const input=<input data-field={name} aria-label={label} data-long={value.length>3?value.length>4?'2':'1':undefined} placeholder={wide?'0':undefined} inputMode={wide?'decimal':'numeric'} enterKeyHint="done" maxLength={wide?7:4} autoComplete="off" value={value} onFocus={event=>event.target.select()} onKeyDown={event=>{if(onEnter&&event.key==='Enter'){event.preventDefault();onEnter();}}} onChange={event=>onChange(event.target.value)}/>;
  return <div className={ring?'wk-amount wk-amount-ring':'wk-amount'} role="group" aria-label={label}><button type="button" aria-label={'Less, '+label.toLowerCase()} onClick={()=>move(-step)}>−</button>
   {ring?<Ring part={0}>{input}<small aria-hidden="true">{unit}</small></Ring>:<>{input}<small aria-hidden="true">{unit}</small></>}<button type="button" aria-label={'More, '+label.toLowerCase()} onClick={()=>move(step)}>+</button></div>;
 }
-// The way out and how far the workout is. `leave` is asked first and says whether it led away itself; otherwise this
+// The way out and how many exercises are over. `leave` is asked first and says whether it led away itself; otherwise this
 // does what the phone's own Back does, and that comes to the list when there is nothing before it.
-function Top({session,current,auto,listHref,leave,children}:{session:Session;current:number;auto:boolean;listHref:string;leave?:()=>boolean;children?:ReactNode}){
- const close=(event:React.MouseEvent<HTMLAnchorElement>)=>{if(plainWorkspaceClick(event)&&(leave?.()||goBack()))event.preventDefault();},{items}=session;
+function Top({session,auto,listHref,leave,children}:{session:Session;auto:boolean;listHref:string;leave?:()=>boolean;children?:ReactNode}){
+ const close=(event:React.MouseEvent<HTMLAnchorElement>)=>{if(plainWorkspaceClick(event)&&(leave?.()||goBack()))event.preventDefault();},total=session.items.length,over=session.items.filter((_,i)=>['done','part','swapped','skipped','stopped'].includes(itemStatus(session,i,true))).length;
  return <header className="wk-top"><a className="wk-x" href={listHref} aria-label="Back" onClick={close}><Icon name="close"/></a><h1 className="wellness-hidden">{(auto?'':'Editing: ')+session.name}</h1>
-  <div className="wk-steps" role="img" aria-label={items.length?'Exercise '+(current+1)+' of '+items.length:'No exercises yet'} data-many={items.length>24||undefined}>{items.map((_,i)=><i key={i} data-kind={i===current?'now':['done','part','swapped','skipped','stopped'].includes(itemStatus(session,i,true))?'done':undefined}/>)}</div>{children}<div className="ws-connection-place"/></header>;
+  <div className="wk-of">{total>0&&<p><span aria-hidden="true"><b>{over}</b>/{total}</span><span className="wellness-hidden">{over} of {plural(total,'exercise')} done</span></p>}</div>{children}<div className="ws-connection-place"/></header>;
 }
 const progress=({done,planned,extra}:ReturnType<typeof setCounts>)=>planned?done+' of '+plural(planned,'set')+(extra?', '+extra+' extra':''):plural(extra,'set');
 type Props=Choice&{keeper:SessionKeeper;workouts:WorkoutsClient;listHref:string;auto:boolean;sessions:readonly Saved<Session>[];today:string;finish:boolean;onLeave:(notice:string)=>void};
@@ -76,7 +80,12 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  const [aside,setAside]=useState(false),[removing,setRemoving]=useState<number|null>(null),[error,setError]=useState(''),[said,setSaid]=useState('');
  const {odd,withdraw,asks}=useOddQuestion(),[press]=useState(()=>createPress()),page=useRef<HTMLDivElement>(null),dock=useRef<HTMLFormElement>(null),main=useRef<HTMLButtonElement>(null),refocus=useRef(false),shown=useRef(''),clock=useWorkoutTimer(keeper.opening,workouts),{timer}=clock,circuit=timer?.kind==='circuit'?timer:null,timed=!aside&&(timer?.kind==='rest'||timer?.kind==='free');
  // Another version of the workout may hold fewer exercises.
- const current=Math.min(chosen,Math.max(0,(session?.items.length??0)-1)),ended=auto&&session?.status==='finished',screen=ended?'end':circuit?circuit.ended?'finished circuit':'circuit':timed?'timer':'item '+current,place=screen+' '+(panel?.kind??'');
+ const current=Math.min(chosen,Math.max(0,(session?.items.length??0)-1)),ended=auto&&session?.status==='finished',screen=ended?'end':circuit?circuit.ended?'finished circuit':'circuit':timed?'timer':'item '+current;
+ const ticking=auto&&session&&session.startedAtMs!==null&&minutesSince(session.startedAtMs)<CLOCK_MINUTES?session.startedAtMs:null;
+ // Water is offered only as a screen or a set comes up, never in the middle of one, and not while something is timed.
+ const [sipped,setSipped]=useState(()=>sips?.opening===keeper.opening?sips.at:0),turn=session?.items[current]?openSet(session.items[current]!):-1,thirsty=useMemo(()=>ticking!==null&&waterDue(ticking,sipped,Date.now()),[screen,turn,sipped]);
+ const water=thirsty&&!ended&&turn>=0&&(!timer||timer.kind==='rest'||timer.owner!==null&&timer.ended);
+ const place=[screen,panel?.kind,timer?.owner&&(timer.ended?'stopped':'timed'),water].join(' ');
  // What has just come onto the screen can lie where the press before it was.
  useLayoutEffect(()=>press.drawn(),[place]);
  useEffect(()=>{if(shown.current===screen)return;shown.current=screen;page.current?.querySelector<HTMLElement>('h2[tabindex]')?.focus({preventScroll:true});window.scrollTo(0,0);},[screen]);
@@ -88,19 +97,19 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  useEffect(()=>{if(pointless)clock.timers.stop();},[pointless]);
  useEffect(()=>setAside(false),[timer?.kind]);
  // The pressed button may be gone after a change. The focus then goes to the main one, never to the top of the page.
- useEffect(()=>{if(!refocus.current)return;refocus.current=false;const {activeElement}=document;if(!activeElement||activeElement===document.body)main.current?.focus({preventScroll:true});});
+ useEffect(()=>{if(!refocus.current)return;refocus.current=false;const {activeElement}=document;if(!activeElement||activeElement===document.body)(main.current??page.current?.querySelector<HTMLElement>('h2[tabindex]'))?.focus({preventScroll:true});});
  // Once a deletion is stored there is nothing left to log, so the only way out is to leave. An end stays to be seen,
  // unless it was stored while another page was drawn.
  const over=isOver(keeper)||!session&&phase==='idle'&&!keeper.unsaved(),gone=over&&(!session||!active),[wasStored]=useState(stored.revision>0||keeper.unsaved());
  useEffect(()=>{if(gone)onLeave(session?'Workout saved.':isNeedless(keeper)?'This workout was saved already on another device, so nothing was added.':wasStored?'Workout deleted.':'Closed without saving.');},[gone]);
  if(gone)return null;
  // Always at the same place, because a screen reader says only what changes in a line that is there already.
- const heard=<><p className="wellness-hidden" role="status">{said}</p><p className="wellness-hidden" role="status">{clock.said}</p></>;
+ const heard=<><p className="wellness-hidden" role="status">{said}</p><p className="wellness-hidden" role="status">{clock.said}</p><p className="wellness-hidden" role="status">{water?WATER:''}</p></>;
  const live=(children:ReactNode)=><div ref={page} className="wk-live wk-look" onClickCapture={event=>{if(press.early(event,(event.target as Element).closest('.wk-amount')!==null)){event.preventDefault();event.stopPropagation();}}}>{heard}{children}<Moves page={page} screen={screen} at={current}/></div>;
  const go=(at:number)=>{setCurrent(at);setEditing(null);setTyped(null);setRemoving(null);setError('');withdraw();};
  const sign=<SaveSign keeper={keeper} what="This workout" describe={other=>other?setsText(other)+(other.status==='finished'?', finished':''):'deleted'} differs={(there,here)=>there&&here?differences(there,here):[]} onOther={other=>{setPanel(null);go(firstOpen(other));}}/>;
  if(!session)return live(<div className="wk-screen wk-glow"><header className="wk-top"><a className="wk-x" href={listHref} aria-label="Back" onClick={event=>{if(plainWorkspaceClick(event)&&goBack())event.preventDefault();}}><Icon name="close"/></a><div className="ws-connection-place"/></header><div className="wk-signs">{sign}</div><div className="wk-screen-in"><h2 tabIndex={-1}>Deleting the workout</h2><SaveLine keeper={keeper}/></div></div>);
- const item=session.items[current],{items}=session,counts=setCounts(session),ticking=auto&&session.startedAtMs!==null&&minutesSince(session.startedAtMs)<CLOCK_MINUTES?session.startedAtMs:null;
+ const item=session.items[current],{items}=session,counts=setCounts(session);
  const change=(next:Session,pause=0)=>keeper.change(next,pause);
  // No timer while a saved workout is corrected, or while one of another day is filled in.
  const timing=auto&&(ticking!==null||session.date===today);
@@ -117,16 +126,16 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  const leaveEdit=()=>{if(auto||phase==='saving'||phase==='waiting')return false;if(keeper.unsaved())setPanel({kind:'drop'});else onLeave('');return true;};
  const finishing=(ended||panel?.kind==='finish')&&<FinishPanel keeper={keeper} session={session} sessions={sessions} auto={auto} clockMinutes={clockMinutes()} sign={sign} onBack={shut} onLeave={onLeave}/>;
  if(ended)return live(finishing);
- const top=(menu:boolean)=><Top session={session} current={current} auto={auto} listHref={listHref} leave={leaveEdit}>{!auto&&<button type="button" className="wk-chip wk-save" onClick={finishUp}>Save</button>}{menu&&<button type="button" className="wk-x" aria-label="Menu" aria-haspopup="dialog" onClick={()=>open({kind:'menu'})}><Icon name="more"/></button>}</Top>;
+ const top=(menu:boolean)=><Top session={session} auto={auto} listHref={listHref} leave={leaveEdit}>{!auto&&<button type="button" className="wk-chip wk-save" onClick={finishUp}>Save</button>}{menu&&<button type="button" className="wk-x" aria-label="Menu" aria-haspopup="dialog" onClick={()=>open({kind:'menu'})}><Icon name="more"/></button>}</Top>;
  // How to do an exercise belongs to the person's own list. A workout keeps only its name.
  const known=(id:string)=>library?.find(x=>x.id===id)?.data;
  const stage=(at:number)=>{const {exerciseId,name}=items[at]!,video=known(exerciseId)?.video;return <div className="wk-stage"><ExercisePicture exerciseId={exerciseId} name={name} size="stage"/><span className="wk-veil"/><button type="button" className="wk-how" tabIndex={-1} aria-hidden="true" onClick={()=>open({kind:'how',at})}/>{video&&<a className="wk-chip wk-video" href={video} target="_blank" rel="noopener noreferrer" aria-label={'Watch '+name+' on YouTube, in a new tab'}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>Video</a>}</div>;};
  const act=(next:Session,text:string)=>{change(next);settle();setSaid(text);},settle=()=>{refocus.current=true;setEditing(null);setTyped(null);setError('');withdraw();};
  const at=item?editing??openSet(item):-1,set=item?.sets[at],closing=openSets(session)===0;
- const owner:TimedSet|null=item&&set?{item:current,exerciseId:item.exerciseId,name:item.name,set:at}:null,holding=timer?.kind==='hold'&&owned===current&&editing===null,pacing=timer?.kind==='pace'&&owned===current&&editing===null;
+ const owner:TimedSet|null=item&&set?{item:current,exerciseId:item.exerciseId,name:item.name,set:at}:null,own=timer?.owner&&owned===current&&editing===null?timer:null,running=own!==null&&!own.ended;
  // One Start for the whole circuit. It leads through the sets that are still open.
  const courseOf=({id}:Circuit)=>timing?circuitCourse(session,id):[],begin=(course:ReturnType<typeof circuitCourse>)=>{open(null);setAside(false);clock.circuit(course);};
- const guide=item?.pace&&owner&&timing&&editing===null&&item.unit==='reps'?()=>{open(null);clock.pace(owner,paceCourse(item.pace!,item.target.high));}:null;
+ const guide=item?.pace&&owner&&timing&&editing===null&&item.unit==='reps'?()=>{open(null);clock.pace(owner,paceCourse(item.pace!,Math.max(item.target.high,usualAmount(item))));}:null;
  // Each has a key, so that one that opens from another starts at its top, with the focus on its title.
  const sheet=():ReactNode=>{
   if(!panel)return null;
@@ -149,26 +158,28 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
    ...(!item?[]:[...(free&&more?[['swap','Swap',()=>open({kind:'swap'})]]:[]),
     item.ended?['back','Put back',act(resumeItem(session,current),item.name+' put back')]:free&&['forward',item.sets.some(x=>x.state==='done')?'Stop here':'Skip exercise',act(endItem(session,current),item.name+' ended')],
     set&&editing===null&&(set.planned?['skip','Skip set',act(clearSet(session,current,at,'skipped'),'Set '+(at+1)+' skipped')]:['skip','Remove set',act(dropSet(session,current,at),'Set removed')]),
-    !item.ended&&item.sets.length<WORKOUT_LIMITS.sets&&['add','Add a set',act(addSet(session,current),'Set '+(item.sets.length+1)+' added')],
     ['note','Note',()=>open({kind:'note'}),item.note!==''||item.effort!==''||item.discomfort.length>0],
     item.discomfort.length<WORKOUT_LIMITS.discomfort&&['hurt','Something hurts',()=>open({kind:'hurt',at:item.discomfort.length})]]),
    timing&&['timer','Timer',()=>open({kind:'timer'})],['finish',auto?'Finish':'Save workout',finishUp]].filter(Boolean) as unknown as readonly Tile[];
  };
- const signs=<div className="wk-signs">{sign}{(!auto||session.date!==today)&&<span className="wk-chip wk-flat">{shortDate(session.date)}</span>}{!circuit&&!timed&&timer&&!holding&&!pacing&&<TimerChip timers={clock.timers} name={timer.kind==='rest'?'Rest':timer.owner?.name??'Timer'} onOpen={()=>{if(timer.owner)go(owned);else setAside(false);}}/>}</div>;
+ const signs=<div className="wk-signs">{sign}{(!auto||session.date!==today)&&<span className="wk-chip wk-flat">{shortDate(session.date)}</span>}{!circuit&&!timed&&timer&&!own&&<TimerChip timers={clock.timers} name={timer.kind==='rest'?'Rest':timer.owner?.name??'Timer'} onOpen={()=>{if(timer.owner)go(owned);else setAside(false);}}/>}
+  {water&&<div className="wk-chip wk-water"><span>{WATER}</span><button type="button" aria-label="Done, water" onClick={()=>{const at=Date.now();sips={opening:keeper.opening,at};setSipped(at);refocus.current=true;}}>Done</button></div>}</div>;
  if(circuit)return live(<><div className={circuit.ended?'wk-screen wk-glow':'wk-screen'}>{top(!circuit.ended)}{signs}<CircuitScreen page={page} clock={clock} session={session} main={main} stage={stage} onHow={at=>open({kind:'how',at})} onTurn={()=>{if(!panel)press.drawn();}} onClose={once(clock.timers.stop)} onLog={offers=>once(()=>{
    const next=logOffered(session,offers),after=nextItem(next,offers[0]!.item-1);change(next);clock.timers.stop();if(after>=0)go(after);setSaid(plural(offers.length,'set')+' logged');})()}/></div>{panel?.kind==='menu'?<TimerSheet clock={clock} onClose={shut}/>:sheet()}</>);
  if(timed)return live(<><div className="wk-screen wk-glow">{top(true)}{signs}<div className="wk-rest-page"><TimerScreen clock={clock} after={item&&<button type="button" className="wk-item wk-next" onClick={()=>setAside(true)}><ExercisePicture exerciseId={item.exerciseId} name={item.name} size="row"/><span><small>{timer.kind==='rest'?'Next':'Back to'}</small><b>{item.name}</b></span><em>{set&&at>0?'Set '+(at+1)+' of '+item.sets.length:briefTarget(item)}</em></button>}/>{item&&<PictureAhead key={item.exerciseId} exerciseId={item.exerciseId}/>}</div></div>{sheet()}</>);
  if(!item)return live(<><div className="wk-screen wk-glow">{top(true)}{signs}<div className="wk-screen-in"><h2 tabIndex={-1}>What will you do first?</h2><div className="wk-foot"><button type="button" className="wk-do" onClick={()=>open({kind:'add'})}>Add an exercise</button></div></div></div>{sheet()}</>);
  const last=lastTime(sessions,item.exerciseId,session.date),seen=repeatedDiscomfort(sessions,item.exerciseId,session.date),next=nextItem(session,current),usualRest=restAfter(session,item),instead=replacement(session,current);
- // The box starts from the low end of the target. It holds only what is typed until the set is confirmed.
+ // The box starts from the low end of the target, or from more when the set before was more. It holds only what is typed until the set is confirmed.
  // The weight is that of the set before, also when that one was done without. Once the guide of slow reps has
- // counted further than the number proposed, that is what was reached.
+ // counted further than the number proposed, that is what was reached. A stopwatch that stands still gives its seconds,
+ // so they are seen before they can be logged.
  const id=current+' '+at+(editing===null?'':' change'),load=editing!==null?set?.loadG??null:usualLoad(item),mine=typed?.id===id?typed:null;
- const reps=clock.reached&&timedAt(session,clock.reached.owner)===current&&clock.reached.owner.set===at?clock.reached.reps:0;
- const box:Box={id,value:String(Math.max(set?.value??item.target.low,reps)),load:loadInput(load),weighted:item.load==='weight'||load!==null,...mine};
+ const reps=clock.reached&&timedAt(session,clock.reached.owner)===current&&clock.reached.owner.set===at?clock.reached.reps:0,stoodAt=own?.kind==='hold'&&own.ended?Math.floor(own.kept/1000):0;
+ const box:Box={id,value:String(stoodAt||Math.max(set?.value??usualAmount(item),reps)),load:loadInput(load),weighted:item.load==='weight'||load!==null,...mine};
  const type=(more:Partial<Box>)=>{setTyped({...mine,id,...more});setError('');withdraw();};
+ const wrong=(text:string,field:string)=>{setError(text);dock.current?.querySelector<HTMLInputElement>('[data-field='+field+']')?.focus();};
  function log(sure:boolean){
-  const value=wholeNumber(box.value,1,WORKOUT_LIMITS.amount),load=typedLoad(box.load,WORKOUT_LIMITS.loadG),wrong=(text:string,field:string)=>{setError(text);dock.current?.querySelector<HTMLInputElement>('[data-field='+field+']')?.focus();};
+  const value=wholeNumber(box.value,1,WORKOUT_LIMITS.amount),load=typedLoad(box.load,WORKOUT_LIMITS.loadG);
   if(value===null){wrong('Enter a whole number of 1 or more.','value');return;}
   if(load===undefined){wrong('Enter the weight in kg, for example 7.5.','load');return;}
   if(!sure&&asks(oddSet(item!,last?.item??null,value,load,{value:'value',load:'load'})))return;
@@ -178,24 +189,31 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
   if(timing&&!correcting){if(after>=0&&usualRest!==0){setAside(false);clock.rest(usualRest);}else if(timer?.kind==='rest'||timer?.kind==='pace')clock.timers.stop();}
   setSaid(item!.name+', set '+(at+1)+' logged: '+amountText(value,load,item!));
  }
- // What a stopwatch counted only fills the box of its set, so it is seen before it can be logged. Less than a second is no time at all.
- const counted=()=>{const seconds=Math.min(clock.timers.stop(),WORKOUT_LIMITS.amount);if(seconds>0)type({value:String(seconds)});setSaid('Stopped at '+plural(seconds,'second'));refocus.current=true;};
- // A set counted in seconds starts its stopwatch, and one of a circuit the whole circuit. Once a number is there, it is logged.
- const seconds=item.unit==='seconds',circuitHere=session.circuits.find(({id})=>id===item.circuit),course=circuitHere?courseOf(circuitHere):[],ready=!!set&&editing===null&&mine?.value===undefined&&timing&&seconds;
- const [word,step]:readonly [string,()=>void]=holding?['Stop',counted]:pacing?['Stop',()=>{clock.timers.stop();refocus.current=true;}]:!set?closing||next<0?[auto?'Finish':'Save workout',finishUp]:['Next',()=>go(next)]:editing!==null?['Save',()=>log(false)]
-  :ready&&course.length?['Start circuit',()=>begin(course)]:ready&&owner?['Start',()=>{setAside(false);clock.hold(owner,item.target.low);}]:['Done',()=>log(false)];
+ // The number typed is the length that the stopwatch runs. From then on the box shows what is counted.
+ const count=(go:()=>void)=>{if(mine){const {value:_,...others}=mine;setTyped(others);}setError('');withdraw();go();},resume=()=>count(clock.resume);
+ const start=()=>{const length=wholeNumber(box.value,1,WORKOUT_LIMITS.amount);if(length===null){wrong('Enter a whole number of 1 or more.','value');return;}setAside(false);count(()=>clock.hold(owner!,length));};
+ // Less than a second is no time at all.
+ const halt=()=>{const {timers}=clock,none=timers.elapsed()<1000;if(none)timers.stop();else timers.end();setSaid(none||own?.kind==='pace'?'Stopped':'Stopped at '+plural(Math.floor(timers.elapsed()/1000),'second'));refocus.current=true;};
+ // A set counted in seconds starts its stopwatch, and one of a circuit the whole circuit, which has its own times. So
+ // once a number is typed there, it is logged.
+ const seconds=item.unit==='seconds',circuitHere=session.circuits.find(({id})=>id===item.circuit),course=circuitHere?courseOf(circuitHere):[],ready=!!set&&editing===null&&!own&&timing&&seconds&&(!course.length||mine?.value===undefined);
+ const [word,step]:readonly [string,()=>void]=running?['Stop',halt]:!set?closing||next<0?[auto?'Finish':'Save workout',finishUp]:['Next',()=>go(next)]:editing!==null?['Save',()=>log(false)]
+  :ready&&course.length?['Start circuit',()=>begin(course)]:ready&&owner?['Start',start]:['Done',()=>log(false)];
  return live(<><div className="wk-screen">{top(true)}{signs}{stage(current)}
-  <form ref={dock} className="wk-body" data-ring={set&&(seconds||pacing)||undefined} aria-label={set?(editing===null?'Log':'Change')+' set '+(at+1)+', '+item.name:item.name} onSubmit={event=>{event.preventDefault();once(step)();}}>
+  <form ref={dock} className="wk-body" data-ring={set&&(seconds||running)||undefined} aria-label={set?(editing===null?'Log':'Change')+' set '+(at+1)+', '+item.name:item.name} onSubmit={event=>{event.preventDefault();once(step)();}}>
    <h2 tabIndex={-1}><button type="button" className="wk-name" aria-label={item.name+', how to do it'} onClick={()=>open({kind:'how',at:current})}><span>{item.name}</span></button></h2>
+   {item.lineNote&&<p className="wk-then wk-aside">{item.lineNote}</p>}
    {circuitHere&&<p className="wk-dots">{circuitHere.name} · {plural(circuitHere.rounds,'round')}{!ready&&editing===null&&course.length>0&&<button type="button" className="wk-chip" onClick={()=>begin(course)}>Start circuit</button>}</p>}
    {seen&&<button type="button" className="wk-chip wk-care-sign" onClick={()=>open({kind:'how',at:current})}><Icon name="hurt" size={16}/>Take care: {seen.places}</button>}
-   <SetMarks item={item} at={at} onChange={i=>{if(editing===i){settle();return;}settle();setEditing(i);}} onBack={i=>act(clearSet(session,current,i,'open'),'Set '+(i+1)+' put back')}/>
+   <SetMarks item={item} at={at} onChange={i=>{if(editing===i){settle();return;}settle();setEditing(i);}} onBack={i=>act(clearSet(session,current,i,'open'),'Set '+(i+1)+' put back')}
+    onAdd={!item.ended&&item.sets.length<WORKOUT_LIMITS.sets?once(()=>{change(addSet(session,current));setSaid('Set '+(item.sets.length+1)+' added');refocus.current=true;}):null}/>
    {!set&&<p className="wk-then">{instead?<>Swapped for <b>{instead.name}</b></>:item.ended?STATUS[itemStatus(session,current,auto)][0]:item.sets.length?'All sets done':'No sets yet'}</p>}
-   {holding||pacing?<SetRing timers={clock.timers}/>:set&&<div className="wk-amounts" data-one={!box.weighted||undefined}><Amount name="value" label={UNIT_NAMES[item.unit]+(item.side?', each '+item.side:'')} unit={unitText(item)} value={box.value} step={seconds?5:1} ring={seconds} onChange={value=>type({value})}/>
+   {running?<SetRing timers={clock.timers}/>:set&&<div className="wk-amounts" data-one={!box.weighted||undefined}><Amount name="value" label={UNIT_NAMES[item.unit]+(item.side?', each '+item.side:'')} unit={unitText(item)} value={box.value} step={!seconds?1:item.target.low<45?5:15} ring={seconds} onEnter={ready?()=>main.current?.focus():null} onChange={value=>type({value})}/>
     {box.weighted?<Amount name="load" label="Weight in kg" unit="kg" value={box.load} step={1} wide onChange={load=>type({load})}/>:item.unit==='reps'&&<button type="button" className="wk-plus" aria-label="Add weight" onClick={()=>type({weighted:true})}>+ kg</button>}</div>}
    <p className="wellness-error" role="alert">{error}</p>
    {odd.length>0?<OddQuestion odd={odd} busy={false} onSave={()=>log(true)} onChange={withdraw}/>:<div className="wk-foot">{editing!==null?<button type="button" className="wk-ghost" aria-label="Mark this set as not done" onClick={once(()=>act(clearSet(session,current,at,item.ended?'skipped':'open'),'Set '+(at+1)+' is not done'))}>Not done</button>:item.ended&&<button type="button" className="wk-ghost" onClick={once(()=>act(resumeItem(session,current),item.name+' put back'))}>Put back</button>}
-     <button ref={main} type="submit" className="wk-do" data-stop={holding||pacing||undefined}>{word}</button>{editing!==null&&<button type="button" className="wk-ghost" onClick={settle}>Cancel</button>}</div>}
+     {running?<button type="button" className="wk-ghost" onClick={once(own.since===null?clock.resume:clock.timers.pause)}>{own.since===null?'Resume':'Pause'}</button>:own?own.kept<own.length!&&<button type="button" className="wk-ghost" onClick={once(resume)}>Resume</button>:ready&&<button type="button" className="wk-ghost" aria-label="Done, without the timer" onClick={once(()=>log(false))}>Done</button>}
+     <button ref={main} type="submit" className="wk-do" data-stop={running||undefined}>{word}</button>{editing!==null&&<button type="button" className="wk-ghost" onClick={settle}>Cancel</button>}</div>}
   </form>{usualRest===0&&next>=0&&<PictureAhead key={next} exerciseId={items[next]!.exerciseId}/>}</div>{sheet()}</>);
 }
 type Tile=readonly [icon:IconName,word:string,act:()=>void,on?:boolean];
@@ -215,6 +233,7 @@ function How({item,about,sessions,date,guide,onClose}:{item:SessionItem;about:Ex
   {about?.how&&<p>{about.how}</p>}{about?.safety&&<div><h3>Safety</h3><p>{about.safety}</p></div>}
   {item.pace&&<div><h3>Pace</h3><p>{paceText(item.pace)}</p>{guide&&<button type="button" className="wk-ghost" onClick={guide}><Icon name="timer" size={20}/>Guide my reps</button>}</div>}
   {last&&<div><h3>Last time</h3><p>{shortDate(last.date)}: {doneText(last.item)}</p></div>}
+  {item.unit==='climbs'&&<p className="wellness-hint">Calories count each climb as 40 seconds of slow stair climbing, whatever its number of steps.</p>}
   {!about?.how&&!about?.safety&&<p className="wellness-hint">Nothing is written about it yet.</p>}</Sheet>;
 }
 // The keyboard of a phone comes up over the page. The field that is typed in then stays in view, and for one of the

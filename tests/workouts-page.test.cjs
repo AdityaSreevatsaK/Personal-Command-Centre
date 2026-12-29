@@ -457,13 +457,13 @@ test('undo takes back only what mark complete made, and the day can then be reco
 });
 test('marking the rest as done never changes what was logged, skipped, swapped or stopped',()=>{
  const four=[1,2,3,4].map(n=>({...lines[0],exerciseId:sample(n,'').id,name:'Sample '+n,load:'weight',target:{sets:3,low:5,high:9,loadG:4000}}));let s=model.startSession({...template,lines:four},today,1,library);
- s=model.confirmSet(s,0,0,11,6000);s=model.clearSet(s,0,1,'skipped');s=model.endItem(s,1);s=model.confirmSet(s,2,0,3,4000);
+ s=model.confirmSet(s,0,0,11,6000);s=model.clearSet(s,0,1,'skipped');s=model.endItem(s,1);s=model.confirmSet(s,2,0,3,4000);s=model.confirmSet(s,3,0,4,4000);
  const hurt={kind:'joint',place:'Knee',severity:'mild',lasted:'',resolved:'yes',action:'carried-on'};s=model.editItem(s,3,{discomfort:[hurt]});s=model.swapExercise(s,2,library[0]);
  const next=model.confirmRest(s),sets=next.items.map(item=>item.sets.map(({state,value,loadG})=>[state,value,loadG].join(' ').trim()));
- // The weight goes on from the set before, as the log proposes it.
- a.deepEqual(sets,[['done 11 6000','skipped','done 5 6000'],['open','open','open'],['done 3 4000'],['done 8','done 8'],['done 5 4000','done 5 4000','done 5 4000']]);
+ // The weight goes on from the set before, and so does a number above the plan, as the log proposes them. A lower one does not.
+ a.deepEqual(sets,[['done 11 6000','skipped','done 11 6000'],['open','open','open'],['done 3 4000'],['done 8','done 8'],['done 4 4000','done 5 4000','done 5 4000']]);
  a.deepEqual(next.items.map(({ended,swappedFrom,discomfort})=>[ended,swappedFrom,discomfort.length]),[['',null,0],['skipped',null,0],['stopped',null,0],['','Sample three',0],['',null,1]]);
- a.equal(model.openSets(next),0);a.equal(model.confirmRest(next),next);a.equal(model.openSets(s),6);
+ a.equal(model.openSets(next),0);a.equal(model.confirmRest(next),next);a.equal(model.openSets(s),5);
 });
 test('a plan that is too large says so and suggests what to do',async t=>{
  const f=await fixture(t),long=[...lines,...lines,...lines,...lines].flatMap(line=>Array(5).fill({...line,name:'x'.repeat(1500)})),plan={templates:Array.from({length:14},(_,i)=>({id:'t'+i,name:'Sample '+i,lines:long,circuits:[],steady:false})),week:Array(7).fill(null),buildUp:null};
@@ -534,5 +534,15 @@ test('a pause does not count, and a reset starts from nothing',()=>{
 test('only one timer runs, and a stopwatch counts from the end of its lead-in',()=>{
  const {raised,timers,pass,shows}=timing();timers.rest(60);pass(50000);timers.hold(hold(),30);a.deepEqual(shows(),['lead',3]);
  pass(2000);a.equal(timers.stop(),0,'stopped before it began');pass(60000);timers.check();a.deepEqual([timers.getSnapshot(),raised],[null,[]]);
- timers.hold(hold(),30);pass(3000);timers.check();pass(42900);timers.check();a.deepEqual([shows(),raised.map(x=>x[1])],[['over',42],['go','end']]);a.equal(timers.stop(),42);
+ timers.hold(hold(),30);pass(3000);timers.check();a.deepEqual([shows(),raised.map(x=>x[1])],[['running',0],['go']]);
+});
+test('a timed set stops at its length, also when that is seen late, and one stopped before it goes on',()=>{
+ const {raised,timers,pass,shows}=timing(),start=()=>{timers.hold(hold(),30);pass(3000);timers.check();};
+ start();pass(12900);timers.end();pass(60000);a.deepEqual([shows(),timers.getSnapshot().ended],[['running',12],true]);
+ // The end comes while the phone is locked.
+ timers.resume();pass(57000,true);timers.check();pass(5000);timers.check();
+ a.deepEqual([shows(),raised],[['over',30],[['hold','go',0],['hold','end',39900]]]);
+ timers.resume();pass(5000);a.equal(timers.stop(),30,'nothing is left to go on with');
+ start();timers.pause();pass(30000);timers.resume();pass(30400);timers.check();a.equal(timers.stop(),30);
+ timers.free(null);pass(70000);timers.check();a.equal(timers.stop(),70);
 });
