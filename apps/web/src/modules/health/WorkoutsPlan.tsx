@@ -3,11 +3,13 @@ import {stageOn,WORKOUT_LIMITS,type PlanInput,type Template} from '../../../../a
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {blocked,ChangedNotice,ConfirmDelete} from './WellnessForms';
 import {DAYS,plural,templateOn} from './workout-model';
+import {dailyMark} from '../../../../api/src/modules/health/workout-daily';
+import {DailyForm} from './WorkoutDaily';
 import {WorkoutBuildUp} from './WorkoutBuildUp';
 import {WorkoutExercises} from './WorkoutExercises';
 import {HarderPlan} from './WorkoutHarder';
 import {WorkoutImportPanel} from './WorkoutImportPanel';
-import {plannedMinutes} from './workout-lines';
+import {minutesOf} from './workout-lines';
 import {LinePicture,Tiles,type WorkoutsData} from './WorkoutParts';
 import {WorkoutTemplateForm} from './WorkoutTemplateForm';
 import type {WorkoutsClient} from './workouts-client';
@@ -36,8 +38,8 @@ export function WorkoutsPlan({first,workouts,...props}:PlanProps&{first:boolean;
   <div className="wk-columns"><div className="wk-stack"><Week {...props}/>{templates.length>0&&<HarderPlan {...props} workouts={workouts}/>}
    <section className="wellness-panel" aria-label="Workouts"><div className="wellness-heading"><h3>Workouts</h3>{templates.length<WORKOUT_LIMITS.templates?!form&&<button type="button" onClick={()=>setForm({id:crypto.randomUUID(),from:null})}>New workout</button>:<small>{WORKOUT_LIMITS.templates} is the most</small>}</div>
     {form&&!form.from&&!templates.some(x=>x.id===form.id)&&editing(form.id)}
-    {rows.length>0?<ul className="wk-plain wk-list">{rows.map(own=>{const template=plan?templateOn(plan,own,data.today,data.grows):own,{id,name,lines,circuits}=template,here=open===id;return <li key={id}>{form?.id===id?editing(id):<><button type="button" className="wk-row" aria-expanded={here} onClick={()=>{setOpen(here?null:id);setAsking(false);}}><LinePicture line={lines.find(({section})=>section==='main')??lines[0]}/><span className="wk-row-words"><strong>{name}</strong> <small>{plannedMinutes(template)} min · {plural(lines.length,'exercise')}</small></span></button>
-     {here&&<div className="wk-detail"><Tiles lines={lines} circuits={circuits} data={data}/>{built(own)&&<p className="wellness-hint">With this week’s build-up.</p>}{asking?<ConfirmDelete label="Delete workout" question={<>Delete {name} from your plan? Its days become free. Workouts you have saved stay.</>} busy={busy} onCancel={()=>setAsking(false)} onDelete={()=>remove(id)}/>:<div className="wellness-actions"><button type="button" aria-label={'Edit '+name} onClick={()=>setForm({id,from:own})}>Edit</button><button type="button" aria-label={'Delete '+name} disabled={busy} onClick={()=>setAsking(true)}>Delete</button></div>}</div>}</>}</li>;})}</ul>:!form&&<p className="wellness-hint">No workouts yet.</p>}</section>
+    {rows.length>0?<ul className="wk-plain wk-list">{rows.map(own=>{const template=plan?templateOn(plan,own,data.today,data.grows):own,{id,name,lines,circuits}=template,here=open===id;return <li key={id}>{form?.id===id?editing(id):<><button type="button" className="wk-row" aria-expanded={here} onClick={()=>{setOpen(here?null:id);setAsking(false);}}><LinePicture line={lines.find(({section})=>section==='main')??lines[0]}/><span className="wk-row-words"><strong>{name}</strong> <small>{minutesOf(template,data.extras)} min · {plural(lines.length,'exercise')}{dailyMark(data.extras)?.templateId===id&&' · every day'}</small></span></button>
+     {here&&<div className="wk-detail"><Tiles lines={lines} circuits={circuits} data={data}/>{built(own)&&<p className="wellness-hint">With this week’s build-up.</p>}<DailyForm {...props} template={own}/>{asking?<ConfirmDelete label="Delete workout" question={<>Delete {name} from your plan? Its days become free. Workouts you have saved stay.</>} busy={busy} onCancel={()=>setAsking(false)} onDelete={()=>remove(id)}/>:<div className="wellness-actions"><button type="button" aria-label={'Edit '+name} onClick={()=>setForm({id,from:own})}>Edit</button><button type="button" aria-label={'Delete '+name} disabled={busy} onClick={()=>setAsking(true)}>Delete</button></div>}</div>}</>}</li>;})}</ul>:!form&&<p className="wellness-hint">No workouts yet.</p>}</section>
    <WorkoutBuildUp {...props}/></div>
   <WorkoutExercises {...props} top={exercises} onImport={importing?null:()=>setImporting(true)}/></div></>;
 }

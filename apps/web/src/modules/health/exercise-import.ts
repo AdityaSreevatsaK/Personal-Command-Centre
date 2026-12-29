@@ -9,12 +9,13 @@ const MAX_LIST_BYTES=MAX_COMMAND_BYTES-512;
 const VALID:Exercise={name:'x',muscles:'',equipment:'',unit:'reps',side:'',load:'body',target:{sets:1,low:1,high:1,loadG:null},pace:null,restS:null,video:'',level:'',how:'',safety:'',progression:''};
 export const refusedFile=(...problems:string[]):WorkoutFile=>({exercises:[],plan:null,problems});
 export const TOO_LARGE='The file is larger than '+MAX_PLAN_FILE_BYTES/1024+' KB.';
-const WHOLE:Readonly<Record<string,string>>={file:'It must hold "exercises", and a "plan" if there is one, and nothing else beside them',plan:'It must hold "templates", "week" and "buildUp"','build-up':'It must be null, or hold "from" and "stages"'};
+const WHOLE:Readonly<Record<string,string>>={file:'It must hold "exercises", and a "plan" if there is one, and nothing else beside them',plan:'It must hold "templates", "week" and "buildUp"',daily:'It must hold "workout" and "minutes"','build-up':'It must be null, or hold "from" and "stages"'};
 const COUNTED='It must be a word of the format. When your list already has an exercise of this name, the two must agree, or the line in the plan gives its own';
 const FIELDS:Readonly<Record<string,string>>={
  unit:COUNTED,side:COUNTED,load:COUNTED,
  exercise:'It must be the name of one exercise in the file or in your list',
  circuit:'It must be null or the name of a circuit in the same workout. The exercises of a circuit stand next to each other, count in seconds, and have its work time and rounds as their target',
+ minutes:'It must be null or a whole number from 1 to '+WORKOUT_LIMITS.minutes,workout:'There is no room for another workout in the plan',
  from:'It must be a Monday, such as 2027-01-04',weeks:'Every stage has its weeks, except the last one, which has null',video:'It must be empty or one https address of a YouTube video'
 };
 export function problemText({place,field}:FileFault):string{
