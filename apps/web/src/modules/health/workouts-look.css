@@ -1,17 +1,21 @@
-/* The colours of Workouts. They stand only here, so that they can be changed in one place. */
-.wk-look{--wk-1:#e6ff9c;--wk-2:#c6f24e;--wk-3:#9fd01f;--wk-on:#131a02;--wk-bg:#0c0d0b;--wk-bg-2:#171916;--wk-bg-3:#272b23;--wk-tone-1:#eef0ea;--wk-tone-2:#b1b6a8;--wk-tone-3:#7b8173;--wk-ink:#171916;--wk-text:#557008;--wk-ok:#17754a;--wk-ok-on:#fff;
- --wk-lime:linear-gradient(100deg,var(--wk-1),var(--wk-2));--wk-dark:linear-gradient(150deg,var(--wk-bg-2),var(--wk-bg-3));--wk-glow:0 10px 26px -6px color-mix(in srgb,var(--wk-3) 45%,transparent);--wk-shade:0 8px 24px #18233b1c}
-/* On a dark theme the lime itself is readable. */
-.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .wk-look{--wk-text:var(--wk-1);--wk-ok:#5fdca4;--wk-ok-on:#07170f;--wk-shade:0 8px 24px #0005}
-/* The tabs: the app's own theme, with lime for its accent. */
-.wk-page{--accent:var(--wk-text);--accent-ink:#fff;--pale:color-mix(in srgb,var(--wk-2) 15%,var(--surface));position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}
-.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .wk-page{--accent-ink:var(--wk-on)}
+/* The colours of Workouts. They stand only here. All of them come from the app's theme and from the two colours that the
+   calories graph gives the home workout (`--chart-second`) and the workout for every day (`--chart-third`), a step deeper
+   or lighter so that words are readable in them. `--wk-accent` and `--wk-paper` are those of the workout that a part of the
+   page belongs to. */
+.wk-look{--wk-home:color-mix(in srgb,var(--chart-second) 68%,#000);--wk-every:color-mix(in srgb,var(--chart-third) 78%,#000);--wk-home-paper:color-mix(in srgb,var(--chart-second) 11%,var(--surface));--wk-every-paper:color-mix(in srgb,var(--chart-third) 11%,var(--surface));
+ --wk-accent:var(--wk-home);--wk-paper:var(--wk-home-paper);--wk-tile:var(--wk-paper);--wk-on:#fff;--wk-green:#14683f;--wk-green-on:#fff;--wk-shade:0 8px 24px #18233b1c}
+.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .wk-look{--wk-home:var(--chart-second);--wk-every:color-mix(in srgb,var(--chart-third) 80%,#fff);--wk-on:#0b1f2a;--wk-green:#6fdda6;--wk-green-on:#07170f;--wk-shade:0 8px 24px #0005}
+.wk-look :is(.wk-extra,.wk-card-part[data-of=daily]){--accent:var(--wk-every);--pale:var(--wk-every-paper);--wk-accent:var(--wk-every);--wk-paper:var(--wk-every-paper);--wk-tile:var(--surface)}
+/* The running workout is dark in every theme. */
+.pcc-workspace .wk-live.wk-look{--wk-accent:color-mix(in srgb,var(--chart-second) 70%,#fff);--wk-soft:color-mix(in srgb,var(--chart-second) 35%,#fff);--wk-on:#0b1f2a;--wk-bg:#0d1217;--wk-bg-2:#161d25;--wk-bg-3:#253040;--wk-tone-1:#eaf0f6;--wk-tone-2:#b3bfcc;--wk-tone-3:#7a8795}
+/* The tabs: the app's own theme, with the colour of the home workout for its accent. */
+.wk-page{--accent:var(--wk-accent);--accent-ink:var(--wk-on);--pale:var(--wk-paper);position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}
 /* The name of the page is said and not shown: the bar at the foot of the app and the tabs name it already. */
 .workouts:has(>.wk-page)>.wellness-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.workouts:has(>.wk-page)>.wellness-head a{display:none}.workouts:has(>.wk-page)>.wellness-profiles{--accent:var(--line);--pale:color-mix(in srgb,var(--text) 6%,var(--surface))}
 .wk-daily{display:inline-flex;align-items:center;justify-self:center;min-height:44px;padding:0 16px;color:var(--subtext);font-size:13.5px;font-weight:600;text-underline-offset:3px}
-.pcc-workspace .workouts .wk-page button{border-radius:999px;background-color:var(--surface);font-weight:600}
-.pcc-workspace .wk-page button.wellness-quiet{background:none;color:var(--wk-text)}
-.pcc-workspace .wk-page button.wellness-primary,.pcc-workspace .wk-card button.wellness-primary{border-color:transparent;background:var(--wk-lime);box-shadow:var(--wk-glow);color:var(--wk-on)}
+.pcc-workspace .workouts .wk-page button{border-color:color-mix(in srgb,var(--text) 62%,transparent);border-radius:999px;background-color:var(--surface);font-weight:600}
+.pcc-workspace .wk-page button.wellness-quiet{background:none;color:var(--wk-accent)}
+.pcc-workspace .wk-page button.wellness-primary,.pcc-workspace .wk-card button.wellness-primary{border-color:transparent;background:var(--wk-accent);box-shadow:none;color:var(--wk-on)}
 .pcc-workspace .wk-page button.wellness-danger{color:var(--text)}
 .pcc-workspace main.ws-main .wk-page .wellness-panel{gap:12px;padding:20px;border-color:color-mix(in srgb,var(--border) 60%,transparent);border-radius:26px;box-shadow:var(--wk-shade)}
 .wk-page .wellness-panel>h4{font:400 20px/1.2 Georgia,serif}.wk-page .wellness-notice{border-radius:22px}.wk-page .wk-care{border-radius:18px}
@@ -19,47 +23,46 @@
 .wk-tabs{position:relative;z-index:4;display:inline-grid;grid-auto-flow:column;justify-self:start;gap:2px;padding:0 3px;isolation:isolate}.wk-tabs::before,.wk-tabs a::before{content:"";position:absolute;z-index:-1;inset:4px 0;border-radius:999px}.wk-tabs::before{background:color-mix(in srgb,var(--text) 7%,transparent)}.wk-tabs a::before{inset:7px 0}
 .pcc-workspace .workouts .wk-tabs a.ws-view{position:relative;display:grid;place-items:center;min-width:0;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:none;box-shadow:none;color:var(--subtext);font-size:13.5px;font-weight:600;text-decoration:none}
 .pcc-workspace .workouts .wk-tabs a[aria-current=true]{color:var(--text)}.wk-tabs a[aria-current=true]::before{background:var(--surface);box-shadow:0 2px 8px #0000001f}
-.wk-page[data-tab=today] .wk-tabs{position:absolute;top:14px;left:14px}.wk-page[data-tab=today] .wk-tabs::before{background:color-mix(in srgb,var(--wk-bg) 70%,transparent);backdrop-filter:blur(14px)}
-.pcc-workspace .workouts .wk-page[data-tab=today] .wk-tabs a{color:var(--wk-tone-1)}.pcc-workspace .workouts .wk-page[data-tab=today] .wk-tabs a[aria-current=true]{color:#fff}.wk-page[data-tab=today] .wk-tabs a[aria-current=true]::before{background:#ffffff2b;box-shadow:none}
+.wk-page[data-tab=today] .wk-tabs{position:absolute;top:14px;left:14px}.wk-page[data-tab=today] .wk-tabs::before{background:color-mix(in srgb,var(--wk-paper) 88%,transparent);backdrop-filter:blur(14px)}
+.pcc-workspace .workouts .wk-page[data-tab=today] .wk-tabs a{color:var(--text)}
 /* Pictures. Each fills the place that holds it. */
-.wk-page :is(.wk-hero-picture,.wk-tile-picture,.wk-show-top,.wk-row-picture)>.wk-pic{display:block;position:relative;width:100%;height:100%;overflow:hidden;color:var(--wk-1)}
+.wk-page :is(.wk-hero-picture,.wk-tile-picture,.wk-show-top,.wk-row-picture)>.wk-pic{display:block;position:relative;width:100%;height:100%;overflow:hidden;color:var(--wk-accent)}
 .wk-page .wk-drawn{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
-.wk-row-picture{flex:none;width:52px;height:52px;overflow:hidden;border-radius:16px;background:var(--wk-dark)}
+.wk-row-picture{flex:none;width:52px;height:52px;overflow:hidden;border-radius:16px;background:var(--wk-tile)}
 /* Today. The hero, the week over its edge, the pictures, and one bar at the bottom where the thumb is. */
 .wk-today{display:flex;flex-direction:column;gap:18px;min-width:0}
-.pcc-workspace main.ws-main .workouts .wk-hero{position:relative;display:flex;align-items:end;min-height:300px;overflow:hidden;border-radius:32px;background:linear-gradient(200deg,var(--wk-tone-3),var(--wk-bg-3) 55%,var(--wk-bg));color:#fff}
+.pcc-workspace main.ws-main .workouts .wk-hero{position:relative;display:flex;align-items:end;min-height:300px;overflow:hidden;border:1px solid color-mix(in srgb,var(--wk-accent) 24%,transparent);border-radius:32px;background:var(--wk-paper);color:var(--text)}
 .pcc-workspace .workouts .wk-hero:focus-visible{outline:none}.wk-hero-picture{position:absolute;inset:0}
 .wk-hero .wk-drawn{inset:62px 4px auto auto;width:150px;height:150px;stroke-width:2.2}
-/* The dark behind the words begins above them, however many lines they have. */
-.wk-hero-words{position:relative;flex:1 1 0;min-width:0;padding:90px 22px 46px;background:linear-gradient(transparent,color-mix(in srgb,var(--wk-bg) 72%,transparent) 86px,color-mix(in srgb,var(--wk-bg) 92%,transparent))}.wk-hero-words>p{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:14.5px}.wk-hero-words>p>span+span{color:var(--wk-1);font-weight:650}
+/* The ground of the words begins above them, however many lines they have, so that they are readable on any photograph. */
+.wk-hero-words{position:relative;flex:1 1 0;min-width:0;padding:90px 22px 46px;background:linear-gradient(transparent,color-mix(in srgb,var(--wk-paper) 96%,transparent) 84px,var(--wk-paper))}.wk-hero-words>p{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:14.5px}.wk-hero-words>p>span+span{color:var(--wk-accent);font-weight:650}
 .wellness .wk-hero-words h3{margin:3px 0 0;font-size:clamp(34px,10.5vw,46px);font-weight:400;line-height:1.08;letter-spacing:-.012em;overflow-wrap:anywhere;text-wrap:balance}
-.wk-chips{display:flex;flex-wrap:wrap;gap:8px}.wk-hero-words .wk-chips{margin-top:12px}.wk-chips li{padding:4px 12px;border:1px solid #ffffff40;border-radius:999px;background:color-mix(in srgb,var(--wk-bg) 45%,transparent);color:#fff;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.wk-chips{display:flex;flex-wrap:wrap;gap:8px}.wk-hero-words .wk-chips{margin-top:12px}.wk-chips li{padding:4px 12px;border:1px solid color-mix(in srgb,var(--text) 34%,transparent);border-radius:999px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 .wk-seven{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:7px;border-radius:24px}.wk-today>.wk-seven{position:relative;z-index:1;margin:-44px 16px 0;background:var(--surface);box-shadow:var(--wk-shade)}
 .wk-round{position:relative;display:grid;place-items:center;height:38px;border-radius:17px;color:var(--subtext);font-size:13.5px;font-weight:700}
 /* Planned has a dot, part done a ring, done a tick. Only today is filled. */
 :not([data-today])>.wk-round[data-kind=plan]::after{content:"";position:absolute;bottom:4px;width:4px;height:4px;border-radius:50%;background:currentColor}
-.wk-round:is([data-kind=part],[data-kind=stop]){box-shadow:inset 0 0 0 2px var(--wk-3);color:var(--text)}.wk-round[data-kind=done]{background:color-mix(in srgb,var(--wk-2) 26%,transparent);color:var(--wk-text)}
-[data-today]>.wk-round{background:var(--wk-lime);color:var(--wk-on)}
+.wk-round:is([data-kind=part],[data-kind=stop]){box-shadow:inset 0 0 0 2px var(--wk-accent);color:var(--text)}.wk-round[data-kind=done]{background:color-mix(in srgb,var(--wk-accent) 22%,transparent);color:var(--wk-accent)}
+[data-today]>.wk-round{background:var(--wk-accent);color:var(--wk-on)}
 .wk-parts{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;min-width:0}.wk-part-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 4px 10px}.wellness .wk-part-head h4{font:400 20px/1.25 Georgia,serif;overflow-wrap:anywhere}.wk-part-head>span{flex:none;color:var(--subtext);font-size:13px;font-weight:600}
 .wk-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.wk-tiles>li{display:grid;min-width:0}
-.pcc-workspace .wk-page button.wk-tile{position:relative;display:grid;align-items:end;min-height:138px;padding:0;overflow:hidden;border:0;border-radius:24px;background:var(--wk-dark);box-shadow:0 6px 18px #18233b26;color:#fff;text-align:left}
-.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .wk-page button.wk-tile{box-shadow:inset 0 0 0 1px #ffffff1f}
+.pcc-workspace .wk-page button.wk-tile{position:relative;display:grid;align-items:end;min-height:138px;padding:0;overflow:hidden;border:1px solid color-mix(in srgb,var(--wk-accent) 20%,transparent);border-radius:24px;background:var(--wk-tile);box-shadow:none;color:var(--text);text-align:left}
 .wk-tile-picture{position:absolute;inset:0}.wk-tile .wk-drawn{height:92px}
-.wk-tile-words{position:relative;padding:36px 13px 12px;background:linear-gradient(transparent,color-mix(in srgb,var(--wk-bg) 86%,transparent) 48px);font-size:13px;font-weight:600;line-height:1.35}.wk-tile-words strong{display:block;font-size:15px;font-weight:650;line-height:1.2;overflow-wrap:anywhere}.wk-tile-words>span{color:var(--wk-tone-1)}
-.wk-tile-mark,.wk-tile-care{position:absolute;z-index:1;top:10px;display:grid;place-items:center;width:28px;height:28px;border-radius:50%}.wk-tile-mark{right:10px;background:var(--wk-bg);color:var(--wk-2)}.wk-tile[data-kind=done] .wk-tile-mark{background:var(--wk-2);color:var(--wk-on)}.wk-tile-care{left:10px;background:#ffd9a8;color:#4a2600;font-size:16px;font-weight:800}
+.wk-tile-words{position:relative;padding:36px 13px 12px;background:linear-gradient(transparent,color-mix(in srgb,var(--wk-tile) 94%,transparent) 32px);font-size:13px;font-weight:600;line-height:1.35}.wk-tile-words strong{display:block;font-size:15px;font-weight:650;line-height:1.2;overflow-wrap:anywhere}
+.wk-tile-mark,.wk-tile-care{position:absolute;z-index:1;top:10px;display:grid;place-items:center;width:28px;height:28px;border-radius:50%}.wk-tile-mark{right:10px;background:var(--surface);color:var(--wk-accent)}.wk-tile[data-kind=done] .wk-tile-mark{background:var(--wk-accent);color:var(--wk-on)}.wk-tile-care{left:10px;background:#ffd9a8;color:#4a2600;font-size:16px;font-weight:800}
 /* A drawing stands above the words, not behind them. */
 .wk-tile:has([data-phase=none]){align-content:space-between}.wk-tile:has([data-phase=none]) .wk-tile-picture{position:relative;inset:auto;height:92px}.wk-tile:has([data-phase=none]) .wk-tile-words{padding-top:0;background:none}
 /* What stands in the bar is what there is to do now. It keeps clear of the app's own bar. */
 .wk-go{position:sticky;z-index:5;bottom:var(--phone-bar,0px);display:flex;align-items:center;justify-content:center;gap:10px;margin-top:-6px;padding:20px 16px 14px;background:linear-gradient(transparent,var(--bg) 34%);pointer-events:none}.wk-go>*{pointer-events:auto}
-.pcc-workspace .wk-page .wk-go>button{flex:1 1 0;max-width:260px;min-height:60px;padding-inline:14px;border-color:transparent;box-shadow:var(--wk-shade);color:var(--wk-text);font-size:17px}.pcc-workspace .wk-page .wk-go>button.wellness-primary{flex-grow:2.2;max-width:380px;box-shadow:var(--wk-glow);color:var(--wk-on);font-size:19.5px;font-weight:650}
+.pcc-workspace .wk-page .wk-go>button{flex:1 1 0;max-width:260px;min-height:60px;padding-inline:14px;border:1.5px solid var(--wk-accent);box-shadow:var(--wk-shade);color:var(--wk-accent);font-size:17px}.pcc-workspace .wk-page .wk-go>button.wellness-primary{flex-grow:2.2;max-width:380px;box-shadow:none;color:var(--wk-on);font-size:19.5px;font-weight:650}
 .pcc-workspace .wk-page .wk-go>button.wk-go-done{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:112px}
-.wk-extra-head{display:flex;align-items:center;gap:14px}.wk-extra-head>div{min-width:0}.wk-extra-head p{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--wk-text);font-size:13.5px;font-weight:650}.wellness .wk-extra-head h4{font:400 22px/1.2 Georgia,serif;overflow-wrap:anywhere}.wk-extra-head small{color:var(--subtext);font-size:13.5px;font-variant-numeric:tabular-nums}
-.pcc-workspace .wk-page .wk-extra>.wellness-actions button{flex:1 1 0;min-height:52px;font-size:16px}.wk-extra-head>div:not(.wk-dos){flex:1 1 0}.wk-page .wk-extra .wk-pill[data-kind=done]{border-color:transparent;background:var(--wk-ok);color:var(--wk-ok-on);& .wk-cut{stroke:var(--wk-ok)}}
-/* The round buttons of the workout for every day, on Today and on Wellness: play is a lime disc, and the tick a square with
-   round corners in another green. */
+.pcc-workspace main.ws-main .wk-page .wk-extra{border-color:color-mix(in srgb,var(--wk-accent) 24%,transparent);background:var(--wk-paper)}.wk-extra-head{display:flex;align-items:center;gap:14px}.wk-extra-head>div{min-width:0}.wk-extra-head p{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--wk-accent);font-size:13.5px;font-weight:650}.wellness .wk-extra-head h4{font:400 22px/1.2 Georgia,serif;overflow-wrap:anywhere}.wk-extra-head small{color:var(--subtext);font-size:13.5px;font-variant-numeric:tabular-nums}
+.pcc-workspace .wk-page .wk-extra>.wellness-actions button{flex:1 1 0;min-height:52px;font-size:16px}.wk-extra-head>div:not(.wk-dos){flex:1 1 0}.wk-page .wk-extra .wk-pill[data-kind=done]{border-color:transparent;background:var(--wk-green);color:var(--wk-green-on);& .wk-cut{stroke:var(--wk-green)}}
+/* The round buttons of the workout for every day, on Today and on Wellness: play is a disc in the colour of that
+   workout, and the tick a green square with round corners. */
 .wk-dos{display:flex;flex:none;align-items:center;gap:10px}
-.pcc-workspace .workouts .wk-dos button.wk-do{display:grid;flex:none;place-items:center;width:52px;min-height:52px;padding:0;border:0;border-radius:50%;background:var(--wk-lime);box-shadow:var(--wk-glow);color:var(--wk-on)}
-.pcc-workspace .workouts .wk-dos button.wk-do[data-do=tick]{border:2px solid var(--wk-ok);border-radius:17px;background:color-mix(in srgb,var(--wk-ok) 12%,transparent);box-shadow:none;color:var(--wk-ok)}
+.pcc-workspace .workouts .wk-dos button.wk-do{display:grid;flex:none;place-items:center;width:50px;min-height:50px;padding:0;border:0;border-radius:50%;background:var(--wk-accent);box-shadow:none;color:var(--wk-on)}
+.pcc-workspace .workouts .wk-dos button.wk-do[data-do=tick]{border:2px solid var(--wk-green);border-radius:16px;background:var(--surface);color:var(--wk-green)}
 .wk-do[data-do=tick] .wk-tick{width:26px;height:26px}.wk-dos button[aria-disabled=true]:not([data-waiting]){opacity:.5;cursor:default}
 @media(prefers-reduced-motion:no-preference){.wk-do[data-waiting] .wk-tick{animation:wk-do 1s ease-in-out infinite alternate}@keyframes wk-do{to{opacity:.35}}}
 .wk-extra summary{min-height:44px;align-content:center;color:var(--subtext);font-size:14px;font-weight:600;cursor:pointer}.wk-extra details[open]>summary{margin-bottom:8px}
@@ -73,28 +76,27 @@
  .wk-mini b{overflow:hidden;font:400 22px/1.3 Georgia,serif;text-overflow:ellipsis;white-space:nowrap}.wk-mini span{flex:none;color:var(--subtext);font-size:14px}
  @keyframes wk-mini{from{visibility:hidden;opacity:0;translate:0 -8px}1%{visibility:visible}to{visibility:visible;opacity:1;translate:0 0}}
 }
-/* The sheet of one exercise, dark on every theme. */
-.wk-show{width:100%;max-width:560px;max-height:min(88dvh,760px);margin:auto auto 0;padding:0;overflow:auto;overscroll-behavior:contain;border:0;border-radius:30px 30px 0 0;background:var(--wk-bg-2);color:#fff;box-shadow:0 -20px 60px #0008}.wk-show::backdrop{background:#0009;backdrop-filter:blur(3px)}
-.wk-show-top{position:relative;height:min(290px,38dvh);background:var(--wk-dark)}.wk-show-top .wk-drawn{inset:6% 0;height:88%;stroke-width:2.4}.wk-show-top>.wk-pic::after{content:"";position:absolute;inset:auto 0 0;height:34%;background:linear-gradient(transparent,var(--wk-bg-2));pointer-events:none}
-.pcc-workspace .workouts .wk-page .wk-glass{position:absolute;right:16px;bottom:16px;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;min-height:44px;padding:0 18px 0 13px;border:1px solid #ffffff4d;border-radius:999px;background:color-mix(in srgb,var(--wk-bg) 62%,transparent);backdrop-filter:blur(14px);color:#fff;font-size:14.5px;font-weight:600;text-decoration:none}.pcc-workspace .workouts .wk-page .wk-show-close{top:14px;bottom:auto;padding:0}
+/* The sheet of one exercise. What stands on its picture has a ground of its own. */
+.wk-show{width:100%;max-width:560px;max-height:min(88dvh,760px);margin:auto auto 0;padding:0;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-bottom:0;border-radius:30px 30px 0 0;background:var(--surface);color:var(--text)}.wk-show::backdrop{background:#0009;backdrop-filter:blur(3px)}
+.wk-show-top{position:relative;height:min(290px,38dvh);background:var(--wk-paper)}.wk-show-top .wk-drawn{inset:6% 0;height:88%;stroke-width:2.4}
+.pcc-workspace .workouts .wk-page .wk-glass{position:absolute;right:16px;bottom:16px;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;min-height:44px;padding:0 18px 0 13px;border:1px solid color-mix(in srgb,var(--text) 70%,var(--surface));border-radius:999px;background:var(--surface);color:var(--text);font-size:14.5px;font-weight:600;text-decoration:none}.pcc-workspace .workouts .wk-page .wk-show-close{top:14px;bottom:auto;padding:0}
 .pcc-workspace .workouts .wk-show .wk-pic .wk-pic-turn{bottom:16px}
-.wk-show-words{display:grid;gap:14px;padding:8px 22px calc(28px + env(safe-area-inset-bottom));font-size:15px;line-height:1.5;overflow-wrap:anywhere}.wellness .wk-show-words h3{font-size:28px;font-weight:400}.wk-show-words .wk-show-aim{margin-top:4px;color:var(--wk-1);font-weight:600}.wellness .wk-show-words h4{margin-bottom:2px;color:var(--wk-tone-2);font-size:13px;font-weight:600}.wk-show .wk-care{border:0;background:#ffd9a8;color:#4a2600}
-.pcc-workspace .wk-show :focus-visible,.pcc-workspace .wk-page .wk-tile:focus-visible{outline:3px solid var(--wk-2);outline-offset:-3px}
+.wk-show-words{display:grid;gap:14px;padding:18px 22px calc(28px + env(safe-area-inset-bottom));font-size:15px;line-height:1.5;overflow-wrap:anywhere}.wellness .wk-show-words h3{font-size:28px;font-weight:400}.wk-show-words .wk-show-aim{margin-top:4px;color:var(--wk-accent);font-weight:600}.wellness .wk-show-words h4{margin-bottom:2px;color:var(--subtext);font-size:13px;font-weight:600}.wk-show .wk-care{border:0;background:#ffd9a8;color:#4a2600}
+.pcc-workspace .wk-show :focus-visible,.pcc-workspace .wk-page .wk-tile:focus-visible{outline:3px solid var(--wk-accent);outline-offset:-3px}
 @media(prefers-reduced-motion:no-preference){.wk-show[open]{animation:wk-show .26s cubic-bezier(.2,.8,.3,1)}@keyframes wk-show{from{translate:0 40px;opacity:0}}}
 /* Week */
 .wk-page .wk-week-nav h3{font-size:24px}.pcc-workspace .workouts .wk-page button.wk-square{border-radius:50%}
 .wk-week>li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:4px 14px;align-items:center;min-height:64px;padding:10px 0;border-top:1px solid color-mix(in srgb,var(--border) 60%,transparent)}.wk-week>li:first-child{border-top:0}
 .wk-week .wk-round{width:44px;height:44px;border-radius:50%}.wk-week-day{min-width:0}.wk-week-day strong{display:block;font-size:16px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}.wk-week-day p>span{color:var(--subtext);font-size:13.5px;font-variant-numeric:tabular-nums}.wk-week-day [data-quiet] strong{color:var(--subtext);font-weight:400}
 .wk-page .wk-day-end{flex-direction:column}
-.wk-figures{display:flex;flex-wrap:wrap;gap:10px}.wk-figure{flex:1 1 96px;display:flex;flex-direction:column-reverse;justify-content:flex-end;padding:16px 8px 13px;border-radius:24px;background:var(--wk-dark);color:#fff;text-align:center}.wk-figure dt{color:var(--wk-tone-2);font-size:13px;font-weight:600}.wk-figure dd{font-size:31px;font-weight:300;line-height:1.1;font-variant-numeric:tabular-nums}.wk-figure dd small{margin-left:5px;color:var(--wk-tone-2);font-size:13px}
-.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .wk-page .wk-figure{box-shadow:inset 0 0 0 1px #ffffff1f}
-.wk-more-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;padding:9px 0;border-top:1px solid color-mix(in srgb,var(--border) 60%,transparent);font-size:14.5px}.wk-more-list li:first-child{border:0}.wk-more-list strong{flex:1 1 100%;font-weight:600}.wk-more-list li>span{color:var(--subtext)}.wk-more-list b{color:var(--wk-text)}
+.wk-figures{display:flex;flex-wrap:wrap;gap:10px}.wk-figure{flex:1 1 96px;display:flex;flex-direction:column-reverse;justify-content:flex-end;padding:16px 8px 13px;border:1px solid color-mix(in srgb,var(--wk-accent) 20%,transparent);border-radius:24px;background:var(--wk-paper);text-align:center}.wk-figure dt{color:var(--subtext);font-size:13px;font-weight:600}.wk-figure dd{font-size:31px;font-weight:300;line-height:1.1;font-variant-numeric:tabular-nums}.wk-figure dd small{margin-left:5px;color:var(--subtext);font-size:13px}
+.wk-more-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;padding:9px 0;border-top:1px solid color-mix(in srgb,var(--border) 60%,transparent);font-size:14.5px}.wk-more-list li:first-child{border:0}.wk-more-list strong{flex:1 1 100%;font-weight:600}.wk-more-list li>span{color:var(--subtext)}.wk-more-list b{color:var(--wk-accent)}
 /* History and Plan: rows with a date or a picture, that open. */
 .wk-page .wk-list>li{border-color:color-mix(in srgb,var(--border) 60%,transparent)}.pcc-workspace .workouts .wk-page button.wk-row{gap:14px;min-height:68px;padding:8px 4px;border-radius:18px;background:none;font-weight:400}.wk-row-words{flex:1 1 0;min-width:0;overflow-wrap:anywhere}.pcc-workspace .wk-page .wk-row strong{display:block;font-size:16px}.wk-page .wk-row small{font-size:13.5px;font-variant-numeric:tabular-nums}
-.wk-date{display:grid;flex:none;justify-items:center;align-content:center;width:52px;height:56px;border-radius:17px;background:var(--wk-dark);color:var(--wk-tone-2);font-size:11.5px;font-weight:600;line-height:1.2}.wk-date b{color:#fff;font:400 20px/1.05 Georgia,serif}
-.wk-page .wk-detail{padding:6px 0 18px}.wk-facts-list>li{display:flex;gap:14px;padding:10px 0;border-top:1px solid color-mix(in srgb,var(--border) 60%,transparent)}.wk-facts-list>li:first-child{border:0}.wk-facts-list>li>div{flex:1 1 0;min-width:0;font-size:14.5px;overflow-wrap:anywhere}.wk-facts-list .wk-item-head{margin:0}.wk-facts-list dl{color:var(--subtext);font-size:13.5px}.wk-facts-list dl>div{display:flex;flex-wrap:wrap;gap:0 6px}.wk-facts-list dt::after{content:":"}.wk-facts-list dd{color:var(--text)}.wk-done{color:var(--wk-text)}
-.wk-page .wk-pill[data-kind=done]{background:var(--wk-2);color:var(--wk-on)}
-.wk-page .wk-bars li{grid-template-columns:86px minmax(0,1fr)}.wk-page .wk-bar i{height:12px;border-radius:6px;background:linear-gradient(90deg,var(--wk-3),var(--wk-2))}
+.wk-date{display:grid;flex:none;justify-items:center;align-content:center;width:52px;height:56px;border-radius:17px;background:var(--wk-paper);color:var(--subtext);font-size:11.5px;font-weight:600;line-height:1.2}.wk-date b{color:var(--text);font:400 20px/1.05 Georgia,serif}
+.wk-page .wk-detail{padding:6px 0 18px}.wk-facts-list>li{display:flex;gap:14px;padding:10px 0;border-top:1px solid color-mix(in srgb,var(--border) 60%,transparent)}.wk-facts-list>li:first-child{border:0}.wk-facts-list>li>div{flex:1 1 0;min-width:0;font-size:14.5px;overflow-wrap:anywhere}.wk-facts-list .wk-item-head{margin:0}.wk-facts-list dl{color:var(--subtext);font-size:13.5px}.wk-facts-list dl>div{display:flex;flex-wrap:wrap;gap:0 6px}.wk-facts-list dt::after{content:":"}.wk-facts-list dd{color:var(--text)}.wk-done{color:var(--wk-accent)}
+.wk-page .wk-pill[data-kind=done]{background:var(--wk-accent);color:var(--wk-on)}
+.wk-page .wk-bars li{grid-template-columns:86px minmax(0,1fr)}.wk-page .wk-bar i{height:12px;border-radius:6px;background:var(--wk-accent)}
 .wk-page .wk-plan-top{padding:0 4px;background:none;color:var(--subtext);font-size:13.5px}.wk-page .wk-detail .wk-tiles{grid-template-columns:repeat(auto-fill,minmax(min(132px,100%),1fr))}.wk-page .wellness-form :is(input:not([type=range],[type=checkbox]),select,textarea){border-radius:14px}
 @media(max-height:700px){.pcc-workspace main.ws-main .workouts .wk-hero{min-height:236px}.wk-hero .wk-drawn{width:118px;height:118px}}
 /* On a phone the picture runs from edge to edge, and the tabs lie over it. */
@@ -107,7 +109,7 @@
 }
 @media(min-width:700.02px){
  .wk-tiles{grid-template-columns:repeat(auto-fill,minmax(min(250px,30%),1fr));gap:14px}.pcc-workspace .wk-page button.wk-tile{min-height:168px}.wk-tile .wk-drawn,.wk-tile:has([data-phase=none]) .wk-tile-picture{height:116px}
- .pcc-workspace main.ws-main .workouts .wk-hero{min-height:340px}.wk-hero-words{max-width:70%;padding:86px 34px 40px;background:none}.wk-today>.wk-seven{width:min(520px,100% - 48px);margin:-48px 24px 0}.wk-hero .wk-drawn{inset:0;width:100%;height:100%;stroke-width:2.2}.wk-page .wk-hero-picture>.wk-pic{width:min(56%,620px);margin-left:auto}.wk-hero-picture::after{content:"";position:absolute;inset:0;background:linear-gradient(270deg,transparent 12%,var(--wk-bg) 46%)}.wk-mini{border-radius:0 0 20px 20px}
+ .pcc-workspace main.ws-main .workouts .wk-hero{min-height:340px}.wk-hero-words{max-width:62%;padding:86px 34px 40px;background:none}.wk-today>.wk-seven{width:min(520px,100% - 48px);margin:-48px 24px 0}.wk-hero .wk-drawn{inset:0;width:100%;height:100%;stroke-width:2.2}.wk-page .wk-hero-picture>.wk-pic{width:min(56%,620px);margin-left:auto}.wk-hero-picture::after{content:"";position:absolute;inset:0;background:linear-gradient(270deg,transparent 8%,var(--wk-paper) 38%)}.wk-mini{border-radius:0 0 20px 20px}
  .wk-show{margin-block:auto;border-radius:30px}.wk-today>.wk-stairs{width:min(420px,100%)}.wk-other{align-self:start}
 }
 /* Between a phone and a wide screen, Back stands at the top left, so what comes first makes room for it. */
@@ -115,23 +117,26 @@
  .workouts:has(>.wk-page)>.wellness-profiles,.wk-page:not([data-tab=today]) .wk-tabs{margin-left:var(--back-room,56px)}.workouts>.wellness-profiles~.wk-page:not([data-tab=today]) .wk-tabs{margin-left:0}
  .workouts:not(:has(>.wellness-profiles))>.wk-page[data-tab=today] .wk-tabs{left:calc(14px + var(--back-room,56px))}.pcc-workspace .ws-main:has(>section:not([hidden])>.workouts>.wk-page[data-tab=today]):not(:has(>section:not([hidden])>.workouts>.wellness-profiles)) .ws-page-bar a.ws-back{margin:14px 0 0 14px}
 }
-/* The workout card on Wellness: the same dark ground, one lime button, and the week. */
-.pcc-workspace main.ws-main>section>.wellness>section.wk-card{--subtext:var(--wk-tone-2);--text:#fff;--accent:var(--wk-1);--wk-text:var(--wk-1);--wk-ok:#5fdca4;--wk-ok-on:#07170f;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:22px 20px 16px;border:0;border-radius:28px;background:radial-gradient(90% 120% at 88% 0,color-mix(in srgb,var(--wk-3) 34%,transparent),transparent 62%),linear-gradient(160deg,var(--wk-bg-3),var(--wk-bg));box-shadow:0 14px 34px -12px #0c0d0b80;color:#fff}
-.wk-card-today{display:grid;gap:12px;min-width:0}.pcc-workspace .workouts a.wk-card-title{display:block;min-height:44px;color:#fff;text-decoration:none}.wk-card-title>span{display:flex;flex-wrap:wrap;gap:0 10px;font-size:14.5px}.wk-card-title>span>b{color:var(--wk-1);font-weight:650}.wellness .wk-card-title h3{margin-top:2px;font-size:clamp(32px,9vw,42px);font-weight:400;line-height:1.1;letter-spacing:-.012em;overflow-wrap:anywhere}
-.pcc-workspace .wellness .wk-card>button{min-height:58px;border-radius:999px;font-size:18.5px;font-weight:650}.pcc-workspace .wellness .wk-card>button.wk-card-open{border:1px solid #ffffff40;background:#ffffff1a;color:#fff}
-.wk-card-week{display:block;border-radius:24px;background:#ffffff12;text-decoration:none}
-@media(min-width:800px){.pcc-workspace main.ws-main>section>.wellness>section.wk-card{grid-template-columns:minmax(0,1fr) minmax(180px,240px);align-items:end;padding:28px 30px 24px}.wk-card-week{grid-column:1/-1;justify-self:start;width:min(520px,100%)}}
-/* With a workout for every day the right side has two parts, beside each other where they fit and with a thin line between them. */
-.wk-card-side{container-type:inline-size;display:grid;gap:12px;min-width:0}.wk-card-parts{display:grid}
-.wk-card-part{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;min-width:0;padding:14px 0;border-top:1px solid #ffffff24}.pcc-workspace .workouts .wk-card-part:focus-visible{border-radius:4px;outline-offset:5px}
-.wk-card-words{display:grid;flex:1 1 120px;gap:4px;min-width:0}.wellness .wk-card-words h4{margin:0;font:600 17px/1.25 Inter,"Segoe UI",sans-serif;overflow-wrap:anywhere}
-.wk-card-words p{display:flex;gap:5px;color:var(--subtext);font-size:13px;line-height:1.35;font-variant-numeric:tabular-nums}.wk-card-words svg{flex:none}.wk-card-words p:is([data-kind=done],[data-kind=part]){color:var(--text)}.wk-card-words p>svg{color:var(--subtext)}.wk-card-words p[data-kind=part]>svg{color:var(--wk-1)}.wk-card-words p[data-kind=done]>svg{color:var(--wk-ok);& .wk-cut{stroke:var(--wk-ok-on)}}
-.pcc-workspace .workouts .wk-card-part button:not(.wk-do){min-height:52px;padding:0 14px;border:1px solid #ffffff40;border-radius:999px;background:#ffffff1a;color:#fff;font-size:14.5px;font-weight:650}.pcc-workspace .workouts .wk-card-part button.wellness-quiet{min-width:44px;margin-left:-6px;padding:0 6px;border-color:transparent;background:none}.pcc-workspace .workouts .wk-card-part button.wellness-primary{border-color:transparent;padding:0 20px;background:var(--wk-lime);color:var(--wk-on);font-size:17px}
+/* The workout card on Wellness: the day and its week, and below them two equal cards on the paper of each workout. */
+.pcc-workspace main.ws-main>section>.wellness>section.wk-card{--accent:var(--wk-accent);display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:16px;border-radius:26px}
+.pcc-workspace .workouts.wk-card :focus-visible{outline:3px solid var(--wk-accent);outline-offset:3px}
+.wk-card-today{min-width:0}.wellness .wk-card-today h3{font-size:24px;font-weight:400;overflow-wrap:anywhere}.wk-card-today p{color:var(--subtext);font-size:14px}
+/* The days are buttons. The chosen one is filled, and today always has a short line below its letter. */
+/* On a phone they reach into the edge of the card, so that a thumb finds each. */
+.wk-card>.wk-seven{gap:0;margin-inline:-10px;padding:4px 2px;border-radius:22px;background:color-mix(in srgb,var(--text) 6%,transparent)}
+.pcc-workspace .workouts.wk-card button.wk-day{display:block;width:100%;min-width:0;min-height:46px;padding:4px 3px;border:0;border-radius:18px;background:none;box-shadow:none;color:inherit;translate:none}.pcc-workspace .workouts.wk-card button.wk-day:focus-visible{outline-offset:-1px}
+.wk-day:hover>.wk-round{background:color-mix(in srgb,var(--wk-accent) 14%,transparent)}.wk-day[aria-pressed=true]>.wk-round{background:var(--wk-accent);box-shadow:none;color:var(--wk-on)}
+[data-today]>.wk-day>.wk-round[data-kind]::after{content:"";position:absolute;bottom:3px;width:16px;height:3px;border-radius:2px;background:currentColor}
+.wk-card-side{container-type:inline-size;display:grid;gap:12px;min-width:0}.wk-card-parts{display:grid;gap:10px}
+.pcc-workspace .workouts .wk-card-part{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;min-width:0;padding:14px;border-radius:18px;background:var(--wk-paper)}
+.wk-card-words{display:grid;gap:3px;min-width:0}.wellness .wk-card-words h4{margin:0;font:400 19px/1.25 Georgia,serif;overflow-wrap:anywhere}.pcc-workspace .workouts a.wk-card-name{display:inline-block;margin-block:-10px;padding-block:10px;color:inherit;text-decoration:none}
+.wk-card-words p{display:flex;gap:5px;font-size:13px;line-height:1.35;font-variant-numeric:tabular-nums}.wk-card-words svg{flex:none}.wk-card-words p[data-kind=done]>svg{color:var(--wk-green);& .wk-cut{stroke:var(--wk-paper)}}
+.wk-card-words p.wk-card-kind{align-items:center;color:var(--wk-accent);font-weight:650}
+.wk-card .wk-dos{gap:8px}.pcc-workspace .workouts .wk-card-part button:not(.wk-do){min-height:50px;padding:0 14px;border:1.5px solid var(--wk-accent);border-radius:999px;background:none;color:var(--text);font-size:14.5px;font-weight:650}
+.pcc-workspace .workouts .wk-card-part button.wellness-quiet{min-width:44px;margin-left:-4px;padding:0 6px;border-color:transparent}.pcc-workspace .workouts .wk-card-part button.wellness-primary{padding:0 20px;border-color:transparent;background:var(--wk-accent);color:var(--wk-on);font-size:17px}
 .wk-card .wk-care{border:0;border-radius:18px;background:#ffd9a8;color:#4a2600}
-/* TEMPORARY: only the looks to choose from show it. */
-:root:not([data-look]) .wk-card-sign{display:none}
-@container (min-width:600px){.wk-card-parts{grid-template-columns:repeat(2,minmax(0,1fr))}.wk-card-part{padding:6px 0 6px 20px;border-top:0;border-left:1px solid #ffffff24;&:first-child{padding-right:20px}}}
-@media(min-width:800px){.pcc-workspace main.ws-main>section>.wellness>section.wk-card[data-two]{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:16px 30px;align-items:center}[data-two]>.wk-card-week{grid-column:1;width:100%}[data-two]>.wk-card-side{grid-area:1/2/span 2/3}}
-/* No line where nothing stands on its other side. */
-@media(min-width:800px){@container (max-width:599.98px){.wk-card-part:first-child{border-top:0}}}@media(max-width:799.98px){@container (min-width:600px){.wk-card-part:first-child{padding-left:0;border-left:0}}}
-@media(prefers-contrast:more){.wk-chips li{background:var(--wk-bg)}}
+@container (max-width:339.98px){.wk-card .wk-dos{gap:6px}.pcc-workspace .workouts .wk-card-part button.wk-do{width:48px;min-height:48px}}
+@container (min-width:380px){.pcc-workspace .workouts .wk-card-part{column-gap:14px;padding:16px}.wellness .wk-card-words h4{font-size:22px}}
+@container (min-width:600px){.wk-card-parts{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.pcc-workspace .workouts .wk-card-part{padding:20px 22px;border-radius:20px}.wk-card-part:only-child{grid-column:1/-1}}
+@container (min-width:820px){.wellness .wk-card-words h4{font-size:26px}}
+@media(min-width:800px){.pcc-workspace main.ws-main>section>.wellness>section.wk-card{grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:18px 30px;align-items:center;padding:20px}.wk-card-today{padding-left:8px}.wk-card>.wk-seven{margin:0;padding:4px}.wk-card-side{grid-column:1/-1}}
