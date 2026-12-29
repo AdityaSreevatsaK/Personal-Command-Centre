@@ -13,6 +13,7 @@ const {readWorkoutFile}=require('../.build/apps/web/src/modules/health/exercise-
 const {createKeeper}=require('../.build/apps/web/src/modules/health/workout-keeper');
 const {createDay}=require('../.build/apps/web/src/modules/health/workout-day');
 const {createPress}=require('../.build/apps/web/src/modules/health/workout-press');
+const {tileParts}=require('../.build/apps/web/src/modules/health/workout-tile');
 const {canReopen,completeToday,endWorkout,keepGoing,reopenMarked,startedElsewhere,undoComplete}=require('../.build/apps/web/src/modules/health/workout-complete');
 const {bodyOn,stepsWithin,workoutDays,workoutKcal}=require('../.build/apps/web/src/modules/health/workout-energy');
 const {energySeries,walkingKcal}=require('../.build/apps/web/src/modules/health/day-energy');
@@ -582,13 +583,26 @@ test('a timed set stops at its length, also when that is seen late, and one stop
  start();pass(12900);timers.pause();pass(30000);timers.end();a.deepEqual([shows(),timers.getSnapshot().ended],[['running',12],true]);timers.resume();pass(5000);a.equal(timers.stop(),17);
  timers.hold(hold(),30);pass(1000);timers.pause();pass(30000);a.equal(timers.stop(),0,'paused before it began');
 });
+test('on the tile the planned workout and the one for every day each keep their own state, in every combination',()=>{
+ const every={...template,id:'t2',name:'Evening stretches'},plan={templates:[template,every],week:Array(7).fill('t1'),versions:[{from:'2026-01-01',week:Array(7).fill('t1')}],buildUp:null},extras=[{templateId:'t2',minutes:15,from:today,to:null}];
+ const session=(own,status)=>({...model.startSession(own,today,null,library),status}),entry=(own,status)=>({id:own.id+status,revision:1,data:session(own,status)}),left=own=>({date:today,name:own.name,getSnapshot:()=>({data:session(own,'open')})});
+ const add={todo:()=>{},open:(own,day)=>day.sessions.push(entry(own,'open')),begun:(own,day)=>day.begun.push(left(own)),saved:(own,day)=>day.sessions.push(entry(own,'finished'))};
+ const see=(of,{sessions,begun},more={})=>{const {home,extra}=tileParts({plan:{...plan,...of},sessions,today,extras,grows:[],...more},begun),name=part=>part&&[part.state,(part.entry?.data??part.keeper??part.template)?.name];return [name(home),name(extra)];};
+ for(const home of Object.keys(add))for(const extra of Object.keys(add)){
+  const day={sessions:[],begun:[]};add[extra](every,day);add[home](template,day);a.deepEqual(see({},day),[[home,'Sample A'],[extra,'Evening stretches']],home+' and '+extra);
+  // On a rest day the extra one is still only the extra one.
+  if(home==='todo')a.deepEqual(see({week:Array(7).fill('rest')},day),[['none',undefined],[extra,'Evening stretches']]);
+ }
+ // Without the mark, or on a day that plans that very workout, there is only one part.
+ const none={sessions:[],begun:[]};a.deepEqual(see({},none,{extras:[]}),[['todo','Sample A'],null]);a.deepEqual(see({week:Array(7).fill('t2')},{sessions:[entry(every,'finished')],begun:[]}),[['saved','Evening stretches'],null]);
+});
 test('the planned workout and the one for every day are each marked once on one day, in either order, and the usual length is stored',async t=>{
  const {waitingPlanSQL}=await import('../scripts/pcc-waiting-plan.mjs'),line={exercise:'Sample one',section:'main',target:{sets:1,low:30,high:30,loadG:null},pace:null,restS:null,circuit:null,note:''},file={exercises:[sample(1,'Sample one').data],daily:{workout:{name:'Evening stretches',steady:true,circuits:[],lines:[line]},minutes:15}};
  for(const order of [['plan','extra'],['extra','plan']]){
   const f=await planned(t);f.db.exec(waitingPlanSQL(Buffer.from(JSON.stringify(file)),'owner',f.id).sql);const read=await f.load(),{plan:{data},daily:{spans}}=read,names={plan:'Sample A',extra:'Evening stretches'};a.ok(!('waitingDaily' in read));
   const press=async(which,client=f.client)=>{const own=which==='extra'?model.extraOn(data,spans,today,[]):model.plannedTemplate(data,today);return completeToday({workouts:client,profileId:f.id,today,months:read.months,shown:model.completeSession(own,today,libraryOf(read.exercises),which==='extra'?15:null),still:()=>true});};
   const marks=async()=>(await f.saved()).map(({data})=>[data.name,data.minutes]).sort(),[first,second]=order,status=async()=>model.dayStatus(data,await f.saved(),today,today,spans);
-  a.equal(typeof await press(first),'object');await f.quiet();const alone=await status();a.equal(alone,first==='plan'?'done':'planned',first);
+  a.equal(typeof await press(first),'object');await f.quiet();const alone=await status();a.equal(alone,first==='plan'?'done':'planned',first);if(first==='extra')a.equal(await press(first),'there');
   // Two tabs press the second one at once, and another tab the first one again. Each is stored once.
   const others=[f.connect(),f.connect()],pressed=await Promise.all(others.map(client=>press(second,client)));a.ok(pressed.some(x=>typeof x==='object'));await Promise.all(others.map(f.quiet));a.equal(await press(first,f.connect()),'there');
   a.deepEqual(await marks(),[[names.extra,15],[names.plan,null]]);a.equal(await status(),'done');

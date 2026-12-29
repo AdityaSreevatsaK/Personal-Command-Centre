@@ -8,75 +8,53 @@ import {blocked,ConfirmDelete} from './WellnessForms';
 import {ExercisePicture} from './ExercisePicture';
 import type {Keeper} from './workout-keeper';
 import {lineOf} from './workout-library';
-import {canReopen,completeToday,reopenMarked,undoComplete,type NotCompleted} from './workout-complete';
 import {kcalText,workoutKcal,type Body} from './workout-energy';
 import {minutesOf,sessionChips,shortSets} from './workout-lines';
-import {completeSession,extraOn,longDate,markedWhole,plannedTemplate,plural,sessionStatus,shortDate,STATUS,templateSets} from './workout-model';
+import {completeSession,extraOn,longDate,plannedTemplate,plural,sessionStatus,shortDate,STATUS,templateSets} from './workout-model';
 import {createPress} from './workout-press';
 import {DailyCard,type Face} from './WorkoutDaily';
-import {Tick,Tiles,WeekMarks,type WorkoutsData} from './WorkoutParts';
+import {markLabel,useMarking,type Marking} from './WorkoutMarking';
+import {DoButton,Tick,Tiles,WeekMarks,type WorkoutsData} from './WorkoutParts';
 import {SaveChoice,SaveLine} from './WorkoutSaving';
-import {isNeedless,type MonthsRead,type SessionKeeper,type WorkoutsClient} from './workouts-client';
+import type {SessionKeeper} from './workouts-client';
 export type OpenActions=Readonly<{start:(template:Template|null,date:string)=>void|Promise<void>;resume:(session:Saved<Session>,finish:boolean)=>void;deleting:(id:string)=>boolean;see:(id:string)=>void}>;
-// What "Done" and "Undo" need. `edit` opens a saved workout to correct it.
-type Marking=Readonly<{profileId:string;starting:string|null;workouts:WorkoutsClient;months:Pick<MonthsRead,'from'|'to'>;still:()=>boolean;weighed:()=>Promise<unknown>;edit:(session:Saved<Session>)=>void;retry:()=>void}>;
+// `edit` opens a saved workout to correct it.
+type Editing=Marking&Readonly<{edit:(session:Saved<Session>)=>void}>;
 // Workouts of today that were started and left before their first set.
 type Begun=Readonly<{begun:readonly SessionKeeper[];back:(keeper:SessionKeeper)=>void}>;
-type Props=OpenActions&Marking&Begun&{data:WorkoutsData;body:Body|null;climbs:Keeper<number>;client:WellnessClient;write:WellnessWrite;fresh:boolean;discard:(id:string)=>boolean;newWorkout:()=>void;notices:ReactNode};
+type Props=OpenActions&Editing&Begun&{data:WorkoutsData;body:Body|null;climbs:Keeper<number>;client:WellnessClient;write:WellnessWrite;fresh:boolean;discard:(id:string)=>boolean;newWorkout:()=>void;notices:ReactNode};
 export function Chooser({templates,date,start}:{templates:readonly Template[];date:string;start:OpenActions['start']}){
  return <div className="wk-choose" role="group" aria-label={'Choose a workout for '+longDate(date)}>{templates.map(template=><button key={template.id} type="button" onClick={()=>void start(template,date)}>{template.name}</button>)}<button type="button" onClick={()=>void start(null,date)}>Blank workout</button></div>;
-}
-// What happened when nothing was recorded.
-const NOT_MARKED:Readonly<Record<Exclude<NotCompleted,'late'>,string>>={there:'Today already has this workout, or another one in its place, from another device or tab, so nothing was added.',saving:'A workout of today is still being saved or removed, so nothing was added. Try again in a moment.',changed:'Your plan was changed elsewhere, so nothing was recorded. Check today\'s workout and press again.',unread:'Nothing was recorded, because your workouts could not be checked. See if you are online, then press again.'};
-// Marks a workout of today as complete, and takes that back. `adding` is the one that is on its way.
-function useMarking(data:WorkoutsData,{profileId,workouts,months,still,starting,weighed,retry}:Marking){
- const {today,library,plan,extras}=data,[asking,setAsking]=useState<string|null>(null),[notice,setNotice]=useState(''),[said,setSaid]=useState(''),box=useRef<HTMLElement>(null),card=useRef<HTMLElement>(null),next=useRef<Readonly<{said:string;of:Session|Template;keeper?:SessionKeeper}>|null>(null);
- const waiting=workouts.unsaved(profileId).filter(({date})=>date===today),made=waiting.map(keeper=>keeper.getSnapshot()).find(({data:made,stored})=>stored.revision===0&&made?.status==='finished')?.data,adding=asking??(made?made.templateId??'':null);
- // Said once it is stored, and not before. The pressed button is gone then, so the focus moves to what took its place.
- useEffect(()=>{
-  if(!next.current||adding!==null||waiting.length)return;const {said,of,keeper}=next.current,extra=isExtra(extras,plan,{templateId:'templateId' in of?of.templateId:of.id,date:today});next.current=null;
-  if(keeper&&isNeedless(keeper))setNotice(NOT_MARKED.there);else setSaid(said);
-  const {activeElement}=document;if(!activeElement||activeElement===document.body)(extra?card.current??box.current:box.current)?.focus({preventScroll:true});
- });
- async function complete(template:Template){
-  if(adding!==null||starting!==null||!still())return;
-  setAsking(template.id);setNotice('');
-  const outcome=await completeToday({workouts,profileId,today,months,shown:completeSession(template,today,library,usualMinutes(extras,template.id)),still,weighed});
-  setAsking(null);if(typeof outcome==='object'){next.current={said:template.name+' is marked as complete.',of:template,keeper:outcome};return;}
-  if(outcome!=='late')setNotice(NOT_MARKED[outcome]);
-  // The list on the screen is out of date.
-  if(outcome==='there'||outcome==='changed')retry();
- }
- const undo=(entry:Saved<Session>)=>{next.current={said:entry.data.name+' is not marked as complete any more.',of:entry.data};setNotice('');undoComplete(workouts,profileId,entry,usualMinutes(extras,entry.data.templateId));};
- const reopen=(entry:Saved<Session>)=>{next.current={said:entry.data.name+' is open again.',of:entry.data};setNotice('');reopenMarked(workouts,profileId,entry);};
- return {box,card,adding,notice,said,complete,undo,reopen,removing:(id:string)=>waiting.some(keeper=>keeper.id===id&&keeper.getSnapshot().data===null)};
 }
 function Hero({at,face:{state,title,chips,lines=[]},today}:{at:React.Ref<HTMLElement>;face:Face;today:string}){
  const line=lines.find(({section})=>section==='main')??lines[0];
  return <section ref={at} tabIndex={-1} className="wk-hero" aria-label="Today">{line&&<div className="wk-hero-picture" aria-hidden="true"><ExercisePicture exerciseId={line.exerciseId} name={line.name} size="tile"/></div>}
   <div className="wk-hero-words"><p><span>{longDate(today)}</span>{state&&<span>{state}</span>}</p><h3>{title}</h3>{chips.length>0&&<ul className="wk-plain wk-chips">{chips.map(chip=><li key={chip}>{chip}</li>)}</ul>}</div></section>;
 }
-function useFaces({data,body,begun,back,start,resume,deleting,see,newWorkout,...marking}:OpenActions&Marking&Begun&{data:WorkoutsData;body:Body|null;newWorkout:()=>void}){
+function useFaces({data,body,begun,back,start,resume,deleting,see,newWorkout,...marking}:OpenActions&Editing&Begun&{data:WorkoutsData;body:Body|null;newWorkout:()=>void}){
  const mark=useMarking(data,marking),{adding,removing}=mark,busy=adding!==null||marking.starting!==null,{plan,library,sessions,today,extras}=data,[press]=useState(createPress),{once}=press;
  const here=sessions.filter(x=>x.data.date===today),template=plannedTemplate(plan,today,data.grows),extra=extraOn(plan,extras,today,data.grows),beside=(session:Session)=>isExtra(extras,plan,session);
- // Two cards can ask for the same thing, so a button of the second one is named after its workout.
- const named=(label:string,session:Session)=>beside(session)?{'aria-label':label+' '+session.name}:{};
  const main=(label:string,act:()=>void,more:React.ButtonHTMLAttributes<HTMLButtonElement>={})=><button type="button" className="wellness-primary" {...more} onClick={once(act)}>{label}</button>;
+ // The workout for every day has round buttons beside its name instead.
+ const goOn=(session:Session,act:()=>void,disabled=false):Pick<Face,'quick'|'bar'>=>beside(session)?{quick:<DoButton to="play" label={'Continue '+session.name} disabled={disabled} onClick={once(act)}/>}:{bar:main('Continue',act,{disabled})};
  const kept=(entry:Saved<Session>):Face=>{
-  const {id,data:session}=entry,{name}=session,undo=markedWhole(session,usualMinutes(extras,session.templateId));
+  const {id,data:session}=entry,{name}=session,takeBack=mark.takeBack(entry);
   return {key:'saved '+id,status:sessionStatus(session),state:STATUS[sessionStatus(session)][0],title:name,chips:sessionChips(session),lines:session.items,circuits:session.circuits,session,
-   bar:removing(id)?<span role="status">Removing…</span>:<>{undo?<button type="button" aria-label={'Undo: '+name+' was not done today'} disabled={deleting(id)} onClick={once(()=>mark.undo(entry))}>Undo</button>:canReopen(entry)?<button type="button" aria-label={'Undo mark as done: open '+name+' again as it was'} disabled={deleting(id)} onClick={once(()=>mark.reopen(entry))}>Undo</button>:<button type="button" aria-label={'Open '+name+', '+longDate(session.date)} onClick={once(()=>see(id))}>Open</button>}
+   bar:removing(id)?<span role="status">Removing…</span>:<>{takeBack?<button type="button" aria-label={takeBack.label} disabled={deleting(id)} onClick={once(takeBack.act)}>Undo</button>:<button type="button" aria-label={'Open '+name+', '+longDate(session.date)} onClick={once(()=>see(id))}>Open</button>}
     <button type="button" aria-label={'Change '+name+' of today'} disabled={deleting(id)} onClick={once(()=>marking.edit(entry))}>Change</button></>};
  };
  // What there is of today for the card of the day, or for the one of every day.
  const facesOf=(own:(session:Session)=>boolean):readonly Face[]=>[
-  ...here.filter(({data:session})=>session.status==='open'&&own(session)).map((entry):Face=>({key:'open '+entry.id,status:'doing',state:'Open',title:entry.data.name,chips:[shortSets(entry.data)],lines:entry.data.items,circuits:entry.data.circuits,session:entry.data,bar:main('Continue',()=>resume(entry,false),{disabled:deleting(entry.id),...named('Continue',entry.data)})})),
-  ...begun.filter(keeper=>own(keeper.getSnapshot().data!)).map((keeper):Face=>{const session=keeper.getSnapshot().data!;return {key:'begun '+keeper.opening,status:'doing',state:'Open',title:keeper.name,chips:[shortSets(session)],lines:session.items,circuits:session.circuits,session,bar:main('Continue',()=>back(keeper),named('Continue',session))};}),
+  ...here.filter(({data:session})=>session.status==='open'&&own(session)).map((entry):Face=>({key:'open '+entry.id,status:'doing',state:'Open',title:entry.data.name,chips:[shortSets(entry.data)],lines:entry.data.items,circuits:entry.data.circuits,session:entry.data,...goOn(entry.data,()=>resume(entry,false),deleting(entry.id))})),
+  ...begun.filter(keeper=>own(keeper.getSnapshot().data!)).map((keeper):Face=>{const session=keeper.getSnapshot().data!;return {key:'begun '+keeper.opening,status:'doing',state:'Open',title:keeper.name,chips:[shortSets(session)],lines:session.items,circuits:session.circuits,session,...goOn(session,()=>back(keeper))};}),
   ...here.filter(({data:session})=>session.status==='finished'&&own(session)).map(kept)];
  const toDo=(template:Template):Face=>{
   const session=completeSession(template,today,library,usualMinutes(extras,template.id)),kcal=workoutKcal(session,body),saving=adding===template.id;
-  return {key:'plan '+template.id,title:template.name,chips:[minutesOf(template,extras)+' min',plural(template.lines.length,'exercise'),...(kcal===null?[]:[kcalText(kcal)])],lines:template.lines,circuits:template.circuits,
-   bar:<>{main(marking.starting===template.id?'Starting…':'Start',()=>{if(!busy)void start(template,today);},{'aria-disabled':busy||undefined,...named(marking.starting===template.id?'Starting':'Start',session)})}{templateSets(template)>0&&<button type="button" className="wk-go-done" aria-label={saving?'Saving…':'Done: save '+template.name+' with its planned numbers'} aria-disabled={busy||undefined} onClick={once(()=>void mark.complete(template))}>{saving?'Saving…':<><Tick/>Done</>}</button>}</>};
+  const begin=()=>{if(!busy)void start(template,today);},done=()=>void mark.complete(template),starting=marking.starting===template.id,whole=templateSets(template)>0;
+  // The card of the workout for every day says how many exercises it has below them.
+  const own=beside(session),face={key:'plan '+template.id,title:template.name,chips:[minutesOf(template,extras)+' min',...(own?[]:[plural(template.lines.length,'exercise')]),...(kcal===null?[]:[kcalText(kcal)])],lines:template.lines,circuits:template.circuits};
+  if(own)return {...face,saving,quick:<><DoButton to="play" label={(starting?'Starting ':'Start ')+template.name} disabled={busy} onClick={once(begin)}/>{whole&&<DoButton to="tick" label={saving?'Saving '+template.name:markLabel(template)} waiting={saving} disabled={busy} onClick={once(done)}/>}</>};
+  return {...face,bar:<>{main(starting?'Starting…':'Start',begin,{'aria-disabled':busy||undefined})}{whole&&<button type="button" className="wk-go-done" aria-label={saving?'Saving…':markLabel(template)} aria-disabled={busy||undefined} onClick={once(done)}>{saving?'Saving…':<><Tick/>Done</>}</button>}</>};
  };
  const day=():Face=>{
   if(template)return toDo(template);
@@ -110,7 +88,7 @@ export function WorkoutsToday({climbs,client,write,fresh,discard,notices,...own}
   {daily&&<DailyCard at={mark.card} face={daily} data={data}/>}
   {free&&<Chooser templates={templates} date={today} start={start}/>}
   {face.lines&&face.lines.length>0&&<Tiles key={'tiles '+face.key} lines={face.lines} circuits={face.circuits??[]} data={data} {...(face.session?{session:face.session}:{})}/>}
-  {others.length>0&&<section className="wellness-panel" aria-label="Also today"><h4>Also today</h4><ul className="wk-plain">{others.map(({key,title,chips,bar})=><li key={key} className="wk-saved"><div><strong>{title}</strong><small>{chips.join(' · ')}</small></div><div className="wellness-actions">{bar}</div></li>)}</ul></section>}
+  {others.length>0&&<section className="wellness-panel" aria-label="Also today"><h4>Also today</h4><ul className="wk-plain">{others.map(({key,title,chips,quick,bar})=><li key={key} className="wk-saved"><div><strong>{title}</strong><small>{chips.join(' · ')}</small></div><div className="wellness-actions">{quick}{bar}</div></li>)}</ul></section>}
   {(plannedOn(plan,today)?.kind!=='rest'||climbs.getSnapshot().data!==0||climbs.unsaved())&&face.key!=='new'&&<Stairs climbs={climbs} still={still}/>}
   {!free&&!ongoing&&face.key!=='new'&&(choosing?<Chooser templates={templates} date={today} start={start}/>:<button type="button" className="wellness-quiet wk-other" aria-expanded={false} onClick={()=>setChoosing(true)}>Another workout</button>)}
   {face.bar&&<div className="wk-go" key={'bar '+face.key}>{face.bar}</div>}</div>;
