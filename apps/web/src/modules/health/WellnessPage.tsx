@@ -1,9 +1,10 @@
 import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
-import {wellnessToday,type WellnessDays,type WellnessMedical,type WellnessOverview,type WellnessProfile} from '../../../../api/src/modules/health/wellness';
+import type {WellnessDays,WellnessMedical,WellnessOverview,WellnessProfile} from '../../../../api/src/modules/health/wellness';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {profileSlugs,workspaceHref,type WorkoutView} from '../workspace/workspace-navigation';
 import {navigate,useRouteFocus,useWhileShown} from '../workspace/route-focus';
 import {ViewLink} from '../workspace/ViewLink';
+import {useToday} from '../../core/use-today';
 import {useReading} from './use-reading';
 import type {WellnessRange} from './wellness-series';
 import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
@@ -59,11 +60,11 @@ export function NoProfile({profiles,slugs,href}:{profiles:readonly WellnessProfi
 }
 export function WellnessPage({client,workouts,page}:{client:WellnessClient;workouts?:WorkoutsEntry;page:Page}){
  const address=(profile:string,period:WellnessRange=range,shown:Page=page)=>workspaceHref(PAGES[shown],{view:'profile',slug:profile,range:period});
- const {version,write,attempt,retry,overview,profiles,slugs,range,wait,missing,selected,id,slug}=usePerson(client,(profile,period)=>address(profile,period)),people=useRef<HTMLDivElement>(null),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false));
+ const {version,write,attempt,retry,overview,profiles,slugs,range,wait,missing,selected,id,slug}=usePerson(client,(profile,period)=>address(profile,period)),people=useRef<HTMLDivElement>(null),today=useToday(),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false));
  const days=useReading<WellnessDays>(id?signal=>client.days(id,signal):null,page!=='medical'?id:null,version,attempt),medical=useReading<WellnessMedical>(id?signal=>client.medical(id,signal):null,page==='medical'?id:null,version,attempt);
  if(overview.data?.state==='unavailable')return <WellnessUnavailable retry={retry}/>;
  if(!overview.data||wait)return <div className="wellness">{overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>}</div>;
- const free=([1,2] as const).find(slot=>!profiles.some(p=>p.slot===slot)),today=wellnessToday(Date.now()),busy=blocked(write)||!overview.fresh;
+ const free=([1,2] as const).find(slot=>!profiles.some(p=>p.slot===slot)),busy=blocked(write)||!overview.fresh;
  // Only a profile that does not exist yet can be named here.
  const saveName=(slot:1|2,name:string)=>void save({command:'save-profile',profileId:null,slot,name,expected:0});
  const reading=page==='medical'?medical:days,[title,about]=HEADS[page];

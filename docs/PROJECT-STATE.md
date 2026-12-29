@@ -63,7 +63,7 @@ The material below is retained historical evidence, not the current activation o
 
 ### 23 December 2026: success toasts (source, not yet deployed)
 
-Success confirmations (saves and confirmed receipt checks) show as a green top-right toast that closes itself. Failed or unconfirmed writes stay on their page as before. Wellness no longer offers to rename a saved profile; the API is unchanged.
+Success confirmations (saves and confirmed receipt checks) show as a green top-right toast that closes itself. Failed or unconfirmed writes stay on their page as before. Since 30 December 2026 a toast can carry one action, such as Undo on Bills, and then stays for ten seconds. Wellness no longer offers to rename a saved profile; the API is unchanged.
 
 On inner pages the Back arrow sits beside the page heading (in the left margin on wide screens) instead of taking its own row. Height and targets are edited on their own Wellness screen, and only BMI, blood sugar and blood pressure carry a colour-coded level.
 
