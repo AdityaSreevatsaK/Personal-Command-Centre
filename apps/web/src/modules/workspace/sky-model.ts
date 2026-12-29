@@ -4,21 +4,57 @@
 import {greetingAt,skyPhase,sunAt,sunTimes,type SkyPhase} from '../../../../../packages/shared-core/day-phase';
 export {greetingAt,sunTimes,type SkyPhase};
 const DAY=86400000,IST=330*60000,RAD=Math.PI/180;
-export type Sky=Readonly<{phase:SkyPhase;minute:number;sunrise:number;sunset:number;left:number;top:number;next:Readonly<{kind:'Sunrise'|'Sunset';minute:number}>;moon:number}>;
+export type Sky=Readonly<{phase:SkyPhase;minute:number;sunrise:number;sunset:number;left:number;top:number;next:Readonly<{kind:'Sunrise'|'Sunset';minute:number}>;moon:number|null}>;
 // Day length in minutes, its change since yesterday, and the golden hours:
 // the sun between the horizon and 6 degrees above it.
 export function sunDay(now:number){
  const {sunrise,sunset}=sunTimes(now),golden=sunAt(now,6),before=sunTimes(now-DAY);
  return {sunrise,sunset,length:sunset-sunrise,change:sunset-sunrise-(before.sunset-before.sunrise),morningGolden:{from:sunrise,to:golden.rising},eveningGolden:{from:golden.setting,to:sunset}};
 }
-// Fraction of the lunar month: 0 new, 0.5 full. Mean synodic month, for display only.
-export function moonPhase(now:number):number{const cycle=(now-Date.UTC(2000,0,6,18,14))/DAY/29.530588853;return cycle-Math.floor(cycle);}
+// How far the moon stands ahead of the sun, in degrees: 0 new, 180 full. The main terms of Meeus,
+// Astronomical Algorithms, ch. 25 and 47: [size, and the multiples of the moon's elongation, the sun's
+// anomaly, the moon's anomaly and the moon's distance from its node]. Good to about 0.03 degrees.
+const MOON_TERMS:readonly (readonly [number,number,number,number,number])[]=[
+ [6.2888,0,0,1,0],[1.274,2,0,-1,0],[.6583,2,0,0,0],[.2136,0,0,2,0],[-.1851,0,1,0,0],[-.1143,0,0,0,2],[.0588,2,0,-2,0],[.0571,2,-1,-1,0],
+ [.0533,2,0,1,0],[.0458,2,-1,0,0],[-.0409,0,1,-1,0],[-.0347,1,0,0,0],[-.0304,0,1,1,0],[.0153,2,0,0,-2],[-.0125,0,0,1,2],[.011,0,0,1,-2],
+ [.0107,4,0,-1,0],[.01,0,0,3,0],[.0085,4,0,-2,0],[-.0079,2,1,-1,0],[-.0068,2,1,0,0],[-.0052,1,0,-1,0],[.005,1,1,0,0]];
+const turn=(degrees:number)=>(degrees%360+360)%360;
+export function moonElongation(now:number):number{
+ // Centuries from J2000 in the even time of the tables, which runs 69 seconds ahead of the clock.
+ const t=(now+69000-Date.UTC(2000,0,1,12))/DAY/36525;
+ const d=297.8501921+445267.1114034*t,sun=357.5291092+35999.0502909*t,moon=134.9633964+477198.8675055*t,node=93.272095+483202.0175233*t;
+ let sum=d+.0057-1.9134*Math.sin(sun*RAD)-.02*Math.sin(2*sun*RAD);
+ for(const [size,a,b,c,e] of MOON_TERMS)sum+=size*Math.sin((a*d+b*sun+c*moon+e*node)*RAD);
+ return turn(sum);
+}
+// The next instant at which the moon is that far ahead of the sun.
+function moonReaches(degrees:number,from:number):number{
+ const pace=360/29.530588853/DAY;let at=from+turn(degrees-moonElongation(from))/pace;
+ for(let i=0;i<10;i++)at+=(turn(degrees-moonElongation(at)+180)-180)/pace;
+ return Math.round(at);
+}
+// The Hindu lunar day: one of 30 steps of 12 degrees, 15 ending at full moon and 30 at new moon.
+const TITHIS=['Pratipada','Dwitiya','Tritiya','Chaturthi','Panchami','Shashthi','Saptami','Ashtami','Navami','Dashami','Ekadashi','Dwadashi','Trayodashi','Chaturdashi'];
+export type Tithi=Readonly<{number:number;name:string;ends:number}>;
+export function tithiAt(now:number):Tithi{
+ const number=Math.floor(moonElongation(now)/12)+1,name=number===15?'Purnima':number===30?'Amavasya':(number<15?'Shukla ':'Krishna ')+TITHIS[(number-1)%15];
+ return {number,name,ends:moonReaches(number*12,now)};
+}
+// "until 4:20 am tomorrow", in India time. The longest tithi lasts almost 27 hours.
+export function tithiUntil({ends}:Tithi,now:number):string{
+ const local=Math.round((ends+IST)/60000),days=Math.floor(local/1440)-Math.floor((now+IST)/DAY);
+ return 'until '+clockLabel(local%1440)+(days===0?'':days===1?' tomorrow':' the day after tomorrow');
+}
+// Fraction of the lunar month as the banner draws it: 0 new, 0.5 full. As in the panchanga, there is no
+// moon (null) for the whole of Amavasya and a full one for the whole of Purnima.
+export function moonPhase(now:number):number|null{const angle=moonElongation(now);return angle>=348?null:angle>=168&&angle<180?.5:angle/360;}
+// A crescent of a day or two is thinner than a pixel at this size, so thin ones are drawn a little wider.
 export function moonPath(phase:number,r=30):string{
- const waxing=phase<0.5,bulge=Math.round(Math.abs(Math.cos(2*Math.PI*phase))*r*100)/100,gibbous=phase>0.25&&phase<0.75;
+ const lit=(1-Math.cos(2*Math.PI*phase))/2,width=lit+.06*(1-lit)**6,waxing=phase<.5,gibbous=width>.5,bulge=Math.round(Math.abs(1-2*width)*r*100)/100;
  return `M0 ${-r}A${r} ${r} 0 0 ${waxing?1:0} 0 ${r}A${bulge} ${r} 0 0 ${waxing===gibbous?1:0} 0 ${-r}Z`;
 }
-// Outer edge of the lit side, so softening the terminator never softens the limb.
-export function moonLimb(phase:number,r=33):string{return `M0 ${-r}A${r} ${r} 0 0 ${phase<0.5?1:0} 0 ${r}`;}
+// Outer edge of the lit side, so softening the terminator never softens the limb. A full moon is lit all round.
+export function moonLimb(phase:number,r=33):string{return `M0 ${-r}A${r} ${r} 0 0 ${phase<.5?1:0} 0 ${r}`+(phase===.5?`A${r} ${r} 0 0 0 0 ${-r}`:'');}
 export function skyAt(now:number):Sky{
  const local=new Date(now+IST),minute=local.getUTCHours()*60+local.getUTCMinutes(),{sunrise,sunset}=sunTimes(now);
  const phase=skyPhase(now);
@@ -40,24 +76,10 @@ export function greetingEms(text:string):number{
 export function sunHeight(top:number):number{return Math.round(Math.min(1,Math.max(0,(100-top)/85))*100);}
 export type SkyStyle='living'|'still'|'calm';
 export function skyStyle(value:unknown):SkyStyle{return value==='calm'||value==='still'?value:'living';}
-// Instant of lunation k (whole: new moon, half: full moon) from the main terms of
-// Meeus, Astronomical Algorithms ch. 49. The mean month used to draw the moon can
-// be half a day out, enough to name the wrong date.
-function moonEvent(k:number):number{
- const t=k/1236.85,full=k%1!==0,e=1-0.002516*t;
- const sun=(2.5534+29.1053567*k)*RAD,moon=(201.5643+385.81693528*k)*RAD,node=(160.7108+390.67050284*k)*RAD;
- const days=2451550.09766+29.530588861*k+0.00015437*t*t
-  +(full?-0.40614:-0.4072)*Math.sin(moon)+(full?0.17302:0.17241)*e*Math.sin(sun)+(full?0.01614:0.01608)*Math.sin(2*moon)+(full?0.01043:0.01039)*Math.sin(2*node)
-  +(full?0.00734:0.00739)*e*Math.sin(moon-sun)-(full?0.00515:0.00514)*e*Math.sin(moon+sun)+(full?0.00209:0.00208)*e*e*Math.sin(2*sun);
- return Math.round((days-2440587.5)*DAY);
-}
 // The next full and new moon as IST calendar dates; today counts until midnight.
 export function nextMoons(now:number):Readonly<{full:string;new:string}>{
- const date=(ms:number)=>new Date(ms+IST).toISOString().slice(0,10),today=date(now);
- // Lunation 0 is the new moon of 6 January 2000.
- const start=Math.floor((now-Date.UTC(2000,0,6,18,14))/DAY/29.530588853)-1;
- const next=(half:number)=>{let k=start+half;while(date(moonEvent(k))<today)k++;return date(moonEvent(k));};
- return {full:next(0.5),new:next(0)};
+ const midnight=Math.floor((now+IST)/DAY)*DAY-IST,date=(degrees:number)=>new Date(moonReaches(degrees,midnight)+IST).toISOString().slice(0,10);
+ return {full:date(180),new:date(0)};
 }
 export type Progress=Readonly<{day:number;days:number;percent:number}>;
 // How much of the IST year and month has passed, in whole percent.

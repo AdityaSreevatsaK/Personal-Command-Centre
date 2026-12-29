@@ -3,7 +3,7 @@ import {bannerWeather,type Weather} from '../../../../../packages/shared-core/we
 import {snowVisible,subscribeSnow} from '../snow/snow-choice';
 import type {WeatherClient} from '../weather/weather-client';
 import type {Reading,Store} from './resilient-read';
-import {clockLabel,type Sky} from './sky-model';
+import {clockLabel,tithiAt,tithiUntil,type Sky} from './sky-model';
 import {createSkyScene,type BannerScene} from './sky-scene';
 const unread:Reading<Weather>=Object.freeze({data:null,pending:false,failure:null}),idle=()=>()=>{};
 // Decorative only: the greeting, clock, sun time and weather are ordinary text beside it. The scenery is
@@ -32,4 +32,9 @@ export function SkyScene({now,still,weather,onPreview}:{now:number;still:boolean
 export function HomeClock({sky,preview}:{sky:Sky;preview:Store<number|null>}){
  const minute=useSyncExternalStore(preview.subscribe,preview.getSnapshot),line=<>{sky.next.kind} in Bengaluru at {clockLabel(sky.next.minute)}</>;
  return <div className="home-clock" data-preview={minute!==null}><strong>{clockLabel(minute??sky.minute)}</strong><span>{minute===null?line:<><i>{line}</i><b>Preview, not the time now</b></>}</span></div>;
+}
+// The lunar day now, also while another time is previewed: the drawn moon keeps today's shape too.
+export function HomeTithi({now}:{now:number}){
+ const tithi=tithiAt(now),until=tithiUntil(tithi,now);
+ return <p className="home-tithi" title={tithi.name+', '+until}>{tithi.name}<span className="home-hidden">, {until}</span></p>;
 }
