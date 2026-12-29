@@ -98,7 +98,9 @@
 .wellness-line-second{stroke:var(--chart-second);stroke-dasharray:6 5}.wellness-dot-second{stroke:var(--chart-second)}.wellness-dot-second[data-picked=true]{fill:var(--chart-second)}
 .wellness-line-third{stroke:var(--chart-third);stroke-dasharray:10 5 1 5}.wellness-dot-third{stroke:var(--chart-third);stroke-linejoin:round}.wellness-dot-third[data-picked=true]{fill:var(--chart-third)}
 /* Calories: the part of the workouts is striped, and a gap keeps it apart from the walking below it. The panel stands under the steps graph, in the last column. */
-.wellness-stripes{position:absolute}.wellness-stripes rect{fill:var(--chart-second)}.wellness-stripes line{stroke:var(--surface);stroke-width:2;stroke-opacity:.7}
+.wellness-stripes{position:absolute}.wellness-stripes rect{fill:var(--chart-second)}.wellness-stripes line{stroke:var(--surface);stroke-width:2;stroke-opacity:.7}.wellness-stripes .wellness-dots rect{fill:var(--chart-third)}.wellness-stripes circle{fill:var(--surface)}
+/* The name of the workout for every day is the person's own and may be long. */
+.wellness-calories :is(.wellness-tooltip,.wellness-legend)>span>span{min-width:0;overflow-wrap:anywhere}.wellness-calories .wellness-tooltip b{white-space:nowrap}@container (min-width:460px){.wellness-calories .wellness-tooltip{max-width:min(320px,45cqw)}}
 .wellness-charts{grid-auto-flow:dense}.wellness-calories-panel{grid-column:-2/-1}
 /* Empty it is as tall as with a graph, so nothing below moves when the workouts bring one. */
 .wellness-calories .wellness-chart-empty{display:grid;place-content:center;min-height:350px;padding:0}

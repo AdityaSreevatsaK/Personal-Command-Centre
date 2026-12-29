@@ -3,14 +3,14 @@
 import {opaque,revision} from '../../../../api/src/modules/health/domain';
 import {commandBytes,exact,monthOf,WELLNESS_PATH} from '../../../../api/src/modules/health/wellness';
 import {bySessionDate,decodeExercise,decodePlan,decodeSession,decodeStairs,doneSets,validExerciseId,validMonth,WORKOUT_LIMITS,type Exercise,type PictureStamp,type Saved,type Session,type StairDay,type WaitingPictures,type WaitingPlan,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../../../../api/src/modules/health/workouts';
-import {decodeReadDaily} from '../../../../api/src/modules/health/workout-daily';
+import {dailyMark,decodeReadDaily,isExtra} from '../../../../api/src/modules/health/workout-daily';
 import {decodeReadStep} from '../../../../api/src/modules/health/workout-step';
 import {featureTransport,readData,type FeatureSession} from '../workspace/feature-read';
 import {createStore,type Store} from '../workspace/resilient-read';
 import {setUnsaved} from '../../core/unsaved-work';
 import {createWellnessSend,decodeReceipt,type WellnessClient} from './wellness-client';
 import {finishedWork} from './workout-course';
-import type {WorkoutDay} from './day-energy';
+import type {Burnt} from './day-energy';
 import {restated,withEnergy,workoutDays,type Body} from './workout-energy';
 import {withPlainTexts} from './workout-model';
 import {createPictures,type PicturesClient} from './workout-pictures';
@@ -120,8 +120,9 @@ export type WorkoutsClient=Store<number>&Readonly<{
  history(profileId:string,from:string,to:string,signal:AbortSignal):Promise<boolean>;
  // Every workout of those months as it is shown, oldest first, or null while one of the months is missing.
  past(profileId:string,from:string,to:string):readonly Saved<Session>[]|null;
- // The days with finished workouts in those months, or null in the same way.
- burnt(profileId:string,from:string,to:string):readonly WorkoutDay[]|null;
+ // The days with finished workouts in those months, or null in the same way. The workout for every day has the name that the
+ // plan gives it now, or the one it was logged under when the plan has it no more.
+ burnt(profileId:string,from:string,to:string):Burnt|null;
  // Closes a workout that is to be deleted. One that still has changes waiting is also deleted here, after
  // them and in the same order. False when it has none.
  discard(id:string):boolean;
@@ -346,7 +347,11 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
   for(const month of monthsFrom(from,to)){const read=kept.get(profileId+' '+month);if(!read)return null;reads.set(read,(reads.get(read)??new Set()).add(month));}
   return [...reads].flatMap(([read,own])=>current(read).sessions.filter(({data})=>own.has(monthOf(data.date)))).sort(bySessionDate);
  }
- function burnt(profileId:string,from:string,to:string):readonly WorkoutDay[]|null{const found=past(profileId,from,to);return found&&workoutDays(found,date=>body(profileId,date));}
+ function burnt(profileId:string,from:string,to:string):Burnt|null{
+  const found=past(profileId,from,to),base=known.get(profileId);if(!found||base?.state!=='ready')return null;
+  const plan=base.plan?.data??null,spans=base.daily?.spans??[],mark=dailyMark(spans),named=(id:string|null)=>plan?.templates.find(template=>template.id===id)?.name??null;
+  return {days:workoutDays(found,date=>body(profileId,date),session=>isExtra(spans,plan,session)?named(session.templateId)??session.name:null),marked:mark&&named(mark.templateId)};
+ }
  const stop=session.subscribe(follow);
  const show=(next:Opened|null)=>{opened=next;rememberLogged(next?.keeper.auto?next.keeper.id:null);changed();};
  return Object.freeze({serves:(view:string)=>key===view,getSnapshot:store.getSnapshot,subscribe:store.subscribe,pictures:pictures.client,load,latest:(profileId:string)=>known.get(profileId)??null,
