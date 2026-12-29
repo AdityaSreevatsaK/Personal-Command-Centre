@@ -3,6 +3,7 @@
 // its button, or says at the end that the rest was done as planned.
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {setCounts,WORKOUT_LIMITS,type Circuit,type Exercise,type Saved,type Session,type SessionItem} from '../../../../api/src/modules/health/workouts';
+import type {Grow} from '../../../../api/src/modules/health/workout-step';
 import {goBack} from '../workspace/PageBar';
 import {useRouteFocus} from '../workspace/route-focus';
 import {plainWorkspaceClick} from '../workspace/workspace-navigation';
@@ -16,6 +17,7 @@ import {createPress} from './workout-press';
 import {circuitCourse,logOffered,paceCourse} from './workout-course';
 import {groupLines,paceText,restAfter} from './workout-lines';
 import {endWorkout} from './workout-complete';
+import {longerBy} from './workout-harder';
 import {CircuitScreen} from './WorkoutCircuit';
 import {Moves} from './WorkoutMoves';
 import {Choices,Shape} from './WorkoutParts';
@@ -73,8 +75,8 @@ function Top({session,auto,listHref,leave,children}:{session:Session;auto:boolea
   <div className="wk-of">{total>0&&<p><span aria-hidden="true"><b>{over}</b>/{total}</span><span className="wellness-hidden">{over} of {plural(total,'exercise')} done</span></p>}</div>{children}<div className="ws-connection-place"/></header>;
 }
 const progress=({done,planned,extra}:ReturnType<typeof setCounts>)=>planned?done+' of '+plural(planned,'set')+(extra?', '+extra+' extra':''):plural(extra,'set');
-type Props=Choice&{keeper:SessionKeeper;workouts:WorkoutsClient;listHref:string;auto:boolean;sessions:readonly Saved<Session>[];today:string;finish:boolean;onLeave:(notice:string)=>void};
-export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref,sessions,today,finish,onLeave}:Props){
+type Props=Choice&{keeper:SessionKeeper;workouts:WorkoutsClient;listHref:string;auto:boolean;sessions:readonly Saved<Session>[];grows:readonly Grow[];today:string;finish:boolean;onLeave:(notice:string)=>void};
+export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref,sessions,grows,today,finish,onLeave}:Props){
  const {data:session,phase,stored}=keeper.getSnapshot(),{active}=useRouteFocus();
  const [chosen,setCurrent]=useState(()=>left?.opening===keeper.opening&&session?.items[left.at]&&openSet(session.items[left.at]!)>=0?left.at:firstOpen(session)),[editing,setEditing]=useState<number|null>(null),[typed,setTyped]=useState<Typed|null>(null),[panel,setPanel]=useState<Panel>(finish?{kind:'finish'}:null);
  const [aside,setAside]=useState(false),[removing,setRemoving]=useState<number|null>(null),[error,setError]=useState(''),[said,setSaid]=useState('');
@@ -199,10 +201,12 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  const seconds=item.unit==='seconds',circuitHere=session.circuits.find(({id})=>id===item.circuit),course=circuitHere?courseOf(circuitHere):[],ready=!!set&&editing===null&&!own&&timing&&seconds&&(!course.length||mine?.value===undefined);
  const [word,step]:readonly [string,()=>void]=running?['Stop',halt]:!set?closing||next<0?[auto?'Finish':'Save workout',finishUp]:['Next',()=>go(next)]:editing!==null?['Save',()=>log(false)]
   :ready&&course.length?['Start circuit',()=>begin(course)]:ready&&owner?['Start',start]:['Done',()=>log(false)];
+ const longer=auto?longerBy(item,session.date,sessions,grows):null;
  return live(<><div className="wk-screen">{top(true)}{signs}{stage(current)}
   <form ref={dock} className="wk-body" data-ring={set&&(seconds||running)||undefined} aria-label={set?(editing===null?'Log':'Change')+' set '+(at+1)+', '+item.name:item.name} onSubmit={event=>{event.preventDefault();once(step)();}}>
    <h2 tabIndex={-1}><button type="button" className="wk-name" aria-label={item.name+', how to do it'} onClick={()=>open({kind:'how',at:current})}><span>{item.name}</span></button></h2>
    {item.lineNote&&<p className="wk-then wk-aside">{item.lineNote}</p>}
+   {longer!==null&&<p className="wk-then wk-aside">A little longer now: {longer} s more.</p>}
    {circuitHere&&<p className="wk-dots">{circuitHere.name} · {plural(circuitHere.rounds,'round')}{!ready&&editing===null&&course.length>0&&<button type="button" className="wk-chip" onClick={()=>begin(course)}>Start circuit</button>}</p>}
    {seen&&<button type="button" className="wk-chip wk-care-sign" onClick={()=>open({kind:'how',at:current})}><Icon name="hurt" size={16}/>Take care: {seen.places}</button>}
    <SetMarks item={item} at={at} onChange={i=>{if(editing===i){settle();return;}settle();setEditing(i);}} onBack={i=>act(clearSet(session,current,i,'open'),'Set '+(i+1)+' put back')}

@@ -1,10 +1,11 @@
 import React,{useRef,useState} from 'react';
-import {resolveTemplate,WORKOUT_LIMITS,type PlanInput,type Template} from '../../../../api/src/modules/health/workouts';
+import {stageOn,WORKOUT_LIMITS,type PlanInput,type Template} from '../../../../api/src/modules/health/workouts';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {blocked,ChangedNotice,ConfirmDelete} from './WellnessForms';
-import {DAYS,plural} from './workout-model';
+import {DAYS,plural,templateOn} from './workout-model';
 import {WorkoutBuildUp} from './WorkoutBuildUp';
 import {WorkoutExercises} from './WorkoutExercises';
+import {HarderPlan} from './WorkoutHarder';
 import {WorkoutImportPanel} from './WorkoutImportPanel';
 import {plannedMinutes} from './workout-lines';
 import {LinePicture,Tiles,type WorkoutsData} from './WorkoutParts';
@@ -26,15 +27,16 @@ export function WorkoutsPlan({first,...props}:PlanProps&{first:boolean}){
  const {profileId,data,client,write,fresh}=props,{plan,planRevision}=data,templates=plan?.templates??[],[open,setOpen]=useState<string|null>(null),[form,setForm]=useState<Readonly<{id:string;from:Template|null}>|null>(()=>first?{id:crypto.randomUUID(),from:null}:null),[asking,setAsking]=useState(false),[importing,setImporting]=useState(false),exercises=useRef<HTMLHeadingElement>(null),busy=blocked(write)||!fresh;
  // A workout deleted elsewhere keeps its place while it is being edited, so nothing typed is lost.
  const rows=form?.from&&!templates.some(x=>x.id===form.id)?[...templates,form.from]:templates;
+ const built=(own:Template)=>!!plan&&!!stageOn(plan.buildUp,data.today)&&templateOn(plan,own,data.today,[])!==own;
  const close=()=>setForm(null),editing=(id:string)=><WorkoutTemplateForm key={id} {...props} id={id} onDone={()=>{setOpen(id);close();}} toExercises={()=>exercises.current?.focus()}/>;
  const remove=(id:string)=>void client.write({command:'save-workout-plan',profileId,plan:{templates:templates.filter(x=>x.id!==id),week:plan!.week.map(day=>day===id?null:day),buildUp:plan!.buildUp},expected:planRevision}).then(done=>{if(done)setAsking(false);});
  return <><div className="wellness-notice wk-plan-top"><p>Saved and started workouts stay as they are.</p>{!importing&&<button type="button" onClick={()=>setImporting(true)}>Import from a file</button>}</div>
   {importing&&<WorkoutImportPanel {...props} onDone={()=>setImporting(false)}/>}
-  <div className="wk-columns"><div className="wk-stack"><Week {...props}/>
+  <div className="wk-columns"><div className="wk-stack"><Week {...props}/>{templates.length>0&&<HarderPlan {...props}/>}
    <section className="wellness-panel" aria-label="Workouts"><div className="wellness-heading"><h3>Workouts</h3>{templates.length<WORKOUT_LIMITS.templates?!form&&<button type="button" onClick={()=>setForm({id:crypto.randomUUID(),from:null})}>New workout</button>:<small>{WORKOUT_LIMITS.templates} is the most</small>}</div>
     {form&&!form.from&&!templates.some(x=>x.id===form.id)&&editing(form.id)}
-    {rows.length>0?<ul className="wk-plain wk-list">{rows.map(own=>{const template=plan?resolveTemplate(plan,own,data.today):own,{id,name,lines,circuits}=template,here=open===id;return <li key={id}>{form?.id===id?editing(id):<><button type="button" className="wk-row" aria-expanded={here} onClick={()=>{setOpen(here?null:id);setAsking(false);}}><LinePicture line={lines.find(({section})=>section==='main')??lines[0]}/><span className="wk-row-words"><strong>{name}</strong> <small>{plannedMinutes(template)} min · {plural(lines.length,'exercise')}</small></span></button>
-     {here&&<div className="wk-detail"><Tiles lines={lines} circuits={circuits} data={data}/>{template!==own&&<p className="wellness-hint">With this week’s build-up.</p>}{asking?<ConfirmDelete label="Delete workout" question={<>Delete {name} from your plan? Its days become free. Workouts you have saved stay.</>} busy={busy} onCancel={()=>setAsking(false)} onDelete={()=>remove(id)}/>:<div className="wellness-actions"><button type="button" aria-label={'Edit '+name} onClick={()=>setForm({id,from:own})}>Edit</button><button type="button" aria-label={'Delete '+name} disabled={busy} onClick={()=>setAsking(true)}>Delete</button></div>}</div>}</>}</li>;})}</ul>:!form&&<p className="wellness-hint">No workouts yet.</p>}</section>
+    {rows.length>0?<ul className="wk-plain wk-list">{rows.map(own=>{const template=plan?templateOn(plan,own,data.today,data.grows):own,{id,name,lines,circuits}=template,here=open===id;return <li key={id}>{form?.id===id?editing(id):<><button type="button" className="wk-row" aria-expanded={here} onClick={()=>{setOpen(here?null:id);setAsking(false);}}><LinePicture line={lines.find(({section})=>section==='main')??lines[0]}/><span className="wk-row-words"><strong>{name}</strong> <small>{plannedMinutes(template)} min · {plural(lines.length,'exercise')}</small></span></button>
+     {here&&<div className="wk-detail"><Tiles lines={lines} circuits={circuits} data={data}/>{built(own)&&<p className="wellness-hint">With this week’s build-up.</p>}{asking?<ConfirmDelete label="Delete workout" question={<>Delete {name} from your plan? Its days become free. Workouts you have saved stay.</>} busy={busy} onCancel={()=>setAsking(false)} onDelete={()=>remove(id)}/>:<div className="wellness-actions"><button type="button" aria-label={'Edit '+name} onClick={()=>setForm({id,from:own})}>Edit</button><button type="button" aria-label={'Delete '+name} disabled={busy} onClick={()=>setAsking(true)}>Delete</button></div>}</div>}</>}</li>;})}</ul>:!form&&<p className="wellness-hint">No workouts yet.</p>}</section>
    <WorkoutBuildUp {...props}/></div>
   <WorkoutExercises {...props} top={exercises} onImport={importing?null:()=>setImporting(true)}/></div></>;
 }

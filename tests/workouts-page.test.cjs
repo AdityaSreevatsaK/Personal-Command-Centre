@@ -281,6 +281,16 @@ async function planned(t){
  f.saved=async()=>(await f.load(f.connect())).months.sessions;f.quiet=(client=f.client)=>until(()=>!client.anyUnsaved(),'saved');
  return f;
 }
+test('spare exercises that wait come in beside a plan by themselves, once, also when the reply is lost',async t=>{
+ const {waitingPlanSQL}=await import('../scripts/pcc-waiting-plan.mjs'),file={spares:[{exercise:sample(4,'Sample spare').data,group:'strength',part:'legs',quieterOf:null}],grows:[]};
+ for(const lost of [false,true]){
+  const f=await fixture(t);a.ok(await f.wellness.write({command:'save-workout-plan',profileId:f.id,plan:{templates:[template],week:Array(7).fill('t1'),buildUp:null},expected:0}));f.db.exec(waitingPlanSQL(Buffer.from(JSON.stringify(file)),'owner',f.id).sql);
+  if(lost)f.after=async call=>{if(call.method==='PUT'){f.after=async()=>{};throw Error('lost');}};
+  const read=await f.load();a.deepEqual([read.plan.revision,read.exercises.map(x=>x.data.name),read.step.spares.length,'waitingSpares' in read],[1,['Sample spare'],1,false]);await f.load();a.deepEqual(f.puts().map(x=>x.body.command),['save-workout-plan','import-waiting-spares']);
+ }
+ // One that cannot be used is named and never sent.
+ const f=await fixture(t);f.db.prepare('INSERT INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.id,own.id,13,'{"spares":[]}');const read=await f.load();a.deepEqual(read.waitingSpares.wrong,{place:'file',field:''});a.equal(f.puts().length,0);
+});
 test('mark complete records the numbers of the day once, also after a double press or a lost reply',async t=>{
  for(const lost of ['no','request','reply']){
   const f=await planned(t);let cut=lost!=='no';const cutting=async call=>{if(cut&&call.method==='PUT'){cut=false;throw Error('Connection lost');}};f[lost==='request'?'before':'after']=cutting;

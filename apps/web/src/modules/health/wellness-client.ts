@@ -61,7 +61,7 @@ const PLAN_IMPORT:Readonly<Record<number,string>>={
  412:'Nothing was imported. Your plan was changed meanwhile, so the page has been refreshed. Look at what would be replaced, then import again.'
 };
 // A waiting plan that is gone was answered on another page, so there the ordinary words fit.
-const refusalOf=(command:string,status:number)=>command==='import-workout-plan'||command==='import-waiting-plan'&&status!==404?PLAN_IMPORT[status]:status!==409?refusals[status]:command==='save-workout-plan'?LARGE_PLAN:command==='save-workout-exercise'||command==='import-workout-exercises'?FULL_EXERCISES:refusals[409];
+const refusalOf=(command:string,status:number)=>command==='import-workout-plan'||command==='import-waiting-plan'&&status!==404?PLAN_IMPORT[status]:status!==409?refusals[status]:command==='save-workout-plan'||command==='raise-workout-plan'||command==='restore-workout-plan'?LARGE_PLAN:command==='save-workout-exercise'||command==='import-workout-exercises'?FULL_EXERCISES:refusals[409];
 // The server gives 503 when it could not finish. That is no refusal: the change may still have been stored.
 const UNCONFIRMED='This change may or may not have been saved. It has not been sent again.',UNCONFIRMED_PLAN='The server could not finish the import, so the file may or may not have been stored. If it was, all of it was. It has not been sent again.';
 export type WellnessSend=(path:string,method:'PUT'|'POST',key:string,onSend:()=>void,body?:string)=>Promise<Readonly<{status:number;data:unknown}>>;
@@ -103,7 +103,7 @@ export function createWellnessClient(session:FeatureSession,instanceKey:string,t
   async write(command:WellnessCommand|WorkoutCommand){
    const {phase}=store.getSnapshot().write;if(phase!=='idle'&&phase!=='refused')return null;
    const body=JSON.stringify(command);let sent=false,answer=0;
-   if(new TextEncoder().encode(body).length>commandBytes(command.command)){settle({phase:'refused',notice:(command.command==='save-workout-plan'||command.command==='import-workout-plan'?refusalOf(command.command,409):refusals[400])!},false);return null;}
+   if(new TextEncoder().encode(body).length>commandBytes(command.command)){settle({phase:'refused',notice:(command.command==='save-workout-plan'||command.command==='raise-workout-plan'||command.command==='import-workout-plan'?refusalOf(command.command,409):refusals[400])!},false);return null;}
    settle({phase:'saving',notice:'Saving…'},false);
    try{
     const key=newKey(),{status,data}=await send(WELLNESS_PATH,'PUT',key,()=>{sent=true;original=key;},body),refusal=refusalOf(command.command,status);answer=status;

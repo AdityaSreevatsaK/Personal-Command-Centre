@@ -1,6 +1,7 @@
 // Small pieces that the Workouts tabs share: marks, status words, choices and lists of facts.
 import React,{useEffect,useId,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {mondayOf,type Circuit,type PlanContent,type PlanLine,type Saved,type Session,type SessionItem} from '../../../../api/src/modules/health/workouts';
+import type {Grow,ReadStep} from '../../../../api/src/modules/health/workout-step';
 import {showToast} from '../../core/toast-store';
 import {useRouteFocus} from '../workspace/route-focus';
 import {startedElsewhere} from './workout-complete';
@@ -12,8 +13,8 @@ import type {MonthsRead,WorkoutsClient,WorkoutsRead} from './workouts-client';
 import {addDays} from './wellness-series';
 import {DAYS,dayStatus,discomfortText,doneText,FELT,itemStatus,repeatedDiscomfort,replacement,STATUS,targetText,type Mark as MarkName,type Status} from './workout-model';
 // What was read of one profile. Sessions are oldest first.
-export type WorkoutsData=Readonly<{plan:PlanContent|null;planRevision:number;library:readonly LibraryEntry[];sessions:readonly Saved<Session>[];today:string}>;
-export const workoutsData=({plan,exercises,months}:Extract<WorkoutsRead,{state:'ready'}>,workouts:WorkoutsClient,today:string):WorkoutsData=>({plan:plan?.data??null,planRevision:plan?.revision??0,library:libraryOf(exercises),sessions:workouts.current(months).sessions,today});
+export type WorkoutsData=Readonly<{plan:PlanContent|null;planRevision:number;library:readonly LibraryEntry[];sessions:readonly Saved<Session>[];today:string;step:ReadStep|null;grows:readonly Grow[]}>;
+export const workoutsData=({plan,exercises,months,step}:Extract<WorkoutsRead,{state:'ready'}>,workouts:WorkoutsClient,today:string):WorkoutsData=>({plan:plan?.data??null,planRevision:plan?.revision??0,library:libraryOf(exercises),sessions:workouts.current(months).sessions,today,step:step??null,grows:step?.grows??[]});
 const day=createDay();
 // Moves on by itself while the page stays open, and at once when it is seen again.
 export function useToday():readonly [today:string,still:()=>boolean]{
