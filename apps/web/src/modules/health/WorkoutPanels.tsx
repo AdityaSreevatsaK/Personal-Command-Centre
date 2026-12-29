@@ -95,13 +95,13 @@ export function FinishPanel({keeper,session,sessions,auto,clockMinutes,usual,sig
  const folded=<details className="wk-fold" open={long&&!ended}><summary>Feeling, minutes, note</summary><div className="wellness-form">{facts}</div></details>,wrong=<p className="wellness-error" role="alert">{error}</p>;
  if(closed&&!ended){
   const refused=phase==='refused';
-  return <div className="wk-screen wk-glow wk-end"><div className="wk-signs">{sign}</div><Ring className="wk-ring-end" part={.25}><Icon name={phase==='saving'?'timer':'unsaved'} size={56}/></Ring><h2 ref={title} tabIndex={-1}>{phase==='saving'?'Saving':refused?'Not saved':'Not saved yet'}</h2>
+  return <div className="wk-screen wk-end"><div className="wk-signs">{sign}</div><Ring className="wk-ring-end" part={.25}><Icon name={phase==='saving'?'timer':'unsaved'} size={56}/></Ring><h2 ref={title} tabIndex={-1}>{phase==='saving'?'Saving':refused?'Not saved':'Not saved yet'}</h2>
    {phase!=='saving'&&<p className="wk-then">{refused?'Your workout is still here.':'It is tried again by itself. Keep this page open.'}</p>}
    <div className="wk-foot">{phase!=='saving'&&<button type="button" className="wk-do" onClick={()=>keeper.retry()}>Try now</button>}<button type="button" className="wk-ghost" onClick={back}>Keep going</button></div></div>;
  }
  if(ended){
   const {exercises,sets}=workoutFigures(session),kcal=session.energy?.kcal,figures=[...(session.minutes===null?[]:[[String(session.minutes),'min']]),[String(exercises),figureWord(exercises,'exercise')],[String(sets),figureWord(sets,'set')],...(kcal===undefined?[]:[[kcal.toLocaleString('en-GB'),'kcal']])];
-  return <form className="wk-screen wk-glow wk-end" noValidate onSubmit={(event:FormEvent)=>{event.preventDefault();close(false);}} onChange={withdraw}><div className="wk-signs">{sign}</div><Ring className="wk-ring-end" part={1}><svg aria-hidden="true" viewBox="0 0 24 24" width="76" height="76" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6.5 12.8 10.3 17 17.5 7"/></svg></Ring>
+  return <form className="wk-screen wk-end" noValidate onSubmit={(event:FormEvent)=>{event.preventDefault();close(false);}} onChange={withdraw}><div className="wk-signs">{sign}</div><Ring className="wk-ring-end" part={1}><svg aria-hidden="true" viewBox="0 0 24 24" width="76" height="76" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6.5 12.8 10.3 17 17.5 7"/></svg></Ring>
    <h2 ref={title} tabIndex={-1}>Well done</h2><dl className="wk-sums">{figures.map(([count,word])=><div key={word}><dt>{word}</dt><dd>{count}</dd></div>)}</dl>
    <ol className="wk-plain wk-ticks">{weekOf(session,sessions).map(({day,done:hit})=><li key={day} data-done={hit||undefined}><span aria-hidden="true">{hit?<Icon name="tick" size={20}/>:day.charAt(0)}</span><span className="wellness-hidden">{day}{hit&&': done'}</span></li>)}</ol>
    {folded}{wrong}{odd.length>0?<OddQuestion odd={odd} busy={false} onSave={()=>close(true)} onChange={withdraw}/>:<div className="wk-foot"><button type="submit" className="wk-do">Close</button></div>}</form>;

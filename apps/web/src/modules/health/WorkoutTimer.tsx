@@ -1,6 +1,6 @@
 // The timer of a running workout, and the ring that shows it. It never touches the workout: what a stopwatch or
 // the rep guide counted is handed to `WorkoutLog`, which only fills the box with it.
-import React,{useEffect,useId,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
+import React,{useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {useRouteFocus} from '../workspace/route-focus';
 import {repsReached,roundsOf,stepAt,type Course,type Part,type Step} from './workout-course';
 import {clockText,createClock,createTimers,readTimer,stillWatched,toNextSecond,type TimedSet,type Timer,type Timers} from './workout-timer';
@@ -81,12 +81,9 @@ export function useWorkoutTimer(workout:string,circuits:Pick<WorkoutsClient,'cir
  };
 }
 export const PACE_WORDS={lower:'Lower',hold:'Hold',reset:'Go back',work:'Work',rest:'Rest',round:'Rest'} as const satisfies Readonly<Record<Part,string>>;
-// `part` is how much of the ring is filled, from 0 to 1. The style sheet lets it glide for the second between two
-// looks. Its glow is a layer of its own that stands still meanwhile, because blurring all the time is hard on a phone.
+// `part` is how much of the ring is filled, from 0 to 1. The style sheet lets it glide for the second between two looks.
 export function Ring({part,className='',children}:{part:number;className?:string;children:ReactNode}){
- const id='wk'+useId().replace(/\W/g,''),arc=<circle cx="100" cy="100" r="88" pathLength="1" stroke={'url(#'+id+')'} strokeDasharray="1 1" strokeDashoffset={1-Math.min(1,Math.max(0,part))} data-none={part<=0||undefined}/>;
- return <div className={'wk-ring '+className}><svg className="wk-ring-glow" aria-hidden="true" viewBox="0 0 200 200">{arc}</svg>
-  <svg className="wk-ring-line" aria-hidden="true" viewBox="0 0 200 200"><defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0"/><stop offset=".5"/><stop offset="1"/></linearGradient></defs><circle className="wk-ring-way" cx="100" cy="100" r="88"/>{arc}</svg><div>{children}</div></div>;
+ return <div className={'wk-ring '+className}><svg aria-hidden="true" viewBox="0 0 200 200"><circle className="wk-ring-way" cx="100" cy="100" r="88"/><circle cx="100" cy="100" r="88" pathLength="1" strokeDasharray="1 1" strokeDashoffset={1-Math.min(1,Math.max(0,part))} data-none={part<=0||undefined}/></svg><div>{children}</div></div>;
 }
 // Where the ring will be a second from now, which is where it glides to.
 const ahead=(timer:Timer,at:number)=>timer.since===null?at:at+1000;

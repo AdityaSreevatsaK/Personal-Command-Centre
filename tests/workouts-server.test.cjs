@@ -486,6 +486,14 @@ test('a week counts confirmed work only, against what was planned at the time',(
  const better=summariseWeek({plan:null,sessions:sessions.filter(x=>x.id!==uuid(2)),stairs:[],day:'2026-03-02',today:'2026-03-05'});
  a.deepEqual([better.planned,better.kept,better.more.map(x=>[x.before.total,x.now.total])],[null,0,[[20,24]]]);
 });
+test('more than last time compares a workout with itself, also when another one has its name',()=>{
+ const saved=(n,date,reps,templateId,name='Same name')=>({id:uuid(n),revision:1,data:{...session(date,[set('done',reps)]),templateId,name}}),named=(...ids)=>({...plan(),versions:[],templates:ids.map(id=>({...plan().templates[0],id,name:'Same name'}))});
+ const more=(content,...sessions)=>summariseWeek({plan:content,sessions,stairs:[],day:'2026-03-09',today:'2026-03-15'}).more.map(x=>[x.before.total,x.now.total]),now=saved(3,'2026-03-10',12,'t1'),own=saved(1,'2026-03-03',10,'t1'),other=saved(2,'2026-03-05',5,'t2');
+ a.deepEqual(more(named('t1','t2'),own,other,now),[[10,12]],'not with the later one of the same name');
+ a.deepEqual(more(named('t1','t2'),other,now),[],'it was not done the week before');
+ a.deepEqual(more(named('t1'),other,now),[[5,12]],'made anew under its old name');
+ a.deepEqual(more(named('t1','t2'),own,other,{...now,data:{...now.data,templateId:null}}),[],'the name could mean either');
+});
 // A workout for every day: exercises, one workout and how long it usually takes.
 const dailyFile=(more,...names)=>({exercises:names.map(paced),daily:{workout:{...fileTemplate('Evening stretches',...names.map(name=>fileLine(name))),steady:true},minutes:15,...more}});
 test('a workout for every day that waits is added once, sealed and for its own profile, and everything else stays',async t=>{
