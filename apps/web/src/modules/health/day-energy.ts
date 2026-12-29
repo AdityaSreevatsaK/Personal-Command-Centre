@@ -3,7 +3,7 @@
 //
 // Walking. The steps of a day at an ordinary 100 a minute give its minutes. Their effort is that of slow level walking
 // in the 2024 Adult Compendium of Physical Activities (17152, 2.0 to 2.4 mph, level, firm surface: 2.8 MET), less the
-// 1 MET that the body uses at rest. kcal = 1.8 x weight x hours, rounded down to ten. The weight is the latest one of
+// 1 MET that the body uses at rest. kcal = 1.8 x weight x hours, rounded once, at the end. The weight is the latest one of
 // the 90 days up to that day and counts as it does for a workout. Without one there is no estimate, which is not zero.
 //
 // The steps made in a finished workout are among those of the day too. So that they never count twice, 100 steps are
@@ -32,11 +32,9 @@ export function countedKg({kg,heightCm}:Body):number{
  if(heightCm===null)return kg*.85;
  const usual=25*(heightCm/100)**2;return Math.min(kg,usual+(kg-usual)/4);
 }
-// The small part keeps an exact ten from being rounded down to the one before it.
-export const downToTen=(kcal:number)=>Math.floor(kcal/10+1e-9)*10;
-export const kcalText=(kcal:number)=>kcal.toLocaleString('en-GB')+'+ kcal';
-// Null when the weight is not known. `within` are the steps that belong to workouts.
-export const walkingKcal=(steps:number,within:number,body:Body|null):number|null=>body&&downToTen(Math.max(0,steps-within)/STEPS_A_MINUTE/60*(WALKING_MET-1)*countedKg(body));
+export const kcalText=(kcal:number)=>kcal.toLocaleString('en-GB')+' kcal';
+// Not rounded yet. Null when the weight is not known. `within` are the steps that belong to workouts.
+export const walkingKcal=(steps:number,within:number,body:Body|null):number|null=>body&&Math.max(0,steps-within)/STEPS_A_MINUTE/60*(WALKING_MET-1)*countedKg(body);
 // The finished workouts of one day together. `kcal` is null when the weight is not known, and `steps` are those within them.
 export type WorkoutDay=Readonly<{date:string;kcal:number|null;steps:number}>;
 // Null is nothing to show: there was none, or, with `unknown`, no weight to work it out with.
@@ -46,12 +44,13 @@ export type EnergyPoint=Readonly<{from:string;to:string;walking:EnergyPart;worko
 export type EnergySeries=Readonly<{unit:Series['unit'];points:readonly EnergyPoint[];all:EnergyPoint;total:number;unweighed:boolean}>;
 // Undefined when there was nothing to count.
 type DayEnergy=Readonly<{date:string;walking:number|null|undefined;workouts:number|null|undefined}>;
-// Both parts are averages over the same recorded days, so that they always add up to the total.
+// Both parts are averages over the same recorded days, each rounded to a whole number. The total is the sum of those
+// two, so that what is shown always adds up.
 function averageOf(from:string,to:string,days:readonly DayEnergy[]):EnergyPoint{
  const recorded=days.filter(({walking,workouts})=>typeof walking==='number'||typeof workouts==='number').length;
  const part=(name:'walking'|'workouts'):EnergyPart=>{
   const there=days.flatMap(day=>day[name]===undefined?[]:[day[name]]),known=there.filter(kcal=>kcal!==null);
-  return known.length?{kcal:downToTen(known.reduce((a,b)=>a+b,0)/recorded),unknown:false}:{kcal:null,unknown:there.length>0};
+  return known.length?{kcal:Math.round(known.reduce((a,b)=>a+b,0)/recorded),unknown:false}:{kcal:null,unknown:there.length>0};
  };
  const walking=part('walking'),workouts=part('workouts');
  return {from,to,walking,workouts,total:recorded?(walking.kcal??0)+(workouts.kcal??0):null,recorded};

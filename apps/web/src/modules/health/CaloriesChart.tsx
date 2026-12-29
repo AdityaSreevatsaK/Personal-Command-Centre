@@ -11,8 +11,7 @@ import {useWorkouts,type WorkoutsEntry} from './workouts-entry';
 export type WorkoutsPart='ready'|'loading'|'failed'|'none';
 const TITLE='Calories burnt',GAP=2;
 const NOTES:Readonly<Record<WorkoutsPart,string>>={ready:'A low estimate from steps, workouts and weight.',loading:'Walking only so far. Workouts are loading.',failed:'Walking only. Workouts could not be loaded.',none:'Walking only. Workouts are not set up.'};
-const amount=(kcal:number)=>kcal===0?'Under 10 kcal':kcalText(kcal);
-const words=({kcal,unknown}:EnergyPart,none:string)=>kcal!==null?amount(kcal):unknown?'No weight known':none;
+const words=({kcal,unknown}:EnergyPart,none:string)=>kcal!==null?kcalText(kcal):unknown?'No weight known':none;
 // Workouts are striped and stand apart by a gap, so that nobody has to tell the two colours from each other.
 function Key({stripes}:{stripes:string|null}){return <svg className="wellness-swatch" width="26" height="12" aria-hidden="true"><rect className="wellness-bar" x="8" y="0" width="10" height="12" rx="3" {...(stripes===null?{}:{style:{fill:stripes}})}/></svg>;}
 type Row=Readonly<{name:string;value:string;sign:ReactNode;note?:string}>;
@@ -24,9 +23,9 @@ export function CaloriesChart({series,state,period}:{series:EnergySeries;state:W
  const ticks=axisTicks(points.map(({from,to,total,recorded})=>({from,to,value:total,recorded})),'steps'),high=ticks.at(-1)!,floor=TOP+HEIGHT,y=(kcal:number)=>floor-HEIGHT*kcal/high,x=(i:number)=>chartX(i,points.length),bar=barWidth(points.length);
  const averaged=averagedText(unit),recorded=all.recorded+' of '+series.total+(series.total===1?' day':' days')+' recorded';
  const none=state==='ready'?'None':state==='loading'?'Loading':'Not known';
- const rows=(p:EnergyPoint):readonly Row[]=>[{name:'Walking',value:words(p.walking,'Not recorded'),sign:<Key stripes={null}/>},{name:'Workouts',value:words(p.workouts,none),sign:<Key stripes={stripes}/>},...(p.total===null?[]:[{name:'Total',value:amount(p.total),sign:<svg className="wellness-swatch" width="26" height="12" aria-hidden="true"/>,...(p.recorded>1?{note:'average of '+p.recorded+' days'}:{})}])];
+ const rows=(p:EnergyPoint):readonly Row[]=>[{name:'Walking',value:words(p.walking,'Not recorded'),sign:<Key stripes={null}/>},{name:'Workouts',value:words(p.workouts,none),sign:<Key stripes={stripes}/>},...(p.total===null?[]:[{name:'Total',value:kcalText(p.total),sign:<svg className="wellness-swatch" width="26" height="12" aria-hidden="true"/>,...(p.recorded>1?{note:'average of '+p.recorded+' days'}:{})}])];
  const totals=points.flatMap(({total})=>total===null?[]:[total]),lowest=Math.min(...totals),highest=Math.max(...totals);
- const spoken=TITLE+': '+recorded+(averaged&&', '+averaged)+', from '+amount(lowest)+' to '+amount(highest)+'. A low estimate of what was burnt above rest'+(withWorkouts?', with walking below and workouts on top':'')+'. Days without steps and without a workout are left blank.';
+ const spoken=TITLE+': '+recorded+(averaged&&', '+averaged)+', from '+kcalText(lowest)+' to '+kcalText(highest)+'. A low estimate of what was burnt above rest'+(withWorkouts?', with walking below and workouts on top':'')+'. Days without steps and without a workout are left blank.';
  // The upper part is rounded like any bar. The lower one is flat where the other stands on it.
  const drawn=({from,walking,workouts,total}:EnergyPoint,i:number)=>{
   if(total===null)return null;
@@ -37,7 +36,7 @@ export function CaloriesChart({series,state,period}:{series:EnergySeries;state:W
  };
  return <figure className="wellness-chart wellness-calories"><svg className="wellness-stripes" width="0" height="0" aria-hidden="true"><defs><pattern id={id+'stripes'} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5"/><line y1="0" y2="5"/></pattern></defs></svg>
   <div className="wellness-chart-heading"><h3>{TITLE}</h3><small>{recorded}{averaged&&' · '+averaged}</small></div>
-  <p className="wellness-reading"><strong>{amount(all.total!)}</strong><span>extra, above rest</span><small>{all.recorded>1?'Average of '+all.recorded+' recorded days':formatDay(points[newest]!.from)}</small></p>
+  <p className="wellness-reading"><strong>{kcalText(all.total!)}</strong><span>extra, above rest</span><small>{all.recorded>1?'Average of '+all.recorded+' recorded days':formatDay(points[newest]!.from)}</small></p>
   <div className="wellness-plot"><div className="wellness-scale">{ticks.map(tick=><span key={tick} style={{top:y(tick)}} aria-hidden="true">{tick.toLocaleString('en-GB')}</span>)}</div>
    <div className="wellness-graph-area" role="slider" tabIndex={0} aria-label={TITLE+' by '+UNITS[unit]} aria-describedby={id} aria-valuemin={0} aria-valuemax={stops.length-1} aria-valuenow={at} aria-valuetext={[formatPoint(point,unit),...rows(point).map(row=>row.name+': '+row.value+(row.note?', '+row.note:''))].join(', ')} {...readoutEvents(stops,at,points.length,setPicked,setShown)}>
     <svg className="wellness-graph" width="100%" height={floor+8} aria-hidden="true">

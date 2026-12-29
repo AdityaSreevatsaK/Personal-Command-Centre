@@ -29,7 +29,7 @@ export const partsOf=<T extends Line>(lines:readonly T[],circuits:readonly Circu
 // What a set asks for, as short as a picture leaves room for: "2 × 12 · 6 kg", "40 s", "5 each side".
 export const shortTarget=({target,unit,side,circuit}:Line)=>(target.sets>1&&circuit===null?target.sets+' × ':'')+rangeText(target)+(unit==='seconds'?' s':unit==='climbs'?target.high===1?' climb':' climbs':'')+(side?' each '+side:'')+(target.loadG===null?'':' · '+kilos(target.loadG));
 export const shortSets=(session:Session)=>{const {done,planned,extra}=setCounts(session);return planned>done?done+' of '+plural(planned,'set')+(extra?' + '+extra:''):plural(done+extra,'set');};
-// A workout that was logged, in a few numbers: "45 min", "12 of 14 sets", "80+ kcal".
+// A workout that was logged, in a few numbers: "45 min", "12 of 14 sets", "84 kcal".
 export const sessionChips=(session:Session)=>[...(session.minutes===null?[]:[session.minutes+' min']),shortSets(session),...(session.energy?[kcalText(session.energy.kcal)]:[])];
 // The same as one line of small print. A number never stands apart from its unit.
 export const sessionLine=(session:Session)=>sessionChips(session).map(chip=>chip.replaceAll(' ','\u00a0')).join(' · ');
