@@ -1,6 +1,6 @@
-# Encrypted daily backup (built, switched off)
+# Encrypted daily backup
 
-Once a day the app copies its D1 database into one encrypted file in a private Hugging Face dataset. D1 stays the live store. Without the four settings below nothing runs, nothing is sent and no page changes. Source and synthetic tests only until the owner switches it on.
+Once a day the app copies its D1 database into one encrypted file in a private Hugging Face dataset. D1 stays the live store. Without the four settings below nothing runs, nothing is sent and no page changes. It is on since 28 December 2026.
 
 ## How it works
 
