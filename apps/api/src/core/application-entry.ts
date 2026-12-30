@@ -1,6 +1,7 @@
 // Auth transport composition: public fixed sign-in shell only, not public app assets.
 import type {ApplicationContext} from './application';
 import {isAppPath} from '../../../../packages/shared-core/app-paths';
+import {OFFLINE_APP,OFFLINE_REMOVAL,OFFLINE_WORKER_PATH} from '../../../../packages/shared-core/offline-app';
 import {signInPage} from './sign-in-page';
 const callback='/api/v1/auth/callback',status='/api/v1/auth/session';
 const authPaths=new Set(['/api/v1/auth/start','/api/v1/auth/logout',callback]);
@@ -44,7 +45,7 @@ async function workspaceUnavailable(now:number,status=403){
  h.set('Content-Type','text/html; charset=utf-8');h.set('Content-Security-Policy',h.get('Content-Security-Policy')+'; style-src '+styleSource);
  return new Response(html,{status,headers:h});
 }
-export type EntryPorts=Readonly<{origin:string;allowSignIn:boolean;authorizationEndpoint?:string;auth:(r:Request)=>Promise<Response|null>;resolve:(r:Request)=>Promise<ApplicationContext|null>;app:(r:Request)=>Promise<Response>;clock:()=>number}>;
+export type EntryPorts=Readonly<{origin:string;allowSignIn:boolean;authorizationEndpoint?:string;auth:(r:Request)=>Promise<Response|null>;resolve:(r:Request)=>Promise<ApplicationContext|null>;app:(r:Request)=>Promise<Response>;offlineApp?:'on'|'off';clock:()=>number}>;
 export function createApplicationEntry(ports:EntryPorts){
  const origin=new URL(ports.origin);if(origin.protocol!=='https:'||origin.origin!==ports.origin)throw Error('canonical origin');
  const endpoint=ports.authorizationEndpoint===undefined?null:new URL(ports.authorizationEndpoint);
@@ -56,6 +57,8 @@ export function createApplicationEntry(ports:EntryPorts){
  return Object.freeze({async fetch(request:Request):Promise<Response>{
   try{const url=new URL(request.url),path=url.pathname;
    if(url.origin!==ports.origin||request.url.length>8192||url.username||url.password||url.hash)return rejected('FORBIDDEN',403);
+   // Switched off, the worker's address must also reach a browser that cannot sign in. Fixed text, no session or file read.
+   if(path===OFFLINE_WORKER_PATH&&(ports.offlineApp??OFFLINE_APP)==='off'&&request.method==='GET'&&!url.search){const h=headers();h.set('Content-Type','text/javascript; charset=utf-8');return new Response(OFFLINE_REMOVAL,{headers:h});}
    // Only the auth transport may consume the cross-site OAuth callback.
    if(authPaths.has(path)){
     const response=await ports.auth(request)??rejected('UNAVAILABLE',503);
