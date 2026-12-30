@@ -11,14 +11,14 @@ Do [Get ready](#get-ready) first, then only the part for your case.
 | You only want to read your records | [Read everything on your PC](#read-everything-on-your-pc) | All of it, in one file |
 | The database is damaged or lost. The Cloudflare account and its settings are still there | [Case A](#case-a-only-the-database-is-lost) | The whole app, as it was at the backup. If it went wrong in the last 7 days, A1 needs no backup file |
 | Everything on Cloudflare is gone | [Case B](#case-b-everything-on-cloudflare-is-gone) | The whole app, after setting Cloudflare up again |
-| `PCC_PRIVATE_DATA_KEY` is lost | [Case C](#case-c-the-private-data-key-is-lost) | Tasks, goals and links only |
+| `PCC_PRIVATE_DATA_KEY` is lost | [Case C](#case-c-the-private-data-key-is-lost) | Links, tasks and goals only. With planner encryption on, tasks and goals without their text |
 
 ## What to keep safe
 
 Keep each of these in two places that are not Cloudflare, GitHub or Hugging Face.
 
 1. **The recovery key.** Without it no backup opens.
-2. **`PCC_PRIVATE_DATA_KEY`.** Without it Notes, Prompts, task notes, Bills, Wellness and Workouts stay locked for good. Cloudflare never shows a saved secret again, so check your own copy now.
+2. **`PCC_PRIVATE_DATA_KEY`.** Without it Notes, Prompts, task notes, Bills, Outings, Wellness and Workouts stay locked for good, and so does the text of tasks and goals once [planner encryption](PAGES-PRODUCTION-CICD.md#encrypting-planner-text-not-activated) is on. Cloudflare never shows a saved secret again, so check your own copy now.
 3. **A downloaded backup file**, at least one a month.
 4. **A copy of this code** (on GitHub: Code, Download ZIP). The scripts below are in it.
 5. **Your Hugging Face account.** The app knows you by it. If it is gone, you can still read everything on your PC, but you cannot sign in to a restored app.
@@ -120,7 +120,7 @@ Expect `PCC_WAY_BACK_READ made=... opened=... not_opened=0 ...`, with the day of
 | `PCC_WAY_BACK_OUTPUT_EXISTS` | **Stop.** A file from an earlier run is in the way. Nothing was written now. Delete that file and run this again |
 | `PCC_WAY_BACK_PRIVATE_DATA_KEY_WRONG` | A real key, but not the one that locked these records. Nothing was written |
 | `PCC_WAY_BACK_PRIVATE_DATA_KEY_INVALID` | Not a key: it must be 64 characters, 0 to 9 and a to f |
-| `not_opened` is above 0 | Those records are damaged, or locked with another key. They are listed under `notOpened` |
+| `not_opened` is above 0 | Those records are damaged, or locked with another key. They are listed under `notOpened`. A task or goal among them is also under `tasksAndGoals`, with its dates, priority and status and `"title": null` |
 
 ## Case A: only the database is lost
 
@@ -239,6 +239,8 @@ The next release checks the database by itself before it publishes anything. If 
 
 **A table that was added after the backup:** in A2 it stays, with its content, and the script keeps its name in the list of applied migrations. Never apply its migration again: that fails, because the table is there. In a new database it is missing, and its page says "Not set up yet". That stops no release. To get an empty one, follow the steps for that page in [Pages production](PAGES-PRODUCTION-CICD.md).
 
+**If planner encryption was switched on after the backup:** the restored tasks and goals are readable in the database again. In A2 the switch itself stays, so convert them once more with step 7 of [encrypting planner text](PAGES-PRODUCTION-CICD.md#encrypting-planner-text-not-activated). In a new database it is off.
+
 ## Case B: everything on Cloudflare is gone
 
 You need a backup file, the recovery key, `PCC_PRIVATE_DATA_KEY` and your Hugging Face account. **These steps were not tried on a real Cloudflare account.** Ask a developer to sit with you.
@@ -301,15 +303,23 @@ If the site is gone too:
 
 | Cannot be recovered by anyone | Can be recovered |
 | --- | --- |
-| The text of all notes, prompts and task notes | Tasks and goals, with dates, steps and repeats |
+| The text of all notes, prompts and task notes | Tasks and goals, with dates, steps and repeats, if planner encryption was never on |
+| With planner encryption on: titles, categories, steps and repeats of tasks and goals | Their due dates, priority and whether they are done |
 | All bills, amounts and payments, and all outings | Links, categories and their pictures |
 | All of Wellness: names, readings, targets, ailments, medicines, and the plans and workouts of Workouts | Theme and layout |
+
+To get the right-hand column as a file, [read the backup](#read-everything-on-your-pc) and press only Enter when it asks for the key. A locked task or goal is listed with `"title": null`.
 
 There is no second key and no reset. Older backups are locked with the same key, so they do not help. What stays visible about the locked records is how many there are, their size, the times of notes, bills and outings, and the months with Wellness readings and workouts.
 
 To go on, make a new key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` and save it in two places. Follow Case A or B, and save the new key as the production secret `PCC_PRIVATE_DATA_KEY` with the line in step 4 of [Case B](#case-b-everything-on-cloudflare-is-gone). It works from the next deployment. Then:
 
-- Tasks, goals and links work at once, and new notes can be saved. Old notes show as unreadable. Old outings are only counted as such, and new ones can be added.
+- Links work at once, and new notes can be saved. Old notes show as unreadable. Old outings are only counted as such, and new ones can be added. Tasks and goals work at once too, if planner encryption was never on.
+- With planner encryption on, the planner stays unavailable until this is done. It gives every locked task and goal the title "Text lost" and keeps its date, priority and status. The locked text is removed for good. Afterwards such an item is encrypted with the new key when it is next changed. [Converting](PAGES-PRODUCTION-CICD.md#encrypting-planner-text-not-activated) them all at once is refused as long as it tries a note that is locked with the old key. Going back to plain text still works:
+
+  ```powershell
+  node $wrangler d1 execute DB --remote --config $config --command "UPDATE tx_source SET payload=json_set(json_extract(payload,'$.item'),'$.title','Text lost','$.category',NULL,'$.milestones',json('[]'),'$.deleted',json(iif(json_extract(payload,'$.deleted'),'true','false'))) WHERE kind IN('task','goal') AND json_extract(payload,'$.sealedBy') IS NOT NULL;"
+  ```
 - Bills and Wellness, with Workouts, stay blocked by their old locked records. The two commands below remove those records for good and let you start again.
 
   First empty the three tables of Workouts, because their records belong to a Wellness profile. `no such table` means that Workouts was not set up in this database. Go on with the second command then:
@@ -350,7 +360,7 @@ The last line signs this PC out of Cloudflare. Leave it out if you did not sign 
 - Each sealed value is bound to the format (`pcc1`), the key version (`k1`), the owner id, the kind, the record id and the revision. For a Wellness record, the id is the profile id and the record id together. It is **not** bound to the database, the Cloudflare account, the site address, the sign-in subject or the epochs. So records open anywhere with the same key, as long as the owner id and rows are unchanged.
 - There is only one key version, and the app has no way to change the key of existing records.
 - `PCC_PILOT_CONFIG` and the three policies must match the owner, recipient and epochs in the database. `settings` reads them from there. `PCC_AUTH_KEY_HEX` seals only sign-in state, which a backup leaves out.
-- The digests in the task and link ledger use no key, so old receipts stay valid and new changes continue from them.
+- The digests in the task and link ledger are plain SHA-256. With planner encryption on, those of tasks and goals are marks made with `PCC_PRIVATE_DATA_KEY` instead. A stored mark is only compared with the same mark in its receipt and never calculated again, so old receipts stay valid with any key, and new changes continue from them.
 - `sql` writes tables, rows, then indexes and triggers. A row above D1's 100,000-byte statement limit is written in pieces.
 - The restore keeps the moment of the backup in `PRAGMA user_version`, in seconds. `read` and `sql` print it, and `sql` refuses a day that does not match.
 - `sql --replace` drops only the tables that are in the backup. For each file in `migrations/optional` that the backup does not list, it adds the name to `d1_migrations`, but only if all its tables are there after the load. That is what the release gate compares. A new table must not have `ON DELETE CASCADE`: dropping its parent would empty it. A test checks this.
@@ -365,7 +375,7 @@ Proven there:
 - The file loaded into a new, empty local D1. The release gate's checks of history, tables, owner and links passed on it.
 - With settings from `settings` and the same private data key, the old session was refused, a new sign-in worked, every page returned the same content, and changes to a note, a task, the bills and Wellness were saved.
 - `--replace` did the same over a damaged database that still held data. A load that failed part-way changed nothing.
-- With another key, tasks, links and new notes worked, and the locked records did not open. Bills and Wellness worked after the clearing step.
+- With another key, tasks, links and new notes worked, and the locked records did not open. Planner encryption did not exist then. Bills and Wellness worked after the clearing step.
 - In a later run on the same day, with a plan, exercises, workouts and pictures in Workouts, the clearing step was refused until the tables of Workouts were empty. After both commands a new profile, readings and a new plan could be saved. This was tried after A2 and A3, and with a backup from before Workouts. A test runs the commands of Case C in their order on a local SQLite that has every table.
 - `read` opened every sealed record. The hidden prompt showed nothing.
 - `sql` refused a restored copy with a broken link and made no file. It also refused a copy from another day.
@@ -378,3 +388,4 @@ Not proven:
 - The dashboard steps, and the GitHub secret in A3.
 - A real Hugging Face sign-in, and that it gives the same identity at a new site address.
 - A database of the real size, and Node 22.24.
+- Planner encryption and the task email, which came later. Only the tests cover them: that a backup holds their tables, that `read` opens them, and the "Text lost" command of Case C on a local SQLite.
