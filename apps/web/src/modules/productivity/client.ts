@@ -12,6 +12,11 @@ export type Action = ({op:'edit'}&FormData)|{op:'complete'|'reopen'|'restore'}|{
 export type MutationAttempt=Readonly<{key:string;signal:AbortSignal;saved?:(item:Detail)=>void}>;
 // Original attempt identity is an opaque lookup, not authority or a replay.
 export type ReceiptLookup=Readonly<{key:string;kind:Kind;method:'POST'|'PATCH'|'DELETE';id:string|null;expectedRevision:number}>;
+// The server holds nothing of that save now. Before it can no longer arrive, this is not final: see save-lookup.ts.
+export class NotRecorded extends Error{
+ readonly reserved:boolean;
+ constructor(reserved:boolean){super('UNAVAILABLE');this.reserved=reserved;}
+}
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
 export interface ProductivityClient {
  list(kind:Kind,cursor:string|null,signal:AbortSignal):Promise<Page<Detail>>;
@@ -41,8 +46,10 @@ export function createProductivityClient(csrf:()=>string,transport:typeof fetch=
   const x=structuredClone(original);if(!recoveryCsrf||signal.aborted||!opaque(x.key)||(x.kind!=='task'&&x.kind!=='goal')||!Number.isSafeInteger(x.expectedRevision)||x.expectedRevision<1||(x.method==='POST'?(x.id!==null||x.expectedRevision!==1):((x.method!=='PATCH'&&x.method!=='DELETE')||!opaque(x.id)||x.expectedRevision<2)))throw Error('UNAVAILABLE');
   const token=recoveryCsrf();if(!token||signal.aborted)throw Error('UNAVAILABLE');
   const operation=x.method+':'+x.kind+':'+(x.id??'collection');
-  const receipt=await call<Receipt>(controllerPath('reconcileProductivityMutation'),{method:'POST',headers:new Headers({'X-CSRF-Token':token,'Idempotency-Key':x.key,'X-PCC-Productivity-Operation':operation}),signal});
-  if(signal.aborted||recoveryCsrf()!==token||!receipt||Object.keys(receipt).length!==3||!opaque(receipt.id)||receipt.kind!==x.kind||receipt.revision!==x.expectedRevision||(x.id!==null&&receipt.id!==x.id))throw Error('UNAVAILABLE');
+  const answer=await call<Receipt|Readonly<{recorded:false;reserved:boolean}>>(controllerPath('reconcileProductivityMutation'),{method:'POST',headers:new Headers({'X-CSRF-Token':token,'Idempotency-Key':x.key,'X-PCC-Productivity-Operation':operation}),signal});
+  if(signal.aborted||recoveryCsrf()!==token||!answer)throw Error('UNAVAILABLE');
+  if('recorded' in answer)throw answer.recorded===false&&typeof answer.reserved==='boolean'?new NotRecorded(answer.reserved):Error('UNAVAILABLE');
+  const receipt=answer;if(Object.keys(receipt).length!==3||!opaque(receipt.id)||receipt.kind!==x.kind||receipt.revision!==x.expectedRevision||(x.id!==null&&receipt.id!==x.id))throw Error('UNAVAILABLE');
   return receipt;
  };
  return {...(recoveryCsrf?{reconcile}:{}),get:(kind,id,signal)=>call<Detail>(controllerPath(kind==='task'?'getTask':'getGoal',id),{method:'GET',signal}),list:(kind,cursor,signal)=>call<Page<Detail>>(getCollectionPath(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(addCollectionPath(kind),'POST',null,form,attempt),change:(item,action,attempt)=>write(itemPath(item,'update'),'PATCH',item.revision,action,attempt),remove:(item,attempt)=>write(itemPath(item,'delete'),'DELETE',item.revision,undefined,attempt)};

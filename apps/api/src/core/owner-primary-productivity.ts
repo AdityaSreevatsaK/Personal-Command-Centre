@@ -15,6 +15,7 @@ import {createPersistentProductivityRead,type RoundGuard} from '../modules/produ
 import {HTTP_STATUS,parsePageSize,revisionHeader,type ErrorCode} from '../../../../packages/shared-core/contracts';
 import type {Item} from '../modules/productivity/domain';
 import {classifyDeadline,dailyForm,projectDailyPriorities,DAILY_PRIORITIES_FORM,DAILY_PRIORITIES_PATH} from '../../../../packages/shared-core/daily-overview';
+import {PLANNER_FULL,PLANNER_LIMIT} from '../../../../packages/shared-core/planner-limit';
 import type {PilotConfig} from '../auth/pilot-readiness';
 type Policy=Readonly<{mode:'owner-primary-tasks-v1';origin:string;ownerId:string;recipient:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;cursorKeyHex:string;dueReminders?:true;migrationRecovery?:true}>;
 type Input=DecodedMutation['input'];
@@ -34,8 +35,11 @@ export function parseOwnerPrimaryPolicy(raw:unknown,c:Pick<PilotConfig,'mode'|'o
 const fail=(code:ErrorCode,id:string)=>Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]});
 const ok=(data:unknown,status=200,revision?:number)=>Response.json({ok:true,data},{status,headers:revision===undefined?{}:{ETag:revisionHeader(revision)}});
 const ownerGuard='EXISTS(SELECT 1 FROM tx_authority a WHERE a.owner=? AND a.recipient=? AND a.authority_epoch=? AND a.recovery_epoch=? AND a.config_revision=? AND a.session IS NULL AND a.authority IS NULL AND a.enabled=1 AND a.reconciled=1)';
-const cap=200; // of the tasks, and of the goals, that are not deleted; the scan below reads no more
+const cap=PLANNER_LIMIT; // of the tasks, and of the goals, that are not deleted; the scan below reads no more
 const isLive="json_type(payload,'$.deleted') IS NOT 'true'";
+// A save stores nothing later than this after it began. The page may then take "no record of it" as final
+// (docs/modules/gateway.md, How late a save can be stored). The page itself stops waiting no later.
+const SAVE_MS=15000;
 // The browser refuses a longer reply to a save, so a longer item is left out and read instead.
 const replyLimit=4096;
 // Only fields the planner shows. Stored scope, generation and deletion stay on the server.
@@ -85,26 +89,29 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
  // 409: any other cause, most often an unsettled change, which may have settled since. A key
  // that was used, or a guard that fails here, stays the same answer as an unknown result.
  // `open`: an attempt is in the way, and this save may settle it and ask once more.
- async function refusal(c:ApplicationContext,input:Input,sourceKey:string,receipt:string):Promise<Readonly<{code:ErrorCode;open:boolean}>|null>{
-  const g=retainedGuards(c),[found]=await db.batch([db.prepare(`SELECT (SELECT revision FROM tx_source WHERE source_key=? AND owner=?) AS revision,EXISTS(SELECT 1 FROM tx_attempt WHERE owner=? AND state='open') AS open WHERE ${g.sql} AND NOT EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=?) AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?)`).bind(sourceKey,p.ownerId,p.ownerId,...g.args,receipt,receipt)]);
-  const row=found?.success===true&&found.results?.length===1?found.results[0] as {revision?:unknown;open?:unknown}:null;if(!row)return null;
-  return input.expectedRevision!==null&&positive(row.revision)&&row.revision>input.expectedRevision?{code:'PRECONDITION_FAILED',open:false}:{code:'CONFLICT',open:row.open===1};
+ // `full`: there is no room for what this save adds, so trying again cannot help.
+ type Refusal=Readonly<{code:ErrorCode;open:boolean;full:boolean}>;
+ type Condition=Readonly<{sql:string;args:readonly (string|number)[]}>;
+ async function refusal(c:ApplicationContext,input:Input,sourceKey:string,receipt:string,room:Condition):Promise<Refusal|null>{
+  const g=retainedGuards(c),[found]=await db.batch([db.prepare(`SELECT (SELECT revision FROM tx_source WHERE source_key=? AND owner=?) AS revision,EXISTS(SELECT 1 FROM tx_attempt WHERE owner=? AND state='open') AS open,NOT(${room.sql}) AS full WHERE ${g.sql} AND NOT EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=?) AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?)`).bind(sourceKey,p.ownerId,p.ownerId,...room.args,...g.args,receipt,receipt)]);
+  const row=found?.success===true&&found.results?.length===1?found.results[0] as {revision?:unknown;open?:unknown;full?:unknown}:null;if(!row)return null;
+  return input.expectedRevision!==null&&positive(row.revision)&&row.revision>input.expectedRevision?{code:'PRECONDITION_FAILED',open:false,full:false}:{code:'CONFLICT',open:row.open===1,full:row.full===1};
  }
  // One transaction checks the authority and reads what the save is planned from.
  // The reservation, the commit and the finalisation each check it again in SQL.
- async function allocate(r:Request,c:ApplicationContext,input:Input,refuse:(code:ErrorCode|null)=>void){
-  const deadlineMs=c.scopeExpiresAtMs;
+ async function allocate(r:Request,c:ApplicationContext,input:Input,deadlineMs:number,refuse:(why:Refusal|null)=>void){
   if(!admitted(r,c)||input.ownerScope!==p.ownerId||(input.kind!=='task'&&input.kind!=='goal')||!opaque(input.key))return null;
   const g=retainedGuards(c),receipt=JSON.stringify([p.ownerId,p.recipient,input.operation,input.key]),authority=canonicalAuthorityRead(db,c,clock,deadlineMs);
   // The same admission rule as the reservation, asked here so a blocked add leaves no retention row behind.
   const noAttempt=`NOT EXISTS(SELECT 1 FROM tx_attempt WHERE receipt_key=?) AND ${noBlockingAttempts()}`;
   if(!authority||(input.id===null?input.operation!=='POST:'+input.kind+':collection'||input.expectedRevision!==null:!opaque(input.id)||!positive(input.expectedRevision)))return null;
   const id=input.id??crypto.randomUUID(),key=JSON.stringify([p.ownerId,input.kind,id]);
-  const turnedAway=async()=>refuse((await refusal(c,input,key,receipt))?.code??null),target=targetRead(db,{owner:p.ownerId,recipient:p.recipient,receiptKey:receipt,sourceKey:key,recoveryEpoch:p.recoveryEpoch});
+  const target=targetRead(db,{owner:p.ownerId,recipient:p.recipient,receiptKey:receipt,sourceKey:key,recoveryEpoch:p.recoveryEpoch});
   // Room for one more, for an add and for putting back a deleted item. The reservation asks again, and no
   // other save can come between that and the commit, so the limit is exact.
   const room=`(SELECT COUNT(*) FROM tx_source WHERE owner=? AND kind=? AND ${isLive})<?`,roomArgs=[p.ownerId,input.kind,cap];
-  const condition=input.id===null?{sql:room,args:roomArgs}:{sql:`(EXISTS(SELECT 1 FROM tx_source WHERE source_key=? AND ${isLive}) OR ${room})`,args:[key,...roomArgs]};
+  const condition:Condition=input.id===null?{sql:room,args:roomArgs}:{sql:`(EXISTS(SELECT 1 FROM tx_source WHERE source_key=? AND ${isLive}) OR ${room})`,args:[key,...roomArgs]};
+  const turnedAway=async()=>refuse(await refusal(c,input,key,receipt,condition));
   const first=input.id!==null
    ?db.prepare(`SELECT 1 AS ok WHERE ${g.sql} AND EXISTS(SELECT 1 FROM tx_source s JOIN tx_retention t ON t.source_key=s.source_key AND t.owner=s.owner WHERE s.source_key=? AND s.owner=? AND s.kind=? AND s.id=? AND s.revision=? AND t.recipient=? AND t.recovery_epoch=? AND t.allowed=1) AND ${condition.sql} AND ${noAttempt}`).bind(...g.args,key,p.ownerId,input.kind,id,input.expectedRevision,p.recipient,p.recoveryEpoch,...condition.args,receipt,p.ownerId)
    // Lost allocation acknowledgement leaves at most a bounded orphan retention
@@ -120,9 +127,9 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
     const known=authority.accept(rest.slice(0,2)),rows=target.decode(rest.slice(2));
     return known&&await fresh(r,c)?{id,deadlineMs,authority:known,target:rows,condition,turnedAway}:null;
    }
-   const why=await refusal(c,input,key,receipt);
+   const why=await refusal(c,input,key,receipt,condition);
    // An earlier save broke off, or is still on its way. Settle it, then ask once more.
-   if(settled||!why?.open||!await settleOpenAttempt(db,c,deadlineMs)||!admitted(r,c)){refuse(why?.code??null);return null;}
+   if(settled||!why?.open||!await settleOpenAttempt(db,c,deadlineMs)||!admitted(r,c)){refuse(why);return null;}
   }
  }
  const read:ModuleHandler=async(r,c,id)=>{try{
@@ -160,18 +167,28 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
   if(!m||u.search||!(m[2]?['PATCH','DELETE']:['POST']).includes(r.method))return fail('INVALID_INPUT',id);
   if(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf||!opaque(r.headers.get('Idempotency-Key')))return fail('FORBIDDEN',id);
   if(!admitted(r,c))return fail('UNAVAILABLE',id);
-  const refused:{code:ErrorCode|null}={code:null};
-  const x=await executeCapturedD1Productivity(db,c,r,clock,schedulerPolicy,c.scopeExpiresAtMs,input=>allocate(r,c,input,code=>{refused.code=code;}),false);
-  if(!x.ok&&refused.code===null||!await released(r,c))return fail('UNAVAILABLE',id);
-  return x.ok?savedReply(x.data,x.item,r.method==='POST'?201:200):fail(refused.code??'UNAVAILABLE',id);
+  const refused:{why:Refusal|null}={why:null},deadlineMs=Math.min(c.scopeExpiresAtMs,clock()+SAVE_MS);
+  const x=await executeCapturedD1Productivity(db,c,r,clock,schedulerPolicy,deadlineMs,input=>allocate(r,c,input,deadlineMs,why=>{refused.why=why;}),false);
+  if(!x.ok&&refused.why===null||!await released(r,c))return fail('UNAVAILABLE',id);
+  if(x.ok)return savedReply(x.data,x.item,r.method==='POST'?201:200);
+  const answer=fail(refused.why?.code??'UNAVAILABLE',id);if(refused.why?.full)answer.headers.set('X-PCC-Reason',PLANNER_FULL);return answer;
  }catch{return fail('UNAVAILABLE',id)}};
+ // For a save without a receipt: whether the server is sure that nothing of it is stored now. It may still
+ // be on its way, so only the page, which knows when it sent the save, can call this final. `reserved`:
+ // the save did arrive. One that was stored, with its receipt gone, stays an unknown result.
+ async function unrecorded(c:ApplicationContext,receipt:string):Promise<Readonly<{recorded:false;reserved:boolean}>|null>{
+  const g=retainedGuards(c),[found]=await db.batch([db.prepare(`SELECT (SELECT execution_used FROM tx_attempt WHERE receipt_key=?) AS used WHERE ${g.sql} AND NOT EXISTS(SELECT 1 FROM tx_receipt WHERE record_key=?)`).bind(receipt,...g.args,receipt)]);
+  const row=found?.success===true&&found.results?.length===1?found.results[0] as {used?:unknown}:null;
+  return row&&(row.used===null||row.used===0)?{recorded:false,reserved:row.used===0}:null;
+ }
  const reconcile:ModuleHandler=async(r,c,id)=>{try{
   const u=new URL(r.url),op=r.headers.get('X-PCC-Productivity-Operation'),key=r.headers.get('Idempotency-Key'),m=op===null?null:/^(POST|PATCH|DELETE):(task|goal):([A-Za-z0-9_-]{1,128})$/.exec(op);
   if(r.method!=='POST'||u.pathname!=='/api/v1/productivity/reconcile'||u.search||!m||op!==m[0]||!opaque(key)||(m[1]==='POST'&&m[3]!=='collection')||!await emptyBody(r))return fail('INVALID_INPUT',id);
   if(r.headers.get('Origin')!==p.origin||r.headers.get('X-CSRF-Token')!==c.principal.csrf)return fail('FORBIDDEN',id);
   if(!admitted(r,c)||!holds((await db.batch([retained(c)]))[0]))return fail('UNAVAILABLE',id);
-  const x=await resolveAdmission(db,c,JSON.stringify([p.ownerId,p.recipient,op,key]),clock,c.scopeExpiresAtMs,'canonical-only');
-  if(x.status!=='committed'||x.receipt.kind!==m[2]||(m[1]==='POST'?x.receipt.revision!==1:x.receipt.id!==m[3])||!await released(r,c))return fail('UNAVAILABLE',id);
+  const receipt=JSON.stringify([p.ownerId,p.recipient,op,key]),x=await resolveAdmission(db,c,receipt,clock,c.scopeExpiresAtMs,'canonical-only');
+  if(x.status!=='committed'){const none=await unrecorded(c,receipt);return none&&await released(r,c)?ok(none):fail('UNAVAILABLE',id);}
+  if(x.receipt.kind!==m[2]||(m[1]==='POST'?x.receipt.revision!==1:x.receipt.id!==m[3])||!await released(r,c))return fail('UNAVAILABLE',id);
   return ok(x.receipt,200,x.receipt.revision);
  }catch{return fail('UNAVAILABLE',id)}};
  // One shared bounded scan for current reminders and homepage priorities.

@@ -4,6 +4,8 @@ import {createStore,type Store} from '../workspace/resilient-read';
 import {createProductivityClient,type FormData,type ProductivityClient,type ReceiptLookup} from './client';
 import {plannerDue,plannerToday} from './planner-fields';
 import {quickCaptureCommand} from './quick-capture';
+import {createAddKeys,lookUpSave} from './save-lookup';
+import {steadyNow} from '../../core/settle-write';
 export type QuickAddDue='none'|'today'|'tomorrow'|'pick';
 // The planner's own title rule, plus an IST day that has not already passed. A picked day may have a time.
 // `chosen` is when the day was chosen, so that "tomorrow" does not move on at midnight.
@@ -13,29 +15,34 @@ export function quickAddCommand(title:unknown,choice:QuickAddDue,picked:string,n
  const due=date<today?null:plannerDue(date,choice==='pick'?time:null);return due===null?null:{...command,due};
 }
 // refused: nothing was saved. unconfirmed: it was sent and no receipt came back, so
-// only a receipt check may follow. The task is never sent a second time.
+// only a receipt check may follow. The page never sends the task a second time by itself.
 export type QuickAddState=Readonly<{phase:'idle'|'saving'|'refused'|'unconfirmed'|'checking';saved:number;last:FormData|null;checked:boolean;
  // Refused only because the server could not be reached.
- unreached?:boolean}>;
+ unreached?:boolean;
+ // Refused because the planner holds as many tasks as it can.
+ full?:boolean}>;
 export type QuickAdd=Store<QuickAddState>&Readonly<{submit:(form:FormData)=>void;check:()=>void}>;
 export function createQuickAdd(open:(onSend:()=>void)=>ProductivityClient,newKey:()=>string=()=>crypto.randomUUID()):QuickAdd{
- const store=createStore<QuickAddState>({phase:'idle',saved:0,last:null,checked:false});let sent=false,original:ReceiptLookup|null=null;
+ const store=createStore<QuickAddState>({phase:'idle',saved:0,last:null,checked:false});let sent=false,original:ReceiptLookup|null=null,lostAt=0;const keys=createAddKeys(newKey);
  const client=open(()=>{sent=true;}),set=(change:Partial<QuickAddState>)=>store.set({...store.getSnapshot(),...change});
- const saved=()=>{original=null;set({phase:'idle',saved:store.getSnapshot().saved+1});};
+ const saved=()=>{original=null;keys.saved();set({phase:'idle',saved:store.getSnapshot().saved+1});};
  async function submit(form:FormData){
   const {phase}=store.getSnapshot();if(phase!=='idle'&&phase!=='refused')return;
   sent=false;set({phase:'saving',last:form,checked:false});
   try{
-   const key=newKey();original={key,kind:'task',method:'POST',id:null,expectedRevision:1};
+   const key=keys.keyFor(form);original={key,kind:'task',method:'POST',id:null,expectedRevision:1};
    const receipt=await client.create('task',form,{key,signal:new AbortController().signal});
    if(receipt?.kind!=='task'||receipt.revision!==1||typeof receipt.id!=='string'||!receipt.id)throw Error('UNAVAILABLE');
    saved();
-  }catch(error){const refused=error instanceof WriteRefused;set({phase:sent&&!refused?'unconfirmed':'refused',unreached:refused&&error.reason==='unreached'});}
+  }catch(error){const refused=error instanceof WriteRefused;lostAt=steadyNow();set({phase:sent&&!refused?'unconfirmed':'refused',unreached:refused&&error.reason==='unreached',full:refused&&error.reason==='full'});}
  }
  async function check(){
-  if(!original||!client.reconcile||store.getSnapshot().phase!=='unconfirmed')return;
+  const {phase,last}=store.getSnapshot();if(!original||!last||phase!=='unconfirmed')return;
   set({phase:'checking'});
-  try{await client.reconcile(original,AbortSignal.timeout(20000));saved();}catch{set({phase:'unconfirmed',checked:true});}
+  const found=await lookUpSave(client,original,lostAt,AbortSignal.timeout(60000));
+  if(found.state==='saved')saved();
+  else if(found.state==='not-saved'){keys.notSaved(original.key,last,found.reserved);original=null;set({phase:'refused',unreached:false,full:false});}
+  else set({phase:'unconfirmed',checked:true});
  }
  return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,submit:(form:FormData)=>{void submit(form);},check:()=>{void check();}});
 }
