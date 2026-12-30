@@ -113,7 +113,7 @@ node scripts/pcc-backup-way-back.mjs read "$private\restored-$day.sqlite" "$priv
 
 Wait until it asks for `PCC_PRIVATE_DATA_KEY`. Then paste the key (nothing shows) and press Enter. If it stops without asking, do not paste the key.
 
-Expect `PCC_WAY_BACK_READ made=... opened=... not_opened=0 ...`, with the day of the backup after `made=`. Open the new `readable` file in Notepad. It holds your notes, prompts, task notes, bills, outings, Wellness, Workouts without its pictures, tasks, goals and links. Amounts are in paise and weights in grams.
+Expect `PCC_WAY_BACK_READ made=... opened=... not_opened=0 ...`, with the day of the backup after `made=`. Open the new `readable` file in Notepad. It holds your notes, prompts, task notes, bills, outings, Learning corner questions, Wellness, Workouts without its pictures, tasks, goals and links. Amounts are in paise and weights in grams.
 
 | Result | Meaning |
 | --- | --- |
@@ -302,10 +302,10 @@ If the site is gone too:
 | Cannot be recovered by anyone | Can be recovered |
 | --- | --- |
 | The text of all notes, prompts and task notes | Tasks and goals, with dates, steps and repeats |
-| All bills, amounts and payments, and all outings | Links, categories and their pictures |
+| All bills, amounts and payments, all outings, and all Learning corner questions | Links, categories and their pictures |
 | All of Wellness: names, readings, targets, ailments, medicines, and the plans and workouts of Workouts | Theme and layout |
 
-There is no second key and no reset. Older backups are locked with the same key, so they do not help. What stays visible about the locked records is how many there are, their size, the times of notes, bills and outings, and the months with Wellness readings and workouts.
+There is no second key and no reset. Older backups are locked with the same key, so they do not help. What stays visible about the locked records is how many there are, their size, the times of notes, bills, outings and questions, and the months with Wellness readings and workouts.
 
 To go on, make a new key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` and save it in two places. Follow Case A or B, and save the new key as the production secret `PCC_PRIVATE_DATA_KEY` with the line in step 4 of [Case B](#case-b-everything-on-cloudflare-is-gone). It works from the next deployment. Then:
 
