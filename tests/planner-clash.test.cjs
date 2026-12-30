@@ -9,6 +9,7 @@ const {readNewer}=require('../.build/apps/web/src/modules/productivity/client');
 const {createScopedProductivityWrite,WriteRefused}=require('../.build/apps/web/src/core/scoped-write');
 const {createHomeProductivityClient}=require('../.build/apps/web/src/modules/productivity/quick-add');
 const {createHomeTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions');
+const {lookUpSave,createAddKeys}=require('../.build/apps/web/src/modules/productivity/save-lookup');
 const {rebaseForm}=require('../.build/apps/web/src/modules/productivity/task-moves');
 const {quickWaits}=require('./quick-waits.cjs');
 const owner='fixture-owner',recipient='fixture-recipient',origin='https://fixture.pages.dev',csrf='synthetic-csrf-012345678901234567890123456789';
@@ -24,10 +25,10 @@ async function fixture(t){
  const D1={prepare:text=>({bind:(...args)=>({text,args})}),async batch(list){await net.before?.(list.map(x=>x.text).join('\n'),list.length);db.exec('BEGIN IMMEDIATE');try{const out=list.map(({text,args})=>{const q=db.prepare(text);return /^\s*SELECT/i.test(text)?{success:true,results:q.all(...args)}:{success:true,meta:{changes:Number(q.run(...args).changes)}};});db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const config={mode:'owner-read-only',origin,ownerId:owner,recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2},policy=parseOwnerPrimaryPolicy(JSON.stringify({...config,mode:'owner-primary-tasks-v1',cursorKeyHex:'12'.repeat(32),migrationRecovery:true}),config);
  // Slightly in the past: the SQLite clock can trail Date.now by a few milliseconds.
- const clock=()=>Date.now()-50,context=()=>({principal,recipientScope:recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2,requestNowMs:clock(),scopeExpiresAtMs:expiry});
+ const clock=()=>Date.now()-50-net.behind,context=()=>({principal,recipientScope:recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2,requestNowMs:clock(),scopeExpiresAtMs:expiry});
  const handler=createOwnerPrimaryProductivity(D1,policy,await ownerPrimaryCursorKey(policy),async()=>net.signedOut?null:context(),clock);
  // `before` runs ahead of each database trip, so a test can change something between two of them.
- const net={sent:0,lose:null,before:null,signedOut:false};
+ const net={sent:0,lose:null,before:null,signedOut:false,behind:0};
  const transport=async(url,init)=>{
   const target=controllerLegacyClientPath(url,init.method),reconcile=target==='/api/v1/productivity/reconcile',write=init.method!=='GET'&&!reconcile,headers=new Headers(init.headers);
   if(write)net.sent++;
@@ -193,6 +194,31 @@ test('two saves at once are both stored once, also when the second confirms the 
  };
  a.equal(await mine.tick(tight),'saved');a.equal(confirming,true);l.whole(9);a.equal((await get(tight.id)).revision,2);
 });
+test('a save that stored nothing is called not saved only after it can no longer arrive, and the same add keeps its key',async t=>{
+ const waits=quickWaits(t),{db,net,other}=await fixture(t),l=ledger(db),form=plain('Added'),steady=()=>performance.now();
+ const add=key=>other.create('task',form,{key,signal}),ref=key=>({key,kind:'task',method:'POST',id:null,expectedRevision:1}),look=(key,lostAt)=>lookUpSave(other,ref(key),lostAt,signal);
+ // Broken off between its reservation and its commit. Asked too early, the answer is not final.
+ net.before=text=>{if(isCommit(text)){net.before=null;throw Error('storage');}};
+ await a.rejects(add('reserved'),uncertain);a.deepEqual(await look('reserved',steady()-20000),{state:'not-saved',reserved:true});
+ a.equal(waits.length,1);a.ok(waits[0]>9000&&waits[0]<=10000);a.deepEqual(l.open(),[0],'the look-up changes nothing');
+ // Never arrived. It arrives while the page still waits, and is then found.
+ net.lose='before';await a.rejects(add('late'),uncertain);net.lose=null;let late;
+ a.deepEqual(await lookUpSave({...other,reconcile:async(...x)=>{await late;return other.reconcile(...x);}},ref('late'),steady()-20000,signal,()=>{late=add('late');}),{state:'saved'});await late;l.whole(1);
+ // It arrives after "not saved": the same add made again has the same key, so only one is stored.
+ net.lose='before';await a.rejects(add('held'),uncertain);net.lose=null;const none=await look('held',steady()-40000);a.deepEqual(none,{state:'not-saved',reserved:false});
+ const keys=createAddKeys(()=>'new');keys.notSaved('held',form,none.reserved);a.equal(keys.keyFor(plain('Other')),'new');
+ await add('held');await a.rejects(add(keys.keyFor(form)),uncertain);a.deepEqual(await look('held',steady()),{state:'saved'});l.whole(2);
+ keys.saved();a.equal(keys.keyFor(form),'new');keys.notSaved('reserved',form,true);a.equal(keys.keyFor(form),'new','a key that was used up is not sent again');
+ // A stored save whose receipt is gone, and a failed look-up, stay unknown.
+ db.exec("DELETE FROM tx_receipt WHERE record_key LIKE '%held%'");a.deepEqual(await look('held',steady()-40000),{state:'unknown'});
+ net.signedOut=true;a.deepEqual(await look('never',steady()-40000),{state:'unknown'});
+});
+test('a save stores nothing later than 15 seconds after it began',async t=>{
+ const {db,net,other}=await fixture(t);net.behind=14000;let late=false;
+ net.before=async text=>{if(isCommit(text)){net.before=null;late=true;await new Promise(done=>setTimeout(done,1200));}};
+ await a.rejects(other.create('task',plain('Slow')),uncertain);
+ a.equal(late,true);a.equal(db.prepare('SELECT COUNT(*) n FROM tx_source').get().n,0);a.deepEqual(ledger(db).open(),[0]);
+});
 test('the limit of 200 counts what exists: deleted items make room, and nothing goes past it',async t=>{
  const {db,other,get,read}=await fixture(t),stamp=new Date(Date.now()-60000).toISOString();
  for(let i=0;i<260;i++){const id='seed-'+String(i).padStart(3,'0'),key=JSON.stringify([owner,'task',id]);
@@ -200,8 +226,8 @@ test('the limit of 200 counts what exists: deleted items make room, and nothing 
   db.prepare('INSERT INTO tx_retention VALUES(?,?,?,?,?)').run(key,owner,recipient,3,1);}
  const restore=()=>other.change({id:'seed-230',kind:'task',revision:1},{op:'restore'});
  const last=await get((await other.create('task',plain('Number 200'))).id);
- await a.rejects(other.create('task',plain('Too many')),{reason:'blocked'});await a.rejects(restore(),{reason:'blocked'});
+ await a.rejects(other.create('task',plain('Too many')),{reason:'full'});await a.rejects(restore(),{reason:'full'});
  a.equal((await other.change(last,{op:'complete'})).revision,2,'an existing item can still change');a.equal((await read('getDailyPriorities')).status,200);
- await other.remove({...last,revision:2});await restore();await a.rejects(other.create('task',plain('Too many')),{reason:'blocked'});
+ await other.remove({...last,revision:2});await restore();await a.rejects(other.create('task',plain('Too many')),{reason:'full'});
  a.equal(db.prepare("SELECT COUNT(*) n FROM tx_source WHERE json_extract(payload,'$.deleted')=0").get().n,200);a.equal((await other.create('goal',plain('Another kind'))).revision,1);
 });

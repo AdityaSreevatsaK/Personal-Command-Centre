@@ -39,16 +39,20 @@ export function festivalDay(date:string,now:number):string{
 export const countdown=(days:number)=>days===0?'Today':days===1?'Tomorrow':'in '+days+' days';
 export const eligibleFeeds=(view:View,now:number)=>(view.sources??[]).filter(s=>s.nextAttemptAt===null||Date.parse(s.nextAttemptAt)<=now);
 export const hasEligibleFeed=(view:View,now:number)=>eligibleFeeds(view,now).length>0;
+// Without a valid news policy the server answers with the festivals only and names no feeds, so
+// there is nothing to show and nothing to refresh.
+export const newsSwitchedOff=(view:View)=>view.briefing.data===null&&!view.sources;
 // What happened to the last fetch, in terms of what is really saved. Null means
 // there are headlines and nothing to explain. A background refresh stays silent
 // while headlines are shown, because their age is already on the page.
 export function newsNotice(view:View,{running,automatic,result}:NewsRefresh,now:number):string|null{
  const {briefing}=view,recent=!running&&!automatic&&result?.ok&&result.claimed===0?'The feeds were checked less than five minutes ago.':null;
+ if(newsSwitchedOff(view))return 'News is switched off: the site has no valid news policy. Festivals are not affected.';
  if(briefing.data===null){
   if(running)return 'No headlines saved yet. Fetching them now…';
   if(result&&!result.ok)return 'Couldn’t fetch headlines: '+failureReason(result.failure)+'. Nothing is saved yet.';
   if(recent)return recent+' No headlines are saved yet.';
-  return !view.sources?.length||hasEligibleFeed(view,now)?'No headlines saved yet.':'The news feeds were tried but returned no headlines.';
+  return hasEligibleFeed(view,now)?'No headlines saved yet.':'The news feeds were tried but returned no headlines.';
  }
  if(running||automatic||!result)return null;
  const at=formatPlannerInstant(briefing.freshness.observedAt),saved=' Still showing headlines saved '+at+'.';

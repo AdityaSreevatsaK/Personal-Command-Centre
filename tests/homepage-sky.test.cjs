@@ -9,7 +9,7 @@ const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intell
 const {skyAt,sunTimes,moonPhase,moonPath,tithiAt,tithiUntil,clockLabel,skyStyle,greetingAt,greetingEms,sunHeight}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
 const {snowShare,besideWords}=require('../.build/apps/web/src/modules/workspace/sky-snow.js');
 const {WEATHER}=require('../.build/apps/web/src/modules/workspace/sky-tones.js');
-const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
+const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice,newsSwitchedOff}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
 const {createPublicNews}=require('../.build/apps/web/src/modules/workspace/public-news.js');
 const {ReadError}=require('../.build/apps/web/src/core/scoped-read.js');
@@ -105,6 +105,8 @@ test('due news is fetched once per window, never in a loop, and is never called 
  news.open();await settled(news.briefing);news.refreshIfDue();news.refreshIfDue();assert.match(newsNotice(news.briefing.getSnapshot().data,news.refreshing.getSnapshot(),Date.now()),/Fetching them now/);
  await settled(news.refreshing,x=>!x.running);await settled(news.briefing);news.open();await settled(news.briefing);news.refreshIfDue();news.resume();assert.equal(news.briefing.getSnapshot().pending,false);assert.equal(posts,1);
  const {result}=news.refreshing.getSnapshot(),view=news.briefing.getSnapshot().data;assert.deepEqual(result,{ok:false,failure:'declined'});assert.equal(newsNotice(view,{running:false,automatic:true,result},Date.now()),'Couldn’t fetch headlines: the server declined the request. Nothing is saved yet.');
+ // Without a news policy the server names no feeds at all.
+ const off={version:2,briefing:none,calendar:none};assert.equal(newsSwitchedOff(off),true);assert.equal(newsSwitchedOff(empty(null)),false);assert.match(newsNotice(off,{running:false,automatic:false,result:null},now),/^News is switched off/);
  assert.match(newsNotice(empty(new Date(now+3600000).toISOString()),{running:false,automatic:true,result:{ok:true,claimed:3,published:0}},now),/tried but returned no headlines\.$/);
  // Saved but older than the interval: refreshed once in the background and silent on failure.
  const observedAt=new Date(Date.now()-10*3600000).toISOString(),title='Synthetic court orders survey',date=new Date(Date.parse(observedAt)+19800000).toISOString().slice(0,10);
