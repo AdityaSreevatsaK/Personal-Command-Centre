@@ -3,9 +3,9 @@
 import React,{useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {useRouteFocus} from '../workspace/route-focus';
 import {repsReached,roundsOf,stepAt,type Course,type Part,type Step} from './workout-course';
-import {clockText,createClock,createTimers,readTimer,stillWatched,toNextSecond,type TimedSet,type Timer,type Timers} from './workout-timer';
+import {clockText,createClock,createTimers,readTimer,soundOf,stillWatched,toNextSecond,type TimedSet,type Timer,type Timers} from './workout-timer';
 import {createAwake,createTone,keepSettings,readSettings,vibrate,type TimerSettings} from './workout-timer-device';
-import {END_SOUNDS} from './workout-sounds';
+import {END_SOUNDS,type EndSound} from './workout-sounds';
 import {plural} from './workout-model';
 import {Choices} from './WorkoutParts';
 import {Icon,Sheet} from './WorkoutSheet';
@@ -28,8 +28,8 @@ export type WorkoutTimer=Readonly<{
  // Without seconds, the person's usual rest.
  rest(seconds:number|null):void;hold(owner:TimedSet,seconds:number):void;free(seconds:number|null):void;resume():void;
  pace(owner:TimedSet,course:Course):void;circuit(course:Course):void;skip():void;
- // Plays the chosen end sound at once.
- tryEnd():void;
+ // Plays an end sound at once.
+ tryEnd(end:EndSound):void;
  // How far the last guide of slow reps came. It stays after the guide has ended.
  reached:Readonly<{owner:TimedSet;reps:number}>|null;
  // Heard by screen readers: starts and ends, never each second.
@@ -42,12 +42,13 @@ export function useWorkoutTimer(workout:string,circuits:Pick<WorkoutsClient,'cir
  const usual=useRef(true),{active}=useRouteFocus(),[settings,setSettings]=useState(readSettings),[said,setSaid]=useState(''),[reached,setReached]=useState<WorkoutTimer['reached']>(null),chosen=useRef(settings);chosen.current=settings;
  const [{timers,own,tone,awake}]=useState(()=>{
   const tone=createTone(),awake=createAwake();
-  const own=createTimers(createClock(),(mark,late,{kind,length,course},step)=>{
+  const own=createTimers(createClock(),(mark,late,timer,step)=>{
+   const {kind,length,course}=timer;
    if(kind==='circuit')setSaid(stepWords(step));
    else if(kind!=='pace')setSaid(mark==='go'?'Go':kind==='rest'?'Rest is over':kind==='hold'?plural(length!/1000,'second')+' reached':'Time is up');
    else if(!step)setSaid(plural(roundsOf(course),'rep')+' reached');
    if(late>LATE&&document.visibilityState==='visible')return;
-   if(chosen.current.sound)tone.play(mark==='end'?chosen.current.end:'step');
+   if(chosen.current.sound)tone.play(soundOf(mark,timer,step));
    vibrate(mark==='end'?[350,120,350,120,600]:[80]);
   },circuits.circuit(workout));
   // A person's press also ends the sound. A timer that ends by itself, through `own`, lets it ring out.
@@ -77,7 +78,7 @@ export function useWorkoutTimer(workout:string,circuits:Pick<WorkoutsClient,'cir
   pace:(owner,course)=>begin(()=>timers.pace(owner,course),'The rep guide starts in 3 seconds'),
   circuit:course=>begin(()=>timers.circuit(course),'The circuit starts in 3 seconds'),
   skip:()=>{timers.skip();const now=timers.getSnapshot();if(now)setSaid(stepWords(stepAt(now.course,timers.elapsed())?.step??null));},
-  tryEnd:()=>{tone.ready();tone.play(settings.end);}
+  tryEnd:end=>{tone.ready();tone.play(end);}
  };
 }
 export const PACE_WORDS={lower:'Lower',hold:'Hold',reset:'Go back',work:'Work',rest:'Rest',round:'Rest'} as const satisfies Readonly<Record<Part,string>>;
@@ -117,8 +118,8 @@ export function TimerSheet({clock:{settings,choose,free,timer,tryEnd},onClose}:{
  const [length,setLength]=useState<keyof typeof LENGTHS>('0');
  return <Sheet title="Timer" onClose={onClose}><div className="wellness-form">
   <Choices title="Usual rest" items={RESTS} value={String(settings.rest) as keyof typeof RESTS} onPick={value=>choose({rest:value==='90'?90:60})}/><Choices title="Sound" items={SOUND} value={settings.sound?'on':'off'} onPick={value=>choose({sound:value==='on'})}/>
-  {settings.sound&&<><Choices title="End sound" items={END_SOUNDS} value={settings.end} onPick={value=>{if(value)choose({end:value});}}/>
-   <div className="wk-try"><button type="button" onClick={tryEnd}><PauseShape paused size={20}/>Try it</button><p className="wellness-hint">As loud as the media volume of your phone.</p></div></>}
+  {settings.sound&&<><div className="wellness-tags wk-try" role="group" aria-label="Try the end sounds"><span aria-hidden="true">Try the end sounds</span>{(Object.keys(END_SOUNDS) as EndSound[]).map(end=><button key={end} type="button" onClick={()=>tryEnd(end)}><PauseShape paused size={20}/>{END_SOUNDS[end]}</button>)}</div>
+   <p className="wellness-hint">As loud as the media volume of your phone.</p></>}
   {timer?.kind!=='circuit'&&<><Choices title="Time something else" items={LENGTHS} value={length} onPick={value=>{if(value)setLength(value);}}/>{timer&&<p className="wellness-hint">This ends {ENDS[timer.kind]}.</p>}
    <button type="button" className="wk-do" onClick={()=>{free(Number(length)||null);onClose();}}>Start</button></>}</div></Sheet>;
 }
