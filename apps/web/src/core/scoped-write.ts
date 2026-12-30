@@ -1,13 +1,14 @@
 import {controllerLegacyClientPath} from '../../../../packages/shared-core/controller-routes';
+import {PLANNER_FULL} from '../../../../packages/shared-core/planner-limit';
 import {noAnswer} from './scoped-read';
 // Same-origin task/goal write transport; never retries an uncertain mutation.
 export interface WriteGate { verify(signal:AbortSignal):Promise<boolean>; csrf():string|null; invalidate():void }
 // Certain to have saved nothing. The server said so: the item has a newer version, or changes are
-// blocked for now. Or 'unreached': no answer to the check before it, so it was never sent.
+// blocked for now, or the planner is full. Or 'unreached': no answer to the check before it, so it was never sent.
 // Every other failure after sending leaves the result unknown.
 export class WriteRefused extends Error{
- readonly reason:'changed'|'blocked'|'unreached';
- constructor(reason:'changed'|'blocked'|'unreached'){super('UNAVAILABLE');this.reason=reason;}
+ readonly reason:'changed'|'blocked'|'full'|'unreached';
+ constructor(reason:WriteRefused['reason']){super('UNAVAILABLE');this.reason=reason;}
 }
 // Refused for what the request contains, so every copy of it is refused and there is nothing to look up.
 export const turnedAway=(r:Response)=>r.status===400||r.status===413;
@@ -42,7 +43,7 @@ export function createScopedProductivityWrite(gate:WriteGate,transport:typeof fe
   if(signal.aborted||!await gate.verify(signal).catch(lost)||signal.aborted||gate.csrf()!==csrf)throw Error('UNAVAILABLE');
   if(refused!==null){
    const code=(body as {error?:{code?:unknown}}|null)?.error?.code;
-   throw code===(refused==='changed'?'PRECONDITION_FAILED':'CONFLICT')?new WriteRefused(refused):Error('UNAVAILABLE');
+   throw code===(refused==='changed'?'PRECONDITION_FAILED':'CONFLICT')?new WriteRefused(refused==='blocked'&&r.headers.get('X-PCC-Reason')===PLANNER_FULL?'full':refused):Error('UNAVAILABLE');
   }
   return Response.json(body,{status:r.status});
  };
