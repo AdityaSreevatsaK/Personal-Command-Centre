@@ -1,28 +1,21 @@
 import React,{useState,type FormEvent,type KeyboardEvent,type ReactNode} from 'react';
-import {FIRST_COST,isOutingDate,OUTING_KINDS,OUTING_LIMITS,type OutingAgain,type OutingItem} from '../../../../../packages/shared-core/outings';
-import {plural,typedAmount} from '../bills/bills-model';
+import {isOutingDate,OUTING_KINDS,OUTING_LIMITS,type OutingAgain,type OutingItem} from '../../../../../packages/shared-core/outings';
+import {plural} from '../bills/bills-model';
 import {described,Field} from '../bills/BillFormPanel';
 import {HomeIcon} from '../workspace/HomeIcon';
-import {AGAIN,dateText,formDate,isAhead,isReadable,KINDS,lengthOf,moneyTotal,MONTHS,moveRow,newMoneyRow,nextKey,readForm,SUGGESTED,typedMoney,withPrecision,type FormErrors,type OutingForm,type Precision} from './outings-model';
+import {AGAIN,dateText,formDate,formSpan,isAhead,isReadable,KINDS,lengthOf,MONTHS,moveRow,nextKey,readForm,SUGGESTED,withPrecision,type FormErrors,type OutingForm,type Precision} from './outings-model';
+import {FIRST,LAST,Problem,type Part} from './OutingFields';
+import {MoneyEditor} from './OutingMoney';
 import {draftChanged,type OutingDraft,type Outings} from './outings-client';
 const PRECISIONS:Readonly<Record<Precision,string>>={day:'Exact date',month:'Month and year',year:'Only the year'};
-const FIRST=OUTING_LIMITS.firstYear+'-01-01',LAST=OUTING_LIMITS.lastYear+'-12-31';
 export const Chevron=({className}:{className?:string})=><svg className={className} aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6"/></svg>;
 function Choice({name,value,checked,onChoose,kind,children}:{name:string;value:string;checked:boolean;onChoose:()=>void;kind?:string;children:ReactNode}){
  return <label className="out-choice" data-kind={kind}><input type="radio" name={name} value={value} checked={checked} onChange={onChoose}/><span>{kind&&<i className="out-dot"/>}{children}</span></label>;
 }
-type Part=Readonly<{form:OutingForm;errors:FormErrors;set:(change:Partial<OutingForm>)=>void;focus:(id:string)=>void}>;
-const Problem=({id,errors}:{id:string;errors:FormErrors})=>errors.has(id)?<span className="bill-error" id={id+'-error'}>{errors.get(id)}</span>:null;
 function When({form,errors,set}:Part){
  const year=<Field id="out-year" label="Year" error={errors.get('out-year')}><input {...described('out-year',errors.get('out-year'),'hint')} inputMode="numeric" autoComplete="off" maxLength={4} value={form.year} onChange={event=>set({year:event.target.value})}/></Field>;
  if(form.precision==='day')return <Field id="out-date" label="Date" error={errors.get('out-date')}><input {...described('out-date',errors.get('out-date'),'hint')} type="date" min={FIRST} max={LAST} value={form.date} onChange={event=>set({date:event.target.value})}/></Field>;
  return form.precision==='year'?year:<div className="out-month-year"><Field id="out-month" label="Month" error={errors.get('out-month')}><select {...described('out-month',errors.get('out-month'))} value={form.month} onChange={event=>set({month:event.target.value})}>{form.month===''&&<option value="">Choose a month</option>}{MONTHS.map((name,i)=><option key={name} value={String(i+1).padStart(2,'0')}>{name}</option>)}</select></Field>{year}</div>;
-}
-// One amount, as before the money rows. It changes the only row there is, and only shows the total of several.
-function Cost({form,errors,set}:Part){
- const [row]=form.money,several=form.money.length>1,id='out-money-amount-'+(row?.key??0),{paise}=moneyTotal(typedMoney(form.money));
- const change=(amount:string)=>set({money:!amount.trim()&&row?.item===FIRST_COST&&!row.date&&!row.quantity&&!row.note?[]:[{...(row??{...newMoneyRow(form),date:'',item:FIRST_COST}),amount}]});
- return <Field id={id} label="Cost in rupees" error={errors.get(id)}><input {...described(id,errors.get(id))} inputMode="decimal" maxLength={14} autoComplete="off" readOnly={several} value={several?paise===null?'':typedAmount(paise):row?.amount??''} onChange={event=>change(event.target.value)}/></Field>;
 }
 function Places({form,errors,set,focus}:Part){
  const [said,setSaid]=useState(''),rows=form.places,full=rows.length>=OUTING_LIMITS.places;
@@ -76,7 +69,7 @@ export function OutingFormPanel({outings,draft,saved,today,busy,view,setView,foc
  };
  const close=()=>{outings.discard();focus(isNew?'out-add':'out-edit-'+draft.id);};
  const keys=(event:KeyboardEvent)=>{if(event.key==='Enter'&&event.ctrlKey&&isNew&&!event.nativeEvent.isComposing){event.preventDefault();save(true);}};
- const part:Part={form,errors,set,focus},span=form.precision==='day'&&date!==null&&isOutingDate(form.end)&&form.end>date?plural(lengthOf({date,end:form.end}),'day'):'Only if it took more than one day';
+ const part:Part={form,errors,set,focus},outing=formSpan(form),span=outing?.end?plural(lengthOf(outing),'day'):'Only if it took more than one day';
  return <form className={'wellness-form out-form'+(isNew?' wellness-panel':'')} noValidate aria-labelledby="out-form-title" onKeyDown={keys} onSubmit={(event:FormEvent)=>{event.preventDefault();save(false);}}>
   <h3 id="out-form-title">{isNew?'Add an outing':'Edit '+draft.title}</h3>
   <fieldset className="out-fields" disabled={busy}>
@@ -87,8 +80,8 @@ export function OutingFormPanel({outings,draft,saved,today,busy,view,setView,foc
    <button type="button" className="wellness-quiet out-fold" aria-expanded={more} aria-controls="out-more" onClick={()=>setView({more:!more})}><Chevron/><span>More details, optional</span></button>
    <div className="out-details" id="out-more" hidden={!more}>
     <div className="wellness-fields">{form.precision==='day'&&<Field id="out-end" label="Last day" error={errors.get('out-end')} hint={span}><input {...described('out-end',errors.get('out-end'),'hint')} type="date" min={isOutingDate(form.date)?form.date:FIRST} max={LAST} value={form.end} onChange={event=>set({end:event.target.value})}/></Field>}
-     <Field id="out-who" label="With"><input id="out-who" maxLength={OUTING_LIMITS.who} autoComplete="off" value={form.who} onChange={event=>set({who:event.target.value})}/></Field>
-     <Cost {...part}/></div>
+     <Field id="out-who" label="With"><input id="out-who" maxLength={OUTING_LIMITS.who} autoComplete="off" value={form.who} onChange={event=>set({who:event.target.value})}/></Field></div>
+    <MoneyEditor {...part}/>
     <Places {...part}/>
     {!ahead&&<fieldset><legend>Would you do it again?</legend><div className="out-choices"><Choice name="out-again" value="" checked={form.again===''} onChoose={()=>set({again:''})}>Not said</Choice>{(Object.keys(AGAIN) as OutingAgain[]).map(key=><Choice key={key} name="out-again" value={key} checked={form.again===key} onChoose={()=>set({again:key})}>{AGAIN[key]}</Choice>)}</div></fieldset>}
     <Field id="out-note" label="Note"><textarea id="out-note" rows={3} maxLength={OUTING_LIMITS.note} value={form.note} onChange={event=>set({note:event.target.value})}/></Field>

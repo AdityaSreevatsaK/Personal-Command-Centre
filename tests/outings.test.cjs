@@ -203,4 +203,10 @@ test('money rows are grouped by day with what lies before, after or has no date,
  a.deepEqual(model.moneyTotal(rows),{paise:83050,unknown:2});a.deepEqual(model.moneyTotal([paid('Free',0)]),{paise:0,unknown:0});
  const form=model.formOf(outing('x','2026-03-04',{money:rows}));a.deepEqual(model.moneyTotal(model.typedMoney(form.money)),{paise:83050,unknown:2});
  a.deepEqual([[form],[form,1],[form,2],[{...form,money:[]}],[model.formOf(outing('x','2026-03'))]].map(args=>model.newMoneyRow(...args).date),['2026-01-09','2026-03-05','2026-03-04','2026-03-04','']);
+ // Days offered for a first row: all that are left, or on a long trip the next few after the last one filled in.
+ const days=(end,...dates)=>model.emptyDays({date:'2026-03-04',end},dates.map(date=>({date}))).map(x=>x.day);
+ a.deepEqual([days(null),days(null,'2026-03-04'),days('2026-03-06','2026-03-05'),days('2027-03-04'),days('2027-03-04','2026-03-20','2026-03-04','2026-02-01'),days('2026-03-10','2026-03-10'),days('2026-03-10','2026-03-09')],[[1],[],[1,3],[1,2,3],[18,19,20],[1,2,3],[7]]);
+ a.deepEqual(model.emptyDays({date:'2026-03',end:null},[]),[]);
+ // The days follow what is typed, and a last day that is not after the first is not a trip.
+ a.deepEqual([{end:'2026-03-06'},{end:'2026-03-04'},{end:'2026-03-06',precision:'month'},{date:''}].map(change=>model.formSpan({...form,...change})),[{date:'2026-03-04',end:'2026-03-06'},{date:'2026-03-04',end:null},{date:'2026-03',end:null},null]);
 });

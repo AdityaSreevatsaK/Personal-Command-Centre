@@ -7,6 +7,7 @@
 - **Encrypted daily backup:** on since 28 December 2026. The scheduled run of 30 December ([52656437227](https://github.com/AdityaSreevatsaK/Taiyou-Home/actions/runs/52656437227)) succeeded: the first under the new repository name and with table 0021. The app reports success only when the day's file is stored at full size.
 - **Repository name:** `Taiyou-Home` since 29 December 2026, before that `Personal-Command-Centre`. Checks and deployments work under the new name.
 - **Not proven:** the signed-in pages of these releases on the live site, their speed there, a real phone, Safari and a screen reader. Tests use invented data.
+- **Outings, money rows (30 December 2026, source only until released):** what was spent is a table by day instead of one cost. No migration. See [outings](modules/outings.md).
 - **Not live:** encryption of planner text and the email of what is due (PR297), and the one-time link for a second computer (PR245), are drafts.
 
 ## Earlier delivery | 21 December 2026

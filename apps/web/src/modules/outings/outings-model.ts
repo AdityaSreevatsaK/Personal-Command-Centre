@@ -1,5 +1,6 @@
 import {daysBetween,isFullDate,isOutingDate,OUTING_LIMITS,outingContent,type MoneyRow,type Outing,type OutingAgain,type OutingItem,type OutingKind,type OutingPlace} from '../../../../../packages/shared-core/outings';
-import {parseAmount,plural,typedAmount} from '../bills/bills-model';
+import {addDays} from '../../../../../packages/shared-core/bills';
+import {parseAmount,plural,rupees} from '../bills/bills-model';
 // What the Outings page works out from the saved outings, and its form. No request is made here.
 export const KINDS:Readonly<Record<OutingKind,string>>={day:'Day out',trip:'Trip',meal:'Meal',show:'Film or show',visit:'Visit',other:'Other'};
 export const AGAIN:Readonly<Record<OutingAgain,string>>={yes:'Yes',maybe:'Maybe',no:'No'};
@@ -82,6 +83,26 @@ export function groupMoney<T extends Pick<MoneyRow,'date'|'paise'>>({date:from,e
  return [...groups.values()].map(group=>({...group,total:moneyTotal(group.rows)}));
 }
 
+export const missingText=({unknown}:MoneyTotal)=>plural(unknown,'amount')+' missing';
+const dayMonth=dates({day:'numeric',month:'short'});
+type Span=Pick<Outing,'date'|'end'>;
+// The year is said only when it is not the one of the outing.
+const withYear=(text:string,date:string,span:Span|null)=>span&&yearOf(date)===yearOf(span.date)?text:text+' '+yearOf(date);
+export const rowDate=(date:string,span:Span|null)=>withYear(dayMonth(date),date,span);
+// What the heading of a group says.
+export function partText({part,date,day}:Pick<MoneyGroup<unknown>,'part'|'date'|'day'>,span:Span|null):Readonly<{title:string;date:string}>{
+ const trip=span!==null&&lengthOf(span)>1;
+ if(date===null)return {title:part==='undated'?'No date':(part==='before'?'Before':'After')+(trip?' the trip':' the outing'),date:''};
+ const text=withYear(weekday(date)+' '+dayMonth(date),date,span);return trip?{title:'Day '+day,date:text}:{title:text,date:''};
+}
+// Days without a row, to offer a button for. A long trip has many, so then only the next few after the last one filled in.
+export function emptyDays(span:Span,rows:readonly Pick<MoneyRow,'date'>[],most=3):readonly Readonly<{day:number;date:string}>[]{
+ if(!isFullDate(span.date))return [];
+ const used=new Set(rows.map(row=>row.date)),all=Array.from({length:Math.min(lengthOf(span),OUTING_LIMITS.days)},(_,i)=>({day:i+1,date:addDays(span.date,i)}));
+ const empty=all.filter(({date})=>!used.has(date)),last=all.reduce((top,{day,date})=>used.has(date)?day:top,0),later=empty.filter(({day})=>day>last);
+ return (empty.length>most&&later.length?later:empty).slice(0,most);
+}
+
 export type Precision='day'|'month'|'year';
 export type PlaceField=OutingPlace&Readonly<{key:number}>;
 export type DetailField=Readonly<{key:number;label:string;value:string}>;
@@ -92,7 +113,7 @@ const blank={title:'',kind:'day',end:'',who:'',again:'',note:'',places:[],detail
 export const newForm=(today:string):OutingForm=>({...blank,precision:'day',date:today,month:today.slice(5,7),year:yearOf(today)});
 // The next one of several: only what was said about the date stays.
 export const followingForm=({precision,date,month,year}:OutingForm):OutingForm=>({...blank,precision,date,month,year});
-export const formOf=(e:Outing):OutingForm=>({title:e.title,precision:isFullDate(e.date)?'day':e.date.length>4?'month':'year',date:isFullDate(e.date)?e.date:'',month:e.date.slice(5,7),year:yearOf(e.date),kind:e.kind,end:e.end??'',who:e.who,again:e.again??'',note:e.note,places:e.places.map((p,key)=>({...p,key})),details:e.details.map((d,key)=>({...d,key})),money:e.money.map(({date,item,quantity,paise,note},key)=>({key,date:date??'',item,quantity,amount:paise===null?'':typedAmount(paise),note}))});
+export const formOf=(e:Outing):OutingForm=>({title:e.title,precision:isFullDate(e.date)?'day':e.date.length>4?'month':'year',date:isFullDate(e.date)?e.date:'',month:e.date.slice(5,7),year:yearOf(e.date),kind:e.kind,end:e.end??'',who:e.who,again:e.again??'',note:e.note,places:e.places.map((p,key)=>({...p,key})),details:e.details.map((d,key)=>({...d,key})),money:e.money.map(({date,item,quantity,paise,note},key)=>({key,date:date??'',item,quantity,amount:paise===null?'':rupees(paise).replace('₹',''),note}))});
 export const nextKey=(rows:readonly Readonly<{key:number}>[])=>rows.reduce((top,{key})=>Math.max(top,key+1),0);
 // Changing how much is known carries over what both forms share and leaves the rest to be chosen.
 export function withPrecision(form:OutingForm,precision:Precision):OutingForm{
@@ -107,6 +128,11 @@ export function formDate({precision,date,month,year}:OutingForm):string|null{
  const typed=precision==='day'?date:precision==='month'?year.trim()+'-'+month:year.trim();
  return isOutingDate(typed)&&typed.length===(precision==='day'?10:precision==='month'?7:4)?typed:null;
 }
+// The days of the outing as typed, or null while there is no date.
+export function formSpan(form:OutingForm):Span|null{
+ const date=formDate(form);
+ return date===null?null:{date,end:form.precision==='day'&&isOutingDate(form.end)&&isFullDate(form.end)&&form.end>date?form.end:null};
+}
 // Null when nothing was typed, and undefined when it is not an amount.
 function amountOf(typed:string):number|null|undefined{
  const amount=typed.replace(/[₹,\s]/g,'');
@@ -114,6 +140,8 @@ function amountOf(typed:string):number|null|undefined{
 }
 // The rows of the form as groupMoney and moneyTotal take them. What is not a date or an amount yet counts as not known.
 export const typedMoney=(rows:readonly MoneyField[]):readonly (Omit<MoneyField,'date'>&Pick<MoneyRow,'date'|'paise'>)[]=>rows.map(row=>({...row,date:isOutingDate(row.date)&&isFullDate(row.date)?row.date:null,paise:amountOf(row.amount)??null}));
+// A new row has its date filled in, so a row with only a date is still an empty one.
+export const isFilled=({item,quantity,amount,note}:Omit<MoneyField,'key'|'date'>)=>[item,quantity,amount,note].some(text=>text.trim());
 // The row to put in at this place. Its date is the one of the row before it, or else of the outing.
 export function newMoneyRow(form:OutingForm,at=form.money.length):MoneyField{
  const date=form.money[at-1]?.date||(form.precision==='day'?formDate(form)??'':'');
@@ -136,8 +164,7 @@ export function readForm(form:OutingForm,today:string):Readonly<{outing:Outing|n
  const end=form.precision==='day'&&form.end?form.end:null;
  if(end!==null&&date!==null&&(!isOutingDate(end)||end<date))errors.set('out-end','The last day can’t be before the date.');
  else if(end!==null&&date!==null&&daysBetween(date,end)>=OUTING_LIMITS.days)errors.set('out-end','An outing can last up to '+OUTING_LIMITS.days+' days.');
- // A new row has its date filled in, so a row with only a date is still an empty one.
- const money=form.money.map(m=>({key:m.key,date:m.date||null,item:line(m.item),quantity:line(m.quantity),typed:m.amount.trim(),note:line(m.note)})).filter(m=>m.item||m.quantity||m.typed||m.note).map(({typed,...m})=>({...m,paise:amountOf(typed)}));
+ const money=form.money.filter(isFilled).map(m=>({key:m.key,date:m.date||null,item:line(m.item),quantity:line(m.quantity),typed:m.amount.trim(),note:line(m.note)})).map(({typed,...m})=>({...m,paise:amountOf(typed)}));
  for(const m of money){
   if(m.date!==null&&!(isOutingDate(m.date)&&isFullDate(m.date)))errors.set('out-money-date-'+m.key,'Choose a date from '+firstYear+' to '+lastYear+', or leave it empty.');
   if(!m.item)errors.set('out-money-item-'+m.key,'Say what this was for, or remove it.');

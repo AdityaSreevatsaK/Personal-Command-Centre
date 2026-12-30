@@ -9,8 +9,9 @@ import {SectionIcon} from '../workspace/SectionIcon';
 import {failureReason,staleNotice} from '../workspace/resilient-read';
 import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {workspaceHref} from '../workspace/workspace-navigation';
-import {AGAIN,dateText,dayOf,foundIn,groupOutings,isAhead,isOnNow,isReadable,KINDS,lengthOf,matches,moneyTotal,monthOf,MONTHS,shortMonth,shownYear,sortOutings,spanText,summary,untilText,weekday,yearOf,type SavedOuting,type Sorted} from './outings-model';
+import {AGAIN,dateText,dayOf,foundIn,groupOutings,isAhead,isOnNow,isReadable,KINDS,lengthOf,matches,missingText,moneyTotal,monthOf,MONTHS,shortMonth,shownYear,sortOutings,spanText,summary,untilText,weekday,yearOf,type SavedOuting,type Sorted} from './outings-model';
 import {Chevron,OutingFormPanel,type FormView} from './OutingForm';
+import {MoneyTable} from './OutingMoney';
 import {draftChanged,type Outings,type OutingsNotice} from './outings-client';
 import '../health/wellness.css';
 import '../bills/bills.css';
@@ -25,22 +26,23 @@ function Tile({outing:{date,end},soon}:{outing:Outing;soon:boolean}){
 }
 const Fact=({name,children}:{name:string;children:ReactNode})=><div><dt>{name}</dt><dd>{children}</dd></div>;
 function Opened({item,row}:{item:SavedOuting;row:Row}){
- const {id,content:e}=item,days=lengthOf(e),full=isFullDate(e.date),{paise}=moneyTotal(e.money),{blocked,asking,ask,focus}=row;
+ const {id,content:e}=item,days=lengthOf(e),full=isFullDate(e.date),{blocked,asking,ask,focus}=row;
  return <div className="out-more" id={'out-more-'+id}>{e.note&&<p className="out-note">{e.note}</p>}
   {e.places.length>0&&<div className="out-visited"><h5>Places visited</h5><ol>{e.places.map((place,i)=><li key={i}><strong>{place.name}</strong>{place.note&&<span>{place.note}</span>}</li>)}</ol></div>}
   <dl className="out-facts"><Fact name={!full?'When':days>1?'Dates':'Date'}>{spanText(e)}{days>1?' ('+days+' days)':full?'':monthOf(e.date)===null?', month not known':', day not known'}</Fact>
-   {e.who&&<Fact name="With">{e.who}</Fact>}{paise!==null&&<Fact name="Cost">{rupees(paise)}</Fact>}{e.again&&<Fact name="Would do it again">{AGAIN[e.again]}</Fact>}{e.details.map(({label,value},i)=><Fact key={i} name={label}>{value}</Fact>)}</dl>
+   {e.who&&<Fact name="With">{e.who}</Fact>}{e.again&&<Fact name="Would do it again">{AGAIN[e.again]}</Fact>}{e.details.map(({label,value},i)=><Fact key={i} name={label}>{value}</Fact>)}</dl>
+  {e.money.length>0&&<MoneyTable outing={e}/>}
   <div className="wellness-actions"><button type="button" id={'out-edit-'+id} disabled={blocked} aria-label={'Edit '+e.title} onClick={()=>row.edit(item)}>Edit</button>
    {asking===id?<span className="bill-ask" role="group" aria-label={'Delete '+e.title}><span>Delete this outing?</span><button type="button" className="wellness-danger" disabled={blocked} onClick={()=>row.remove(item)}>Delete</button><button type="button" id={'out-keep-'+id} onClick={()=>{ask(null);focus('out-delete-'+id);}}>Keep it</button></span>
     :<button type="button" id={'out-delete-'+id} disabled={blocked} aria-label={'Delete '+e.title} onClick={()=>{ask(id);focus('out-keep-'+id);}}>Delete</button>}</div></div>;
 }
 function Card({item,row,soon=false}:{item:SavedOuting;row:Row;soon?:boolean}){
- const {id,content:e}=item,{today,query}=row,open=row.open===id,days=lengthOf(e),form=row.form(id);
+ const {id,content:e}=item,{today,query}=row,open=row.open===id,days=lengthOf(e),total=moneyTotal(e.money),form=row.form(id);
  if(form)return <li className="out-card" data-kind={e.kind} data-open="true">{form}</li>;
  const line=open?null:foundIn(item,query)??(e.note.split('\n')[0]||null);
  return <li className="out-card" data-kind={e.kind} data-open={open} data-new={row.fresh===id||undefined}><div className="out-row"><Tile outing={e} soon={soon}/><div className="out-words">
    <h4><button type="button" className="out-open" id={'out-open-'+id} aria-expanded={open} onClick={()=>row.toggle(id)}><span className="out-sr">{spanText(e)}: </span>{e.title}</button></h4>
-   <div className="out-meta"><span><i className="out-dot"/>{KINDS[e.kind]}</span>{soon&&<span>{untilText(e.date,today)}</span>}{!soon&&isOnNow(e,today)&&<span>On now</span>}{!open&&<>{days>1&&<span>{days} days</span>}{e.places.length>0&&<span>{plural(e.places.length,'place')}</span>}{e.who&&<span>With {e.who}</span>}</>}</div>
+   <div className="out-meta"><span><i className="out-dot"/>{KINDS[e.kind]}</span>{soon&&<span>{untilText(e.date,today)}</span>}{!soon&&isOnNow(e,today)&&<span>On now</span>}{days>1&&<span>{days} days</span>}{total.paise!==null&&<span>{rupees(total.paise)}{total.unknown>0&&', '+missingText(total)}</span>}{!open&&<>{e.places.length>0&&<span>{plural(e.places.length,'place')}</span>}{e.who&&<span>With {e.who}</span>}</>}</div>
    {line&&<p className="out-first">{line}</p>}</div><Chevron className="out-turn"/></div>
   {open&&<Opened item={item} row={row}/>}</li>;
 }
