@@ -1,7 +1,7 @@
 const test=require('node:test'),a=require('node:assert/strict');
 const {plannedOn,resolveTemplate,setCounts,nextVersions}=require('../.build/apps/api/src/modules/health/workouts');
 const {circuitCourse,finishedWork,logOffered,offeredSets,paceCourse,repsReached,stepAt,turnAt}=require('../.build/apps/web/src/modules/health/workout-course');
-const {createClock,createTimers,waterFits}=require('../.build/apps/web/src/modules/health/workout-timer');
+const {createClock,createTimers,soundOf,waterFits}=require('../.build/apps/web/src/modules/health/workout-timer');
 const {createTone,readSettings}=require('../.build/apps/web/src/modules/health/workout-timer-device');
 const {createPress}=require('../.build/apps/web/src/modules/health/workout-press');
 const model=require('../.build/apps/web/src/modules/health/workout-model');
@@ -31,6 +31,14 @@ test('an exercise that ends without a rest after it sounds as an end, not as a s
  const {raised,pass}=running(model.startSession({...template,circuits:[{...template.circuits[0],restS:0}]},'2026-12-28',1,[]));pass(30);pass(30);pass(60);
  a.deepEqual(raised.map(([mark,,what])=>[mark,what]),[['go','Sample hold'],['end','Sample bridge'],['end','round'],['go','Sample hold']]);
 });
+test('the end of an exercise and the end of a rest have their own sounds, whichever timer runs',()=>{
+ let now=0,heard=[];const timers=createTimers(()=>now,(mark,_,timer,step)=>heard.push(soundOf(mark,timer,step))),owner={item:0,exerciseId:'x',name:'Sample row',set:0};
+ const through=(start,...seconds)=>{heard=[];start();for(const passed of seconds){now+=passed*1000;timers.check();}return heard;},circuit=(restS,...seconds)=>through(()=>timers.circuit(circuitCourse(model.startSession({...template,circuits:[{...template.circuits[0],restS}]},'2026-12-28',1,[]),'c1')),...seconds);
+ a.deepEqual(circuit(10,3,30,10,30,60,30,10,30),['step','exercise','rest','exercise','rest','exercise','rest','exercise']);
+ a.deepEqual(circuit(0,3,30,30,60,30,30),['step','exercise','exercise','rest','exercise','exercise'],'no rest between exercises');
+ a.deepEqual(through(()=>timers.rest(60),60),['rest']);a.deepEqual(through(()=>timers.hold(owner,30),3,30),['step','exercise']);a.deepEqual(through(()=>timers.free(60),60),['exercise']);
+ a.deepEqual(through(()=>timers.pace(owner,paceCourse({lowerS:3,holdS:1,resetS:0},2)),3,3,1,1,3,1),['step','step','step','step','step','exercise']);
+});
 test('an end that the device holds back sounds late, but not once the next set has begun, and old settings keep working',async t=>{
  // Only what starts and what fades counts here, so every part of the audio is the same stand-in.
  let wakes=[],started=0,faded=0;const param=()=>({value:0,setValueAtTime(){},exponentialRampToValueAtTime(){},linearRampToValueAtTime(){}}),part=()=>new Proxy({connect:to=>to,start(){started++;},stop(at){if(at===undefined||at<1)faded++;}},{get:(own,key)=>own[key]??(own[key]=param()),set:()=>true});
@@ -39,11 +47,11 @@ test('an end that the device holds back sounds late, but not once the next set h
  t.after(()=>{globalThis.AudioContext=kept.AudioContext;globalThis.window=kept.window;delete globalThis.localStorage;if(kept.localStorage)Object.defineProperty(globalThis,'localStorage',kept.localStorage);});
  globalThis.AudioContext=Audio;globalThis.window={setTimeout:()=>0};
  const tone=createTone(),wake=async()=>{for(const done of wakes.splice(0))done();await new Promise(setImmediate);};
- tone.ready();tone.play('bell');now=3000;await wake();a.ok(started>0,'three seconds late is still news');
- started=0;tone.hush();a.ok(faded>0,'a press fades it out');tone.play('bell');tone.hush();await wake();a.equal(started,0,'the next set has begun');
+ tone.ready();tone.play('exercise');now=3000;await wake();a.ok(started>0,'three seconds late is still news');
+ started=0;tone.hush();a.ok(faded>0,'a press fades it out');tone.play('exercise');tone.hush();await wake();a.equal(started,0,'the next set has begun');
  tone.play('step');now+=3000;await wake();a.equal(started,0,'a late step only confuses');
- for(const [stored,end] of [['{"rest":90,"sound":true}','bell'],['{"rest":90,"sound":true,"end":"chime"}','chime'],['{"rest":90,"sound":true,"end":"toString"}','bell']]){
-  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>stored}});a.deepEqual(readSettings(),{rest:90,sound:true,end});
+ for(const [stored,sound] of [['{"rest":90,"sound":true}',true],['{"rest":90,"sound":true,"end":"chime"}',true],['{"rest":90,"sound":false,"end":"buzzer"}',false]]){
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>stored}});a.deepEqual(readSettings(),{rest:90,sound});
  }
 });
 test('the guide of slow reps counts a rep once it has ended, and the last one without its way back',()=>{
