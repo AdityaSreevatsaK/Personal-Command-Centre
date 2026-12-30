@@ -58,9 +58,9 @@ test('the worker has the copy of the outings looked at after a refusal, and remo
 });
 // The browser's database in memory: one record about the copy, and the outings.
 function device({server=()=>{throw Error('offline');}}={}){
- const f={state:undefined,outings:[],now:1e12,broken:false,destroyed:0,server};
- const change=async decide=>{if(f.broken)throw Error('storage');const {result,wipe,state,outings}=decide(structuredClone(f.state));if(wipe){f.state=undefined;f.outings=[];}if(outings)f.outings=structuredClone(outings);if(state!==undefined)f.state=structuredClone(state);return result;};
- f.copy=createOutingsCopy({change,read:async decide=>({result:await change(decide),outings:structuredClone(f.outings)}),destroy:async()=>{f.destroyed++;f.broken=false;f.state=undefined;f.outings=[];}},()=>f.now,async()=>f.server());
+ const f={state:undefined,outings:[],waiting:new Map(),now:1e12,broken:false,destroyed:0,server};
+ const change=async decide=>{if(f.broken)throw Error('storage');const {result,wipe,state,outings,put=[],drop=[]}=decide(structuredClone(f.state),structuredClone([...f.waiting.values()]));for(const [,id] of drop)f.waiting.delete(id);for(const [,x] of put)f.waiting.set(x.id,structuredClone(x));if(wipe){f.state=undefined;f.outings=[];}if(outings)f.outings=structuredClone(outings);if(state!==undefined)f.state=structuredClone(state);return result;};
+ f.copy=createOutingsCopy({change,read:async decide=>({result:await change(decide),outings:structuredClone(f.outings)}),destroy:async()=>{f.destroyed++;f.broken=false;f.state=undefined;f.outings=[];f.waiting.clear();}},()=>f.now,async()=>f.server());
  return f;
 }
 const DAY=86400000,HOURS=3600000,uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -94,6 +94,17 @@ test('a session that the server ended early clears the copy, one that ran out or
  const wrong=await filled({server:says(401,end-HOURS)});wrong.now=end+HOURS;await wrong.copy.judge();a.equal(await held(wrong),null);
  // Somebody signed in while the question was on its way: that copy stays.
  const f=await filled();f.server=async()=>{await f.copy.begin({...one,endsAtMs:end+HOURS});return says(401,end-HOURS)();};await f.copy.judge();a.deepEqual(await held(f),['Synthetic 1']);
+});
+test('changes that wait are hidden, not lost, when the copy is cleared, and only their own profile gets them back or signs them away',async()=>{
+ const says=status=>()=>new Response(null,{status,headers:{Date:new Date(1e12).toUTCString()}}),change=n=>({id:uuid(n),key:'k'+n,base:null,content:outing(n).content,over:null}),mine=async(f,who)=>(await f.copy.waiting(who.profile)).map(w=>w.key);
+ const waits=async options=>{const f=await filled(options);a.deepEqual(await f.copy.hold(one.profile,change(5)),{state:'held',first:true});return f;};
+ // Another profile neither sees nor adds to them, and its sign-out leaves them.
+ const f=await waits();await f.copy.begin(two);a.deepEqual(await mine(f,two),[]);a.equal((await f.copy.glance()).waiting,0);a.equal((await f.copy.hold(one.profile,change(6))).state,'closed');a.equal((await f.copy.hold(two.profile,{...change(5),key:'x'})).state,'changed');
+ await f.copy.hold(two.profile,change(7));await f.copy.clear(two.endsAtMs,two.profile);a.deepEqual([...f.waiting.values()].map(w=>w.key),['k5']);
+ const back={...one,endsAtMs:two.endsAtMs+HOURS};await f.copy.begin(back);a.deepEqual(await mine(f,one),['k5']);
+ await f.copy.clear(back.endsAtMs,one.profile);a.equal(f.waiting.size,0);a.equal((await f.copy.hold(one.profile,change(8))).state,'closed','nothing waits after a sign-out');
+ // 30 days, and a session that was revoked: the copy goes and they can't be read, until a sign-in.
+ for(const end of [async g=>{g.now+=KEEP_MS+1;},async g=>{await g.copy.judge();}]){const g=await waits({server:says(401)});await end(g);a.equal(await held(g),null);a.deepEqual(await g.copy.glance(),{savedAtMs:null,waiting:1});a.equal((await g.copy.hold(one.profile,change(6))).state,'closed');await g.copy.begin({...one,endsAtMs:g.now+9*HOURS});a.deepEqual(await mine(g,one),['k5']);}
 });
 test('damaged or newer records are counted and the others open; storage that fails means no copy',async()=>{
  const f=await filled();f.outings=[outing(1),{...outing(2),content:{v:99}},{...outing(3),revision:'x'},{id:7},null];
