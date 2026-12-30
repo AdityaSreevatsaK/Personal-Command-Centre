@@ -1,7 +1,7 @@
 const test=require('node:test'),a=require('node:assert/strict');
 const {plannedOn,resolveTemplate,setCounts,nextVersions}=require('../.build/apps/api/src/modules/health/workouts');
 const {circuitCourse,finishedWork,logOffered,offeredSets,paceCourse,repsReached,stepAt,turnAt}=require('../.build/apps/web/src/modules/health/workout-course');
-const {createClock,createTimers}=require('../.build/apps/web/src/modules/health/workout-timer');
+const {createClock,createTimers,waterFits}=require('../.build/apps/web/src/modules/health/workout-timer');
 const {createTone,readSettings}=require('../.build/apps/web/src/modules/health/workout-timer-device');
 const {createPress}=require('../.build/apps/web/src/modules/health/workout-press');
 const model=require('../.build/apps/web/src/modules/health/workout-model');
@@ -16,6 +16,11 @@ function running(session=model.startSession(template,'2026-12-28',1,[])){
  const done=()=>{const {course,missed}=timers.getSnapshot();return offeredSets(session,finishedWork(course,timers.elapsed(),missed)).map(({item,set,value})=>[item,set,value]);};
  timers.circuit(circuitCourse(session,'c1'));pass(3);return {session,timers,raised,pass,shows,done};
 }
+test('water waits for a set, a circuit and a plain timer, but not for a rest',()=>{
+ const {timers}=running(),owner={item:0,exerciseId:'x',name:'Sample row',set:0},fits=[waterFits(null),waterFits(timers.getSnapshot())];
+ for(const start of [()=>timers.hold(owner,30),timers.pause,timers.end,()=>timers.free(null),()=>timers.rest(60),timers.pause]){start();fits.push(waterFits(timers.getSnapshot()));}
+ a.deepEqual(fits,[true,false,false,false,false,false,true,true]);
+});
 test('a circuit goes through its work and rests, and a pause stands still',()=>{
  const {timers,raised,pass,shows,done}=running();a.deepEqual(timers.getSnapshot().course.map(({part,seconds,round})=>[part,seconds,round]),[['work',30,0],['rest',10,0],['work',30,0],['round',60,1],['work',30,1],['rest',10,1],['work',30,1]]);
  a.deepEqual(shows(),['work',0,30]);pass(12);timers.pause();pass(500);a.deepEqual(shows(),['work',0,18]);timers.resume();pass(18);a.deepEqual([shows(),done()],[['rest',0,10],[[1,0,30]]]);
