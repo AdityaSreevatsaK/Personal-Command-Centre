@@ -45,6 +45,11 @@ export function markDaily(spans:Daily,mark:DailyMark|null,today:string):Daily{
 export const dailyMark=(spans:Daily):DailyMark|null=>{const last=spans.at(-1);return last?.to===null?last:null;};
 // How long this workout usually takes, as the person said it.
 export const usualMinutes=(spans:Daily,id:string|null):number|null=>{const mark=dailyMark(spans);return mark!==null&&mark.templateId===id?mark.minutes:null;};
+// The same for a workout that was done: as said for its day, or else what was said last about this workout.
+export function usualMinutesOn(spans:Daily,{templateId:id,date:day}:Done):number|null{
+ const said=spans.filter(({templateId,minutes})=>templateId===id&&minutes!==null);
+ return (said.filter(({from,to})=>day>=from&&(to===null||day<=to)).at(-1)??said.at(-1))?.minutes??null;
+}
 const plans=(plan:PlanContent|null,day:string,id:string)=>{const planned=plannedOn(plan,day);return planned?.kind==='workout'&&planned.templateId===id;};
 // The extra workout of a day. On a day that plans the very same one there is only that one.
 export function dailyTemplate(plan:PlanContent|null,spans:Daily,day:string):Template|null{
