@@ -11,7 +11,7 @@ import {AxisDates,averagedText,barRadius,barWidth,HEIGHT,percent,readoutEvents,T
 import {useWorkouts,type WorkoutsEntry} from './workouts-entry';
 export type WorkoutsPart='ready'|'loading'|'failed'|'none';
 const TITLE='Calories burnt',GAP=2,LEAST=5,NOTHING:Burnt={days:[],marked:null};
-const NOTES:Readonly<Record<WorkoutsPart,string>>={ready:'A low estimate from steps, workouts and weight.',loading:'Walking only so far. Workouts are loading.',failed:'Walking only. Workouts could not be loaded.',none:'Walking only. Workouts are not set up.'};
+const NOTES:Readonly<Record<WorkoutsPart,string|null>>={ready:null,loading:'Walking only so far. Workouts are loading.',failed:'Walking only. Workouts could not be loaded.',none:'Walking only. Workouts are not set up.'};
 const words=({kcal,unknown}:EnergyPart,none:string)=>kcal!==null?kcalText(kcal):unknown?'No weight known':none;
 // Each part is one plain colour. The parts always stand in the same order, with a gap between them, and the legend and the
 // readout name them, so that nobody has to go by the colour alone.
@@ -70,6 +70,6 @@ export function CaloriesPanel({entry,profileId,days,heightMm,range,today,period,
  // Over all time it is every month with workouts, and the client knows the first one.
  const from=range==='all'?'':monthOf(rangeStart(days,range,today)),to=monthOf(today),round=seen*1e14+attempt*1e12+Number((from+to).replaceAll('-',''));
  const read=useReading<boolean>(client&&(signal=>client.history(profileId,from,to,signal)),client?profileId:null,version,round),burnt=useMemo(()=>client?.burnt(profileId,from,to)??null,[client,changes,read.data,profileId,from,to]);
- const state:WorkoutsPart=burnt?'ready':!entry||read.data===false?'none':loaded==='failed'||read.failure?'failed':'loading',series=useMemo(()=>energySeries(days,burnt??NOTHING,heightMm,range,today),[days,burnt,heightMm,range,today]);
- return <section className="wellness-panel wellness-calories-panel" aria-label="Calories graph"><CaloriesChart key={range} series={series} state={state} period={period}/><div className="wellness-facts"><p>{NOTES[state]}</p>{series.unweighed&&series.all.total!==null&&<small>A day without a weight from the 90 days before it is left blank.</small>}</div></section>;
+ const state:WorkoutsPart=burnt?'ready':!entry||read.data===false?'none':loaded==='failed'||read.failure?'failed':'loading',series=useMemo(()=>energySeries(days,burnt??NOTHING,heightMm,range,today),[days,burnt,heightMm,range,today]),note=NOTES[state],blank=series.unweighed&&series.all.total!==null;
+ return <section className="wellness-panel wellness-calories-panel" aria-label="Calories graph"><CaloriesChart key={range} series={series} state={state} period={period}/>{(note||blank)&&<div className="wellness-facts">{note&&<p>{note}</p>}{blank&&<small>A day without a weight from the 90 days before it is left blank.</small>}</div>}</section>;
 }

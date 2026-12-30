@@ -37,7 +37,6 @@
 
  & .wk-chip{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 16px;border:1px solid #ffffffa6;border-radius:22px;background-color:color-mix(in srgb,var(--wk-bg-2) 92%,transparent);color:#fff;font-size:14px;font-weight:600;line-height:1.2;text-decoration:none;backdrop-filter:blur(14px);& b{font-variant-numeric:tabular-nums}}
  & .wk-chip svg{flex:none}& .wk-flat{min-height:32px}& .wk-unsaved{border-color:transparent;background-color:var(--wk-tone-1);color:var(--wk-bg-2)}
- & .wk-water{gap:4px;padding-right:0;font-weight:500;& button{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:none;color:var(--wk-soft);font-size:15px;font-weight:700}}
  & .wk-save{border-color:transparent;background:var(--wk-accent);color:var(--wk-on);font-weight:700}
 
  /* The picture fades into the page, and the words stand where it is dark. */
@@ -91,6 +90,8 @@
  & .wk-item{display:flex;align-items:center;gap:14px;width:100%;min-height:72px;padding:8px 14px 8px 8px;border:1px solid transparent;border-radius:20px;background:none;font-size:16px;text-align:left;& .wk-pic{flex:none;width:78px;height:56px;border-radius:14px}&>span:not(.wk-pic,.wk-mark){flex:1;min-width:0;overflow-wrap:anywhere}& b{display:block;font-weight:600;line-height:1.25}& small{display:block;color:var(--wk-tone-2);font-size:13.5px}& em{flex:none;max-width:42%;font-style:normal;font-weight:600;color:var(--wk-tone-1)}&[aria-current]{border-color:var(--wk-accent);background-color:#ffffff14}}
  & .wk-next{width:calc(100% + 4px);margin:auto -2px calc(24px + env(safe-area-inset-bottom));border-color:var(--line);border-radius:24px;background-color:#ffffff14;& .wk-pic{width:92px;height:66px;border-radius:17px}& b{font-size:18px}}
  & .wk-screen-in{display:flex;flex:1 0 auto;flex-direction:column;gap:18px;padding:26px 20px 0;text-align:center}
+ & .wk-water{align-items:center;&>h2{max-width:9em;margin-top:auto;font-size:38px;text-wrap:balance}&>svg{flex:none;width:clamp(110px,34dvh,260px);height:auto;fill:none;stroke:var(--wk-soft);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}& .wk-water-in{fill:color-mix(in srgb,var(--wk-accent) 45%,transparent);stroke:none}&>.wk-foot{align-self:stretch}}
+ & .wk-water-rest{display:flex;align-items:center;gap:8px;margin:0;color:var(--wk-tone-1);font-size:18px;& b{color:#fff;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}}
  & .wk-rows{display:grid;gap:4px;& li{min-width:0}}
  & .wk-mark{color:var(--wk-tone-2);&:is([data-kind=done],[data-kind=part]){color:var(--wk-accent)}& .wk-cut{stroke:var(--wk-on)}}
 
