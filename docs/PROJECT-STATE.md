@@ -14,6 +14,7 @@
 - **Opening without a connection (30 December 2026, source only until released):** the installed app opens offline with an "Offline" mark, and an open page keeps its text while the device is offline. Only public app files are kept; no page can be read or changed offline yet. No migration. See [how it works and how to switch it off](operations/DEVELOPMENT.md#opening-without-a-connection).
 - **Outings without a connection (30 December 2026, source only until released):** Outings can be read offline from a copy on the device, which is cleared at sign-out, for another profile, after a refusal and after 30 days without a sign-in. Nothing can be changed offline yet. No migration. See [outings](modules/outings.md#without-a-connection) and [security boundaries](security/BOUNDARIES.md).
 - **Homepage bar (30 December 2026, source only until released):** eight pages and More, which opens the full menu, instead of a tile for every page. Entertainment is in that menu, and the planner and the bills are named Planner and Bills wherever a page is listed. No migration. See [homepage](engineering/homepage-design.md).
+- **Name beside Wellness (30 December 2026, source only until released):** the profile name stays on one line with its arrow beside it. It shrinks to fit, down to 11px, and only then ends in "…". No migration.
 - **Not live:** encryption of planner text and the email of what is due (PR297), and the one-time link for a second computer (PR245), are drafts.
 
 ## Earlier delivery | 21 December 2026
