@@ -9,7 +9,10 @@ const {decodeOutingsPage,isOutingDate,OUTING_LIMITS:LIMITS,OUTINGS_PATH,outingCo
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8');
 const TODAY='2026-12-26',NOW=Date.parse(TODAY+'T09:00:00+05:30');
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
-const outing=(title,date,more={})=>({v:1,title,kind:'day',date,end:null,who:'',paise:null,again:null,note:'',places:[],details:[],...more});
+const outing=(title,date,more={})=>({v:2,title,kind:'day',date,end:null,who:'',again:null,note:'',places:[],details:[],money:[],...more});
+const paid=(item,paise,date=null,more={})=>({date,item,quantity:'',paise,note:'',...more});
+// What a release from before the money rows saved.
+const firstOuting=(title,date,paise)=>{const {money:_,...base}=outing(title,date);return {...base,v:1,paise};};
 async function fixture(t,table=true){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec('PRAGMA foreign_keys=ON');
  for(const n of ['hosted-pilot/0001_auth.sql','hosted-pilot/0002_scope_preferences.sql'])db.exec(sql(n));
@@ -34,7 +37,7 @@ test('before its table exists the page is told that outings are not set up, and 
  insert('later-page');for(const kind of ['','Outing','-x','a b','a1','x'.repeat(41)])a.throws(()=>insert(kind),/CHECK/,kind);
 });
 test('an outing is sealed whole, belongs to one owner, and an old copy or a deleted id never overwrites anything',async t=>{
- const {db,c,call}=await fixture(t),first=outing('Sample hill','2009-03',{who:'Sample friend',paise:123456,note:'Sample note',places:[{name:'Sample fort',note:'Early'}],details:[{label:'Stayed at',value:'Sample lodge'}]});
+ const {db,c,call}=await fixture(t),first=outing('Sample hill','2009-03',{who:'Sample friend',money:[paid('Sample ticket',123456)],note:'Sample note',places:[{name:'Sample fort',note:'Early'}],details:[{label:'Stayed at',value:'Sample lodge'}]});
  a.deepEqual((await call('POST','',{body:{id:id(1),content:first}})).data,{id:id(1),revision:1});
  a.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM page_record').all()),/Sample|2009|123456|Stayed|trip/);
  a.deepEqual((await call('GET')).data.items,[{id:id(1),revision:1,content:first}]);
@@ -50,13 +53,21 @@ test('an outing is sealed whole, belongs to one owner, and an old copy or a dele
 });
 test('limits: the largest outing fits one record, a rough date is kept as rough, and anything else is refused',async t=>{
  const {db,call}=await fixture(t),ok=v=>outingContent(v)!==null,wide=n=>'€'.repeat(n);
- const largest=outing(wide(80),'2024-01-01',{end:'2024-12-31',who:wide(80),paise:LIMITS.paise,again:'maybe',note:wide(1000),places:Array(LIMITS.places).fill({name:wide(80),note:wide(200)}),details:Array(LIMITS.details).fill({label:wide(40),value:wide(200)})});
- a.ok(Buffer.byteLength(JSON.stringify(largest))<MAX_PRIVATE_RECORD_BYTES);a.equal((await call('POST','',{body:{id:id(1),content:largest}})).status,201);a.deepEqual((await call('GET')).data.items[0].content,largest);
+ const largest=outing(wide(80),'2024-01-01',{end:'2024-12-31',who:wide(80),again:'maybe',note:wide(1000),places:Array(LIMITS.places).fill({name:wide(80),note:wide(200)}),details:Array(LIMITS.details).fill({label:wide(40),value:wide(200)})});
+ // Beside every other field at its fullest: all the rows with 70 letters each, or 150 of them with 40 of the widest.
+ const size=x=>Buffer.byteLength(JSON.stringify(x)),dated=(count,item,note)=>Array(count).fill(paid(item,LIMITS.paise,'2024-01-01',{note}));
+ for(const money of [dated(LIMITS.money,'x'.repeat(50),'x'.repeat(20)),dated(150,wide(20),wide(20))])a.ok(size({...largest,money})<=LIMITS.contentBytes);
+ // The form stops at what one request and one record can hold, to the byte.
+ largest.money=dated(LIMITS.money,'x'.repeat(50),'');for(let i=0;size(largest)<LIMITS.contentBytes;i++)largest.money[i]={...largest.money[i],note:'x'.repeat(Math.min(LIMITS.moneyNote,LIMITS.contentBytes-size(largest)))};
+ a.equal(size(largest),LIMITS.contentBytes);a.deepEqual(model.readForm(model.formOf(largest),TODAY).outing,largest);
+ const over=model.readForm(model.formOf({...largest,money:largest.money.with(-1,{...largest.money.at(-1),quantity:'1'})}),TODAY);a.equal(over.outing,null);a.match(over.errors.get('out-title'),/more than one outing can hold/);
+ a.ok(size({id:id(1),content:largest})<=LIMITS.requestBytes);a.ok(size(largest)<=MAX_PRIVATE_RECORD_BYTES);a.ok(Number.isSafeInteger(LIMITS.money*LIMITS.paise));
+a.equal((await call('POST','',{body:{id:id(1),content:largest}})).status,201);a.deepEqual((await call('GET')).data.items[0].content,largest);
  for(const date of ['1900','2099-12','2024-02-29','1998-07-04'])a.equal(isOutingDate(date),true,date);
  for(const date of ['1899','2100','2026-13','2026-00','2026-02-30','2026-2-3','26','2026-','',null,2026])a.equal(isOutingDate(date),false,String(date));
  const base=outing('Sample','2026-03-04');
- for(const bad of [{v:2},{title:''},{title:' x'},{title:'a\nb'},{title:'x'.repeat(81)},{title:'\ud800'},{kind:'work'},{end:'2026-03-04'},{end:'2027-03-05'},{date:'2026-03',end:'2026-03-09'},{end:'2026-04'},{paise:-1},{paise:.5},{again:'often'},{note:'\u0007'},{places:[{name:'',note:'x'}]},{places:Array(31).fill({name:'x',note:''})},{details:[{label:'x',value:''}]},{details:[{label:'x',value:'y',more:1}]},{extra:1}])a.equal(ok({...base,...bad}),false,JSON.stringify(bad).slice(0,60));
- a.equal(ok({...base,end:'2027-03-04'}),true,'366 days');a.equal((await call('POST','',{body:{id:id(2),content:{...base,v:2}}})).status,400);
+ for(const bad of [{v:3},{v:1},{paise:1},{title:''},{title:' x'},{title:'a\nb'},{title:'x'.repeat(81)},{title:'\ud800'},{kind:'work'},{end:'2026-03-04'},{end:'2027-03-05'},{date:'2026-03',end:'2026-03-09'},{end:'2026-04'},...[{paise:-1},{paise:.5},{item:''},{date:'2026-03'},{quantity:null},{note:'x'.repeat(101)},{more:1}].map(part=>({money:[{...paid('x',1),...part}]})),{money:Array(201).fill(paid('x',1))},{again:'often'},{note:'\u0007'},{places:[{name:'',note:'x'}]},{places:Array(31).fill({name:'x',note:''})},{details:[{label:'x',value:''}]},{details:[{label:'x',value:'y',more:1}]},{extra:1}])a.equal(ok({...base,...bad}),false,JSON.stringify(bad).slice(0,60));
+ a.equal(ok({...base,end:'2027-03-04'}),true,'366 days');a.equal((await call('POST','',{body:{id:id(2),content:{...base,v:3}}})).status,400);
  // A year of typing by hand never gets here, but the table must still stop.
  const fill=db.prepare("INSERT INTO page_record VALUES('fixture-owner','outing',?,1,1,1,0,'k',?)");db.exec('BEGIN');for(let i=2;i<=LIMITS.records;i++)fill.run(id(i),'pcc1.'+'x'.repeat(60));db.exec('COMMIT');
  a.equal((await call('POST','',{body:{id:id(9999),content:base}})).status,409);a.equal((await call('PATCH','/'+id(1),{match:1,body:{content:base}})).status,200,'a full list can still be edited');
@@ -78,7 +89,7 @@ function tab(t,call,{lose=()=>false,cut={}}={}){
 }
 test('a thousand outings load in two rounds of requests, and one that a newer release saved is left alone',async t=>{
  const {call,store}=await fixture(t),count=1000;
- for(let i=0;i<count;i++)await store(require('node:crypto').randomUUID(),i===0?{v:2,name:'Later shape'}:outing('Sample '+i,String(1990+i%30),{note:'n'.repeat(300)}));
+ for(let i=0;i<count;i++)await store(require('node:crypto').randomUUID(),i===0?{v:3,name:'Later shape'}:outing('Sample '+i,String(1990+i%30),{note:'n'.repeat(300)}));
  const {page,sent,most,load,items}=tab(t,call);await load();
  a.equal(items().length,count);a.equal(new Set(items().map(x=>x.id)).size,count);a.equal(items().filter(x=>x.content===null).length,1);
  a.equal(sent.length,6,'five full pages, and one behind the last mark');a.equal(most(),5,'all but the first side by side');
@@ -165,10 +176,31 @@ test('rough dates sort last in their month or year, are never given a day, and s
  a.equal(model.formDate(rough),'2009-03');a.equal(model.formDate(model.withPrecision(rough,'day')),'2009-03-14');
  a.equal(model.withPrecision({...rough,year:'1998'},'day').date,'','a day is asked for, not made up');
  const yearOnly=model.withPrecision(model.formOf(outing('x','2009')),'month');a.deepEqual([...model.readForm(yearOnly,TODAY).errors],[['out-month','Choose a month.']]);a.equal(model.readForm({...yearOnly,month:'03'},TODAY).outing.date,'2009-03');
- a.deepEqual([...read({precision:'year',year:'98'}).errors.keys()],['out-year']);a.deepEqual([...read({title:' ',date:'',cost:'x',end:'2020-01-01'}).errors.keys()],['out-title','out-date','out-cost']);
+ a.deepEqual([...read({precision:'year',year:'98'}).errors.keys()],['out-year']);a.deepEqual([...read({title:' ',date:'',money:[{key:3,date:'2026',item:'',quantity:'2',amount:'x',note:''}],end:'2020-01-01'}).errors.keys()],['out-title','out-date','out-money-date-3','out-money-item-3','out-money-amount-3']);
  a.equal(read({precision:'year',year:'1998',end:'1998-02-01'}).outing.end,null);a.equal(read({precision:'year',year:'2027',again:'yes'}).outing.again,null);
- const full=read({date:'2009-03-14',cost:'₹1,250.50',places:[{key:0,name:' Fort ',note:''},{key:1,name:'',note:' '}],details:[{key:0,label:'Stayed at',value:'Sample lodge'}]}).outing;
- a.deepEqual([full.paise,full.places,full.details],[125050,[{name:'Fort',note:''}],[{label:'Stayed at',value:'Sample lodge'}]]);
+ const full=read({date:'2009-03-14',money:[{key:0,date:'2009-03-01',item:' Boat ',quantity:'2',amount:'₹1,250.50',note:'Sample pier'},{key:1,date:'2009-03-14',item:'',quantity:'',amount:' ',note:''}],places:[{key:0,name:' Fort ',note:''},{key:1,name:'',note:' '}],details:[{key:0,label:'Stayed at',value:'Sample lodge'}]}).outing;
+ a.deepEqual([full.money,full.places,full.details],[[paid('Boat',125050,'2009-03-01',{quantity:'2',note:'Sample pier'})],[{name:'Fort',note:''}],[{label:'Stayed at',value:'Sample lodge'}]]);
  a.deepEqual([...read({places:[{key:4,name:'',note:'x'}],details:[{key:2,label:'x',value:''}]}).errors.keys()],['out-place-4','out-value-2']);
- for(const query of ['fort','lodge stayed','march','2009'])a.equal(model.matches({content:full},query),true,query);a.equal(model.foundIn({content:full},'fort'),'Fort');
+ for(const query of ['fort','lodge stayed','march','2009','boat','pier'])a.equal(model.matches({content:full},query),true,query);a.equal(model.foundIn({content:full},'fort'),'Fort');a.equal(model.foundIn({content:full},'pier'),'Boat, Sample pier');
+});
+test('an outing saved with one cost opens with that cost as a row, and stays as it was until it is saved',async t=>{
+ const {call}=await fixture(t),costs=[123456,0,null],old=costs.map((paise,i)=>firstOuting('Sample '+i,'2009-03',paise));
+ // Also what a page that is still open from before does: it adds and reads in its own shape.
+ for(const [i,content] of old.entries())a.equal((await call('POST','',{body:{id:id(i+1),content}})).status,201);
+ a.deepEqual((await call('GET')).data.items.map(x=>x.content),old);
+ const {page,load,items,write,settled}=tab(t,call),stored=async()=>(await call('GET')).data.items[0];await load();
+ a.deepEqual(items().map(x=>x.content.money),[[paid('Cost',123456)],[paid('Cost',0)],[]]);
+ for(const {content} of items())a.deepEqual(model.readForm(model.formOf(content),TODAY).outing,content);
+ page.edit(items()[0]);await write({title:'Second'});a.deepEqual((await stored()).content,outing('Second','2009-03',{money:[paid('Cost',123456)]}));
+ a.equal((await call('PATCH','/'+id(1),{match:1,body:{content:old[0]}})).status,412,'the page from before has an old copy');
+ page.undo();await settled();a.deepEqual((await stored()).content,outing('Sample 0','2009-03',{money:[paid('Cost',123456)]}));
+});
+test('money rows are grouped by day with what lies before, after or has no date, and unknown amounts are never counted as nothing',()=>{
+ const rows=[paid('Snack',2000,'2026-03-05'),paid('Unknown',null),paid('Train',50000,'2026-02-01'),paid('Lunch',30050,'2026-03-04'),paid('Print',900,'2026-03-20'),paid('Tea',null,'2026-03-05'),paid('Booking',100,'2026-01-09')];
+ const groups=outing=>model.groupMoney(outing,rows).map(g=>[g.key,g.day,g.rows.map(x=>x.item).join(),g.total.paise,g.total.unknown]);
+ a.deepEqual(groups({date:'2026-03-04',end:'2026-03-06'}),[['before',null,'Booking,Train',50100,0],['2026-03-04',1,'Lunch',30050,0],['2026-03-05',2,'Snack,Tea',2000,1],['after',null,'Print',900,0],['undated',null,'Unknown',null,1]]);
+ a.deepEqual(groups({date:'2026-03',end:null}).map(([key,day])=>[key,day]),[['2026-01-09',null],['2026-02-01',null],['2026-03-04',null],['2026-03-05',null],['2026-03-20',null],['undated',null]]);
+ a.deepEqual(model.moneyTotal(rows),{paise:83050,unknown:2});a.deepEqual(model.moneyTotal([paid('Free',0)]),{paise:0,unknown:0});
+ const form=model.formOf(outing('x','2026-03-04',{money:rows}));a.deepEqual(model.moneyTotal(model.typedMoney(form.money)),{paise:83050,unknown:2});
+ a.deepEqual([[form],[form,1],[form,2],[{...form,money:[]}],[model.formOf(outing('x','2026-03'))]].map(args=>model.newMoneyRow(...args).date),['2026-01-09','2026-03-05','2026-03-04','2026-03-04','']);
 });

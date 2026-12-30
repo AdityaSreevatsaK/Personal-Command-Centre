@@ -9,7 +9,7 @@ import {SectionIcon} from '../workspace/SectionIcon';
 import {failureReason,staleNotice} from '../workspace/resilient-read';
 import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {workspaceHref} from '../workspace/workspace-navigation';
-import {AGAIN,dateText,dayOf,foundIn,groupOutings,isAhead,isOnNow,isReadable,KINDS,lengthOf,matches,monthOf,MONTHS,shortMonth,shownYear,sortOutings,spanText,summary,untilText,weekday,yearOf,type SavedOuting,type Sorted} from './outings-model';
+import {AGAIN,dateText,dayOf,foundIn,groupOutings,isAhead,isOnNow,isReadable,KINDS,lengthOf,matches,moneyTotal,monthOf,MONTHS,shortMonth,shownYear,sortOutings,spanText,summary,untilText,weekday,yearOf,type SavedOuting,type Sorted} from './outings-model';
 import {Chevron,OutingFormPanel,type FormView} from './OutingForm';
 import {draftChanged,type Outings,type OutingsNotice} from './outings-client';
 import '../health/wellness.css';
@@ -25,11 +25,11 @@ function Tile({outing:{date,end},soon}:{outing:Outing;soon:boolean}){
 }
 const Fact=({name,children}:{name:string;children:ReactNode})=><div><dt>{name}</dt><dd>{children}</dd></div>;
 function Opened({item,row}:{item:SavedOuting;row:Row}){
- const {id,content:e}=item,days=lengthOf(e),full=isFullDate(e.date),{blocked,asking,ask,focus}=row;
+ const {id,content:e}=item,days=lengthOf(e),full=isFullDate(e.date),{paise}=moneyTotal(e.money),{blocked,asking,ask,focus}=row;
  return <div className="out-more" id={'out-more-'+id}>{e.note&&<p className="out-note">{e.note}</p>}
   {e.places.length>0&&<div className="out-visited"><h5>Places visited</h5><ol>{e.places.map((place,i)=><li key={i}><strong>{place.name}</strong>{place.note&&<span>{place.note}</span>}</li>)}</ol></div>}
   <dl className="out-facts"><Fact name={!full?'When':days>1?'Dates':'Date'}>{spanText(e)}{days>1?' ('+days+' days)':full?'':monthOf(e.date)===null?', month not known':', day not known'}</Fact>
-   {e.who&&<Fact name="With">{e.who}</Fact>}{e.paise!==null&&<Fact name="Cost">{rupees(e.paise)}</Fact>}{e.again&&<Fact name="Would do it again">{AGAIN[e.again]}</Fact>}{e.details.map(({label,value},i)=><Fact key={i} name={label}>{value}</Fact>)}</dl>
+   {e.who&&<Fact name="With">{e.who}</Fact>}{paise!==null&&<Fact name="Cost">{rupees(paise)}</Fact>}{e.again&&<Fact name="Would do it again">{AGAIN[e.again]}</Fact>}{e.details.map(({label,value},i)=><Fact key={i} name={label}>{value}</Fact>)}</dl>
   <div className="wellness-actions"><button type="button" id={'out-edit-'+id} disabled={blocked} aria-label={'Edit '+e.title} onClick={()=>row.edit(item)}>Edit</button>
    {asking===id?<span className="bill-ask" role="group" aria-label={'Delete '+e.title}><span>Delete this outing?</span><button type="button" className="wellness-danger" disabled={blocked} onClick={()=>row.remove(item)}>Delete</button><button type="button" id={'out-keep-'+id} onClick={()=>{ask(null);focus('out-delete-'+id);}}>Keep it</button></span>
     :<button type="button" id={'out-delete-'+id} disabled={blocked} aria-label={'Delete '+e.title} onClick={()=>{ask(id);focus('out-keep-'+id);}}>Delete</button>}</div></div>;
@@ -78,7 +78,7 @@ function Notice({outings,notice:{phase,text,undo},onClosed}:{outings:Outings;not
   {['refused','full','changed'].includes(phase)&&<button type="button" onClick={()=>{outings.dismiss();onClosed();}}>Close</button>}</>}</div>;
 }
 const closed:FormView={more:false,errors:new Map(),waiting:false};
-const hasMore=({end,who,paise,again,note,places,details}:Outing)=>!!(end||who||paise!==null||again||note||places.length||details.length);
+const hasMore=({end,who,again,note,places,details,money}:Outing)=>!!(end||who||again||note||places.length||details.length||money.length);
 export function OutingsPage({outings}:{outings:Outings}){
  const reading=useSyncExternalStore(outings.reading.subscribe,outings.reading.getSnapshot),{draft,notice,done}=useSyncExternalStore(outings.editing.subscribe,outings.editing.getSnapshot),{active}=useRouteFocus();
  const today=useToday(),[filter,setFilter]=useState<Filter>({year:null,...unfiltered}),[open,setOpen]=useState<string|null>(null),[asking,setAsking]=useState<string|null>(null),[fresh,setFresh]=useState<string|null>(null),[view,setView]=useState<FormView>(closed),[all,setAll]=useState('');
