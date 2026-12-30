@@ -97,9 +97,11 @@ export function readTimer({kind,length,course}:Timer,at:number):Readonly<{phase:
 // screen may switch itself off again.
 const FORGOTTEN=10*60000,LONGEST=50*60000;
 export const stillWatched=({length,ended}:Timer,at:number)=>!ended&&at<=(length??LONGEST)+FORGOTTEN;
-// A few sips of water are offered about this often: after the start of a workout, and after the last time.
+// A page offers a few sips of water about this often: after the start of a workout, and after the last time.
 const WATER=15*60000;
 export const waterDue=(startedAtMs:number,lastAtMs:number,now:number)=>now-Math.max(startedAtMs,lastAtMs)>=WATER;
+// Only between sets: never while a set, a circuit or a plain timer is on. A rest goes on under it.
+export const waterFits=(timer:Timer|null)=>timer===null||timer.kind==='rest';
 export const toNextSecond=(at:number)=>1000-((at%1000)+1000)%1000;
 export function clockText(seconds:number):string{
  const two=(value:number)=>String(value).padStart(2,'0'),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;
