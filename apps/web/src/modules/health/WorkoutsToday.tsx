@@ -2,7 +2,7 @@
 // day has a card of its own, and neither of the two ever counts for the other.
 import React,{useEffect,useRef,useState,type ReactNode} from 'react';
 import {plannedOn,type PlanContent,type Saved,type Session,type Template} from '../../../../api/src/modules/health/workouts';
-import {isExtra,usualMinutes} from '../../../../api/src/modules/health/workout-daily';
+import {isExtra,usualMinutes,usualMinutesOn} from '../../../../api/src/modules/health/workout-daily';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {blocked,ConfirmDelete} from './WellnessForms';
 import {ExercisePicture} from './ExercisePicture';
@@ -50,7 +50,7 @@ function useFaces({data,body,begun,back,start,resume,deleting,see,newWorkout,...
   ...begun.filter(keeper=>own(keeper.getSnapshot().data!)).map((keeper):Face=>{const session=keeper.getSnapshot().data!;return {key:'begun '+keeper.opening,status:'doing',state:'Open',title:keeper.name,chips:[shortSets(session)],lines:session.items,circuits:session.circuits,session,...goOn(session,()=>back(keeper))};}),
   ...here.filter(({data:session})=>session.status==='finished'&&own(session)).map(kept)];
  const toDo=(template:Template):Face=>{
-  const session=completeSession(template,today,library,usualMinutes(extras,template.id)),kcal=workoutKcal(session,body),saving=adding===template.id;
+  const session=completeSession(template,today,library,usualMinutes(extras,template.id)),kcal=workoutKcal(session,body,usualMinutesOn(extras,session)),saving=adding===template.id;
   const begin=()=>{if(!busy)void start(template,today);},done=()=>void mark.complete(template),starting=marking.starting===template.id,whole=templateSets(template)>0;
   // The card of the workout for every day says how many exercises it has below them.
   const own=beside(session),face={key:'plan '+template.id,title:template.name,chips:[minutesOf(template,extras)+' min',...(own?[]:[plural(template.lines.length,'exercise')]),...(kcal===null?[]:[kcalText(kcal)])],lines:template.lines,circuits:template.circuits};

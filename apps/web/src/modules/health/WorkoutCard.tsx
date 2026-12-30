@@ -3,7 +3,7 @@
 import React,{useEffect,useId,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {mondayOf,plannedOn,type Saved,type Session,type Template} from '../../../../api/src/modules/health/workouts';
 import {monthOf,type WellnessDay} from '../../../../api/src/modules/health/wellness';
-import {usualMinutes} from '../../../../api/src/modules/health/workout-daily';
+import {usualMinutes,usualMinutesOn} from '../../../../api/src/modules/health/workout-daily';
 import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {plainWorkspaceClick,type WorkoutView} from '../workspace/workspace-navigation';
 import {bodies} from './day-energy';
@@ -55,7 +55,7 @@ export function WorkoutCard(props:Props){
  if(!read)return failure?null:space;
  if(read.state!=='ready')return null;
  const data=workoutsData(read,workouts,today),{months}=read,{home,extra}=tileParts(data,workouts.begun(profileId)),log=()=>navigate(href('log'));
- const acts:Acts={starting:starting!==null,kcalOf:template=>workoutKcal(completeSession(template,today,data.library,usualMinutes(data.extras,template.id)),bodyOn(days??[],heightMm,today)),
+ const acts:Acts={starting:starting!==null,kcalOf:template=>{const session=completeSession(template,today,data.library,usualMinutes(data.extras,template.id));return workoutKcal(session,bodyOn(days??[],heightMm,today),usualMinutesOn(data.extras,session));},
   start:async template=>{if(!await free(data,months,template.id))return;workouts.open(profileId,startSession(template,today,Date.now(),data.library),true);log();},
   resume:part=>{if(part.state==='begun')workouts.reopen(part.keeper);else if(workouts.deleting(part.entry.id))return;else workouts.open(profileId,part.entry,true);log();},
   see:({id})=>{workouts.show(id);navigate(href('history'));}},shown=face(data,home,acts,props);
