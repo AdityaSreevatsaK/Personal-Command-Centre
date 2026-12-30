@@ -14,6 +14,9 @@ export const isReadable=(item:OutingItem):item is SavedOuting=>item.content!==nu
 
 const dates=(options:Intl.DateTimeFormatOptions)=>{const format=new Intl.DateTimeFormat('en-GB',{...options,timeZone:'UTC'});return (date:string)=>format.format(new Date(date+'T00:00:00Z'));};
 export const weekday=dates({weekday:'short'}),longDate=dates({weekday:'short',day:'numeric',month:'short',year:'numeric'});
+// When a copy on this device was saved, such as "30 Dec, 18:40". The time is the one in India, as everywhere here.
+const savedDay=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'}),savedTime=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+export const savedText=(at:number)=>savedDay.format(at)+', '+savedTime.format(at);
 export const yearOf=(date:string)=>date.slice(0,4);
 export const monthOf=(date:string)=>date.length>4?Number(date.slice(5,7)):null;
 export const dayOf=(date:string)=>String(Number(date.slice(8)));

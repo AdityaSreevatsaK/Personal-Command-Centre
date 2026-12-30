@@ -1,12 +1,14 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{createHash}=require('node:crypto');
 const {startOfflineWorker}=require('../.build/apps/web/src/offline/worker-core');
-const {OFFLINE_REMOVAL,OFFLINE_HEADER,OFFLINE_WORKER_PATH}=require('../.build/packages/shared-core/offline-app');
+const {OFFLINE_REMOVAL,OFFLINE_HEADER,OFFLINE_WITH_COPY,OFFLINE_WORKER_PATH,DEVICE_COPY}=require('../.build/packages/shared-core/offline-app');
+const {createOutingsCopy,KEEP_MS}=require('../.build/apps/web/src/offline/outings-copy');
 const {createApplicationEntry}=require('../.build/apps/api/src/core/application-entry');
 const origin='https://app.invalid',sha=x=>createHash('sha256').update(x).digest('hex'),script='console.log(1)',page='<html data-offline>';
 const release={version:'new',page,files:{'/assets/index-AAAAAAAA.js':sha(script)}};
 // A browser's worker scope in memory. `server` answers like the network, or throws without one.
 function browser(server,names=[]){
- const stores=new Map(names.map(name=>[name,new Map()])),on={},f={stores,on,unregistered:0,asked:[],server};
+ const stores=new Map(names.map(name=>[name,new Map()])),on={},f={stores,on,unregistered:0,asked:[],server,told:[]};
+ f.copy={judge:async(refused=false)=>{f.told.push(refused?'refused':'judge');},destroy:async()=>{f.told.push('destroy');}};
  f.scope={location:{origin},navigator:{onLine:true},skipWaiting:async()=>{},addEventListener:(type,fn)=>{on[type]=fn;},
   registration:{unregister:async()=>{f.unregistered++;return true;},navigationPreload:{enable:async()=>{}}},
   caches:{keys:async()=>[...stores.keys()],delete:async name=>stores.delete(name),open:async name=>{if(!stores.has(name))stores.set(name,new Map());const store=stores.get(name);return {put:async(key,value)=>{store.set(key,value);},match:async key=>store.get(key)?.clone()};}},
@@ -21,10 +23,10 @@ const down=()=>{throw new TypeError('Failed to fetch');},gone=()=>Promise.reject
 test('only the listed files with the right bytes are ever stored, never an answer of the server',async()=>{
  // A sign-in page or another release's file under a listed name stops the installation and leaves the old files.
  for(const answer of [signIn,()=>new Response('console.log(2)'),()=>new Response(script,{status:401}),down]){
-  const f=browser(answer,['taiyou-offline-old']);startOfflineWorker(f.scope,release);await a.rejects(f.run('install'));a.deepEqual([...f.stores.keys()],['taiyou-offline-old']);
+  const f=browser(answer,['taiyou-offline-old']);startOfflineWorker(f.scope,release,f.copy);await a.rejects(f.run('install'));a.deepEqual([...f.stores.keys()],['taiyou-offline-old']);
  }
  const f=browser(()=>new Response(script,{headers:{'Set-Cookie':'secret=1','X-Private':'1'}}),['taiyou-offline-old','something-else']);
- startOfflineWorker(f.scope,release);await f.run('install');await f.run('activate');
+ startOfflineWorker(f.scope,release,f.copy);await f.run('install');await f.run('activate');
  a.deepEqual([...f.stores.keys()],['something-else','taiyou-offline-new']);
  const kept=f.stores.get('taiyou-offline-new'),held=()=>[...kept.keys()];a.deepEqual(held(),['/assets/index-AAAAAAAA.js']);
  a.equal(kept.get('/assets/index-AAAAAAAA.js').headers.get('X-Private'),null);
@@ -37,23 +39,76 @@ test('only the listed files with the right bytes are ever stored, never an answe
  a.equal((await f.visit('/api/v1/auth/callback?code=x',gone())).type,'error');
 });
 test('a visit is sent once, by the browser itself',async()=>{
- const f=browser(down);startOfflineWorker(f.scope,release);
- const app=new Response('app',{headers:{[OFFLINE_HEADER]:'on'}}),back=new Response(null,{status:303,headers:{Location:'/'}});
+ const f=browser(down);startOfflineWorker(f.scope,release,f.copy);
+ const app=new Response('app',{headers:{[OFFLINE_HEADER]:OFFLINE_WITH_COPY}}),back=new Response(null,{status:303,headers:{Location:'/'}});
  a.equal(await f.visit('/',Promise.resolve(app)),app);a.equal(await f.visit('/api/v1/auth/callback?code=x',Promise.resolve(back)),back);a.deepEqual(f.asked,[]);
 });
 test('a release without the worker removes it, a sign-in page or a lost connection does not',async()=>{
  for(const [server,left] of [[()=>new Response(null,{status:404}),0],[()=>new Response(null,{status:401}),1],[()=>new Response(null,{status:503}),1],[down,1]]){
-  const f=browser(server,['taiyou-offline-new']);startOfflineWorker(f.scope,release);await f.visit('/',Promise.resolve(signIn()));
-  a.deepEqual(f.asked,[OFFLINE_WORKER_PATH]);a.equal(f.stores.size,left);a.equal(f.unregistered,1-left);
+  const f=browser(server,['taiyou-offline-new']);startOfflineWorker(f.scope,release,f.copy);await f.visit('/',Promise.resolve(signIn()));
+  a.deepEqual(f.asked,[OFFLINE_WORKER_PATH]);a.equal(f.stores.size,left);a.equal(f.unregistered,1-left);a.deepEqual(f.told,[left?'judge':'destroy']);
  }
+});
+test('the worker has the copy of the outings looked at after a refusal, and removed by a release that would not clear it',async()=>{
+ const told=async(to,answer)=>{const f=browser(()=>new Response(null,{status:401}));startOfflineWorker(f.scope,release,f.copy);await f.visit(to,Promise.resolve(answer));return f.told;};
+ const page=(status,says)=>new Response('',{status,headers:says?{[OFFLINE_HEADER]:says}:{}});
+ a.deepEqual(await told('/outings',page(200,OFFLINE_WITH_COPY)),[]);a.deepEqual(await told('/',page(200,'on')),['destroy']);
+ a.deepEqual(await told('/',page(503)),['judge']);a.deepEqual(await told('/',Response.error()),[]);
+ a.deepEqual(await told('/api/v1/auth/callback?code=x&state=y',page(403)),['refused']);a.deepEqual(await told('/api/v1/auth/callback?error=access_denied&state=y',page(403)),[]);
+});
+// The browser's database in memory: one record about the copy, and the outings.
+function device({server=()=>{throw Error('offline');}}={}){
+ const f={state:undefined,outings:[],now:1e12,broken:false,destroyed:0,server};
+ const change=async decide=>{if(f.broken)throw Error('storage');const {result,wipe,state,outings}=decide(structuredClone(f.state));if(wipe){f.state=undefined;f.outings=[];}if(outings)f.outings=structuredClone(outings);if(state!==undefined)f.state=structuredClone(state);return result;};
+ f.copy=createOutingsCopy({change,read:async decide=>({result:await change(decide),outings:structuredClone(f.outings)}),destroy:async()=>{f.destroyed++;f.broken=false;f.state=undefined;f.outings=[];}},()=>f.now,async()=>f.server());
+ return f;
+}
+const DAY=86400000,HOURS=3600000,uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const outing=(n,title='Synthetic '+n)=>({id:uuid(n),revision:1,content:{v:3,title,kind:'day',date:'2026-12-0'+n,end:null,who:'',again:null,note:'',places:[],details:[],money:[{date:null,item:'Tea',quantity:2,unit:'cup',paise:4000,note:''}]}});
+const one={profile:'a'.repeat(64),endsAtMs:1e12+8*HOURS},two={profile:'b'.repeat(64),endsAtMs:1e12+9*HOURS};
+const held=async f=>(await f.copy.read())?.items.map(x=>x.content?.title??null)??null;
+async function filled(options){const f=device(options);await f.copy.begin(one);await f.copy.save(one,[outing(1)]);a.deepEqual(await held(f),['Synthetic 1']);return f;}
+test('the copy belongs to one profile, and nothing brings it back after a sign-out',async()=>{
+ const f=await filled();await f.copy.begin(two);a.equal(await held(f),null);a.deepEqual(f.outings,[]);
+ // A tab of the first person that is still reading must not write into the copy of the second.
+ await f.copy.save(one,[outing(1)]);a.equal(await held(f),null);await f.copy.save(two,[outing(2)]);a.deepEqual(await held(f),['Synthetic 2']);
+ await f.copy.clear(two.endsAtMs);a.deepEqual(f.outings,[]);a.doesNotMatch(JSON.stringify(f.state),/profile/);
+ await f.copy.begin(two);await f.copy.save(two,[outing(2)]);a.equal(await held(f),null);
+ // The next sign-in may keep one again.
+ const later={...two,endsAtMs:two.endsAtMs+1};await f.copy.begin(later);await f.copy.save(later,[outing(3)]);a.deepEqual(await held(f),['Synthetic 3']);
+});
+test('the copy ends 30 days after the last sign-in without a connection, also when the clock is set back',async()=>{
+ const f=await filled();f.now+=4*HOURS;await f.copy.begin(one);f.now=1e12+KEEP_MS;a.deepEqual(await held(f),['Synthetic 1']);f.now++;a.equal(await held(f),null);a.deepEqual(f.outings,[]);
+ const again=await filled();again.now+=20*DAY;a.deepEqual(await held(again),['Synthetic 1']);again.now-=14*HOURS;a.deepEqual(await held(again),['Synthetic 1']);
+ again.now-=11*HOURS;a.equal(await held(again),null);a.deepEqual(again.outings,[]);
+ // Signing in again starts the 30 days again and keeps what is there until the server has answered.
+ const next=await filled();next.now+=29*DAY;await next.copy.begin({...one,endsAtMs:next.now+8*HOURS});next.now+=29*DAY;a.deepEqual(await held(next),['Synthetic 1']);
+});
+test('a session that the server ended early clears the copy, one that ran out or an unreachable server does not',async()=>{
+ const says=(status,at)=>()=>new Response(null,{status,headers:at===undefined?{}:{Date:new Date(at).toUTCString()}}),end=one.endsAtMs;
+ // The device's clock is an hour slow in the third case, and the server's own decides.
+ for(const [server,refused,left] of [[says(401,end-HOURS),false,false],[says(401,end+1000),false,true],[says(401,end+HOURS),true,false],[says(403,end+HOURS),false,false],[says(200,end-HOURS),true,true],[says(503,end-HOURS),true,true],[undefined,true,true]]){
+  const f=await filled(server?{server}:{});await f.copy.judge(refused);a.equal((await held(f))!==null,left,JSON.stringify([server?.().status,refused]));
+ }
+ // The server's clock decides, whatever the one of the device shows.
+ const wrong=await filled({server:says(401,end-HOURS)});wrong.now=end+HOURS;await wrong.copy.judge();a.equal(await held(wrong),null);
+ // Somebody signed in while the question was on its way: that copy stays.
+ const f=await filled();f.server=async()=>{await f.copy.begin({...one,endsAtMs:end+HOURS});return says(401,end-HOURS)();};await f.copy.judge();a.deepEqual(await held(f),['Synthetic 1']);
+});
+test('damaged or newer records are counted and the others open; storage that fails means no copy',async()=>{
+ const f=await filled();f.outings=[outing(1),{...outing(2),content:{v:99}},{...outing(3),revision:'x'},{id:7},null];
+ const {items}=await f.copy.read();a.deepEqual(items.map(x=>x.content?.title??null),['Synthetic 1',null,null,null,null]);a.equal(new Set(items.map(x=>x.id)).size,5);
+ f.state={v:2,anything:true};a.equal(await held(f),null);await f.copy.begin(one);a.deepEqual(f.outings,[]);
+ await f.copy.save(one,[outing(1)]);await f.copy.save(one,Array.from({length:9},(_,i)=>outing(i+1,'x'.repeat(3e6))));a.deepEqual(await held(f),['Synthetic 1']);
+ f.broken=true;a.equal(await held(f),null);await f.copy.save(one,[]);await f.copy.clear();a.equal(f.destroyed,1);a.deepEqual(f.outings,[]);
 });
 test('switched off, the worker address answers anyone with a script that removes everything; switched on, it needs a session',async()=>{
  const entry=offlineApp=>createApplicationEntry({origin,allowSignIn:true,offlineApp,auth:async()=>null,resolve:async()=>null,app:async()=>new Response(null,{status:401}),clock:Date.now});
  a.equal((await entry('on').fetch(new Request(origin+OFFLINE_WORKER_PATH))).status,401);
  const off=await entry('off').fetch(new Request(origin+OFFLINE_WORKER_PATH));a.equal(off.status,200);a.match(off.headers.get('Content-Type'),/^text\/javascript/);a.match(off.headers.get('Cache-Control'),/no-store/);
  const code=await off.text();a.equal(code,OFFLINE_REMOVAL);
- const f=browser(down,['taiyou-offline-old','taiyou-offline-new','something-else']);vm.runInNewContext(code,{self:f.scope,caches:f.scope.caches});
- await f.run('install');await f.run('activate');a.deepEqual([...f.stores.keys()],['something-else']);a.equal(f.unregistered,1);a.equal(f.on.fetch,undefined);
+ const f=browser(down,['taiyou-offline-old','taiyou-offline-new','something-else']);const gone=[];vm.runInNewContext(code,{self:f.scope,caches:f.scope.caches,indexedDB:{deleteDatabase:name=>{const asked={};gone.push(name);setImmediate(()=>asked.onsuccess());return asked;}}});
+ await f.run('install');await f.run('activate');a.deepEqual([...f.stores.keys()],['something-else']);a.equal(f.unregistered,1);a.equal(f.on.fetch,undefined);a.deepEqual(gone,[DEVICE_COPY]);
 });
 const dist=path.join(__dirname,'../dist/web'),built=path.join(dist,'assets/offline-worker.js');
 test('the built worker keeps every script and style of its own build and opens the same page',{skip:!fs.existsSync(built)&&'needs npm run build:web'},async()=>{
