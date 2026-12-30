@@ -15,7 +15,7 @@ export function quickAddCommand(title:unknown,choice:QuickAddDue,picked:string,n
  const due=date<today?null:plannerDue(date,choice==='pick'?time:null);return due===null?null:{...command,due};
 }
 // refused: nothing was saved. unconfirmed: it was sent and no receipt came back, so
-// only a receipt check may follow. The page never sends the task a second time by itself.
+// only a receipt check may follow. checked: such a check has answered. The page never sends the task a second time by itself.
 export type QuickAddState=Readonly<{phase:'idle'|'saving'|'refused'|'unconfirmed'|'checking';saved:number;last:FormData|null;checked:boolean;
  // Refused only because the server could not be reached.
  unreached?:boolean;
@@ -41,7 +41,7 @@ export function createQuickAdd(open:(onSend:()=>void)=>ProductivityClient,newKey
   set({phase:'checking'});
   const found=await lookUpSave(client,original,lostAt,AbortSignal.timeout(60000));
   if(found.state==='saved')saved();
-  else if(found.state==='not-saved'){keys.notSaved(original.key,last,found.reserved);original=null;set({phase:'refused',unreached:false,full:false});}
+  else if(found.state==='not-saved'){keys.notSaved(original.key,last,found.reserved);original=null;set({phase:'refused',checked:true,unreached:false,full:false});}
   else set({phase:'unconfirmed',checked:true});
  }
  return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,submit:(form:FormData)=>{void submit(form);},check:()=>{void check();}});

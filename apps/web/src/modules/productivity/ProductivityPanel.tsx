@@ -85,6 +85,8 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
  const open=items.filter(item=>item.status==='open').length,complete=items.length-open;
  const titleRef=useRef<HTMLInputElement>(null),listed=useRef<readonly unknown[]>([]);
  const formOpen=adding||editing!==null,openedBy=useRef<string|null>(null);
+ // Whether a form with typed text is on the page now. A save or look-up that ends later reads it then.
+ const typedShown=useRef(false);typedShown.current=formOpen||milestoneGoal!==null&&visible.some(item=>item.id===milestoneGoal);
  // The keyboard goes to the form, and back to the button that opened it unless it is already elsewhere.
  useEffect(()=>{
   if(formOpen){titleRef.current?.focus();return;}
@@ -122,7 +124,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
    if(item&&error instanceof WriteRefused&&error.reason==='changed'){setOriginal(null);const latest=await readNewer(client,item,c.signal);if(!c.signal.aborted){showClash(item,latest);reload();}}
    // Read again, because a second delivery of this request may have saved it. A change stays on its page, so typed milestone text stays in view.
    else if(error instanceof WriteRefused&&(error.reason==='blocked'||error.reason==='full')){setOriginal(null);setError(error.reason==='full'?plannerFull(ref.kind):'The planner didn’t accept this change. Nothing was saved.');if(item)setRefresh(x=>x+1);else reload();}
-   else if(error instanceof WriteRefused&&error.reason==='unreached'){setOriginal(null);setError('The server could not be reached, so nothing was saved.'+(formOpen||milestoneGoal!==null?' What you typed is still here.':'')+' Try again.');}
+   else if(error instanceof WriteRefused&&error.reason==='unreached'){setOriginal(null);setError('The server could not be reached, so nothing was saved.'+(typedShown.current?' What you typed is still here.':'')+' Try again.');}
    else{lost.current={at:steadyNow(),add};setOriginal({...ref,key});setError('We couldn’t confirm that your change was saved. Choose “Check whether it saved” before making another change.');reload();}}
   finally{if(active.current===c){active.current=null;mutationLock.current=false;setBusy(false);}}
  }
@@ -142,7 +144,7 @@ export function ProductivityPanel({client,migrationClient=client,readOnly=false,
    const found=await lookUpSave(client,original,at,c.signal,()=>setRecoveryMessage('Your change is not saved so far, but it could still arrive. This page checks once more by itself within half a minute.'));if(c.signal.aborted)return;
    if(found.state==='saved'){setOriginal(null);setRecoveryMessage('');if(add!==undefined)addKeys.saved();showToast('Confirmed: your change was saved. The list is up to date.');setError('');reset();reload();refreshAdmission?.();}
    // It can no longer be stored, so nothing is unconfirmed. What was typed is kept, and the list is read again.
-   else if(found.state==='not-saved'){setOriginal(null);setRecoveryMessage('');if(add!==undefined)addKeys.notSaved(original.key,add,found.reserved);setError('Your change was not saved.'+(formOpen||milestoneGoal!==null?' What you typed is still here.':'')+' Try again.');reload();refreshAdmission?.();}
+   else if(found.state==='not-saved'){setOriginal(null);setRecoveryMessage('');if(add!==undefined)addKeys.notSaved(original.key,add,found.reserved);setError('Your change was not saved.'+(typedShown.current?' What you typed is still here.':'')+' Try again.');reload();refreshAdmission?.();}
    else setRecoveryMessage('We still can’t tell whether your change was saved. Nothing was sent again. Please check again before re-entering it.');}
   finally{if(active.current===c){active.current=null;mutationLock.current=false;setChecking(false);setBusy(false);}}
  }
