@@ -3,6 +3,7 @@
 // The time comes from the clock and never from counting ticks, so it is right after the page was
 // hidden or the screen was locked. It lives in memory only and knows nothing of what is logged.
 import {createStore,type Store} from '../workspace/resilient-read';
+import type {SoundName} from './workout-sounds';
 import {courseSeconds,lastTurn,stepAt,type Course,type Step} from './workout-course';
 // The set that a stopwatch or guide is for.
 export type TimedSet=Readonly<{item:number;exerciseId:string;name:string;set:number}>;
@@ -85,6 +86,12 @@ export function createTimers(now:()=>number,raise:(mark:Mark,late:number,timer:T
   end:()=>change((_,at)=>({kept:at,since:null,ended:true})),
   leave(){if(getSnapshot()?.kind==='circuit')pause();else stop();return getSnapshot();}
  });
+}
+// Which sound a raised mark has. In a circuit, work that begins after a rest is also the end of that rest. Any other
+// start, and each part of a slow rep, is only a step. A plain timer that is up sounds like an exercise.
+export function soundOf(mark:Mark,{kind,course}:Timer,step:Step|null):SoundName{
+ if(mark==='end')return kind==='rest'?'rest':'exercise';
+ return kind==='circuit'&&step!==null&&course.indexOf(step)>0?'rest':'step';
 }
 // What the screen shows: the lead-in and a countdown go down, everything else and any time after the end goes up.
 export function readTimer({kind,length,course}:Timer,at:number):Readonly<{phase:'lead'|'running'|'over';seconds:number}>{
