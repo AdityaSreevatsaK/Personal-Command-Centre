@@ -1,3 +1,6 @@
 .offline-start p{max-width:36ch;font-size:15px;line-height:1.5}
 .offline-start button{min-height:44px;padding:0 20px;margin-top:6px;font:inherit;font-size:15px;font-weight:650;cursor:pointer}
 .offline-mark{padding:4px 14px;border:1px solid #c79a4a;border-radius:999px;background:#3f2c0c;color:#fff1d6;font-size:14px;font-weight:700}
+.ws-bootstrap .offline-open+p~button{border:1px solid var(--border);background:var(--surface);color:var(--text)}
+.offline-outings .offline-tried{margin:0;text-align:right;font-size:13px;line-height:0;color:var(--subtext)}
+.pcc-workspace .offline-mark{font-size:13px}.pcc-workspace.offline-outings .ws-controls button{min-height:44px;font-size:14px}

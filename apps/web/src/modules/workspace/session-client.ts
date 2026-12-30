@@ -1,10 +1,13 @@
 import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
+import {PROFILE_HEADER} from '../../../../../packages/shared-core/offline-app';
 import {noAnswer,ReadError,timedOut} from '../../core/scoped-read';
 import {decodeScope,sameCapabilities,type FeatureId,type ScopeStatus} from './application-scope';
 // Browser transport for the reviewed auth HTTP contract. No identity or authority claims.
 export type SessionState=Readonly<{status:'checking'|'anonymous'|'ready'|'unavailable'|'signing-out';instanceKey:string|null;expiresAtMs:number|null;capabilities:readonly FeatureId[];notice:string;displayName?:string;
  // The server says that this is another person's computer, not the owner's own sign-in.
  remembered?:true;
+ // Whose records these are, as a digest. Only compared with the owner of a copy on this device.
+ profile?:string;
  // Set while session checks get no answer: when this workspace closes if none succeeds before.
  closesAtMs:number|null;
  // The view that closed without a word about its session, at the limit.
@@ -12,7 +15,7 @@ export type SessionState=Readonly<{status:'checking'|'anonymous'|'ready'|'unavai
  // same session, and this view follows it. Null as soon as any answer says otherwise.
  lapsedKey:string|null}>;
 // endsAt: the same expiry on the steady clock, taken when the server confirmed the session. The earlier of the two counts.
-type Credential=Readonly<ScopeStatus&{instanceKey:string;endsAt:number}>;
+type Credential=Readonly<ScopeStatus&{instanceKey:string;endsAt:number;profile?:string}>;
 // A connection may drop for this long, counted from the first check that got no answer.
 export const UNANSWERED_LIMIT_MS=180000;
 const CLOSED='The server could not be reached for 3 minutes, so this workspace was closed.';
@@ -61,7 +64,7 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  function cancelScopeBatches(){queued=null;for(const b of scopeBatches){b.abort.abort();for(const w of [...b.waiters])w.finish(false);}scopeBatches.clear();}
  let snapshot:SessionState=Object.freeze({status:'checking',instanceKey:null,expiresAtMs:null,capabilities:Object.freeze([]),notice:'',closesAtMs:null,lapsedKey:null});
  const listeners=new Set<()=>void>();
- function emit(status:SessionState['status'],notice=''){snapshot=Object.freeze({...(credential?.displayName===undefined?{}:{displayName:credential.displayName}),...(credential?.remembered?{remembered:true as const}:{}),status,instanceKey:credential?.instanceKey??null,expiresAtMs:credential?.expiresAtMs??null,capabilities:credential?.capabilities??Object.freeze([]),notice,closesAtMs:silence[0]&&!away?silence[0].wall+UNANSWERED_LIMIT_MS:null,lapsedKey});for(const fn of listeners)fn();}
+ function emit(status:SessionState['status'],notice=''){snapshot=Object.freeze({...(credential?.displayName===undefined?{}:{displayName:credential.displayName}),...(credential?.remembered?{remembered:true as const}:{}),...(credential?.profile===undefined?{}:{profile:credential.profile}),status,instanceKey:credential?.instanceKey??null,expiresAtMs:credential?.expiresAtMs??null,capabilities:credential?.capabilities??Object.freeze([]),notice,closesAtMs:silence[0]&&!away?silence[0].wall+UNANSWERED_LIMIT_MS:null,lapsedKey});for(const fn of listeners)fn();}
  function clear(){credential=null;cancelScopeBatches();if(timer!==null)clearTimeout(timer);timer=null;endSilence();}
  function endSilence(){silence=[];rechecks=0;if(watch!==null)clearTimeout(watch);watch=null;}
  function lapse(prior:Credential|null){
@@ -119,7 +122,8 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
    if(!data)throw Error('UNAVAILABLE');if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),data,clock());if(closed||operation!==abort)return;if(!scope)throw Error('UNAVAILABLE');const instanceKey=newKey();if(!/^[A-Za-z0-9_-]{1,128}$/.test(instanceKey))throw Error('UNAVAILABLE');
    const same=lapsed&&sameSession(scope,lapsed)?lapsed:null;lapse(null);lapsedNotice='';lapsedKey=same?.instanceKey??null;
    // A wall clock set back meanwhile gives the same session no more time than it had.
-   credential=Object.freeze({...scope,instanceKey,endsAt:Math.min(steady()+scope.expiresAtMs-clock(),same?.endsAt??Infinity)});operation=null;emit('ready');schedule(instanceKey);
+   const profile=me.headers.get(PROFILE_HEADER);
+   credential=Object.freeze({...scope,...(profile&&/^[0-9a-f]{64}$/.test(profile)?{profile}:{}),instanceKey,endsAt:Math.min(steady()+scope.expiresAtMs-clock(),same?.endsAt??Infinity)});operation=null;emit('ready');schedule(instanceKey);
   }catch{if(!closed&&operation===abort)retire('unavailable',lapsedNotice||'Session could not be verified.',lapsed);}
  }
  // What is held goes at once, while the rest of the check is still under way.
