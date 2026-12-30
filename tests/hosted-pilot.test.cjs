@@ -234,6 +234,8 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
  a.equal((await f.req('/assets/main.js','GET',h)).status,200);
  for(const asset of ["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn-v2.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk-v2.webp","/assets/pcc-scene-night-v2.webp","/assets/pcc-scene-night-phone-v2.webp","/assets/pcc-moon.webp","/assets/pcc-weather-clouds.webp","/assets/pcc-weather-deck.webp","/assets/pcc-weather-mist.webp","/assets/taiyou.webmanifest"]){a.equal((await f.req(asset)).status,401);a.equal((await f.req(asset,'GET',h)).status,200);a.equal((await f.req(asset+'?x=1','GET',h)).status,404);}
  for(const path of ['/assets/festival-christmas.webp','/assets/festival-ugadi.webp']){a.equal((await f.req(path)).status,401);a.equal((await f.req(path,'GET',h)).status,200);}
+ a.equal((await f.req('/offline-worker.js')).status,401);a.equal((await f.req('/offline-worker.js','GET',h)).status,200);a.equal((await f.req('/offline-worker.js?x=1','GET',h)).status,404);
+ a.equal((await f.req('/','GET',h)).headers.get('X-PCC-Offline'),'on');a.equal((await f.req('/')).headers.get('X-PCC-Offline'),null);
  a.equal((await f.req('/assets/festival-unreviewed.webp','GET',h)).status,404);
  a.equal((await f.req('/assets/unreviewed.svg','GET',h)).status,404);
  a.equal((await f.req('/_worker.js','GET',h)).status,404);a.equal((await f.req('/_routes.json','GET',h)).status,404);
