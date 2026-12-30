@@ -41,7 +41,7 @@ It goes by file names and sizes, because the app cannot open a backup. It ignore
 | What | Where | If it is lost |
 | --- | --- | --- |
 | Recovery key | Offline and in the owner's password manager. Never in Cloudflare, GitHub or Hugging Face | No backup can be opened. There is no other way in |
-| `PCC_PRIVATE_DATA_KEY` | Pages secret, and offline and in the password manager like the recovery key | Notes, prompts, task notes, bills, outings, Wellness and Workouts stay sealed in a restored copy. Tasks, goals and links are readable |
+| `PCC_PRIVATE_DATA_KEY` | Pages secret, and offline and in the password manager like the recovery key | Notes, prompts, task notes, bills, outings, Learning corner questions, Wellness and Workouts stay sealed in a restored copy. Tasks, goals and links are readable |
 | `PCC_BACKUP_PUBLIC_KEY` | Pages secret | Make new keys, then do a practice restore: a wrong public key is noticed only there. Older files still need the older recovery key |
 | `PCC_BACKUP_HF_TOKEN` | Pages secret | Make a new one |
 | `PCC_BACKUP_SCHEDULER_TOKEN` | Pages secret and GitHub Actions secret | Make a new one. It can only ask for today's backup |
