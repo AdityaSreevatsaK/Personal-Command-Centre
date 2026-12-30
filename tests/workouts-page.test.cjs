@@ -417,10 +417,10 @@ test('steps give calories on the low side, never those of a finished workout aga
  // Invented days of a 70 kg body, 1.70 m.
  const body={kg:70,heightCm:170},sets=(count,value)=>Array.from({length:count},()=>({planned:true,state:'done',value,loadG:null})),item=(section,made,more)=>({...lines[0],section,restS:60,...more,sets:made});
  const walked=(steps,...within)=>+walkingKcal(steps,within,body).toFixed(1);
- a.deepEqual([0,5000,8000,10000,12000].map(steps=>walked(steps)),[0,87.5,157.5,215.8,274.2],'the edges of the bands');
+ a.deepEqual([0,5000,8000,10000,12000].map(steps=>walked(steps)),[0,87.5,157.5,214.3,271.1],'the edges of the bands');
  const big={steps:3000,kcal:999},low={steps:3000,kcal:35},small={steps:1500,kcal:20};
  a.deepEqual([walked(11000,big),walked(8000,big),walked(2000,big),walked(8000,{steps:3000,kcal:0})],[157.5,87.5,0,157.5],'workouts come off the top');
- a.equal(walked(9000,low),151.7,'no more than its own 35 kcal');a.deepEqual([[low,big,small],[small,low,big]].map(list=>walked(9000,...list)),[55.8,55.8],'in any order');
+ a.equal(walked(9000,low),150.9,'no more than its own 35 kcal');a.deepEqual([[low,big,small],[small,low,big]].map(list=>walked(9000,...list)),[55.8,55.8],'in any order');
  a.equal(walkingKcal(6000,[],null),null);
  const moving=[item('warm-up',sets(1,60),{unit:'seconds'}),item('stairs',sets(3,2),{unit:'climbs'}),item('extra',sets(3,20),{unit:'seconds',circuit:'c1'})],still=[item('main',sets(3,10)),item('neck',sets(2,10)),item('stretch',sets(2,30),{unit:'seconds'})],session=(items,more)=>({date:'2026-12-10',status:'finished',minutes:null,circuits:[],items,...more});
  a.equal(stepsWithin(session([...moving,...still]),false),1000,'2 + 4 + 4 minutes that count, so none of the rest after climbs');a.equal(stepsWithin(session(moving,{minutes:3}),false),300);a.equal(stepsWithin(session(still),false),0);

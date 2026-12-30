@@ -4,12 +4,12 @@
 // Walking. A day has only one number of steps, which mixes errands with walks. So the steps count in bands (`BANDS`):
 //   1 to 5,000       2.5 MET at 100 steps a minute, everyday steps
 //   5,001 to 8,000   3 MET at 100 a minute, an ordinary walk
-//   above 8,000      4 MET at 120 a minute, a fast walk
+//   above 8,000      3.8 MET at 115 a minute, a fast walk
 // each less the 1 MET that the body uses at rest: kcal = (MET - 1) x weight x hours, rounded once, at the end. The bands go
-// by the steps of each single day, never by an average. People use about 3 MET at 100 steps a minute and about 5 at 120
-// (CADENCE-Adults, 21 to 40 years), so no band is above what its pace takes. Where a band begins is an assumption. The
-// weight is the latest one of the 90 days up to that day and counts as it does for a workout. Without one there is no
-// estimate, which is not zero.
+// by the steps of each single day, never by an average. 3.8 MET is level walking at about 5 km/h (2024 Adult Compendium,
+// 17190). People use about 3 MET at 100 steps a minute, 4 at 110 and 5 at 120 (CADENCE-Adults, 21 to 40 years), so no
+// band is above what its pace takes. Where a band begins is an assumption. The weight is the latest
+// one of the 90 days up to that day and counts as it does for a workout. Without one there is no estimate, which is not zero.
 //
 // The steps made in a finished workout are among those of the day too. So that they never count twice, 100 steps are
 // taken off for each minute that counts in the parts where one steps about, and in all of the workout for every day
@@ -26,7 +26,7 @@ import {addDays,rangeStart,slotsOf,type Series,type WellnessRange} from './welln
 export const STEPS_A_MINUTE=100;
 const WEIGHT_DAYS=90;
 // The dearest band first: each begins above `from` steps, and its pace is in steps a minute.
-const BANDS=[{from:8000,met:4,pace:120},{from:5000,met:3,pace:100},{from:0,met:2.5,pace:100}] as const;
+const BANDS=[{from:8000,met:3.8,pace:115},{from:5000,met:3,pace:100},{from:0,met:2.5,pace:100}] as const;
 export type Body=Readonly<{kg:number;heightCm:number|null}>;
 // The latest weight on or before a day, unless it is older than 90 days. The days are gone through once, so that
 // years of them can be asked about.
