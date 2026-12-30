@@ -10,6 +10,7 @@
 - **Outings, money rows:** live since 30 December 2026 ([PR366](https://github.com/AdityaSreevatsaK/Taiyou-Home/pull/366), release PR367, run [52729119498](https://github.com/AdityaSreevatsaK/Taiyou-Home/actions/runs/52729119498)). What was spent is a table by day instead of one cost. No migration. See [outings](modules/outings.md).
 - **Outings, quantity, unit and row order (30 December 2026, source only until released):** the quantity of a money row is a number with a unit beside it, and rows can be moved within their date. No migration.
 - **Workouts, water and short clocks (30 December 2026, source only until released):** the offer of water is a page of its own between sets. A clock too short for the logged sets is asked about instead of saved, and no longer cuts the calories; older estimates are worked out again when shown. No migration or stored-format change. See [development](operations/DEVELOPMENT.md).
+- **Opening without a connection (30 December 2026, source only until released):** the installed app opens offline with an "Offline" mark, and an open page keeps its text while the device is offline. Only public app files are kept; no page can be read or changed offline yet. No migration. See [how it works and how to switch it off](operations/DEVELOPMENT.md#opening-without-a-connection).
 - **Not live:** encryption of planner text and the email of what is due (PR297), and the one-time link for a second computer (PR245), are drafts.
 
 ## Earlier delivery | 21 December 2026

@@ -5,6 +5,8 @@
 .ws-connection button:hover{background:#73541d}
 .ws-connection button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 @media(max-width:480px){.ws-connection{flex-wrap:wrap}}
+/* Offline can last for hours, so its notice can be made small. */
+.ws-connection.small{width:max-content;flex-wrap:nowrap;padding:5px 6px 5px 14px;gap:10px;border-radius:999px}
 /* In an open dialog it takes its own row at the top, so it covers nothing. The dialogs' own text and button rules are undone. */
 .ws-connection-layer,.ws-connection-place{display:contents}
 dialog .ws-connection{position:sticky;top:0;z-index:1;flex:none;width:auto;margin:10px;box-shadow:none}
