@@ -4,11 +4,10 @@ import {plural} from '../bills/bills-model';
 import {described,Field} from '../bills/BillFormPanel';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {AGAIN,dateText,formDate,formSpan,isAhead,isReadable,KINDS,lengthOf,MONTHS,moveRow,nextKey,readForm,SUGGESTED,withPrecision,type FormErrors,type OutingForm,type Precision} from './outings-model';
-import {FIRST,LAST,Problem,type Part} from './OutingFields';
+import {Chevron,FIRST,LAST,Problem,type Part} from './OutingFields';
 import {MoneyEditor} from './OutingMoney';
 import {draftChanged,type OutingDraft,type Outings} from './outings-client';
 const PRECISIONS:Readonly<Record<Precision,string>>={day:'Exact date',month:'Month and year',year:'Only the year'};
-export const Chevron=({className}:{className?:string})=><svg className={className} aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6"/></svg>;
 function Choice({name,value,checked,onChoose,kind,children}:{name:string;value:string;checked:boolean;onChoose:()=>void;kind?:string;children:ReactNode}){
  return <label className="out-choice" data-kind={kind}><input type="radio" name={name} value={value} checked={checked} onChange={onChoose}/><span>{kind&&<i className="out-dot"/>}{children}</span></label>;
 }

@@ -1,4 +1,4 @@
-import {decodeOutingsPage,decodeOutingStamp,OUTING_LIMITS,outingPath,OUTINGS_PATH,type Outing,type OutingItem} from '../../../../../packages/shared-core/outings';
+import {decodeOutingsPage,decodeOutingStamp,OUTING_LIMITS,outingItem,outingPath,OUTINGS_PATH,type AnyOuting,type Outing,type OutingItem} from '../../../../../packages/shared-core/outings';
 import {istDate} from '../../../../../packages/shared-core/recurrence';
 import {noAnswer,ReadError} from '../../core/scoped-read';
 import {isSettled,steadyNow} from '../../core/settle-write';
@@ -17,9 +17,9 @@ export type OutingDraft=Readonly<{id:string;revision:number|null;title:string;ba
 // Says once what a finished change was, so that the page can show it where it now belongs.
 export type OutingDone=Readonly<{did:'saved'|'another'|'deleted'|'undone';id:string}>;
 export type OutingsEditing=Readonly<{draft:OutingDraft|null;notice:OutingsNotice;done:OutingDone|null}>;
-type Command=Readonly<{id:string;key:string;expected:number|null;content:Outing|null;text:string;did:OutingDone['did'];
- // What Undo would bring back: the earlier content, or null to delete what was added. Left out, there is no Undo.
- before?:Outing|null;fromDraft:boolean}>;
+type Command=Readonly<{id:string;key:string;expected:number|null;content:AnyOuting|null;text:string;did:OutingDone['did'];
+ // What Undo would bring back: the earlier content as it was saved, or null to delete what was added. Left out, there is no Undo.
+ before?:AnyOuting|null;fromDraft:boolean}>;
 export type Outings=Readonly<{reading:ResilientRead<OutingsView>;editing:Store<OutingsEditing>;
  add:()=>void;edit:(item:SavedOuting)=>void;change:(form:OutingForm)=>void;discard:()=>void;takeSaved:(item:SavedOuting)=>void;keepTyped:(item:OutingItem|null)=>void;
  save:(outing:Outing,another:boolean)=>void;remove:(item:SavedOuting)=>void;undo:()=>void;check:()=>void;dismiss:()=>void}>;
@@ -78,7 +78,7 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   pending=null;
   // Only the latest change can be undone, and only over the version it made.
   last=command.before===undefined?null:{...(content===null?{id:crypto.randomUUID(),expected:null}:{id,expected:revision}),key:crypto.randomUUID(),content:command.before,text:'Undone.',did:'undone',fromDraft:false};
-  if(view)reading.accept({...view,items:[...view.items.filter(item=>item.id!==id),...(content?[{id,revision,content}]:[])]});
+  if(view)reading.accept({...view,items:[...view.items.filter(item=>item.id!==id),...(content?[outingItem(id,revision,content)]:[])]});
   const next=!fromDraft?draft:did==='another'&&draft?open(crypto.randomUUID(),null,'',followingForm(draft.form),true):null;
   say('saved',command.text,{draft:next,done:{did,id}},last!==null);
   offer=showToast(command.text,last?{label:'Undo',run:undo}:undefined);
@@ -151,9 +151,9 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   save(outing:Outing,another:boolean){
    const {draft}=editing.getSnapshot();if(!draft)return;
    const old=reading.getSnapshot().data?.items.find(item=>item.id===draft.id&&item.revision===draft.revision);
-   command({id:draft.id,expected:draft.revision,content:outing,text:(draft.revision===null?'Added ':'Saved ')+outing.title+'.',did:another?'another':'saved',fromDraft:true,...(draft.revision===null?{before:null}:old&&isReadable(old)?{before:old.content}:{})});
+   command({id:draft.id,expected:draft.revision,content:outing,text:(draft.revision===null?'Added ':'Saved ')+outing.title+'.',did:another?'another':'saved',fromDraft:true,...(draft.revision===null?{before:null}:old&&isReadable(old)?{before:old.was??old.content}:{})});
   },
-  remove:({id,revision,content}:SavedOuting)=>command({id,expected:revision,content:null,text:'Deleted '+content.title+'.',did:'deleted',before:content,fromDraft:false}),
+  remove:({id,revision,content,was}:SavedOuting)=>command({id,expected:revision,content:null,text:'Deleted '+content.title+'.',did:'deleted',before:was??content,fromDraft:false}),
   check:()=>{if(editing.getSnapshot().notice.phase==='unconfirmed')void settle();},
   dismiss:()=>{if(!pending){last=null;set({notice:quiet});}}
  });
