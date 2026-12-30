@@ -1,14 +1,15 @@
 // What a timer asks of the device: a sound, a short vibration, a screen that stays on, and its
 // settings, kept on this device only. Each is a help: without it the timer on the screen still works.
 import {REST_LENGTHS} from './workout-timer';
-import {END_SOUNDS,FADE,startSound,type EndSound,type SoundName} from './workout-sounds';
-export type TimerSettings=Readonly<{rest:typeof REST_LENGTHS[number];sound:boolean;end:EndSound}>;
+import {FADE,startSound,type SoundName} from './workout-sounds';
+export type TimerSettings=Readonly<{rest:typeof REST_LENGTHS[number];sound:boolean}>;
 const KEY='pcc.workouts.timer.v1';
+// What an older version kept besides, such as a choice of end sound, is left out.
 export function readSettings():TimerSettings{
  try{
   const kept=JSON.parse(localStorage.getItem(KEY)??'{}') as Readonly<Record<string,unknown>>|null;
-  return {rest:REST_LENGTHS.find(length=>length===kept?.rest)??REST_LENGTHS[0],sound:kept?.sound!==false,end:(Object.keys(END_SOUNDS) as EndSound[]).find(name=>name===kept?.end)??'bell'};
- }catch{return {rest:REST_LENGTHS[0],sound:true,end:'bell'};}
+  return {rest:REST_LENGTHS.find(length=>length===kept?.rest)??REST_LENGTHS[0],sound:kept?.sound!==false};
+ }catch{return {rest:REST_LENGTHS[0],sound:true};}
 }
 export function keepSettings(settings:TimerSettings):void{try{localStorage.setItem(KEY,JSON.stringify(settings));}catch{/* kept while the workout is open */}}
 // The device may hold a sound back for a while. A step that comes later than this would only confuse, but an end is
