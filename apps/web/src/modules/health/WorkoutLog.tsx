@@ -13,6 +13,7 @@ import {ConfirmDelete} from './WellnessForms';
 import {addExercise,addSet,amountText,clearSet,confirmSet,differences,discomfortText,doneText,dropSet,editItem,endItem,FELT,finishSession,itemStatus,lastTime,loadInput,nextItem,openSet,openSets,plural,repeatedDiscomfort,replacement,resumeItem,setsText,shortDate,STATUS,swapExercise,typedLoad,UNIT_NAMES,usualAmount,usualLoad,wholeNumber} from './workout-model';
 import {briefTarget,unitText} from './workout-brief';
 import {clockIsLong,oddMinutes,oddSet} from './workout-outliers';
+import {clockIsShort} from './workout-energy';
 import {createPress} from './workout-press';
 import {circuitCourse,logOffered,paceCourse} from './workout-course';
 import {groupLines,paceText,restAfter} from './workout-lines';
@@ -24,8 +25,9 @@ import {Choices,Shape} from './WorkoutParts';
 import {DiscomfortPanel,FinishPanel,PickPanel,type Choice} from './WorkoutPanels';
 import {SaveLine,SaveSign} from './WorkoutSaving';
 import {Icon,Sheet,type IconName} from './WorkoutSheet';
-import {waterDue,type TimedSet} from './workout-timer';
+import {waterDue,waterFits,type TimedSet} from './workout-timer';
 import {Ring,SetRing,TimerChip,TimerScreen,TimerSheet,useWorkoutTimer} from './WorkoutTimer';
+import {WaterScreen} from './WorkoutWater';
 import {isNeedless,isOver,worthStoring,type SessionKeeper,type WorkoutsClient} from './workouts-client';
 import './workout-mode.css';
 type Panel=Readonly<{kind:'menu'|'list'|'swap'|'add'|'note'|'timer'|'finish'|'drop'}>|Readonly<{kind:'hurt'|'how';at:number}>|null;
@@ -38,7 +40,6 @@ const minutesSince=(from:number)=>Math.max(0,Math.floor((Date.now()-from)/60000)
 let left:Readonly<{opening:string;at:number}>|null=null;
 // When a few sips of water were last ticked off, so that going back to the workout does not ask again. In memory only.
 let sips:Readonly<{opening:string;at:number}>|null=null;
-const WATER='Time for a few sips of water';
 const firstOpen=(session:Session|null)=>Math.max(0,session?.items.findIndex(item=>openSet(item)>=0)??0);
 // The exercise whose set the stopwatch is for, or -1 once that set is no longer there to be timed.
 function timedAt({items}:Session,{item,exerciseId,set}:TimedSet):number{
@@ -84,13 +85,14 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  // Another version of the workout may hold fewer exercises.
  const current=Math.min(chosen,Math.max(0,(session?.items.length??0)-1)),ended=auto&&session?.status==='finished',screen=ended?'end':circuit?circuit.ended?'finished circuit':'circuit':timed?'timer':'item '+current;
  const ticking=auto&&session&&session.startedAtMs!==null&&minutesSince(session.startedAtMs)<CLOCK_MINUTES?session.startedAtMs:null;
- // Water is offered only as a screen or a set comes up, never in the middle of one, and not while something is timed.
+ // Water has a page of its own, which comes only as a screen or a set comes up, and never over a set that is timed, a
+ // sheet or something typed. What was there stays as it is under it. `view` is what is seen.
  const [sipped,setSipped]=useState(()=>sips?.opening===keeper.opening?sips.at:0),turn=session?.items[current]?openSet(session.items[current]!):-1,thirsty=useMemo(()=>ticking!==null&&waterDue(ticking,sipped,Date.now()),[screen,turn,sipped]);
- const water=thirsty&&!ended&&turn>=0&&(!timer||timer.kind==='rest'||timer.owner!==null&&timer.ended);
- const place=[screen,panel?.kind,timer?.owner&&(timer.ended?'stopped':timer.since===null?'paused':'timed'),water].join(' ');
+ const water=thirsty&&!ended&&turn>=0&&waterFits(timer)&&panel===null&&editing===null&&typed===null,view=water?'water':screen;
+ const place=[view,panel?.kind,timer?.owner&&(timer.ended?'stopped':timer.since===null?'paused':'timed')].join(' ');
  // What has just come onto the screen can lie where the press before it was.
  useLayoutEffect(()=>press.drawn(),[place]);
- useEffect(()=>{if(shown.current===screen)return;shown.current=screen;page.current?.querySelector<HTMLElement>('h2[tabindex]')?.focus({preventScroll:true});window.scrollTo(0,0);},[screen]);
+ useEffect(()=>{if(shown.current===view)return;shown.current=view;page.current?.querySelector<HTMLElement>('h2[tabindex]')?.focus({preventScroll:true});window.scrollTo(0,0);},[view]);
  useKeyboard(dock,main);
  useEffect(()=>{if(auto)left={opening:keeper.opening,at:current};},[auto,keeper.opening,current]);
  // Where the running stopwatch belongs. It ends with its set, and any timer ends with the workout. The
@@ -106,8 +108,8 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  useEffect(()=>{if(gone)onLeave(session?'Workout saved.':isNeedless(keeper)?'This workout was saved already on another device, so nothing was added.':wasStored?'Workout deleted.':'Closed without saving.');},[gone]);
  if(gone)return null;
  // Always at the same place, because a screen reader says only what changes in a line that is there already.
- const heard=<><p className="wellness-hidden" role="status">{said}</p><p className="wellness-hidden" role="status">{clock.said}</p><p className="wellness-hidden" role="status">{water?WATER:''}</p></>;
- const live=(children:ReactNode)=><div ref={page} className="wk-live wk-look" onClickCapture={event=>{if(press.early(event,(event.target as Element).closest('.wk-amount')!==null)){event.preventDefault();event.stopPropagation();}}}>{heard}{children}<Moves page={page} screen={screen} at={current}/></div>;
+ const heard=<><p className="wellness-hidden" role="status">{said}</p><p className="wellness-hidden" role="status">{clock.said}</p></>;
+ const live=(children:ReactNode)=><div ref={page} className="wk-live wk-look" onClickCapture={event=>{if(press.early(event,(event.target as Element).closest('.wk-amount')!==null)){event.preventDefault();event.stopPropagation();}}}>{heard}{children}<Moves page={page} screen={view} at={current}/></div>;
  const go=(at:number)=>{setCurrent(at);setEditing(null);setTyped(null);setRemoving(null);setError('');withdraw();};
  const sign=<SaveSign keeper={keeper} what="This workout" describe={other=>other?setsText(other)+(other.status==='finished'?', finished':''):'deleted'} differs={(there,here)=>there&&here?differences(there,here):[]} onOther={other=>{setPanel(null);go(firstOpen(other));}}/>;
  if(!session)return live(<div className="wk-screen"><header className="wk-top"><a className="wk-x" href={listHref} aria-label="Back" onClick={event=>{if(plainWorkspaceClick(event)&&goBack())event.preventDefault();}}><Icon name="close"/></a><div className="ws-connection-place"/></header><div className="wk-signs">{sign}</div><div className="wk-screen-in"><h2 tabIndex={-1}>Deleting the workout</h2><SaveLine keeper={keeper}/></div></div>);
@@ -120,7 +122,7 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  const clockMinutes=()=>ticking===null?null:Math.max(1,minutesSince(ticking));
  // With nothing left to log there is nothing to ask, so Finish finishes.
  const finishUp=()=>{
-  const ran=clockMinutes(),minutes=session.minutes??ran??(auto?usual:null),forgotten=session.minutes===null&&ran!==null&&clockIsLong(ran);
+  const ran=clockMinutes(),minutes=session.minutes??ran??(auto?usual:null),forgotten=session.minutes===null&&ran!==null&&(clockIsLong(ran)||clockIsShort(session,ran));
   if(auto&&!forgotten&&openSets(session)===0&&worthStoring(session)&&!oddMinutes(minutes,stored.data?.minutes??null,'minutes').length)endWorkout(keeper,session,finishSession(session,{...session,minutes}));
   open({kind:'finish'});
  };
@@ -164,8 +166,8 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
     item.discomfort.length<WORKOUT_LIMITS.discomfort&&['hurt','Something hurts',()=>open({kind:'hurt',at:item.discomfort.length})]]),
    timing&&['timer','Timer',()=>open({kind:'timer'})],['finish',auto?'Finish':'Save workout',finishUp]].filter(Boolean) as unknown as readonly Tile[];
  };
- const signs=<div className="wk-signs">{sign}{(!auto||session.date!==today)&&<span className="wk-chip wk-flat">{shortDate(session.date)}</span>}{!circuit&&!timed&&timer&&!own&&<TimerChip timers={clock.timers} name={timer.kind==='rest'?'Rest':timer.owner?.name??'Timer'} onOpen={()=>{if(timer.owner)go(owned);else setAside(false);}}/>}
-  {water&&<div className="wk-chip wk-water"><span>{WATER}</span><button type="button" aria-label="Done, water" onClick={()=>{const at=Date.now();sips={opening:keeper.opening,at};setSipped(at);refocus.current=true;}}>Done</button></div>}</div>;
+ const signs=<div className="wk-signs">{sign}{(!auto||session.date!==today)&&<span className="wk-chip wk-flat">{shortDate(session.date)}</span>}{!circuit&&!timed&&timer&&!own&&<TimerChip timers={clock.timers} name={timer.kind==='rest'?'Rest':timer.owner?.name??'Timer'} onOpen={()=>{if(timer.owner)go(owned);else setAside(false);}}/>}</div>;
+ if(water)return live(<div className="wk-screen">{top(false)}<div className="wk-signs">{sign}</div><WaterScreen timers={clock.timers} onDone={once(()=>{const at=Date.now();sips={opening:keeper.opening,at};setSipped(at);})}/></div>);
  if(circuit)return live(<><div className="wk-screen">{top(!circuit.ended)}{signs}<CircuitScreen page={page} clock={clock} session={session} main={main} stage={stage} onHow={at=>open({kind:'how',at})} onTurn={()=>{if(!panel)press.drawn();}} onClose={once(clock.timers.stop)} onLog={offers=>once(()=>{
    const next=logOffered(session,offers),after=nextItem(next,offers[0]!.item-1);change(next);clock.timers.stop();if(after>=0)go(after);setSaid(plural(offers.length,'set')+' logged');})()}/></div>{panel?.kind==='menu'?<TimerSheet clock={clock} onClose={shut}/>:sheet()}</>);
  if(timed)return live(<><div className="wk-screen">{top(true)}{signs}<div className="wk-rest-page"><TimerScreen clock={clock} after={item&&<button type="button" className="wk-item wk-next" onClick={()=>setAside(true)}><ExercisePicture exerciseId={item.exerciseId} name={item.name} size="row"/><span><small>{timer.kind==='rest'?'Next':'Back to'}</small><b>{item.name}</b></span><em>{set&&at>0?'Set '+(at+1)+' of '+item.sets.length:briefTarget(item)}</em></button>}/>{item&&<PictureAhead key={item.exerciseId} exerciseId={item.exerciseId}/>}</div></div>{sheet()}</>);
