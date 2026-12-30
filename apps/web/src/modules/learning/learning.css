@@ -32,12 +32,26 @@
 .lc-entry>div{min-width:0;overflow-wrap:anywhere}.lc-entry strong{color:var(--text);font-size:15px;font-weight:600}.lc-entry small{display:block}.lc-entry .lc-twin{color:var(--warm);font-size:13px;font-weight:600}
 .lc-entry[data-wrong=true]>span{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--warm);color:var(--surface);font-size:13px;font-weight:700}.lc-entry[data-wrong=true] ul{margin:4px 0 0;padding-left:18px;color:var(--warm);font-size:13.5px}
 .lc-progress{display:grid;gap:8px}.lc-progress progress{width:100%;height:10px;accent-color:var(--accent)}
+.pcc-workspace .lc .lib-tools a.ws-view{display:inline-flex;align-items:center;justify-content:center}
+.lc-pick{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;color:var(--subtext)}.pcc-workspace .lc-pick select{min-width:0;max-width:100%;min-height:44px;padding:8px 12px;border-radius:12px;font-size:16px}
+/* Practice: one question at a time. */
+.lc-practice-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px 16px}.pcc-workspace .lc-practice-top>a.ws-view{grid-area:1/2;display:inline-flex;align-items:center;min-height:44px}
+.lc-topics{grid-area:1/1/2/3;min-width:0;font-size:14px}.lc-topics summary{margin-right:124px;padding:12px 0;color:var(--accent);font-weight:600;cursor:pointer;overflow-wrap:anywhere}.lc-topics summary span{color:var(--text);font-weight:400}
+.lc-topics>div{display:grid;gap:14px;padding:4px 0 8px}
+.lc-practice{justify-items:stretch;scroll-margin-top:76px}.lc-practice>*{min-width:0}
+.lc-place{display:grid;gap:8px}.lc-place>div{height:6px;border-radius:99px;background:var(--pale);overflow:hidden}.lc-place span{display:block;height:100%;border-radius:99px;background:var(--accent)}
+.lc-ask{display:grid;align-content:start;gap:6px;min-height:104px}.pcc-workspace .lc .lc-ask h3{line-height:1.25}
+.pcc-workspace .lc button.lc-reveal{justify-self:start;min-width:160px;min-height:48px}.pcc-workspace .lc .lc-answer:focus{outline:none}
+.lc-turn{display:grid;grid-template-columns:repeat(2,minmax(0,140px));gap:8px}.pcc-workspace .lc .lc-turn button{min-height:48px}
+.lc-keys kbd{padding:1px 6px;border:1px solid var(--border);border-radius:6px;background:var(--pale);font:inherit}
+@media(hover:none),(max-width:700px){.lc-keys{display:none}}
 @media(max-width:700px){
+ .pcc-workspace .lc button.lc-reveal{width:100%}.lc-turn{grid-template-columns:repeat(2,minmax(0,1fr))}.lc-pick select{flex:1}
  .lc-item{padding:16px}.lc-row{grid-template-columns:minmax(0,1fr)}
  .pcc-workspace .lc button.lc-show{width:100%}
  .pcc-workspace .lc.lib :is(button,a.ws-view){min-height:44px}
  .pcc-workspace .lc .lib-filter button{min-height:44px;padding-inline:15px}
- .pcc-workspace .lc .lib-tools input{flex-basis:100%;min-height:44px}.lc .lib-tools button{flex:1 1 40%}
+ .pcc-workspace .lc .lib-tools input{flex-basis:100%;min-height:44px}.lc .lib-tools :is(button,a){flex:1 1 40%}
  .pcc-workspace .lc-sources a{min-height:44px;padding:12px 0}
  .lc-source{grid-template-columns:minmax(0,1fr) 44px;padding-bottom:10px;border-bottom:1px solid var(--border)}.lc-source label:first-child{grid-column:1/-1}
  .lc-form .lib-actions button{flex:1 1 40%}.lc-form .lib-actions span{flex:1 1 100%}

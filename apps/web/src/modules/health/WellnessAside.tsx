@@ -1,8 +1,9 @@
 // Whose records these are, and the five facts that stay in view while the graphs scroll. On a
 // wide window they stand in the empty margins; elsewhere they share one line at the top.
-import React,{useEffect,useState,type ReactNode,type RefObject} from 'react';
+import React,{useEffect,useState,type CSSProperties,type ReactNode,type RefObject} from 'react';
 import type {WellnessDay,WellnessProfile} from '../../../../api/src/modules/health/wellness';
 import {HomeIcon} from '../workspace/HomeIcon';
+import {greetingEms} from '../workspace/sky-model';
 import {sideFacts,type SideFact} from './wellness-facts';
 import {StreakSign} from './StepStreaks';
 import {Level} from './WellnessVitals';
@@ -30,6 +31,8 @@ function SideFacts({facts,setupHref}:{facts:readonly SideFact[];setupHref:string
  const streaks=streakHeading(facts);
  return <dl aria-label="At a glance">{facts.map(fact=><FactBox key={fact.kind} fact={fact} heading={headingOf(fact.kind,streaks)} setupHref={setupHref}/>)}</dl>;
 }
+// The greeting's estimate is up to a tenth too wide, which would make a name smaller than it needs to be.
+const nameEms=(name:string)=>greetingEms(name)*.95;
 // `people` is the profile switch. The name takes its place once it has scrolled away. `days` is
 // null where only the name is shown.
 export function WellnessAside({profile,days,today,setupHref,people}:{profile:WellnessProfile;days:readonly WellnessDay[]|null;today:string;setupHref:string;people:RefObject<HTMLDivElement|null>}){
@@ -45,7 +48,7 @@ export function WellnessAside({profile,days,today,setupHref,people}:{profile:Wel
   choice?.querySelector<HTMLElement>('[aria-current=true]')?.focus({preventScroll:true});choice?.scrollIntoView({block:'center',behavior:calm?'auto':'smooth'});
  };
  return <div className="wellness-side" data-past={past}><div className="wellness-side-line">
-  <button type="button" className="wellness-quiet wellness-side-name" onClick={back}><span>{profile.name}</span><span className="wellness-hidden">, back to the profile choice</span><HomeIcon name="arrow"/></button>
+  <button type="button" className="wellness-quiet wellness-side-name" style={{'--name-ems':nameEms(profile.name)} as CSSProperties} onClick={back}><span>{profile.name}</span><span className="wellness-hidden">, back to the profile choice</span><HomeIcon name="arrow"/></button>
   {days&&<SideFacts facts={sideFacts(days,profile,today)} setupHref={setupHref}/>}
  </div></div>;
 }
