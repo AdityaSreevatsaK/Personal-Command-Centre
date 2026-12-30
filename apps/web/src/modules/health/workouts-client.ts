@@ -3,7 +3,7 @@
 import {opaque,revision} from '../../../../api/src/modules/health/domain';
 import {commandBytes,exact,monthOf,WELLNESS_PATH} from '../../../../api/src/modules/health/wellness';
 import {bySessionDate,decodeExercise,decodePlan,decodeSession,decodeStairs,doneSets,validExerciseId,validMonth,WORKOUT_LIMITS,type Exercise,type PictureStamp,type Saved,type Session,type StairDay,type WaitingPictures,type WaitingPlan,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../../../../api/src/modules/health/workouts';
-import {dailyMark,decodeReadDaily,isExtra} from '../../../../api/src/modules/health/workout-daily';
+import {dailyMark,decodeReadDaily,isExtra,usualMinutesOn} from '../../../../api/src/modules/health/workout-daily';
 import {nameNow} from '../../../../api/src/modules/health/workout-names';
 import {decodeReadStep} from '../../../../api/src/modules/health/workout-step';
 import {featureTransport,readData,type FeatureSession} from '../workspace/feature-read';
@@ -12,7 +12,7 @@ import {setUnsaved} from '../../core/unsaved-work';
 import {createWellnessSend,decodeReceipt,type WellnessClient} from './wellness-client';
 import {finishedWork} from './workout-course';
 import type {Burnt} from './day-energy';
-import {restated,withEnergy,workoutDays,type Body} from './workout-energy';
+import {restated,withEnergy,workoutDays,type Body,type Usual} from './workout-energy';
 import {withPlainTexts} from './workout-model';
 import {createPictures,type PicturesClient} from './workout-pictures';
 import {createKeeper,type Answer,type Keeper,type KeeperPort,type Version} from './workout-keeper';
@@ -173,6 +173,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
  let send=sender(instanceKey);
  const sessions=new Map<string,Held<SessionKeeper>>(),replaced=new Map<string,number>(),leaving=new Set<string>(),climbs=new Map<string,Held<StairKeeper>>(),circuits=new Map<string,Timer>(),bodies=new Map<string,(date:string)=>Body|null>(),hurting=new Map<string,string>();
  const body=(profileId:string,date:string)=>bodies.get(profileId)?.(date);
+ const usual=(profileId:string,session:Session):Usual=>{const read=known.get(profileId);return read?.state==='ready'?usualMinutesOn(read.daily?.spans??[],session):undefined;};
  const get=(profileId:string,suffix:string,signal:AbortSignal)=>readData(read,WELLNESS_PATH+'/'+profileId+'/workouts'+suffix,signal);
  // A few at a time, and no more after one that failed.
  async function inTurn(all:readonly string[],one:(item:string,place:number)=>Promise<void>):Promise<void>{
@@ -324,14 +325,14 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
    // Every end and every correction comes through here, so the calories always belong to what is saved, and no
    // text can be there that the server refuses.
    // Those of an end that still waits to be saved count too, because the weight is forgotten when the workspace closes.
-   const change=(next:Session|null,pause?:number)=>{const {data:now,stored}=own.getSnapshot();own.change(next&&next!==stored.data?withEnergy(withPlainTexts(next),body(profileId,next.date),now?.energy?now:stored.data):next,pause);};
+   const change=(next:Session|null,pause?:number)=>{const {data:now,stored}=own.getSnapshot();own.change(next&&next!==stored.data?withEnergy(withPlainTexts(next),body(profileId,next.date),now?.energy?now:stored.data,usual(profileId,next)):next,pause);};
    return Object.freeze({...own,change,get id(){return id;},opening,profileId,auto,name:data.name,date:data.date});
   });
  }
  // By a workout as it is shown, the one that is stored.
  const asStored=new WeakMap<Session,Session>();
  function asShown(entry:Saved<Session>,profileId:string):Saved<Session>{
-  const read=known.get(profileId),name=read?.state==='ready'&&nameNow(read.plan?.data,entry.data.templateId)||entry.data.name,counted=restated(entry.data,body(profileId,entry.data.date)),data=name===counted.name?counted:{...counted,name};if(data===entry.data)return entry;
+  const read=known.get(profileId),name=read?.state==='ready'&&nameNow(read.plan?.data,entry.data.templateId)||entry.data.name,counted=restated(entry.data,body(profileId,entry.data.date),usual(profileId,entry.data)),data=name===counted.name?counted:{...counted,name};if(data===entry.data)return entry;
   asStored.set(data,entry.data);return {...entry,data};
  }
  function current(found:MonthsRead):MonthsRead{
@@ -354,13 +355,13 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
  function burnt(profileId:string,from:string,to:string):Burnt|null{
   const found=past(profileId,from,to),base=known.get(profileId);if(!found||base?.state!=='ready')return null;
   const plan=base.plan?.data??null,spans=base.daily?.spans??[],mark=dailyMark(spans);
-  return {days:workoutDays(found,date=>body(profileId,date),session=>isExtra(spans,plan,session)?session.name:null),marked:mark&&nameNow(plan,mark.templateId)};
+  return {days:workoutDays(found,date=>body(profileId,date),session=>isExtra(spans,plan,session)?session.name:null,session=>usual(profileId,session)),marked:mark&&nameNow(plan,mark.templateId)};
  }
  const stop=session.subscribe(follow);
  const show=(next:Opened|null)=>{opened=next;rememberLogged(next?.keeper.auto?next.keeper.id:null);changed();};
  return Object.freeze({serves:(view:string)=>key===view,getSnapshot:store.getSnapshot,subscribe:store.subscribe,pictures:pictures.client,load,latest:(profileId:string)=>known.get(profileId)??null,
   open(profileId:string,start:Saved<Session>|Session,auto:boolean,finish=false){const keeper=sessionKeeper(profileId,start,auto);show({keeper,finish});return keeper;},
-  complete(profileId:string,session:Session){const keeper=sessionKeeper(profileId,withEnergy(session,body(profileId,session.date),null),true,true);keeper.save();return keeper;},
+  complete(profileId:string,session:Session){const keeper=sessionKeeper(profileId,withEnergy(session,body(profileId,session.date),null,usual(profileId,session)),true,true);keeper.save();return keeper;},
   correct(profileId:string,entry:Saved<Session>,fix:(session:Session)=>Session){const keeper=sessionKeeper(profileId,entry,false),{data}=keeper.getSnapshot();if(keeper.unsaved()||!data)return;keeper.change(fix(data));keeper.save();},
   reopen(keeper:SessionKeeper){show({keeper,finish:false});},
   lastLogged(){try{return sessionStorage.getItem(LOGGING);}catch{return null;}},
