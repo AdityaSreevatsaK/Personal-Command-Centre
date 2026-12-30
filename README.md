@@ -2,7 +2,7 @@
 
 A modular, private-by-design personal workspace: a daily briefing, personal organisation, health and analytics, and an application gateway. Source is public; authorised access and personal data must remain private. The design target is zero incremental cost, desktop-browser first, with responsive navigation.
 
-**Current delivery (21 December 2026):** authenticated Cloudflare Pages production is active, with protected personalised homepage release `c5a331e9` verified in [deployment run 50851221867](https://github.com/AdityaSreevatsaK/Personal-Command-Centre/actions/runs/50851221867). The previous Worker remains disabled. Ordinary planner, application directory, derived reminders and cached public news use separately admitted policies; signed owner acceptance of this newest release remains distinct from synthetic CI. Sensitive wellness/medical data, email delivery, public AI and scheduled acquisition are not authorised merely by this deployment. See the dated state and exact operational gates.
+**Current delivery (30 December 2026):** the app is live on Cloudflare Pages behind sign-in, last deployed and checked in [run 52602524604](https://github.com/AdityaSreevatsaK/Taiyou-Home/actions/runs/52602524604): homepage, planner, applications, news, festivals, calendar, notes and prompts, bills, outings, and Wellness with workouts. Private records are encrypted before they are stored, and an encrypted backup runs every day. The automatic checks use invented data; they do not show that the signed-in pages work on the live site. Email, public AI and the four-hour news schedule are not switched on. See the [dated state](docs/PROJECT-STATE.md).
 
 ## Start here
 

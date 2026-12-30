@@ -56,7 +56,7 @@ Then get the code. This replaces the folder `code` if there is one, so that you 
   Set-Location $private
   if (Test-Path $code) { Remove-Item -Recurse -Force $code }
   if (!$?) { throw $stop }
-  git clone -c core.autocrlf=false -c core.eol=lf https://github.com/AdityaSreevatsaK/Personal-Command-Centre.git $code
+  git clone -c core.autocrlf=false -c core.eol=lf https://github.com/AdityaSreevatsaK/Taiyou-Home.git $code
   if (!$?) { throw $stop }
   Set-Location $code
   npm.cmd ci --ignore-scripts
@@ -271,7 +271,7 @@ You need a backup file, the recovery key, `PCC_PRIVATE_DATA_KEY` and your Huggin
    ```powershell
    $release = "$private\release"
    & {
-     git clone -c core.autocrlf=false -c core.eol=lf --branch release-pilot-verified https://github.com/AdityaSreevatsaK/Personal-Command-Centre.git $release
+     git clone -c core.autocrlf=false -c core.eol=lf --branch release-pilot-verified https://github.com/AdityaSreevatsaK/Taiyou-Home.git $release
      if (!$?) { throw $stop }
      Set-Location $release
      npm.cmd ci --ignore-scripts
