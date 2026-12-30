@@ -3,7 +3,7 @@
 import type {ApplicationContext,ModuleHandler} from '../../core/application';
 import {emptyBody} from '../../core/empty-body';
 import {createPrivateRecordStore,type RecordStamp,type RecordWrite} from '../../core/private-record-store';
-import {OUTINGS_PATH,OUTING_LIMITS,outingContent} from '../../../../../packages/shared-core/outings';
+import {OUTINGS_PATH,OUTING_LIMITS,savedOuting} from '../../../../../packages/shared-core/outings';
 import {parseIfMatch,type ErrorCode} from '../../../../../packages/shared-core/contracts';
 import {isLibraryId,isWriteKey} from '../../../../../packages/shared-core/private-library';
 import {answer,BadInput,body,fail,ok,REQUEST_MS,type LibraryPort} from './library-route';
@@ -14,13 +14,13 @@ async function command(r:Request,target:string|undefined):Promise<RecordWrite|Er
  const key=r.headers.get('Idempotency-Key');if(!isWriteKey(key))return 'INVALID_INPUT';
  if(target===undefined){
   if(r.headers.has('If-Match'))return 'INVALID_INPUT';
-  const {id,content}=await body(r,['id','content'],OUTING_LIMITS.requestBytes),value=outingContent(content);
+  const {id,content}=await body(r,['id','content'],OUTING_LIMITS.requestBytes),value=savedOuting(content);
   return isLibraryId(id)&&value?{op:'create',kind,id,key,value}:'INVALID_INPUT';
  }
  const match=parseIfMatch(r.headers.get('If-Match'));if(!match.ok)return match.code;
  const expected=match.revision;if(expected>=Number.MAX_SAFE_INTEGER)return 'INVALID_INPUT';
  if(r.method==='DELETE')return await emptyBody(r)?{op:'delete',kind,id:target,key,expected}:'INVALID_INPUT';
- const value=outingContent((await body(r,['content'],OUTING_LIMITS.requestBytes)).content);
+ const value=savedOuting((await body(r,['content'],OUTING_LIMITS.requestBytes)).content);
  return value?{op:'replace',kind,id:target,key,expected,value}:'INVALID_INPUT';
 }
 // Null for anything but the start and end of one part of the list.
@@ -45,7 +45,7 @@ export function createOutingsRoute(port:LibraryPort|null,current:(r:Request,c:Ap
     return await answer(store,c,deadline,async()=>{
      const page=await store.list(c,kind,after,deadline,until);
      // A record that opens but is not an outing this release knows is reported, not guessed at.
-     const items=page.items.map(({id,revision,value})=>({id,revision,content:value===null?null:outingContent(value)}));
+     const items=page.items.map(({id,revision,value})=>({id,revision,content:value===null?null:savedOuting(value)}));
      return ok({available:true,items,nextCursor:page.nextCursor,marks:after===null&&page.nextCursor!==null?await store.marks(c,kind,deadline):[]});
     });
    }
