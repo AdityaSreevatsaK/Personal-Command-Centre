@@ -1,4 +1,4 @@
-import {daysBetween,isFullDate,isOutingDate,OUTING_LIMITS,outingContent,type MoneyRow,type Outing,type OutingAgain,type OutingItem,type OutingKind,type OutingPlace} from '../../../../../packages/shared-core/outings';
+import {daysBetween,isFullDate,isOutingDate,OUTING_LIMITS,outingContent,parseQuantity,type MoneyRow,type Outing,type OutingAgain,type OutingItem,type OutingKind,type OutingPlace} from '../../../../../packages/shared-core/outings';
 import {addDays} from '../../../../../packages/shared-core/bills';
 import {parseAmount,plural,rupees} from '../bills/bills-model';
 // What the Outings page works out from the saved outings, and its form. No request is made here.
@@ -6,6 +6,9 @@ export const KINDS:Readonly<Record<OutingKind,string>>={day:'Day out',trip:'Trip
 export const AGAIN:Readonly<Record<OutingAgain,string>>={yes:'Yes',maybe:'Maybe',no:'No'};
 export const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'] as const;
 export const SUGGESTED=['Stayed at','Travelled by','Ate at','Booked with','Distance'] as const;
+// Offered beside a quantity. Any other can be typed.
+export const UNITS=['g','kg','ml','litre','piece','packet','plate','night','hour','km'] as const;
+export const quantityText=({quantity,unit}:Readonly<{quantity:number|string|null;unit:string}>)=>[quantity,unit].filter(Boolean).join(' ');
 export type SavedOuting=OutingItem&Readonly<{content:Outing}>;
 export const isReadable=(item:OutingItem):item is SavedOuting=>item.content!==null;
 
@@ -106,14 +109,14 @@ export function emptyDays(span:Span,rows:readonly Pick<MoneyRow,'date'>[],most=3
 export type Precision='day'|'month'|'year';
 export type PlaceField=OutingPlace&Readonly<{key:number}>;
 export type DetailField=Readonly<{key:number;label:string;value:string}>;
-export type MoneyField=Readonly<{key:number;date:string;item:string;quantity:string;amount:string;note:string}>;
+export type MoneyField=Readonly<{key:number;date:string;item:string;quantity:string;unit:string;amount:string;note:string}>;
 export type OutingForm=Readonly<{title:string;precision:Precision;date:string;month:string;year:string;kind:OutingKind;end:string;who:string;again:OutingAgain|'';note:string;places:readonly PlaceField[];details:readonly DetailField[];money:readonly MoneyField[]}>;
 const pad=(month:number)=>String(month).padStart(2,'0');
 const blank={title:'',kind:'day',end:'',who:'',again:'',note:'',places:[],details:[],money:[]} as const;
 export const newForm=(today:string):OutingForm=>({...blank,precision:'day',date:today,month:today.slice(5,7),year:yearOf(today)});
 // The next one of several: only what was said about the date stays.
 export const followingForm=({precision,date,month,year}:OutingForm):OutingForm=>({...blank,precision,date,month,year});
-export const formOf=(e:Outing):OutingForm=>({title:e.title,precision:isFullDate(e.date)?'day':e.date.length>4?'month':'year',date:isFullDate(e.date)?e.date:'',month:e.date.slice(5,7),year:yearOf(e.date),kind:e.kind,end:e.end??'',who:e.who,again:e.again??'',note:e.note,places:e.places.map((p,key)=>({...p,key})),details:e.details.map((d,key)=>({...d,key})),money:e.money.map(({date,item,quantity,paise,note},key)=>({key,date:date??'',item,quantity,amount:paise===null?'':rupees(paise).replace('₹',''),note}))});
+export const formOf=(e:Outing):OutingForm=>({title:e.title,precision:isFullDate(e.date)?'day':e.date.length>4?'month':'year',date:isFullDate(e.date)?e.date:'',month:e.date.slice(5,7),year:yearOf(e.date),kind:e.kind,end:e.end??'',who:e.who,again:e.again??'',note:e.note,places:e.places.map((p,key)=>({...p,key})),details:e.details.map((d,key)=>({...d,key})),money:e.money.map(({date,item,quantity,unit,paise,note},key)=>({key,date:date??'',item,quantity:quantity===null?'':String(quantity),unit,amount:paise===null?'':rupees(paise).replace('₹',''),note}))});
 export const nextKey=(rows:readonly Readonly<{key:number}>[])=>rows.reduce((top,{key})=>Math.max(top,key+1),0);
 // Changing how much is known carries over what both forms share and leaves the rest to be chosen.
 export function withPrecision(form:OutingForm,precision:Precision):OutingForm{
@@ -141,15 +144,22 @@ function amountOf(typed:string):number|null|undefined{
 // The rows of the form as groupMoney and moneyTotal take them. What is not a date or an amount yet counts as not known.
 export const typedMoney=(rows:readonly MoneyField[]):readonly (Omit<MoneyField,'date'>&Pick<MoneyRow,'date'|'paise'>)[]=>rows.map(row=>({...row,date:isOutingDate(row.date)&&isFullDate(row.date)?row.date:null,paise:amountOf(row.amount)??null}));
 // A new row has its date filled in, so a row with only a date is still an empty one.
-export const isFilled=({item,quantity,amount,note}:Omit<MoneyField,'key'|'date'>)=>[item,quantity,amount,note].some(text=>text.trim());
+export const isFilled=({item,quantity,unit,amount,note}:Omit<MoneyField,'key'|'date'>)=>[item,quantity,unit,amount,note].some(text=>text.trim());
 // The row to put in at this place. Its date is the one of the row before it, or else of the outing.
 export function newMoneyRow(form:OutingForm,at=form.money.length):MoneyField{
  const date=form.money[at-1]?.date||(form.precision==='day'?formDate(form)??'':'');
- return {key:nextKey(form.money),date,item:'',quantity:'',amount:'',note:''};
+ return {key:nextKey(form.money),date,item:'',quantity:'',unit:'',amount:'',note:''};
 }
 export function moveRow<T>(rows:readonly T[],from:number,to:number):readonly T[]{
  if(to<0||to>=rows.length)return rows;
  const next=[...rows],[row]=next.splice(from,1);next.splice(to,0,row!);return next;
+}
+// One place up or down among the rows of the same date. They can lie apart, because the form keeps all days in
+// one list. at and of: where the row then is within its date, from 1.
+export function moveMoney(rows:readonly MoneyField[],key:number,step:-1|1):Readonly<{money:readonly MoneyField[];at:number;of:number}>{
+ const dated=typedMoney(rows),{date}=dated.find(row=>row.key===key)!,same=dated.flatMap((row,i)=>row.date===date?[i]:[]);
+ const from=same.findIndex(i=>dated[i]!.key===key),to=Math.min(Math.max(from+step,0),same.length-1);
+ return {money:moveRow(rows,same[from]!,same[to]!),at:to+1,of:same.length};
 }
 const line=(text:string)=>text.replace(/[\p{Cc}\p{Cs}\s]+/gu,' ').trim();
 const lines=(text:string)=>text.replace(/\r\n?/g,'\n').replace(/[^\P{Cc}\n]|\p{Cs}/gu,' ').trim();
@@ -164,10 +174,11 @@ export function readForm(form:OutingForm,today:string):Readonly<{outing:Outing|n
  const end=form.precision==='day'&&form.end?form.end:null;
  if(end!==null&&date!==null&&(!isOutingDate(end)||end<date))errors.set('out-end','The last day can’t be before the date.');
  else if(end!==null&&date!==null&&daysBetween(date,end)>=OUTING_LIMITS.days)errors.set('out-end','An outing can last up to '+OUTING_LIMITS.days+' days.');
- const money=form.money.filter(isFilled).map(m=>({key:m.key,date:m.date||null,item:line(m.item),quantity:line(m.quantity),typed:m.amount.trim(),note:line(m.note)})).map(({typed,...m})=>({...m,paise:amountOf(typed)}));
+ const money=form.money.filter(isFilled).map(m=>({key:m.key,date:m.date||null,item:line(m.item),typed:line(m.quantity),unit:line(m.unit),paise:amountOf(m.amount),note:line(m.note)})).map(m=>({...m,quantity:parseQuantity(m.typed)}));
  for(const m of money){
   if(m.date!==null&&!(isOutingDate(m.date)&&isFullDate(m.date)))errors.set('out-money-date-'+m.key,'Choose a date from '+firstYear+' to '+lastYear+', or leave it empty.');
   if(!m.item)errors.set('out-money-item-'+m.key,'Say what this was for, or remove it.');
+  if(m.typed&&m.quantity===null)errors.set('out-money-quantity-'+m.key,'Enter a number above 0, like 1.5.');
   if(m.paise===undefined)errors.set('out-money-amount-'+m.key,'Enter an amount, for example 1,250.');
  }
  const places=form.places.map(p=>({key:p.key,name:line(p.name),note:line(p.note)})).filter(p=>p.name||p.note);
@@ -175,7 +186,7 @@ export function readForm(form:OutingForm,today:string):Readonly<{outing:Outing|n
  const details=form.details.map(d=>({key:d.key,label:line(d.label),value:line(d.value)})).filter(d=>d.label||d.value);
  for(const d of details)if(!d.label)errors.set('out-label-'+d.key,'Say what this is, or remove it.');else if(!d.value)errors.set('out-value-'+d.key,'Fill this in, or remove it.');
  if(errors.size>0||date===null)return {outing:null,errors};
- const outing=outingContent({v:2,title,kind:form.kind,date,end:end!==null&&end>date?end:null,who:line(form.who),again:isAhead(date,today)?null:form.again||null,note:lines(form.note),places:places.map(({name,note})=>({name,note})),details:details.map(({label,value})=>({label,value})),money:money.map(({date,item,quantity,paise,note})=>({date,item,quantity,paise,note}))});
+ const outing=outingContent({v:3,title,kind:form.kind,date,end:end!==null&&end>date?end:null,who:line(form.who),again:isAhead(date,today)?null:form.again||null,note:lines(form.note),places:places.map(({name,note})=>({name,note})),details:details.map(({label,value})=>({label,value})),money:money.map(({date,item,quantity,unit,paise,note})=>({date,item,quantity,unit,paise,note}))});
  if(!outing)errors.set('out-title','That can’t be saved. Check the details and try again.');
  else if(new TextEncoder().encode(JSON.stringify(outing)).length>OUTING_LIMITS.contentBytes){errors.set('out-title','This is more than one outing can hold. Shorten some notes, or remove some rows.');return {outing:null,errors};}
  return {outing,errors};
