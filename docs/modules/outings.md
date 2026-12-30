@@ -19,6 +19,17 @@ Owner-only page at `/outings`. Signing in is enough. Live since 30 December 2026
 - A save that takes long, was refused or has no answer is said at the top of the page and stays until it is dealt with. On other pages it shows an amber toast with "Open Outings". "Not found" is said only from 30 seconds after the answer was given up.
 - Only one form is open at a time, and leaving with unsaved typing asks first.
 
+## Without a connection
+
+The page can be read, not changed, from a copy on the device. See [who can read it and when it is cleared](../security/BOUNDARIES.md).
+
+- Opening Outings with a connection saves the copy, and so does every change that the server has confirmed. The server's answer always replaces it. A device on which Outings has not been opened since the last sign-out has none, and the copy is as old as the last visit to this page on that device.
+- Opened without a connection, the app offers "Open your outings", and `/outings` shows them at once. The page says "Offline" and, for example, "Saved copy from 30 Dec, 18:40". Search, years, the money table and everything else to read work as usual. Add, edit and delete are off, and the page says why. The other pages say that they need a connection.
+- In an app that is already open, an Outings page that was loaded stays, with the same buttons off. One that was not loaded yet shows the copy until the connection is back.
+- The parts are `outings-copy.ts` (the rules), `copy-store.ts` (the browser database), `outings-keeper.ts` (when to save and clear) and `SavedOutings.tsx` in `apps/web/src/offline/`.
+- The database `taiyou-device`, version 1, has a store `state` with one record (whose copy, the session, the times) and a store `outings` with `id`, `revision` and the content as it was saved. Changes that wait to be sent can get a store of their own in version 2. This release opens whatever version is there and empties every store when it clears.
+- A record that is damaged or of a later version is counted as one that can't be opened, and the others are shown. A copy above 20 MB is not saved, and the one before it stays with its date. If the browser refuses, loses or clears its storage, there is no copy and everything else works.
+
 ## Storage
 
 One encrypted record for each outing in `page_record`, kind `outing`: see [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server). The content has a version, `v`, so that a field can be added without a migration. An older release shows an outing with a newer version as one it can't open, and leaves it alone.
