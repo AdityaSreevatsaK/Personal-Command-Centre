@@ -90,3 +90,27 @@ test('search says that the words are in the answer, and room is counted before a
  a.deepEqual([find('what'),find('HIDDEN sql'),find('python'),find('hidden','Python'),find('absent')],[[[1,false],[2,false]],[[1,true]],[[2,false]],[],[]]);
  const large=Array.from({length:130},(_,n)=>item(n,{more:'x'.repeat(12000)}));a.match(model.noRoom(large,[question('x')]),/backup/);a.equal(model.noRoom(large,[question('x')],id(1)),null,'a smaller version still fits');a.match(model.noRoom(Array(1000).fill(items[0]),[question('x')]),/room for 1,000/);
 });
+test('practice shows every question once before any again, and a new shuffle does not start with the last one',()=>{
+ const {newRound,fitRound,nextOf,previousOf,shuffledAgain}=require('../.build/apps/web/src/modules/learning/learning-practice'),ids=Array.from({length:12},(_,i)=>'q'+i),all=()=>true;
+ const play=(round,view)=>{const seen=[];while(round.now!==null){seen.push(round.now);round=nextOf(round,view);}return {seen,round};},firsts=new Map();
+ for(let n=0;n<600;n++){
+  const {seen,round}=play(fitRound(newRound,ids,all),all);a.deepEqual([...seen].sort(),[...ids].sort());firsts.set(seen[0],(firsts.get(seen[0])??0)+1);a.equal(previousOf(round,all).now,seen.at(-1));
+  const again=play(shuffledAgain(round,all),all);a.deepEqual([...again.seen].sort(),[...ids].sort());a.notEqual(again.seen[0],seen.at(-1));
+  // Two topics of which only one is gone through again: the rule holds within it.
+  const pair=id=>id==='q0'||id==='q1',one=play(fitRound(newRound,ids,pair),pair);a.equal(one.seen.length,2);a.notEqual(shuffledAgain(one.round,pair).now,one.seen[1]);
+ }
+ // A fair shuffle starts with each of the 12 about 50 times in 600.
+ a.equal(firsts.size,12);for(const n of firsts.values())a.ok(n>15&&n<100,String(n));
+ const only=play(fitRound(newRound,['q0'],all),all).round;a.equal(shuffledAgain(only,all).now,'q0');
+});
+test('choosing other topics, and questions that come or go during practice, never repeat or lose one',()=>{
+ const {newRound,fitRound,nextOf,placeOf}=require('../.build/apps/web/src/modules/learning/learning-practice'),ids=Array.from({length:10},(_,i)=>'q'+i),all=()=>true,even=id=>Number(id.slice(1))%2===0;
+ for(let n=0;n<200;n++){
+  let round=fitRound(newRound,ids,all);const seen=[round.now],go=view=>{round=nextOf(round,view);if(round.now)seen.push(round.now);};go(all);go(all);
+  const before=round.now;round=fitRound(round,ids,even);a.ok(round.now===null||even(round.now));if(round.now!==null&&round.now!==before)seen.push(round.now);a.equal(placeOf(round,even).total,5);a.equal(fitRound(round,ids,even),round);
+  while(round.now!==null)go(even);a.deepEqual(placeOf(round,even),{at:5,total:5});
+  // Back to all topics, with q9 deleted and q10 added: what is left follows, each once.
+  const now=[...ids.slice(0,9),'q10'];round=fitRound(round,now,all);if(round.now)seen.push(round.now);while(round.now!==null)go(all);
+  a.equal(new Set(seen).size,seen.length);a.deepEqual(seen.filter(id=>id!=='q9').sort(),[...now].sort());
+ }
+});

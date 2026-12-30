@@ -6,12 +6,23 @@ Owner-only page at `/learning`: your own questions and answers to study. Signing
 
 - A question needs a topic and a question. The short answer can come later: until then the card says "No answer yet". More detail and up to ten sources are optional, and more detail needs a short answer first.
 - Answers stay hidden until "Show answer". "Show more detail" opens the rest, and "Hide all answers" closes everything.
-- Topics are free text, with those in use offered. The list can be narrowed to one topic.
+- Topics are free text, with those in use offered. The list can be narrowed to one topic, with buttons for up to ten topics and a drop-down list for more.
 - Search covers questions, topics, answers and detail, in the browser. When the words are only in the answer, the card says so without showing it.
 - Text can use the same formatting as Notes, and HTML is shown as typed. A source must be an http or https address. It opens in a new tab.
 - Deleting asks first. There is no Undo.
 - A failed or refused save keeps what was typed. After a lost reply the page asks whether the save happened and does not send it again by itself. If the question was changed elsewhere, you choose which version to keep.
-- Practice rounds are not built.
+
+## Practice
+
+"Practice" opens `/learning/practice`: one question at a time, in random order, with the answer hidden until it is asked for.
+
+- Every question comes once before any comes again. After the last one, "Shuffle again" starts a new order that does not begin with the question that came last.
+- "Topics" limits practice to one or more topics. Questions already seen do not come again when the choice changes. Questions added or deleted meanwhile are taken into account.
+- A question without an answer says so and offers "Add answer", which leads back to the same question.
+- Keys: Enter shows the answer, then the detail. The right and left arrows go to the next and the previous question.
+- Nothing is stored or marked. The round goes on after a look at another page, and is gone when the page is reloaded.
+
+The order is worked out in `apps/web/src/modules/learning/learning-practice.ts`.
 
 ## Adding many at once
 
@@ -46,7 +57,7 @@ The rules and the example in the app are in `apps/web/src/modules/learning/learn
 
 ## Storage
 
-One encrypted record for each question in `page_record`, kind `learning`, with its own derived key: see [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server). The content has a version, `v`, so that a field can be added without a migration. Marks from practising should be a small record of their own.
+One encrypted record for each question in `page_record`, kind `learning`, with its own derived key: see [security boundaries](../security/BOUNDARIES.md#private-records-encrypted-by-the-server). The content has a version, `v`, so that a field can be added without a migration. Practice stores nothing. If marks are ever added, they should be a small record of their own.
 
 There is room for 1,000 questions of up to 32 KB each, and 1.5 MB together. The total keeps the nightly backup below its 7 MB limit. The page enforces the total; the Worker enforces the other two.
 
