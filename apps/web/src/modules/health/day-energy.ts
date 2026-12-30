@@ -1,28 +1,32 @@
 // The calories of a day: its walking, worked out here, and its workouts (workout-energy.ts). The workout that is done
-// every day beside the planned one is a part of its own. All of it is an estimate that is meant to be too low rather than
-// too high, and only what is above rest. Pure functions.
+// every day beside the planned one is a part of its own. All of it is an estimate, only of what is above rest. Pure functions.
 //
-// Walking. The steps of a day at an ordinary 100 a minute give its minutes. People who walk at that pace use about 3 MET
-// (CADENCE-Adults, 21 to 60 years). 2.8 MET count here, that of slow walking in the 2024 Adult Compendium of Physical
-// Activities (17152), less the 1 MET that the body uses at rest. kcal = 1.8 x weight x hours, rounded once, at the end.
-// That is already on the low side: 1.8 MET at 100 steps a minute give 0.0003 kcal per kg and step, and the usual formula
-// for level walking (ACSM: 0.1 ml of oxygen per kg and metre above rest, about 0.5 kcal per kg and km) gives 0.00035 at
-// an ordinary step of 0.7 m. By that formula the cost above rest follows the distance and not the pace, so walking slowly
-// is no reason to count less, and 0.0003 already allows for steps of only 0.6 m. The weight is the latest one of
-// the 90 days up to that day and counts as it does for a workout. Without one there is no estimate, which is not zero.
+// Walking. A day has only one number of steps, which mixes errands with walks. So the steps count in bands (`BANDS`):
+//   1 to 5,000       2.5 MET at 100 steps a minute, everyday steps
+//   5,001 to 8,000   3 MET at 100 a minute, an ordinary walk
+//   above 8,000      4 MET at 120 a minute, a fast walk
+// each less the 1 MET that the body uses at rest: kcal = (MET - 1) x weight x hours, rounded once, at the end. The bands go
+// by the steps of each single day, never by an average. People use about 3 MET at 100 steps a minute and about 5 at 120
+// (CADENCE-Adults, 21 to 40 years), so no band is above what its pace takes. Where a band begins is an assumption. The
+// weight is the latest one of the 90 days up to that day and counts as it does for a workout. Without one there is no
+// estimate, which is not zero.
 //
 // The steps made in a finished workout are among those of the day too. So that they never count twice, 100 steps are
 // taken off for each minute that counts in the parts where one steps about, and in all of the workout for every day
-// (`stepsWithin` in workout-energy.ts). A workout can have less effort than the walking taken off for it, so what each
-// one takes off is never more than what it adds itself, and one without a number takes nothing off: adding a workout
-// never lowers the total of a day, whatever else was done. Walking is never below zero.
+// (`stepsWithin` in workout-energy.ts). They come off the top of the day's steps, and the bands apply to those that are left.
+// A workout can have less effort than the walking taken off for it, so its own calories come off instead where those are
+// less, and one without a number takes nothing off: adding a workout never lowers the total of a day, whatever else was
+// done, and their order changes nothing. Walking is never below zero.
 //
-// Limits: it knows neither the pace, the slope, the load nor the length of a step, so it is no measurement. Movement
+// Limits: it sees only the total of a day. A fast walk on a day with few steps counts too low, and many errands on one day
+// count too high. It knows neither the pace, the slope, the load nor the length of a step, so it is no measurement. Movement
 // without steps is not counted, and steps that a workout did not make are taken off as well.
 import type {WellnessDay} from '../../../../api/src/modules/health/wellness';
 import {addDays,rangeStart,slotsOf,type Series,type WellnessRange} from './wellness-series';
 export const STEPS_A_MINUTE=100;
-const WALKING_MET=2.8,WEIGHT_DAYS=90;
+const WEIGHT_DAYS=90;
+// The dearest band first: each begins above `from` steps, and its pace is in steps a minute.
+const BANDS=[{from:8000,met:4,pace:120},{from:5000,met:3,pace:100},{from:0,met:2.5,pace:100}] as const;
 export type Body=Readonly<{kg:number;heightCm:number|null}>;
 // The latest weight on or before a day, unless it is older than 90 days. The days are gone through once, so that
 // years of them can be asked about.
@@ -43,10 +47,21 @@ export function countedKg({kg,heightCm}:Body):number{
 export const kcalText=(kcal:number)=>kcal.toLocaleString('en-GB')+' kcal';
 // The steps of one finished workout and the calories that it adds, 0 when it has no number.
 export type Within=Readonly<{steps:number;kcal:number}>;
-const stepsKcal=(steps:number,body:Body)=>steps/STEPS_A_MINUTE/60*(WALKING_MET-1)*countedKg(body);
-// The walking of a day beside its workouts, not rounded yet. Null when the weight is not known.
-export const walkingKcal=(steps:number,within:readonly Within[],body:Body|null):number|null=>
- body&&Math.max(0,within.reduce((left,workout)=>left-Math.min(stepsKcal(workout.steps,body),workout.kcal),stepsKcal(steps,body)));
+function stepsKcal(steps:number,body:Body):number{
+ let left=steps,effort=0;
+ for(const {from,met,pace} of BANDS){const inside=Math.max(0,left-from);effort+=inside*(met-1)/pace;left-=inside;}
+ return effort/60*countedKg(body);
+}
+// The walking of a day beside its workouts, not rounded yet. Null when the weight is not known. Each workout takes off either
+// its steps, from the top of the day, or its own calories, whichever choice for all of them leaves the most walking. The more
+// calories a workout has for its steps, the sooner its steps are the choice, so in that order one pass finds the best.
+export function walkingKcal(steps:number,within:readonly Within[],body:Body|null):number|null{
+ if(!body)return null;
+ const counted=within.filter(workout=>workout.steps>0&&workout.kcal>0).sort((a,b)=>b.kcal*a.steps-a.kcal*b.steps);
+ let left=steps,own=counted.reduce((sum,{kcal})=>sum+kcal,0),most=stepsKcal(left,body)-own;
+ for(const workout of counted){left=Math.max(0,left-workout.steps);own-=workout.kcal;most=Math.max(most,stepsKcal(left,body)-own);}
+ return most;
+}
 // Undefined when there was nothing to count, and null when the weight is not known.
 type Kcal=number|null|undefined;
 // The finished workouts of one day: `extra` is what was done as the workout for every day, under `extraNames`, and
