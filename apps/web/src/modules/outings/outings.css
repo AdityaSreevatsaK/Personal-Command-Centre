@@ -70,6 +70,43 @@
 .out-place-row{display:grid;grid-template-columns:20px minmax(0,2fr) minmax(0,3fr) auto;gap:8px;align-items:start}.out-number{color:var(--subtext);font-size:13.5px;line-height:44px;text-align:right}
 .out-row-tools{display:flex;gap:4px}
 .out-detail-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:8px;align-items:start}
+/* What was spent: one table by day, to read or to fill in. */
+.out-money{min-width:0}.wellness .out-money h5{margin-bottom:6px;font-size:12.5px}
+.out-money-box{container-type:inline-size;overflow:hidden;border:1px solid var(--border);border-radius:14px;background:var(--surface)}.out-money-box+.wellness-actions{margin-top:10px}
+.wellness .out-money table{table-layout:fixed;font-size:14.5px;font-variant-numeric:normal}.wellness .out-money :is(th,td){padding:10px 12px;border:0;white-space:normal;overflow-wrap:anywhere}
+.wellness .out-money thead th{padding-block:9px;background:var(--bg);color:var(--subtext);font-size:12.5px;font-weight:600}
+.wellness .out-money .out-money-amount{text-align:right;font-variant-numeric:tabular-nums}.out-money .out-money-amount small{display:block;font-size:12px;font-weight:400}
+.wellness .out-money tbody :is(th,td){border-top:1px solid var(--border)}.out-money-read :is(td.out-money-date,.out-money-quantity,.out-money-note){color:var(--subtext)}
+.out-money-day{background:color-mix(in srgb,var(--trip) 13%,var(--surface))}.wellness .out-money-day :is(th,.out-money-amount){font-size:14px;font-weight:650}.out-money-day th small{margin-left:8px;font-size:13px;font-weight:400}
+.wellness .out-money tfoot :is(th,td){padding-block:13px;border-top:2px solid var(--border);font-size:16px;font-weight:700}
+.out-money-read th.out-money-date{width:122px}.out-money-edit th.out-money-date{width:158px}.out-money th.out-money-quantity{width:104px}.out-money th.out-money-amount{width:128px}.out-money th.out-money-tool{width:46px}
+.wellness .out-money-edit :is(.out-money-cell,.out-money-tool,.out-money-brief){padding:0;vertical-align:top}
+.pcc-workspace .wellness.outings .out-money-cell input{padding:8px 12px;border:0;border-radius:0;background:transparent;font-size:14.5px}.pcc-workspace .wellness.outings .out-money-amount input{text-align:right}
+.pcc-workspace .wellness.outings .out-money-cell input[aria-invalid=true]{box-shadow:inset 0 0 0 2px var(--warm)}.out-money-cell .bill-error{display:block;padding:2px 12px 8px;text-align:left}
+.pcc-workspace .wellness.outings .out-money-cell input:focus{outline:2px solid var(--accent);outline-offset:-2px;background:var(--pale)}.pcc-workspace .wellness.outings .out-money-box button:focus-visible{outline-offset:-2px}
+.wellness .out-money-edit .out-money-add{padding:4px 0;text-align:right}.pcc-workspace .outings .out-money-add button{padding:4px 12px;font-weight:650}
+.pcc-workspace .outings .out-money-tool button{display:grid;place-items:center;width:44px;padding:0;color:var(--subtext)}
+.wellness .out-money :is(.out-money-label,.out-money-brief,.out-money-when){display:none}
+@container (min-width:650.02px){.wellness .out-money-edit .out-money-cell+.out-money-cell{border-left:1px solid var(--border)}}
+/* Narrow is the width of the table itself: every phone, and a small window. */
+@container (max-width:650px){
+ /* The headings and dates stay for screen readers. A row of the form is one line, and the one in use is a card. */
+ .out-money thead,.out-money-read td.out-money-date{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.out-money :is(table,tbody,tfoot){display:block;position:relative}
+ .out-money tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}.wellness .out-money tbody :is(th,td){border:0}.out-money tbody tr{border-top:1px solid var(--border)}.out-money .out-money-rest{display:none}
+ .out-money tfoot tr{border-top:2px solid var(--border)}.wellness .out-money tfoot :is(th,td){border:0}.out-money-day th small{display:block;margin:0}
+ .out-money-edit .out-money-day{grid-template-columns:minmax(0,1fr) auto auto}.wellness .out-money-edit .out-money-day .out-money-amount{padding-inline:0 4px}
+ .out-money-read .out-money-row{align-items:start;gap:0 12px;padding:9px 12px}.wellness .out-money-read .out-money-row td{padding:0}.out-money-read .out-money-item{grid-area:1/1;font-weight:600}.out-money-read .out-money-row .out-money-amount{grid-area:1/2;font-weight:600}
+ .out-money-read .out-money-note{grid-area:2/1;font-size:13px}.out-money-read .out-money-row .out-money-quantity{grid-area:2/2;font-size:13px;text-align:right}.wellness .out-money .out-money-when{display:inline}
+ .out-money-edit .out-money-row[data-open=true]{grid-template-columns:minmax(0,3fr) minmax(0,2fr) 44px;gap:8px;align-items:start;padding:12px;reading-flow:grid-rows}
+ .out-money-row .out-money-cell.out-money-item{grid-area:1/1/auto/3}.out-money-row .out-money-tool{grid-area:1/3;align-self:end;reading-order:1}.out-money-row .out-money-cell.out-money-amount{grid-area:2/1}.out-money-row .out-money-cell.out-money-quantity{grid-area:2/2/auto/-1}.out-money-row .out-money-cell.out-money-date{grid-area:3/1}.out-money-row .out-money-cell.out-money-note{grid-area:3/2/auto/-1}
+ .pcc-workspace .wellness.outings .out-money-cell input{border:1px solid var(--border);border-radius:10px;background:var(--bg);font-size:16px;text-align:left}.wellness .out-money label.out-money-label{display:block;margin-bottom:3px;color:var(--subtext);font-size:12px;font-weight:400;text-align:left}.out-money-cell .bill-error{padding:4px 0 0}
+ .out-money-edit .out-money-row[data-open=false]{display:block}.wellness .out-money-edit [data-open=false]>:not(.out-money-brief){display:none}.wellness .out-money-edit [data-open=false]>.out-money-brief{display:block}
+ .pcc-workspace .outings .out-money-brief button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;padding:8px 12px;border:0;border-radius:0;color:var(--text);font-size:14.5px;text-align:left}.out-money-brief button>span{display:grid;min-width:0}.out-money-brief button>b{flex:none}
+}
+@container (max-width:310px){
+ .out-money-edit .out-money-day{grid-template-columns:minmax(0,1fr) auto}.wellness .out-money-edit .out-money-day .out-money-amount{grid-area:2/1;padding:0 12px 10px;text-align:left}.out-money-day .out-money-add{grid-area:1/2/span 2}
+ .out-money-row .out-money-cell.out-money-date{grid-area:3/1/auto/-1}.out-money-row .out-money-cell.out-money-note{grid-area:4/1/auto/-1}
+}
 .out-empty{padding-block:56px}.out-empty .section-icon{width:64px;height:64px}
 @media(max-width:700px){
  .out-group{grid-template-columns:minmax(0,1fr);gap:10px}.wellness .out-group>h3{position:static;padding:4px 0 0 2px}.out-group>h3 small{display:inline;margin-left:6px}
