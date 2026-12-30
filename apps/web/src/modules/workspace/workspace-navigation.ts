@@ -18,7 +18,9 @@ export type RouteFocus=
  |Readonly<{view:'apps';tab:ShortcutView;category:string|null}>
  |Readonly<{view:'profile';slug:string;range:WellnessRange;tab?:WorkoutView}>
  // One note or prompt, its form, or the form for a new one.
- |Readonly<{view:'record';id:string;editing:boolean}|{view:'new-record'}>;
+ |Readonly<{view:'record';id:string;editing:boolean}|{view:'new-record'}>
+ // Learning corner, one question at a time.
+ |Readonly<{view:'practice'}>;
 const desks:Readonly<Record<Category,string>>={karnataka:'karnataka',national:'national',international:'international',politics:'politics',economy:'economy',technology:'technology',ai_ml:'ai-ml',sport:'sport'};
 const filters:Readonly<Record<FestivalFilter,string>>={major:'major',hindu:'hindu',other:'other',holiday:'holidays',all:'all'};
 const tabs:readonly ShortcutView[]=['all','favourites','recent','entertainment','engineering'];
@@ -58,6 +60,7 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
   if(first==='new')return second===undefined?{view:'new-record'}:null;
   return addressPart(first)&&(second===undefined||second==='edit')?{view:'record',id:first,editing:second!==undefined}:null;
  }
+ if(id==='learning')return first==='practice'&&second===undefined?{view:'practice'}:null;
  if(id==='productivity'){
   if(first==='today')return second===undefined?{view:'today'}:null;
   if(first==='tasks'||first==='goals'){
@@ -83,6 +86,7 @@ function focusSegments(id:string,focus:RouteFocus):string[]{
   case 'apps':return [...(focus.tab==='all'&&focus.category!==null?[]:[focus.tab]),...(focus.category===null?[]:['category',focus.category])];
   case 'record':return focus.editing?[focus.id,'edit']:[focus.id];
   case 'new-record':return ['new'];
+  case 'practice':return ['practice'];
   case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(id==='health-workouts'&&focus.tab?[focus.tab]:focus.range!=='all'&&hasPeriod(id)?[focus.range+'-days']:[])];
  }
 }

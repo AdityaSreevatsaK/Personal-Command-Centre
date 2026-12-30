@@ -110,8 +110,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  // Entertainment is a site of its own, listed after Applications, or last without that page.
  const listed=pages.filter(page=>!page.unlisted),filmsAt=listed.findIndex(page=>page.id==='gateway')+1||listed.length;
  const currentScreen=()=>resolveWorkspaceRoute(address(),views.map(page=>page.id)).id;
- // A workout being logged is a screen of its own, so Back leads to the tabs around it.
- useHistoryDepth(()=>{const {id,focus}=resolveWorkspaceRoute(address(),views.map(page=>page.id));return focus?.view==='profile'&&focus.tab==='log'?id+'/log':id;});
+ // A workout being logged and practising are screens of their own, so Back leads to the page around them.
+ useHistoryDepth(()=>{const {id,focus}=resolveWorkspaceRoute(address(),views.map(page=>page.id));return focus?.view==='profile'&&focus.tab==='log'?id+'/log':focus?.view==='practice'?id+'/practice':id;});
  useEffect(()=>{const sync=()=>setLocation(previous=>{const next=address();return next.pathname===previous.pathname&&next.hash===previous.hash?previous:next;});const events=['popstate','hashchange',LOCATION_EVENT];for(const name of events)window.addEventListener(name,sync);sync();return()=>{for(const name of events)window.removeEventListener(name,sync);};},[]);
  useEffect(()=>{if(route.replace&&window.location.pathname===location.pathname&&window.location.hash===location.hash)navigate(route.href,true);},[location,route.href,route.replace]);
  // Retain visited ordinary planner/receipt state. History navigation
