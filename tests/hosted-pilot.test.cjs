@@ -849,6 +849,10 @@ test('private notes: unavailable without key or table, sealed in D1, no silent o
  f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0021_page_records.sql'),'utf8'));
  for(const bad of [{Origin:'https://foreign.invalid'},{'X-CSRF-Token':''}])a.ok([401,403].includes((await send(outings,'POST',{'Idempotency-Key':'o1',...bad},trip)).status));a.equal((await send(outings,'POST',{'Idempotency-Key':'o1'},trip)).status,201);
  a.equal((await send(outings+'/'+id,'DELETE',{'Idempotency-Key':'o2','If-Match':'"1"'})).status,200);a.deepEqual((await list(env,outings)).items,[]);
+ // Learning corner uses the same table and mount, as a kind of its own.
+ const learning='/api/v1/library/learning',asked={id,content:{v:1,topic:'Synthetic',question:'Synthetic question?',short:'',more:'',sources:[],checked:null,added:0}};a.equal((await f.req(learning)).status,401);
+ for(const bad of [{Origin:'https://foreign.invalid'},{'X-CSRF-Token':''}])a.ok([401,403].includes((await send(learning,'POST',{'Idempotency-Key':'l1',...bad},asked)).status));a.equal((await send(learning,'POST',{'Idempotency-Key':'l1'},asked)).status,201);
+ a.equal((await list(env,learning)).items.length,1);a.deepEqual((await list(env,outings)).items,[]);
  const create={id,content:content('Synthetic title')};
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1','X-CSRF-Token':'x'.repeat(43)},create)).status,401);a.equal((await send(notes,'POST',{'Idempotency-Key':'n1',Origin:'https://foreign.invalid'},create)).status,403);a.equal((await send(notes,'POST',{},create)).status,400);
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1'},{id,content:content('Large','x'.repeat(32769))})).status,400);
