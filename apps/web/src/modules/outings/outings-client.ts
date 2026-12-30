@@ -27,8 +27,8 @@ const WRITE_TIMEOUT=20000,MOST_PAGES=OUTING_LIMITS.records;
 const quiet:OutingsNotice=Object.freeze({phase:'idle',text:'',undo:false});
 const kept=' What you typed is still here.';
 export const draftChanged=({base,form}:OutingDraft)=>JSON.stringify(base)!==JSON.stringify(form);
-// One per session. Outings and typing live only in this object, never in browser storage or an
-// address, so they survive moving between pages and end with the session.
+// One per session. Outings and typing live in this object, never in an address, so they survive moving between
+// pages and end with the session. Only the saved outings are also copied to the device: see offline/outings-copy.ts.
 export function createOutings(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch,clock:()=>number=Date.now):Outings{
  const current=()=>session.canAccess(instanceKey,'notes'),today=()=>istDate(clock());
  const read=featureTransport(session,instanceKey,'notes',path=>path===OUTINGS_PATH||path.startsWith(OUTINGS_PATH+'?'),transport);

@@ -1,4 +1,5 @@
 import {OFFLINE_APP,OFFLINE_CACHE,OFFLINE_WORKER_PATH} from '../../../../packages/shared-core/offline-app';
+import {followSession,outingsCopy} from './outings-keeper';
 import type {SessionClient} from '../modules/workspace/session-client';
 // The first pages are read before the files are kept.
 const AFTER_START_MS=4000;
@@ -6,6 +7,7 @@ const AFTER_START_MS=4000;
 export const openedOffline=()=>document.documentElement.hasAttribute('data-offline');
 // Only a signed-in browser may fetch the worker and the files it keeps.
 export function keepOfflineApp(session:SessionClient):void{
+ if(OFFLINE_APP==='off')void outingsCopy.destroy();else followSession(session);
  if(!('serviceWorker' in navigator))return;
  if(OFFLINE_APP==='off'){void removeOfflineApp().catch(()=>{});return;}
  const stop=session.subscribe(()=>{

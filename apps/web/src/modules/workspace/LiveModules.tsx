@@ -26,8 +26,11 @@ import {createLibrary} from '../library/library-client';
 import {AddressedLibrary} from '../library/AddressedLibrary';
 import {createBills} from '../bills/bills-client';
 import {BillsPage} from '../bills/BillsPage';
-import {createOutings} from '../outings/outings-client';
+import {createOutings,type Outings} from '../outings/outings-client';
 import {OutingsPage} from '../outings/OutingsPage';
+import {SavedOutings} from '../../offline/SavedOutings';
+import {keepOutings} from '../../offline/outings-keeper';
+import {useOnline} from '../../offline/use-online';
 import {createWellnessClient} from '../health/wellness-client';
 import {WellnessPage} from '../health/WellnessPage';
 import {WorkoutsScreen} from '../health/WorkoutsScreen';
@@ -81,6 +84,11 @@ function ProductivityHost({session,instanceKey,quickAdd,tasks,taskNotes}:Host&{q
  return <ProductivityPanel {...(taskNotes?{taskNotes}:{})} externalChanges={saved+changed} client={clients.ordinary} migrationClient={clients.migrationClient} readOnly={!writable} admissionState={admissionState} migrationRecoveryReady={writable&&migrationReady===gate&&gate.migration} scheduledReminders={false} refreshAdmission={()=>setAdmissionRefresh(n=>n+1)}/>;
 }
 
+// Without a connection and before any answer, the page shows the copy on this device. An answer always replaces it.
+function OutingsHost({outings}:{outings:Outings}){
+ const online=useOnline(),{data}=useSyncExternalStore(outings.reading.subscribe,outings.reading.getSnapshot);
+ return online||data?<OutingsPage outings={outings} online={online}/>:<SavedOutings/>;
+}
 const noAdmission:AdmittedReadPort={status:async()=>({status:'unavailable'}),markRead:async()=>{throw Error('UNAVAILABLE');},reconcile:async()=>null};
 function AutomationHost({session,instanceKey}:Host){
  const client=useMemo(()=>createAutomationClient(noAdmission,transport({session,instanceKey},'automation',p=>/^\/api\/v1\/notifications\?limit=25(?:&cursor=[A-Za-z0-9_-]+)?$/.test(p))),[session,instanceKey]);
@@ -104,7 +112,7 @@ export function createLiveModuleFactories(session:SessionClient,notes?:NotesDevi
  return Object.freeze({
   intelligence:(key:string)=>{const news=createPublicNews(session,key);return {id:'intelligence',title:'News',content:<ConnectedPublicIntelligence news={news}/>,briefing:news,secondary:{id:'calendar',title:'Festivals',content:<ConnectedPublicIntelligence news={news} page="calendar"/>}};},
   productivity:(key:string)=>{const quickAdd=createHomeQuickAdd(session,key),tasks=createHomeTaskActions(session,key),taskNotes=session.canAccess(key,'notes')?createTaskNotes(session,key):undefined;return {id:'productivity',title:'Tasks and goals',quickAdd,tasks,content:<><ProductivityHost session={session} instanceKey={key} quickAdd={quickAdd} tasks={tasks} taskNotes={taskNotes}/>{notes?<NotesHost key={key} session={session} instanceKey={key} authority={notes}/>:null}</>};},
-  notes:(key:string)=>{const note=createLibrary(session,key,'note'),prompt=createLibrary(session,key,'prompt'),bills=createBills(session,key),outings=createOutings(session,key);return {id:'notes',title:'Notes',content:<AddressedLibrary library={note}/>,secondary:{id:'prompts',title:'Prompt Library',content:<AddressedLibrary library={prompt}/>},bills,additional:[{id:'bills',title:'Bills and renewals',content:<BillsPage bills={bills}/>},{id:'outings',title:'Outings',content:<OutingsPage outings={outings}/>}]};},
+  notes:(key:string)=>{const note=createLibrary(session,key,'note'),prompt=createLibrary(session,key,'prompt'),bills=createBills(session,key),outings=createOutings(session,key);keepOutings(session,key,outings.reading);return {id:'notes',title:'Notes',content:<AddressedLibrary library={note}/>,secondary:{id:'prompts',title:'Prompt Library',content:<AddressedLibrary library={prompt}/>},bills,additional:[{id:'bills',title:'Bills and renewals',content:<BillsPage bills={bills}/>},{id:'outings',title:'Outings',content:<OutingsHost outings={outings}/>}]};},
   gateway:(key:string)=>{const icons=createLinkIconStore(session,key);return {id:'gateway',title:'Applications',content:<><OwnPages/><GatewayHost session={session} instanceKey={key} icons={icons}/></>,shortcuts:createHomeShortcuts(session,key,icons)};},
   health:(key:string)=>{const client=createWellnessClient(session,key),workouts=workoutsOf(key);return {id:'health',title:'Wellness',wellness:client,content:<WellnessPage client={client} workouts={workouts} page="records"/>,secondary:{id:'health-medical',title:'Ailments and medicines',content:<WellnessPage client={client} page="medical"/>},additional:[{id:'health-workouts',title:'Workouts',content:<WorkoutsScreen client={client} workouts={workouts}/>},{id:'health-entries',title:'All entries',unlisted:true,content:<WellnessPage client={client} page="entries"/>},{id:'health-setup',title:'Height, targets and import',unlisted:true,content:<WellnessPage client={client} page="setup"/>},{id:'health-doctor',title:'Doctor visit',unlisted:true,content:<DoctorVisitPage client={client}/>}]};},
   finance:(key:string)=>({id:'finance',title:'Finance and deadlines',content:<FinanceHost session={session} instanceKey={key}/>}),

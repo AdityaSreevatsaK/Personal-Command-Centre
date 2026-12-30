@@ -11,6 +11,7 @@
 - **Outings, quantity, unit and row order (30 December 2026, source only until released):** the quantity of a money row is a number with a unit beside it, and rows can be moved within their date. No migration.
 - **Workouts, water and short clocks (30 December 2026, source only until released):** the offer of water is a page of its own between sets. A clock too short for the logged sets is asked about instead of saved, and no longer cuts the calories; older estimates are worked out again when shown. No migration or stored-format change. See [development](operations/DEVELOPMENT.md).
 - **Opening without a connection (30 December 2026, source only until released):** the installed app opens offline with an "Offline" mark, and an open page keeps its text while the device is offline. Only public app files are kept; no page can be read or changed offline yet. No migration. See [how it works and how to switch it off](operations/DEVELOPMENT.md#opening-without-a-connection).
+- **Outings without a connection (30 December 2026, source only until released):** Outings can be read offline from a copy on the device, which is cleared at sign-out, for another profile, after a refusal and after 30 days without a sign-in. Nothing can be changed offline yet. No migration. See [outings](modules/outings.md#without-a-connection) and [security boundaries](security/BOUNDARIES.md).
 - **Not live:** encryption of planner text and the email of what is due (PR297), and the one-time link for a second computer (PR245), are drafts.
 
 ## Earlier delivery | 21 December 2026
