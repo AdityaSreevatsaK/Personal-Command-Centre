@@ -1,5 +1,7 @@
 /* "Ready for a bit more?": the card, the way back and the sheet. On top of workouts-look.css, in the app's own theme. */
 .wk-page .wk-harder-undo{justify-content:space-between}.pcc-workspace .wk-page :is(.wk-harder-undo,.wk-harder,[data-none]):focus-visible{outline:none}
+/* The question is about today, so it waits while another day is shown. It stays mounted, and keeps an answer that is being saved. */
+.wk-today[data-other-day] .wk-harder-card{display:none}
 .wk-page .wk-sheet{width:100%;max-width:560px;max-height:90dvh;margin:auto auto 0;padding:0;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-bottom:0;border-radius:30px 30px 0 0;background:var(--surface);color:var(--text);font-size:15px;line-height:1.5}.wk-page .wk-sheet::backdrop{background:#0009;backdrop-filter:blur(3px)}
 .wk-page .wk-sheet-in{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:0 20px}.wk-page .wk-sheet-in>header{position:sticky;z-index:2;top:0;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 -20px;padding:16px 20px 8px;background:var(--surface)}
 .pcc-workspace .wk-page .wk-sheet-in>header h2{margin:0;font:400 25px/1.2 Georgia,serif}.pcc-workspace .wk-page .wk-sheet-in>header h2:focus-visible{outline:none}

@@ -53,11 +53,11 @@ export function Mark({name}:{name:MarkName}){return <span className="wk-mark" da
 export function Pill({status,word}:{status:Status;word?:string}){const [name,mark]=STATUS[status];return <span className="wk-pill" data-kind={mark}><Shape name={mark} size={16}/>{word??name}</span>;}
 const TICK='m6.5 12.6 3.7 3.7 7.3-8',PLAY='M8 5.5v13l10.5-6.5z';
 export function Tick(){return <svg className="wk-tick" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d={TICK}/></svg>;}
-// The seven days of this week, round and with one letter. A done day has a tick, a planned one a dot, and today a ring or a filled ground.
-// With `onPick` each day is a button that shows it, and `day` is the one that is shown.
-export function WeekMarks({data:{plan,sessions,today,extras},day:shown,onPick}:{data:WorkoutsData;day?:string;onPick?:(date:string)=>void}){
+// The seven days of this week, round and with one letter. A done day has a tick and a planned one a dot. Each is a button that
+// shows it: `day` is the one that is shown and has a filled ground, and today always has a short line below its letter.
+export function WeekMarks({data:{plan,sessions,today,extras},day:shown,onPick}:{data:WorkoutsData;day:string;onPick:(date:string)=>void}){
  const monday=mondayOf(today);
- return <ol className="wk-plain wk-seven" aria-label="This week">{DAYS.map((name,i)=>{const date=addDays(monday,i),status=dayStatus(plan,sessions,date,today,extras),now=date===today;return <li key={name} data-kind={STATUS[status][1]} data-today={now||undefined}>{onPick?<button type="button" className="wk-day" aria-pressed={date===shown} aria-label={longDate(date)+': '+STATUS[status][0]+(now?', today':'')} onClick={()=>onPick(date)}><DayMark letter={name[0]!} kind={STATUS[status][1]}/></button>:<><DayMark letter={name[0]!} kind={STATUS[status][1]}/><span className="wellness-hidden">{name}: {STATUS[status][0]}{now&&', today'}</span></>}</li>;})}</ol>;
+ return <ol className="wk-plain wk-seven" aria-label="This week">{DAYS.map((name,i)=>{const date=addDays(monday,i),status=dayStatus(plan,sessions,date,today,extras),now=date===today;return <li key={name} data-kind={STATUS[status][1]} data-today={now||undefined}><button type="button" className="wk-day" aria-pressed={date===shown} aria-label={longDate(date)+': '+STATUS[status][0]+(now?', today':'')} onClick={()=>onPick(date)}><DayMark letter={name[0]!} kind={STATUS[status][1]}/></button></li>;})}</ol>;
 }
 export function DayMark({letter,kind}:{letter:string;kind:MarkName}){return <span className="wk-round" data-kind={kind} aria-hidden="true">{kind==='done'?<Tick/>:letter}</span>;}
 const ARROWS={up:'M12 19V5m-6 6 6-6 6 6',down:'M12 5v14m-6-6 6 6 6-6',before:'M19 12H5m6-6-6 6 6 6',after:'M5 12h14m-6-6 6 6-6 6'} as const;
