@@ -14,7 +14,7 @@ export function createLinkIconStorage(db:AdmissionDatabase){
   if(out.length!==statements.length||out.some(r=>r?.success!==true))throw Error('UNAVAILABLE');
   return out;
  }
- // False until the reviewed migration has been applied. A trip of its own, so a read asks only when it failed.
+ // False until the reviewed migration has been applied. A trip of its own, so it is asked only after a failure.
  async function ready():Promise<boolean>{
   const [r]=await run([db.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='table' AND name=?").bind('gateway_link_icon')]);
   return (r!.results?.[0] as Row|undefined)?.n===1;
@@ -32,7 +32,9 @@ export function createLinkIconStorage(db:AdmissionDatabase){
   return {available:true,icons};
  }
  async function save(c:ApplicationContext,changes:readonly IconChange[],deadline:number):Promise<'saved'|'full'|'unset'>{
-  if(!await ready())return 'unset';
+  try{return await store(c,changes,deadline);}catch(error){if(await ready())throw error;return 'unset';}
+ }
+ async function store(c:ApplicationContext,changes:readonly IconChange[],deadline:number):Promise<'saved'|'full'>{
   const owner=c.principal.ownerId,g=canonicalProductivityGuard(c,deadline),ids=JSON.stringify(changes.map(x=>x.linkId));
   const added=changes.flatMap(x=>{const icon=x.icon===null?null:parseIcon(x.icon);return icon?[{linkId:x.linkId,...icon}]:[];});
   if(added.length){
