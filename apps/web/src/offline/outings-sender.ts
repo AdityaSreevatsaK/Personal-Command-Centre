@@ -1,6 +1,6 @@
 import {decodeOutingStamp} from '../../../../packages/shared-core/outings';
 import {onWake,SETTLED_MS} from '../core/settle-write';
-import {neverCame,type Change,type Waiting} from './outings-waiting';
+import {isTakenBack,neverCame,type Change,type Waiting} from './outings-waiting';
 // Sends the changes that wait on this device, one after the other, once there is a connection and a session.
 // Sending one again is safe: it keeps its id and key, and the server answers a second copy as the same change.
 // So a lost reply, or two tabs at once, enters nothing twice, and an outing that was changed elsewhere is refused.
@@ -14,6 +14,8 @@ export type SenderNeeds=Readonly<{port:WaitingPort;clock:()=>number;
  current():boolean;ready():boolean;
  // The server's answer to the change itself, and the answer to whether one with this key was saved. Both throw without one.
  write(w:Waiting):Promise<Response>;find(id:string,key:string):Promise<unknown>;data(answer:Response):Promise<unknown>;
+ // Whether there is an outing with this id, whoever changed it last. Throws without an answer.
+ exists(id:string):Promise<boolean>;
  sent(w:Waiting,revision:number):void;
  // After a round in which anything went out or was refused.
  after():void;
@@ -22,7 +24,7 @@ const AGAIN_MS=[5000,15000,60000] as const,PASSING=[401,408,425,429];
 // By the wall clock, because the page may have been closed meanwhile. A clock that was changed only makes this wait
 // longer or shorter: an attempt that arrives after all still names the revision it replaces.
 const longAgo=(at:number,now:number)=>Math.abs(now-at)>=SETTLED_MS;
-export function createSender({port,clock,current,ready,write,find,data,sent,after}:SenderNeeds){
+export function createSender({port,clock,current,ready,write,find,exists,data,sent,after}:SenderNeeds){
  // news: this round changed something. again: more was asked for while it ran.
  let running=false,again=false,news=false,misses=0,timer:ReturnType<typeof setTimeout>|undefined;
  // True: the next one can go. False: no usable answer, so the others wait as well.
@@ -32,7 +34,11 @@ export function createSender({port,clock,current,ready,write,find,data,sent,afte
    if(found!==null&&(stamp?.id!==w.id||stamp.revision!==(w.base??0)+1))return false;
    if(stamp)await port.arrived(w.id,key,stamp.revision);
    else if(!longAgo(atMs,clock()))return true;
-   else await port.alter(w.id,now=>neverCame(now,key));
+   else{
+    const there=isTakenBack(w)&&await exists(w.id);
+    // What replaced it meanwhile was not looked into, so it waits for the next round.
+    await port.alter(w.id,now=>now.key===w.key?neverCame(now,key,there):undefined);if(there)news=true;
+   }
   }
   // Noted before it goes out. It may have been changed or sent by another tab since the list was read.
   const going=await port.alter(w.id,now=>now.key===w.key&&now.stop===null&&!now.earlier?{...now,sentAtMs:clock()}:undefined);if(!going)return true;

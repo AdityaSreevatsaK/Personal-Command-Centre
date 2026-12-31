@@ -22,7 +22,7 @@ export function waitingOf(x:unknown):Waiting|null{
   &&(earlier===null||record(earlier)&&isWriteKey(earlier.key)&&whole(earlier.atMs))&&[null,'changed','full','refused'].includes(x.stop as Stop|null)?x as unknown as Waiting:null;
 }
 // Null: nothing is left to send, as when an outing that was never sent is deleted again.
-const left=(w:Waiting):Waiting|null=>w.base===null&&w.content===null&&!w.earlier?null:w;
+const left=(w:Waiting):Waiting|null=>isTakenBack(w)&&!w.earlier?null:w;
 // Undefined: it was typed over something else than what waits now, so it must not replace it.
 export function held(was:Waiting|null,{id,key,base,content,over,lostAtMs}:Change,profile:string,now:number):Waiting|null|undefined{
  if((was?.key??null)!==over)return undefined;
@@ -35,8 +35,11 @@ export function held(was:Waiting|null,{id,key,base,content,over,lostAtMs}:Change
 export function arrived(w:Waiting,key:string,revision:number):Waiting|null|undefined{
  return w.key===key?null:w.earlier?.key===key?{...w,base:revision,earlier:null}:undefined;
 }
-// The server never got the change with this key, and can't any more.
-export const neverCame=(w:Waiting,key:string):Waiting|null|undefined=>w.earlier?.key===key?left({...w,earlier:null}):undefined;
+// An outing that was added and deleted again here. Whether the add arrived decides what is left to do.
+export const isTakenBack=({base,content}:Waiting)=>base===null&&content===null;
+// The server knows no change with this key, and can't get it any more. It only knows the latest one of each outing, so
+// when the outing is `there` after all, the add did arrive and it was changed elsewhere since.
+export const neverCame=(w:Waiting,key:string,there:boolean):Waiting|null|undefined=>w.earlier?.key!==key?undefined:there&&isTakenBack(w)?{...w,earlier:null,stop:'changed'}:left({...w,earlier:null});
 // It can be taken back as long as it has certainly not reached the server.
 export const unsent=({sentAtMs,earlier,stop}:Waiting)=>stop!==null||sentAtMs===null&&!earlier;
 // The person wants this version, although the outing was changed elsewhere (`saved`) or deleted there (null).

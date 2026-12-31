@@ -35,7 +35,7 @@ export function SavedOutings({onTyping=nothing}:{onTyping?:(typing:boolean)=>voi
   else void outingsCopy.read().then(copy=>{
    if(!open)return;if(!copy)return show(null);
    // What is being typed stays when only the copy is a newer one.
-   const {profile}=copy,outings=now.current?.profile===profile?now.current.outings:createOutings(noSession,'device',undefined,undefined,{port:waitingPort(profile),away:()=>true});
+   const {profile}=copy,outings=now.current?.profile===profile?now.current.outings:createOutings(noSession,'device',undefined,undefined,{port:waitingPort(profile),away:()=>true,saved:()=>outingsCopy.read().then(now=>now?.profile===profile?now.items:null)});
    outings.reading.accept({available:true,items:copy.items});show({profile,savedAtMs:copy.savedAtMs,outings});
   });
   return()=>{open=false;};

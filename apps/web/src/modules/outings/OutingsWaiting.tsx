@@ -6,7 +6,7 @@ import {differences,isReadable} from './outings-model';
 import type {Decision,Outings} from './outings-client';
 const REFUSED:Readonly<Record<Exclude<Stop,'changed'>,string>>={full:'There is no room for another outing. Delete one, then send this again.',refused:'The server did not accept it. Send it again, or open the outing and change it.'};
 type Props=Readonly<{outings:Outings;waiting:readonly Waiting[];items:readonly OutingItem[];
- // The saved versions were read after the refusal, so a choice between two is about what is there now.
+ // The saved versions on screen are the newest known, so a choice between two is about what is there now.
  fresh:boolean;focus:(id:string)=>void}>;
 // What waits on this device and is not a card in the list: the count, deletes, and what needs a decision.
 export function WaitingChanges({outings,waiting,items,fresh,focus}:Props){
@@ -19,7 +19,7 @@ export function WaitingChanges({outings,waiting,items,fresh,focus}:Props){
   {going.length>0&&<p role="status"><strong>{plural(going.length,'change')} waiting to send.</strong> {going.length===1?'It goes':'They go'} out by {going.length===1?'itself':'themselves'} when the connection and your sign-in are back.</p>}
   {deleted.length>0&&<ul className="out-plain">{deleted.map(w=><li key={w.id}><p>Deleted: <strong>{title(w)}</strong></p><button type="button" aria-label={'Bring back '+title(w)} onClick={()=>decide(w,'back')}>Bring back</button></li>)}</ul>}
   {refused.length>0&&<ul className="out-plain">{refused.map(w=><li key={w.id}><p><strong>{title(w)}</strong> was not {w.content?'saved':'deleted'}. {REFUSED[w.stop as keyof typeof REFUSED]}</p><button type="button" aria-label={'Send '+title(w)+' again'} onClick={()=>decide(w,'again')}>Send again</button><button type="button" aria-label={'Drop the change to '+title(w)} onClick={()=>decide(w,'saved')}>Drop my change</button></li>)}</ul>}
-  {changed.map(w=><Choice key={w.id} title={title(w)} waiting={w} saved={saved(w)} fresh={fresh} decide={how=>decide(w,how)}/>)}</section>;
+  {changed.map(w=><Choice key={w.id} title={title(w)} waiting={w} saved={saved(w)} fresh={fresh&&outings.canChoose(w)} decide={how=>decide(w,how)}/>)}</section>;
 }
 function Choice({title,waiting,saved,fresh,decide}:{title:string;waiting:Waiting;saved:OutingItem|null;fresh:boolean;decide:(how:Decision)=>void}){
  const mine=waiting.content&&outingContent(waiting.content),theirs=saved&&isReadable(saved)?saved.content:null,id='out-choose-'+waiting.id;

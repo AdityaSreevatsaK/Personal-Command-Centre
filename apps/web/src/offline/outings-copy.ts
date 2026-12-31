@@ -4,7 +4,7 @@ import type {CopyStore,Raw,Step} from './copy-store';
 import {arrived as arrivedAt,held,waitingOf,type Change,type Waiting} from './outings-waiting';
 // The copy of the outings on this device, and the changes that wait to be sent: whose they are, how long they may be
 // seen and when they are cleared. Whatever clears the copy only hides the changes, because they exist nowhere else.
-// They are gone when the server has them, or when the person who made them signs out.
+// They are gone when the server has them, or when the person who made them signs out. No failure removes them.
 // The page and the service worker both use this. No failure of the browser's storage gets out of here: then there is no copy.
 const DAY_MS=86400000;
 export const KEEP_MS=30*DAY_MS;
@@ -41,24 +41,26 @@ const rawOf=({id,revision,content,was}:OutingItem):Raw=>({id,revision,content:wa
 const askServer=()=>fetch('/api/v1/auth/session',{credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
 export function createOutingsCopy(store:CopyStore,clock:()=>number=Date.now,ask:()=>Promise<Response>=askServer){
  const destroy=()=>store.destroy().catch(()=>{});
- // What the same page does next waits for this: a damaged database is made anew at the start of a session.
+ // What the same page does next waits for this.
  let started:Promise<void>=Promise.resolve();
  // `only`: the session that is over. The copy of a newer one stays. `profile`: who has signed out.
- const clear=(mine=-1,only?:number,profile?:string)=>started.then(()=>{const wipe=()=>store.change((state,waiting)=>{
+ const clear=(mine=-1,only?:number,profile?:string)=>started.then(()=>{const wipe=()=>store.must((state,waiting)=>{
   const kept=keptOf(state);if(only!==undefined&&kept?.endsAtMs!==only)return {result:undefined};
   const ended:Ended={v:1,ended:Math.max(mine,kept?.endsAtMs??-1,endedOf(state))};return {result:undefined,wipe:true,state:ended,drop:profile===undefined?[]:signedOut(profile,waiting)};
- });return wipe().catch(wipe);}).catch(destroy);
+ });return wipe().catch(wipe).catch(()=>store.bare().then(wipe));}).catch(()=>{});
  // The server has confirmed this session. Whatever belongs to anybody else goes before anything else happens.
  function begin(owner:Owner):Promise<void>{
-  const start=()=>store.change(state=>{
+  // own: what is there may stay, so a failure is no reason to clear it.
+  let own=false;
+  const start=()=>store.must(state=>{
    const now=clock(),kept=keptOf(state);if(owner.endsAtMs<=endedOf(state))return {result:undefined};
    const fresh:Kept={v:1,...owner,signedInAtMs:now,seenAtMs:now,savedAtMs:null};
-   if(kept?.profile!==owner.profile||overdue(kept,now))return {result:undefined,wipe:true,state:fresh};
+   const mine=kept?.profile===owner.profile&&!overdue(kept,now)?kept:null;own=mine!==null;if(!mine)return {result:undefined,wipe:true,state:fresh};
    // The 30 days run from the sign-in, so opening the app again in the same session does not extend them.
-   return {result:undefined,state:{...fresh,savedAtMs:kept.savedAtMs,...(kept.endsAtMs===owner.endsAtMs?{signedInAtMs:Math.min(kept.signedInAtMs,now)}:{})}};
+   return {result:undefined,state:{...fresh,savedAtMs:mine.savedAtMs,...(mine.endsAtMs===owner.endsAtMs?{signedInAtMs:Math.min(mine.signedInAtMs,now)}:{})}};
   });
-  // Tried twice, because making it anew also loses what waits.
-  return started=started.then(start).catch(start).catch(()=>destroy().then(start)).catch(()=>{});
+  // The copy of anybody else goes also when nothing can be written. What waits stays: it exists nowhere else.
+  return started=started.then(start).catch(start).catch(()=>own?undefined:store.bare().then(start)).catch(()=>{});
  }
  // Null: the server has none to give, so the copy has none either. Too much, or no room: the copy before it stays, with its date.
  async function save(owner:Owner,items:readonly OutingItem[]|null):Promise<void>{

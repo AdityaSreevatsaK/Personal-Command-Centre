@@ -87,7 +87,7 @@ const closed:FormView={more:false,errors:new Map(),waiting:false};
 const hasMore=({end,who,again,note,places,details,money}:Outing)=>!!(end||who||again||note||places.length||details.length||money.length);
 // savedAtMs: set for the copy on this device.
 export function OutingsPage({outings,online,savedAtMs}:{outings:Outings;online:boolean;savedAtMs?:number}){
- const reading=useSyncExternalStore(outings.reading.subscribe,outings.reading.getSnapshot),{draft,notice,done}=useSyncExternalStore(outings.editing.subscribe,outings.editing.getSnapshot),waiting=useSyncExternalStore(outings.waiting.subscribe,outings.waiting.getSnapshot),{active}=useRouteFocus();
+ const reading=useSyncExternalStore(outings.reading.subscribe,outings.reading.getSnapshot),{draft,notice,done}=useSyncExternalStore(outings.editing.subscribe,outings.editing.getSnapshot),waiting=useSyncExternalStore(outings.waiting.subscribe,outings.waiting.getSnapshot),leaving=useSyncExternalStore(outings.leaving.subscribe,outings.leaving.getSnapshot),{active}=useRouteFocus();
  const today=useToday(),[filter,setFilter]=useState<Filter>({year:null,...unfiltered}),[open,setOpen]=useState<string|null>(null),[asking,setAsking]=useState<string|null>(null),[fresh,setFresh]=useState<string|null>(null),[view,setView]=useState<FormView>(closed),[all,setAll]=useState('');
  // Each visit reads again, so a change made on another device is seen, and so does the return of the connection.
  useEffect(()=>{if(!active||!online)return;outings.reading.load();return()=>outings.reading.cancel();},[outings,active,online]);
@@ -107,7 +107,7 @@ export function OutingsPage({outings,online,savedAtMs}:{outings:Outings;online:b
  const choose=(change:Partial<Filter>)=>{setFilter(now=>({...now,...change}));if(change.kind===undefined){setOpen(null);setAsking(null);}};
  // A finished change is shown where it now belongs, whatever was filtered before. The toast can undo one while
  // the next is being typed, or from another page: then nothing moves, and the field in use gets its focus back.
- const saved=reading.data?.items??[],items=withWaiting(saved,waiting),seen=useRef(done),field=useRef<HTMLElement|null>(null);
+ const saved=reading.data?.items??[],items=withWaiting(saved,[...waiting,...leaving]),seen=useRef(done),field=useRef<HTMLElement|null>(null);
  useEffect(()=>{
   if(!done||seen.current===done)return;seen.current=done;
   const item=items.find(x=>x.id===done.id),saved=item&&isReadable(item)?item:null;

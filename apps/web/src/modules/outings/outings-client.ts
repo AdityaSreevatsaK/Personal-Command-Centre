@@ -8,7 +8,8 @@ import {createResilientRead,createStore,type ResilientRead,type Store} from '../
 import {createSender,type WaitingPort} from '../../offline/outings-sender';
 import {insisted,unsent,withWaiting,type ShownOuting,type Waiting} from '../../offline/outings-waiting';
 import {followingForm,formOf,isReadable,newForm,type OutingForm,type SavedOuting} from './outings-model';
-export type OutingsView=Readonly<{available:boolean;items:readonly OutingItem[]}>;
+// since: how many events that call for a new read had happened when this one was started.
+export type OutingsView=Readonly<{available:boolean;items:readonly OutingItem[];since?:number}>;
 // saved: done, and `undo` says whether it can be taken back. The toast says both. unconfirmed: it was
 // sent and no answer came back, so only a check by its original key may follow. The others: not saved, and
 // `undo` then means that an Undo failed and can be tried again.
@@ -27,11 +28,14 @@ export type Outings=Readonly<{reading:ResilientRead<OutingsView>;editing:Store<O
  add:()=>void;edit:(item:SavedOuting)=>void;change:(form:OutingForm)=>void;discard:()=>void;takeSaved:(item:SavedOuting)=>void;keepTyped:(item:ShownOuting|null)=>void;
  save:(outing:Outing,another:boolean)=>void;remove:(item:SavedOuting)=>void;undo:()=>void;check:()=>void;dismiss:()=>void;
  // keeps: changes made without a connection can wait on this device. waiting: those that do.
- keeps:boolean;waiting:Store<readonly Waiting[]>;decide:(change:Waiting,how:Decision)=>void;dispose:()=>void}>;
+ // leaving: those that another tab has sent or dropped. They are shown as they were until the saved outings are read again.
+ // canChoose: the saved version on screen was read after the refusal of this change.
+ keeps:boolean;waiting:Store<readonly Waiting[]>;leaving:Store<readonly Waiting[]>;canChoose:(change:Waiting)=>boolean;decide:(change:Waiting,how:Decision)=>void;dispose:()=>void}>;
 // saved: drop the waiting change. mine: it goes on top of the version of elsewhere. again: send it once more. back: undo a delete.
 export type Decision='saved'|'mine'|'again'|'back';
 // away: there is no server to send to now, so a change goes straight to the device.
-export type Device=Readonly<{port:WaitingPort;away:()=>boolean}>;
+// saved: where the outings come from when there is no session to read them with.
+export type Device=Readonly<{port:WaitingPort;away:()=>boolean;saved?:()=>Promise<readonly OutingItem[]|null>}>;
 const WRITE_TIMEOUT=20000,MOST_PAGES=OUTING_LIMITS.records;
 const quiet:OutingsNotice=Object.freeze({phase:'idle',text:'',undo:false});
 const kept=' What you typed is still here.';
@@ -68,13 +72,15 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   const others=await Promise.all(starts.map((after,i)=>rest(after,starts[i+1]??null,signal)));
   return {available:true,items:[...first.items,...others.flat()]};
  }
+ // needs: the refused and the leaving changes, by key, each with its place in the count of such events.
+ let events=0;const needs=new Map<string,number>(),readAfter=(key:string)=>(reading.getSnapshot().data?.since??0)>=(needs.get(key)??Infinity);
  const reading=createResilientRead<OutingsView>(async signal=>{
-  const view=await everything(signal),mine=last;
+  const since=events,view={...await everything(signal),since},mine=last;
   // Changed elsewhere meanwhile, so the Undo on offer would only be refused. One that brings a deleted outing back stays.
   if(view.available&&mine&&mine.expected!==null&&!view.items.some(item=>item.id===mine.id&&item.revision===mine.expected))dismissToast(offer);
   return view;
  },current);
- const waiting=createStore<readonly Waiting[]>([]);
+ const waiting=createStore<readonly Waiting[]>([]),leaving=createStore<readonly Waiting[]>([]);
  const editing=createStore<OutingsEditing>({draft:null,notice:quiet,done:null});
  let pending:Command|null=null,lostAt=0,lostAtWall=0,last:Command|null=null,offer=0,held=false;
  const warn=(event:BeforeUnloadEvent)=>{if(current())event.preventDefault();};
@@ -93,7 +99,8 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   pending=null;
   // Only the latest change can be undone, and only over the version it made.
   last=command.before===undefined?null:{over:null,...(content===null?{id:crypto.randomUUID(),expected:null}:{id,expected:revision}),key:crypto.randomUUID(),content:command.before,text:'Undone.',did:'undone',fromDraft:false};
-  place(id,revision,content);
+  // Putting it into the list ends a read that is under way, also one that a choice waits for.
+  place(id,revision,content);if([...needs.keys()].some(key=>!readAfter(key)))reload();
   say('saved',command.text,{draft:nextDraft(command),done:{did,id}},last!==null);
   offer=showToast(command.text,last?{label:'Undo',run:undo}:undefined);
  }
@@ -107,15 +114,24 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   say(phase,text+(command.fromDraft?kept:phase==='changed'?' The newer version is shown.':''),{},undo);
   if(phase==='changed'&&!away())reading.load();
  }
- // Only the newest list counts. seen: changes whose refusal was looked into. known: those that the sender was told of.
- let listed=0;const seen=new Set<string>(),known=new Set<string>();
+ function reload(){
+  if(device?.saved){const since=events;void device.saved().then(items=>{if(items)reading.accept({available:true,items,since});},()=>{});}
+  else if(!away()&&current())reading.load();
+ }
+ // Only the newest list counts. known: changes that the sender was told of.
+ let listed=0;const known=new Set<string>();
+ // This tab knows what became of it, so there is nothing to look into.
+ const forget=(key:string)=>{listed++;waiting.set(waiting.getSnapshot().filter(w=>w.key!==key));};
  async function look(){
   if(!port)return;
   const turn=++listed,found=await port.list().catch(()=>null);if(!found||turn!==listed)return;
-  waiting.set(found);
+  // Another tab has sent or dropped these. Which of the two, and with what result, only the saved outings can say.
+  const ids=new Set(found.map(w=>w.id)),gone=waiting.getSnapshot().filter(w=>!ids.has(w.id)),going=[...leaving.getSnapshot().filter(w=>!ids.has(w.id)),...gone];
   // To choose between two versions, the saved one has to be read after the refusal.
-  const fresh=found.filter(w=>w.stop==='changed'&&!seen.has(w.key));for(const w of fresh)seen.add(w.key);
-  if(fresh.length&&!away()&&current())reading.load();
+  const stopped=found.filter(w=>w.stop==='changed'),due=[...gone,...stopped.filter(w=>!needs.has(w.key))];
+  const still=new Set([...going,...stopped].map(w=>w.key));for(const key of [...needs.keys()])if(!still.has(key))needs.delete(key);
+  if(due.length){events++;for(const w of due)needs.set(w.key,events);}
+  leaving.set(going);waiting.set(found);if(due.length)reload();
   // Also one that another tab has just added.
   const unsent=found.some(w=>w.stop===null&&!known.has(w.key));for(const w of found)known.add(w.key);if(unsent)void sender?.flush();
  }
@@ -127,6 +143,8 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
    if(state==='changed')return failed(command,'changed');
    pending=null;return say('refused','That could not be sent, and this device could not keep it either. Try again.'+(command.fromDraft?kept:''),{},last!==null);
   }
+  // Deleted again before it was ever sent: nothing waits any more.
+  if(content===null&&waiting.getSnapshot().some(w=>w.key===over&&w.base===null))forget(over!);
   await look();pending=null;last=null;const text=command.text+' Waiting to be sent.';
   say('saved',text,{draft:nextDraft(command),done:{did:command.did,id}});showToast(text);
  }
@@ -184,25 +202,29 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   }catch{if(port)await keep(command,lostAtWall);else say('unconfirmed','No answer came back, so the last change may or may not be saved.');}
  }
  const sender=port?createSender({port,clock,current,ready:()=>current()&&!away(),write:w=>write({...w,expected:w.base},()=>{}),find,data,
+  async exists(id){const {available,items}=await everything(AbortSignal.timeout(WRITE_TIMEOUT));if(!available)throw new ReadError('failed');return items.some(item=>item.id===id);},
   sent({id,key,content},revision){
-   waiting.set(waiting.getSnapshot().filter(w=>w.key!==key));place(id,revision,content);
+   forget(key);place(id,revision,content);
    const {draft}=editing.getSnapshot();if(draft?.over===key)set({draft:{...draft,over:null,revision}});
    void look();
   },
-  after(){void look();reading.load();}
+  after(){void look().then(reload);}
  }):null;
  // A delete that was refused because the outing is gone already has nothing left to do.
  const unread=reading.subscribe(()=>{
+  if(leaving.getSnapshot().some(w=>readAfter(w.key)))leaving.set(leaving.getSnapshot().filter(w=>!readAfter(w.key)));
   const {data:view,pending:busy,failure}=reading.getSnapshot();if(!port||!view?.available||busy||failure||away())return;
-  const done=waiting.getSnapshot().filter(w=>w.stop==='changed'&&w.content===null&&!view.items.some(item=>item.id===w.id));
-  if(done.length)void Promise.all(done.map(w=>port.alter(w.id,now=>now.key===w.key?null:undefined))).then(look,()=>{});
+  const done=waiting.getSnapshot().filter(w=>w.stop==='changed'&&w.content===null&&readAfter(w.key)&&!view.items.some(item=>item.id===w.id));
+  if(done.length)void Promise.all(done.map(w=>port.alter(w.id,now=>now.key===w.key?null:undefined).then(next=>{if(next===null)forget(w.key);}))).then(look,()=>{});
  });
- async function decide({id,key,prior}:Waiting,how:Decision){
-  if(!port)return;
+ async function decide({id,key,prior,stop}:Waiting,how:Decision){
+  // Without the version of elsewhere, "mine" would take a changed outing for a deleted one and add it twice.
+  if(!port||stop==='changed'&&!readAfter(key))return;
   const item=reading.getSnapshot().data?.items.find(x=>x.id===id)??null;
   const next=how==='back'&&prior?await port.hold({id,key:crypto.randomUUID(),base:null,content:prior,over:key}).then(state=>state==='held'?null:undefined,()=>undefined)
    :await port.alter(id,w=>w.key!==key?undefined:how==='mine'?insisted(w,item,crypto.randomUUID(),crypto.randomUUID()):how==='again'?{...w,stop:null}:unsent(w)?null:undefined).catch(()=>undefined);
   if(next===undefined)say('refused','That could not be done, because the change was sent or replaced meanwhile. Look at the outing again.');
+  else if(next===null||next.id!==id)forget(key);
   await look();void sender?.flush();
  }
  const unwatch=port?.watch(()=>void look());
@@ -216,7 +238,12 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   discard:()=>{if(!pending)set({draft:null});},
   // After a change elsewhere, the person chooses which of the two versions goes on.
   takeSaved:({id,revision,content,waiting:over}:SavedOuting)=>{if(!pending)set({draft:open(id,revision,content.title,formOf(content),false,over??null)});},
-  keepTyped:(item:ShownOuting|null)=>{const {draft}=editing.getSnapshot();if(draft&&!pending)set({draft:{...draft,...(item?{revision:item.revision,over:item.waiting??null}:{id:crypto.randomUUID(),revision:null,over:null})}});},
+  keepTyped:(item:ShownOuting|null)=>{
+   const {draft}=editing.getSnapshot();if(!draft||pending)return;
+   // Only a new read can say that it is really gone. With a new id before that, it could be entered twice.
+   if(!item&&[...waiting.getSnapshot(),...leaving.getSnapshot()].some(w=>w.id===draft.id&&needs.has(w.key)&&!readAfter(w.key)))return say('refused','The saved outings are being read again. Try again in a moment.'+kept);
+   set({draft:{...draft,...(item?{revision:item.revision,over:item.waiting??null}:{id:crypto.randomUUID(),revision:null,over:null})}});
+  },
   save(outing:Outing,another:boolean){
    const {draft}=editing.getSnapshot();if(!draft)return;
    const old=reading.getSnapshot().data?.items.find(item=>item.id===draft.id&&item.revision===draft.revision);
@@ -225,7 +252,7 @@ export function createOutings(session:FeatureSession,instanceKey:string,transpor
   remove:({id,revision,content,was,waiting:over}:SavedOuting)=>command({id,expected:revision,over:over??null,content:null,text:'Deleted '+content.title+'.',did:'deleted',before:was??content,fromDraft:false}),
   check:()=>{if(editing.getSnapshot().notice.phase==='unconfirmed')void settle();},
   dismiss:()=>{if(!pending){last=null;set({notice:quiet});}},
-  keeps:port!==undefined,waiting:Object.freeze({getSnapshot:waiting.getSnapshot,subscribe:waiting.subscribe}),decide:(change:Waiting,how:Decision)=>{void decide(change,how);},
+  keeps:port!==undefined,waiting:Object.freeze({getSnapshot:waiting.getSnapshot,subscribe:waiting.subscribe}),leaving:Object.freeze({getSnapshot:leaving.getSnapshot,subscribe:leaving.subscribe}),canChoose:({key}:Waiting)=>readAfter(key),decide:(change:Waiting,how:Decision)=>{void decide(change,how);},
   dispose:()=>{listed++;unwatch?.();unread();sender?.stop();}
  });
 }

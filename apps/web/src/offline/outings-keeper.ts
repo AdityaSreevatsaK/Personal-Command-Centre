@@ -41,9 +41,10 @@ export function followSession(session:Watched,copy:Pick<OutingsCopy,'begin'|'cle
  });
 }
 // Every answer of the server replaces the copy, and so does every change that it has confirmed.
-export function keepOutings(session:Watched,instanceKey:string,{reading,waiting,dispose}:Outings):void{
+export function keepOutings(session:Watched,instanceKey:string,{reading,waiting,keeps,dispose}:Outings):void{
  if(OFFLINE_APP==='off')return;
- // Signing out asks first while something waits.
+ // Signing out asks first while something waits, and until this device has said whether anything does.
+ if(keeps)setWaitingToSend('Changes to your outings may still wait on this device.');
  const count=waiting.subscribe(()=>setWaitingToSend(left(waiting.getSnapshot().length)));
  const end=session.subscribe(()=>{if(session.getSnapshot().instanceKey===instanceKey)return;end();count();dispose();setWaitingToSend('');});
  let kept:OutingsView|null=null;

@@ -4,7 +4,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox,MAX_PRIVATE_RECORD_BYTES}=require('../.build/apps/api/src/core/private-records');
 const {createOutingsRoute}=require('../.build/apps/api/src/modules/library/outings-route');
 const {createOutings,draftChanged}=require('../.build/apps/web/src/modules/outings/outings-client'),model=require('../.build/apps/web/src/modules/outings/outings-model');
-const {createOutingsCopy}=require('../.build/apps/web/src/offline/outings-copy');
+const {createOutingsCopy}=require('../.build/apps/web/src/offline/outings-copy'),{withWaiting}=require('../.build/apps/web/src/offline/outings-waiting');
 const {SETTLED_MS}=require('../.build/apps/web/src/core/settle-write'),{ReadError}=require('../.build/apps/web/src/core/scoped-read'),{toastStore}=require('../.build/apps/web/src/core/toast-store');
 const {decodeOutingsPage,isOutingDate,OUTING_LIMITS:LIMITS,OUTINGS_PATH,outingContent}=require('../.build/packages/shared-core/outings');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8');
@@ -248,10 +248,10 @@ test('money rows are grouped by day with what lies before, after or has no date,
 async function offlineDevice(t){
  const {call,db}=await fixture(t),f={now:NOW,there:false,state:undefined,outings:new Map(),waiting:new Map(),news:new Set()};
  const change=async decide=>{const {result,wipe,state,outings,put=[],drop=[]}=decide(structuredClone(f.state),structuredClone([...f.waiting.values()]));if(wipe){f.state=undefined;f.outings.clear();}if(outings)f.outings=new Map(outings.map(x=>[x.id,structuredClone(x)]));for(const [place,x] of drop)f[place].delete(x);for(const [place,x] of put)f[place].set(x.id,structuredClone(x));if(state!==undefined)f.state=structuredClone(state);if([...put,...drop].some(([place])=>place==='waiting'))for(const news of f.news)setTimeout(news);return result;};
- const copy=createOutingsCopy({change,read:async decide=>({result:await change(decide),outings:[...f.outings.values()]}),destroy:async()=>{}},()=>f.now),owner={profile:'a'.repeat(64),endsAtMs:NOW+28800000};
+ const copy=createOutingsCopy({change,read:async decide=>({result:await change(decide),outings:[...f.outings.values()]}),must:change,bare:async()=>{},destroy:async()=>{}},()=>f.now),owner={profile:'a'.repeat(64),endsAtMs:NOW+28800000};
  await copy.begin(owner);await copy.save(owner,[]);
  const port={list:()=>copy.waiting(owner.profile),hold:async x=>(await copy.hold(owner.profile,x)).state,alter:(...x)=>copy.alter(owner.profile,...x),arrived:(...x)=>copy.arrived(owner.profile,...x),watch:news=>{f.news.add(news);return()=>f.news.delete(news);}};
- const open=(options={})=>tab(t,call,{clock:()=>f.now,device:{port,away:()=>!f.there},...options}),until=async ready=>{for(let i=0;i<400&&!await ready();i++)await new Promise(done=>setTimeout(done,5));a.ok(await ready());};
+ const open=({call:over=call,...options}={})=>tab(t,over,{clock:()=>f.now,device:{port,away:()=>!f.there},...options}),until=async ready=>{for(let i=0;i<400&&!await ready();i++)await new Promise(done=>setTimeout(done,5));a.ok(await ready());};
  const rows=()=>db.prepare('SELECT id,revision,deleted FROM page_record ORDER BY id').all().map(x=>({...x})),saved=async()=>(await call('GET')).data.items.map(x=>[x.content.title,x.revision]);
  // Pages send by themselves when the browser says that the connection is back. There is no browser here, so a new page does it.
  return {f,copy,call,open,until,rows,saved,waits:()=>[...f.waiting.values()],empty:()=>until(()=>!f.waiting.size)};
@@ -285,4 +285,26 @@ test('an outing changed or deleted elsewhere is never overwritten: both versions
   a.deepEqual(await saved(),elsewhere==='edit'?[['Theirs',2]]:[]);a.equal(waits()[0].content?.title??null,mine==='edit'?'Mine':null);
   page.page.decide(page.page.waiting.getSnapshot()[0],how);await empty();await until(async()=>JSON.stringify(await saved())===JSON.stringify(result));
  }
+});
+test('a waiting change that another tab sends stays on screen until the saved outings are read, and typing over it makes no second outing',async t=>{
+ for(const kind of ['add','edit']){
+  const {f,call,open,until,saved,empty}=await offlineDevice(t),content=outing('Hill','2026-03-04');if(kind==='edit')await call('POST','',{body:{id:id(1),content}});
+  const away=open();if(kind==='add'){away.page.add();await away.write({title:'Mine'});}else{away.page.edit({id:id(1),revision:1,content});await away.write({title:'Mine'});}
+  // This tab has read the outings and shows the change. Another one sends it, and the next read is slow.
+  f.there=true;let hold=false,free;const gate=new Promise(done=>{free=done;}),slow=async(...x)=>{const answer=await call(...x);if(hold&&x[0]==='GET')await gate;return answer;};
+  f.there=false;const tab=open({call:slow});await until(()=>tab.page.waiting.getSnapshot().length===1);f.there=true;await tab.load();f.there=false;
+  const shown=()=>withWaiting(tab.items(),[...tab.page.waiting.getSnapshot(),...tab.page.leaving.getSnapshot()]).map(x=>x.content.title);a.deepEqual(shown(),['Mine']);
+  const [item]=withWaiting(tab.items(),tab.page.waiting.getSnapshot());tab.page.edit(item);tab.page.change({...tab.edit().draft.form,title:'Mine, longer'});
+  hold=true;f.there=true;open();await empty();await until(()=>!tab.page.waiting.getSnapshot().length);a.deepEqual(shown(),['Mine']);
+  const before=tab.edit().draft.id;tab.page.keepTyped(null);a.equal(tab.edit().draft.id,before,'no new id before the read');
+  free();await until(()=>!tab.page.leaving.getSnapshot().length);a.deepEqual(shown(),['Mine']);
+  const [now]=tab.items();a.equal(now.revision,kind==='add'?1:2);tab.page.keepTyped(now);await tab.write({title:'Mine, longer'});a.deepEqual(await saved(),[['Mine, longer',now.revision+1]]);
+ }
+});
+test('an outing added with a lost reply, changed elsewhere and deleted here is not dropped without a word',async t=>{
+ const {f,call,open,until,saved,waits,empty}=await offlineDevice(t),away=open();away.page.add();await away.write({title:'Hill'});
+ const [w]=waits();await call('POST','',{key:w.key,body:{id:w.id,content:w.content}});f.waiting.set(w.id,{...w,sentAtMs:f.now});await call('PATCH','/'+w.id,{match:1,body:{content:{...w.content,title:'Theirs'}}});
+ const here=open();await until(()=>here.page.waiting.getSnapshot().length===1);here.page.remove({id:w.id,revision:0,content:w.content,waiting:w.key});await until(()=>waits()[0]?.earlier);
+ f.now+=SETTLED_MS;f.there=true;const tab=open();await until(()=>{const [mine]=tab.page.waiting.getSnapshot();return mine?.stop==='changed'&&tab.page.canChoose(mine);});
+ a.deepEqual(await saved(),[['Theirs',2]]);tab.page.decide(tab.page.waiting.getSnapshot()[0],'mine');await empty();a.deepEqual(await saved(),[]);
 });
