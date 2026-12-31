@@ -104,7 +104,7 @@ export function WorkoutsToday({climbs,client,write,fresh,discard,notices,...own}
  const other=day===today?null:facesOn({data,day,kcalOf,open}),shown=other?.face??face,unfinished=sessions.filter(x=>x.data.status==='open'&&(other?x.data.date===day&&day<today:x.data.date<today)),templates=(plan?.templates??[]).filter(({id})=>id!==extra?.id),free=face.key==='rest'||face.key==='free';
  // The pressed button is gone then, so the focus moves to the top, where today stands again.
  const back=()=>{setPicked(null);mark.box.current?.focus();};
- return <div className="wk-today"><p className="wk-mini" aria-hidden="true"><b>{shown.title}</b><span>{longDate(day)}</span></p>
+ return <div className="wk-today" data-other-day={other?true:undefined}><p className="wk-mini" aria-hidden="true"><b>{shown.title}</b><span>{longDate(day)}</span></p>
   <Hero at={mark.box} face={shown} day={day} today={today}/><WeekMarks data={data} day={day} onPick={date=>setPicked({day:date,on:today})}/><p className="wellness-hidden" role="status">{picked&&longDate(day)+(other?'':', today')+'. '+[shown,...(other?.daily?[other.daily]:[])].map(({title,state})=>title+(state?': '+state:'')).join('. ')}</p><p className="wellness-hidden" role="status">{mark.said}</p>{mark.notice&&<p className="wk-care" role="alert">{mark.notice}</p>}{notices}
   {unfinished.length>0&&<Unfinished profileId={profileId} entries={unfinished} client={client} write={write} fresh={fresh} resume={own.resume} discard={discard}/>}
   {other?<>{other.daily&&<DailyCard key={other.daily.key} at={null} face={other.daily} data={data}/>}

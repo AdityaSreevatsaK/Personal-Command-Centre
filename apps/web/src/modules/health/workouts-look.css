@@ -125,6 +125,8 @@
 /* On a phone they reach into the edge of the card, so that a thumb finds each. */
 .wk-card>.wk-seven{gap:0;margin-inline:-10px;padding:4px 2px;border-radius:22px;background:color-mix(in srgb,var(--text) 6%,transparent)}
 .pcc-workspace :is(.workouts.wk-card,.workouts .wk-today) button.wk-day{display:block;width:100%;min-width:0;min-height:46px;padding:4px 3px;border:0;border-radius:18px;background:none;box-shadow:none;color:inherit;translate:none}.pcc-workspace :is(.workouts.wk-card,.workouts .wk-today) button.wk-day:focus-visible{outline-offset:-1px}
+/* They stay still under the pointer, unlike other buttons (hover-lift.css), so they need no cover below them either. */
+.pcc-workspace :is(.workouts.wk-card,.workouts .wk-today) button.wk-day:hover{translate:none;box-shadow:none;&::before{content:none}}
 .wk-day:hover>.wk-round{background:color-mix(in srgb,var(--wk-accent) 14%,transparent)}.wk-day[aria-pressed=true]>.wk-round{background:var(--wk-accent);box-shadow:none;color:var(--wk-on)}
 [data-today]>.wk-day>.wk-round[data-kind]::after{content:"";position:absolute;bottom:3px;width:16px;height:3px;border-radius:2px;background:currentColor}
 .wk-card-side{container-type:inline-size;display:grid;gap:12px;min-width:0}.wk-card-parts{display:grid;gap:10px}
