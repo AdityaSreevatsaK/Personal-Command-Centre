@@ -8,6 +8,7 @@ import {HTTP_STATUS,type ErrorCode} from '../../../../packages/shared-core/contr
 import {opaque} from '../modules/health/domain';
 import {commandBytes,decodeCommand,decodeMedical,decodeMonth,decodeProfileContent,encodeProfileContent,monthOf,planImport,NO_TARGETS,wellnessToday,withTargets,withDay,withoutDay,MAX_MEDICAL_RECORDS,MAX_MONTHS,WELLNESS_PATH,type Ailment,type ImportCounts,type MedicalData,type MedicalKind,type MedicalRecord,type Medicine,type WellnessCommand,type WellnessDay,type WellnessProfile} from '../modules/health/wellness';
 import {decodeWorkoutCommand,importFault,type FileFault} from '../modules/health/workouts';
+import {decodeChangesCommand} from '../modules/health/workout-changes';
 import {decodeDailyCommand} from '../modules/health/workout-daily';
 import {decodeNamesCommand} from '../modules/health/workout-names';
 import {decodeStepCommand} from '../modules/health/workout-step';
@@ -198,7 +199,7 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
   if(url.search||!key)return fail('INVALID_INPUT',id);
   let prepare:(()=>Promise<Plan|Refusal>)|null=null,fault:FileFault|null=null;
   try{
-   const body=await readBody(r),now=clock(),today=wellnessToday(now),command=decodeCommand(body,today),workout=command?null:decodeWorkoutCommand(body,today,now)??decodeStepCommand(body)??decodeDailyCommand(body)??decodeNamesCommand(body);
+   const body=await readBody(r),now=clock(),today=wellnessToday(now),command=decodeCommand(body,today),workout=command?null:decodeWorkoutCommand(body,today,now)??decodeStepCommand(body)??decodeDailyCommand(body)??decodeNamesCommand(body)??decodeChangesCommand(body);
    prepare=command?()=>plan(c,command):workout?()=>workouts.plan(c,workout,today):null;
    if(!prepare)fault=importFault(body);
   }catch{/* refused below */}
