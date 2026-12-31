@@ -553,6 +553,45 @@ test('a file with new names that is wrong names its place, changes nothing and s
   a.deepEqual([waitingNames,refused.status,refused.error.place],[{id,wrong:{place,field}},400,place],place+' '+field);a.ok(!JSON.stringify([waitingNames,refused]).includes(secret));a.equal(f.stored(TABLES),kept);
  }
 });
+// Changes to exercises: a new name, or another one in the same places of the plan. "Sample lift" stands in a warm-up that
+// gets longer, in a circuit and in a second workout.
+const changesFile=(...changes)=>({changes}),swap=(name,by,more)=>({replace:name,with:{...exercise(by),unit:'seconds',side:'side',target:{sets:9,low:20,high:25,loadG:null},restS:15,...more}});
+const lifted=(sets=2)=>{const own={exerciseId:uuid(102),name:'Sample lift'},held=(n,more)=>({...timed('c1',n),...more});return {...plan(),templates:[{...template('t1','Sample A'),lines:[line(1,{...own,unit:'seconds',target:{sets:1,low:40,high:50,loadG:null},...setting('warm-up'),note:'Slowly'}),line(sets,{name:'Sample pull'}),held(2),held(2,{...own,note:'Last'})],circuits:[circuit]},{...template('t2','Sample B'),lines:[line(sets,own)]}],buildUp:{from:'2026-03-02',stages:[stage(null,3,3)]}};};
+async function changing(t){
+ const f=await fixture(t),id=uuid(5),more={unit:'seconds'};
+ for(const [n,name] of [[101,'Sample pull'],[102,'Sample lift'],[103,'Sample other']])await f.save('save-exercise',{id:uuid(n),data:{...exercise(name),...more}});
+ await f.save('save-plan',{plan:lifted()});await f.save('save-daily',{mark:{templateId:'t2',minutes:15}});await f.save('save-session',{id:uuid(1),data:session('2026-03-04',[set('done',9),set('open')],{status:'open'},{exerciseId:uuid(102),name:'Sample lift'})});
+ await leave(f,{spares:[spare('Sample lift')],grows:[grow('Sample lift')]},{id});a.equal((await f.put({command:'import-waiting-spares',profileId:f.one,id})).status,200);
+ a.equal((await f.put({command:'raise-workout-plan',profileId:f.one,plan:lifted(5),refused:[],expected:1,stepExpected:1})).status,200);f.today='2026-04-01';
+ return {f,id,take:(more,key)=>f.put({command:'import-waiting-changes',profileId:f.one,id,...more},key)};
+}
+test('changes to exercises that wait reach every line, the way back and the longer warm-up, once, and no logged workout',async t=>{
+ const {f,id,take}=await changing(t),file=changesFile({rename:'sample  PULL',to:'Sample row'},swap('Sample lift','Sample tilt')),input=async()=>{const {versions:_,...rest}=(await f.base()).plan.data;return rest;};
+ const {counts}=await leave(f,file,{id});a.deepEqual([counts.renamed,counts.replaced],[1,1]);const base=await f.base();a.deepEqual([base.waitingChanges,'waiting' in base],[{id,wrong:null},false]);a.equal((await take({profileId:f.two})).status,404);a.equal((await take({id:uuid(6)})).status,404);
+ // Another device changes one of the records between the check and the write: nothing of the file is stored.
+ for(const kind of ['workout-plan','workout-step','workout-exercise']){let changed;f.beforeWrite=()=>{f.db.exec("UPDATE wellness_workout SET revision=revision+1 WHERE kind='"+kind+"'");changed=f.stored(TABLES);};a.equal((await take()).status,503);a.equal(f.stored(TABLES),changed);f.db.exec("UPDATE wellness_workout SET revision=revision-1 WHERE kind='"+kind+"'");}
+ const rows=()=>JSON.stringify(f.db.prepare("SELECT * FROM wellness_workout WHERE kind IN ('workout-session','workout-daily')").all()),others=rows();
+ a.equal((await take({},'first')).status,200);a.deepEqual((await take({},'first')).data,{saved:true},'the reply was lost');a.equal((await take()).status,404);a.equal(rows(),others);a.ok(!f.stored(TABLES).includes('Sample'),'nothing readable is left');
+ const after=await f.base(),by=name=>after.exercises.find(x=>x.data.name===name),tilt=by('Sample tilt').id,of=(plan,sets)=>{const [one,two]=plan.templates,own={exerciseId:tilt,name:'Sample tilt',side:'side',restS:15},seconds=sets=>({sets,low:20,high:25,loadG:null});return {...plan,templates:[{...one,lines:[{...one.lines[0],...own,target:seconds(1)},...one.lines.slice(1,3),{...one.lines[3],...own}].map(x=>x.exerciseId===uuid(101)?{...x,name:'Sample row'}:x)},{...two,lines:[{...two.lines[0],...own,unit:'seconds',target:seconds(sets)}]}]};};
+ a.deepEqual([after.exercises.length,by('Sample row').id,by('Sample row').revision,by('Sample lift').id,by('Sample lift').revision],[4,uuid(101),2,uuid(102),1]);a.deepEqual(await input(),of(lifted(5),5));
+ a.deepEqual([after.plan.revision,after.step.back.planRevision,after.step.refused],[3,3,[uuid(102)]],'the old one is not offered again');a.deepEqual(after.step.grows,[{exerciseId:tilt,from:'2026-04-01',addS:10,everyWeeks:2,capS:90}]);
+ // The same file once more changes nothing and goes.
+ const kept=()=>JSON.stringify(f.db.prepare('SELECT * FROM wellness_workout ORDER BY kind,id').all()),before=kept();f.today='2026-05-01';await leave(f,file,{id});a.equal((await take()).status,200);a.equal(kept(),before);a.ok(!('waitingChanges' in await f.base()));
+ a.equal((await f.put({command:'restore-workout-plan',profileId:f.one,expected:3,stepExpected:3})).status,200);a.deepEqual(await input(),of(lifted(),2),'back to the numbers from before, with the same changes');
+ // An exercise that has the name of the new one is used as it is.
+ await leave(f,changesFile(swap('Sample tilt','sample OTHER',{how:'Not mine'})),{id});a.equal((await take()).status,200);const last=await f.base();a.deepEqual([last.exercises.length,last.exercises.find(x=>x.id===uuid(103)).revision,last.plan.data.templates[1].lines[0].exerciseId],[4,1,uuid(103)]);
+});
+test('a file with changes to exercises that is wrong names its place, changes nothing and says nothing of itself',async t=>{
+ const {f,id,take}=await changing(t),secret='Secret',put=file=>f.db.prepare('INSERT OR REPLACE INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.one,id,Buffer.byteLength(JSON.stringify(file)),JSON.stringify(file)),good={rename:'Sample pull',to:secret};
+ for(const n of [104,105])await f.save('save-exercise',{id:uuid(n),data:exercise('Twice')});
+ for(const [changes,place,field] of [[[],'file','changes'],[[good,{rename:'Sample lift',to:'x'.repeat(81)}],'change 2','to'],[[{...good,note:''}],'change 1',''],[[{rename:'Nobody',to:secret}],'change 1','rename'],[[{rename:'Twice',to:secret}],'change 1','rename'],[[{rename:'Sample pull',to:'sample LIFT'}],'change 1','to'],
+  [[good,swap('Nobody',secret+' two')],'change 2','replace'],[[swap('Sample lift',secret,{unit:'miles'})],'change 1, with','unit'],[[swap('Sample lift','twice')],'change 1, with','name'],[[swap('Sample lift','Sample lift')],'change 1, with','name'],
+  // One after the other, the same file a second time would change more.
+  [[good,swap(secret,'Sample new')],'change 2','replace']]){
+  put({changes});const kept=f.stored(TABLES),{waitingChanges}=await f.base(),refused=await take();
+  a.deepEqual([waitingChanges,refused.status,refused.error.place],[{id,wrong:{place,field}},400,place],place+' '+field);a.ok(!JSON.stringify([waitingChanges,refused]).includes(secret));a.equal(f.stored(TABLES),kept);
+ }
+});
 test('the mark for every day is kept beside the plan, and what was done under an old one stays an extra',async t=>{
  const f=await fixture(t),mark=(templateId,minutes,expected,profileId=f.one)=>f.save('save-daily',{mark:templateId&&{templateId,minutes}},expected,profileId);
  await f.save('save-plan',{plan:plan()});const row=()=>JSON.stringify(f.db.prepare("SELECT * FROM wellness_workout WHERE kind='workout-plan'").all()),before=row();

@@ -78,7 +78,7 @@
  & .wk-foot>.wk-ghost:only-child{flex:1}
  & .wk-quiet{align-self:center;min-height:44px;margin-top:6px;padding:0 18px;border-color:transparent;background-color:transparent;color:var(--wk-tone-1);font-size:15px;font-weight:600;text-decoration:underline;text-decoration-color:var(--wk-tone-3);text-underline-offset:4px}
 
- & .wk-ring{--wk-ring:clamp(110px,48dvh - 145px,210px);position:relative;flex:none;width:var(--wk-ring);height:var(--wk-ring);margin:0 auto;& svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+ & .wk-ring{--wk-ring:clamp(110px,48dvh - 145px,210px);position:relative;flex:none;width:var(--wk-ring);height:var(--wk-ring);margin:0 auto;&>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
   & circle{fill:none;stroke:var(--wk-accent);stroke-width:9;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}& .wk-ring-way{stroke:#ffffff1f}& [data-none]{opacity:0}& circle:last-child{transition:stroke-dashoffset 1s linear}
   &>div{position:absolute;inset:12%;display:grid;align-content:center;justify-items:center}& strong{font:200 calc(var(--wk-ring)*.29)/1.05 var(--wk-font);letter-spacing:-2px;font-variant-numeric:tabular-nums}& small{color:var(--wk-tone-2);font-size:14px;line-height:1.3}}
  & .wk-ring-calm circle:last-child{stroke:var(--wk-tone-2)}

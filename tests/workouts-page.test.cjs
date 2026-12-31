@@ -304,6 +304,14 @@ test('new names that wait come in by themselves, and logged workouts show them w
  // A workout that is gone from the plan is shown as it was logged.
  a.ok(await f.wellness.write({command:'save-workout-plan',profileId:f.id,plan:{...input,templates:[other],week:Array(7).fill('t2')},expected:2}));await f.load(client);a.deepEqual(names(),['Sample A','Sample B']);
 });
+test('changes to exercises that wait come in by themselves, and an open workout keeps the exercise it was started with',async t=>{
+ const {waitingPlanSQL}=await import('../scripts/pcc-waiting-plan.mjs'),f=await fixture(t),{id,data}=library.find(x=>x.id===template.lines[0].exerciseId);
+ a.ok(await f.wellness.write({command:'save-workout-exercise',profileId:f.id,id,data,expected:0}));a.ok(await f.wellness.write({command:'save-workout-plan',profileId:f.id,plan:{templates:[template],week:Array(7).fill('t1'),buildUp:null},expected:0}));
+ const keeper=f.client.open(f.id,model.startSession(template,today,1,library),true);f.done(keeper,0,0,7);await f.settled(keeper);const open=JSON.stringify(keeper.getSnapshot().data);
+ f.db.exec(waitingPlanSQL(Buffer.from(JSON.stringify({changes:[{replace:data.name,with:{...data,name:'Sample tilt'}}]})),'owner',f.id).sql);f.calls.length=0;
+ const read=await f.load();a.deepEqual([f.puts().map(x=>x.body.command),'waitingChanges' in read,read.plan.data.templates[0].lines[0].name],[['import-waiting-changes'],false,'Sample tilt']);
+ a.equal(JSON.stringify(keeper.getSnapshot().data),open);f.done(keeper,0,1,6);await f.settled(keeper);a.equal((await f.load(f.connect())).months.sessions[0].data.items[0].name,data.name);
+});
 test('mark complete records the numbers of the day once, also after a double press or a lost reply',async t=>{
  for(const lost of ['no','request','reply']){
   const f=await planned(t);let cut=lost!=='no';const cutting=async call=>{if(cut&&call.method==='PUT'){cut=false;throw Error('Connection lost');}};f[lost==='request'?'before':'after']=cutting;
