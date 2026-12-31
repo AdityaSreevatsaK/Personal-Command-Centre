@@ -3,6 +3,7 @@
 // The limits are technical bounds, not training advice.
 import {date,opaque,shift} from './domain';
 import {exact,monthOf} from './wellness';
+import type {ChangesCommand} from './workout-changes';
 import type {DailyCommand,ReadDaily} from './workout-daily';
 import type {NamesCommand} from './workout-names';
 import type {ReadStep,StepCommand} from './workout-step';
@@ -54,7 +55,7 @@ export type WaitingPlan=Readonly<{id:string;wrong:FileFault|null}>;
 // Which exercise has pictures, and pictures that an operator left for one. Both only by id: the pictures have a read of their own.
 export type PictureStamp=Readonly<{exerciseId:string;revision:number}>;
 export type WaitingPictures=Readonly<{id:string;exerciseId:string}>;
-export type WorkoutBase=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profileId:string;plan:Readonly<{revision:number;data:PlanContent}>|null;exercises:readonly Saved<Exercise>[];waiting?:WaitingPlan;waitingSpares?:WaitingPlan;waitingDaily?:WaitingPlan;waitingNames?:WaitingPlan;step?:ReadStep;daily?:ReadDaily;pictures?:readonly PictureStamp[];waitingPictures?:readonly WaitingPictures[]}>;
+export type WorkoutBase=Readonly<{state:'unavailable'}>|Readonly<{state:'ready';profileId:string;plan:Readonly<{revision:number;data:PlanContent}>|null;exercises:readonly Saved<Exercise>[];waiting?:WaitingPlan;waitingSpares?:WaitingPlan;waitingDaily?:WaitingPlan;waitingNames?:WaitingPlan;waitingChanges?:WaitingPlan;step?:ReadStep;daily?:ReadDaily;pictures?:readonly PictureStamp[];waitingPictures?:readonly WaitingPictures[]}>;
 export type WorkoutMonths=Readonly<{profileId:string;from:string;to:string;sessions:readonly Saved<Session>[];stairs:readonly Readonly<{month:string;revision:number;days:readonly StairDay[]}>[]}>;
 // Expected is the revision the browser last read, or zero for a new record. For stairs it is the month's.
 export type WorkoutCommand=
@@ -75,9 +76,10 @@ export type WorkoutCommand=
  |Readonly<{command:'delete-workout-session';profileId:string;id:string;expected:number}>
  // Climbs is the day's total. Zero removes the day.
  |Readonly<{command:'save-workout-stairs';profileId:string;date:string;climbs:number;expected:number}>
- |StepCommand|DailyCommand|NamesCommand;
+ |StepCommand|DailyCommand|NamesCommand|ChangesCommand;
 // Months is what one request may read: the free Workers plan ends a request that takes much more than 10 ms of CPU time.
-export const WORKOUT_LIMITS={name:80,short:120,note:1200,templates:14,lines:24,circuits:4,circuitLines:10,items:36,sets:30,targetSets:20,amount:3600,paceS:60,restS:600,workS:5,stages:12,weeks:52,loadG:500000,discomfort:5,climbs:200,minutes:1440,kcal:3000,methods:99,versions:60,exercises:200,months:1} as const;
+// Changes is what one file with changes to exercises may hold: each new name is a write of its own, and one request may only make some 50.
+export const WORKOUT_LIMITS={name:80,short:120,note:1200,templates:14,lines:24,circuits:4,circuitLines:10,items:36,sets:30,targetSets:20,amount:3600,paceS:60,restS:600,workS:5,stages:12,weeks:52,loadG:500000,discomfort:5,climbs:200,minutes:1440,kcal:3000,methods:99,versions:60,exercises:200,changes:20,months:1} as const;
 // A file with a plan, before it is read.
 export const MAX_PLAN_FILE_BYTES=120*1024;
 const {name:NAME,short:SHORT,note:NOTE}=WORKOUT_LIMITS;
