@@ -38,7 +38,7 @@
 .wk-hero-words{position:relative;flex:1 1 0;min-width:0;padding:90px 22px 46px;background:linear-gradient(transparent,color-mix(in srgb,var(--wk-paper) 96%,transparent) 84px,var(--wk-paper))}.wk-hero-words>p{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:14.5px}.wk-hero-words>p>span+span{color:var(--wk-accent);font-weight:650}
 .wellness .wk-hero-words h3{margin:3px 0 0;font-size:clamp(34px,10.5vw,46px);font-weight:400;line-height:1.08;letter-spacing:-.012em;overflow-wrap:anywhere;text-wrap:balance}
 .wk-chips{display:flex;flex-wrap:wrap;gap:8px}.wk-hero-words .wk-chips{margin-top:12px}.wk-chips li{padding:4px 12px;border:1px solid color-mix(in srgb,var(--text) 34%,transparent);border-radius:999px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
-.wk-seven{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:7px;border-radius:24px}.wk-today>.wk-seven{position:relative;z-index:1;margin:-44px 16px 0;background:var(--surface);box-shadow:var(--wk-shade)}
+.wk-seven{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:7px;border-radius:24px}.wk-today>.wk-seven{position:relative;z-index:1;gap:0;margin:-44px 16px 0;padding:3px 4px;background:var(--surface);box-shadow:var(--wk-shade)}
 .wk-round{position:relative;display:grid;place-items:center;height:38px;border-radius:17px;color:var(--subtext);font-size:13.5px;font-weight:700}
 /* Planned has a dot, part done a ring, done a tick. Only today is filled. */
 :not([data-today])>.wk-round[data-kind=plan]::after{content:"";position:absolute;bottom:4px;width:4px;height:4px;border-radius:50%;background:currentColor}
@@ -121,10 +121,10 @@
 .pcc-workspace main.ws-main>section>.wellness>section.wk-card{--accent:var(--wk-accent);display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:16px;border-radius:26px}
 .pcc-workspace .workouts.wk-card :focus-visible{outline:3px solid var(--wk-accent);outline-offset:3px}
 .wk-card-today{min-width:0}.wellness .wk-card-today h3{font-size:24px;font-weight:400;overflow-wrap:anywhere}.wk-card-today p{color:var(--subtext);font-size:14px}
-/* The days are buttons. The chosen one is filled, and today always has a short line below its letter. */
+/* The days are buttons, here and on Today. The chosen one is filled, and today always has a short line below its letter. */
 /* On a phone they reach into the edge of the card, so that a thumb finds each. */
 .wk-card>.wk-seven{gap:0;margin-inline:-10px;padding:4px 2px;border-radius:22px;background:color-mix(in srgb,var(--text) 6%,transparent)}
-.pcc-workspace .workouts.wk-card button.wk-day{display:block;width:100%;min-width:0;min-height:46px;padding:4px 3px;border:0;border-radius:18px;background:none;box-shadow:none;color:inherit;translate:none}.pcc-workspace .workouts.wk-card button.wk-day:focus-visible{outline-offset:-1px}
+.pcc-workspace :is(.workouts.wk-card,.workouts .wk-today) button.wk-day{display:block;width:100%;min-width:0;min-height:46px;padding:4px 3px;border:0;border-radius:18px;background:none;box-shadow:none;color:inherit;translate:none}.pcc-workspace :is(.workouts.wk-card,.workouts .wk-today) button.wk-day:focus-visible{outline-offset:-1px}
 .wk-day:hover>.wk-round{background:color-mix(in srgb,var(--wk-accent) 14%,transparent)}.wk-day[aria-pressed=true]>.wk-round{background:var(--wk-accent);box-shadow:none;color:var(--wk-on)}
 [data-today]>.wk-day>.wk-round[data-kind]::after{content:"";position:absolute;bottom:3px;width:16px;height:3px;border-radius:2px;background:currentColor}
 .wk-card-side{container-type:inline-size;display:grid;gap:12px;min-width:0}.wk-card-parts{display:grid;gap:10px}
