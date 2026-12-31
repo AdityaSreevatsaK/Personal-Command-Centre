@@ -9,10 +9,9 @@ function Sources({content:{sources,checked}}:{content:Learning}){
   const site=sourceSite(url);if(site===null)return null;
   return <li key={i}><a href={url} title={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><bdi>{name||site}</bdi></a>{name&&<> <bdi className="lib-muted">{site}</bdi></>}</li>;})}</ul></div>;
 }
-// The short answer, the detail once it is asked for, and the sources. title: the id of the question's heading.
-export function LearningAnswer({content,longer,title,more}:{content:Learning;longer:boolean;title:string;more:()=>void}){
+// The whole answer at once: the short answer, the detail and the sources.
+export function LearningAnswer({content}:{content:Learning}){
  return <><div className="lc-short"><FormattedText text={content.short}/></div>
-  {content.more&&longer&&<div className="lc-more"><FormattedText text={content.more}/></div>}
-  {content.more&&<div><button type="button" className="lc-quiet" aria-expanded={longer} aria-describedby={title} onClick={more}>{longer?'Show less':'Show more detail'}</button></div>}
+  {content.more&&<div className="lc-more"><FormattedText text={content.more}/></div>}
   <Sources content={content}/></>;
 }
