@@ -138,6 +138,18 @@ test('who wins when a row fills itself in: what the person chose, the fixed defa
  // What a row was filled in with does not make it one that is waited for.
  a.equal(model.isFilled({text:{...model.emptyRow('2027-01','2027-01-18',null,[],{categories:STARTERS,lists:fixed,known,last:null})},chosen:[]}),false);
 });
+test('a What of one category brings it along, and never changes one that the person chose',()=>{
+ const named=(id,name,category,hidden=false)=>({id,name,category,hidden}),known=model.known([spend('a','2027-01-02',1,{what:'Milk'}),spend('b','2027-01-03',1,{what:'Snacks',place:'Corner Shop',category:'eat'}),spend('c','2027-01-04',1,{what:'Old',category:'sho'})]);
+ const lists={...START_LISTS,whats:[named('m','Metro','tra'),named('s','Snacks','gro'),named('g','Gift','gro'),named('h','Gift','sho'),named('o','Old','sho',true)],defaults:{...START_LISTS.defaults,category:'home'}};
+ const go=(from,...steps)=>{let now={text:model.emptyRow('2027-01','2027-01-18',null,[],from),chosen:[],adding:{}};for(const [column,value] of steps)now=model.withPick(now,column,value,from);return [now.text.what,now.text.category,now.text.type].join('|');};
+ const start={categories:STARTERS,lists,known,last:null},free={...start,lists:{...lists,defaults:START_LISTS.defaults}};
+ a.equal(go(free,['what','metro']),'metro|tra|need');a.equal(go(free,['what','Metro'],['what','']),'||','taken out again');a.equal(go(free,['what','Milk']),'Milk|gro|need','known only from an expense');
+ a.equal(go(start),'|home|need');a.equal(go(start,['what','Metro']),'Metro|tra|need','over a category that was filled in');a.equal(go(free,['place','Corner Shop'],['what','Metro']),'Metro|tra|need');
+ a.equal(go(free,['category','eat'],['what','Metro']),'Metro|eat|want','chosen by hand');a.equal(go(free,['what','Metro'],['category','eat'],['what','Milk']),'Milk|eat|want');
+ a.equal(go(free,['what','Gift']),'Gift||','in two categories');a.equal(go(start,['what','Snacks']),'Snacks|home|need','listed in one and used in another');
+ a.equal(go({...free,categories:STARTERS.map(c=>c.id==='tra'?{...c,hidden:true}:c)},['what','Metro']),'Metro||','a hidden category');
+ a.deepEqual(model.whatChoices(free,''),['Metro','Snacks','Gift','Milk'],'of every category, without one that was hidden');a.deepEqual(model.whatChoices(free,'eat'),['Snacks']);
+});
 test('keys: Tab runs through the cells and rows, Enter goes down and makes a new row only after something was typed',()=>{
  const order=['one','two','blank'],go=(key,id,column,more={})=>{const next=model.nextCell(order,{id,column,saved:id!=='blank',filled:false,...more},{key:key.replace('Shift+',''),shiftKey:key.startsWith('Shift+')});return next&&[next.id,next.column];};
  a.equal(go('Tab','one','amount'),null);a.equal(go('Tab','one','note'),null,'the delete button is next');a.deepEqual(go('Tab','one',null),['two','date']);a.deepEqual(go('Shift+Tab','two','date'),['one','note']);a.equal(go('Shift+Tab','one','date'),null);
