@@ -3,7 +3,7 @@ import {formatPlannerTime} from '../productivity/planner-presentation';
 import type {QuickAdd} from '../productivity/quick-add';
 import type {Festival,View} from '../intelligence/public-intelligence-model';
 import {workspaceHref} from './workspace-navigation';
-import {dayTurn,plannerLines,type HomeSummary} from './home-priorities';
+import {dayTurn,plannerLine,type HomeSummary} from './home-priorities';
 import {dayTotals,dueGroups} from './home-day';
 import {DueTabs,DueTiles,TaskNotice,useClearedLight,useFirstTask,useTaskActions,type DueDay} from './PriorityTasks';
 import type {TaskActions} from '../productivity/task-actions';
@@ -78,7 +78,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const evening=useEvening(port?.evening),closed=evening!==null&&dayClosed(evening.memory,now),first=useFirstTask(evening?.memory.firsts[indiaDateKey(now)],tasks,data);
  const totals=data?dayTotals(data,changes.results,now):null,light=useClearedLight(totals?.cleared??false,changes.last);
  const troubled=useTroubled(reading),newsTroubled=useTroubled(news);
- const lines=plannerLines(reading,{expired,troubled,asOf:summary?formatPlannerTime(summary.observedAt):''});
+ const line=plannerLine(reading,{expired,troubled,asOf:summary?formatPlannerTime(summary.observedAt):''});
  const sky=skyAt(now);
  const today=indiaDateKey(now),greeting=greetingAt(now)+(displayName?', '+displayName:'')+'.';
  const festivals=useHomeFestivals(briefing,news.data,today);
@@ -86,7 +86,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  // The list fills in once, when the planner, calendar and festivals have all answered, so that no
  // row moves under a finger. After the planner has, a slower one is waited for only briefly, and
  // a list already shown stays.
- const checking=data===null&&pending&&!lines.card,partial=news.data===null&&news.pending&&!newsTroubled||festivals.waiting||events.state==='loading';
+ const checking=data===null&&pending&&!line.text,partial=news.data===null&&news.pending&&!newsTroubled||festivals.waiting||events.state==='loading';
  const late=useWorthSaying(!partial,false,checking?null:LIST_WAIT_MS),[listed,setListed]=useState(false),waiting=checking||partial&&!late&&!listed;
  useEffect(()=>{if(!waiting)setListed(true);},[waiting]);
  const groups=dueGroups(data,data?changes.results:[],now,first,{events:events.data?.events,festivals:festivals.rows}),notice=calendarNotice(events),unread=events.state==='loading';
@@ -101,12 +101,12 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const side=Boolean(weather||wide&&festivalCard),apps=shortcuts&&<Shortcuts port={shortcuts} quiet={settled&&!news.pending}/>;
  return <section className="home-overview" aria-label="Dashboard overview" data-overview={!port?'not-connected':pending?'loading':!data?'unavailable':failure?'stale':'ready'}>
   <div className="home-greeting" data-sky={style==='calm'?'calm':'living'} data-phase={sky.phase}>{style!=='calm'&&<SkyScene now={now} still={style==='still'} weather={forecast} onPreview={preview.set}/>}
-   <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2 style={{'--greeting-ems':greetingEms(greeting)} as CSSProperties}>{greeting}</h2>{port&&<p className="home-sentence">{data?<a href={todayHref}>{lines.banner}</a>:lines.banner||'\u00a0'}</p>}</div>
+   <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2 style={{'--greeting-ems':greetingEms(greeting)} as CSSProperties}>{greeting}</h2></div>
    <HomeClock sky={sky} preview={preview}/>
    <HomeTithi now={now}/>
   </div>
   <nav className="home-destinations" aria-label="Your destinations">{BAR.flatMap(id=>destinations.filter(item=>item.id===id)).map(item=><a key={item.id} className="home-destination" href={workspaceHref(item.id)!} title={item.description}><span><HomeIcon name={item.icon}/></span><strong>{item.title}</strong></a>)}<button type="button" className="home-destination home-more" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={more}><span><HomeIcon name="menu"/></span><strong>More</strong></button></nav>
-  {(port||weather||eventsOnly||notice||briefing)&&<div className="home-row">{port?<div ref={column.ref} {...column.hold} className="home-column home-main"><section ref={card.ref} {...card.hold} className="home-panel home-today home-hit-panel" data-light={light} aria-label="What’s due?" aria-busy={waiting&&!asked}><div className="home-card-heading"><h3><a className="home-stretch" href={todayHref}>What’s due?</a></h3></div>{!data||!totals||waiting?pending||waiting?<Placeholder shape="today">{!data&&(lines.card||asked)&&<Note icon="planner" live>{lines.card||'Checking your planner…'}</Note>}</Placeholder>:<><Note icon="planner" live>{lines.card}</Note><button type="button" onClick={()=>{setAsked(true);port.load();}}>Try again</button></>:<><small className={lines.stale?'home-stale':undefined} role="status">{lines.card}</small>{list}{tasks&&<TaskNotice tasks={tasks} state={changes} cleared={totals.cleared}/>}{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}</>}{eventsOnly&&list}{!waiting&&(notice||unread)&&<p className="calendar-notice" role="status">{notice??'Your calendar is still being read, so its events aren’t shown yet.'}</p>}<BillsLine text={billsLine.text}/>{quickAdd&&<QuickAddTask port={quickAdd} now={now} usual={closed?'tomorrow':'none'} onSaved={reload}/>}</section>
+  {(port||weather||eventsOnly||notice||briefing)&&<div className="home-row">{port?<div ref={column.ref} {...column.hold} className="home-column home-main"><section ref={card.ref} {...card.hold} className="home-panel home-today home-hit-panel" data-light={light} aria-label="What’s due?" aria-busy={waiting&&!asked}><div className="home-card-heading"><h3><a className="home-stretch" href={todayHref}>What’s due?</a></h3></div>{!data||!totals||waiting?pending||waiting?<Placeholder shape="today">{!data&&(line.text||asked)&&<Note icon="planner" live>{line.text||'Checking your planner…'}</Note>}</Placeholder>:<><Note icon="planner" live>{line.text}</Note><button type="button" onClick={()=>{setAsked(true);port.load();}}>Try again</button></>:<><small className={line.stale?'home-stale':undefined} role="status">{line.text}</small>{list}{tasks&&<TaskNotice tasks={tasks} state={changes} cleared={totals.cleared}/>}{!pending&&failure&&<button type="button" onClick={port.load}>Try again</button>}</>}{eventsOnly&&list}{!waiting&&(notice||unread)&&<p className="calendar-notice" role="status">{notice??'Your calendar is still being read, so its events aren’t shown yet.'}</p>}<BillsLine text={billsLine.text}/>{quickAdd&&<QuickAddTask port={quickAdd} now={now} usual={closed?'tomorrow':'none'} onSaved={reload}/>}</section>
   {port.evening&&evening&&<EveningPanel steps={port.steps} evening={port.evening} state={evening} changes={changes} data={data} events={events} now={now}/>}</div>
   :(eventsOnly||notice)&&<div className="home-column home-main"><section className="home-panel home-today" aria-label="On your calendar"><div className="home-card-heading"><h3><a href={workspaceHref('google-calendar')!}>On your calendar</a></h3></div>{list}{notice&&<p className="calendar-notice" role="status">{notice}</p>}</section></div>}
    {side&&<div className="home-column home-side">{weather}

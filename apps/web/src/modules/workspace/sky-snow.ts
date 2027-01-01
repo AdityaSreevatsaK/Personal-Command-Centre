@@ -42,7 +42,7 @@ export function skySnow(host:HTMLElement,banner:HTMLElement):SkySnow{
    pen.globalAlpha=alpha*share;pen.drawImage(image,at-radius,y-radius,radius*2,radius*2);
   }
  }
- // The words change size when the greeting or the day's tasks do, also while the snow is still.
+ // The words change size when the greeting or the window does, also while the snow is still.
  const resized=new ResizeObserver(()=>{read();draw();});
  function read(){
   const from=host.getBoundingClientRect();
