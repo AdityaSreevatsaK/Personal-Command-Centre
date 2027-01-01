@@ -1,0 +1,28 @@
+/* The time field and its choices, in the workspace's theme colours. Its label takes the style of the page it is on.
+   A page may set --time-size and --time-fill to match the fields beside it. */
+.time-field{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:5px;align-content:start;min-width:0}
+/* The type is named to outrank the workspace's own button rule. */
+.pcc-workspace .time-field button[type=button]{min-width:0;min-height:44px;padding:4px;border:1px solid var(--border);border-radius:10px;background-color:var(--surface);color:var(--text);font-size:15px;font-weight:400;font-variant-numeric:tabular-nums}
+.pcc-workspace .time-field button.time-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:8px 10px;border-color:var(--line);background-color:var(--time-fill,var(--surface));font-size:var(--time-size,.85rem);text-align:start}
+.time-trigger::after{content:'▾';content:'▾' / '';color:var(--subtext)}.time-trigger[aria-expanded=true]::after{content:'▴';content:'▴' / ''}
+.time-choices{container-type:inline-size;position:absolute;z-index:6;top:calc(100% + 5px);inset-inline-start:0;width:340px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);box-shadow:var(--shadow);scroll-margin:12px}
+.time-choices[data-end]{inset-inline:auto 0}
+.time-typed{display:flex;align-items:flex-end;gap:6px}.time-typed>span{line-height:44px;font-size:20px}
+.pcc-workspace .time-typed label{flex:1 1 0;display:grid;gap:4px;min-width:0;font-size:12.5px;font-weight:600;color:var(--subtext)}
+.pcc-workspace .time-typed input:not([type=checkbox]){width:100%;min-width:0;min-height:44px;padding:4px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font-size:20px;font-weight:400;font-variant-numeric:tabular-nums}
+.pcc-workspace .time-typed input:disabled{opacity:.55}
+.time-period{display:grid;grid-template-columns:repeat(2,44px);gap:4px}
+.time-hours{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.time-minutes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding-top:10px;border-top:1px solid var(--border)}
+.time-end{display:flex;justify-content:flex-end;gap:8px}
+.pcc-workspace .time-field .time-end button{padding-inline:16px}.pcc-workspace .time-field .time-end button:not(.time-done){margin-inline-end:auto}
+.pcc-workspace .time-field button:is([aria-pressed=true],.time-done){border-color:var(--accent);background-color:var(--accent);color:var(--accent-ink);font-weight:650}
+.pcc-workspace .time-field .time-problem{margin:0;color:var(--text);font-size:13.5px;font-weight:600;overflow-wrap:anywhere}
+/* Above the headings of the table and placed by TimeField.tsx. */
+@media(min-width:641px){.time-choices[data-floats]{position:fixed;inset:auto}}
+@container (max-width:296px){.time-hours{grid-template-columns:repeat(4,minmax(0,1fr))}.time-typed{flex-wrap:wrap}.time-period{flex:1 0 100%;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){
+ .pcc-workspace .time-field button.time-trigger{min-height:44px}
+ /* In the page rather than over it, and as wide as the form, also where two fields share a row. */
+ .time-choices{position:static;width:100%;scroll-margin-bottom:calc(var(--phone-bar,0px) + 12px)}.time-field[data-open]{grid-column:1/-1}
+}

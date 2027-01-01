@@ -855,6 +855,10 @@ test('private notes: unavailable without key or table, sealed in D1, no silent o
  const learning='/api/v1/library/learning',asked={id,content:{v:1,topic:'Synthetic',question:'Synthetic question?',short:'',more:'',sources:[],checked:null,added:0}};a.equal((await f.req(learning)).status,401);
  for(const bad of [{Origin:'https://foreign.invalid'},{'X-CSRF-Token':''}])a.ok([401,403].includes((await send(learning,'POST',{'Idempotency-Key':'l1',...bad},asked)).status));a.equal((await send(learning,'POST',{'Idempotency-Key':'l1'},asked)).status,201);
  a.equal((await list(env,learning)).items.length,1);a.deepEqual((await list(env,outings)).items,[]);
+ // Expenses too, with one record for each month, which can be emptied and never deleted.
+ const expenses='/api/v1/library/expenses',month='20270100-0000-4000-8000-000000000000',january={id:month,content:{v:1,month:'2027-01',entries:[['a1',5,24000,'Synthetic cafe','eat','want','upi','Synthetic lunch','15:07']]}};a.equal((await f.req(expenses)).status,401);
+ for(const bad of [{Origin:'https://foreign.invalid'},{'X-CSRF-Token':''}])a.ok([401,403].includes((await send(expenses,'POST',{'Idempotency-Key':'e1',...bad},january)).status));a.equal((await send(expenses,'POST',{'Idempotency-Key':'e1'},january)).status,201);
+ a.equal((await send(expenses+'/'+month,'DELETE',{'Idempotency-Key':'e2','If-Match':'"1"'})).status,404);a.deepEqual((await list(env,expenses)).items,[{...january,revision:1}]);a.equal((await list(env,learning)).items.length,1);a.deepEqual((await list(env,outings)).items,[]);
  const create={id,content:content('Synthetic title')};
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1','X-CSRF-Token':'x'.repeat(43)},create)).status,401);a.equal((await send(notes,'POST',{'Idempotency-Key':'n1',Origin:'https://foreign.invalid'},create)).status,403);a.equal((await send(notes,'POST',{},create)).status,400);
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1'},{id,content:content('Large','x'.repeat(32769))})).status,400);
