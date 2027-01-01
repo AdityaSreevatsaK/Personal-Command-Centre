@@ -1,7 +1,7 @@
 import {outingItem,savedOuting,type OutingItem} from '../../../../packages/shared-core/outings';
 import {isLibraryId} from '../../../../packages/shared-core/private-library';
 import type {CopyStore,Raw,Step} from './copy-store';
-import {copiedAt,isSpending} from './expenses-waiting';
+import {copiedAt,isNameWaiting,isOf,isSpending} from './expenses-waiting';
 import {arrived as arrivedAt,held,waitingOf,type Change,type Waiting} from './outings-waiting';
 // The copy of the outings on this device, and the changes that wait to be sent: whose they are, how long they may be
 // seen and when they are cleared. The same holds for the expenses, whose own rules are in expenses-copy.ts. Whatever clears the copy only hides the changes, because they exist nowhere else.
@@ -27,7 +27,7 @@ export type Glance=Readonly<{savedAtMs:number|null;waiting:number;spentAtMs:numb
 type HoldResult=Readonly<{state:'held'|'changed'|'closed';first:boolean}>;
 const of=(profile:string,raw:readonly unknown[])=>raw.map(waitingOf).filter((w):w is Waiting=>w?.profile===profile).sort((a,b)=>a.atMs-b.atMs);
 // What a sign-out removes: the changes of this profile, and any that do not say whose they are.
-const signedOut=(profile:string,raw:readonly unknown[])=>raw.flatMap(x=>record(x)&&typeof x.id==='string'&&(typeof x.profile!=='string'||x.profile===profile)?[['waiting',x.id] as const]:[]);
+const signedOut=(profile:string,raw:readonly unknown[])=>raw.flatMap(x=>record(x)&&typeof x.id==='string'&&(typeof x.profile!=='string'||isOf(x,profile))?[['waiting',x.id] as const]:[]);
 const record=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const time=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0;
 const keptOf=(x:unknown):Kept|null=>record(x)&&x.v===1&&typeof x.profile==='string'&&time(x.endsAtMs)&&time(x.signedInAtMs)&&time(x.seenAtMs)&&(x.savedAtMs===null||time(x.savedAtMs))?x as Kept:null;
@@ -84,7 +84,7 @@ export function createOutingsCopy(store:CopyStore,clock:()=>number=Date.now,ask:
  // When the copy was saved, if it may still be shown. `now` can come from a clock that nobody can set.
  const glance=(now=clock()):Promise<Glance>=>store.change((state,raw,expenses)=>{
   const step=look(now)(state),kept=step.result,spending=raw.filter(x=>isSpending(x,kept?.profile));
-  return {...step,result:{savedAtMs:kept?.savedAtMs??null,waiting:kept?of(kept.profile,raw).length:raw.length-spending.length,spentAtMs:kept&&copiedAt(expenses),spending:new Set(spending.map(x=>x.change.id)).size}};
+  return {...step,result:{savedAtMs:kept?.savedAtMs??null,waiting:kept?of(kept.profile,raw).length:raw.length-spending.length-raw.filter(isNameWaiting).length,spentAtMs:kept&&copiedAt(expenses),spending:new Set(spending.map(x=>x.change.id)).size}};
  }).catch(()=>({savedAtMs:null,waiting:0,spentAtMs:null,spending:0}));
  // Whose copy may be shown now.
  const owner=():Promise<string|null>=>store.change(state=>{const step=look(clock())(state);return {...step,result:step.result?.profile??null};}).catch(()=>null);

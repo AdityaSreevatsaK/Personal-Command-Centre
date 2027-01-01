@@ -3,10 +3,10 @@ const test=require('node:test'),a=require('node:assert/strict'),fs=require('node
 const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records'),{createExpensesRoute}=require('../.build/apps/api/src/modules/library/expenses-route');
 const {createExpenses}=require('../.build/apps/web/src/modules/expenses/expenses-client'),model=require('../.build/apps/web/src/modules/expenses/expenses-model'),{readDate,readPaste,readTime}=require('../.build/apps/web/src/modules/expenses/expenses-paste');
-const {EXPENSES_PATH,EXPENSE_LIMITS:LIMITS,expenseContent,monthId,SETTINGS_ID,STARTERS}=require('../.build/packages/shared-core/expenses');
+const {EXPENSES_PATH,EXPENSE_LIMITS:LIMITS,contentSize,decodeExpensesPage,expenseContent,monthId,SETTINGS_ID,START_LISTS,STARTERS}=require('../.build/packages/shared-core/expenses');
 const {createOutingsCopy}=require('../.build/apps/web/src/offline/outings-copy'),{expensesPort}=require('../.build/apps/web/src/offline/expenses-copy'),{expensesDeviceOf}=require('../.build/apps/web/src/offline/expenses-keeper'),{deviceOf}=require('../.build/apps/web/src/offline/outings-keeper');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8'),NOW=Date.parse('2027-01-18T09:00:00+05:30');
-const spend=(id,date,rupees,more={})=>({id,date,time:'',paise:rupees*100,place:'',category:'gro',type:'need',method:'upi',note:'',...more});
+const spend=(id,date,rupees,more={})=>({id,date,time:'',paise:rupees*100,what:'',place:'',category:'gro',type:'need',method:'upi',payer:'me',note:'',...more}),OWNED={categories:STARTERS,lists:START_LISTS};
 async function fixture(t){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
  for(const n of ['hosted-pilot/0001_auth.sql','hosted-pilot/0002_scope_preferences.sql','optional/0021_page_records.sql'])db.exec(sql(n));
@@ -64,7 +64,7 @@ test('records: one for each month under its own id, never deleted, and what does
  a.equal(january,'20270100-0000-4000-8000-000000000000');a.equal((await send('POST','',{id:january,content:content(entry)})).status,201);a.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM page_record').all()),/Sample|gro|upi/);
  for(const [id,wrong] of [[monthId('2027-02'),content(entry)],[SETTINGS_ID,content(entry)],[january,{v:1,categories:STARTERS}],...[3,7].map(at=>[monthId('2027-03'),{v:1,month:'2027-03',entries:[entry.with(at,'4111 1111 1111 1111')]}])])a.equal((await send('POST','',{id,content:wrong})).status,400);
  a.equal((await send('DELETE','/'+january,undefined,1)).status,404);a.equal(db.prepare('SELECT deleted FROM page_record').get().deleted,0);
- for(const wrong of [{...content(entry),v:2},content(entry,entry),content(['a1',0,...entry.slice(2)]),content(['a1',31,0,...entry.slice(3)]),content(entry.with(5,'other')),content(entry.with(3,'x'.repeat(81))),content(entry.with(7,'x'.repeat(81))),content(entry.toSpliced(3,1)),content(entry.slice(0,8)),...['24:00','9:30','15:07 ','3:07 pm',null,907].map(time=>content(entry.with(8,time))),{...content(),month:'2027-13'}])a.equal(expenseContent(wrong),null);
+ for(const wrong of [{...content(entry),v:3},content(entry,entry),content(['a1',0,...entry.slice(2)]),content(['a1',31,0,...entry.slice(3)]),content(entry.with(5,'other')),content(entry.with(3,'x'.repeat(81))),content(entry.with(7,'x'.repeat(81))),content(entry.toSpliced(3,1)),content(entry.slice(0,8)),...['24:00','9:30','15:07 ','3:07 pm',null,907].map(time=>content(entry.with(8,time))),{...content(),month:'2027-13'}])a.equal(expenseContent(wrong),null);
  a.equal(expenseContent({v:1,month:'2027-02',entries:[['a1',29,...entry.slice(2)]]}),null);
  // The time is optional, and comes back as it was.
  for(const time of ['','00:00','15:07'])a.deepEqual(model.expensesOf(expenseContent(content(entry.with(8,time)))).map(e=>[e.date,e.time]),[['2027-01-31',time]]);a.equal(model.sameExpense(spend('a','2027-01-02',1),spend('a','2027-01-02',1,{time:'15:07'})),false);
@@ -84,18 +84,18 @@ test('totals: to the same day, savings put aside, bills apart, and the categorie
  a.equal(model.summary('2027-03','2027-03-31',[],[spend('x','2027-02-28',5)],STARTERS).before.spent,500);
  const bills={bills:[{name:'Sample broadband',paid:[['2026-12-30',79900,'2027-01-02'],['2026-11-30',79900,'2026-12-01']]}]};a.equal(model.billsPaid(bills,'2027-01'),79900);
  a.equal(model.likeABill(bills,spend('x','2027-01-05',799)),'Sample broadband');a.equal(model.likeABill(bills,spend('x','2027-01-06',799)),null);
- const change=(id,part)=>STARTERS.map(c=>c.id===id?{...c,...part}:c);
- a.deepEqual(model.mergedCategories(change('gro',{limitPaise:5}),STARTERS,change('eat',{name:'Food'})).filter(c=>c.limitPaise||c.name==='Food').map(c=>c.id),['gro','eat']);
- a.equal(model.mergedCategories(change('gro',{limitPaise:5}),STARTERS,change('gro',{limitPaise:9})),null);a.equal(model.mergedCategories(change('gro',{limitPaise:5}),STARTERS,change('gro',{limitPaise:9}),true)[0].limitPaise,9);
+ const change=(id,part)=>STARTERS.map(c=>c.id===id?{...c,...part}:c),withThese=categories=>({...OWNED,categories});
+ a.deepEqual(model.mergedSettings(withThese(change('gro',{limitPaise:5})),OWNED,withThese(change('eat',{name:'Food'}))).categories.filter(c=>c.limitPaise||c.name==='Food').map(c=>c.id),['gro','eat']);
+ const [five,nine]=[5,9].map(limitPaise=>withThese(change('gro',{limitPaise})));a.equal(model.mergedSettings(five,OWNED,nine),null);a.equal(model.mergedSettings(five,OWNED,nine,true).categories[0].limitPaise,9);
 });
 test('pasted rows: dates, amounts and names are read exactly or marked, and never guessed',()=>{
- const empty={date:'2027-01-18',time:'',amount:'',place:'',category:'',type:'',method:'upi',note:''},read=(text,from='date')=>readPaste(text,from,empty,STARTERS);
- a.deepEqual(read('05/01/2027\t₹1,386.50\tSample shop\tgroceries\tNeed\tCash\tRice\r\n\t240\t\tEating out\r\n').rows,[{date:'2027-01-05',time:'',amount:'₹1,386.50',place:'Sample shop',category:'gro',type:'need',method:'cash',note:'Rice'},{date:'2027-01-05',time:'',amount:'240',place:'',category:'eat',type:'want',method:'upi',note:''}]);
+ const empty={date:'2027-01-18',time:'',amount:'',what:'',place:'',category:'',type:'',method:'upi',payer:'me',note:''},read=(text,from='date')=>readPaste(text,from,empty,OWNED);
+ a.deepEqual(read('05/01/2027\t₹1,386.50\tRice\tSample shop\tgroceries\tNeed\tCash\tMe\tTwo bags\r\n\t240\t\t\tEating out\r\n').rows,[{date:'2027-01-05',time:'',amount:'₹1,386.50',what:'Rice',place:'Sample shop',category:'gro',type:'need',method:'cash',payer:'me',note:'Two bags'},{...empty,date:'2027-01-05',amount:'240',category:'eat',type:'want'}]);
  a.equal(model.readAmount('₹1,386.50'),138650);a.equal(model.readAmount('Rs. 1,23,456'),12345600);for(const wrong of ['1,5','1.234,50','-5','(5)','0','12.345','5 Dr',''])a.equal(model.readAmount(wrong),null,wrong);
- const [odd]=read('soon\t12x\t\tPets\tLuxury\tCheque').rows,{expense,errors}=model.readRow(odd,STARTERS,'x');a.equal(expense,null);a.deepEqual(Object.keys(errors).sort(),['amount','category','date','method','type']);a.match(errors.category,/“Pets”/);
+ const [odd]=read('soon\t12x\t\t\tPets\tLuxury\tCheque').rows,{expense,errors}=model.readRow(odd,STARTERS,'x');a.equal(expense,null);a.deepEqual(Object.keys(errors).sort(),['amount','category','date','method','type']);a.match(errors.category,/“Pets”/);
  // The heading names the columns, in any order. A cell in quotation marks can hold a line break.
  a.deepEqual(read('Note\tAmount\tPaid to\tDate\n"Two\nlines ""here"""\t10\tSample  shop\t2027-01-02').rows,[{...empty,date:'2027-01-02',amount:'10',place:'Sample shop',note:'Two lines "here"'}]);
- a.deepEqual(read('10\t\tFun\n20\t\tFun','amount').rows.map(r=>[r.amount,r.category,r.type]),[['10','fun','want'],['20','fun','want']]);a.match(read('1\t2','note').problem,/don’t fit/);
+ a.deepEqual(read('10\t\t\tFun\n20\t\t\tFun','amount').rows.map(r=>[r.amount,r.category,r.type]),[['10','fun','want'],['20','fun','want']]);a.match(read('1\t2','note').problem,/don’t fit/);
  for(const [typed,date] of [['5 Jan 2027','2027-01-05'],['05-Jan-27','2027-01-05'],['Jan 5, 2027','2027-01-05'],['Tue 5 January 2027','2027-01-05'],['5.1.2027','2027-01-05'],['31/02/2027',null],['5 Jan',null],['5/2027',null]])a.equal(readDate(typed),date,typed);
  // A name that every object in JavaScript has is ordinary text, not a heading.
  for(const word of ['constructor','__proto__'])a.deepEqual(read(word+'\nSample shop','place').rows.map(r=>r.place),[word,'Sample shop']);
@@ -103,7 +103,7 @@ test('pasted rows: dates, amounts and names are read exactly or marked, and neve
  a.deepEqual(read('01/13/2027\t5\n01/02/2027\t5').rows.map(r=>r.date),['?01/13/2027','?01/02/2027']);
 });
 test('pasted times: with the date or in a column of their own, and one that could be morning or evening is marked',()=>{
- const empty={date:'2027-01-18',time:'',amount:'',place:'',category:'',type:'',method:'upi',note:''},read=(text,more={})=>readPaste(text,'date',{...empty,...more},STARTERS).rows.map(r=>[r.date,r.time,r.amount]);
+ const empty={date:'2027-01-18',time:'',amount:'',what:'',place:'',category:'',type:'',method:'upi',payer:'me',note:''},read=(text,more={})=>readPaste(text,'date',{...empty,...more},OWNED).rows.map(r=>[r.date,r.time,r.amount]);
  a.deepEqual(read('17/01/2027 15:07\t5\n17 Jan 2027, 3:07:45 PM\t6\n17/01/2027\t7\n\t8'),[['2027-01-17','15:07','5'],['2027-01-17','15:07','6'],['2027-01-17','','7'],['2027-01-17','','8']]);
  a.deepEqual(read('17/01/2027\t3 pm\t5\n\t\t6\n\tnoon\t7'),[['2027-01-17','15:00','5'],['2027-01-17','','6'],['2027-01-17','?noon','7']]);a.deepEqual(read('Amount\tTime\tDate\n5\t09:30\t17/01/2027'),[['2027-01-17','09:30','5']]);
  // 9:30 is only clear beside a time that shows the 24-hour clock. 0.25 is a quarter of a day in Excel.
@@ -119,16 +119,24 @@ test('pasted times: with the date or in a column of their own, and one that coul
  a.deepEqual(read('17/01/2027\t5',{time:'15:07'}),[['2027-01-17','15:07','5']]);const row=time=>model.readRow({...empty,amount:'5',category:'gro',time},STARTERS,'x');a.equal(row('').expense.time,'');a.equal(row('?9:30').expense,null);a.match(row('?9:30').errors.time,/“9:30”/);
 });
 test('within a day, rows go by their time, and those without one follow in the order they were added',()=>{
- const list=[spend('none1','2027-01-17',5),spend('late','2027-01-17',5,{time:'21:15'}),spend('next','2027-01-18',5,{time:'08:00'}),spend('none2','2027-01-17',5),spend('early','2027-01-17',5,{time:'09:30'})],ids=sorting=>model.sorted(list,sorting,STARTERS).map(e=>e.id);
+ const list=[spend('none1','2027-01-17',5),spend('late','2027-01-17',5,{time:'21:15'}),spend('next','2027-01-18',5,{time:'08:00'}),spend('none2','2027-01-17',5),spend('early','2027-01-17',5,{time:'09:30'})],ids=sorting=>model.sorted(list,sorting,OWNED).map(e=>e.id);
  a.deepEqual(ids(model.byDate),['early','late','none1','none2','next']);a.deepEqual(ids({by:'amount',down:false}),['early','late','none1','none2','next']);a.deepEqual(ids({by:'date',down:true}),['next','none1','none2','late','early']);
 });
-test('a known place fills the category and the payment method, and never what the person chose',()=>{
- const places=model.knownPlaces([spend('b','2027-01-09',1,{place:'Sample Mart',category:'sho',method:'card'}),spend('a','2027-01-02',1,{place:'sample mart'}),spend('c','2027-01-03',1,{place:'Sample Mart Cafe',category:'eat',method:'cash'})]);a.deepEqual([...places.values()].map(p=>p.name),['Sample Mart','Sample Mart Cafe']);
- const type=(...steps)=>{let row={text:{date:'2027-01-18',time:'',amount:'',place:'',category:'',type:'',method:'upi',note:''},chosen:[]};for(const [column,value] of steps)row=model.withChoice(row.text,row.chosen,column,value,STARTERS,places,'upi');const {category,type,method}=row.text;return [category,type,method];};
- a.deepEqual(type(['place','SAMPLE MART ']),['sho','want','card']);
+test('who wins when a row fills itself in: what the person chose, the fixed default, what was used there or for that, and then last',()=>{
+ const known=model.known([spend('b','2027-01-09',1,{place:'Sample Mart',category:'sho',method:'card'}),spend('a','2027-01-02',1,{place:'sample mart'}),spend('c','2027-01-03',1,{place:'Sample Mart Cafe',category:'eat',method:'cash'}),spend('d','2027-01-04',1,{what:'Metro',place:'Sample Mart',category:'tra',method:'metro',payer:'nb'})]);a.deepEqual(known.places,['Sample Mart','Sample Mart Cafe']);
+ const lists=(defaults={},more={})=>({...START_LISTS,payers:[...START_LISTS.payers,{id:'nb',name:'Person B',hidden:false}],whats:[{id:'m',name:'Metro',hidden:false,category:'tra'}],...more,defaults:{...START_LISTS.defaults,...defaults}});
+ const row=(from,...steps)=>{const f={categories:STARTERS,lists:from,known,last:spend('z','2027-01-10',1,{method:'pluxee',payer:'nb'})};let now={text:model.emptyRow('2027-01','2027-01-18',null,[],f),chosen:[]};for(const [column,value] of steps)now=model.withChoice(now.text,now.chosen,column,value,f);const {what,place,category,type,method,payer}=now.text;return [what,place,category,type,method,payer].join('|');};
+ const free=lists();a.equal(row(free),'||||pluxee|me','as last time, and by me');a.equal(row(free,['place','SAMPLE MART ']),'|SAMPLE MART |sho|want|card|me');
  // One name can be the beginning of another, or of a place that is new.
- a.deepEqual(type(['place','Sample Mart'],['place','Sample Mart Cafe']),['eat','want','cash']);a.deepEqual(type(['place','Sample Mart'],['place','Sample Market']),['','','upi']);
- a.deepEqual(type(['category','gro'],['place','Sample Mart']),['gro','need','card']);a.deepEqual(type(['method','upi'],['place','Sample Mart'],['category','sho'],['place','']),['sho','want','upi']);
+ a.equal(row(free,['place','Sample Mart'],['place','Sample Mart Cafe']),'|Sample Mart Cafe|eat|want|cash|me');a.equal(row(free,['place','Sample Mart'],['place','Sample Market']),'|Sample Market|||pluxee|me');
+ a.equal(row(free,['category','gro'],['place','Sample Mart']),'|Sample Mart|gro|need|card|me');a.equal(row(free,['method','upi'],['place','Sample Mart'],['category','sho'],['place','']),'||sho|want|upi|me');
+ // What it was for tells more than the place alone.
+ a.equal(row(free,['place','Sample Mart'],['what','metro']),'metro|Sample Mart|tra|need|metro|me');a.equal(row(free,['what','Metro'],['what','Milk']),'Milk||||pluxee|me');
+ const fixed=lists({method:'cash',payer:'*',category:'tra',whats:[['tra','m']]});a.equal(row(fixed),'Metro||tra|need|cash|nb');a.equal(row(fixed,['place','Sample Mart'],['method','upi']),'Metro|Sample Mart|tra|need|upi|nb');a.equal(row(fixed,['category','gro']),'||gro|need|cash|nb');
+ // A hidden entry is not filled in.
+ a.equal(row(lists({method:'cash'},{methods:START_LISTS.methods.map(m=>['cash','pluxee'].includes(m.id)?{...m,hidden:true}:m)})),'||||upi|me');
+ // What a row was filled in with does not make it one that is waited for.
+ a.equal(model.isFilled({text:{...model.emptyRow('2027-01','2027-01-18',null,[],{categories:STARTERS,lists:fixed,known,last:null})},chosen:[]}),false);
 });
 test('keys: Tab runs through the cells and rows, Enter goes down and makes a new row only after something was typed',()=>{
  const order=['one','two','blank'],go=(key,id,column,more={})=>{const next=model.nextCell(order,{id,column,saved:id!=='blank',filled:false,...more},{key:key.replace('Shift+',''),shiftKey:key.startsWith('Shift+')});return next&&[next.id,next.column];};
@@ -163,16 +171,16 @@ test('a month that can’t be opened is skipped and named, and the others are st
  one.do([null,spend('c','2027-01-03',3)]);await one.settled();a.match(one.state().saving.text,/August 2026/);await two.load();a.deepEqual(two.rows(),['b 2','c 3']);
 });
 test('pasted quotation marks and weekdays: no row is swallowed and no date is turned round',()=>{
- const empty={date:'2027-01-18',time:'',amount:'',place:'',category:'',type:'',method:'upi',note:''},read=(text,from='date')=>readPaste(text,from,empty,STARTERS).rows;
- a.deepEqual(read('5\t\tFun\t\t\t"Milk\n7\t\tFun\t\t\t12" pan','amount').map(r=>[r.amount,r.note]),[['5','"Milk'],['7','12" pan']]);
- a.deepEqual(read('5\t\tFun\t\t\t"Milk\n7\t\tFun\t\t\tTV 32"\n8\t\tFun\t\t\t"two\nlines"','amount').map(r=>[r.amount,r.note]),[['5','"Milk'],['7','TV 32"'],['8','two lines']]);
- a.deepEqual(read('5\t\tFun\t\t\t"Milk\n6\t\tFun\t\t\t"two\nlines, 12"" pan"\n7\t\tFun','amount').map(r=>[r.amount,r.note]),[['5','"Milk'],['6','two lines, 12" pan'],['7','']]);
+ const empty={date:'2027-01-18',time:'',amount:'',what:'',place:'',category:'',type:'',method:'upi',payer:'me',note:''},read=(text,from='date')=>readPaste(text,from,empty,OWNED).rows;
+ a.deepEqual(read('5\t\t\tFun\t\t\t\t"Milk\n7\t\t\tFun\t\t\t\t12" pan','amount').map(r=>[r.amount,r.note]),[['5','"Milk'],['7','12" pan']]);
+ a.deepEqual(read('5\t\t\tFun\t\t\t\t"Milk\n7\t\t\tFun\t\t\t\tTV 32"\n8\t\t\tFun\t\t\t\t"two\nlines"','amount').map(r=>[r.amount,r.note]),[['5','"Milk'],['7','TV 32"'],['8','two lines']]);
+ a.deepEqual(read('5\t\t\tFun\t\t\t\t"Milk\n6\t\t\tFun\t\t\t\t"two\nlines, 12"" pan"\n7\t\t\tFun','amount').map(r=>[r.amount,r.note]),[['5','"Milk'],['6','two lines, 12" pan'],['7','']]);
  a.deepEqual(read('Wed 01/13/2027\t5\nTue 01/12/2027\t5').map(r=>r.date),['?Wed 01/13/2027','?Tue 01/12/2027']);
 });
 test('a new month is followed, unless another one was chosen or a row is being typed',async t=>{
  const {device}=await fixture(t),follow=(before=()=>{})=>{const {page,state}=device();before(page);page.follow('2027-02-01');return [page,state];};
  a.equal(follow()[1]().month,'2027-02');a.equal(follow(page=>page.show('2026-12'))[1]().month,'2026-12');
- const [page,state]=follow(x=>x.drafts.put({id:'x',month:'2027-01',base:null,text:{date:'2027-01-31',time:'',amount:'5',place:'',category:'',type:'',method:'upi',note:''},chosen:[],left:false,asked:false}));a.equal(state().month,'2027-01');
+ const [page,state]=follow(x=>x.drafts.put({id:'x',month:'2027-01',base:null,text:{date:'2027-01-31',time:'',amount:'5',what:'',place:'',category:'',type:'',method:'upi',payer:'me',note:''},chosen:[],left:false,asked:false}));a.equal(state().month,'2027-01');
  page.drafts.drop('x');page.follow('2027-02-01');a.equal(state().month,'2027-02');page.show('2027-01');page.follow('2027-02-01');a.equal(state().month,'2027-01');
 });
 // The browser's database in memory, as one person's device. Each tab is a page over it. offline: no server to ask.
@@ -250,6 +258,14 @@ test('a full device: the page says that it could not keep the change, saves it f
  f.full=false;one.do([tea,{...tea,paise:3000}]);await one.kept();await pause();a.deepEqual(f.changes(),['tea 30']);
  f.full=true;one.do([null,spend('bus','2027-01-05',30)]);await one.until(()=>one.state().saving.phase==='stopped');f.offline=false;one.page.retry();await one.until(()=>one.state().saving.phase==='idle');await laptop.load();a.deepEqual(laptop.rows(),['tea 30','bus 30']);
 });
+test('a name that the device could not keep: closing the tab asks first, until the server has the name',async t=>{
+ const asks=new Set();globalThis.window={addEventListener:(type,f)=>{if(type==='beforeunload')asks.add(f);},removeEventListener:(_type,f)=>asks.delete(f)};t.after(()=>{delete globalThis.window;});
+ const {device}=await fixture(t),f=await phone(device),one=f.tab();await one.load();f.offline=true;
+ one.page.name('payers','Person B');await pause();a.deepEqual([f.waiting.size,asks.size],[1,0],'kept on the device, so nothing is asked');
+ f.full=true;one.page.name('payers','Person C');await pause();a.deepEqual([f.waiting.size,asks.size],[1,1]);let asked=false;for(const ask of asks)ask({preventDefault(){asked=true;}});a.equal(asked,true);
+ f.full=false;one.page.name('payers','Person D');await pause();a.deepEqual([f.waiting.size,asks.size],[2,1],'another one that is kept does not make up for it');
+ f.offline=false;one.page.retry();await one.until(()=>!one.state().newNames.length);await pause();a.deepEqual([f.waiting.size,asks.size],[0,0]);
+});
 test('changed in one tab just as another has saved the expense: the month is read again first, and each answer to a real question holds',async t=>{
  const {device}=await fixture(t),f=await phone(device),laptop=device(),one=f.tab(),[deaf]=f.news,found=[];let arrive,held;const two=f.tab(async(request,send)=>{if(request.method!=='GET')await held;return send();});await one.load();await two.load();
  // elsewhere: a third change comes from the other device, so that there is something to ask.
@@ -265,4 +281,83 @@ test('changed in one tab just as another has saved the expense: the month is rea
 test('a tab that shows an older month leaves this month and the one before in the copy',async t=>{
  const {device}=await fixture(t),f=await phone(device),one=f.tab();await one.load();one.do([null,spend('milk','2027-01-02',50)]);await one.idle();await pause();one.page.dispose();
  const two=f.tab();two.page.show('2026-10');await two.load();two.do([null,spend('old','2026-10-02',5)]);await two.idle();await pause();a.deepEqual(f.expenses.items.map(x=>[x.id.slice(0,6),x.content.entries?.length??'categories']),[['202612',0],['202701',1],['ffffff','categories']]);
+});
+const B={id:'nb',name:'Person B',hidden:false},PLUS={...START_LISTS,payers:[...START_LISTS.payers,B]};
+test('two shapes: the second only where something needs it, each read by its own number, and the worst case of the lists fits',()=>{
+ const month=(...list)=>model.monthContent('2027-01',list),plain=spend('a','2027-01-02',5),metro=spend('b','2027-01-03',5,{what:'Metro',method:'metro',payer:'nb'});
+ a.deepEqual(month(plain),{v:1,month:'2027-01',entries:[['a',2,500,'','gro','need','upi','','']]},'exactly what the release before writes');a.equal(expenseContent({...month(metro),v:1}),null);
+ for(const one of [metro,...[{what:'Tea'},{payer:'nb'},{method:'pluxee'}].map(more=>({...plain,id:'c',...more}))]){const content=month(plain,one);a.equal(content.v,2);a.deepEqual(model.expensesOf(expenseContent(JSON.parse(JSON.stringify(content)))),[plain,one]);a.equal(content.entries[0].length,9,'a plain one takes no more room');}
+ // An id that no list has is kept.
+ a.equal(expenseContent(month({...metro,method:'gone1',payer:'gone2'})).entries[0][6],'gone1');for(const wrong of [{...metro,method:'No'},{...metro,payer:''},{...metro,what:'x'.repeat(81)}])a.equal(expenseContent(month(wrong)),null);
+ a.deepEqual(expenseContent({v:2,categories:STARTERS,lists:START_LISTS}),{v:1,categories:STARTERS});const lists=more=>expenseContent({v:2,categories:STARTERS,lists:{...PLUS,...more}});a.equal(lists({}).v,2);
+ for(const wrong of [{payers:[B]},{payers:[{...START_LISTS.payers[0],hidden:true},B]},{methods:START_LISTS.methods.map(m=>({...m,hidden:true}))},{defaults:{...PLUS.defaults,method:''}},{places:[B,B]}])a.equal(lists(wrong),null);
+ const many=(n,letters,more)=>Array.from({length:n},(_,i)=>({id:'n'+String(i).padStart(11,'0'),name:'ಅ'.repeat(letters),hidden:false,...more})),full={methods:many(LIMITS.methods,LIMITS.listName),payers:[START_LISTS.payers[0],...many(LIMITS.payers-1,LIMITS.listName)],places:many(LIMITS.places,LIMITS.place),whats:many(LIMITS.whats,LIMITS.what,{category:'abcdefghij'}),defaults:{category:'*',place:'*',method:'*',payer:'*',whats:STARTERS.map(c=>[c.id,'n'+'0'.repeat(11)])}};
+ const most=expenseContent({v:2,lists:full,categories:Array.from({length:LIMITS.categories},(_,i)=>({...STARTERS[1],id:'abcdefgh'+String(i).padStart(2,'0'),name:String(i).padStart(2,'0')+'ಅ'.repeat(LIMITS.categoryName-2),limitPaise:LIMITS.paise}))});a.ok(most);a.ok(contentSize(most)<=LIMITS.contentBytes);
+ // A shape after these is shown as closed, and the rest of the reply still opens.
+ const reply=decodeExpensesPage({available:true,nextCursor:null,marks:[],items:[{id:monthId('2026-12'),revision:1,content:month().v&&{v:1,month:'2026-12',entries:[]}},{id:monthId('2027-01'),revision:1,content:{v:3}}]},monthId('2026-11'),monthId('2027-01'));a.deepEqual(reply.items.map(i=>i.content===null),[false,true]);
+});
+test('a change that waits with something new in it is marked, so that the release before neither sends it cut short nor signs it away',async t=>{
+ const {device}=await fixture(t),f=await phone(device),one=f.tab();await one.load();const tea=spend('tea','2027-01-04',20),metro={...tea,id:'metro',what:'Metro',payer:'nb'};one.do([null,tea]);await one.idle();
+ f.offline=true;one.do([null,spend('bus','2027-01-05',5)]);one.do([null,metro]);await one.kept();await pause();
+ const raw=()=>[...f.waiting.values()].sort((x,y)=>x.n-y.n).map(x=>[x.change.id,x.v,x.profile===f.who.profile]);a.deepEqual(raw(),[['bus',1,true],['metro',2,false]]);one.page.dispose();
+ // One that the release before has saved knows nothing of what and who.
+ const [bus]=[...f.waiting.values()].filter(x=>x.change.id==='bus');delete bus.change.now.what;delete bus.change.now.payer;
+ const two=f.tab();await two.kept();a.deepEqual(two.state().here.entries.filter(e=>e.id!=='tea').map(e=>[e.id,e.what,e.payer]),[['bus','','me'],['metro','Metro','nb']]);f.offline=false;two.page.retry();await two.idle();
+ const laptop=device();await laptop.load();a.deepEqual(laptop.state().here.entries.map(e=>e.id+e.what+e.payer),['teame','busme','metroMetronb']);
+ // Signing out here takes all of it.
+ f.offline=true;two.do([metro,null]);two.page.name('payers','Person C');await two.kept();await pause();a.equal(f.waiting.size,2);await f.copy.clear(f.who.endsAtMs,f.who.profile);a.equal(f.waiting.size,0);
+});
+test('a name added while entering: there at once, offline too, kept over a reload, and two devices that add the same one have one entry',async t=>{
+ const {device}=await fixture(t),f=await phone(device),laptop=device(),one=f.tab(),names=tab=>tab.state().lists.payers.map(p=>p.name);await one.load();await laptop.load();
+ f.offline=true;const {id}=one.page.name('payers',' Person  B ');a.equal(one.page.name('payers','person b').id,id,'not twice');one.do([null,spend('tea','2027-01-04',20,{payer:id})]);await one.kept();await pause();a.deepEqual(names(one),['Me','Person B']);one.page.dispose();
+ // The laptop adds the same person and another one, changes the order of the methods, and has a list of its own open.
+ a.equal(laptop.page.name('payers','Person B').id,id);laptop.page.name('payers','Person C');await laptop.until(()=>!laptop.state().newNames.length);const opened=laptop.state();
+ const two=f.tab();two.page.load();await two.until(()=>names(two).includes('Person B'));f.offline=false;two.page.name('whats','Metro','tra');two.page.retry();await two.idle();await two.until(()=>!two.state().newNames.length);await pause();a.equal(f.waiting.size,0);
+ const typed={categories:opened.categories,lists:{...opened.lists,methods:[...opened.lists.methods].reverse(),payers:opened.lists.payers.map(p=>p.name==='Person C'?{...p,hidden:true}:p)}};a.equal(await laptop.page.saveSettings(opened,typed,false),'saved');
+ await two.load();a.deepEqual([names(two),two.state().lists.whats.map(w=>w.name),two.state().lists.methods[0].id,two.state().lists.payers[2].hidden],[['Me','Person B','Person C'],['Metro'],'bank',true]);a.equal(two.state().here.entries[0].payer,id);
+ a.match(two.page.name('payers','4111 1111 1111 1111').problem,/card or account/);
+ // The lists can't be saved. The expense goes out all the same, and the name is tried again.
+ let refuse=true;const three=device((request,send)=>refuse&&request.method!=='GET'&&request.url.includes(SETTINGS_ID)?new Response('{}',{status:503}):send());await three.load();const other=three.page.name('methods','Sample wallet').id;three.do([null,spend('cab','2027-01-05',5,{method:other})]);await three.settled();await three.until(()=>three.state().namesProblem!==null);a.equal(three.state().saving.phase,'idle');
+ await two.load();a.equal(two.state().here.entries.find(e=>e.id==='cab').method,other);refuse=false;three.page.retry();await three.until(()=>!three.state().newNames.length);await two.load();a.equal(model.methodName(two.state().lists,other),'Sample wallet');
+});
+test('lists changed on two devices: nothing of either is dropped, and only the same thing changed in two ways is asked about',()=>{
+ const own=part=>({categories:STARTERS,lists:{...PLUS,...part}}),D={id:'nd',name:'Person D',hidden:false},E={id:'ne',name:'Person E',hidden:false},rename=name=>own({payers:PLUS.payers.map(p=>p.id==='nb'?{...p,name}:p)}),was=own({});
+ const both=model.mergedSettings(own({payers:[...PLUS.payers,D],defaults:{...PLUS.defaults,method:'cash',whats:[['tra','m']]}}),was,own({payers:[E,...PLUS.payers],defaults:{...PLUS.defaults,payer:'nb',whats:[['gro','x']]}})).lists;
+ a.deepEqual([both.payers.map(p=>p.id),both.defaults],[['me','nb','nd','ne'],{category:'',place:'',method:'cash',payer:'nb',whats:[['tra','m'],['gro','x']]}]);
+ a.equal(model.mergedSettings(rename('X'),was,rename('Y')),null);a.equal(model.mergedSettings(rename('X'),was,rename('Y'),true).lists.payers[1].name,'Y');
+});
+test('pasted what, who and how: many headings and spellings, and a name that is not in a list is marked',()=>{
+ const empty={date:'2027-01-18',time:'',amount:'',what:'',place:'',category:'',type:'',method:'upi',payer:'me',note:''},read=text=>readPaste(text,'date',empty,{categories:STARTERS,lists:PLUS}).rows;
+ for(const heading of ['What','Item','Description','Particulars','For'])a.deepEqual(read(heading+'\tPaid by\tShop\tPaid with\nMetro\tperson b\tSample Mart\tGPay').map(r=>[r.what,r.payer,r.place,r.method]),[['Metro','nb','Sample Mart','upi']]);
+ a.deepEqual(read('Paid with\tPaid by\nCredit card\tme\nCard\t\nDebit card\tPerson Z\nmetro\tself\nSodexo\t').map(r=>[r.method,r.payer]),[['card','me'],['card','me'],['?Debit card','?Person Z'],['metro','me'],['pluxee','me']]);
+ a.match(model.readRow({...empty,amount:'5',category:'gro',payer:'?Person Z'},STARTERS,'x').errors.payer,/“Person Z” is not/);
+ // A renamed entry is no longer what the other spellings mean.
+ a.equal(readPaste('Paid with\nmetro','date',empty,{categories:STARTERS,lists:{...PLUS,methods:PLUS.methods.map(m=>m.id==='metro'?{...m,name:'Sample pass'}:m)}}).rows[0].method,'?metro');
+ a.match(readPaste('1\t2','note',empty,OWNED,model.cellsWith(false)).problem,/Paid with, Note/);
+});
+test('pasted headings: one that is not known or is there twice never moves a cell to another column',()=>{
+ const empty={date:'2027-01-18',time:'',amount:'',what:'',place:'',category:'',type:'',method:'upi',payer:'me',note:''},paste=(text,from='date')=>readPaste(text,from,empty,OWNED),brief=r=>[r.date.slice(8),r.amount,r.what,r.place,r.category,r.method,r.note].join('|');
+ const twice=paste('Date\tItem\tDescription\tAmount\tCategory\n16/01/2027\tMetro\tTo the office\t60\tTransport\n\tMilk\t\t45\tGroceries');
+ a.deepEqual(twice.rows.map(brief),['16|60|Metro||tra|upi|To the office','16|45|Milk||gro|upi|']);a.deepEqual([twice.noted,twice.unsaid],[['“Description”'],{method:2,payer:2}]);
+ a.deepEqual(paste('Amount\tRemarks\tCategory\tPaid with\tRef\n60\twith a friend\tTransport\tCash\tA 12\n45\t\tGroceries\t\t').rows.map(brief),['18|60|||tra|cash|with a friend, A 12','18|45|||gro|upi|']);
+ // One known heading is enough when what belongs there stands under it. A column with nothing in it takes no place.
+ a.deepEqual(paste('Remarks\tAmount\nGift\t60').rows.map(brief),['18|60||||upi|Gift']);a.deepEqual(paste('Item\tDescription\tAmount\n\tMilk\t60').rows.map(brief),['18|60|Milk|||upi|']);
+ // What could be lost or taken for something else is named, and nothing is pasted.
+ a.match(paste('Date\tAmount\tBalance\n16/01/2027\t60\t940').problem,/^Nothing was pasted: .*“Balance”/);a.match(paste('Amount\tItem\tRemarks\tNote\n60\tMilk\ta\tb').problem,/“Remarks”/);a.match(paste('Amount\tMode\tMethod\n60\tUPI\tCash').problem,/“Method” is a second column for Paid with/);a.equal(paste('Amount\tItem\n60\tMilk\tmore').rows[0].note,'more');
+ // Without headings the cells go by their place, also when one of them is called like a column.
+ a.deepEqual(paste('17/01/2027\t60\tItem\tShop\tTransport').rows.map(brief),['17|60|Item|Shop|tra|upi|']);a.deepEqual(paste('Date\tSample Cafe\nTea\tSample Cafe','what').rows.map(brief),['18||Date|Sample Cafe||upi|','18||Tea|Sample Cafe||upi|']);
+});
+test('a new name that is typed: a later choice in the form drops it, and in the lists it goes only where it was typed',()=>{
+ const from={categories:STARTERS,lists:START_LISTS,known:model.NOTHING_KNOWN,last:null},open={text:model.emptyRow('2027-01','2027-01-18',null,[],from),chosen:[],adding:{method:'Sample pay',payer:'Person B'}};
+ a.equal(model.marked(open,'method'),'','nothing is marked beside a name that would be saved');a.equal(model.marked({...open,adding:{method:' '}},'method'),'upi');
+ const cash=model.withPick(open,'method','cash',from);a.deepEqual([cash.text.method,cash.chosen,cash.adding,model.marked(cash,'method')],['cash',['method'],{payer:'Person B'},'cash']);
+ a.deepEqual(model.withPick(cash,'payer','me',from).adding,{});a.deepEqual(model.withPick(open,'category','gro',from).adding,open.adding);
+ const typed=model.withTyped(START_LISTS,'whats',' Night  bus ','tra');a.deepEqual(typed.whats.map(w=>[w.name,w.category]),[['Night bus','tra']]);a.deepEqual({...typed,whats:[]},{...START_LISTS,whats:[]});
+ a.match(model.withTyped(typed,'whats','night bus','tra'),/already/);a.equal(model.withTyped(typed,'whats','Night bus','gro').whats.length,2);a.match(model.withTyped(START_LISTS,'places','4111 1111 1111 1111'),/card/);
+ a.deepEqual(['\u200b','\u2060 \ufeff','\u3164','\u2800'].map(name=>model.withTyped(START_LISTS,'places',name)),Array(4).fill('Type a name.'));for(const name of ['\u0915\u094d\u200d\u0937','\u{1f468}\u200d\u{1f33e}'])a.equal(model.withTyped(START_LISTS,'places',name).places[0].name,name);
+ a.ok(model.offeredWhats(from,'tra').includes('Metro'));a.deepEqual(model.offeredWhats(from,'constructor'),[]);
+});
+test('totals for each person: what somebody else paid counts like everything else',()=>{
+ const list=[spend('a','2027-01-05',3900),spend('b','2027-01-06',1000,{payer:'nb',type:'want',category:'eat'}),spend('c','2027-01-06',500,{payer:'nb',type:'saving',category:'sav'})],sum=model.summary('2027-01','2027-01-18',list,[],STARTERS);
+ a.deepEqual([sum.now.spent,sum.payers,sum.categories.map(c=>c.paise)],[490000,[{id:'me',paise:390000},{id:'nb',paise:100000}],[390000,100000]]);
 });
