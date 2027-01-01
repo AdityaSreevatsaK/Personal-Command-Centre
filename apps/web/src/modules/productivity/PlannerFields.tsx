@@ -1,11 +1,10 @@
 import React,{useRef,useState} from 'react';
 import {useDismiss} from '../../core/use-dismiss';
-import {updatePlannerDue,splitPlannerDue,splitPlannerClock,changePlannerClock,plannerToday,shiftPlannerMonth,plannerCalendar,plannerCategories,validPlannerCategory} from './planner-fields';
+import {TimeField} from '../../core/TimeField';
+import {updatePlannerDue,splitPlannerDue,plannerToday,shiftPlannerMonth,plannerCalendar,plannerCategories,validPlannerCategory} from './planner-fields';
 import {formatRule,istWeekday,parseRule,type Every,type Rule} from '../../../../../packages/shared-core/recurrence';
 const dayLabel=new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'UTC'});
 const monthLabel=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
-const hourOptions=Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'));
-const minuteOptions=Array.from({length:60},(_,i)=>String(i).padStart(2,'0'));
 function closePicker(ref:HTMLDetailsElement|null){if(ref){ref.open=false;ref.querySelector('summary')?.focus();}}
 // Escape returns focus to the picker; an outside click leaves focus where it went.
 function useDismissPicker(picker:{readonly current:HTMLDetailsElement|null}){
@@ -17,17 +16,14 @@ export function PlannerDueField({value,disabled,change}:{value:string|null;disab
  const calendar=plannerCalendar(month);
  useDismissPicker(picker);
  function choose(date:string,time:string|null){const next=updatePlannerDue(value,date,time);if(next!==null&&next!==value)change(next);}
- const time=selected?.time??null,clock=time===null?null:splitPlannerClock(time);
- function chooseClock(part:'hour'|'minute'|'period',chosen:string){if(selected)choose(selected.date,changePlannerClock(time,part,chosen));}
  return <><div className="pd-field"><span className="pd-field-label">Due date (IST, optional)</span><details className="pd-picker" ref={picker}>
  <summary aria-label="Choose due date (IST)" aria-disabled={disabled} onClick={e=>{if(disabled){e.preventDefault();return;}if(!picker.current?.open)setMonth((selected?.date??plannerToday(Date.now())).slice(0,7));}}>{selected?dayLabel.format(new Date(selected.date+'T00:00:00.000Z')):value?'Existing date (choose to change)':'Choose date'}</summary>
  <div className="pd-picker-body"><div className="pd-calendar-nav"><button type="button" aria-label="Previous month" disabled={disabled||shiftPlannerMonth(month,-1)===month} onClick={()=>setMonth(m=>shiftPlannerMonth(m,-1))}>‹</button><span aria-live="polite">{monthLabel.format(new Date(month+'-01T00:00:00.000Z'))}</span><button type="button" aria-label="Next month" disabled={disabled||shiftPlannerMonth(month,1)===month} onClick={()=>setMonth(m=>shiftPlannerMonth(m,1))}>›</button></div>
  <div className="pd-calendar">{['Mo','Tu','We','Th','Fr','Sa','Su'].map(d=><span key={d} aria-hidden="true">{d}</span>)}{Array.from({length:calendar.offset},(_,i)=><span key={'space'+i}/>)}{calendar.days.map(d=><button key={d} type="button" disabled={disabled} aria-label={dayLabel.format(new Date(d+'T00:00:00.000Z'))} aria-pressed={d===selected?.date} aria-current={d===plannerToday(Date.now())?'date':undefined} onClick={()=>{choose(d,selected?.time??null);closePicker(picker.current);}}>{Number(d.slice(-2))}</button>)}</div>
  <div className="pd-picker-actions"><button type="button" disabled={disabled} onClick={()=>{choose(plannerToday(Date.now()),selected?.time??null);closePicker(picker.current);}}>Today</button><button type="button" disabled={disabled||value===null} onClick={()=>{change(null);closePicker(picker.current);}}>Clear date</button></div></div></details>
  </div>
- <div className="pd-field"><span className="pd-field-label">Time (IST, optional)</span>
- <div className="pd-time" role="group" aria-label="Deadline time (IST)"><select aria-label="Hour" disabled={disabled||!selected} value={clock?.hour??''} onChange={e=>chooseClock('hour',e.target.value)}><option value="">--</option>{hourOptions.map(h=><option key={h}>{h}</option>)}</select><select aria-label="Minute" disabled={disabled||!clock} value={clock?.minute??''} onChange={e=>chooseClock('minute',e.target.value)}>{!clock&&<option value="">--</option>}{minuteOptions.map(m=><option key={m}>{m}</option>)}</select><select aria-label="AM or PM" disabled={disabled||!clock} value={clock?.period??''} onChange={e=>chooseClock('period',e.target.value)}>{!clock&&<option value="">--</option>}<option value="AM">AM</option><option value="PM">PM</option></select></div>
- <small className="pd-muted">{!selected?'Choose a date to set a time.':clock?'Choose -- as the hour to remove the time.':'Due by the end of the IST day.'}</small>
+ <div className="pd-field"><TimeField label="Time (IST, optional)" optional disabled={disabled||!selected} value={selected?.time??''} onChange={time=>{if(selected)choose(selected.date,time||null);}}/>
+ {!selected?.time&&<small className="pd-muted">{selected?'Due by the end of the IST day.':'Choose a date to set a time.'}</small>}
  </div></>;
 }
 export function PlannerCategoryField({value,items,disabled,change}:{value:string|null;items:readonly (string|null)[];disabled:boolean;change:(category:string|null)=>void}){

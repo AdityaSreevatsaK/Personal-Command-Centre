@@ -49,7 +49,21 @@ function fixture(t,{table=true}={}){
  const seal=async(id,key)=>{const {payload}=db.prepare('SELECT payload FROM tx_source WHERE id=?').get(id);db.prepare('UPDATE tx_source SET payload=? WHERE id=?').run(await sealTask(JSON.parse(payload),await createPrivateRecordBox(key)),id);};
  return {db,task,seal,call,slots:()=>db.prepare('SELECT slot FROM pcc_task_email_slot ORDER BY slot').all().map(x=>x.slot)};
 }
-const body=message=>Buffer.from(message.split('\r\n\r\n')[1].replace(/\r\n\.\r\n$/,''),'base64').toString('utf8');
+// Reads the message as a mail program does, strictly: headers, then a plain part and an HTML part, both in base64.
+function parts(message){
+ const at=message.indexOf('\r\n\r\n'),head=message.slice(0,at),mark=/^Content-Type: multipart\/alternative; boundary="([\w-]{1,70})"$/m.exec(head)[1];
+ const [before,plain,html,end,...extra]=('\r\n'+message.slice(at+4)).split('\r\n--'+mark);
+ a.deepEqual([before,end,extra],['','--\r\n.\r\n',[]]);
+ const read=(x,type)=>{
+  const [,headers,data]=/^\r\n([^]*?)\r\n\r\n([^]*)$/.exec(x);
+  a.equal(headers,'Content-Type: text/'+type+'; charset=utf-8\r\nContent-Transfer-Encoding: base64');
+  a.match(data,/^(?:[A-Za-z0-9+/]{76}\r\n)*[A-Za-z0-9+/=]{1,76}$/);
+  return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.from(data,'base64'));
+ };
+ return {head,plain:read(plain,'plain'),html:read(html,'html')};
+}
+const today=['Tuesday, 5 January 2027',''],footer=['','Times are in India Standard Time (IST).'];
+const body=message=>parts(message).plain;
 
 test('open tasks and goals of every priority are grouped by the day in India, up to seven days ahead, over TLS to the configured address',async t=>{
  const f=fixture(t),server=mailServer();
@@ -69,7 +83,17 @@ test('open tasks and goals of every priority are grouped by the day in India, up
  a.deepEqual(server.sent.filter(x=>x.startsWith('RCPT')),['RCPT TO:<owner@example.test>\r\n']);
  const headers=server.messages[0].split('\r\n\r\n')[0];
  a.match(headers,/^Subject: What's due$/m);a.doesNotMatch(headers,/minute|tomorrow/i);
- a.equal(body(server.messages[0]),['Overdue','- Yesterday, no time (due Mon, 4 Jan 2027)','- First minute today (due Tue, 5 Jan 2027, 00:00 IST)','','Due today','- Last minute today (Goal, High priority, due Tue, 5 Jan 2027, 23:59 IST)','','Due tomorrow','- First minute tomorrow \u0ca8\u0cae (High priority, due Wed, 6 Jan 2027, 00:00 IST)','- Tomorrow, high (High priority, due Wed, 6 Jan 2027)','- Tomorrow, normal (due Wed, 6 Jan 2027)','','Next 7 days','- First minute of day two (Goal, due Thu, 7 Jan 2027, 00:00 IST)','- Last minute of day seven (due Tue, 12 Jan 2027)'].join('\r\n'));
+ const {plain,html}=parts(server.messages[0]);
+ a.equal(plain,[...today,
+  'OVERDUE','- Yesterday: Yesterday, no time (1 day overdue)','- Today · 12:00 AM: First minute today','',
+  'TODAY','- Today · 11:59 PM: Last minute today (High priority, Goal)','',
+  'TOMORROW','- Tomorrow · 12:00 AM: First minute tomorrow \u0ca8\u0cae (High priority)','- Tomorrow: Tomorrow, high (High priority)','- Tomorrow: Tomorrow, normal','',
+  'NEXT 7 DAYS','- Thu, 7 Jan · 12:00 AM: First minute of day two (Goal)','- Tue, 12 Jan: Last minute of day seven',...footer].join('\r\n'));
+ // The HTML has the same headings, and the same items with the due time before the title.
+ a.deepEqual(html.match(/(?<=<h2[^>]*>)[^<]+/g),['Overdue','Today','Tomorrow','Next 7 days']);
+ const words=html.replace(/&nbsp;/g,' ').replace(/<[^>]+>/g,'|').replace(/\|+/g,'|');let at=0;
+ for(const x of ['|Yesterday|Yesterday, no time|1 day overdue|','|Today · 12:00 AM|First minute today|','|Today · 11:59 PM|Last minute today|High priority   Goal|','|Tomorrow · 12:00 AM|First minute tomorrow \u0ca8\u0cae|High priority|','|Tue, 12 Jan|Last minute of day seven|']){const found=words.indexOf(x,at);a.ok(found>=0,x);at=found;}
+ a.equal(words.match(/IST/g).length,1);
 });
 test('something due only on the last of the seven days is enough for an email, a later day is not',async t=>{
  const f=fixture(t),server=mailServer();f.task('Day eight, first minute','2027-01-12T18:30:00.000Z');
@@ -77,16 +101,24 @@ test('something due only on the last of the seven days is enough for an email, a
  f.task('Day seven, last minute','2027-01-12T18:29:59.999Z',{kind:'goal',priority:'low'});
  for(let i=0;i<2;i++)a.deepEqual(await f.call(server),[204,'']);
  a.deepEqual([server.messages.length,f.slots()],[1,['2027-01-05-07']]);
- a.equal(body(server.messages[0]),'Next 7 days\r\n- Day seven, last minute (Goal, due Tue, 12 Jan 2027)');
+ a.equal(body(server.messages[0]),[...today,'NEXT 7 DAYS','- Tue, 12 Jan: Day seven, last minute (Goal)',...footer].join('\r\n'));
 });
-test('a title stays within its own line of the body, without its formatting marks',async t=>{
+test('times use the 12-hour clock and the day in India, over noon, midnight and a new year',async t=>{
  const f=fixture(t),server=mailServer();
- f.task('**Call** the [desk](https://example.test/x)\u2028Subject: other\u0085.\u2029Bcc: <x@example.test> \u202ereversed','2027-01-05T12:00:00.000Z',{priority:'normal'});
+ // 18:05 IST on 31 December 2026. Each due time is given in IST.
+ for(const due of ['2025-12-30T12:00','2026-12-29T00:30','2026-12-30T23:59','2026-12-31T11:59','2026-12-31T12:00','2026-12-31T21:05','2027-01-01T00:00','2027-01-02T13:00'])f.task('x',new Date(due+':00+05:30').toISOString(),{priority:'normal'});
+ a.deepEqual(await f.call(server,{at:Date.parse('2026-12-31T18:05:00+05:30')}),[204,'']);
+ a.deepEqual(body(server.messages[0]).match(/(?<=^- ).+/gm),['Tue, 30 Dec 2025 · 12:00 PM: x (366 days overdue)','Tue, 29 Dec · 12:30 AM: x (2 days overdue)','Yesterday · 11:59 PM: x (1 day overdue)','Today · 11:59 AM: x','Today · 12:00 PM: x','Today · 9:05 PM: x','Tomorrow · 12:00 AM: x','Sat, 2 Jan 2027 · 1:00 PM: x']);
+});
+test('a title stays text: within its own line, no HTML, and without its formatting marks',async t=>{
+ const f=fixture(t),server=mailServer();
+ f.task('**Call** the [desk](https://example.test/x)\u2028Subject: other\u0085.\u2029Bcc: <x@example.test> \u202ereversed <b onclick="x">\'&amp;</b>','2027-01-05T12:00:00.000Z',{priority:'normal'});
  a.deepEqual(await f.call(server),[204,'']);
- const [headers,...rest]=server.messages[0].split('\r\n\r\n');
- a.equal(rest.length,1);a.deepEqual(headers.match(/^[\w-]+(?=:)/gm),['From','To','Subject','Date','Message-ID','MIME-Version','Content-Type','Content-Transfer-Encoding','Auto-Submitted']);
- a.match(rest[0],/^[A-Za-z0-9+/=\r\n]+\r\n\.\r\n$/);
- a.equal(body(server.messages[0]),'Due today\r\n- Call the desk Subject: other . Bcc: <x@example.test>  reversed (due Tue, 5 Jan 2027, 17:30 IST)');
+ const {head,plain,html}=parts(server.messages[0]),clean='Call the desk Subject: other . Bcc: <x@example.test>  reversed <b onclick="x">\'&amp;</b>';
+ a.deepEqual(head.match(/^[\w-]+(?=:)/gm),['From','To','Subject','Date','Message-ID','MIME-Version','Content-Type','Auto-Submitted']);
+ a.equal(plain,[...today,'TODAY','- Today · 5:30 PM: '+clean,...footer].join('\r\n'));
+ a.ok(html.includes('>Call the desk Subject: other . Bcc: &lt;x@example.test&gt;  reversed &lt;b onclick=&#34;x&#34;&gt;&#39;&amp;amp;&lt;/b&gt;<'));
+ a.doesNotMatch(html,/<(?:script|img|a|link|b onclick)\b|url\(|https?:/);
 });
 test('sealed tasks are listed like plain ones, only those are opened, and without the right key nothing is sent',async t=>{
  const f=fixture(t),key='ab'.repeat(32);
@@ -97,7 +129,7 @@ test('sealed tasks are listed like plain ones, only those are opened, and withou
  // Damaged text of a task that is not due does not stop the email, so it was not opened.
  f.db.exec("UPDATE tx_source SET payload=json_set(payload,'$.sealed','damaged') WHERE id='item-3'");
  const server=mailServer();a.deepEqual(await f.call(server,{key}),[204,'']);
- a.deepEqual(body(server.messages[0]).match(/^- \w+/gm),['- Plain','- Sealed']);
+ a.deepEqual(body(server.messages[0]).match(/(?<=M: )\w+/g),['Plain','Sealed']);
 });
 test('at most 50 are listed, the rest are only counted, and a sealed one among the rest is not opened',async t=>{
  const f=fixture(t),server=mailServer(),key='ab'.repeat(32);
@@ -106,7 +138,14 @@ test('at most 50 are listed, the rest are only counted, and a sealed one among t
  f.db.exec("UPDATE tx_source SET payload=json_set(payload,'$.sealed','damaged') WHERE id='item-51'");
  a.deepEqual(await f.call(server,{key}),[204,'']);
  const lines=body(server.messages[0]).split('\r\n');
- a.equal(lines.filter(x=>x.startsWith('- ')).length,50);a.match(lines.at(-3),/^- Item 49 \(Goal, /);a.equal(lines.at(-1),'And 2 more.');
+ a.equal(lines.filter(x=>x.startsWith('- ')).length,50);a.ok(lines.includes('TODAY'));a.match(lines.at(-5),/: Item 49 \(.*Goal\)$/);a.equal(lines.at(-3),'And 2 more.');
+});
+test('the longest possible email stays below the size where Gmail cuts it',async t=>{
+ const f=fixture(t),server=mailServer();
+ for(let i=0;i<51;i++)f.task('&'.repeat(200),new Date(Date.parse('2025-12-29T18:00:00.000Z')+i*60000).toISOString(),{kind:'goal'});
+ a.deepEqual(await f.call(server),[204,'']);
+ const {html}=parts(server.messages[0]);
+ a.equal(html.split('&amp;'.repeat(200)).length,51);a.ok(Buffer.byteLength(html)<102*1024,String(Buffer.byteLength(html)));t.diagnostic(Buffer.byteLength(html)+' bytes of HTML');
 });
 test('each slot is sent once however often it is called, and never at night',async t=>{
  const f=fixture(t),server=mailServer();
