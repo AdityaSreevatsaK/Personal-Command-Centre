@@ -102,6 +102,10 @@
 @media(max-width:640px){.pcc-productivity .pd-card,.pcc-productivity .pd-secondary>details{padding:14px}}
 .pcc-productivity [hidden]{display:none}
 .pcc-productivity .pd-strip[data-focus]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+/* The formatting hint of a new item, with the button for its note. */
+.pcc-productivity .pd-hint{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.pcc-workspace .ws-main .pcc-productivity .pd-hint button{min-height:44px}
+.pcc-productivity .pd-waiting{display:grid;gap:8px}
 .pcc-productivity .pd-note{display:grid;gap:10px;min-width:0}
 .pcc-productivity .pd-note textarea{width:100%;min-height:7.5em;max-height:60vh;field-sizing:content;resize:vertical;padding:8px 10px;border-radius:9px;font-size:.92rem;font-weight:400;line-height:1.55}
 .pcc-productivity .pd-note-text{min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:9px;font-size:.92rem;line-height:1.55}

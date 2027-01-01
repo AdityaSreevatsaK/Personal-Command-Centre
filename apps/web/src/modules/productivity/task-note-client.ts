@@ -8,9 +8,11 @@ type Version=Readonly<{revision:number|null;body:string}>;
 // top of `revision` without an answer. Such a save is later recognised as our own, and until then not called unsaved.
 // newer: another device's text, shown beside ours and never written over unasked.
 // save: refused was not saved; unreached was not sent, without a connection; unconfirmed was sent and no answer came back.
-export type OpenNote=Readonly<{title:string;read:'loading'|'failed'|'unavailable'|'unreadable'|'ready';revision:number|null;base:string;body:string;sent:readonly string[];newer:Version|null;save:null|'saving'|'refused'|'unreached'|'unconfirmed'|'changed'}>;
-export type TaskNotesState=Readonly<{noted:ReadonlySet<string>;open:ReadonlyMap<string,OpenNote>}>;
-export type TaskNotes=Store<TaskNotesState>&Readonly<{refresh:()=>void;open:(id:string,title:string)=>void;reload:(id:string)=>void;change:(id:string,body:string)=>void;save:(id:string)=>void;keepMine:(id:string)=>void;takeNewer:(id:string)=>void;close:(id:string)=>void;retire:()=>void}>;
+// added: typed together with its new item, which is saved already. Sending at first; waiting once that did not work.
+export type OpenNote=Readonly<{title:string;added:null|'sending'|'waiting';read:'loading'|'failed'|'unavailable'|'unreadable'|'ready';revision:number|null;base:string;body:string;sent:readonly string[];newer:Version|null;save:null|'saving'|'refused'|'unreached'|'unconfirmed'|'changed'}>;
+// available: whether notes are set up, or null until the server has said so.
+export type TaskNotesState=Readonly<{available:boolean|null;noted:ReadonlySet<string>;open:ReadonlyMap<string,OpenNote>}>;
+export type TaskNotes=Store<TaskNotesState>&Readonly<{refresh:()=>void;open:(id:string,title:string)=>void;add:(id:string,title:string,body:string)=>void;reload:(id:string)=>void;change:(id:string,body:string)=>void;save:(id:string)=>void;keepMine:(id:string)=>void;takeNewer:(id:string)=>void;close:(id:string)=>void;retire:()=>void}>;
 const WRITE_TIMEOUT=20000,READ_TIMEOUT=20000;
 export const unsaved=(note:OpenNote)=>note.read==='ready'&&(note.body!==note.base||note.save!==null);
 export const noteContent=(body:string)=>taskNoteContent({body:body.replace(/\r\n?/g,'\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'')});
@@ -19,7 +21,7 @@ export const noteContent=(body:string)=>taskNoteContent({body:body.replace(/\r\n
 // nothing here can hold back a task change.
 export function createTaskNotes(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch):TaskNotes{
  const read=featureTransport(session,instanceKey,'notes',p=>p===taskNotePath()||p.startsWith(taskNotePath()+'/'),transport);
- const store=createStore<TaskNotesState>({noted:new Set(),open:new Map()}),get=(id:string)=>store.getSnapshot().open.get(id);
+ const store=createStore<TaskNotesState>({available:null,noted:new Set(),open:new Map()}),get=(id:string)=>store.getSnapshot().open.get(id);
  let indexing:AbortController|null=null,held=false;
  const warn=(event:BeforeUnloadEvent)=>{if(session.canAccess(instanceKey,'notes'))event.preventDefault();};
  function put(id:string,note:OpenNote|null){
@@ -38,7 +40,7 @@ export function createTaskNotes(session:FeatureSession,instanceKey:string,transp
  // Which tasks have a note: one request, ids only. Without it the marks are just absent.
  function refresh(){
   indexing?.abort();const mine=indexing=new AbortController();
-  void readData(read,taskNotePath(),mine.signal).then(reply=>{const index=decodeTaskNoteIndex(reply);if(index&&indexing===mine)store.set({...store.getSnapshot(),noted:new Set(index.available?index.noted:[])});}).catch(()=>{}).finally(()=>{if(indexing===mine)indexing=null;});
+  void readData(read,taskNotePath(),mine.signal).then(reply=>{const index=decodeTaskNoteIndex(reply);if(index&&indexing===mine)store.set({...store.getSnapshot(),available:index.available,noted:new Set(index.available?index.noted:[])});}).catch(()=>{}).finally(()=>{if(indexing===mine)indexing=null;});
  }
  async function stored(id:string):Promise<'unavailable'|'unreadable'|Version>{
   const reply=decodeTaskNote(await readData(read,taskNotePath(id),AbortSignal.timeout(READ_TIMEOUT)),id);
@@ -53,7 +55,7 @@ export function createTaskNotes(session:FeatureSession,instanceKey:string,transp
   if(get(id)?.read==='loading')patch(id,change);
  }
  function saved(id:string,revision:number,body:string){
-  patch(id,{revision,base:body,body,sent:[],newer:null,save:null});mark(id,body);showToast('Note saved.');
+  patch(id,{revision,base:body,body,sent:[],newer:null,save:null});if(get(id)?.added)put(id,null);mark(id,body);showToast('Note saved.');
  }
  async function send(id:string,revision:number|null,body:string):Promise<number|'refused'|'unreached'|'unconfirmed'|'changed'>{
   let sent=false;
@@ -90,12 +92,14 @@ export function createTaskNotes(session:FeatureSession,instanceKey:string,transp
   patch(id,{save:'changed',sent:[],newer:found});
  }
  return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,refresh,
-  open(id:string,title:string){if(get(id))return;put(id,{title,read:'loading',revision:null,base:'',body:'',sent:[],newer:null,save:null});void load(id);},
+  open(id:string,title:string){if(get(id))return;put(id,{title,added:null,read:'loading',revision:null,base:'',body:'',sent:[],newer:null,save:null});void load(id);},
+  // The note typed with an item that was just saved. Blank text asks the server nothing. Without an answer the note stays open here, like any other, and is sent again only when asked.
+  add(id:string,title:string,typed:string){const body=typed.trim()?noteContent(typed)?.body:undefined;if(body===undefined)return;put(id,{title,added:'sending',read:'ready',revision:null,base:'',body,sent:[],newer:null,save:null});void save(id).then(()=>patch(id,{added:'waiting'}));},
   reload(id:string){if(get(id)?.read==='failed'||get(id)?.read==='unavailable'){patch(id,{read:'loading'});void load(id);}},
   change(id:string,body:string){const note=get(id);if(note?.read==='ready'&&note.save!=='saving')patch(id,{body,save:note.newer?note.save:null});},
   save:(id:string)=>{void save(id);},
   keepMine(id:string){const newer=get(id)?.newer;if(newer){patch(id,{revision:newer.revision,base:newer.body,newer:null,save:null});void save(id);}},
-  takeNewer(id:string){const newer=get(id)?.newer;if(newer){patch(id,{...newer,base:newer.body,sent:[],newer:null,save:null});mark(id,newer.body);}},
+  takeNewer(id:string){const newer=get(id)?.newer;if(newer){patch(id,{...newer,added:null,base:newer.body,sent:[],newer:null,save:null});mark(id,newer.body);}},
   close(id:string){if(get(id)?.save!=='saving')put(id,null);},
   retire(){indexing?.abort();indexing=null;for(const [id,note] of store.getSnapshot().open)if(!unsaved(note))put(id,null);}
  });

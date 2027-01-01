@@ -20,8 +20,7 @@
 /* Homepage banner. Its scenery is in home-sky.css; calm mode uses theme tokens. */
 .home-greeting{position:relative;isolation:isolate;overflow:hidden;display:flex;justify-content:space-between;gap:24px;min-height:clamp(400px,54vh,540px);padding:clamp(24px,3vw,48px) clamp(22px,3.2vw,52px) 76px;border-radius:26px}
 .home-greeting p{margin:0;font-size:15px}
-.pcc-workspace .home-greeting h2{font:500 clamp(2.4rem,4.6vw,4.4rem)/1.06 Georgia,serif;letter-spacing:-.03em;margin:10px 0 14px;overflow-wrap:anywhere;text-wrap:balance}
-.home-greeting .home-sentence{font-size:clamp(16px,1.35vw,19px)}
+.pcc-workspace .home-greeting h2{font:500 clamp(2.4rem,4.6vw,4.4rem)/1.06 Georgia,serif;letter-spacing:-.03em;margin:10px 0 0;overflow-wrap:anywhere;text-wrap:balance}
 .home-hello{min-width:0;max-width:min(100%,700px)}.home-clock strong{display:block;font:400 clamp(2rem,2.9vw,2.9rem)/1 Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap}.home-clock span{display:block;font-size:13px;margin-top:7px}
 .home-greeting[data-sky=calm]{min-height:0;align-items:center;padding-bottom:clamp(24px,3vw,48px);border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow)}.home-greeting[data-sky=calm] p,.home-greeting[data-sky=calm] .home-clock span{color:var(--subtext)}.home-greeting[data-sky=calm] .home-tithi{background:var(--pale);color:var(--text)}.home-greeting[data-sky=calm] .home-clock{text-align:right}
 /* The clock has the top right corner, clear of the path of the sun and moon. */
@@ -33,6 +32,8 @@
    the foot of the view and the snow on them. The lines are high enough for the letters that hang below others. */
 .home-greeting .home-tithi{position:absolute;right:clamp(22px,3.2vw,52px);bottom:12px;display:grid;place-content:center;padding:5px 14px;border-radius:12px;text-align:center;font-family:"Noto Sans Kannada","Nirmala UI","Kannada Sangam MN",Tunga,Inter,"Segoe UI",-apple-system,BlinkMacSystemFont,Arial,sans-serif;font-size:16px;line-height:1.6;white-space:nowrap}.home-greeting[data-sky=living] .home-tithi{bottom:62px}
 @media(min-width:901px){.home-greeting[data-sky=living] .home-hello{max-width:46%}}
+/* Without the sky the banner is only as high as its text, so the clock keeps room for the lunar day below it. */
+@media(min-width:901px){.home-greeting[data-sky=calm] .home-clock{padding-bottom:32px}}
 
 /* Destinations sit on the edge of the view, joining the banner to the cards below. */
 /* One row of equal places, however many pages there are. A long name takes a second line instead of a second row. */
@@ -143,8 +144,7 @@
 /* Whole cards and rows open their own view: one real link each, stretched over its card. */
 .home-hit,.home-hit-panel{position:relative}
 .home-hit-panel :is(a:not(.home-stretch),button,input,.home-hit,.home-quick),.home-hit a:not(.home-stretch){position:relative;z-index:1}
-.pcc-workspace :is(a.home-stretch,.home-sentence a){color:inherit;text-decoration:none}
-.pcc-workspace .home-sentence a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+.pcc-workspace a.home-stretch{color:inherit;text-decoration:none}
 .home-stretch::after{content:'';position:absolute;inset:0;border-radius:inherit}
 .pcc-workspace a.home-stretch:focus-visible{outline:none}
 .home-stretch:focus-visible::after{outline:3px solid var(--accent);outline-offset:-3px}
