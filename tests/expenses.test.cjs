@@ -4,7 +4,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records'),{createExpensesRoute}=require('../.build/apps/api/src/modules/library/expenses-route');
 const {createExpenses}=require('../.build/apps/web/src/modules/expenses/expenses-client'),model=require('../.build/apps/web/src/modules/expenses/expenses-model'),{readDate,readPaste,readTime}=require('../.build/apps/web/src/modules/expenses/expenses-paste');
 const {EXPENSES_PATH,EXPENSE_LIMITS:LIMITS,expenseContent,monthId,SETTINGS_ID,STARTERS}=require('../.build/packages/shared-core/expenses');
-const {createOutingsCopy}=require('../.build/apps/web/src/offline/outings-copy'),{expensesPort}=require('../.build/apps/web/src/offline/expenses-copy');
+const {createOutingsCopy}=require('../.build/apps/web/src/offline/outings-copy'),{expensesPort}=require('../.build/apps/web/src/offline/expenses-copy'),{expensesDeviceOf}=require('../.build/apps/web/src/offline/expenses-keeper'),{deviceOf}=require('../.build/apps/web/src/offline/outings-keeper');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8'),NOW=Date.parse('2027-01-18T09:00:00+05:30');
 const spend=(id,date,rupees,more={})=>({id,date,time:'',paise:rupees*100,place:'',category:'gro',type:'need',method:'upi',note:'',...more});
 async function fixture(t){
@@ -191,7 +191,11 @@ async function phone(device){
 }
 const pause=()=>new Promise(done=>setTimeout(done,30));
 test('without a connection: kept over a reload, and joined with what another device saved in the same month meanwhile',async t=>{
- const {device}=await fixture(t),f=await phone(device),laptop=device(),milk=spend('milk','2027-01-02',50),rice=spend('rice','2027-01-03',900),old=spend('old','2026-12-30',5);
+ const {device}=await fixture(t),f=await phone(device),milk=spend('milk','2027-01-02',50),rice=spend('rice','2027-01-03',900),old=spend('old','2026-12-30',5);
+ // The laptop is another person's computer that is only remembered. It saves online, and nothing is kept there.
+ const session=more=>({getSnapshot:()=>({status:'ready',instanceKey:'tab',profile:f.who.profile,expiresAtMs:f.who.endsAtMs,capabilities:['notes'],...more}),subscribe:()=>()=>{}}),guest=session({remembered:true});
+ for(const keeps of [expensesDeviceOf,deviceOf]){a.ok(keeps(session({})));a.equal(keeps(guest),undefined);}
+ const laptop=device(undefined,expensesDeviceOf(guest));a.equal(laptop.state().device,null);
  const first=f.tab();await first.load();first.do([null,milk],[null,rice],[null,old]);await first.idle();f.offline=true;
  first.do([null,spend('tea','2027-01-04',20)]);first.do([rice,null]);first.do([null,spend('gone','2027-01-04',1)]);first.do([spend('gone','2027-01-04',1),null]);await first.kept();await pause();a.deepEqual(f.changes(),['tea 20','rice deleted'],'what was added and deleted again leaves nothing');first.page.dispose();
  // The other device saves the month twice, and deletes nothing that waits.

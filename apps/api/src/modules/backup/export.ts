@@ -3,9 +3,10 @@
 import type {AdmissionDatabase} from '../../core/productivity-admission';
 type SchemaRow=Readonly<{type:string;name:string;sql:string;columns:string}>;
 // Sign-in state, public headlines, and the plans and pictures that wait for Workouts: the tables
-// are kept, their rows are not. Restored sessions would be a risk, headlines are fetched again, and
-// what waits is not encrypted yet, so it must not stay in backups for months.
-export const EMPTIED_TABLES:ReadonlySet<string>=new Set(['auth_login','auth_session','pcc_public_news_cache','pcc_public_news_cache_next','pcc_public_news_cache_4h','wellness_workout_waiting','wellness_workout_waiting_picture']);
+// are kept, their rows are not. Restored sessions would be a risk, and so would a second computer
+// whose access was cancelled since. Headlines are fetched again, and what waits is not encrypted yet,
+// so it must not stay in backups for months.
+export const EMPTIED_TABLES:ReadonlySet<string>=new Set(['auth_login','auth_session','auth_remembered_browser','pcc_public_news_cache','pcc_public_news_cache_next','pcc_public_news_cache_4h','wellness_workout_waiting','wellness_workout_waiting_picture']);
 // Rows left out of a table that is saved otherwise. A few megabytes of exercise pictures would take the
 // whole backup over its size limit. The operator puts them back from the originals.
 const KEPT_ROWS:ReadonlyMap<string,string>=new Map([['wellness_workout',"kind<>'workout-picture'"]]);
