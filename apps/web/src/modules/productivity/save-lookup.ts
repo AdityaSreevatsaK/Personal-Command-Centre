@@ -3,12 +3,12 @@ import {NotRecorded,type ProductivityClient,type ReceiptLookup} from './client';
 // Finds out what became of a planner save whose answer was lost. It only asks, and never sends the save again.
 // "Not saved" is final only when the server is asked after the time in which the save could still be stored.
 // Asked earlier, it waits for that time and asks once more; `waiting` is called first.
-export type SaveOutcome=Readonly<{state:'saved'|'unknown'}>|Readonly<{state:'not-saved';reserved:boolean}>;
+export type SaveOutcome=Readonly<{state:'saved';id:string}>|Readonly<{state:'unknown'}>|Readonly<{state:'not-saved';reserved:boolean}>;
 export async function lookUpSave(client:ProductivityClient,original:ReceiptLookup,lostAt:number,signal:AbortSignal,waiting:()=>void=()=>{}):Promise<SaveOutcome>{
  if(!client.reconcile)return {state:'unknown'};
  for(;;){
   const final=isSettled(lostAt),asked=steadyNow();
-  try{await client.reconcile(original,signal);return {state:'saved'};}
+  try{return {state:'saved',id:(await client.reconcile(original,signal)).id};}
   catch(error){
    if(!(error instanceof NotRecorded)||signal.aborted)return {state:'unknown'};
    if(final)return {state:'not-saved',reserved:error.reserved};
