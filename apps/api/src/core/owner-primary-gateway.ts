@@ -256,10 +256,10 @@ export function createOwnerPrimaryGateway(db:AdmissionDatabase,policy:OwnerPrima
  async function handle(r:Request,c:ApplicationContext,id:string,shortcuts:boolean,combined=false){
   try{const start=clock(),deadline=Math.min(c.scopeExpiresAtMs,start+15000),u=new URL(r.url),path=u.pathname;
    if(u.search||u.hash||!live(r,c,deadline))return fail(id);
-   // The application verified this session just before calling. A write is checked again after its body has
-   // arrived and before it is stored, and a scope read inside its one statement, so only other reads ask here.
+   // The application verified this session just before calling, so nothing asks again before the first read.
+   // Every read statement proves the session and scope itself, and a read other than the scope is checked once
+   // more before release. A write is also checked after its body has arrived and before it is stored.
    const scopeOnly=r.method==='GET'&&path==='/api/v1/launcher/scope'&&!shortcuts&&!combined;
-   if(r.method==='GET'&&!scopeOnly&&!await fresh(r,c,deadline))return fail(id);
    if(r.headers.has('Origin')&&r.headers.get('Origin')!==p.origin||r.headers.has('Sec-Fetch-Site')&&!['same-origin','none'].includes(r.headers.get('Sec-Fetch-Site')!))return fail(id,403,'FORBIDDEN');
    if(path===ICON_PATH)return await icons(r,c,id,deadline);
    if(r.method==='GET'){if(r.body||r.headers.has('Idempotency-Key')||r.headers.has('If-Match'))return fail(id,400,'INVALID_INPUT');

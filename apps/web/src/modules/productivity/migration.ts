@@ -1,15 +1,23 @@
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
 import type {Kind} from '../../../../api/src/modules/productivity/domain';
 import type {FormData,ProductivityClient} from './client';
+import {WriteRefused} from '../../core/scoped-write';
+import {PLANNER_LIMIT} from '../../../../../packages/shared-core/planner-limit';
 export type MigrationRow=Readonly<FormData&{kind:Kind}>;
 type ExportData=Readonly<{json:string;included:number;excluded:number}>;
 type Preview=Readonly<{rows:readonly MigrationRow[];adds:readonly MigrationRow[];duplicates:number;baseline:string;backup:ExportData}>;
 type PlannedAttempt=Readonly<{index:number;kind:Kind;createKey:string;rollbackKey:string;digest:string}>;
 type AttemptReport=PlannedAttempt&{receipt:Receipt|null};
 export type ImportPlan=Preview&Readonly<{attempts:readonly PlannedAttempt[]}>;
-export type ImportResult={confirmed:readonly Detail[];status:'complete'|'unverified';attempted:number;attempts:readonly AttemptReport[]};
+// 'full': the server turned a record away because the planner is full, and every record before it is confirmed.
+export type ImportResult={confirmed:readonly Detail[];status:'complete'|'unverified'|'full';attempted:number;attempts:readonly AttemptReport[]};
 const maxRows=50,maxBytes=65536;
 function deny():never{throw Error('MIGRATION_UNAVAILABLE')}
+// Found before anything is sent. `full`: not even one more fits.
+export class NoRoom extends Error{
+ readonly kind:Kind;readonly full:boolean;
+ constructor(kind:Kind,full:boolean){super('MIGRATION_UNAVAILABLE');this.kind=kind;this.full=full;}
+}
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const fields=(v:Record<string,unknown>,ks:string[])=>Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
 const text=(v:unknown,n:number):v is string=>typeof v==='string'&&v.length<=n&&v.trim().length>0&&!/[\x00-\x1f\x7f]/.test(v);
@@ -43,7 +51,7 @@ const baseline=(rows:readonly Detail[])=>JSON.stringify(rows.map(d=>[identity(d)
 async function previewImport(client:ProductivityClient,rows:readonly MigrationRow[],signal:AbortSignal):Promise<Preview>{
  if(rows.length>maxRows)deny();const input=rows.map(row),existing=await inventory(client,signal),seen=new Set(existing.map(d=>key(projection(d)))),adds:MigrationRow[]=[];
  for(const r of input){const k=key(r);if(!seen.has(k)){adds.push(r);seen.add(k)}}
- for(const kind of ['task','goal'] as const)if(existing.filter(d=>d.kind===kind).length+adds.filter(d=>d.kind===kind).length>200)deny();
+ for(const kind of ['task','goal'] as const){const held=existing.filter(d=>d.kind===kind).length;if(held+adds.filter(d=>d.kind===kind).length>PLANNER_LIMIT)throw new NoRoom(kind,held>=PLANNER_LIMIT);}
  return {rows:input,adds,duplicates:input.length-adds.length,baseline:baseline(existing),backup:exportRows(existing)};
 }
 // These keys identify possible submissions. They are not authority, a receipt,
@@ -67,18 +75,18 @@ export async function executeImport(client:ProductivityClient,plan:ImportPlan,si
  for(const [index,r] of fresh.adds.entries()){const a=plan.attempts[index];if(!a||a.index!==index||a.kind!==r.kind||!opaque(a.createKey)||!opaque(a.rollbackKey)||a.createKey===a.rollbackKey||used.has(a.createKey)||used.has(a.rollbackKey)||a.digest!==await digestRow(r))deny();used.add(a.createKey);used.add(a.rollbackKey);attempts.push({...a,receipt:null});}
  current(signal);
  const ids=new Set<string>((JSON.parse(fresh.baseline) as [string,number,string,string,number][]).map(x=>x[0]));
- const acknowledged:{row:MigrationRow;receipt:Receipt}[]=[];let attempted=0,uncertain=false;
+ const acknowledged:{row:MigrationRow;receipt:Receipt}[]=[];let attempted=0,uncertain=false,full=false;
  for(const [index,r] of fresh.adds.entries()){
   if(signal.aborted){uncertain=true;break;}
   try{attempted++;const a=attempts[index]!;const {kind,...form}=r,receipt=await client.create(kind,form,{key:a.createKey,signal});current(signal);
    if(!receipt||receipt.kind!==kind||!opaque(receipt.id)||receipt.revision!==1||ids.has(kind+':'+receipt.id))deny();
    ids.add(kind+':'+receipt.id);attempts[index]!.receipt={...receipt};acknowledged.push({row:r,receipt});
-  }catch{uncertain=true;break;}
+  }catch(error){if(error instanceof WriteRefused&&error.reason==='full')full=true;else uncertain=true;break;}
  }
  const confirmed:Detail[]=[];
  try{const now=await inventory(client,signal);for(const a of acknowledged){const d=now.find(x=>x.kind===a.row.kind&&x.id===a.receipt.id);if(d&&matches(d,a.row,a.receipt))confirmed.push(d);else uncertain=true;}}
  catch{uncertain=true;}
- return {confirmed,status:uncertain?'unverified':'complete',attempted,attempts};
+ return {confirmed,status:uncertain?'unverified':full?'full':'complete',attempted,attempts};
 }
 // Only live, verified receipts from this mounted import session may be rolled back.
 // Never accept a rollback file, delete a changed item, or retry an ambiguous DELETE.
