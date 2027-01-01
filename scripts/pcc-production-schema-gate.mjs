@@ -79,7 +79,8 @@ export const optionalMigrationPins=Object.freeze([
  {name:'0013_news_schedule_cache.sql',blob:'7180d5ee2691232f0072d4fd996a53cadfaa4af90b8e1a38f2f6982f95d95ac6'},
  {name:'0015_gateway_link_icons.sql',blob:'e3bba436aa2754e785f8c8942fbeeb592aae0db49e85c684c2f346c19ead93b3'},
  {name:'0016_bill_records.sql',blob:'4fa8703303f10fd46d6f93803f3d4b45277401447f6bbc9c9336d183e0b86b89'},
- // 0014 and 0017 are left out: they belong to changes that are not merged yet.
+ {name:'0017_remembered_browsers.sql',blob:'1ef6f8b0002a411242022b2c1bb78307756ab613eec337b66c30b0cd8e93d1a4'},
+ // 0014 is left out: it belongs to a change that is not merged yet.
  {name:'0018_wellness_workouts.sql',blob:'f2174bf12dbe1832ec09207f0ed49bf630d2dd0cf102a21cae1da0849243ac76'},
  {name:'0019_task_sealing.sql',blob:'ff3b4ed95a146c88a36367c961173ae76c2dff66638e6710816816a167c98541'},
  {name:'0020_task_email_slot.sql',blob:'bda00b6af459d5f448fee0e27159987406bcc8e703ee07eef52dde2f1861f8eb'},

@@ -18,6 +18,7 @@ Left out on purpose:
 | What | Why | Way back |
 | --- | --- | --- |
 | Sign-in sessions (`auth_login`, `auth_session`) | A restored session would be a risk | Everyone signs in again |
+| Second computers (`auth_remembered_browser`) | A restored row could bring back access that was cancelled since | Set each one up again with a new link |
 | The public news caches | Not private, and fetched again | By itself |
 | Pictures of exercises (rows of kind `workout-picture` in `wellness_workout`) | A few megabytes of them would stop the whole backup at the 7 MB limit | The operator [leaves them again](PAGES-PRODUCTION-CICD.md#leaving-pictures-for-a-profile) with the pictures script, from the originals on the owner's PC. **Keep `pictures.json` and the pictures: there is no other copy** |
 | A plan or pictures that still wait for Workouts (`wellness_workout_waiting`, `wellness_workout_waiting_picture`) | They are not encrypted yet, and backups are kept for months | Leave them again from the same files |

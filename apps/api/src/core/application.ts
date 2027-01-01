@@ -14,6 +14,8 @@ import {GITHUB_PATH} from '../../../../packages/shared-core/github-attention';
 import {BACKUP_STATUS_PATH} from '../../../../packages/shared-core/backup-status';
 import {APP_HEADERS} from '../../../../packages/shared-core/page-headers';
 import {OFFLINE_APP,OFFLINE_HEADER,OFFLINE_WITH_COPY,OFFLINE_WORKER_FILE,OFFLINE_WORKER_PATH,PROFILE_HEADER} from '../../../../packages/shared-core/offline-app';
+import {isAccessPath,ACCESS_PATH} from '../../../../packages/shared-core/computer-access';
+import {isRememberedSession} from '../auth/remembered-browsers';
 import {ICON_PATH} from '../../../../packages/shared-core/link-icons';
 import {TASK_SEALING_PATH} from './task-sealing-route';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
@@ -27,7 +29,9 @@ export type PreparedHome=Readonly<{finalize():Promise<unknown>}>;
 export type FeaturePort=Readonly<{enabled:true;read:ModuleHandler;combined?:ModuleHandler;mutate?:ModuleHandler;reconcile?:ModuleHandler;selectProfile?:ModuleHandler;home?:(context:ApplicationContext,signal:AbortSignal)=>Promise<unknown>;prepareHome?:(request:Request,context:ApplicationContext,signal:AbortSignal)=>Promise<PreparedHome|null>}>;
 export type FeatureRegistry=Readonly<Partial<Record<FeatureId,FeaturePort>>>;
 export interface PreferencesPort {read(context:ApplicationContext,report?:(reason:string)=>void):Promise<unknown>;update?(context:ApplicationContext,expected:number,next:Readonly<{theme:'light'|'dark';density:'comfortable'|'compact'}>):Promise<{ok:true;data:unknown}|{ok:false;code:'INVALID_INPUT'|'PRECONDITION_FAILED'|'UNAVAILABLE'}>}
-export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler;backup?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
+// `name` is what the owner called a remembered computer's person.
+export type AccessPort=Readonly<{handle:ModuleHandler;name(context:ApplicationContext):Promise<string|null>}>;
+export type ApplicationPorts=Readonly<{access?:AccessPort;origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler;backup?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',library:'notes',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],library:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
 function secure(r:Response,api=true):Response{
@@ -160,7 +164,11 @@ export function createApplication(ports:ApplicationPorts){
    if(controller?.kind==='route'&&controller.legacyPath!==path){path=controller.legacyPath;url.pathname=path;request=new Request(url.href,request);}
    if(path==='/api/v1/me'||path==='/api/v1/home'||path==='/api/v1/preferences'){
     if(url.search)return fail('INVALID_INPUT',id);
-    if(path==='/api/v1/me'){if(request.method!=='GET')return method('GET');const displayName=ownerDisplayName(ctx.displayName);const data:ApplicationSession={...(displayName===null?{}:{displayName}),capabilities:[...features.keys()],csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs,...(ports.preferences.update?{preferencesWritable:true as const}:{})};const sent=ok(data);sent.headers.set(PROFILE_HEADER,await profileMark(ctx));return sent;}
+    if(path==='/api/v1/me'){if(request.method!=='GET')return method('GET');
+     // Never the owner's name on somebody else's computer; a name that cannot be opened is left out. A lookup without
+     // an answer fails the request: the page would take a missing name for another session and close.
+     const remembered=isRememberedSession(ctx.principal.sessionId),displayName=ownerDisplayName(remembered?await ports.access?.name(ctx):ctx.displayName);
+     const data:ApplicationSession={...(displayName===null?{}:{displayName}),capabilities:[...features.keys()],csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs,...(ports.preferences.update?{preferencesWritable:true as const}:{}),...(remembered?{remembered:true as const}:{})};const sent=ok(data);sent.headers.set(PROFILE_HEADER,await profileMark(ctx));return sent;}
     if(path==='/api/v1/home'){if(request.method!=='GET')return method('GET');return await project(request,ctx,id);}
     // Only explicit hosted owner preference admission. Exact current scope and
     // atomic revision CAS; no automatic replay after an ambiguous outcome.
@@ -185,6 +193,13 @@ export function createApplication(ports:ApplicationPorts){
     const v=preferences(await ports.preferences.read(ctx,code=>{reason=code;}));if(v){if(await freshRelease(request,ctx))return ok(v,v.revision);reason='SCOPE_CHANGED';}
     // A fixed code for the signed-in owner's network log; the error body is unchanged.
     const refused=fail('UNAVAILABLE',id);refused.headers.set('X-PCC-Reason',reason);return refused;
+   }
+   if(isAccessPath(path)&&ports.access){
+    if(url.search)return fail('INVALID_INPUT',id);
+    const allow=path===ACCESS_PATH?'GET':'POST';if(request.method!==allow)return method(allow);
+    if(allow==='POST'&&!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);
+    const response=await ports.access.handle(request,ctx,id);if(!await freshRelease(request,ctx))return fail('UNAVAILABLE',id);
+    return secure(response);
    }
    // Owner-only reads of one outside source, each rechecked before release.
    const outside=path===WEATHER_PATH?ports.weather:path===CALENDAR_PATH?ports.calendar:path===GITHUB_PATH?ports.github:path===BACKUP_STATUS_PATH?ports.backup:undefined;

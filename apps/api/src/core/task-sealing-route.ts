@@ -10,6 +10,7 @@ import type {PrivateRecordBox,PrivateRecordScope} from './private-records';
 import {attemptMark,isSealed,keyFits,MAX_STORED_BYTES,openTask,SEALING_ON,sealingFrom,sealingRead,sealTask,storedBytes,taskKeyId} from './task-content';
 import {emptyBody} from './empty-body';
 import type {Item} from '../modules/productivity/domain';
+import {isRememberedSession} from '../auth/remembered-browsers';
 import {HTTP_STATUS,type ErrorCode} from '../../../../packages/shared-core/contracts';
 export const TASK_SEALING_PATH='/api/v1/productivity/sealing';
 type Value=string|number|null;
@@ -92,6 +93,8 @@ export function createTaskSealing(port:Readonly<{db:AdmissionDatabase;box:Privat
   return {...report,changed:ready.length};
  }
  return async(r,c,id)=>{try{
+  // Converting everything that is stored is for the owner's own sign-in, never for a second computer.
+  if(isRememberedSession(c.principal.sessionId))return fail('FORBIDDEN',id);
   const u=new URL(r.url),part=u.searchParams.get('part'),after=u.searchParams.get('after')??'0',write=r.method==='POST';
   let unknown=false;u.searchParams.forEach((_v,k)=>{if(k!=='part'&&k!=='after')unknown=true;});
   if(u.pathname!==TASK_SEALING_PATH||!write&&r.method!=='GET'||(part!=='items'&&part!=='digests'&&(part!=='check'||write))||unknown||!/^(0|[1-9][0-9]{0,14})$/.test(after)||write&&!await emptyBody(r))return fail('INVALID_INPUT',id);

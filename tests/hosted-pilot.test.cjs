@@ -640,6 +640,46 @@ test('access withdrawn at any point of an Applications or planner save is refuse
  }
 });
 
+// The same composition as the live site, with every optional table. A remembered computer's session is an
+// ordinary row, but reads check it in different ways: in a statement of their own, inside the read, or both.
+test('a remembered computer reads every page until it is cancelled, and a cancel during a request is refused',async t=>{
+ const f=await gatewayFixture(t),site=f.config.origin,visit={'Sec-Fetch-Site':'none','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
+ for(const n of ['0011_private_records','0012_wellness_records','0015_gateway_link_icons','0016_bill_records','0017_remembered_browsers','0018_wellness_workouts','0019_task_sealing','0020_task_email_slot','0021_page_records'])f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/'+n+'.sql'),'utf8'));
+ f.env.PCC_PRIVATE_DATA_KEY='ab'.repeat(32);f.env.PCC_OWNER_PRIMARY_TASKS_POLICY=JSON.stringify({...JSON.parse(f.env.PCC_OWNER_PRIMARY_TASKS_POLICY),dueReminders:true});
+ const owner={Cookie:cookie(await f.login(),'__Host-pcc-session')},post=(h,csrf)=>({...h,Origin:site,'X-CSRF-Token':csrf,'Content-Type':'application/json'}),{csrf}=await (await f.req('/api/v1/auth/session','GET',owner)).json();
+ const jar=new Map(),open=async(p,method='GET',h=visit)=>{const r=await f.req(p,method,{...h,Cookie:[...jar].map(x=>x.join('=')).join('; ')});for(const line of r.headers.getSetCookie()){const [,name,value]=/^([^=]+)=([^;]*)/.exec(line);jar.set(name,value);}return r;};
+ const made=await f.req('/api/v1/access/create','POST',post(owner,csrf),f.env,JSON.stringify({name:'Sample Person'}));a.equal(made.status,200);
+ await open((await made.json()).data.link);a.equal((await open('/join','POST',{Origin:'null','Sec-Fetch-Site':'same-origin','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'})).status,303);a.equal((await open('/')).status,303);
+ const h={Cookie:'__Host-pcc-session='+jar.get('__Host-pcc-session')},me=(await (await f.req('/api/v1/me','GET',h)).json()).data;a.equal(me.remembered,true);
+ const live=on=>f.db.exec('UPDATE auth_session SET revoked='+(on?0:1)+" WHERE session_id GLOB 'rb_*'"),rows=()=>['page_record','bill_record','wellness_profile'].map(x=>f.db.prepare('SELECT COUNT(*) n FROM '+x).get().n).join();
+ // Cancels after the given trip. From then on no trip may store anything.
+ let trips=0,after=0;const DB={...f.env.DB,async batch(stmts){const before=rows(),late=after>0&&trips>=after;trips++;const out=await f.env.DB.batch(stmts);if(late)a.equal(rows(),before,'stored after the cancel');if(trips===after)live(false);return out;}},env={...f.env,DB};
+ const ask=(p,cancelAfter,body,method='POST')=>{trips=0;after=cancelAfter;return body?f.req(p,method,{...post(h,me.csrf),'Idempotency-Key':crypto.randomUUID()},env,JSON.stringify(body)):f.req(p,'GET',p==='/'?{...h,...visit}:h,env);};
+ // The save-status answers 200 to everyone it knows, and says itself that saving is not possible.
+ const refused=async(r,name)=>{const text=await r.text();a.ok(r.status>=400||JSON.parse(text).data.writable===false,name+' '+r.status);};
+ // A save cancelled after it was stored is answered as unconfirmed. Its record would stop the next try.
+ const clear=()=>f.db.exec('DELETE FROM page_record;DELETE FROM bill_record;DELETE FROM wellness_profile');
+ const every=async(p,ok,body,method)=>{for(let k=1;k<20;k++){const r=await ask(p,k,body,method);if(trips<=k){a.equal(r.status,ok,p);live(true);return;}await refused(r,p+' cancelled after trip '+k);live(true);if(body)clear();}a.fail(p);};
+ const save=async(p,ok,body,method)=>every('/api/v1/'+p,ok,body,method);
+ await save('library/outings',201,{id:crypto.randomUUID(),content:{v:3,title:'Synthetic',kind:'day',date:'2020-01-02',end:null,who:'',again:null,note:'',places:[],details:[],money:[]}});
+ await save('library/festivals',201,{hidden:['christmas']});
+ await save('library/expenses',201,{id:'20270100-0000-4000-8000-000000000000',content:{v:1,month:'2027-01',entries:[['tea',4,2000,'','gro','need','upi','Synthetic','']]}});
+ await save('health/wellness',200,{command:'save-profile',profileId:null,slot:1,name:'Synthetic',expected:0},'PUT');
+ const profile=(await (await ask('/api/v1/health/wellness',0)).json()).data.profiles[0].id;
+ const api=['auth/session','preferences','home','weather','google-calendar','github-attention','backup-status','intelligence/v2','intelligence/calendar','tasks','goals','productivity/getDailyPriorities','productivity/write-status','launcher/getApplications','launcher/scope','launcher/directory','launcher/shortcuts',
+  'library/notes','library/prompts','library/task-notes','library/bills','library/bills/summary','library/festivals','library/outings','library/learning','library/expenses','health/wellness','health/wellness/'+profile+'/workouts'].map(x=>'/api/v1/'+x);
+ for(const p of api){await every(p,200);live(false);a.equal((await ask(p,0)).status,401,p);live(true);}
+ // The task email answers to its own token alone, and that token opens nothing else.
+ const mail='/api/v1/scheduler/task-digest',token='cd'.repeat(32),bearer={Authorization:'Bearer '+token},mailEnv={...f.env,PCC_TASK_EMAIL_SCHEDULER_TOKEN:token,PCC_TASK_EMAIL_SENDER:'sender@example.test',PCC_TASK_EMAIL_APP_PASSWORD:'abcdefghijklmnop',PCC_TASK_EMAIL_RECIPIENT:'owner@example.test'};
+ a.equal((await f.req(mail,'POST',post(h,me.csrf),mailEnv)).status,404);a.notEqual((await f.req(mail,'POST',bearer,mailEnv)).status,404);for(const p of ['tasks','access'])a.equal((await f.req('/api/v1/'+p,'GET',bearer,mailEnv)).status,401);
+ // The app itself: without a live session the answer is the sign-in page.
+ const app='synthetic pilot asset',page=async cancelAfter=>(await ask('/',cancelAfter)).text();
+ a.equal(await page(0),app);const total=trips;for(let k=1;k<total;k++){a.notEqual(await page(k),app);live(true);}live(false);a.notEqual(await page(0),app);
+ // Just after a renewal an older secret only has to try again. That page must reach the person through this entry.
+ f.db.prepare('UPDATE auth_remembered_browser SET rotated_at=?').run(Date.now());const busy=jar.get('__Host-pcc-remembered').slice(0,33)+'0'.repeat(64);
+ const wait=await f.req('/','GET',{...visit,Cookie:'__Host-pcc-remembered='+busy});a.equal(wait.status,429);a.match(await wait.text(),/Wait a minute.*href="\/">Try again/s);
+});
+
 test('ordinary signed productivity survives logout and new sign-in with deadlines, milestones and due reminders',async t=>{
  const f=await fixture(t,true,true,true),site=f.config.origin;ordinaryTasksFixture(f);
  f.env.PCC_OWNER_PRIMARY_TASKS_POLICY=JSON.stringify({...JSON.parse(f.env.PCC_OWNER_PRIMARY_TASKS_POLICY),dueReminders:true});

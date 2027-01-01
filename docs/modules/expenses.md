@@ -46,6 +46,7 @@ Expenses can be read from a copy on the device, and added, edited and deleted. T
 
 - **What is kept:** this month, the month before and the categories, each as the server last had it, and the changes that wait. Places are suggested from those two months. Opening Expenses with a connection saves the copy, and so does every confirmed save. Older months go from the copy with the next one. A page that has not read one of these leaves what is kept of it.
 - Opened without a connection, the app offers "Open your expenses". Categories, limits and bills need a connection.
+- Where nothing is kept on the device (another person's computer that is only remembered, or the switch of the offline app is off), Expenses needs a connection. A change that could not be sent then stays only in the open page, which says so.
 - A month that is not in the copy, such as a new one that begins at midnight, can be added to. The page says that it is not on this device and shows only what was added here, without totals. What is there already is joined when the connection is back.
 - A row with a waiting change has a clock. A notice counts them and lists the deletes, each with "Bring back". An expense that was added and deleted again before it was sent leaves nothing.
 - With a device that keeps things, every change goes to the device first, also with a connection, so closing the page in the moment before the save loses nothing. The changes go out from any page, once there is a connection and a session: after 3, 10, 30 and then every 60 seconds, and when the page is shown again.

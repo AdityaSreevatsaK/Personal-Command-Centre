@@ -35,7 +35,7 @@ for(const name of ['PCC_OWNER_PRESENTATION','PCC_WEATHER_LOCATION','PCC_GOOGLE_C
  await assert.rejects(gate(9,{PCC_PUBLIC_AI_POLICY:secret}),/PCC_POLICY_DENIED/);
 });
 test('stage 9 passes with any set of the optional tables, and only when history matches the schema',async()=>{
- const files=pinnedFiles('migrations/hosted-pilot',9),optional=pinnedOptionalFiles(),[records,wellness,news,icons,bills]=optional,[workouts,sealing,slot,pages]=optional.slice(-4),db='01234567-0123-0123-0123-0123456789ab',secret={type:'secret_text'};
+ const files=pinnedFiles('migrations/hosted-pilot',9),optional=pinnedOptionalFiles(),[records,wellness,news,icons,bills,link]=optional,[workouts,sealing,slot,pages]=optional.slice(-4),db='01234567-0123-0123-0123-0123456789ab',secret={type:'secret_text'};
  assert.deepEqual(optional.map(x=>x.name),optionalMigrationPins.map(x=>x.name));
  const run=(applied,{history=applied.map(x=>x.name),key=false}={})=>{
   const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
@@ -46,9 +46,9 @@ test('stage 9 passes with any set of the optional tables, and only when history 
    pagesRequest:async()=>({result:{name:'taiyou-home',subdomain:'taiyou-home.pages.dev',production_branch:'release-pilot-verified',deployment_configs:{production:{compatibility_date:'2025-12-01',compatibility_flags:['fetch_redirect_error'],fail_open:false,d1_databases:{DB:{id:db}},env_vars:Object.fromEntries([...policyNames(9),...(key?['PCC_PRIVATE_DATA_KEY']:[])].map(k=>[k,secret]))},preview:{}}}}),
    d1Request:async(route,method,body)=>route.endsWith('/query')?{success:true,result:[{success:true,results:rows[body.sql](),meta:{changed_db:false}}]}:{result:{uuid:db,name:'pcc-hosted-synthetic-pilot-db'}}}).finally(()=>sql.close());
  };
- // Production has these. The email and planner encryption add a table each, in either order, and a release must pass before and after each.
- const live=[records,wellness,icons,bills,workouts,pages];assert.deepEqual([...live,sealing,slot].map(x=>x.name.slice(0,4)),['0011','0012','0015','0016','0018','0021','0019','0020']);
- for(const applied of [[],[records],[wellness],[news],[records,wellness],optional.slice(0,-1),[wellness,workouts],live,[...live,slot],[...live,sealing],[...live,slot,sealing],[...live,sealing,slot],[pages],optional])for(const key of [false,true])assert.equal(await run(applied,{key}),true);
+ // Production has these. The email, planner encryption and the second computer add a table each, in any order, and a release must pass before and after each.
+ const live=[records,wellness,icons,bills,workouts,pages];assert.deepEqual([...live,sealing,slot,link].map(x=>x.name.slice(0,4)),['0011','0012','0015','0016','0018','0021','0019','0020','0017']);
+ for(const applied of [[],[records],[wellness],[news],[records,wellness],optional.slice(0,-1),[wellness,workouts],live,[...live,slot],[...live,sealing],[...live,slot,sealing],[...live,sealing,slot],[...live,link],[...live,slot,sealing,link],[pages],optional])for(const key of [false,true])assert.equal(await run(applied,{key}),true);
  await assert.rejects(run([wellness,workouts],{history:[wellness.name]}),/PCC_SCHEMA_DRIFT/,'the workouts table applied outside the migration history');
  await assert.rejects(run(live,{history:live.slice(0,-1).map(x=>x.name)}),/PCC_SCHEMA_DRIFT/,'the page table applied outside the migration history');
  await assert.rejects(run([records],{history:[]}),/PCC_SCHEMA_DRIFT/,'table applied outside the migration history');
