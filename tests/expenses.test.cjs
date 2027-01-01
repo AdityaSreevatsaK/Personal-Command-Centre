@@ -4,6 +4,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records'),{createExpensesRoute}=require('../.build/apps/api/src/modules/library/expenses-route');
 const {createExpenses}=require('../.build/apps/web/src/modules/expenses/expenses-client'),model=require('../.build/apps/web/src/modules/expenses/expenses-model'),{readDate,readPaste,readTime}=require('../.build/apps/web/src/modules/expenses/expenses-paste');
 const {EXPENSES_PATH,EXPENSE_LIMITS:LIMITS,expenseContent,monthId,SETTINGS_ID,STARTERS}=require('../.build/packages/shared-core/expenses');
+const {createOutingsCopy}=require('../.build/apps/web/src/offline/outings-copy'),{expensesPort}=require('../.build/apps/web/src/offline/expenses-copy');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8'),NOW=Date.parse('2027-01-18T09:00:00+05:30');
 const spend=(id,date,rupees,more={})=>({id,date,time:'',paise:rupees*100,place:'',category:'gro',type:'need',method:'upi',note:'',...more});
 async function fixture(t){
@@ -17,14 +18,14 @@ async function fixture(t){
  const c={principal:{kind:'owner',ownerId:'fixture-owner',sessionId:'fixture-session',issuer:'https://issuer.invalid',subject:'fixture-subject',csrf:'fixture-csrf',expiresAtMs:expires,revoked:false},recipientScope:'fixture-recipient',authorityEpoch:1,recoveryEpoch:1,configRevision:1,requestNowMs:now,scopeExpiresAtMs:expires};
  const route=createExpensesRoute({db:D1,box:await createPrivateRecordBox('ab'.repeat(32))},async()=>true);
  // device: one browser. serve can lose the request (no call) or the answer (call, then null).
- const device=(serve=(_request,send)=>send())=>{
+ const device=(serve=(_request,send)=>send(),on)=>{
   const sent=[],transport=async(url,init={})=>{
    const request={method:init.method,url,body:init.body&&JSON.parse(init.body)};sent.push(request);
    const r=await serve(request,()=>route(new Request('https://fixture.invalid'+url,init),c,'fixture-correlation'));if(!r)throw new TypeError('no answer');return r;
   };
-  const page=createExpenses({verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},'tab',transport,()=>NOW,0),state=page.state.getSnapshot;t.after(()=>page.reading.cancel());
+  const page=createExpenses({verifyFeature:async()=>true,invalidate(){on?.end?.();},canAccess:()=>!on?.ended?.(),csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},'tab',transport,on?.clock??(()=>NOW),0,on),state=page.state.getSnapshot;t.after(()=>{page.reading.cancel();page.dispose();});
   const until=async ready=>{for(let i=0;i<600&&!ready();i++)await new Promise(done=>setTimeout(done,5));a.ok(ready());};
-  return {page,sent,state,settled:()=>until(()=>['idle','stopped'].includes(state().saving.phase)),load:async()=>{page.reading.load();await until(()=>!page.reading.getSnapshot().pending);a.equal(page.reading.getSnapshot().failure,null);},
+  return {page,sent,state,until,settled:()=>until(()=>['idle','stopped'].includes(state().saving.phase)),load:async()=>{page.reading.load();await until(()=>!page.reading.getSnapshot().pending);a.equal(page.reading.getSnapshot().failure,null);},
    do:(...changes)=>a.equal(page.commit(changes.map(([was,now])=>({id:(was??now).id,was,now}))),null),rows:()=>state().here.entries.map(e=>e.id+' '+e.paise/100),before:()=>state().before.entries.map(e=>e.id+' '+e.paise/100)};
  };
  return {db,device,send:(method,suffix,body,match)=>route(new Request('https://fixture.invalid'+EXPENSES_PATH+suffix,{method,headers:{'Idempotency-Key':'k'+Math.random().toString(36).slice(2),'Content-Type':'application/json',...(match?{'If-Match':'"'+match+'"'}:{})},body:JSON.stringify(body)}),c,'fixture-correlation')};
@@ -173,4 +174,91 @@ test('a new month is followed, unless another one was chosen or a row is being t
  a.equal(follow()[1]().month,'2027-02');a.equal(follow(page=>page.show('2026-12'))[1]().month,'2026-12');
  const [page,state]=follow(x=>x.drafts.put({id:'x',month:'2027-01',base:null,text:{date:'2027-01-31',time:'',amount:'5',place:'',category:'',type:'',method:'upi',note:''},chosen:[],left:false,asked:false}));a.equal(state().month,'2027-01');
  page.drafts.drop('x');page.follow('2027-02-01');a.equal(state().month,'2027-02');page.show('2027-01');page.follow('2027-02-01');a.equal(state().month,'2027-01');
+});
+// The browser's database in memory, as one person's device. Each tab is a page over it. offline: no server to ask.
+async function phone(device){
+ const f={state:undefined,expenses:undefined,waiting:new Map(),now:NOW,offline:false,full:false,ended:false,news:new Set()},who={profile:'a'.repeat(64),endsAtMs:NOW+8*3600000};
+ const change=async decide=>{
+  const {result,wipe,state,expenses,put=[],drop=[]}=decide(structuredClone(f.state),structuredClone([...f.waiting.values()]),structuredClone(f.expenses));if(f.full&&(put.length||expenses))throw new DOMException('full','QuotaExceededError');
+  if(wipe)f.state=f.expenses=undefined;if(state!==undefined)f.state=state;if(expenses!==undefined)f.expenses=structuredClone(expenses);for(const [,id] of drop)f.waiting.delete(id);for(const [,x] of put)f.waiting.set(x.id,structuredClone(x));
+  if(put.length||drop.length)for(const seen of f.news)setImmediate(seen);return result;
+ };
+ const copy=createOutingsCopy({change,must:change,bare:async()=>{},read:async()=>{throw Error('not used');},destroy:async()=>{}},()=>f.now);await copy.begin(who);
+ return Object.assign(f,{copy,who,keys:()=>[...f.waiting.keys()],changes:()=>[...f.waiting.values()].sort((x,y)=>x.n-y.n).map(x=>x.change.id+' '+(x.change.now?x.change.now.paise/100:'deleted')),
+  tab(serve=(_request,send)=>send()){const tab=device((request,send)=>f.offline?null:serve(request,send),{clock:()=>f.now,away:()=>f.offline,ended:()=>f.ended,end:()=>{f.ended=true;},port:{...expensesPort(copy,who.profile,who.endsAtMs),watch:seen=>{f.news.add(seen);return()=>f.news.delete(seen);}}});
+   return {...tab,kept:()=>tab.until(()=>tab.state().saving.phase==='kept'),idle:()=>tab.until(()=>tab.state().saving.phase==='idle'&&!f.waiting.size),shown:()=>tab.until(()=>tab.state().here&&!tab.state().here.partial)};}
+ });
+}
+const pause=()=>new Promise(done=>setTimeout(done,30));
+test('without a connection: kept over a reload, and joined with what another device saved in the same month meanwhile',async t=>{
+ const {device}=await fixture(t),f=await phone(device),laptop=device(),milk=spend('milk','2027-01-02',50),rice=spend('rice','2027-01-03',900),old=spend('old','2026-12-30',5);
+ const first=f.tab();await first.load();first.do([null,milk],[null,rice],[null,old]);await first.idle();f.offline=true;
+ first.do([null,spend('tea','2027-01-04',20)]);first.do([rice,null]);first.do([null,spend('gone','2027-01-04',1)]);first.do([spend('gone','2027-01-04',1),null]);await first.kept();await pause();a.deepEqual(f.changes(),['tea 20','rice deleted'],'what was added and deleted again leaves nothing');first.page.dispose();
+ // The other device saves the month twice, and deletes nothing that waits.
+ await laptop.load();laptop.do([null,spend('bus','2027-01-05',30)]);await laptop.settled();laptop.do([milk,{...milk,paise:6000}]);await laptop.settled();
+ // Opened again without a connection: the copy, and what waits.
+ const second=f.tab();second.page.load();await second.shown();await second.kept();a.deepEqual([second.rows(),second.before(),second.state().device.removed.map(e=>e.id)],[['milk 50','tea 20'],['old 5'],['rice']]);
+ // Brought back before it was ever sent.
+ second.do([null,rice]);await pause();a.deepEqual(f.changes(),['tea 20']);second.do([rice,null]);await pause();
+ f.offline=false;second.page.retry();await second.idle();await laptop.load();a.deepEqual(laptop.rows(),['milk 60','bus 30','tea 20']);a.equal(laptop.state().clashes.length,0);
+ // The copy holds this month and the one before, as the server has them, and the categories once they were read.
+ await second.load();await pause();a.deepEqual(f.expenses.items.map(x=>[x.id.slice(0,6),x.content.entries?.length??'categories']),[['202612',1],['202701',3],['ffffff','categories']]);
+});
+test('the month changes at midnight without a connection: the new one was never loaded, can be added to, and is joined later',async t=>{
+ const {device}=await fixture(t),f=await phone(device),laptop=device(),one=f.tab();await one.load();one.do([null,spend('milk','2027-01-31',50)]);await one.idle();
+ laptop.do([null,spend('rent','2027-02-01',9000)]);await laptop.settled();
+ f.offline=true;f.now=Date.parse('2027-02-01T00:10:00+05:30');one.page.follow('2027-02-01');await pause();a.deepEqual([one.state().month,one.state().here.partial,one.before()],['2027-02',true,['milk 50']]);
+ const tea=spend('tea','2027-02-01',20);one.do([null,tea]);one.do([tea,{...tea,paise:2500}]);await one.kept();a.deepEqual(one.rows(),['tea 25']);one.page.dispose();
+ const two=f.tab();two.page.load();await two.kept();await two.until(()=>two.state().before!==null&&two.rows().length===1);a.deepEqual([two.state().here.partial,two.rows(),two.before()],[true,['tea 25'],['milk 50']]);
+ f.offline=false;two.page.retry();await two.idle();await two.load();a.deepEqual(two.rows(),['rent 9000','tea 25']);await pause();a.deepEqual(f.expenses.items.map(x=>x.id.slice(0,6)),['202701','202702','ffffff'],'older months go from the copy');
+});
+test('changed on two devices while one was offline: nothing is overwritten, the question survives a reload, and each answer does what it says',async t=>{
+ const {device}=await fixture(t),f=await phone(device),laptop=device(),milk=spend('milk','2027-01-02',50),rice=spend('rice','2027-01-03',900),one=f.tab();await one.load();one.do([null,milk],[null,rice]);await one.idle();await laptop.load();
+ f.offline=true;const mine={...milk,paise:7000},theirs={...milk,paise:8000};one.do([milk,mine]);one.do([rice,null]);one.do([null,spend('tea','2027-01-04',20)]);await one.kept();await pause();
+ const more={...rice,note:'Sample'};laptop.do([milk,theirs],[rice,more]);await laptop.settled();
+ f.offline=false;one.page.retry();await one.until(()=>one.state().clashes.length===2&&one.state().saving.phase==='idle');a.deepEqual(one.state().clashes,[{id:'milk',mine,there:theirs},{id:'rice',mine:null,there:more}]);a.deepEqual(one.rows(),['milk 80','rice 900','tea 20']);await pause();a.deepEqual(f.changes(),['milk 70','rice deleted']);one.page.dispose();
+ const two=f.tab(),three=f.tab();for(const tab of [two,three]){await tab.load();await tab.until(()=>tab.state().clashes.length===2);}
+ two.page.resolve('milk','mine');two.page.resolve('rice','there');await two.idle();await three.until(()=>!three.state().clashes.length);await laptop.load();a.deepEqual(laptop.rows(),['milk 70','rice 900','tea 20']);
+});
+test('an answer that was lost: entered once, also by two tabs, and one that may have been deleted elsewhere since is asked about',async t=>{
+ const {device}=await fixture(t),f=await phone(device),laptop=device();let lose=null;
+ const serve=async(request,send)=>{if(lose&&request.method!=='GET'){const how=lose;if(how==='after')await send();return null;}return send();};
+ const one=f.tab(serve);await one.load();const tea=spend('tea','2027-01-04',20);
+ for(const how of ['after','before']){
+  lose=how;one.do([null,{...tea,id:how}]);await one.kept();await pause();a.equal(f.changes().length,1);const tabs=[f.tab(serve),f.tab(serve)];lose=null;one.page.retry();await one.idle();for(const tab of tabs){await tab.until(()=>!tab.state().waiting.size);tab.page.dispose();}
+  await laptop.load();a.equal(laptop.rows().filter(x=>x.startsWith(how)).length,1);
+ }
+ // It arrived, and was deleted on the other device before this one heard of it. It does not come back by itself.
+ lose='after';one.do([null,tea]);await one.kept();await laptop.load();laptop.do([tea,null]);await laptop.settled();one.page.dispose();lose=null;const two=f.tab(serve);await two.until(()=>two.state().clashes.length===1);
+ a.deepEqual(two.state().clashes,[{id:'tea',mine:tea,there:null,unsure:true}]);await laptop.load();a.ok(!laptop.rows().some(x=>x.startsWith('tea')));two.page.resolve('tea','there');await two.idle();
+ // Added and deleted again here while the first try may still be on its way.
+ let held;lose=null;const slow=f.tab(async(request,send)=>{if(!held&&request.method==='PATCH'){held=send;return null;}if(!held||!request.url.endsWith('reconcile'))return send();return null;});await slow.load();
+ slow.do([null,tea]);await slow.kept();slow.do([tea,null]);await slow.idle();a.equal((await held()).status,412,'the late one is refused');await laptop.load();a.ok(!laptop.rows().some(x=>x.startsWith('tea')));
+});
+test('the sign-in ends while changes wait: they stay on the device and go out after the next one',async t=>{
+ const {device}=await fixture(t),f=await phone(device),laptop=device();let refuse=true;
+ const one=f.tab(async(request,send)=>refuse&&request.method!=='GET'?new Response(null,{status:401}):send());await one.load();one.do([null,spend('tea','2027-01-04',20)]);await one.until(()=>f.ended);await pause();one.page.dispose();
+ a.deepEqual(f.changes(),['tea 20']);a.equal([...f.waiting.values()][0].tried,null,'a refusal is an answer');
+ refuse=false;f.ended=false;f.now+=9*3600000;await f.copy.begin({...f.who,endsAtMs:f.now+8*3600000});const two=f.tab();await two.idle();await laptop.load();a.deepEqual(laptop.rows(),['tea 20']);
+});
+test('a full device: the page says that it could not keep the change, saves it from memory, and keeps it once there is room',async t=>{
+ const {device}=await fixture(t),f=await phone(device),laptop=device(),one=f.tab();await one.load();f.offline=f.full=true;const tea=spend('tea','2027-01-04',20);one.do([null,tea]);await one.until(()=>one.state().saving.phase==='stopped');a.match(one.state().saving.text,/could not keep them either/);a.deepEqual([f.waiting.size,one.rows()],[0,['tea 20']]);
+ f.full=false;one.do([tea,{...tea,paise:3000}]);await one.kept();await pause();a.deepEqual(f.changes(),['tea 30']);
+ f.full=true;one.do([null,spend('bus','2027-01-05',30)]);await one.until(()=>one.state().saving.phase==='stopped');f.offline=false;one.page.retry();await one.until(()=>one.state().saving.phase==='idle');await laptop.load();a.deepEqual(laptop.rows(),['tea 30','bus 30']);
+});
+test('changed in one tab just as another has saved the expense: the month is read again first, and each answer to a real question holds',async t=>{
+ const {device}=await fixture(t),f=await phone(device),laptop=device(),one=f.tab(),[deaf]=f.news,found=[];let arrive,held;const two=f.tab(async(request,send)=>{if(request.method!=='GET')await held;return send();});await one.load();await two.load();
+ // elsewhere: a third change comes from the other device, so that there is something to ask.
+ for(const elsewhere of [false,true])for(const how of ['mine','there']){
+  const id=how+elsewhere,tea=spend(id,'2027-01-04',20),amount=tab=>tab.rows().find(x=>x.startsWith(id+' '));
+  // The first tab shows what waits, and hears that it was saved only together with its own change.
+  held=new Promise(done=>arrive=done);two.do([null,tea]);await one.until(()=>amount(one));await pause();f.news.delete(deaf);arrive();await two.idle();if(elsewhere){await laptop.load();laptop.do([tea,{...tea,paise:3000}]);await laptop.settled();}
+  f.news.add(deaf);one.do([tea,{...tea,paise:7000}]);await pause();one.page.retry();await one.until(()=>one.state().clashes.length||one.state().saving.phase==='idle');
+  const asked=one.state().clashes.map(c=>c.there?.paise??null);if(asked.length)one.page.resolve(id,how);await one.idle();await pause();await laptop.load();found.push([asked,amount(laptop),amount(one)]);
+ }
+ a.deepEqual(found,[[[],'minefalse 70','minefalse 70'],[[],'therefalse 70','therefalse 70'],[[3000],'minetrue 70','minetrue 70'],[[3000],'theretrue 30','theretrue 30']]);
+});
+test('a tab that shows an older month leaves this month and the one before in the copy',async t=>{
+ const {device}=await fixture(t),f=await phone(device),one=f.tab();await one.load();one.do([null,spend('milk','2027-01-02',50)]);await one.idle();await pause();one.page.dispose();
+ const two=f.tab();two.page.show('2026-10');await two.load();two.do([null,spend('old','2026-10-02',5)]);await two.idle();await pause();a.deepEqual(f.expenses.items.map(x=>[x.id.slice(0,6),x.content.entries?.length??'categories']),[['202612',0],['202701',1],['ffffff','categories']]);
 });

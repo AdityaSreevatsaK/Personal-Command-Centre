@@ -1,9 +1,10 @@
 import {outingItem,savedOuting,type OutingItem} from '../../../../packages/shared-core/outings';
 import {isLibraryId} from '../../../../packages/shared-core/private-library';
 import type {CopyStore,Raw,Step} from './copy-store';
+import {copiedAt,isSpending} from './expenses-waiting';
 import {arrived as arrivedAt,held,waitingOf,type Change,type Waiting} from './outings-waiting';
 // The copy of the outings on this device, and the changes that wait to be sent: whose they are, how long they may be
-// seen and when they are cleared. Whatever clears the copy only hides the changes, because they exist nowhere else.
+// seen and when they are cleared. The same holds for the expenses, whose own rules are in expenses-copy.ts. Whatever clears the copy only hides the changes, because they exist nowhere else.
 // They are gone when the server has them, or when the person who made them signs out. No failure removes them.
 // The page and the service worker both use this. No failure of the browser's storage gets out of here: then there is no copy.
 const DAY_MS=86400000;
@@ -15,12 +16,13 @@ export const MOST_TEXT=20*1024*1024;
 export type Owner=Readonly<{profile:string;endsAtMs:number}>;
 // endsAtMs: when the session ends that last opened it, by the server's clock. It also tells sessions apart: every
 // sign-in lasts equally long, so a later one ends later. seenAtMs: the latest time this device has shown since.
-type Kept=Readonly<Owner&{v:1;signedInAtMs:number;seenAtMs:number;savedAtMs:number|null}>;
+export type Kept=Readonly<Owner&{v:1;signedInAtMs:number;seenAtMs:number;savedAtMs:number|null}>;
 // What is left after a sign-out or a refusal: a slower tab of that session cannot write the copy again.
 type Ended=Readonly<{v:1;ended:number}>;
 export type SavedCopy=Readonly<{profile:string;savedAtMs:number;items:readonly OutingItem[]}>;
-// waiting: how many changes wait. Without a copy that is everybody's, and with one only those of its owner.
-export type Glance=Readonly<{savedAtMs:number|null;waiting:number}>;
+// waiting: how many changes wait. Without a copy that is everybody's, and with one only those of its owner. spentAtMs
+// and spending: the same for the expenses.
+export type Glance=Readonly<{savedAtMs:number|null;waiting:number;spentAtMs:number|null;spending:number}>;
 // first: nothing waited for this person before.
 type HoldResult=Readonly<{state:'held'|'changed'|'closed';first:boolean}>;
 const of=(profile:string,raw:readonly unknown[])=>raw.map(waitingOf).filter((w):w is Waiting=>w?.profile===profile).sort((a,b)=>a.atMs-b.atMs);
@@ -80,9 +82,16 @@ export function createOutingsCopy(store:CopyStore,clock:()=>number=Date.now,ask:
   return found?.result&&savedAtMs!==null?{profile:found.result.profile,savedAtMs,items:found.outings.map(openRaw)}:null;
  }
  // When the copy was saved, if it may still be shown. `now` can come from a clock that nobody can set.
- const glance=(now=clock()):Promise<Glance>=>store.change((state,raw)=>{
-  const step=look(now)(state),kept=step.result;return {...step,result:{savedAtMs:kept?.savedAtMs??null,waiting:kept?of(kept.profile,raw).length:raw.length}};
- }).catch(()=>({savedAtMs:null,waiting:0}));
+ const glance=(now=clock()):Promise<Glance>=>store.change((state,raw,expenses)=>{
+  const step=look(now)(state),kept=step.result,spending=raw.filter(x=>isSpending(x,kept?.profile));
+  return {...step,result:{savedAtMs:kept?.savedAtMs??null,waiting:kept?of(kept.profile,raw).length:raw.length-spending.length,spentAtMs:kept&&copiedAt(expenses),spending:new Set(spending.map(x=>x.change.id)).size}};
+ }).catch(()=>({savedAtMs:null,waiting:0,spentAtMs:null,spending:0}));
+ // Whose copy may be shown now.
+ const owner=():Promise<string|null>=>store.change(state=>{const step=look(clock())(state);return {...step,result:step.result?.profile??null};}).catch(()=>null);
+ // For the expenses, which live by the same rules. kept: null when nothing may be kept for this person or shown to them.
+ const beside=<T>(profile:string,decide:(kept:Kept|null,waiting:readonly unknown[],expenses:unknown,now:number)=>Step<T>):Promise<T>=>started.then(()=>store.change((state,raw,expenses)=>{
+  const kept=keptOf(state),now=clock();return decide(kept?.profile===profile&&!overdue(kept,now)?kept:null,raw,expenses,now);
+ }));
  // Nothing can wait for somebody who has signed out, or whose copy may not be shown.
  async function hold(profile:string,change:Change):Promise<HoldResult>{
   await started;return store.change<HoldResult>((state,raw)=>{
@@ -115,6 +124,6 @@ export function createOutingsCopy(store:CopyStore,clock:()=>number=Date.now,ask:
   const at=Date.parse(answer.headers.get('Date')??'')||clock();
   if(refused||answer.status===403||at<kept.endsAtMs-2000)await clear(-1,kept.endsAtMs);
  }
- return Object.freeze({begin,save,read,glance,judge,hold,waiting,alter,arrived,clear:(mine?:number,profile?:string)=>clear(mine,undefined,profile),destroy});
+ return Object.freeze({begin,save,read,glance,judge,hold,waiting,alter,arrived,owner,beside,clear:(mine?:number,profile?:string)=>clear(mine,undefined,profile),destroy});
 }
 export type OutingsCopy=ReturnType<typeof createOutingsCopy>;

@@ -27,7 +27,7 @@ export function ExpenseForm({expenses,state,today,bills,focus,onDone}:{expenses:
   if(!expense){if(found.date||found.note)setDetails(true);focus(found.amount?'ex-form-amount':found.place?'ex-form-place':found.category?'ex-form-category':found.date?'ex-form-date':'ex-form-note');return;}
   const like=!asked&&bills?likeABill(bills,expense):null;if(like!==null){setBill(like);focus('ex-form-change');return;}
   const change={id:expense.id,was:null,now:expense},wrong=expenses.commit([change]);if(wrong!==null){setProblem(wrong);return;}
-  showToast('Added '+rupees(expense.paise)+', '+describe(expense,categories)+(monthOf(expense.date)===state.month?'':', in '+monthYear(expense.date))+'.',{label:'Undo',run:()=>void expenses.commit([undone(change)])});
+  showToast('Added '+rupees(expense.paise)+', '+describe(expense,categories)+(monthOf(expense.date)===state.month?'':', in '+monthYear(expense.date))+'.'+(expenses.state.getSnapshot().saving.phase==='kept'?' Waiting to be sent.':''),{label:'Undo',run:()=>void expenses.commit([undone(change)])});
   if(!another){onDone();return;}
   const next={...text,time:'',amount:'',place:'',category:'',type:'',note:''};setOpened(next);setText(next);setChosen([]);setBill(null);focus('ex-form-amount');
  }
