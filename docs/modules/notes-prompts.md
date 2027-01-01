@@ -35,12 +35,13 @@ The text of prompts, notes and task notes is shown with common Markdown. The tit
 
 Each task and goal in the planner has a Notes button that opens one note for it, of up to 8 KB. A saved note is shown with its [formatting](#formatting) and an Edit note button; an empty or unsaved one opens in the editor. Milestones share their goal's note.
 
+- A new task or goal can take its note along: “Add a note” in the planner's form opens the field, with the same limit and formatting. The item is saved first and the note then goes as its own record under the item's id, so an empty field makes no further request. If the note is not saved, or its answer is lost, it waits beside the form with its text until it is saved or discarded. The form is empty by then, so the item is not added twice. If the answer to the item itself is lost, the note stays in the form and follows once [the look-up](productivity.md) has found the item. The quick add on the homepage and in the find box has no note field.
 - Stored in the same encrypted records as Notes (kind `task-note`, under the item's id), so they need the same key and table and switch on with them. No further migration. Until then the note area says notes aren't set up and the planner works as usual.
 - A repeating task is one record that moves to its next date, so its note stays with every occurrence. Completing, reopening and editing keep the note too. Deleting the item keeps its note, still encrypted.
 - "Has a note" comes from one request for the whole planner that returns ids only. The server opens nothing for it: a cleared note is recognised by the length of its ciphertext.
 - A note's text is read only when it is opened. It is not on the homepage, in notifications, reviews or the planner export.
 - Every save names the revision it replaces. If another device saved first, both versions are shown and the owner chooses. Clearing the text saves an empty note; there is no delete.
-- Unsaved text is held in page memory. It survives changing the filter, item or page, is shown above the list when its item is not listed, and the browser warns before the tab closes. It does not survive sign-out or session expiry. While the planner is hidden no note text is in the page.
+- Unsaved text is held in page memory. Closing the form or opening another item for editing asks before a typed note is dropped. It survives changing the filter, item or page, is shown above the list when its item is not listed, and the browser warns before the tab closes. It does not survive sign-out or session expiry. While the planner is hidden no note text is in the page.
 - At most 400 notes, matching the planner's 200 tasks and 200 goals, deleted ones included.
 - A release without this feature ignores these records and keeps its own Notes and Prompts working, so rolling back is safe; the notes reappear when the feature returns.
 

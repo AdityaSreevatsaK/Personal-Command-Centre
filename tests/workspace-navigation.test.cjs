@@ -2,7 +2,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict');
 const {festivalList,workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyMark,stepsToPreviousScreen,profileSlugs}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
 const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
 const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
-const {dayTurn,plannerLines}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
+const {dayTurn,plannerLine}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
 const {indiaDateKey}=require('../.build/packages/shared-core/daily-overview.js');
 const {newsLines}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const admitted=['intelligence','calendar','google-calendar','productivity','health','health-medical','health-entries','health-setup','health-doctor','health-workouts','gateway','finance','automation','notes','prompts','bills','outings','expenses','learning','github'];
@@ -92,18 +92,19 @@ test('an entry keeps its saved numbers, and one saved without a start steps back
  const older=historyMark({pccDepth:4},null,'/news/sport','intelligence');
  assert.equal(stepsToPreviousScreen(visit(['/news/economy'],older)[0]),2);
 });
-test('the planner lines stay silent during routine checks and never hide a failure',()=>{
- const none={overdue:{total:0},today:{total:0}},lines=(reading,options={})=>{const {banner,card}=plannerLines({data:none,pending:false,failure:null,...reading},{expired:false,troubled:false,asOf:'10:16 AM IST',...options});return [banner,card];};
- const normal=['Nothing due today.','Open tasks and goals · As of 10:16 AM IST'],trouble={troubled:true};
- assert.deepEqual(lines({}),normal);
- for(const failure of [null,'declined'])assert.deepEqual(lines({pending:true,failure}),normal,'a held value reads as normal during a routine check');
- for(const [data,expired] of [[null,false],[none,true]]){
-  assert.deepEqual(lines({data,pending:true},{expired}),['',''],'no answer for today yet');
-  assert.match(lines({data,pending:true,failure:'declined'},{expired,...trouble})[0],/^Still trying to reach your planner/);
-  assert.match(lines({data,failure:'timeout'},{expired,...trouble})[0],/couldn’t be loaded: the server took too long/);
+test('the status line of What’s due stays silent during routine checks and never hides a failure',()=>{
+ const said=(reading,options={})=>plannerLine({data:{},pending:false,failure:null,...reading},{expired:false,troubled:false,asOf:'10:16 AM IST',...options}).text;
+ const normal='Open tasks and goals · As of 10:16 AM IST',trouble={troubled:true};
+ assert.equal(said({}),normal);
+ for(const failure of [null,'declined'])assert.equal(said({pending:true,failure}),normal,'a held value reads as normal during a routine check');
+ for(const [data,expired] of [[null,false],[{},true]]){
+  assert.equal(said({data,pending:true},{expired}),'','no answer for today yet');
+  assert.match(said({data,pending:true,failure:'declined'},{expired,...trouble}),/^Still trying to reach your planner/);
+  assert.match(said({data,failure:'timeout'},{expired,...trouble}),/couldn’t be loaded: the server took too long/);
  }
- assert.equal(lines({},{expired:true})[0],'Your planner summary couldn’t be loaded.','yesterday’s list is never read out as today’s');
- for(const [reading,state] of [[{pending:true,failure:'declined'},/Still trying to update/],[{failure:'declined'},/Couldn’t update: the server declined/]]){const [banner,card]=lines(reading,trouble);assert.equal(banner,'Nothing due today. (as of 10:16 AM IST)');assert.match(card,state);}
+ assert.equal(said({},{expired:true}),'Your planner summary couldn’t be loaded.','yesterday’s list is never shown as today’s');
+ assert.match(said({pending:true,failure:'declined'},trouble),/^Showing 10:16 AM IST data. Still trying to update/);
+ assert.match(said({failure:'declined'},trouble),/^Showing 10:16 AM IST data. Couldn’t update: the server declined/);
 });
 test('an open page asks once for a new day, whatever the clocks say and whether or not the answer arrives',()=>{
  const HOUR=3600000,evening=Date.parse('2027-01-10T22:00:00+05:30'),midnight=evening+2*HOUR;

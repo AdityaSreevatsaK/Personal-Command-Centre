@@ -220,11 +220,11 @@ test('a save that stored nothing is called not saved only after it can no longer
  a.equal(waits.length,1);a.ok(waits[0]>9000&&waits[0]<=10000);a.deepEqual(l.open(),[0],'the look-up changes nothing');
  // Never arrived. It arrives while the page still waits, and is then found.
  net.lose='before';await a.rejects(add('late'),uncertain);net.lose=null;let late;
- a.deepEqual(await lookUpSave({...other,reconcile:async(...x)=>{await late;return other.reconcile(...x);}},ref('late'),steady()-20000,signal,()=>{late=add('late');}),{state:'saved'});await late;l.whole(1);
+ a.deepEqual(await lookUpSave({...other,reconcile:async(...x)=>{await late;return other.reconcile(...x);}},ref('late'),steady()-20000,signal,()=>{late=add('late');}),{state:'saved',id:(await late).id});l.whole(1);
  // It arrives after "not saved": the same add made again has the same key, so only one is stored.
  net.lose='before';await a.rejects(add('held'),uncertain);net.lose=null;const none=await look('held',steady()-40000);a.deepEqual(none,{state:'not-saved',reserved:false});
  const keys=createAddKeys(()=>'new');keys.notSaved('held',form,none.reserved);a.equal(keys.keyFor(plain('Other')),'new');
- await add('held');await a.rejects(add(keys.keyFor(form)),uncertain);a.deepEqual(await look('held',steady()),{state:'saved'});l.whole(2);
+ const {id}=await add('held');await a.rejects(add(keys.keyFor(form)),uncertain);a.deepEqual(await look('held',steady()),{state:'saved',id},'a note typed with it can follow under this id');l.whole(2);
  keys.saved();a.equal(keys.keyFor(form),'new');keys.notSaved('reserved',form,true);a.equal(keys.keyFor(form),'new','a key that was used up is not sent again');
  // A stored save whose receipt is gone, and a failed look-up, stay unknown.
  db.exec("DELETE FROM tx_receipt WHERE record_key LIKE '%held%'");a.deepEqual(await look('held',steady()-40000),{state:'unknown'});

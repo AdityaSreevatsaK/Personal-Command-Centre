@@ -118,6 +118,26 @@ test('a task note is sealed, stays with its own task, is never overwritten by a 
  a.deepEqual((await call('GET','')).data,{available:true,noted:[id(2)]},'a cleared note is not marked, the shortest one is');
  db.exec('DROP TABLE private_record');a.deepEqual((await call('GET','/'+id(1))).data,{available:false});
 });
+test('a note typed with a new item is asked for only when it has text, waits after a failure and is stored once after a lost answer',async()=>{
+ const {createTaskNotes}=require('../.build/apps/web/src/modules/productivity/task-note-client');
+ const session={verifyFeature:async()=>true,invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},stored=new Map(),sent=[];
+ let answer='ok';const reply=(data,status=200)=>Response.json({ok:true,data},{status}),times={createdAt:'2026-12-24T00:00:00.000Z',updatedAt:'2026-12-24T00:00:00.000Z'};
+ const notes=createTaskNotes(session,'instance',async(path,{method,body})=>{
+  if(method==='GET'){const key=path.split('/').pop();return reply({available:true,note:{id:key,revision:1,...times,content:{body:stored.get(key)}}});}
+  const note=JSON.parse(body);sent.push([method,path,note.id]);
+  if(answer==='refused')return new Response(null,{status:409});
+  if(stored.has(note.id))return new Response(null,{status:412});
+  stored.set(note.id,note.content.body);if(answer==='lost')throw Error('lost');return reply({id:note.id,revision:1,...times},201);
+ });
+ const note=at=>notes.getSnapshot().open.get(id(at)),settle=()=>new Promise(done=>setTimeout(done,20)),post=at=>['POST','/api/v1/library/task-notes',id(at)];
+ notes.add(id(1),'No note',' \n ');await settle();a.deepEqual([sent,note(1)],[[],undefined]);
+ answer='refused';notes.add(id(2),'Refused','Call first\nThen write');a.equal(note(2).added,'sending');await settle();
+ a.deepEqual([note(2).added,note(2).save,note(2).body],['waiting','refused','Call first\nThen write']);notes.retire();a.ok(note(2),'it is kept when the planner is left');
+ answer='ok';notes.save(id(2));await settle();a.equal(note(2),undefined);a.equal(stored.get(id(2)),'Call first\nThen write');
+ answer='lost';notes.add(id(3),'Lost','Once');await settle();a.deepEqual([note(3).added,note(3).save,note(3).body],['waiting','unconfirmed','Once']);
+ answer='ok';notes.save(id(3));await settle();a.equal(note(3),undefined);a.deepEqual([...stored.values()],['Call first\nThen write','Once']);
+ a.deepEqual(sent,[post(2),post(2),post(3),post(3)],'only the note is sent again');a.ok(notes.getSnapshot().noted.has(id(3)));
+});
 test('typed task note text survives a lost answer, a conflict and leaving the planner, and replaces a newer note only when asked',async()=>{
  const {createTaskNotes}=require('../.build/apps/web/src/modules/productivity/task-note-client');
  const {ReadError}=require('../.build/apps/web/src/core/scoped-read');
