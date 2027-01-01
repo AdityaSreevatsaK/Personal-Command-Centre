@@ -5,6 +5,7 @@ import {VITAL_KEYS,type Vital,type WellnessDay,type WellnessDays} from '../../..
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {formatDay,formatValue,parseReading,parseSteps,parseWeight,planDaySave,sameDay} from './wellness-series';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
+import {useUnsavedText} from '../../core/use-unsaved-text';
 import {oddValues,slipHint} from './wellness-outliers';
 import {vitalsText} from './WellnessVitals';
 import {blocked,ChangedNotice,useCheckedSave,useOpeningFocus} from './WellnessForms';
@@ -21,6 +22,9 @@ export function EntryForm({client,write,data,today,day,kinds,start=today,onDate,
  const typedText=(key:'weightG'|Vital,typed:string)=>!locked.has(key)?typed:day?savedText(key):'';
  // The saved day the typed values are based on, taken when the form opened or the day was picked.
  const [seen,setSeen]=useState<WellnessDay|null>(()=>day??current),changed=!sameDay(seen,current);
+ // What the boxes would show from the saved day. A box left empty while adding, or one with the saved value, holds nothing new.
+ const savedBoxes:Record<string,string>={weightG:seen?.weightG==null?'':String(seen.weightG/1000),steps:seen?.steps==null?'':String(seen.steps),...typedVitals(seen)};
+ useUnsavedText(Object.entries({weightG:weight,steps,...vitals}).some(([key,typed])=>!locked.has(key as Vital)&&typed.trim()!==savedBoxes[key]&&(day!==null||typed.trim()!=='')),false);
  const {odd,withdraw,asks}=useOddQuestion(),asking=odd.length>0&&!changed;
  const pick=(next:string)=>{setDate(next);onDate?.(next);setSeen(data.days.find(x=>x.date===next)??null);};
  const load=()=>{setWeight(current?.weightG==null?'':String(current.weightG/1000));setSteps(current?.steps==null?'':String(current.steps));setVitals(typedVitals(current));setError('');setSeen(current);withdraw();};

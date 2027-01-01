@@ -4,19 +4,23 @@ const test=require('node:test'),a=require('node:assert/strict'),fs=require('node
 const {DatabaseSync}=require('node:sqlite');
 const {deriveOwnerPrincipal}=require('../.build/apps/api/src/security/session-guard');
 const {createOwnerPrimaryProductivity,parseOwnerPrimaryPolicy,ownerPrimaryCursorKey}=require('../.build/apps/api/src/core/owner-primary-productivity');
+const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {controllerLegacyClientPath}=require('../.build/packages/shared-core/controller-routes');
-const {readNewer}=require('../.build/apps/web/src/modules/productivity/client');
+const {readNewer,createProductivityClient,createProductivityDispatch}=require('../.build/apps/web/src/modules/productivity/client');
 const {createScopedProductivityWrite,WriteRefused}=require('../.build/apps/web/src/core/scoped-write');
 const {createHomeProductivityClient}=require('../.build/apps/web/src/modules/productivity/quick-add');
 const {createHomeTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions');
+const {prepareImport,executeImport,rollbackImport}=require('../.build/apps/web/src/modules/productivity/migration');
 const {lookUpSave,createAddKeys}=require('../.build/apps/web/src/modules/productivity/save-lookup');
-const {rebaseForm}=require('../.build/apps/web/src/modules/productivity/task-moves');
+const {clashText,rebaseForm}=require('../.build/apps/web/src/modules/productivity/task-moves');
 const {quickWaits}=require('./quick-waits.cjs');
 const owner='fixture-owner',recipient='fixture-recipient',origin='https://fixture.pages.dev',csrf='synthetic-csrf-012345678901234567890123456789';
 const signal=new AbortController().signal,DUE='2027-01-05T18:29:59.999Z';
-async function fixture(t){
+// With a box, encryption of planner text is on.
+async function fixture(t,box=null){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec('PRAGMA foreign_keys=ON');
  for(const n of ['0001_auth.sql','0002_scope_preferences.sql','0003_mvp_read_storage.sql','0004_mvp_write_storage.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot',n),'utf8'));
+ if(box)db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0019_task_sealing.sql'),'utf8'));
  const now=Date.now(),expiry=now+600000,authority={ownerId:owner,issuer:'fixture-issuer',subject:'fixture-subject',authorityEpoch:7,active:true},session={...authority,sessionId:'fixture-session',csrf,issuedAtMs:expiry-28800000,expiresAtMs:expiry,revoked:false},principal=deriveOwnerPrincipal(session,authority,null,now);
  db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)').run(owner,authority.issuer,authority.subject,7,1,1);
  db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)').run('fixture-token-hash',session.sessionId,owner,authority.issuer,authority.subject,7,session.issuedAtMs,expiry,'fixture-sealed-csrf',0);
@@ -26,7 +30,7 @@ async function fixture(t){
  const config={mode:'owner-read-only',origin,ownerId:owner,recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2},policy=parseOwnerPrimaryPolicy(JSON.stringify({...config,mode:'owner-primary-tasks-v1',cursorKeyHex:'12'.repeat(32),migrationRecovery:true}),config);
  // Slightly in the past: the SQLite clock can trail Date.now by a few milliseconds.
  const clock=()=>Date.now()-50-net.behind,context=()=>({principal,recipientScope:recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2,requestNowMs:clock(),scopeExpiresAtMs:expiry});
- const handler=createOwnerPrimaryProductivity(D1,policy,await ownerPrimaryCursorKey(policy),async()=>net.signedOut?null:context(),clock);
+ const handler=createOwnerPrimaryProductivity(D1,policy,await ownerPrimaryCursorKey(policy),async()=>net.signedOut?null:context(),clock,box);
  // `before` runs ahead of each database trip, so a test can change something between two of them.
  const net={sent:0,lose:null,before:null,signedOut:false,behind:0};
  const transport=async(url,init)=>{
@@ -42,7 +46,7 @@ async function fixture(t){
  const task=async title=>get((await other.create('task',{title,due:DUE,priority:'normal',category:null})).id);
  const read=async path=>{const r=await handler.read(new Request(origin+'/api/v1/productivity/'+path),context(),'fixture-correlation');return {status:r.status,data:(await r.json()).data};};
  const lookUp=async(operation,key)=>(await handler.reconcile(new Request(origin+'/api/v1/productivity/reconcile',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key,'X-PCC-Productivity-Operation':operation}}),context(),'fixture-correlation')).status;
- return {db,net,other,get,task,read,lookUp,mine:createHomeTaskActions(feature,'mine',transport)};
+ return {db,net,transport,other,get,task,read,lookUp,mine:createHomeTaskActions(feature,'mine',transport)};
 }
 test('a change someone else got in front of is refused by the server, is named as a clash and can be made again at once',async t=>{
  const {net,other,get,task,mine}=await fixture(t),opened=await task('Sample');
@@ -116,6 +120,19 @@ test('typed changes are kept over a newer version, and fields left alone follow 
  const form={title:'Typed',due:DUE,priority:'normal',category:null,repeat:'day/1//'};
  a.deepEqual(rebaseForm(form,opened,{...opened,title:'Theirs',due:null,priority:'high',category:'Home',revision:2,repeat:undefined}),{title:'Typed',due:null,priority:'high',category:'Home'});
  a.deepEqual(rebaseForm({...form,repeat:'day/2//'},opened,{...opened,revision:2}),{...form,repeat:'day/2//'});
+});
+test('a clash says that typed text is still here only while it is, whatever was true when the save was sent',()=>{
+ for(const found of ['newer','unread']){const clash={id:'x',kind:'goal',found};a.match(clashText(clash,true),/What you typed is still here/);a.match(clashText(clash,false),/nothing was overwritten.*make it again\.$/);a.doesNotMatch(clashText(clash,false),/still here/);}
+ a.doesNotMatch(clashText({id:'x',kind:'task',found:'deleted'},true),/still here/);
+});
+test('signing out asks about a form only while it holds something typed, and never once the form has let go',t=>{
+ const {typedOver,holdTab,signOutQuestion}=require('../.build/apps/web/src/core/unsaved-work');
+ const had=globalThis.window,page=globalThis.window=new EventTarget();t.after(()=>{if(had===undefined)delete globalThis.window;else globalThis.window=had;});
+ a.deepEqual([['',''],['  ',''],['Typed',''],[{title:'Same ',due:null},{title:'Same',due:null}],[{title:'Same',due:DUE},{title:'Same',due:null}]].map(x=>typedOver(...x)),[false,false,true,false,true]);
+ // As the workspace asks when Sign out is pressed.
+ const question=()=>signOutQuestion(!page.dispatchEvent(new Event('beforeunload',{cancelable:true})));
+ a.equal(question(),null);const first=holdTab(),second=holdTab();a.equal(question(),'Some text is not saved yet. Sign out and lose it?');
+ first();a.notEqual(question(),null,'the other form still holds');second();a.equal(question(),null);
 });
 // A save that broke off, or is still on its way, while another one is made. The pauses of the
 // settlement run at once. Every trip of the first save can be stopped, or made to wait for the other.
@@ -230,4 +247,24 @@ test('the limit of 200 counts what exists: deleted items make room, and nothing 
  a.equal((await other.change(last,{op:'complete'})).revision,2,'an existing item can still change');a.equal((await read('getDailyPriorities')).status,200);
  await other.remove({...last,revision:2});await restore();await a.rejects(other.create('task',plain('Too many')),{reason:'full'});
  a.equal(db.prepare("SELECT COUNT(*) n FROM tx_source WHERE json_extract(payload,'$.deleted')=0").get().n,200);a.equal((await other.create('goal',plain('Another kind'))).revision,1);
+});
+for(const sealed of [false,true])test('a planner that fills part-way through an import leaves the rollback open, and every other failure still closes changes'+(sealed?', with encryption on':''),async t=>{
+ const {db,transport,other}=await fixture(t,sealed?await createPrivateRecordBox('ab'.repeat(32)):null),stamp=new Date(Date.now()-60000).toISOString(),rows=n=>Array.from({length:n},(_,i)=>({kind:'task',title:'Import '+i,due:null,priority:'normal',category:null}));
+ for(let i=0;i<198;i++){const id='seed-'+String(i).padStart(3,'0'),key=JSON.stringify([owner,'task',id]);
+  db.prepare('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)').run(key,owner,'task',id,1,null,JSON.stringify({ownerScope:owner,id,kind:'task',title:id,due:null,priority:'normal',category:null,status:'complete',deleted:false,revision:1,createdAt:stamp,updatedAt:stamp,generation:null,milestones:[]}));
+  db.prepare('INSERT INTO tx_retention VALUES(?,?,?,?,?)').run(key,owner,recipient,3,1);}
+ const gate={enabled:true,migration:true},real=createScopedProductivityWrite({verify:async()=>true,csrf:()=>csrf,invalidate(){}},transport);let write=real,sent=0;
+ const batch=createProductivityClient(()=>gate.enabled?csrf:'',createProductivityDispatch({read:transport,write:(...x)=>write(...x),check:async()=>({writable:true,migration:true}),current:()=>gate,deny:()=>{gate.enabled=gate.migration=false;},loseMigration:()=>{gate.migration=false;}},true));
+ // Another device takes the last place between the two records.
+ write=async(...x)=>{if(++sent===2)await other.create('task',plain('Theirs'));return real(...x);};
+ const result=await executeImport(batch,await prepareImport(batch,rows(2),signal),signal);
+ a.deepEqual([result.status,result.confirmed.length,result.attempted,gate],['full',1,2,{enabled:true,migration:true}]);
+ a.equal(db.prepare("SELECT COUNT(*) n FROM tx_source WHERE payload LIKE '%Import 0%'").get().n,sealed?0:1);
+ // A file that no longer fits is turned away before anything is sent.
+ sent=9;await a.rejects(prepareImport(batch,rows(2),signal),{kind:'task',full:true});a.equal(sent,9);
+ a.equal((await rollbackImport(batch,result,signal)).status,'complete');
+ for(const error of ['changed','blocked','unreached'].map(reason=>new WriteRefused(reason)).concat(Error('lost'))){
+  gate.enabled=gate.migration=true;write=async()=>{throw error;};
+  await a.rejects(batch.create('task',plain('Refused')),error);a.deepEqual(gate,{enabled:false,migration:false},error.reason??'unknown');
+ }
 });

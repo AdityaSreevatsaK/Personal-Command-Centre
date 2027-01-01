@@ -94,6 +94,7 @@ export function createProductivityDispatch(options:DispatchOptions,batch=false):
    if(!status.migration||!options.current().migration)throw Error('UNAVAILABLE');
   }
   // After a certain refusal nothing is unconfirmed, so another save may follow. The server decides it afresh.
-  try{return await options.write(input,init);}catch(e){if(batch||!(e instanceof WriteRefused))options.deny();throw e;}
+  // A full planner also leaves an import's rollback and deleting open, because those make the room.
+  try{return await options.write(input,init);}catch(e){if(!(e instanceof WriteRefused)||batch&&e.reason!=='full')options.deny();throw e;}
  };
 }

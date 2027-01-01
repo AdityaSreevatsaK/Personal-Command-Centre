@@ -28,5 +28,5 @@ const statuses={open:'Open',complete:'Complete'} as const;
 const priorities={low:'Low',normal:'Normal',high:'High'} as const;
 export function formatPlannerStatus(value:keyof typeof statuses):string{return statuses[value];}
 // Trying again cannot help here, so this says what does.
-export const plannerFull=(kind:'task'|'goal')=>`Your planner is full: it can hold ${PLANNER_LIMIT} ${kind}s, completed ones included. Nothing was saved. Delete a ${kind} you no longer need, then try again.`;
+export const plannerFull=(kind:'task'|'goal',saved='Nothing was saved.',start='Your planner is full')=>`${start}: it can hold ${PLANNER_LIMIT} ${kind}s, completed ones included. ${saved} Delete a ${kind} you no longer need, then try again.`;
 export function formatPlannerPriority(value:keyof typeof priorities):string{return priorities[value];}
