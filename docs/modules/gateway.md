@@ -72,12 +72,14 @@ On the owner-primary mount the server uses these D1 round trips. A session check
 | Request | Session checks | Queries | Total |
 |---|---|---|---|
 | Save, star, import or undo | 3 | 2 | 5 |
-| `getApplications`, directory or shortcuts read | 3 | 1 | 4 |
-| Link icons read | 3 | 1 | 4 |
+| `getApplications`, directory or shortcuts read | 2 | 1 | 3 |
+| Link icons read | 2 | 1 | 3 |
+| Link icons added | 3 | 3 | 6 |
 | `/launcher/scope` | 1 | 1 | 2 |
 
 - A write is checked after its body has arrived and its snapshot is read, inside its transaction by the `CHECK` guards, and once more before release. The transaction ends by reading back the snapshot and receipt it stored. If its answer is lost, one separate read settles the outcome; the write is never repeated.
-- A link icons read asks whether its optional table exists only after the read has failed, so without that table it takes 5.
+- A read is not checked again before its first statement, because that statement proves the session, owner scope and expiry itself. It is checked once more before release.
+- Link icons ask whether their optional table exists only after a read or save has failed, so without that table a read takes 4.
 - `/launcher/scope` returns a fixed value, so one statement proves that the session, owner scope, write authority and directory record are current. It does not validate the directory's contents; every directory read still does.
 
 For the whole action in the browser, these are the D1 trips that must finish one after another. Trips made at the same time count as one. "Before" is `master` at `16009ce`.
@@ -89,7 +91,7 @@ For the whole action in the browser, these are the D1 trips that must finish one
 | Preferences save | 11 | 6 | 11, 6 |
 | Homepage, from app start until every card has answered | 28 | 14 | 72, 38 |
 
-They were counted locally on 26 December 2026, with the browser's own clients, the real handlers and synthetic data in SQLite. They are not live timings, and live speed has not been measured. The homepage count follows the page's own order of requests without drawing it. It assumes saved headlines that are not due for a refresh, and no Bills or icon tables. It leaves out the page itself (5 trips before, 3 now) and each protected file (4 before, 2 now). [Planner saves](productivity.md) have their own count.
+They were counted locally on 26 December 2026, before the opening check of a read was dropped, with the browser's own clients, the real handlers and synthetic data in SQLite. They are not live timings, and live speed has not been measured. The homepage count follows the page's own order of requests without drawing it. It assumes saved headlines that are not due for a refresh, and no Bills or icon tables. It leaves out the page itself (5 trips before, 3 now) and each protected file (4 before, 2 now). [Planner saves](productivity.md) have their own count.
 
 ### The app's own pages
 The page starts with "Pages in this app": every page the menu offers this person, in the same order and with the same icons, and then Weather. The Overview and Applications itself are left out. The workspace layout supplies the list from the pages it has admitted, so a new page appears by itself and one that is switched off does not. These links open in the same tab. They need no request and stand outside the directory, so they also show while it is loading and when it cannot be read.
