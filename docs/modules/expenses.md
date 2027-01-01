@@ -11,13 +11,21 @@ Owner-only page at `/expenses`: what was spent, month by month, in a table that 
 - Within a day, rows are sorted by time. Those without a time follow in the order they were added.
 - A new row starts with the date of the row entered last, or today. The type follows the category until another one is chosen.
 - While what or where is typed, the entries of your list and those used in this month and the one before are suggested.
-- **Who wins when a field fills itself in:** what the person chose, then the fixed default of "Your lists", then what was used at that place or for that What last time, and then what was used last. What and where stay empty unless a default was chosen; the category is also taken from a place or a What that is known. The form says "as last time" only when that is where the choice came from.
+- **Who wins when a field fills itself in:** what the person chose, then the fixed default of "Your lists", then what was used at that place or for that What last time, and then what was used last. What and where stay empty unless a default was chosen; the category is also taken from a place or a What that is known. A What that the person gave and that belongs to exactly one category, in the list and in recent expenses, brings that category along, also over the default one. A category that the person chose is never changed. The table follows the same rule. The form says "as last time" only when that is where the choice came from.
 - A row is saved when it is left and has an amount and a category. One that is not complete stays, says what is missing, and is asked about before signing out or closing the tab. It is kept only while the page is open, also without a connection.
 - Deleting and pasting offer Undo.
 - Rows can be searched, narrowed by category, type, payment and person, and sorted by a column. The total row follows. The search finds the name of a person, but not "Me", because that would find nearly everything; the filter for who paid does.
 - On a phone the amount and the date stand on the left, and beside them what and where, then the rest, and the note. Who paid is shown only when it is not "Me". The newest 15 are shown first. On a computer it is 150. A button shows the rest.
 - A page that stays open goes on to the new month when it begins, unless another month was chosen, a form is open or a row is not finished.
-- "Add expense" is the quick form: an amount, a category, what, where, paid with, paid by and Save. The type, date, time and note are one tap further.
+- "Add expense" opens a form that starts with what it was. See [The form](#the-form).
+
+## The form
+
+- It is read as What, category, Where, amount, when, paid with, paid by and note. On a wide screen it has two halves: what it was, and when and how it was paid. On a narrow one they follow each other. Only a category and an amount are needed. The form opens on What, and after an error the first wrong field in that order gets the focus.
+- Until the person chooses a category, the chips below What come from the list and recent expenses of every category. They stay in place when a tap fills the category in. An entry that the owner hid is not offered because it was used.
+- The spend type is a small choice beside the category that sets it.
+- The line beside Save says the whole expense in words, and what is still missing. It is no live region. A screen reader reads it as the description of Save.
+- On a phone Save stays above the bar at the bottom. Chips are 36 px high with a mouse and 44 px on any device with a touch screen.
 
 ## Your lists
 
