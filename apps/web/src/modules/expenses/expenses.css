@@ -62,22 +62,43 @@
 /* The quick form, and the categories. */
 .ex-form{justify-self:center;width:100%;max-width:620px}.ex-form .lib-panel{gap:16px}.ex-form .lib-panel>*{min-width:0;max-width:100%}
 .ex-label{display:block;overflow-wrap:anywhere;margin-bottom:7px;color:var(--subtext);font-size:13px;font-weight:600}.ex-error{display:block;margin-top:6px;color:var(--warm);font-size:13.5px;font-weight:600}
-.ex-amount{display:flex;align-items:center;gap:8px;padding:6px 16px;border:2px solid var(--accent);border-radius:14px;font:500 36px/1.2 Georgia,serif;font-variant-numeric:lining-nums}.pcc-workspace .ex .ex-amount input{flex:1;width:100%;min-width:0;padding:4px 0;border:0;background:transparent;font:inherit;outline:0}.ex-amount:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}
-.ex-focus:focus,.pcc-workspace .ex #ex-settings-title:focus{outline:none}
+.ex-group:focus,.pcc-workspace .ex #ex-settings-title:focus{outline:none}
 .ex-chips{display:flex;flex-wrap:wrap;gap:8px}.pcc-workspace .ex .ex-chips button{max-width:100%;padding:6px 15px;overflow-wrap:anywhere;border-radius:99px;font-size:14.5px}
 .pcc-workspace .ex .ex-chips button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);box-shadow:inset 0 0 0 1px var(--accent);font-weight:650}.ex-chips button[aria-pressed=true]::before{content:'✓ '}
 .pcc-workspace .ex .ex-chips button[data-colour][aria-pressed=true]{border-color:var(--ex-c);background:color-mix(in srgb,var(--ex-c) 12%,var(--surface));box-shadow:inset 0 0 0 1px var(--ex-c)}
 /* A field and what can be done with it. */
-.ex-words{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.pcc-workspace .ex .ex-words .ex-note{flex:1 1 150px;width:auto;min-width:0}.ex-form [role=group]+.ex-words{margin-top:10px}
+.ex-words{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.pcc-workspace .ex .ex-words .ex-note{flex:1 1 150px;width:auto;min-width:0}
 .pcc-workspace .ex .ex-chips .ex-more{border-style:dashed;color:var(--accent);font-weight:600}
 .ex-people{color:var(--subtext);overflow-wrap:anywhere}
-.ex-brief{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 6px 4px 14px;border-radius:12px;background:var(--pale);font-size:14.5px}
 .pcc-workspace .ex .ex-quiet{border-color:transparent;background-color:transparent;box-shadow:none;color:var(--accent);font-weight:600}
-.pcc-workspace .ex .ex-save{flex:1 1 180px;min-height:50px;font-size:16px}
-.pcc-workspace .ex .ex-note{width:100%;min-height:46px;padding:8px 12px;border-radius:12px;font-size:16px}.ex-form [role=group]+.ex-note{margin-top:10px}
-.ex-form-when{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:16px;align-items:start;--time-size:16px}.ex-form-when .time-field>label{margin-bottom:2px;color:var(--subtext);font-size:13px;font-weight:600}
+.pcc-workspace .ex .ex-note{width:100%;min-height:46px;padding:8px 12px;border-radius:12px;font-size:16px}
 .ex-limits{list-style:none;margin:0;padding:0}.ex-limits li{display:grid;grid-template-columns:44px minmax(0,1fr) 92px 110px 44px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--border)}.ex-limits li:first-child{border:0}.ex-limits li>.ex-error{grid-column:1/-1;margin:0}
 .pcc-workspace .ex .ex-limits :is(input:not([type=checkbox]),select){width:100%;min-width:0;padding:8px 10px;border-radius:11px;font-size:16px}.ex-limits .ex-lh{color:var(--subtext);font-size:12.5px;font-weight:600}.ex-limits li[data-hidden=true] :is(input:not([type=checkbox]),select){color:var(--subtext)}
+/* Add expense. Two halves where there is room. A chip that is not chosen is only a tint, and the chosen one has an edge.
+   Its text keeps its weight, so that no chip moves when another is chosen. */
+.ex-entry{max-width:1080px;container:ex-entry/inline-size}.ex-entry .lib-panel{gap:18px;padding:20px 24px}.ex-entry .ex-head{align-items:center;margin-bottom:-8px}
+.ex-halves,.ex-halves>section{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}.ex-halves>section{gap:16px}.ex-halves>section>*{min-width:0}.ex-halves>section+section{padding-top:18px;border-top:1px solid var(--border)}
+.ex-entry .ex-label{margin-bottom:6px;color:var(--text)}.ex-entry .ex-label small{color:var(--subtext);font-size:12.5px;font-weight:400}
+.ex-entry .ex-chips{gap:6px}.pcc-workspace .ex .ex-entry .ex-chips button{padding:5px 12px;border:1px solid transparent;border-radius:10px;background-color:var(--pale);font-size:14px;text-align:left}
+.pcc-workspace .ex .ex-entry .ex-chips button[aria-pressed=true]{border-color:var(--accent);background-color:color-mix(in srgb,var(--accent) 16%,var(--surface));box-shadow:inset 0 0 0 1px var(--accent);font-weight:inherit}.ex-entry .ex-chips button[aria-pressed=true]::before{content:none}
+.pcc-workspace .ex .ex-entry .ex-chips button[data-colour][aria-pressed=true]{border-color:var(--ex-c);background-color:color-mix(in srgb,var(--ex-c) 16%,var(--surface));box-shadow:inset 0 0 0 1px var(--ex-c)}
+.pcc-workspace .ex .ex-entry .ex-chips .ex-more{border-color:transparent;background-color:transparent;color:var(--accent)}
+.ex-words~.ex-group,.ex-group+:is(.ex-words,.ex-note){margin-top:9px}
+.pcc-workspace .ex .ex-entry .ex-note{min-height:44px}
+.ex-sum{position:relative;display:block}.ex-sum>span{position:absolute;inset:0 auto 0 13px;display:grid;align-items:center;color:var(--subtext);font-size:16px}.pcc-workspace .ex .ex-sum .ex-note{padding-left:30px;font-variant-numeric:tabular-nums}
+.ex-moment{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;--time-size:16px;--time-fill:transparent}.pcc-workspace .ex .ex-moment button.time-trigger{min-height:44px;border-radius:12px}.ex-moment .time-field>label{margin-bottom:1px;font-size:13px;font-weight:600}
+/* The type comes with the category, so it is one quiet line below it. */
+.ex-type{margin-top:8px}.ex-type .ex-group{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px}.ex-type .ex-label{margin:0;color:var(--subtext);font-weight:400}.ex-type .ex-chips{gap:2px}.pcc-workspace .ex .ex-type .ex-chips button{background-color:transparent;color:var(--subtext);font-size:13px}.pcc-workspace .ex .ex-type .ex-chips button[aria-pressed=true]{border-color:transparent;background-color:var(--pale);box-shadow:none;color:var(--text);font-weight:600}
+.ex-end{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:16px;border-top:1px solid var(--border)}.ex-end>p{font-size:14.5px}.ex-end>p>span{color:var(--subtext)}
+.pcc-workspace .ex .ex-end .lib-actions button{flex:1 1 auto;min-height:48px;font-size:15px}.pcc-workspace .ex .ex-end .lib-actions .ex-save{flex-grow:2;min-width:120px}
+@container ex-entry (min-width:420px){.ex-moment{grid-template-columns:minmax(0,1fr) 150px}}
+@container ex-entry (min-width:820px){.ex-halves{grid-template-columns:repeat(2,minmax(0,1fr));gap:0}.ex-halves>section{padding-right:26px}.ex-halves>section+section{padding:0 0 0 26px;border:solid var(--border);border-width:0 0 0 1px}.ex-kind{position:relative}.ex-type{position:absolute;top:-8px;right:0;margin:0}.ex-end{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 24px}.ex-end>.lib-notice{grid-column:1/-1}}
+/* A mouse needs less height than a finger. */
+@media(pointer:fine){@media not (any-pointer:coarse){.pcc-workspace .ex .ex-entry .ex-chips button{min-height:36px}.pcc-workspace .ex .ex-type .ex-chips button{min-height:30px;padding:2px 10px}}}
+@media(min-width:981px) and (max-height:800px){.ex-entry .lib-panel{gap:10px;padding-block:10px}.ex-halves>section{gap:11px}.ex-end{padding-top:10px}.pcc-workspace .ex .ex-end .lib-actions button{min-height:44px}}
+/* On a phone Save stays above the bar while the form is filled in. */
+@media(max-width:640px){.ex-entry .lib-panel{display:flex;flex-direction:column;padding:16px 16px 12px}.ex-end{display:contents}.ex-end>p{padding-top:14px;border-top:1px solid var(--border)}.ex-end>.lib-actions{position:sticky;z-index:3;bottom:var(--phone-bar,0px);margin:-18px 0 0;padding:18px 0 8px;background:linear-gradient(transparent,var(--surface) 14px)}.pcc-workspace .ex .ex-end .lib-actions button{padding-inline:8px}}
+@media(max-width:374px){.pcc-workspace .ex .ex-end .lib-actions button{padding-inline:5px;font-size:14px}.pcc-workspace .ex .ex-end .lib-actions .ex-save{min-width:84px}}
 /* Your lists: which one, what a new expense starts with, and the entries. */
 .ex-tabs{display:flex;flex-wrap:wrap;gap:6px}.pcc-workspace .ex .ex-tabs button{flex:1 1 auto;padding:6px 12px;border-radius:11px;font-size:14.5px}.pcc-workspace .ex .ex-tabs button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);box-shadow:inset 0 0 0 1px var(--accent);font-weight:650}
 .ex-start{display:flex;min-width:0;max-width:100%;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:14.5px}.ex-start>span{flex:1 1 180px;min-width:0;font-weight:600;overflow-wrap:anywhere}.pcc-workspace .ex .ex-start select{flex:1 1 200px;min-width:0;max-width:100%;padding:8px 10px;border-radius:11px;font-size:16px}
@@ -123,4 +144,3 @@
  .ex-box tfoot tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:10px 6px;background:var(--pale)}.ex-box tfoot :is(th,td){position:static;height:auto;padding:0;border:0}
 }
 @media(max-width:374px){.ex-when{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}.ex-row:not([data-active=true]){padding-left:90px}.ex-row:not([data-active=true],[data-new=true])>:is(.ex-c-amount,.ex-c-date){width:90px}}
-@media(max-width:640px){.ex-form-when{grid-template-columns:minmax(0,1fr)}}

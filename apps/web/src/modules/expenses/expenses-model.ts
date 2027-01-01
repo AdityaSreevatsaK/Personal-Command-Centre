@@ -1,7 +1,7 @@
-import {daysBetween,looksLikeCardNumber,type BillsDocument} from '../../../../../packages/shared-core/bills';
+import {addDays,daysBetween,looksLikeCardNumber,type BillsDocument} from '../../../../../packages/shared-core/bills';
 import {AS_LAST,COLOURS,daysIn,entryOf,EXPENSE_LIMITS,isMonth,ME,monthOfEntries,START_LISTS,STARTERS,type Colour,type ExpenseCategory,type ExpenseDefaults,type ExpenseLists,type ExpensesMonth,type ListEntry,type ListName,type SpendType,type WhatEntry} from '../../../../../packages/shared-core/expenses';
 import {showClock,splitClock} from '../../core/clock-time';
-import {dayMonth,typedAmount} from '../bills/bills-model';
+import {dayMonth,fullDate,rupees,typedAmount} from '../bills/bills-model';
 // Expenses: everything the page works out, without a clock or storage.
 export const TYPES:Readonly<Record<SpendType,string>>={need:'Need',want:'Want',saving:'Saving'};
 // What the owner keeps: the categories and the lists that an expense is filled in from.
@@ -119,16 +119,23 @@ const isChoice=(column:Column):column is Chosen[number]=>ALL_CHOSEN.some(x=>x===
 // Where a method or a person came from. last: as at that place, for that What, or last time.
 export type Source='chosen'|'default'|'last'|'start';
 const shownIn=<T extends ListEntry>(list:readonly T[],id:string|undefined)=>list.find(e=>e.id===id&&!e.hidden);
+// The category of a What that stands in only one, in the owner's list and in what was used.
+function onlyCategory(what:string,{categories,lists,known:{whats}}:Filling):string|undefined{
+ const name=plain(what);if(!name)return undefined;
+ const found=new Set([...lists.whats.filter(w=>!w.hidden),...whats].filter(w=>plain(w.name)===name&&shownIn(categories,w.category)).map(w=>w.category));
+ return found.size===1?[...found][0]:undefined;
+}
 // Who wins: what the person chose, then the owner's fixed default, then what was used at that place or for that What
 // last time, and then what was used last. What, where and the category stay empty unless the owner chose a default. Only
-// a category is also taken from a known place or What.
-export function filled(text:RowText,chosen:Chosen,{categories,lists,known:{latest},last}:Filling):Readonly<{text:RowText;method:Source;payer:Source}>{
- const {defaults}=lists,own=(column:Chosen[number])=>chosen.includes(column),category=(id:string|undefined)=>categories.find(c=>c.id===id&&!c.hidden)?.id;
+// a category is also taken from a known place or What. A What that the person chose and that belongs to one category
+// says more than the default category.
+export function filled(text:RowText,chosen:Chosen,from:Filling):Readonly<{text:RowText;method:Source;payer:Source}>{
+ const {categories,lists,known:{latest},last}=from,{defaults}=lists,own=(column:Chosen[number])=>chosen.includes(column),category=(id:string|undefined)=>categories.find(c=>c.id===id&&!c.hidden)?.id;
  const before=(place:string,what:string)=>[place&&what&&latest.get(under(BOTH,place,what)),place&&latest.get(under(AT,place)),what&&latest.get(under(FOR,what))].filter((e):e is Expense=>!!e);
  let now=text;
  if(!own('place'))now={...now,place:defaults.place===AS_LAST?(own('what')?before('',now.what)[0]:null)?.place||last?.place||'':shownIn(lists.places,defaults.place)?.name??''};
  if(!own('category')){
-  const found=category(defaults.category)??before(now.place,own('what')?now.what:'').map(e=>category(e.category)).find(Boolean)??(defaults.category===AS_LAST?category(last?.category):undefined);
+  const found=(own('what')?onlyCategory(now.what,from):undefined)??category(defaults.category)??before(now.place,own('what')?now.what:'').map(e=>category(e.category)).find(Boolean)??(defaults.category===AS_LAST?category(last?.category):undefined);
   now=withCell(now,'category',found??'',categories);
  }
  if(!own('what')){
@@ -164,6 +171,13 @@ export function emptyRow(month:string,today:string,typed:string|null,list:readon
  const last=list.reduce((top,e)=>e.date>top?e.date:top,month+'-01'),date=typed!==null&&monthOf(typed)===month?typed:monthOf(today)===month?today:last;
  return filled({...NO_TEXT,date},[],from).text;
 }
+// What the form holds, in plain words, and what Save still needs. Names that are still being typed count, as Save takes them.
+export function inWords({text,adding}:Pick<Entering,'text'|'adding'>,{categories,lists}:Owned,today:string):Readonly<{said:string;needs:string}>{
+ const what=spaced(text.what),place=spaced(text.place),paise=readAmount(text.amount),{date}=text;
+ const day=date===today?'today':date===addDays(today,-1)?'yesterday':isDate(date)?'on '+(date.slice(0,4)===today.slice(0,4)?dayMonth:fullDate)(date):'';
+ const when=[day,text.time&&clockText(text.time)].filter(Boolean).join(' at '),said=[[what,place&&'at '+place].filter(Boolean).join(' '),text.category&&categoryName(categories,text.category),[paise===null?'':rupees(paise),when].filter(Boolean).join(' '),'paid by '+(spaced(adding.payer??'')||payerName(lists,text.payer))+' with '+(spaced(adding.method??'')||methodName(lists,text.method))].filter(Boolean).join(', ');
+ return {said:said.charAt(0).toLocaleUpperCase('en')+said.slice(1)+'.',needs:[!text.category&&'a category',paise===null&&'an amount'].filter(Boolean).join(' and ')};
+}
 // What pasted cells are put into: what was not pasted is not made up from a default.
 export const bare=(text:RowText):RowText=>({...text,what:'',place:'',category:'',type:''});
 
@@ -189,6 +203,12 @@ export const payerName=({payers}:ExpenseLists,id:string)=>listedName(payers,id)?
 // The entry with this name. whats: only those of the category.
 export const entryNamed=<T extends ListEntry>(list:readonly T[],name:string):T|undefined=>list.find(e=>plain(e.name)===plain(name));
 export const whatsIn=(lists:ExpenseLists,category:string)=>lists.whats.filter(w=>w.category===category);
+// The What chips of the form: the list and then what was used last, of one category or, without one, of all. An entry
+// that the owner hid is not offered because it was used.
+export function whatChoices({categories,lists,known:{whats}}:Filling,category:string):readonly string[]{
+ const within=(w:{category:string})=>category?w.category===category:!!shownIn(categories,w.category),mine=lists.whats.filter(within);
+ return once([...mine.filter(w=>!w.hidden),...whats.filter(w=>within(w)&&!mine.some(m=>m.hidden&&m.category===w.category&&plain(m.name)===plain(w.name)))].map(w=>w.name));
+}
 // A few of a list for the form: the ones used most, in the owner's order, and always the one that is chosen.
 export function fewOf<T extends ListEntry>(list:readonly T[],used:readonly string[],most:number,on:string,key:(entry:T)=>string=e=>e.id):readonly T[]{
  const times=new Map<string,number>();for(const x of used)times.set(x,(times.get(x)??0)+1);
