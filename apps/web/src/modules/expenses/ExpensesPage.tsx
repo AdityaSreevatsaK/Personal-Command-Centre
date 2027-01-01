@@ -10,8 +10,9 @@ import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {workspaceHref} from '../workspace/workspace-navigation';
 import type {Clash,ExpensesClient} from './expenses-client';
 import {ExpenseForm} from './ExpenseForm';
-import {Mark,type MarkName} from './ExpenseMark';
+import {Clock,Mark,type MarkName} from './ExpenseMark';
 import {ExpenseSettings} from './ExpenseSettings';
+import {savedText} from '../outings/outings-model';
 import {ExpenseTable} from './ExpenseTable';
 import {billsPaid,categoryName,METHODS,monthContent,monthName,monthOf,monthYear,sameExpense,shiftMonth,summary,TYPE_COLOURS,TYPES,whenText,type Expense,type Summary} from './expenses-model';
 import '../library/library.css';
@@ -44,22 +45,26 @@ function ByCategory({sum,month}:{sum:Summary;month:string}){
 }
 // Everything that needs the person: what could not be saved, and what two devices changed.
 function Notices({expenses,focus}:{expenses:ExpensesClient;focus:(id:string)=>void}){
- const {saving,clashes,twins,categories,elsewhere,settingsLocked}=useSyncExternalStore(expenses.state.subscribe,expenses.state.getSnapshot);
+ const {device,saving,clashes,twins,categories,elsewhere,settingsLocked}=useSyncExternalStore(expenses.state.subscribe,expenses.state.getSnapshot);
  const words=(e:Expense|null)=>e===null?'deleted':[rupees(e.paise),e.place,categoryName(categories,e.category),TYPES[e.type],METHODS[e.method],whenText(e),e.note].filter(Boolean).join(' · ');
  const both=({mine,there}:Clash)=><dl className="ex-both"><div><dt>Yours</dt><dd>{words(mine)}</dd></div><div><dt>On the other device</dt><dd>{there===null?'gone from its month':words(there)}</dd></div></dl>;
  return <div className="lib-status"><div role="status">{saving.phase==='stopped'&&<div className="lib-notice"><p>{saving.text}</p><button type="button" id="ex-retry" onClick={expenses.retry}>Try again</button></div>}</div>
-  {clashes.map(clash=><div key={clash.id} className="lib-notice ex-clash" role="group" aria-label="Changed on two devices"><p>An expense was changed on another device before yours was saved. Which one is right?{clash.there===null&&' On the other device it was deleted, or moved to a month that was not checked. If it was moved, keeping yours puts it in both.'}</p>{both(clash)}<div className="lib-actions"><button type="button" onClick={()=>{expenses.resolve(clash.id,'mine');focus('ex-add');}}>Keep mine</button><button type="button" onClick={()=>{expenses.resolve(clash.id,'there');focus('ex-add');}}>Keep the other</button></div></div>)}
+  {device&&saving.phase==='kept'&&<div className="lib-notice ex-kept" role="group" aria-label="Waiting on this device"><p role="status"><Clock/> <strong>{plural(device.changes,'change')} waiting to send.</strong> {device.changes===1?'It is':'They are'} kept on this device and {device.changes===1?'goes':'go'} out by {device.changes===1?'itself':'themselves'} when the connection and your sign-in are back.</p>
+   {device.removed.length>0&&<ul>{device.removed.map(e=><li key={e.id}><span>Deleted: {words(e)}</span><button type="button" aria-label={'Bring back '+words(e)} onClick={()=>{expenses.commit([{id:e.id,was:null,now:e}]);focus('ex-add');}}>Bring back</button></li>)}</ul>}</div>}
+  {clashes.map(clash=><div key={clash.id} className="lib-notice ex-clash" role="group" aria-label="Changed on two devices"><p>{clash.unsure?'No answer came back when this change was sent, and its month was changed on another device since. It may have arrived and been changed there. Which one is right?':'An expense was changed on another device before yours was saved. Which one is right?'}{clash.there===null&&(clash.unsure?' It is not in its month now.':' On the other device it was deleted, or moved to a month that was not checked. If it was moved, keeping yours puts it in both.')}</p>{both(clash)}<div className="lib-actions"><button type="button" onClick={()=>{expenses.resolve(clash.id,'mine');focus('ex-add');}}>Keep mine</button><button type="button" onClick={()=>{expenses.resolve(clash.id,'there');focus('ex-add');}}>Keep the other</button></div></div>)}
   {twins.map(({id,copies})=>{const differ=copies.some(e=>!sameExpense({...e,date:copies[0]!.date},copies[0]!));return <div key={id} className="lib-notice" role="group" aria-label="Finish moving"><p>{differ?'An expense is in two months, and the two are not the same. It is counted once. Which one is right? The other is deleted.':'Moving an expense to another month was interrupted, so it is in both. It is counted once. Finish moving: which date is right?'}</p>
    {differ&&<dl className="ex-both">{copies.map(e=><div key={e.date}><dt>{monthYear(e.date)}</dt><dd>{words(e)}</dd></div>)}</dl>}<div className="lib-actions">{copies.map(({date})=><button key={date} type="button" onClick={()=>{expenses.keepIn(id,date);focus('ex-add');}}>{dayMonth(date)} {date.slice(0,4)}</button>)}</div></div>;})}
   {elsewhere.map(({month,rows})=><div key={month} className="lib-notice"><p>{plural(rows,'row')} in {monthYear(month)} {rows===1?'is':'are'} not finished, so not saved.</p><button type="button" onClick={()=>expenses.show(month)}>Show {monthName(month)}</button></div>)}
   {settingsLocked&&<p className="lib-notice" role="alert">Your categories can’t be opened with this version of the app or its current key. They are left alone, and the first ones are shown.</p>}</div>;
 }
-export function ExpensesPage({expenses,bills}:{expenses:ExpensesClient;bills:Bills}){
+// online: false also over the copy on this device, when the app was opened without a connection.
+export function ExpensesPage({expenses,bills,online}:{expenses:ExpensesClient;bills:Bills;online:boolean}){
  const state=useSyncExternalStore(expenses.state.subscribe,expenses.state.getSnapshot),reading=useSyncExternalStore(expenses.reading.subscribe,expenses.reading.getSnapshot),billsRead=useSyncExternalStore(bills.reading.subscribe,bills.reading.getSnapshot);
- const {active}=useRouteFocus(),today=useToday(),[panel,setPanel]=useState<'month'|'add'|'settings'>('month'),{month,here,before,categories,saving}=state;
+ const {active}=useRouteFocus(),today=useToday(),[panel,setPanel]=useState<'month'|'add'|'settings'>('month'),{month,here,before,categories,saving,device}=state;
  useEffect(()=>{if(active&&panel==='month')expenses.follow(today);},[expenses,active,panel,today]);
- // Each visit reads again, so a change made on another device is seen.
- useEffect(()=>{if(!active)return;expenses.reading.load();bills.reading.load();return()=>{expenses.reading.cancel();bills.reading.cancel();};},[expenses,bills,active]);
+ // Each visit reads again, so a change made on another device is seen, and so does the return of the connection.
+ useEffect(()=>{if(!active)return;expenses.load();return()=>expenses.reading.cancel();},[expenses,active,online]);
+ useEffect(()=>{if(!active||!online&&device)return;bills.reading.load();return()=>bills.reading.cancel();},[bills,active,online,device!==null]);
  const trouble=saving.phase==='stopped'?saving.text:state.clashes.length?'An expense was changed on two devices.':null;
  useEffect(()=>{if(active||trouble===null)return;const id=showProblem('Expenses: '+trouble,{label:'Open Expenses',run:()=>navigate(workspaceHref('expenses')!)});return()=>dismissToast(id);},[active,trouble]);
  // A control that has just been used may be gone, so focus moves only once its new place is drawn.
@@ -69,22 +74,26 @@ export function ExpensesPage({expenses,bills}:{expenses:ExpensesClient;bills:Bil
  const reply=billsRead.data,doc=useMemo(()=>reply?.available&&reply.revision!==null?openBills(reply,today):null,[reply]);
  const sum=useMemo(()=>here?summary(month,today,here.entries,before?.entries??[],categories):null,[month,today,here?.entries,before?.entries,categories]);
  const open=(next:typeof panel,id:string)=>{setPanel(next);focus(id);};
+ // Without a connection, where changes can wait on this device.
+ const local=!online&&device!==null;
  const step=(by:number)=>expenses.show(shiftMonth(month,by)),off=reading.data?.available===false;
  const top=(ready:boolean)=><div className="ex-top"><div className="ex-month"><button type="button" className="ex-step" aria-label="Month before" disabled={month===EXPENSE_LIMITS.firstYear+'-02'} onClick={()=>step(-1)}><HomeIcon name="arrow"/></button><strong aria-live="polite">{monthYear(month)}</strong><button type="button" className="ex-step" aria-label="Month after" disabled={month===EXPENSE_LIMITS.lastYear+'-12'} onClick={()=>step(1)}><HomeIcon name="arrow"/></button>{month!==monthOf(today)&&<button type="button" className="ex-quiet" onClick={()=>expenses.show(monthOf(today))}>This month</button>}</div>
-  {ready&&<div className="lib-actions"><button type="button" id="ex-settings" disabled={state.settingsLocked} onClick={()=>open('settings','ex-settings-title')}>Categories and limits</button>{!here?.locked&&<button type="button" id="ex-add" className="lib-primary" onClick={()=>open('add','ex-form-amount')}>Add expense</button>}</div>}</div>;
- if(!here||!sum||off){
+  {ready&&<div className="lib-actions"><button type="button" id="ex-settings" disabled={state.settingsLocked||local} aria-describedby={local?'ex-local':undefined} onClick={()=>open('settings','ex-settings-title')}>Categories and limits</button>{!here?.locked&&<button type="button" id="ex-add" className="lib-primary" onClick={()=>open('add','ex-form-amount')}>Add expense</button>}</div>}</div>;
+ const notices=<Notices expenses={expenses} focus={focus}/>;
+ if(panel==='add'&&here&&!off)return <div className="lib ex">{notices}<ExpenseForm expenses={expenses} state={state} today={today} bills={doc} focus={focus} onDone={()=>open('month','ex-add')}/></div>;
+ if(local&&device.empty)return <div className="lib ex">{notices}<div className="lib-panel"><p role="status">There is no copy of your expenses on this device, so they need a connection this time. One is saved whenever you open them with a connection.</p></div></div>;
+ // A month that was never loaded is shown in part only while there is no connection.
+ if(!here||!sum||off||here.partial&&!local){
   return <div className="lib ex">{!off&&top(false)}<div className="lib-panel">{off?<><h3>Not set up yet</h3><p className="lib-muted" role="status">Expenses are not switched on for this site, so nothing is loaded or saved here. The rest of Taiyou Home works as usual.</p></>:<p role="status">{reading.pending?reading.failure?'Still trying to load your expenses…':'Loading your expenses…':'Your expenses couldn’t be loaded: '+failureReason(reading.failure??'failed')+'.'}</p>}{!reading.pending&&<button type="button" onClick={expenses.reading.load}>{off?'Check again':'Try again'}</button>}</div></div>;
  }
- const notices=<Notices expenses={expenses} focus={focus}/>;
- if(panel==='add')return <div className="lib ex">{notices}<ExpenseForm expenses={expenses} state={state} today={today} bills={doc} focus={focus} onDone={()=>open('month','ex-add')}/></div>;
  if(panel==='settings')return <div className="lib ex">{notices}<ExpenseSettings expenses={expenses} categories={categories} focus={focus} onDone={()=>open('month','ex-settings')}/></div>;
- const stale=reading.failure&&staleNotice(reading,'earlier'),empty=here.entries.length===0&&!here.locked,paid=doc&&billsPaid(doc,month);
- return <div className="lib ex">{notices}{stale&&<div className="lib-notice"><p role="status">{stale}</p>{!reading.pending&&<button type="button" onClick={expenses.reading.load}>Try again</button>}</div>}
+ const stale=!local&&reading.failure&&staleNotice(reading,'earlier'),empty=here.entries.length===0&&!here.locked,part=here.partial,paid=doc&&billsPaid(doc,month);
+ return <div className="lib ex">{local&&<p className="lib-notice" id="ex-local" role="status"><span><strong>{device.copiedAtMs===null?'No connection.':'Saved copy from '+savedText(device.copiedAtMs)+'.'}</strong> You can add, edit and delete. Categories, limits and bills need a connection.</span></p>}{notices}{stale&&<div className="lib-notice"><p role="status">{stale}</p>{!reading.pending&&<button type="button" onClick={expenses.reading.load}>Try again</button>}</div>}
   {top(true)}
   {here.locked?<div className="lib-panel"><h3>{monthYear(month)} can’t be opened</h3><p>It doesn’t open with this site’s current encryption key, or a newer version of the app saved it. Nothing has been deleted, and it is left alone.</p></div>
    :<>{contentSize(monthContent(month,here.entries))>EXPENSE_LIMITS.contentBytes*.9&&<p className="lib-notice">{monthYear(month)} is almost full. Shorter places and notes leave more room.</p>}
-    <div className="ex-grid"><div className="ex-col">{empty?<div className="lib-panel ex-empty"><h3>Nothing spent yet in {monthName(month)}</h3><p className="lib-muted">An amount and a category are enough. The rest is filled in for you.</p>{before&&before.entries.length>0&&<p className="lib-muted">{monthName(shiftMonth(month,-1))} came to {rupees(before.entries.filter(e=>e.type!=='saving').reduce((n,e)=>n+e.paise,0))}.</p>}{paid!==null&&paid>0&&<p className="lib-muted">Bills paid in {monthName(month)}: {rupees(paid)}.</p>}</div>:<Totals month={month} sum={sum} bills={paid}/>}
-     {!empty&&<ByCategory sum={sum} month={month}/>}</div>
+    <div className="ex-grid"><div className="ex-col">{part?<div className="lib-panel ex-empty"><h3>{monthYear(month)} is not on this device</h3><p className="lib-muted">You can add to it all the same. Until the connection is back, only what you add here is shown, without totals.</p></div>:empty?<div className="lib-panel ex-empty"><h3>Nothing spent yet in {monthName(month)}</h3><p className="lib-muted">An amount and a category are enough. The rest is filled in for you.</p>{before&&before.entries.length>0&&<p className="lib-muted">{monthName(shiftMonth(month,-1))} came to {rupees(before.entries.filter(e=>e.type!=='saving').reduce((n,e)=>n+e.paise,0))}.</p>}{paid!==null&&paid>0&&<p className="lib-muted">Bills paid in {monthName(month)}: {rupees(paid)}.</p>}</div>:<Totals month={month} sum={sum} bills={paid}/>}
+     {!empty&&!part&&<ByCategory sum={sum} month={month}/>}</div>
      <div className="ex-col"><ExpenseTable expenses={expenses} state={state} today={today} bills={doc}/></div></div></>}
  </div>;
 }

@@ -6,20 +6,21 @@ import {createOutingsCopy,type OutingsCopy,type Owner} from './outings-copy';
 import {browserStore,COPY_NEWS} from './copy-store';
 import type {WaitingPort} from './outings-sender';
 export const outingsCopy=createOutingsCopy(browserStore());
+// Asks the browser not to clear this by itself when the device runs out of room. It may refuse.
+export const askToStay=()=>void navigator.storage?.persist?.().catch(()=>false);
 // The changes of one person that wait on this device.
 export const waitingPort=(profile:string):WaitingPort=>Object.freeze({
  list:()=>outingsCopy.waiting(profile),alter:(id,step)=>outingsCopy.alter(profile,id,step),arrived:(id,key,revision)=>outingsCopy.arrived(profile,id,key,revision),
  async hold(change){
   const {state,first}=await outingsCopy.hold(profile,change);
-  // Asks the browser not to clear this by itself when the device runs out of room. It may refuse.
-  if(first)void navigator.storage?.persist?.().catch(()=>false);
+  if(first)askToStay();
   return state;
  },
  watch(news){const channel=new BroadcastChannel(COPY_NEWS);channel.onmessage=news;return()=>channel.close();}
 });
 type Watched=Pick<SessionClient,'getSnapshot'|'subscribe'>;
 // Null also for another person's computer that is only remembered: nothing is kept there.
-function ownerOf(session:Watched):Owner|null{
+export function ownerOf(session:Watched):Owner|null{
  const {status,profile,expiresAtMs,remembered,capabilities}=session.getSnapshot();
  return status==='ready'&&profile!==undefined&&expiresAtMs!==null&&!remembered&&capabilities.includes('notes')?{profile,endsAtMs:expiresAtMs}:null;
 }
