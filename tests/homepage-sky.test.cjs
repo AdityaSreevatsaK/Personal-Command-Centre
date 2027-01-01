@@ -8,7 +8,7 @@ const {FESTIVAL_PICTURE_NAMES,festivalAssetPath}=require('../.build/packages/sha
 const {reviewedKarnatakaCalendar}=require('../.build/apps/api/src/modules/intelligence/reviewed-karnataka-calendar.js');
 const {skyAt,sunTimes,moonPhase,moonPath,tithiAt,tithiUntil,clockLabel,skyStyle,greetingAt,greetingEms,sunHeight}=require('../.build/apps/web/src/modules/workspace/sky-model.js');
 const {snowShare,besideWords}=require('../.build/apps/web/src/modules/workspace/sky-snow.js');
-const {WEATHER}=require('../.build/apps/web/src/modules/workspace/sky-tones.js');
+const {WEATHER,sunThrough}=require('../.build/apps/web/src/modules/workspace/sky-tones.js');
 const {homeHeadlines,upcomingFestivals,festivalDay,countdown,newsNotice,newsSwitchedOff}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
 const {createResilientRead,staleNotice}=require('../.build/apps/web/src/modules/workspace/resilient-read.js');
 const {createPublicNews}=require('../.build/apps/web/src/modules/workspace/public-news.js');
@@ -45,6 +45,9 @@ test('the banner draws the reported weather, and one rule covers the banner and 
  for(const code of [0,1])assert.equal(weatherCondition(code).sky,'clear');
  // Wind shows only as faster cloud, so it never hides rain, mist or a grey sky.
  assert.equal(drawn(0,27.9),'clear');for(const code of [0,1,2])assert.equal(drawn(code,28),'wind');for(const [code,scene] of [[3,'overcast'],[45,'mist'],[61,'light'],[95,'heavy']])assert.equal(drawn(code,60),scene);
+});
+test('no weather hides the sun',()=>{
+ for(const [name,look] of Object.entries(WEATHER))if(look.plate||look.deck||look.clouds||look.hazeFar||look.mistFar)assert.ok(sunThrough(look)>=.45,name);
 });
 test('falling snow is never drawn with rain or behind the greeting',()=>{
  for(const [name,{rain}] of Object.entries(WEATHER))assert.equal(snowShare(rain),name==='light'||name==='heavy'?0:1,name);

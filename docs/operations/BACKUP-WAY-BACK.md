@@ -18,7 +18,7 @@ Do [Get ready](#get-ready) first, then only the part for your case.
 Keep each of these in two places that are not Cloudflare, GitHub or Hugging Face.
 
 1. **The recovery key.** Without it no backup opens.
-2. **`PCC_PRIVATE_DATA_KEY`.** Without it Notes, Prompts, task notes, Bills, Outings, Learning corner, Wellness and Workouts stay locked for good, and so does the text of tasks and goals once [planner encryption](PAGES-PRODUCTION-CICD.md#encrypting-planner-text-not-activated) is on. Cloudflare never shows a saved secret again, so check your own copy now.
+2. **`PCC_PRIVATE_DATA_KEY`.** Without it Notes, Prompts, task notes, Bills, Outings, Expenses, Learning corner, Wellness and Workouts stay locked for good, and so does the text of tasks and goals once [planner encryption](PAGES-PRODUCTION-CICD.md#encrypting-planner-text-not-activated) is on. Cloudflare never shows a saved secret again, so check your own copy now.
 3. **A downloaded backup file**, at least one a month.
 4. **A copy of this code** (on GitHub: Code, Download ZIP). The scripts below are in it.
 5. **Your Hugging Face account.** The app knows you by it. If it is gone, you can still read everything on your PC, but you cannot sign in to a restored app.
@@ -113,7 +113,7 @@ node scripts/pcc-backup-way-back.mjs read "$private\restored-$day.sqlite" "$priv
 
 Wait until it asks for `PCC_PRIVATE_DATA_KEY`. Then paste the key (nothing shows) and press Enter. If it stops without asking, do not paste the key.
 
-Expect `PCC_WAY_BACK_READ made=... opened=... not_opened=0 ...`, with the day of the backup after `made=`. Open the new `readable` file in Notepad. It holds your notes, prompts, task notes, bills, outings, Learning corner questions, Wellness, Workouts without its pictures, tasks, goals and links. Amounts are in paise and weights in grams.
+Expect `PCC_WAY_BACK_READ made=... opened=... not_opened=0 ...`, with the day of the backup after `made=`. Open the new `readable` file in Notepad. It holds your notes, prompts, task notes, bills, outings, expenses, Learning corner questions, Wellness, Workouts without its pictures, tasks, goals and links. Amounts are in paise and weights in grams.
 
 | Result | Meaning |
 | --- | --- |
@@ -305,16 +305,16 @@ If the site is gone too:
 | --- | --- |
 | The text of all notes, prompts and task notes | Tasks and goals, with dates, steps and repeats, if planner encryption was never on |
 | With planner encryption on: titles, categories, steps and repeats of tasks and goals | Their due dates, priority and whether they are done |
-| All bills, amounts and payments, all outings, and all Learning corner questions | Links, categories and their pictures |
+| All bills, amounts and payments, all outings, all expenses, and all Learning corner questions | Links, categories and their pictures |
 | All of Wellness: names, readings, targets, ailments, medicines, and the plans and workouts of Workouts | Theme and layout |
 
 To get the right-hand column as a file, [read the backup](#read-everything-on-your-pc) and press only Enter when it asks for the key. A locked task or goal is listed with `"title": null`.
 
-There is no second key and no reset. Older backups are locked with the same key, so they do not help. What stays visible about the locked records is how many there are, their size, the times of notes, bills, outings and questions, and the months with Wellness readings and workouts.
+There is no second key and no reset. Older backups are locked with the same key, so they do not help. What stays visible about the locked records is how many there are, their size, the times of notes, bills, outings and questions, the months with expenses, and the months with Wellness readings and workouts.
 
 To go on, make a new key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` and save it in two places. Follow Case A or B, and save the new key as the production secret `PCC_PRIVATE_DATA_KEY` with the line in step 4 of [Case B](#case-b-everything-on-cloudflare-is-gone). It works from the next deployment. Then:
 
-- Links work at once, and new notes can be saved. Old notes show as unreadable. Old outings are only counted as such, and new ones can be added. Tasks and goals work at once too, if planner encryption was never on.
+- Links work at once, and new notes can be saved. Old notes show as unreadable. Old outings are only counted as such, and new ones can be added. Expense months saved with the old key stay locked and cannot be deleted in the app. Tasks and goals work at once too, if planner encryption was never on.
 - With planner encryption on, the planner stays unavailable until this is done. It gives every locked task and goal the title "Text lost" and keeps its date, priority and status. The locked text is removed for good. Afterwards such an item is encrypted with the new key when it is next changed. [Converting](PAGES-PRODUCTION-CICD.md#encrypting-planner-text-not-activated) them all at once is refused as long as it tries a note that is locked with the old key. Going back to plain text still works:
 
   ```powershell

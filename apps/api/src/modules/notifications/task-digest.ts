@@ -9,7 +9,7 @@ import type {PrivateRecordBox} from '../../core/private-records';
 import type {Item} from '../productivity/domain';
 import {readDueWithoutSession} from '../productivity/read-storage';
 import {DAILY_PRIORITIES_HORIZON,classifyDeadline,comparePriorities,indiaDateKey} from '../../../../../packages/shared-core/daily-overview';
-import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
+import {digestMessage,type DigestEntry,type DigestGroup,type DueItem} from './digest-message';
 import {sendMail,SmtpError,type SmtpConnect} from './smtp';
 
 export const TASK_DIGEST_PATH='/api/v1/scheduler/task-digest';
@@ -31,55 +31,18 @@ export function digestSlot(now:number):string|null{
  const hour=new Date(now+IST).getUTCHours();
  return hour<7?null:indiaDateKey(now)+(hour<18?'-07':'-18');
 }
-type Group='Overdue'|'Due today'|'Due tomorrow'|'Next 7 days';
-type DueItem=Item&Readonly<{due:string}>;
-type DigestEntry=Readonly<{item:DueItem;group:Group}>;
 // The first instant after the homepage's last day.
 const horizonEnd=(now:number)=>new Date(Date.parse(indiaDateKey(now+(DAILY_PRIORITIES_HORIZON+1)*DAY)+'T00:00:00+05:30')).toISOString();
 const isDue=(item:Item):item is DueItem=>item.due!==null&&item.status==='open'&&!item.deleted;
-function digestGroup(due:string,now:number):Group|null{
+function digestGroup(due:string,now:number):DigestGroup|null{
  const when=classifyDeadline(due,now);
  if(when==='later')return null;
- return when==='overdue'?'Overdue':when==='today'?'Due today':indiaDateKey(Date.parse(due))===indiaDateKey(now+DAY)?'Due tomorrow':'Next 7 days';
+ return when==='overdue'?'Overdue':when==='today'?'Today':indiaDateKey(Date.parse(due))===indiaDateKey(now+DAY)?'Tomorrow':'Next 7 days';
 }
 // The tasks and goals of the homepage's "What's due?" card, in its order. It uses only fields that
 // stay readable when an item is sealed. Empty means that no email is sent.
 export function digestEntries(items:readonly Item[],now:number):readonly DigestEntry[]{
  return items.filter(isDue).flatMap((item):DigestEntry[]=>{const group=digestGroup(item.due,now);return group?[{item,group}]:[];}).sort((a,b)=>comparePriorities(a.item,b.item));
-}
-const dueText=(due:string)=>{
- // The planner stores a date without a time as the last millisecond of that IST day.
- const dateOnly=new Date(Date.parse(due)+IST).toISOString().endsWith('T23:59:59.999Z');
- return new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',weekday:'short',day:'numeric',month:'short',year:'numeric',...(dateOnly?{}:{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}).format(new Date(due))+(dateOnly?'':' IST');
-};
-// Base64 keeps any title inside the body: it cannot add a header, end the message or overrun a line.
-const base64Lines=(text:string)=>btoa(Array.from(new TextEncoder().encode(text),b=>String.fromCharCode(b)).join('')).replace(/.{76}(?=.)/g,'$&\r\n');
-// The words without formatting marks. Whatever a mail program may show as a line break, or that
-// reverses the text after it, becomes a space, so a title stays within its own line.
-const mailTitle=(title:string)=>plainTitle(title).replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]+/gu,' ');
-const itemLine=({title,kind,priority,due}:DueItem)=>'- '+mailTitle(title)+' ('+[...(kind==='goal'?['Goal']:[]),...(priority==='high'?['High priority']:[]),'due '+dueText(due)].join(', ')+')';
-function digestMessage(listed:readonly DigestEntry[],more:number,config:Pick<TaskEmailConfig,'sender'|'recipient'>,now:number):string{
- const lines:string[]=[];
- let heading='';
- for(const {item,group} of listed){
-  if(group!==heading){heading=group;lines.push('',heading);}
-  lines.push(itemLine(item));
- }
- if(more>0)lines.push('','And '+more+' more.');
- return [
-  'From: Taiyou Home <'+config.sender+'>',
-  'To: <'+config.recipient+'>',
-  // Fixed, so that no title shows in notifications or mail server subject logs.
-  'Subject: What\'s due',
-  'Date: '+new Date(now).toUTCString().replace(/GMT$/,'+0000'),
-  'Message-ID: <'+crypto.randomUUID()+'@'+config.sender.slice(config.sender.indexOf('@')+1)+'>',
-  'MIME-Version: 1.0',
-  'Content-Type: text/plain; charset=utf-8',
-  'Content-Transfer-Encoding: base64',
-  'Auto-Submitted: auto-generated',
-  '',
-  base64Lines(lines.slice(1).join('\r\n'))
- ].join('\r\n');
 }
 // The current-owner conditions of the signed-in planner, without a session.
 const ownerGuard='EXISTS(SELECT 1 FROM tx_authority t JOIN app_owner_scope s ON s.owner=t.owner AND s.recipient=t.recipient AND s.authority_epoch=t.authority_epoch AND s.recovery_epoch=t.recovery_epoch AND s.config_revision=t.config_revision JOIN auth_owner_authority a ON a.owner=s.owner AND a.epoch=s.authority_epoch WHERE t.owner=? AND t.recipient=? AND t.authority_epoch=? AND t.recovery_epoch=? AND t.config_revision=? AND t.session IS NULL AND t.authority IS NULL AND t.enabled=1 AND t.reconciled=1 AND s.enabled=1 AND s.reconciled=1 AND a.active=1 AND a.reconciled=1)';
@@ -104,7 +67,7 @@ export async function handleTaskDigest(request:Request,options:Readonly<{origin:
   };
   // Claim before sending: a repeated or concurrent run of this slot sends nothing.
   if(await write('INSERT INTO pcc_task_email_slot(slot,claimed_ms) SELECT ?,? WHERE '+guard.sql+' ON CONFLICT DO NOTHING',[slot,now,...guard.args])!==1)return reply(204);
-  try{await sendMail(connect,{...config,helo:new URL(origin).hostname,message:digestMessage(listed,entries.length-listed.length,config,now)});}
+  try{await sendMail(connect,{...config,helo:new URL(origin).hostname,message:digestMessage(listed,entries.length,config,now)});}
   catch(error){
    const stage=error instanceof SmtpError?error.stage:'EMAIL_UNCONFIRMED';
    // Release the slot only when the message certainly did not go, so a later run can send it.

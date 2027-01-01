@@ -1,0 +1,110 @@
+/* Only what Expenses adds to the styles of Notes (library.css). */
+.pcc-workspace .ws-page-bar[data-page=expenses]{max-width:1320px}
+/* The colours of the categories and types, by name. Each is at least 3:1 on a panel and on the track of a bar, in every
+   theme. --ex-warn is for a limit that is passed, and no category has it. */
+.ex{max-width:1320px;gap:18px;--ex-green:#488151;--ex-terracotta:#a6603a;--ex-blue:#3f81ad;--ex-ochre:#9c7b31;--ex-teal:#1f6763;--ex-purple:#7b59a1;--ex-rose:#b65770;--ex-plum:#6d385c;--ex-olive:#59602b;--ex-slate:#5c646d;--ex-indigo:#424b8e;--ex-brown:#634632;--ex-warn:#b3121d}
+.pcc-workspace:is([data-theme=midnight],[data-theme=plum],[data-theme=night]) .ex{--ex-green:#79be83;--ex-terracotta:#da9167;--ex-blue:#67addd;--ex-ochre:#e2c06d;--ex-teal:#78d0ca;--ex-purple:#b691e1;--ex-rose:#ea8ea8;--ex-plum:#b56e9e;--ex-olive:#969f5d;--ex-slate:#acb5c0;--ex-indigo:#7a88d8;--ex-brown:#a0826b;--ex-warn:#ff8f86}
+.ex [data-colour=green]{--ex-c:var(--ex-green)}.ex [data-colour=terracotta]{--ex-c:var(--ex-terracotta)}.ex [data-colour=blue]{--ex-c:var(--ex-blue)}.ex [data-colour=ochre]{--ex-c:var(--ex-ochre)}.ex [data-colour=teal]{--ex-c:var(--ex-teal)}.ex [data-colour=purple]{--ex-c:var(--ex-purple)}.ex [data-colour=rose]{--ex-c:var(--ex-rose)}.ex [data-colour=plum]{--ex-c:var(--ex-plum)}.ex [data-colour=olive]{--ex-c:var(--ex-olive)}.ex [data-colour=slate]{--ex-c:var(--ex-slate)}.ex [data-colour=indigo]{--ex-c:var(--ex-indigo)}.ex [data-colour=brown]{--ex-c:var(--ex-brown)}
+.ex-dot{display:inline-block;flex:none;width:10px;height:10px;margin-right:7px;border-radius:50%;background:var(--ex-c)}
+.ex-title{display:flex;align-items:center;gap:11px;min-width:0}.ex-title>div{display:grid;gap:1px;min-width:0}
+.ex-tile{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:11px;background:color-mix(in srgb,var(--ex-c) 15%,var(--surface));color:var(--ex-c)}
+.ex-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pcc-workspace .ex :is(button,input,select){min-height:44px}
+.ex-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.ex-month{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.ex-month strong{min-width:150px;text-align:center;font:500 20px/1.2 Georgia,serif}
+.pcc-workspace .ex .ex-step{display:grid;place-items:center;width:44px;padding:0}.ex-step:first-child svg{transform:scaleX(-1)}
+.ex-grid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:18px;align-items:start}.ex-col{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}
+.ex .lib-panel{justify-items:stretch;gap:12px;padding:18px}.ex .lib-panel>button{justify-self:start}.pcc-workspace .ex .lib-panel h3{font-size:21px}
+.ex-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
+.ex-total{font:500 42px/1.1 Georgia,serif;letter-spacing:-.02em;font-variant-numeric:lining-nums tabular-nums;overflow-wrap:anywhere}
+.ex-num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.ex-aside{display:grid;gap:8px;margin:0;padding-top:12px;border-top:1px solid var(--border);font-size:14px}.ex-aside div{display:flex;justify-content:space-between;gap:12px}.ex-aside dt small{display:block;color:var(--subtext);font-size:12.5px}.ex-aside dd{margin:0}
+.ex-rows{list-style:none;margin:0;padding:0;display:grid;gap:14px}.ex-rows li{display:grid;gap:3px;min-width:0}
+.ex-line{display:flex;justify-content:space-between;gap:12px;font-size:15px}.ex-line strong{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.ex-sub{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;color:var(--subtext);font-size:12.5px}.ex-sub>:last-child{margin-left:auto}.ex-sub .ex-over{color:var(--ex-warn);font-weight:650}
+.ex-bar{display:block}.ex-track{fill:var(--pale)}.ex-fill{fill:var(--ex-c)}.ex-limit{fill:var(--text);stroke:var(--surface);stroke-width:1;transform:translateX(-3px)}
+.ex-bar[data-kind=before] .ex-fill{fill:color-mix(in srgb,var(--ex-c) 18%,var(--surface));stroke:var(--ex-c);stroke-width:2}
+.ex-bar[data-kind=want] .ex-fill{fill:color-mix(in srgb,var(--ex-c) 35%,var(--surface))}.ex-stripes{stroke:var(--ex-c);stroke-width:12;stroke-dasharray:5 4}
+.ex-key{display:inline-block;width:3px;height:13px;margin-right:6px;vertical-align:-2px;background:var(--text)}
+.ex-both{display:flex;flex-wrap:wrap;gap:6px 28px;flex:1 1 100%;margin:0}.ex-both dt{color:var(--subtext);font-size:12.5px}.ex-both dd{margin:0;overflow-wrap:anywhere}
+.ex-empty{text-align:center}
+
+/* The table. Only the row in use has fields. */
+.pcc-workspace .ex .ex-sheet{padding:16px;gap:10px}
+.ex-filters{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));gap:8px}.pcc-workspace .ex .ex-filters :is(select,input){width:100%;min-width:0;padding:8px 10px;border-radius:11px;font-size:15px}.pcc-workspace .ex .ex-filters .ex-order{display:none}
+.ex-said:empty{display:none}.ex-said{font-size:14px;font-weight:600}
+.ex-box{position:relative;min-width:0;max-height:max(420px,calc(100dvh - 250px));overflow:hidden auto;border:1px solid var(--border);border-radius:10px}
+.ex-box table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:14px}
+.ex-box :is(th,td){padding:0;border:0 solid var(--border);border-width:0 1px 1px 0;text-align:left;font-weight:400}.ex-box tr>:last-child{border-right-width:0}
+.ex-box thead th{position:sticky;top:0;z-index:2;background:var(--pale)}.pcc-workspace .ex .ex-box thead button{width:100%;min-height:40px;padding:4px 8px;border:0;border-radius:0;background-color:transparent;color:var(--subtext);font-size:12.5px;font-weight:650;text-align:left;white-space:nowrap}
+.ex-box tfoot :is(th,td){position:sticky;bottom:0;z-index:2;height:44px;padding:0 8px;border-width:1px 0 0;background:var(--pale);font-weight:600}.ex-box tfoot .ex-c-amount{white-space:nowrap}
+.ex-box th.ex-c-date{width:150px}.ex-box th.ex-c-amount{width:92px}.ex-box th.ex-c-category{width:136px}.ex-box th.ex-c-type{width:70px}.ex-box th.ex-c-method{width:84px}.ex-box th.ex-c-tool{width:46px}
+.ex-box .ex-c-amount{text-align:right;font-variant-numeric:tabular-nums}.pcc-workspace .ex .ex-box thead .ex-c-amount button{text-align:right}
+.ex-row{scroll-margin:60px 0}.ex-row>td{height:36px}.ex-cell{cursor:cell}.ex-cell>span{display:block;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcc-workspace .ex .ex-cell>button{display:block;width:100%;min-height:36px;padding:4px 8px;border:0;border-radius:0;background-color:transparent;color:inherit;font-size:inherit;font-weight:600;text-align:right;cursor:cell;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ex-hint{color:var(--accent);font-weight:600}
+.ex-row[data-wrong=true]>td{background:color-mix(in srgb,var(--warm) 9%,var(--surface))}.ex-row>td[data-bad=true]{box-shadow:inset 0 0 0 2px var(--warm)}
+.ex-row[data-active=true]>td{background:var(--surface);box-shadow:inset 0 2px var(--accent),inset 0 -2px var(--accent)}.ex-row[data-active=true]>td[data-bad=true]{box-shadow:inset 0 0 0 2px var(--warm)}
+.ex-cell-name{display:none}
+.pcc-workspace .ex :is(.ex-cell,.ex-day)>:is(input,select){display:block;width:100%;min-width:0;min-height:36px;margin:0;padding:4px 6px;border:0;border-radius:0;background-color:transparent;font-size:14.5px}.pcc-workspace .ex .ex-cell select{padding-inline:3px}.pcc-workspace .ex .ex-c-amount input{text-align:right}
+.pcc-workspace .ex :is(.ex-cell,.ex-day)>:is(input,select):focus,.pcc-workspace .ex .ex-when .time-trigger:focus{outline:2px solid var(--accent);outline-offset:-2px}
+/* The date and, beside it, its time. */
+.ex-when{display:grid;grid-template-columns:minmax(0,1fr) 55px}.ex-when .time-choices{cursor:auto}.ex-comma{font-style:normal}.ex-time{white-space:nowrap}
+.ex-box .ex-c-tool{white-space:nowrap;text-align:right}.pcc-workspace .ex button.ex-x{display:inline-grid;place-items:center;width:32px;min-height:32px;padding:0;border:0;background-color:transparent;color:var(--subtext);vertical-align:middle}.ex-x svg{width:17px;height:17px}
+.ex-mark{color:var(--subtext);font-weight:700}.ex-mark[data-mark=saved]{color:var(--level-good);animation:ex-mark 4s ease-in forwards}@keyframes ex-mark{0%,70%{opacity:1}to{opacity:0}}
+.ex-box .ex-why>td{padding:6px 8px;background:color-mix(in srgb,var(--warm) 9%,var(--surface));font-size:13.5px}.ex-why b{color:var(--warm)}.pcc-workspace .ex .ex-why button{margin-left:8px}
+.pcc-workspace .ex button.ex-earlier{justify-self:stretch}
+
+.ex-c-category[data-colour]{position:relative}.pcc-workspace .ex .ex-cell input[list]::-webkit-calendar-picker-indicator{display:none!important}
+.ex-c-category[data-colour]>span{padding-left:25px}.pcc-workspace .ex .ex-c-category[data-colour]>select{padding-left:21px}
+.ex-c-category[data-colour]::after{content:'';position:absolute;left:9px;top:calc(50% - 5px);width:10px;height:10px;border-radius:50%;background:var(--ex-c);pointer-events:none}
+
+/* The quick form, and the categories. */
+.ex-form{justify-self:center;width:100%;max-width:620px}.ex-form .lib-panel{gap:16px}.ex-form .lib-panel>div{min-width:0}
+.ex-label{display:block;margin-bottom:7px;color:var(--subtext);font-size:13px;font-weight:600}.ex-error{display:block;margin-top:6px;color:var(--warm);font-size:13.5px;font-weight:600}
+.ex-amount{display:flex;align-items:center;gap:8px;padding:6px 16px;border:2px solid var(--accent);border-radius:14px;font:500 36px/1.2 Georgia,serif;font-variant-numeric:lining-nums}.pcc-workspace .ex .ex-amount input{flex:1;width:100%;min-width:0;padding:4px 0;border:0;background:transparent;font:inherit;outline:0}.ex-amount:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}
+#ex-form-category:focus,.pcc-workspace .ex #ex-settings-title:focus{outline:none}
+.ex-chips{display:flex;flex-wrap:wrap;gap:8px}.pcc-workspace .ex .ex-chips button{padding:6px 15px;border-radius:99px;font-size:14.5px}
+.pcc-workspace .ex .ex-chips button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);box-shadow:inset 0 0 0 1px var(--accent);font-weight:650}.ex-chips button[aria-pressed=true]::before{content:'✓ '}
+.pcc-workspace .ex .ex-chips button[data-colour][aria-pressed=true]{border-color:var(--ex-c);background:color-mix(in srgb,var(--ex-c) 12%,var(--surface));box-shadow:inset 0 0 0 1px var(--ex-c)}
+.ex-brief{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 6px 4px 14px;border-radius:12px;background:var(--pale);font-size:14.5px}
+.pcc-workspace .ex .ex-quiet{border-color:transparent;background-color:transparent;box-shadow:none;color:var(--accent);font-weight:600}
+.pcc-workspace .ex .ex-save{flex:1 1 180px;min-height:50px;font-size:16px}
+.pcc-workspace .ex .ex-note{width:100%;min-height:46px;padding:8px 12px;border-radius:12px;font-size:16px}.ex-form [role=group]+.ex-note{margin-top:10px}
+.ex-form-when{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:16px;align-items:start;--time-size:16px}.ex-form-when .time-field>label{margin-bottom:2px;color:var(--subtext);font-size:13px;font-weight:600}
+.ex-limits{list-style:none;margin:0;padding:0}.ex-limits li{display:grid;grid-template-columns:44px minmax(0,1fr) 92px 110px 44px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--border)}.ex-limits li:first-child{border:0}.ex-limits li>.ex-error{grid-column:1/-1;margin:0}
+.pcc-workspace .ex .ex-limits :is(input:not([type=checkbox]),select){width:100%;min-width:0;padding:8px 10px;border-radius:11px;font-size:16px}.ex-limits .ex-lh{color:var(--subtext);font-size:12.5px;font-weight:600}.ex-limits li[data-hidden=true] :is(input:not([type=checkbox]),select){color:var(--subtext)}
+/* The colour is chosen from a list of names. The list itself is not seen until it is opened. */
+.ex-swatch{position:relative;display:grid;place-items:center;height:46px;border:1px solid var(--line);border-radius:11px}.ex-swatch .ex-dot{width:20px;height:20px;margin:0;pointer-events:none}.pcc-workspace .ex .ex-limits .ex-swatch select{position:absolute;inset:0;width:100%;height:100%;padding:0;opacity:0;cursor:pointer}.ex-swatch:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.ex-show small{display:none}.ex-show{display:grid;place-items:center;min-height:44px;cursor:pointer}.pcc-workspace .ex .ex-show input{width:20px;height:20px;min-height:0;margin:0;accent-color:var(--accent)}
+.pcc-workspace .ex .ex-form [aria-invalid=true]{border-color:var(--warm)}
+
+@media(min-width:981px){
+ .pcc-workspace .ex .ex-day>input{padding:4px 0 4px 6px;font-size:13px}.ex-day>input::-webkit-calendar-picker-indicator{margin:0;padding:0}
+ .ex-when .time-field>label{display:none}.pcc-workspace .ex .ex-when button.time-trigger{min-height:36px;justify-content:center;padding:0;border:0;border-left:1px solid var(--border);border-radius:0;background-color:transparent;font-size:12.5px;text-transform:lowercase;white-space:nowrap}.ex-when button.time-trigger::after{content:none}
+}
+@media(max-width:1270px){.ex-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:980px){
+ .ex,.ex-grid,.ex-col{gap:14px}.ex .lib-panel{padding:16px}.ex-total{font-size:36px}.ex-keys{display:none}
+ .ex-top{flex-direction:column;align-items:stretch}.ex-month{justify-content:space-between}.ex-month strong{flex:1;min-width:0}.ex-month .ex-quiet{flex:1 1 100%}
+ .ex-top .lib-actions{flex-direction:column-reverse;align-items:stretch}.pcc-workspace .ex .ex-top .lib-primary{min-height:50px;font-size:16px}
+ .ex-limits li{grid-template-columns:46px minmax(0,1fr) minmax(0,1fr) 44px;padding:10px 0}.ex-limits li>input{grid-area:1/2/auto/span 2}.ex-limits li>select{grid-area:2/1/auto/span 2}.ex-limits li>select+input{grid-area:2/3/auto/span 2}.ex-limits .ex-lh{display:none}.ex-limits .ex-show{grid-area:1/4}.ex-show small{display:block;color:var(--subtext)}
+ .ex-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.ex-filters .ex-search{grid-column:1/-1}.pcc-workspace .ex .ex-filters .ex-order{display:block}.pcc-workspace .ex .ex-filters :is(select,input){font-size:16px}
+ /* A row is two lines: the amount, the category and the place, and below them the rest. */
+ .pcc-workspace .ex .ex-sheet{padding:16px 12px}.ex-box{max-height:none;overflow:visible}.ex-box :is(table,tbody,tfoot){display:block}.ex-box thead{display:none}.ex-box :is(th,td){border:0}
+ .ex-row{display:grid;grid-template-columns:84px minmax(0,1fr) minmax(0,1fr) minmax(0,2fr) 44px;grid-template-areas:'amount category category place tool' 'date type method note tool';min-height:56px;padding:4px 0;border-bottom:1px solid var(--border);align-items:center;scroll-margin:80px 0 110px}
+ .ex-row>td{height:auto;min-width:0}.ex-row>td.ex-c-date{grid-area:date}.ex-row>td.ex-c-amount{grid-area:amount}.ex-row>td.ex-c-place{grid-area:place}.ex-row>td.ex-c-category{grid-area:category}.ex-row>td.ex-c-type{grid-area:type}.ex-row>td.ex-c-method{grid-area:method}.ex-row>td.ex-c-note{grid-area:note}.ex-row>td.ex-c-tool{grid-area:tool}
+ .ex-row .ex-cell>span{padding:3px 6px}.ex-row :is(.ex-c-date,.ex-c-type,.ex-c-method,.ex-c-note)>span{color:var(--subtext);font-size:12.5px}.ex-row .ex-c-date>span{text-align:right}.ex-row :is(.ex-c-type,.ex-c-method)>span{padding-right:0}.ex-row .ex-c-category[data-colour]>span{padding-left:20px}.ex-row:not([data-active=true]) .ex-c-category::after{left:6px}.ex-row[data-active=true] .ex-c-category::after{left:11px;top:auto;bottom:17px}.pcc-workspace .ex .ex-c-category[data-colour]>select{padding-left:26px}.pcc-workspace .ex .ex-row .ex-cell>button{min-height:30px;padding:3px 6px}
+ .pcc-workspace .ex button.ex-x{width:44px;min-height:44px}.ex-row .ex-c-tool{position:relative}.ex-mark{position:absolute;top:-4px;right:2px;font-size:12px}
+ .ex-row[data-new=true]{grid-template-areas:'amount amount amount amount amount';min-height:48px}.ex-row[data-new=true]:not([data-active=true])>td:not(.ex-c-amount){display:none}.pcc-workspace .ex .ex-row[data-new=true] .ex-cell>button{min-height:44px;text-align:left}
+ .ex-row[data-wrong=true]{background:color-mix(in srgb,var(--warm) 9%,var(--surface))}
+ .ex-row[data-active=true],.ex-row[data-new=true][data-active=true]{grid-template-columns:repeat(2,minmax(0,1fr)) 44px;grid-template-areas:'amount place place' 'category category category' 'type method method' 'date date date' 'note note tool';gap:8px;margin:6px 0;padding:10px;border:2px solid var(--accent);border-radius:12px;background:var(--surface)}
+ .ex-row[data-active=true]>td{box-shadow:none}.ex-row[data-active=true] .ex-cell-name,.ex-when .time-field>label{display:block;margin-bottom:3px;color:var(--subtext);font-size:12.5px;font-weight:600;text-align:left}
+ .pcc-workspace .ex :is(.ex-cell,.ex-day)>:is(input,select){min-height:44px;padding:8px;border:1px solid var(--border);border-radius:10px;font-size:16px}.ex-row[data-active=true]>td.ex-c-tool{align-self:end}
+ .ex-when{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ex-when .time-field{gap:0}.ex-when .time-choices{margin-top:5px}.pcc-workspace .ex .ex-when button.time-trigger{min-height:44px;font-size:16px;text-transform:lowercase;white-space:nowrap}.ex-comma{display:none}.ex-time{display:block}
+ .ex-why{display:block;border-bottom:1px solid var(--border)}.ex-why>td{display:block}
+ .ex-box tfoot tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:10px 6px;background:var(--pale)}.ex-box tfoot :is(th,td){position:static;height:auto;padding:0;border:0}
+}
+/* Too narrow for three columns beside the amount: the place and the note get lines of their own. */
+@media(max-width:374px){.ex-when{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}.ex-row:not([data-active=true],[data-new=true]){grid-template-columns:84px minmax(0,1fr) minmax(0,1fr) 44px;grid-template-areas:'amount category category tool' 'date place place tool' '. type method tool' '. note note tool'}}
+@media(max-width:640px){.ex-form-when{grid-template-columns:minmax(0,1fr)}}

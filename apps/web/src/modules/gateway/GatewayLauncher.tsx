@@ -13,6 +13,7 @@ import {GatewayMigration} from './GatewayMigration';
 import {IMPORT_UNDONE} from './migration';
 import type {GatewayMutation,MutationResult} from './directory-controller';
 import './gateway.css';
+import {byName} from '../../core/by-name';
 import {showToast} from '../../core/toast-store';
 import {useUnsavedText} from '../../core/use-unsaved-text';
 // Integration supplies an authorised complete bounded snapshot and mutation adapter.
@@ -70,11 +71,11 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  async function save(command:PersistentCommand,name:string){if(!persistent||blocked||pinBusy.current)return;if(failed)setNotice('');pinBusy.current=true;setPinning(name);try{await persistent.submit(command);}finally{pinBusy.current=false;setPinning('');}}
  useLayoutEffect(()=>{setShortcuts(s=>pruneShortcuts(directory,s));},[directory]);
  const categorySelectable=view==='all'||view==='favourites'||view==='recent';
+ const inOrder=<T extends {label:string}>(list:readonly T[])=>sort==='name'?[...list].sort((a,b)=>byName(a.label,b.label)):list;
  const visible=useMemo(()=>{
   const result=filterShortcutCategory(shortcutView(searchDirectory(directory,query),shortcuts,view),categorySelectable?categoryFilter:'');
-  if(sort!=='name'||view==='recent')return result;
-  const byName=(a:{label:string},b:{label:string})=>a.label.localeCompare(b.label,'en',{sensitivity:'base',numeric:true});
-  return {categories:result.categories,links:[...result.links].sort(byName)};
+  if(view==='recent')return result;
+  return {categories:inOrder(result.categories),links:inOrder(result.links)};
  },[directory,query,shortcuts,view,categorySelectable,categoryFilter,sort]);
  const visibleLinks=useMemo(()=>{const groups=new Map<string,Link[]>();for(const l of visible.links){const group=groups.get(l.categoryId);if(group)group.push(l);else groups.set(l.categoryId,[l]);}return groups;},[visible]);
  const categoryNames=useMemo(()=>new Map(directory.categories.map(c=>[c.id,c.label])),[directory]);
@@ -102,7 +103,7 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  return <section className={'gateway gw-library'+(managing?' gw-managing':'')} aria-label="Application directory">
  <header className="gw-header"><h2>Other applications <span className="gw-count">{directory.links.length}</span></h2>
  <label className="gw-search"><span className="gw-sr-only">Search applications and pages</span><input type="search" placeholder="Search applications and pages…" maxLength={120} value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button type="button" aria-label="Clear search" onClick={()=>setQuery('')}>Clear</button>}</label>
- {categorySelectable&&<label><span className="gw-sr-only">Filter by category</span><select className="gw-filter" value={categoryFilter} onChange={e=>select(view,e.target.value)}><option value="">All categories</option>{categoryFilter&&!categoryNames.has(categoryFilter)&&<option value={categoryFilter}>Unavailable category</option>}{directory.categories.map(c=><option key={c.id} value={c.id}>{c.label} ({categoryCounts.get(c.id)??0})</option>)}</select></label>}
+ {categorySelectable&&<label><span className="gw-sr-only">Filter by category</span><select className="gw-filter" value={categoryFilter} onChange={e=>select(view,e.target.value)}><option value="">All categories</option>{categoryFilter&&!categoryNames.has(categoryFilter)&&<option value={categoryFilter}>Unavailable category</option>}{inOrder(directory.categories).map(c=><option key={c.id} value={c.id}>{c.label} ({categoryCounts.get(c.id)??0})</option>)}</select></label>}
  <label><span className="gw-sr-only">Application view</span><select className="gw-view" value={view} onChange={e=>chooseView(VIEWS.find(v=>v.id===e.target.value)?.id??'all')}>{VIEWS.map(v=><option key={v.id} value={v.id}>{v.label}</option>)}</select></label>
  {view==='recent'&&<button type="button" disabled={blocked||!shortcuts.recent.length} onClick={()=>persistent?void save({kind:'clear-recent'},'clear-recent'):setShortcuts(s=>changeShortcuts(directory,s,{type:'clear-recent'}))} {...press('clear-recent','Clear recent launches')}/>}
  <button ref={manage} type="button" aria-expanded={managing} disabled={pending} onClick={toggleManaging}>{managing?'Done':'Manage'}</button>

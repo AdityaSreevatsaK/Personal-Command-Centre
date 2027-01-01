@@ -41,8 +41,12 @@
 @media(max-width:900px){.sky-body{width:78px;height:78px;margin:-39px}.sky-moon{width:44px;height:44px;margin:-22px}}
 .sky-body::before{content:'';position:absolute;border-radius:50%}
 .sky-sun{--warm:color-mix(in srgb,#fff6d8 var(--noon),#ff8f38);--core:color-mix(in srgb,#fff var(--noon),#ffe9b0)}
-.sky-sun::before{inset:-300%;opacity:calc(74% + var(--noon)*.26);background:radial-gradient(closest-side,var(--warm) 9%,color-mix(in srgb,var(--warm) 82%,transparent) 14%,color-mix(in srgb,var(--warm) 56%,transparent) 21%,color-mix(in srgb,var(--warm) 32%,transparent) 32%,color-mix(in srgb,var(--warm) 16%,transparent) 48%,color-mix(in srgb,var(--warm) 5%,transparent) 72%,transparent)}
+.sky-sun::before{inset:-300%;opacity:calc((74% + var(--noon)*.26)*(1 - .62*var(--grey,0)));background:radial-gradient(closest-side,var(--warm) 9%,color-mix(in srgb,var(--warm) 82%,transparent) 14%,color-mix(in srgb,var(--warm) 56%,transparent) 21%,color-mix(in srgb,var(--warm) 32%,transparent) 32%,color-mix(in srgb,var(--warm) 16%,transparent) 48%,color-mix(in srgb,var(--warm) 5%,transparent) 72%,transparent)}
 .sky-disc{position:absolute;inset:0;border-radius:50%;background:radial-gradient(closest-side,#fff 30%,var(--core) 52%,color-mix(in srgb,var(--core) 78%,transparent) 66%,color-mix(in srgb,var(--core) 32%,transparent) 82%,transparent)}
+/* Above the cloud the sun is its disc and a narrow glow; the wide one stays behind. */
+.sky-above-ridge .sky-sun::before{inset:-90%;opacity:.5}
+/* Cloud crossing the disc of the sun, and nothing outside it. */
+.sky-crossing{position:absolute;inset:0;overflow:hidden;border-radius:50%;mask-image:radial-gradient(closest-side,#000 80%,transparent)}.sky-passing{top:-40%;height:220%}
 /* The moon's glow follows its phase: a full moon lights the most sky. */
 .sky-above-ridge .sky-moon::before{inset:-320%;opacity:var(--glow);background:radial-gradient(closest-side,#dfe8ff80 13.5%,#d2dfff52 16.5%,#c3d3fb30 23%,#b2c6f31b 35%,#a3baec0d 54%,#9db6ea05 76%,transparent)}
 .sky-moon svg{position:relative;display:block;width:100%;height:100%;filter:blur(.35px)}
@@ -55,10 +59,9 @@
 .sky-shaft-box{position:absolute;left:-12%;right:-12%;top:12%;bottom:8%;transform:skewX(-9deg)}.sky-shafts{top:0;height:100%}
 .sky-rain{position:absolute;will-change:transform}
 .sky-snow{position:absolute;inset:0;width:100%;height:100%}@media print{.sky-snow{display:none!important}}
-/* A bright patch where the sun stands behind an overcast sky; through mist it is a pale disc. */
+/* The light that the sun spreads in a grey sky. */
 .sky-patch{position:absolute;width:62cqw;height:30cqw;margin:-15cqw -31cqw;background:radial-gradient(closest-side,var(--patch),color-mix(in srgb,var(--patch) 42%,transparent) 42%,transparent)}
 @media(max-width:900px){.sky-patch{width:150cqw;height:80cqw;margin:-40cqw -75cqw}}
-.sky-ghost{border-radius:50%;background:radial-gradient(closest-side,var(--patch) 46%,color-mix(in srgb,var(--patch) 55%,transparent) 64%,color-mix(in srgb,var(--patch) 18%,transparent) 82%,transparent)}
 .sky-haze{position:absolute;inset:0;background:linear-gradient(transparent 24%,color-mix(in srgb,var(--haze) 14%,transparent) 36%,color-mix(in srgb,var(--haze) 44%,transparent) 48%,color-mix(in srgb,var(--haze) 78%,transparent) 60%,var(--haze) 74%)}
 .sky-haze-mid{background:linear-gradient(transparent 38%,color-mix(in srgb,var(--haze) 55%,transparent) 56%,var(--haze) 80%)}
 .sky-haze-near{background:linear-gradient(transparent 52%,color-mix(in srgb,var(--haze) 60%,transparent) 74%,var(--haze) 96%)}
@@ -67,7 +70,7 @@
 .sky-handle::after{content:'';position:absolute;inset:6px;border-radius:50%;border:1.5px solid #fff;opacity:0;transition:opacity .2s}
 @media(hover:hover){.sky-handle:hover::after{opacity:.5}}.sky-handle[data-held=true]::after{opacity:.65}
 .pcc-workspace .sky-handle:focus-visible{outline:none}.sky-handle:focus-visible::after{opacity:1;outline:3px solid #0b1226;border-width:3px}
-.home-greeting[data-sky=living] .home-hello{pointer-events:none}.home-greeting[data-sky=living] .home-hello>*{pointer-events:auto}.home-greeting[data-sky=living] :is(.home-next,.home-clock){z-index:1}
+.home-greeting[data-sky=living] .home-hello{pointer-events:none}.home-greeting[data-sky=living] .home-hello>*{pointer-events:auto}.home-greeting[data-sky=living] .home-clock{z-index:1}
 .home-greeting[data-preview=true] .sky-arc{stroke-opacity:.4}
 /* The longest time, unseen and without height, keeps the box one width at every hour. */
 .home-clock strong::before{content:'10:00 pm';display:block;height:0;overflow:hidden;visibility:hidden}

@@ -15,6 +15,8 @@
 .pcc-workspace .wellness button.wellness-danger{border-color:currentColor;font-weight:650}
 .pcc-workspace .wellness button.wellness-quiet{background:transparent;border-color:transparent;color:var(--accent)}
 .wellness-actions,.wellness-profiles{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+/* The top right of the main screen: the button to set up workouts, or nothing. */
+.wellness-corner{margin-left:auto}.wellness-corner:empty{display:none}.pcc-workspace .wellness .wellness-setup a.ws-view{display:flex;align-items:center;justify-content:center;gap:6px}.wellness-setup svg{flex:none;width:18px;height:18px}
 .wellness-segment{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
 .pcc-workspace .wellness .wellness-segment :is(button,:where(a.ws-view)){border-color:transparent;background:transparent;overflow-wrap:anywhere}
 .pcc-workspace .wellness .wellness-segment :is(button,:where(a.ws-view)):is([aria-pressed=true],[aria-current=true]){border-color:var(--accent);background:var(--pale);font-weight:650}
@@ -93,7 +95,7 @@
 .wellness-status{padding:3px 10px;border-radius:999px;background:var(--pale);font-size:12px}.wellness-notes{white-space:pre-wrap;font-size:13.5px}
 .wellness-steps{gap:18px}.wellness-steps>li{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
 .wellness-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px;margin:0}.wellness-counts>div{padding:10px 14px;border-radius:12px;background:var(--pale)}.wellness-counts>div[data-attention=true]{outline:1px solid var(--accent)}.wellness-counts dt{font-size:12px;color:var(--subtext)}.wellness-counts dd{margin:2px 0 0;font:500 1.4rem Georgia,serif}
-@media(max-width:600px){.wellness-toolbar>*,.wellness-toolbar .wellness-segment>*{flex:1 1 auto;justify-content:center}.pcc-workspace .wellness .wellness-toolbar .wellness-segment>*{padding-inline:8px}.wellness-plot{grid-template-columns:40px minmax(0,1fr)}.wellness-plot[data-counted=true]{grid-template-columns:40px minmax(0,1fr) var(--counts);--gap:4px}}
+@media(max-width:600px){.wellness-corner,.wellness-toolbar>*,.wellness-toolbar .wellness-segment>*{flex:1 1 auto;justify-content:center}.pcc-workspace .wellness .wellness-toolbar .wellness-segment>*{padding-inline:8px}.wellness-plot{grid-template-columns:40px minmax(0,1fr)}.wellness-plot[data-counted=true]{grid-template-columns:40px minmax(0,1fr) var(--counts);--gap:4px}}
 /* Blood sugar and pressure. The second and third lines differ by dashes and by square or triangular points, not only by colour. */
 .wellness-line-second{stroke:var(--chart-reading-second);stroke-dasharray:6 5}.wellness-dot-second{stroke:var(--chart-reading-second)}.wellness-dot-second[data-picked=true]{fill:var(--chart-reading-second)}
 .wellness-line-third{stroke:var(--chart-reading-third);stroke-dasharray:10 5 1 5}.wellness-dot-third{stroke:var(--chart-reading-third);stroke-linejoin:round}.wellness-dot-third[data-picked=true]{fill:var(--chart-reading-third)}
