@@ -10,7 +10,7 @@ Owner-only page at `/expenses`: what was spent, month by month, in a table that 
 - Within a day, rows are sorted by time. Those without a time follow in the order they were added.
 - A new row starts with the date of the row entered last, or today, and with the last payment method. The type follows the category until another one is chosen.
 - While a place is typed, those used in this month and the one before are suggested. A place that is known fills in the category and the payment method used there last, in a new row and only where the person has not chosen them. Where stands before the category for this reason.
-- A row is saved when it is left and has an amount and a category. One that is not complete stays, says what is missing, and is asked about before signing out or closing the tab. It is kept only while the page is open.
+- A row is saved when it is left and has an amount and a category. One that is not complete stays, says what is missing, and is asked about before signing out or closing the tab. It is kept only while the page is open, also without a connection.
 - Deleting and pasting offer Undo.
 - Rows can be searched, narrowed by category, type and payment, and sorted by a column. The total row follows.
 - On a phone each expense takes two lines, or up to four below 375 px, and the newest 15 are shown first. On a computer it is 150. A button shows the rest.
@@ -40,7 +40,27 @@ Owner-only page at `/expenses`: what was spent, month by month, in a table that 
 - Money of an outing stays in Outings.
 - There are ten categories to start with. Each can be renamed, hidden and given a monthly limit, and up to 40 are possible. A limit never stops a save.
 
+## Without a connection
+
+Expenses can be read from a copy on the device, and added, edited and deleted. The changes wait on the device and are sent later. Whose they are, who can read them and when they are cleared is the same as for [Outings](outings.md#without-a-connection): see [security boundaries](../security/BOUNDARIES.md). There is no PIN, by the owner's decision.
+
+- **What is kept:** this month, the month before and the categories, each as the server last had it, and the changes that wait. Places are suggested from those two months. Opening Expenses with a connection saves the copy, and so does every confirmed save. Older months go from the copy with the next one. A page that has not read one of these leaves what is kept of it.
+- Opened without a connection, the app offers "Open your expenses". Categories, limits and bills need a connection.
+- A month that is not in the copy, such as a new one that begins at midnight, can be added to. The page says that it is not on this device and shows only what was added here, without totals. What is there already is joined when the connection is back.
+- A row with a waiting change has a clock. A notice counts them and lists the deletes, each with "Bring back". An expense that was added and deleted again before it was sent leaves nothing.
+- With a device that keeps things, every change goes to the device first, also with a connection, so closing the page in the moment before the save loses nothing. The changes go out from any page, once there is a connection and a session: after 3, 10, 30 and then every 60 seconds, and when the page is shown again.
+- **Merged into the current month.** The device queues single edits, one per expense, and never a whole month. To send them, the app fetches the server's latest month, applies the queued edits and stores the result, naming the revision it fetched as the one to replace.
+- **Nothing is entered twice.** Before a try goes out, its key and the revision it replaces are noted on the device. The server takes only one save over each revision. So if the month still has that revision, the try has not arrived and sending again is safe. One further, the expense is there or the try can't arrive any more. Further still, an expense that is missing may have arrived and been deleted elsewhere, and the person is asked. An expense that is added, sent without an answer and deleted again is fenced off by saving the month once more.
+- **Nothing is overwritten.** If the same expense was changed elsewhere, both versions are shown as above. The question comes again after a reload until it is answered.
+- Two tabs work on one list. Each step is made on the list as it is on the device at that moment. Before a question, the month is read again, so that what the other tab has just saved is not taken for a change elsewhere.
+- If the device can't keep a change because it is full or its storage is off, the page says so, keeps the change in memory, asks before closing and tries again.
+- If the sign-in ends, the changes stay and go out after the next one by the same person. Signing out asks first, then removes them with the copy.
+- **No new version of the database.** `taiyou-device` stays at version 2. The copy is one more record in its store `state`, and the changes lie in `waiting`, marked with `kind: 'expense'`. So nothing is moved at an update and waiting changes to Outings are not touched, also while a tab of the release before is open.
+- **After a restore of the database to an earlier state**, reload every open page and, once nothing waits, sign out on each device: a page and the copy keep the higher revision that they know.
+- **Way back:** a release that knows only Outings leaves the waiting expenses alone, but does not show or send them, and its sign-out removes them without asking. Before going back, open the app once on each device with a connection until nothing waits.
+
 ## Storage and saving
+
 
 - One sealed record for each month and one for the categories, of kind `expense` in `page_record`. The id of a month is its number, such as `20270100-0000-4000-8000-000000000000`, so two devices can't start it twice. **The database therefore shows which months hold expenses.** See [security boundaries](../security/BOUNDARIES.md).
 - A month is emptied and never deleted, because the id of a deleted record can't be used again. The route refuses DELETE.
@@ -56,8 +76,8 @@ Owner-only page at `/expenses`: what was spent, month by month, in a table that 
 
 ## Not built
 
-Adding without a connection (the operations could wait on the device), repeating expenses, export to a file, a year view, search across months, and Outings money beside the total.
+Changing categories and limits without a connection, repeating expenses, export to a file, a year view, search across months, and Outings money beside the total.
 
 ## Code
 
-`packages/shared-core/expenses.ts` (content and limits), `apps/api/src/modules/library/expenses-route.ts`, and `apps/web/src/modules/expenses/`: `expenses-model.ts` (rules and totals), `expenses-paste.ts`, `expenses-client.ts` (reading and saving), `ExpenseTable.tsx`, `ExpenseForm.tsx`, `ExpenseSettings.tsx`, `ExpenseMark.tsx` and `ExpensesPage.tsx`. Tests are in `tests/expenses.test.cjs`. The page is part of the main script, so the web package has no extra file.
+`packages/shared-core/expenses.ts` (content and limits), `apps/api/src/modules/library/expenses-route.ts`, and `apps/web/src/modules/expenses/`: `expenses-model.ts` (rules and totals), `expenses-paste.ts`, `expenses-client.ts` (reading and saving), `ExpenseTable.tsx`, `ExpenseForm.tsx`, `ExpenseSettings.tsx`, `ExpenseMark.tsx` and `ExpensesPage.tsx`. In `apps/web/src/offline/`: `expenses-waiting.ts` (what waits, and what each event makes of it), `expenses-queue.ts` (the list in memory and on the device), `expenses-copy.ts`, `expenses-keeper.ts` and `SavedExpenses.tsx`. Tests are in `tests/expenses.test.cjs` and `tests/offline-app.test.cjs`. The page is part of the main script, so the web package has no extra file.

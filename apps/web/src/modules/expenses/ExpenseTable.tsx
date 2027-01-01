@@ -7,7 +7,7 @@ import {dayMonth,rupees} from '../bills/bills-model';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {describe,newId,type Draft,type ExpensesClient,type ExpensesState} from './expenses-client';
 import {ALL_CHOSEN,byDate,categoryColour,categoryName,CELLS,clockText,COLUMN_NAMES,COLUMNS,emptyRow,expenseCount,isFilled,isFiltered,isUnknown,knownPlaces,likeABill,matches,METHODS,monthName,monthOf,monthYear,nextCell,noFilter,readAmount,readRow,sameExpense,sorted,sums,textOf,TYPES,undone,withChoice,type Cell,type Change,type Chosen,type Column,type Expense,type Filter,type KnownPlace,type RowText,type Sorting} from './expenses-model';
-import {Mark} from './ExpenseMark';
+import {Clock,Mark} from './ExpenseMark';
 import {isTable,readPaste} from './expenses-paste';
 // The month as a spreadsheet. Only the row in use holds fields, so a month with hundreds of rows stays quick.
 const SHOWN=()=>matchMedia('(max-width:980px)').matches?15:150;
@@ -17,7 +17,7 @@ const NO_PLACES:ReadonlyMap<string,KnownPlace>=new Map();
 const LABELS:Readonly<Record<Column,string>>={...COLUMN_NAMES,amount:'Amount (₹)'};
 type Place=Readonly<{id:string;column:Column}>;
 type Actions=Readonly<{go:(id:string,column:Column)=>void;key:(event:KeyboardEvent,id:string,column:Cell|null)=>void;away:(id:string)=>void;paste:(event:ClipboardEvent,id:string,column:Cell)=>void;say:(text:string)=>void;remove:(id:string)=>void;anyway:(id:string)=>void}>;
-type RowProps=Readonly<{id:string;saved:Expense|null;start:RowText;active:boolean;last:boolean;mark:'waiting'|'saved'|null;categories:readonly ExpenseCategory[];places:ReadonlyMap<string,KnownPlace>;bills:BillsDocument|null;expenses:ExpensesClient;actions:Actions}>;
+type RowProps=Readonly<{id:string;saved:Expense|null;start:RowText;active:boolean;last:boolean;mark:'waiting'|'kept'|'saved'|null;categories:readonly ExpenseCategory[];places:ReadonlyMap<string,KnownPlace>;bills:BillsDocument|null;expenses:ExpensesClient;actions:Actions}>;
 const choices=(map:Readonly<Record<string,string>>,value:string)=>[...(value===''?[['','']]:[]),...(isUnknown(value)?[[value,value.slice(1)]]:[]),...Object.entries(map)];
 const Row=memo(({id,saved,start,active,last,mark,categories,places,bills,expenses,actions}:RowProps)=>{
  const {drafts}=expenses,draft=useSyncExternalStore(useCallback(seen=>drafts.subscribe(id,seen),[drafts,id]),()=>drafts.get(id)),text=draft?.text??(saved?textOf(saved):start);
@@ -61,7 +61,7 @@ const Row=memo(({id,saved,start,active,last,mark,categories,places,bills,expense
    {active?column==='date'?when():<>{label(column)}{field[column]()}</>
     :column==='amount'?<button type="button" id={at('open',id)} tabIndex={-1} aria-label={(saved?'Edit ':'Fill in ')+called} onClick={()=>actions.go(id,'amount')}>{last&&!isFilled(text)?<span className="ex-hint">Add a row</span>:shown.amount||'Amount?'}</button>
     :<span title={(column==='note'||column==='place')&&text[column]||undefined}>{last&&!isFilled(text)?'':shown[column]||(problems.includes(column)?column==='category'?'Category?':'Date?':'')}{column==='date'&&shown.time&&<><i className="ex-comma">, </i><span className="ex-time" data-cell="time">{shown.time}</span></>}</span>}</td>)}
-  <td role="cell" className="ex-c-tool">{mark&&<span className="ex-mark" key={mark} data-mark={mark}>{mark==='saved'?'✓':'…'}<span className="ex-sr">{mark==='saved'?'Saved':'Not saved yet'}</span></span>}
+  <td role="cell" className="ex-c-tool">{mark&&<span className="ex-mark" key={mark} data-mark={mark} title={mark==='kept'?'Waiting to send':undefined}>{mark==='saved'?'✓':mark==='kept'?<Clock/>:'…'}<span className="ex-sr">{mark==='saved'?'Saved':mark==='kept'?'Waiting to send':'Not saved yet'}</span></span>}
    {(saved||draft&&isFilled(text))&&<button type="button" id={at('delete',id)} className="ex-x" tabIndex={active?0:-1} aria-label={'Delete '+called} onKeyDown={event=>{if(event.key==='Tab')actions.key(event,id,null);}} onClick={()=>actions.remove(id)}><HomeIcon name="close"/></button>}</td></tr>
   {(problems.length>0||bill!==null)&&<tr role="row" className="ex-why"><td role="cell" colSpan={8}>{problems.length>0&&<><b>Not saved yet.</b> {problems.map(column=><span key={column} id={at(column,id)+'-error'}>{errors[column]} </span>)}</>}
    {bill!==null&&<><span>This looks like a bill you already marked paid: {bill}. </span><button type="button" onClick={()=>actions.anyway(id)}>Save anyway</button></>}</td></tr>}</>;
@@ -154,10 +154,10 @@ export function ExpenseTable({expenses,state,today,bills}:{expenses:ExpensesClie
  }));
  useEffect(()=>{setActive(null);setMost(SHOWN());setFilter(noFilter);setTyped(null);setSaid('');setBlank(newId());},[month]);
  useEffect(()=>{if(!said)return;const timer=setTimeout(()=>setSaid(''),12000);return()=>clearTimeout(timer);},[said]);
- const row=(id:string,own:Expense|null)=><Row key={id} id={id} saved={own} start={own?NEW_ROW:kept.current} active={active?.id===id} last={id===blank} places={active?.id===id?places:NO_PLACES} mark={waiting.has(id)?'waiting':saved.has(id)&&own?'saved':null} categories={categories} bills={bills} expenses={expenses} actions={actions}/>;
+ const row=(id:string,own:Expense|null)=><Row key={id} id={id} saved={own} start={own?NEW_ROW:kept.current} active={active?.id===id} last={id===blank} places={active?.id===id?places:NO_PLACES} mark={waiting.has(id)?state.saving.phase==='kept'?'kept':'waiting':saved.has(id)&&own?'saved':null} categories={categories} bills={bills} expenses={expenses} actions={actions}/>;
  const change=(part:Partial<Filter>)=>{setFilter({...filter,...part});setSaid('');},orderAt=ORDERS.findIndex(({sorting:s})=>s.by===sorting.by&&s.down===sorting.down);
  const used=new Set(entries.map(e=>e.category)),more=hidden>0&&<button type="button" className="ex-earlier" onClick={()=>{atEnd.current=false;setMost(Infinity);}}>Show {hidden.toLocaleString('en-IN')} {oldestFirst?'earlier':'more'}</button>;
- return <div className="lib-panel ex-sheet"><div className="ex-head"><div className="ex-title"><Mark name="days" colour="rose"/><h3 id="ex-sheet-title">Day by day</h3></div><span className="lib-muted">{state.saving.phase==='idle'?saved.size>0?'Saved':'':state.saving.phase==='stopped'?'Not saved yet':'Saving…'}</span></div>
+ return <div className="lib-panel ex-sheet"><div className="ex-head"><div className="ex-title"><Mark name="days" colour="rose"/><h3 id="ex-sheet-title">Day by day</h3></div><span className="lib-muted">{state.saving.phase==='idle'?saved.size>0?'Saved':'':state.saving.phase==='stopped'?'Not saved yet':state.saving.phase==='kept'?'Waiting to send':'Saving…'}</span></div>
   <div className="ex-filters"><input type="search" className="ex-search" aria-label="Search this month" placeholder="Search this month" autoComplete="off" value={filter.query} onChange={event=>change({query:event.target.value})}/>
    <select aria-label="Category" value={filter.category} onChange={event=>change({category:event.target.value})}><option value="">All categories</option>{categories.filter(c=>!c.hidden||used.has(c.id)).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
    <select aria-label="Type" value={filter.type} onChange={event=>change({type:event.target.value})}><option value="">All types</option>{Object.entries(TYPES).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>

@@ -1,13 +1,14 @@
 import {DEVICE_COPY} from '../../../../packages/shared-core/offline-app';
-// The browser database behind the copy of the outings: one record that says whose it is, one per outing, and since
-// version 2 one per change that waits to be sent.
-const VERSION=2,STATE='state',OUTINGS='outings',WAITING='waiting';
+// The browser database behind the copies of the outings and the expenses: one record that says whose they are, one per
+// outing, and since version 2 one per change that waits to be sent, of either page. The copy of the expenses is one
+// record beside the one that says whose it is. So it needed no new version, and nothing that waits has to be moved.
+const VERSION=2,STATE='state',EXPENSES='expenses',OUTINGS='outings',WAITING='waiting';
 export type Raw=Readonly<{id:string}&Record<string,unknown>>;
 type Place=typeof OUTINGS|typeof WAITING;
 // What one change does. wipe: empties every store first, also one that a later release has added, but never the changes
-// that wait: they exist nowhere else, so they go one by one, by name. outings: replaces all of them.
-export type Step<T>=Readonly<{result:T;wipe?:true;state?:unknown;outings?:readonly Raw[];put?:readonly (readonly [Place,Raw])[];drop?:readonly (readonly [Place,string])[]}>;
-export type Decide<T>=(state:unknown,waiting:readonly unknown[])=>Step<T>;
+// that wait: they exist nowhere else, so they go one by one, by name. outings and expenses: each replaces its copy.
+export type Step<T>=Readonly<{result:T;wipe?:true;state?:unknown;expenses?:unknown;outings?:readonly Raw[];put?:readonly (readonly [Place,Raw])[];drop?:readonly (readonly [Place,string])[]}>;
+export type Decide<T>=(state:unknown,waiting:readonly unknown[],expenses:unknown)=>Step<T>;
 export interface CopyStore{
  // Reads what is known of the copy, decides and writes in one transaction, so two tabs cannot get in between.
  change<T>(decide:Decide<T>):Promise<T>;
@@ -63,19 +64,20 @@ export function browserStore(openMs=5000,workMs=10000):CopyStore{
  }
  type Found<T>=Readonly<{result:T;outings:readonly unknown[]}>;
  const deciding=<T>(decide:Decide<T>,all:boolean):Begin<Found<T>>=>(db,done,fail)=>{
-  const names=Array.from(db.objectStoreNames),work=db.transaction(names,'readwrite'),asked=work.objectStore(STATE).get(STATE),waits=work.objectStore(WAITING).getAll();
+  const names=Array.from(db.objectStoreNames),work=db.transaction(names,'readwrite'),asked=work.objectStore(STATE).get(STATE),spent=work.objectStore(STATE).get(EXPENSES),waits=work.objectStore(WAITING).getAll();
   let answer:Found<T>,news=false,wrong:unknown;
   work.oncomplete=()=>{if(news)tell();done(answer);};work.onabort=()=>fail(wrong??work.error??Error('COPY_STOPPED'));
   // Requests are answered in order, so the state is known by now.
   waits.onsuccess=()=>{
    try{
-    const {result,wipe,state,outings,put=[],drop=[]}=decide(asked.result,waits.result),kept=work.objectStore(OUTINGS);answer={result,outings:[]};
+    const {result,wipe,state,expenses,outings,put=[],drop=[]}=decide(asked.result,waits.result,spent.result),kept=work.objectStore(OUTINGS);answer={result,outings:[]};
     news=wipe===true||[...put,...drop].some(([place])=>place===WAITING);
     if(wipe)for(const name of names)if(name!==WAITING)work.objectStore(name).clear();
     if(outings){kept.clear();for(const outing of outings)kept.put(outing);}
     for(const [place,id] of drop)work.objectStore(place).delete(id);
     for(const [place,one] of put)work.objectStore(place).put(one);
     if(state!==undefined)work.objectStore(STATE).put(state,STATE);
+    if(expenses!==undefined)work.objectStore(STATE).put(expenses,EXPENSES);
     if(all){const listed=kept.getAll();listed.onsuccess=()=>{answer={result,outings:listed.result};};}
    }catch(error){wrong=error;work.abort();}
   };

@@ -23,7 +23,7 @@ export function useKept():Kept|undefined{
 }
 const nothing=()=>{},none=()=>()=>{};
 // There is no session to send with. Every change goes to the device.
-const noSession:FeatureSession={canAccess:()=>true,verifyFeature:async()=>{throw new ReadError('unreached');},csrfFor:()=>null,invalidate:nothing,subscribe:none,
+export const noSession:FeatureSession={canAccess:()=>true,verifyFeature:async()=>{throw new ReadError('unreached');},csrfFor:()=>null,invalidate:nothing,subscribe:none,
  getSnapshot:()=>({status:'unavailable',instanceKey:null,expiresAtMs:null,capabilities:[],notice:'',closesAtMs:null,lapsedKey:null})};
 type Held=Readonly<{profile:string;savedAtMs:number;outings:Outings}>;
 // The page as it always is, over the copy on this device. `onTyping` says that leaving it would lose something typed.
@@ -42,7 +42,7 @@ export function SavedOutings({onTyping=nothing}:{onTyping?:(typing:boolean)=>voi
  },[savedAtMs,news]);
  useEffect(()=>()=>now.current?.outings.dispose(),[]);
  if(held&&savedAtMs!==null)return <Page held={held} onTyping={onTyping}/>;
- return <div className="wellness bills outings"><div className="wellness-head"><div><h2>Outings</h2></div></div><div className="wellness-panel wellness-empty"><p role="status">{kept===undefined||savedAtMs!==null?'Opening the copy on this device…':'There is no copy of your outings on this device. One is saved when you open Outings with a connection, if the browser has room for it. It is removed when you sign out, and after 30 days without signing in.'}</p>{savedAtMs===null&&<WaitingNote waiting={kept?.waiting??0}/>}</div></div>;
+ return <div className="wellness bills outings"><div className="wellness-head"><div><h2>Outings</h2></div></div><div className="wellness-panel wellness-empty"><p role="status">{kept===undefined||savedAtMs!==null?'Opening the copy on this device…':'There is no copy of your outings on this device. One is saved when you open Outings with a connection, if the browser has room for it. It is removed when you sign out, and after 30 days without signing in.'}</p>{savedAtMs===null&&<WaitingNote waiting={kept?.waiting??0} spending={0}/>}</div></div>;
 }
 function Page({held:{outings,savedAtMs},onTyping}:{held:Held;onTyping:(typing:boolean)=>void}){
  const {draft}=useSyncExternalStore(outings.editing.subscribe,outings.editing.getSnapshot),typing=draft!==null&&draftChanged(draft);
@@ -50,4 +50,7 @@ function Page({held:{outings,savedAtMs},onTyping}:{held:Held;onTyping:(typing:bo
  return <OutingsPage outings={outings} online={false} savedAtMs={savedAtMs}/>;
 }
 // Where the changes themselves are not shown.
-export const WaitingNote=({waiting}:{waiting:number})=>waiting>0?<p>{waiting===1?'1 change to outings waits':waiting+' changes to outings wait'} on this device. {waiting===1?'It is':'They are'} sent after a sign-in by the person who made {waiting===1?'it':'them'}.</p>:null;
+export function WaitingNote({waiting,spending}:{waiting:number;spending:number}){
+ const all=waiting+spending,one=all===1,parts=[[waiting,'outings'],[spending,'expenses']].filter(([n])=>n).map(([n,what],i)=>n+(i?'':n===1?' change':' changes')+' to '+what);
+ return all>0?<p>{parts.join(' and ')} {one?'waits':'wait'} on this device. {one?'It is':'They are'} sent after a sign-in by the person who made {one?'it':'them'}.</p>:null;
+}

@@ -7,7 +7,7 @@ import {WorkspaceLayout,startingPalette,type WorkspaceModule} from './WorkspaceL
 import {ReadError} from '../../core/scoped-read';
 import {ConnectionNotice,useWakes} from './ConnectionNotice';
 import {useWorthSaying} from '../../core/use-worth-saying';
-import {signOutQuestion,unsavedWork} from '../../core/unsaved-work';
+import {holdsUnsavedText,signOutQuestion,unsavedWork} from '../../core/unsaved-work';
 import {useKept,WaitingNote} from '../../offline/SavedOutings';
 import {featureTransport,readData} from './feature-read';
 import {createResilientRead} from './resilient-read';
@@ -30,8 +30,8 @@ function AskAgain({session}:{session:SessionClient}){
  useEffect(()=>{const timer=setInterval(ask,ASK_AGAIN_MS);return()=>clearInterval(timer);},[ask]);
  return null;
 }
-// The sign-in ended while changes to outings wait on this device.
-function ToSend(){return <WaitingNote waiting={useKept()?.waiting??0}/>;}
+// The sign-in ended while changes wait on this device.
+function ToSend(){const kept=useKept();return <WaitingNote waiting={kept?.waiting??0} spending={kept?.spending??0}/>;}
 // Root composition owns the stable client, verified registry and provider enablement.
 export function SessionGate({session,allowSignIn=false,embeddedControls=false,children}:{session:SessionClient;allowSignIn?:boolean;embeddedControls?:boolean;children:(instanceKey:string,capabilities:readonly FeatureId[])=>ReactNode}){
  const state=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
@@ -52,9 +52,6 @@ type WorkspaceProps={session:SessionClient;allowSignIn?:boolean;policy?:Workspac
 export function ConnectedWorkspace({session,allowSignIn=false,policy,moduleFactories}:WorkspaceProps){
  return <SessionGate session={session} allowSignIn={allowSignIn} embeddedControls>{(instanceKey,capabilities)=><BoundWorkspace key={instanceKey} session={session} instanceKey={instanceKey} capabilities={capabilities} policy={policy} moduleFactories={moduleFactories}/>}</SessionGate>;
 }
-// Whatever holds unsaved text already asks before the tab closes. The same question decides here, so a new
-// form that guards the tab is covered too.
-const holdsUnsavedText=()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
 const pendingSnapshot=Object.freeze({preferences:null,pending:true,writeBlocked:true,notice:''});
 const pendingPreferences=Object.freeze({subscribe:(_fn:()=>void)=>()=>{},getSnapshot:()=>pendingSnapshot,change:()=>{}});
 function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories}:{session:SessionClient;instanceKey:string;capabilities:readonly FeatureId[];policy:WorkspacePolicy|undefined;moduleFactories:WorkspaceProps['moduleFactories']}){
