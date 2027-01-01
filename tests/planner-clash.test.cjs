@@ -4,6 +4,7 @@ const test=require('node:test'),a=require('node:assert/strict'),fs=require('node
 const {DatabaseSync}=require('node:sqlite');
 const {deriveOwnerPrincipal}=require('../.build/apps/api/src/security/session-guard');
 const {createOwnerPrimaryProductivity,parseOwnerPrimaryPolicy,ownerPrimaryCursorKey}=require('../.build/apps/api/src/core/owner-primary-productivity');
+const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
 const {controllerLegacyClientPath}=require('../.build/packages/shared-core/controller-routes');
 const {readNewer,createProductivityClient,createProductivityDispatch}=require('../.build/apps/web/src/modules/productivity/client');
 const {createScopedProductivityWrite,WriteRefused}=require('../.build/apps/web/src/core/scoped-write');
@@ -15,9 +16,11 @@ const {clashText,rebaseForm}=require('../.build/apps/web/src/modules/productivit
 const {quickWaits}=require('./quick-waits.cjs');
 const owner='fixture-owner',recipient='fixture-recipient',origin='https://fixture.pages.dev',csrf='synthetic-csrf-012345678901234567890123456789';
 const signal=new AbortController().signal,DUE='2027-01-05T18:29:59.999Z';
-async function fixture(t){
+// With a box, encryption of planner text is on.
+async function fixture(t,box=null){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec('PRAGMA foreign_keys=ON');
  for(const n of ['0001_auth.sql','0002_scope_preferences.sql','0003_mvp_read_storage.sql','0004_mvp_write_storage.sql'])db.exec(fs.readFileSync(path.join(__dirname,'../migrations/hosted-pilot',n),'utf8'));
+ if(box)db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0019_task_sealing.sql'),'utf8'));
  const now=Date.now(),expiry=now+600000,authority={ownerId:owner,issuer:'fixture-issuer',subject:'fixture-subject',authorityEpoch:7,active:true},session={...authority,sessionId:'fixture-session',csrf,issuedAtMs:expiry-28800000,expiresAtMs:expiry,revoked:false},principal=deriveOwnerPrincipal(session,authority,null,now);
  db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,?,?,?)').run(owner,authority.issuer,authority.subject,7,1,1);
  db.prepare('INSERT INTO auth_session VALUES(?,?,?,?,?,?,?,?,?,?)').run('fixture-token-hash',session.sessionId,owner,authority.issuer,authority.subject,7,session.issuedAtMs,expiry,'fixture-sealed-csrf',0);
@@ -27,7 +30,7 @@ async function fixture(t){
  const config={mode:'owner-read-only',origin,ownerId:owner,recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2},policy=parseOwnerPrimaryPolicy(JSON.stringify({...config,mode:'owner-primary-tasks-v1',cursorKeyHex:'12'.repeat(32),migrationRecovery:true}),config);
  // Slightly in the past: the SQLite clock can trail Date.now by a few milliseconds.
  const clock=()=>Date.now()-50-net.behind,context=()=>({principal,recipientScope:recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2,requestNowMs:clock(),scopeExpiresAtMs:expiry});
- const handler=createOwnerPrimaryProductivity(D1,policy,await ownerPrimaryCursorKey(policy),async()=>net.signedOut?null:context(),clock);
+ const handler=createOwnerPrimaryProductivity(D1,policy,await ownerPrimaryCursorKey(policy),async()=>net.signedOut?null:context(),clock,box);
  // `before` runs ahead of each database trip, so a test can change something between two of them.
  const net={sent:0,lose:null,before:null,signedOut:false,behind:0};
  const transport=async(url,init)=>{
@@ -245,8 +248,8 @@ test('the limit of 200 counts what exists: deleted items make room, and nothing 
  await other.remove({...last,revision:2});await restore();await a.rejects(other.create('task',plain('Too many')),{reason:'full'});
  a.equal(db.prepare("SELECT COUNT(*) n FROM tx_source WHERE json_extract(payload,'$.deleted')=0").get().n,200);a.equal((await other.create('goal',plain('Another kind'))).revision,1);
 });
-test('a planner that fills part-way through an import leaves the rollback open, and every other failure still closes changes',async t=>{
- const {db,transport,other}=await fixture(t),stamp=new Date(Date.now()-60000).toISOString(),rows=n=>Array.from({length:n},(_,i)=>({kind:'task',title:'Import '+i,due:null,priority:'normal',category:null}));
+for(const sealed of [false,true])test('a planner that fills part-way through an import leaves the rollback open, and every other failure still closes changes'+(sealed?', with encryption on':''),async t=>{
+ const {db,transport,other}=await fixture(t,sealed?await createPrivateRecordBox('ab'.repeat(32)):null),stamp=new Date(Date.now()-60000).toISOString(),rows=n=>Array.from({length:n},(_,i)=>({kind:'task',title:'Import '+i,due:null,priority:'normal',category:null}));
  for(let i=0;i<198;i++){const id='seed-'+String(i).padStart(3,'0'),key=JSON.stringify([owner,'task',id]);
   db.prepare('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)').run(key,owner,'task',id,1,null,JSON.stringify({ownerScope:owner,id,kind:'task',title:id,due:null,priority:'normal',category:null,status:'complete',deleted:false,revision:1,createdAt:stamp,updatedAt:stamp,generation:null,milestones:[]}));
   db.prepare('INSERT INTO tx_retention VALUES(?,?,?,?,?)').run(key,owner,recipient,3,1);}
@@ -256,6 +259,9 @@ test('a planner that fills part-way through an import leaves the rollback open, 
  write=async(...x)=>{if(++sent===2)await other.create('task',plain('Theirs'));return real(...x);};
  const result=await executeImport(batch,await prepareImport(batch,rows(2),signal),signal);
  a.deepEqual([result.status,result.confirmed.length,result.attempted,gate],['full',1,2,{enabled:true,migration:true}]);
+ a.equal(db.prepare("SELECT COUNT(*) n FROM tx_source WHERE payload LIKE '%Import 0%'").get().n,sealed?0:1);
+ // A file that no longer fits is turned away before anything is sent.
+ sent=9;await a.rejects(prepareImport(batch,rows(2),signal),{kind:'task',full:true});a.equal(sent,9);
  a.equal((await rollbackImport(batch,result,signal)).status,'complete');
  for(const error of ['changed','blocked','unreached'].map(reason=>new WriteRefused(reason)).concat(Error('lost'))){
   gate.enabled=gate.migration=true;write=async()=>{throw error;};

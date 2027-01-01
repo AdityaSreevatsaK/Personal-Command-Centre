@@ -73,7 +73,7 @@ export async function build(dir,source,tree,lock){
  const {buildSync}=await import('esbuild');
  fs.mkdirSync(dir,{mode:0o700});const site=path.join(dir,'site');fs.cpSync('dist/web',site,{recursive:true,errorOnExist:true,force:false});
  const worker=path.join(site,'_worker.js');if(fs.existsSync(worker)||fs.existsSync(path.join(site,'_routes.json')))fail();
- buildSync({entryPoints:['apps/api/src/pages-entry.ts'],bundle:true,format:'esm',platform:'browser',target:'es2022',outfile:worker,logLevel:'silent',sourcemap:false});
+ buildSync({entryPoints:['apps/api/src/pages-entry.ts'],bundle:true,format:'esm',platform:'browser',target:'es2022',external:['cloudflare:sockets'],outfile:worker,logLevel:'silent',sourcemap:false});
  fs.writeFileSync(path.join(site,'_routes.json'),routes,{flag:'wx'});
  const raw=manifest(dir,source,tree,lock),digest=sha(raw);fs.writeFileSync(path.join(dir,'manifest.json'),raw,{flag:'wx'});verify(dir,source,tree,lock,digest);return digest;
 }
