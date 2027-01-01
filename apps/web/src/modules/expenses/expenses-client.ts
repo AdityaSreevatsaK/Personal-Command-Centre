@@ -1,13 +1,14 @@
+import {looksLikeCardNumber} from '../../../../../packages/shared-core/bills';
 import {istDate} from '../../../../../packages/shared-core/recurrence';
-import {contentSize,decodeExpensesPage,decodeExpensesStamp,EXPENSE_LIMITS,expenseContent,expensesPath,EXPENSES_PATH,fitsId,holdsCardNumber,isMonth,monthId,SETTINGS_ID,type ExpenseCategory,type ExpenseContent,type ExpensesPage} from '../../../../../packages/shared-core/expenses';
+import {contentSize,decodeExpensesPage,decodeExpensesStamp,EXPENSE_LIMITS,expenseContent,expensesPath,EXPENSES_PATH,fitsId,holdsCardNumber,isMonth,monthId,SETTINGS_ID,settingsOf,START_LISTS,type ExpenseCategory,type ExpenseContent,type ExpenseLists,type ExpenseSettings,type ExpensesPage} from '../../../../../packages/shared-core/expenses';
 import {noAnswer,ReadError} from '../../core/scoped-read';
 import {onWake} from '../../core/settle-write';
 import type {ExpensesPort} from '../../offline/expenses-copy';
 import {createQueue} from '../../offline/expenses-queue';
-import {added,finished,marked,refused,without,type CopiedItem,type Queue,type Queued} from '../../offline/expenses-waiting';
+import {added,finished,marked,refused,sameName,without,type CopiedItem,type Queue,type Queued} from '../../offline/expenses-waiting';
 import {featureTransport,object,readData,type FeatureSession} from '../workspace/feature-read';
 import {createResilientRead,createStore,type ResilientRead,type Store} from '../workspace/resilient-read';
-import {applied,categoryName,expenseCount,expensesOf,isFilled,isMove,mergedCategories,monthContent,monthOf,monthYear,nextMonth,overlaid,sameExpense,shiftMonth,startingCategories,type Change,type Chosen,type Expense,type RowText} from './expenses-model';
+import {applied,categoryName,entryNamed,expenseCount,expensesOf,isFilled,isMove,isVisible,mergedSettings,monthContent,monthOf,monthYear,newName,nextMonth,overlaid,sameExpense,shiftMonth,startingSettings,withNames,type Change,type Chosen,type Expense,type NewName,type Owned,type RowText} from './expenses-model';
 // A row that is being typed, or that was left before it could be saved. base: the saved expense it started from,
 // or null for a new one. left: the person went on, so what is missing is pointed out. asked: the question about a
 // bill was answered. chosen: what a known place does not change.
@@ -26,12 +27,16 @@ export type MonthView=Readonly<{entries:readonly Expense[];locked:boolean;partia
 // wait to be deleted. empty: no month is known here. copiedAtMs: what is shown comes from the copy of that time.
 export type OnDevice=Readonly<{known:boolean;changes:number;removed:readonly Expense[];empty:boolean;copiedAtMs:number|null}>;
 export type ExpensesState=Readonly<{month:string;here:MonthView|null;before:MonthView|null;categories:readonly ExpenseCategory[];settingsLocked:boolean;
+ // lists: with the names that wait to be saved, which newNames has. namesProblem: why they are not saved yet.
+ lists:ExpenseLists;newNames:readonly NewName[];namesProblem:string|null;
  device:OnDevice|null;saving:Saving;waiting:ReadonlySet<string>;saved:ReadonlySet<string>;clashes:readonly Clash[];
  // One expense in two months, after a move that was interrupted or that met a change from another device.
  twins:readonly Readonly<{id:string;copies:readonly Expense[]}>[];
  // fresh: rows of this month without a saved expense. elsewhere: other months with unfinished rows.
  fresh:readonly string[];elsewhere:readonly Readonly<{month:string;rows:number}>[]}>;
 export type Drafts=Readonly<{get:(id:string)=>Draft|null;subscribe:(id:string,listener:()=>void)=>()=>void;put:(draft:Draft)=>void;drop:(id:string)=>void}>;
+// The id of the entry, or why there can't be one.
+export type Named=Readonly<{id:string}>|Readonly<{problem:string}>;
 export type SettingsResult='saved'|'same'|'changed'|'failed'|'invalid';
 export type ExpensesClient=Readonly<{reading:ResilientRead<Readonly<{available:boolean}>>;
  // Reads again, or takes the copy on this device when there is no server to ask.
@@ -42,7 +47,9 @@ export type ExpensesClient=Readonly<{reading:ResilientRead<Readonly<{available:b
  // Null once the changes wait to be saved, or what is wrong. Nothing was taken over then.
  commit:(changes:readonly Change[])=>string|null;retry:()=>void;
  resolve:(id:string,how:'mine'|'there')=>void;keepIn:(id:string,date:string)=>void;
- saveCategories:(opened:readonly ExpenseCategory[],typed:readonly ExpenseCategory[],insist:boolean)=>Promise<SettingsResult>;today:()=>string;
+ saveSettings:(opened:Owned,typed:Owned,insist:boolean)=>Promise<SettingsResult>;
+ // Adds a name to a list and gives its id at once. It is saved by itself, and an expense never waits for that.
+ name:(list:NewName['list'],typed:string,category?:string)=>Named;today:()=>string;
  // What the device may keep: this month, the one before and the categories.
  copy:()=>readonly CopiedItem[];dispose:()=>void}>;
 // away: there is no server to send to now.
@@ -64,7 +71,11 @@ export function createExpenses(session:FeatureSession,instanceKey:string,transpo
  const current=()=>session.canAccess(instanceKey,'notes'),today=()=>istDate(clock());
  const read=featureTransport(session,instanceKey,'notes',path=>path.startsWith(EXPENSES_PATH+'?'),transport);
  const months=new Map<string,Stored>(),typing=new Map<string,Draft>(),watching=new Map<string,Set<()=>void>>();
- let settings:Readonly<{revision:number|null;categories:readonly ExpenseCategory[]|null;atMs:number|null}>={revision:null,categories:startingCategories,atMs:null};
+ let settings:Readonly<{revision:number|null;owned:Owned|null;atMs:number|null}>={revision:null,owned:startingSettings,atMs:null};
+ // What was added while entering and is not in the saved lists yet.
+ let names:readonly NewName[]=[],namesProblem:string|null=null,naming=false,nameTries=0,nameTimer:ReturnType<typeof setTimeout>|undefined,over=false;
+ // Those of them that the device has, by its last answer. It can refuse one, and then the name is only in memory.
+ let namesKept:readonly NewName[]=[];
  let month=monthOf(today()),leaving:Queue=[],copiedAtMs:number|null=null,clashes:readonly Clash[]=[],saved=none,saving:Saving={phase:'idle'},busy=false,tries=0,timer:ReturnType<typeof setTimeout>|undefined,stopWaking=()=>{},held=false,thisMonth=month;
  // What this person made of each expense last.
  const own=new Map<string,Expense|null>();
@@ -84,11 +95,14 @@ export function createExpenses(session:FeatureSession,instanceKey:string,transpo
   if(!port)return null;const last=new Map(live().map(c=>[c.id,c]));
   return {known:queue.known(),changes:new Set(queue.list().map(c=>c.id)).size,removed:[...last.values()].flatMap(({id,now})=>now===null?live().find(c=>c.id===id)!.was??[]:[]),empty:!months.size,copiedAtMs};
  }
+ let listed:readonly [Owned|null,readonly NewName[],ExpenseLists]|null=null;
+ // The same object as long as nothing in it changed.
+ const listsNow=()=>{if(listed?.[0]!==settings.owned||listed[1]!==names)listed=[settings.owned,names,withNames((settings.owned??startingSettings).lists,names)];return listed[2];};
  function snapshot():ExpensesState{
   const copies=new Map<string,Expense[]>(),views=new Map([...months.keys()].map(at=>[at,view(at)!] as const));
   for(const {entries} of views.values())for(const e of entries)copies.set(e.id,[...(copies.get(e.id)??[]),e]);
-  const here=view(month),before=view(shiftMonth(month,-1)),known=new Set(here?.entries.map(e=>e.id)),filled=[...typing.values()].filter(d=>isFilled(d.text)||d.base!==null),away=filled.filter(d=>d.month!==month);
-  return {month,here,before:before?.partial?null:before,categories:settings.categories??startingCategories,settingsLocked:settings.categories===null,device:onDevice(),saving,waiting:new Set(live().map(c=>c.id)),saved,clashes,
+  const here=view(month),before=view(shiftMonth(month,-1)),known=new Set(here?.entries.map(e=>e.id)),filled=[...typing.values()].filter(d=>isFilled(d)||d.base!==null),away=filled.filter(d=>d.month!==month);
+  return {month,here,before:before?.partial?null:before,categories:(settings.owned??startingSettings).categories,settingsLocked:settings.owned===null,lists:listsNow(),newNames:names,namesProblem,device:onDevice(),saving,waiting:new Set(live().map(c=>c.id)),saved,clashes,
    twins:[...copies].flatMap(([id,found])=>found.length>1?[{id,copies:[...found].sort((a,b)=>a.date<b.date?-1:1)}]:[]),
    fresh:filled.filter(d=>d.month===month&&!known.has(d.id)).map(d=>d.id),elsewhere:[...new Set(away.map(d=>d.month))].sort().map(at=>({month:at,rows:away.filter(d=>d.month===at).length}))};
  }
@@ -96,7 +110,7 @@ export function createExpenses(session:FeatureSession,instanceKey:string,transpo
  // Closing the tab or signing out would lose what waits in memory or is half filled in, so both ask first.
  const warn=(event:BeforeUnloadEvent)=>{if(current())event.preventDefault();};
  function hold(){
-  const wanted=!queue.safe()&&queue.list().length>0||!port&&clashes.length>0||[...typing.values()].some(d=>isFilled(d.text)||d.base!==null);
+  const wanted=!queue.safe()&&queue.list().length>0||!port&&clashes.length>0||others(names,namesKept).length>0||[...typing.values()].some(d=>isFilled(d)||d.base!==null);
   if(wanted!==held&&typeof window!=='undefined'){held=wanted;window[wanted?'addEventListener':'removeEventListener']('beforeunload',warn);}
  }
  const publish=()=>{hold();state.set(snapshot());};
@@ -117,9 +131,10 @@ export function createExpenses(session:FeatureSession,instanceKey:string,transpo
   for(let at=first;at<=last;at=shiftMonth(at,1)){const item=page.items.find(({id})=>id===monthId(at));takeMonth(at,item?.revision??null,item?.content??null);}
   return true;
  }
+ const ownedOf=(content:ExpenseSettings):Owned=>({categories:content.categories,lists:content.v===2?content.lists:START_LISTS});
  const takeSettings=(revision:number|null,content:ExpenseContent|null,atMs=clock())=>{
-  if(settings.revision!==null&&settings.categories&&settings.revision>=(revision??0)){if(settings.revision===revision)settings={...settings,atMs};return;}
-  settings={revision,atMs,categories:revision===null?startingCategories:content&&'categories' in content?content.categories:null};
+  if(settings.revision!==null&&settings.owned&&settings.revision>=(revision??0)){if(settings.revision===revision)settings={...settings,atMs};return;}
+  settings={revision,atMs,owned:revision===null?startingSettings:content&&'categories' in content?ownedOf(content):null};
  };
  async function fetchSettings(signal:AbortSignal):Promise<void>{
   const page=await fetchPage('fffffffe-0000-4000-8000-000000000000',SETTINGS_ID,signal);if(!page.available)return;
@@ -127,13 +142,13 @@ export function createExpenses(session:FeatureSession,instanceKey:string,transpo
  }
  const reading=createResilientRead<Readonly<{available:boolean}>>(async signal=>{
   const wanted=month,gone=leaving,[available]=await Promise.all([fetchMonths(shiftMonth(wanted,-1),wanted,signal),fetchSettings(signal)]);
-  leaving=leaving.filter(c=>!gone.includes(c));copiedAtMs=null;publish();if(available)queue.keep(copy());return {available};
+  leaving=leaving.filter(c=>!gone.includes(c));copiedAtMs=null;publish();if(available){queue.keep(copy());void sendNames();}return {available};
  },current);
  // What was not read here is named without content, so that what another tab has kept of it stays.
  function copy():readonly CopiedItem[]{
   const unread=(id:string):CopiedItem=>({id,revision:0,atMs:0,content:null});
   const last=monthOf(today()),kept=[shiftMonth(last,-1),last].filter(isMonth).map(at=>{const id=monthId(at),stored=months.get(at);return stored?{id,revision:stored.revision??0,atMs:stored.atMs,content:stored.entries&&monthContent(at,stored.entries)}:unread(id);});
-  return [...kept,settings.atMs===null?unread(SETTINGS_ID):{id:SETTINGS_ID,revision:settings.revision??0,atMs:settings.atMs,content:settings.categories&&{v:1,categories:settings.categories}}];
+  return [...kept,settings.atMs===null?unread(SETTINGS_ID):{id:SETTINGS_ID,revision:settings.revision??0,atMs:settings.atMs,content:settings.owned&&settingsOf(settings.owned.categories,settings.owned.lists)}];
  }
  // Without a server to ask, what this device has is all there is.
  async function takeCopy(){
@@ -306,15 +321,44 @@ export function createExpenses(session:FeatureSession,instanceKey:string,transpo
   get:(id:string)=>typing.get(id)??null,
   subscribe:(id:string,listener:()=>void)=>{const all=watching.get(id)??new Set();watching.set(id,all.add(listener));return()=>{all.delete(listener);if(!all.size)watching.delete(id);};},
   // The page is drawn again only when a row begins or ends, so that typing draws one row.
-  put(draft:Draft){const old=typing.get(draft.id);typing.set(draft.id,draft);if(!old||old.left!==draft.left||isFilled(old.text)!==isFilled(draft.text))publish();watching.get(draft.id)?.forEach(seen=>seen());},
+  put(draft:Draft){const old=typing.get(draft.id);typing.set(draft.id,draft);if(!old||old.left!==draft.left||isFilled(old)!==isFilled(draft)||old.text.payer!==draft.text.payer)publish();watching.get(draft.id)?.forEach(seen=>seen());},
   drop(id:string){if(!typing.delete(id))return;publish();watching.get(id)?.forEach(seen=>seen());}
  });
- void queue.look();
- return Object.freeze({reading,load,copy,dispose(){queue.dispose();clearTimeout(timer);stopWaking();},state:Object.freeze({getSnapshot:state.getSnapshot,subscribe:state.subscribe}),drafts,today,
+ // The names go into the lists as they are on the server by now, whatever another device has done to them. Nothing else
+ // waits for this, and it is tried again until it is done.
+ async function sendNames():Promise<void>{
+  if(naming||over||!names.length||away()||!current())return;
+  naming=true;clearTimeout(nameTimer);let problem:string|null='They will be tried again.';
+  try{
+   for(let turn=0;turn<MOST_TURNS&&names.length&&current()&&!over;turn++){
+    if(settings.atMs===null||turn)await fetchSettings(AbortSignal.timeout(WRITE_TIMEOUT));
+    const going=names,owned=settings.owned;if(settings.atMs===null)break;
+    if(!owned){problem='Your lists can’t be opened with this version of the app.';break;}
+    const lists=withNames(owned.lists,going),content=expenseContent(settingsOf(owned.categories,lists));
+    if(!content||!('categories' in content)){problem='There is no room left in that list. Rename an entry in Your lists that you no longer need.';break;}
+    const result=JSON.stringify(lists)===JSON.stringify(owned.lists)?settings.revision:await write(SETTINGS_ID,settings.revision,content);
+    if(typeof result==='number'||result===null){if(result!==settings.revision){settings={revision:result,owned:ownedOf(content),atMs:clock()};queue.keep(copy());}nameTries=0;await forget(going);continue;}
+    if(result!=='changed'&&result!=='unknown'){if(result==='refused')problem='The server did not take them.';break;}
+   }
+  }catch{/* tried again below */}
+  naming=false;namesProblem=names.length?problem:null;publish();
+  if(names.length&&!over)nameTimer=setTimeout(()=>void sendNames(),RETRY_MS[nameTries++]??KEPT_RETRY_MS);
+ }
+ const others=(from:readonly NewName[],gone:readonly NewName[])=>from.filter(n=>!gone.some(g=>sameName(g,n)));
+ async function forget(gone:readonly NewName[]){names=others(names,gone);publish();await keepNames([],gone);}
+ // What the device says waits after this, or null when it could not do it.
+ async function keepNames(add:readonly NewName[],drop:readonly NewName[]){
+  const there=await port?.names(add,drop).catch(()=>undefined);if(there!==undefined)namesKept=there??[];
+  hold();return there??null;
+ }
+ // What an earlier page or another tab has added. What the device could not take stays in memory.
+ async function lookForNames(){const there=await keepNames(names,[]);if(over||!there?.length)return;const more=others(there,names);if(more.length){names=[...names,...more];publish();}void sendNames();}
+ void queue.look();void lookForNames();
+ return Object.freeze({reading,load,copy,dispose(){over=true;clearTimeout(nameTimer);queue.dispose();clearTimeout(timer);stopWaking();},state:Object.freeze({getSnapshot:state.getSnapshot,subscribe:state.subscribe}),drafts,today,
   show(next:string){if(next===month)return;month=next;saved=none;publish();load();},
   follow(day:string){
    const now=monthOf(day),last=thisMonth;if(now===last)return;
-   if(month===last&&[...typing.values()].some(d=>isFilled(d.text)||d.base!==null))return;
+   if(month===last&&[...typing.values()].some(d=>isFilled(d)||d.base!==null))return;
    thisMonth=now;if(month===last)this.show(now);
   },
   commit(wanted:readonly Change[]){
@@ -330,7 +374,7 @@ export function createExpenses(session:FeatureSession,instanceKey:string,transpo
    for(const {id,now} of changes)own.set(id,now);
    enqueue(changes);return null;
   },
-  retry(){tries=0;resume();},
+  retry(){tries=0;resume();void sendNames();},
   resolve(id:string,how:'mine'|'there'){
    const clash=clashes.find(c=>c.id===id);if(!clash)return;
    const there=[...months.keys()].flatMap(at=>view(at)!.entries).find(e=>e.id===id)??null,keys=asked.get(id)??none;
@@ -339,14 +383,25 @@ export function createExpenses(session:FeatureSession,instanceKey:string,transpo
    void queue.make(list=>added(again,held)(without(keys)(list)));soon();publish();
   },
   keepIn(id:string,date:string){enqueue([...months.keys()].flatMap(at=>view(at)!.entries).filter(e=>e.id===id&&monthOf(e.date)!==monthOf(date)).map(was=>({id,was,now:null})));},
-  async saveCategories(opened:readonly ExpenseCategory[],typed:readonly ExpenseCategory[],insist:boolean):Promise<SettingsResult>{
+  name(list:NewName['list'],typed:string,category=''):Named{
+   const lists=listsNow(),name=newName(lists,list,typed,category),there=entryNamed(list==='whats'?lists.whats.filter(w=>w.category===category):lists[list],typed);
+   if(there&&!there.hidden)return {id:there.id};
+   if(!isVisible(name.name))return {problem:'Type a name.'};
+   if(looksLikeCardNumber(name.name))return {problem:'That looks like a card or account number. Please leave it out.'};
+   if(!settings.owned)return {problem:'Your lists can’t be opened here, so nothing can be added to them.'};
+   const added=there?{...name,id:there.id}:name;
+   if(!expenseContent(settingsOf(settings.owned.categories,withNames(lists,[added]))))return {problem:'That list is full, or the name is too long.'};
+   names=[...others(names,[added]),added];publish();void keepNames([added],[]);void sendNames();
+   return {id:added.id};
+  },
+  async saveSettings(opened:Owned,typed:Owned,insist:boolean):Promise<SettingsResult>{
    for(let turn=0;turn<MOST_TURNS&&current();turn++){
-    if(!settings.categories)return 'failed';
-    const merged=mergedCategories(settings.categories,opened,typed,insist);if(!merged)return 'changed';
-    const content=expenseContent({v:1,categories:merged});if(!content||!fitsId(SETTINGS_ID,content)||holdsCardNumber(content)||!('categories' in content))return 'invalid';
-    if(JSON.stringify(content.categories)===JSON.stringify(settings.categories))return turn?'saved':'same';
+    if(!settings.owned)return 'failed';
+    const merged=mergedSettings(settings.owned,opened,typed,insist);if(!merged)return 'changed';
+    const content=expenseContent(settingsOf(merged.categories,merged.lists));if(!content||!fitsId(SETTINGS_ID,content)||holdsCardNumber(content)||!('categories' in content))return 'invalid';
+    if(JSON.stringify(ownedOf(content))===JSON.stringify(settings.owned))return turn?'saved':'same';
     const result=await write(SETTINGS_ID,settings.revision,content);
-    if(typeof result==='number'){settings={revision:result,categories:content.categories,atMs:clock()};queue.keep(copy());publish();return 'saved';}
+    if(typeof result==='number'){settings={revision:result,owned:ownedOf(content),atMs:clock()};queue.keep(copy());publish();return 'saved';}
     if(result!=='changed'&&result!=='unknown')return 'failed';
     try{await fetchSettings(AbortSignal.timeout(WRITE_TIMEOUT));publish();}catch{return 'failed';}
    }
@@ -354,4 +409,4 @@ export function createExpenses(session:FeatureSession,instanceKey:string,transpo
   }
  });
 }
-export const describe=(e:Expense,categories:readonly ExpenseCategory[])=>e.place||e.note||categoryName(categories,e.category);
+export const describe=(e:Expense,categories:readonly ExpenseCategory[])=>[e.what,e.place].filter(Boolean).join(', ')||e.note||categoryName(categories,e.category);
