@@ -1,7 +1,7 @@
 // The way back from a restored backup. All records, names and keys are invented.
 const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {spawnSync}=require('node:child_process'),{DatabaseSync}=require('node:sqlite');
-const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
+const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records'),{sealTask}=require('../.build/apps/api/src/core/task-content');
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {readPilotConfig}=require('../.build/apps/api/src/auth/pilot-readiness');
 const {parseOwnerPrimaryPolicy}=require('../.build/apps/api/src/core/owner-primary-productivity');
@@ -23,6 +23,9 @@ async function fixture(t){
  db.prepare('INSERT INTO auth_owner_authority VALUES(?,?,?,3,1,1)').run('sample',issuer,'sample-subject');db.exec("INSERT INTO app_owner_scope VALUES('sample','sample-recipient',3,2,5,1,1)");
  const box=await createPrivateRecordBox(KEY),note=async(id,value)=>db.prepare("INSERT INTO private_record VALUES('sample','note',?,1,5,6,0,'write',?)").run(id,await box.seal({owner:'sample',kind:'note',id,revision:1},value));
  await note('one',{title:tricky});
+ // One planner item from before planner encryption was switched on, and one from after it.
+ const task=(id,title)=>({ownerScope:'sample',kind:'task',id,revision:1,title,category:null,milestones:[],due:'2027-02-01T18:29:59.999Z',priority:'high',status:'open',deleted:false}),store=(id,payload)=>db.prepare("INSERT INTO tx_source VALUES(?,'sample','task',?,1,0,?)").run('key-'+id,id,payload);
+ store('one',JSON.stringify(task('one','Plain sample')));store('two',await sealTask(task('two','Sealed sample'),box));
  // The Wellness code itself seals these, so a changed rule there fails here.
  const now=Date.now()-2000,expires=now+60000;db.prepare("INSERT INTO auth_session VALUES('hash','session','sample',?,'sample-subject',3,?,?,'sealed',0)").run(issuer,expires-28800000,expires);
  const port={prepare:sql=>({bind:(...args)=>({sql,args})}),batch:async list=>list.map(({sql,args})=>({success:true,results:db.prepare(sql).all(...args)}))},wellness=createWellnessRecords(port,box);
@@ -36,14 +39,15 @@ async function fixture(t){
 }
 test('the offline reader opens every sealed record, never shows the key and never replaces or half-writes a file',async t=>{
  const f=await fixture(t),read=(name,key)=>f.run(['read',f.file(name)],key),good=read('open.json',KEY+'\n');
- a.equal(good.status,0,good.stderr);a.equal(good.stderr,'','no notice of Node that the guide does not describe');const text=fs.readFileSync(f.file('open.json'),'utf8'),{opened,notOpened}=JSON.parse(text);
- a.equal(opened.note[0].content.title,tricky);a.equal(opened['health-profile'][0].content.name,'Sample person');a.equal(opened['health-day'][0].content.days[0].steps,4321);a.equal(opened['workout-stairs'].length,1);a.deepEqual(notOpened,[]);
+ a.equal(good.status,0,good.stderr);a.equal(good.stderr,'','no notice of Node that the guide does not describe');const text=fs.readFileSync(f.file('open.json'),'utf8'),{opened,notOpened,tasksAndGoals}=JSON.parse(text);
+ a.equal(opened.note[0].content.title,tricky);a.equal(opened['health-profile'][0].content.name,'Sample person');a.equal(opened['health-day'][0].content.days[0].steps,4321);a.equal(opened['workout-stairs'].length,1);a.deepEqual(tasksAndGoals.map(x=>x.title),['Plain sample','Sealed sample']);a.deepEqual(notOpened,[]);
  for(const out of [good.stdout,good.stderr,text])a.ok(!out.includes(KEY));
  a.match(read('open.json',KEY).stderr,/PCC_WAY_BACK_OUTPUT_EXISTS/);a.equal(fs.readFileSync(f.file('open.json'),'utf8'),text);
  // The same if the file is not seen beforehand, as if it appeared a moment later.
  a.match(f.run(['read',f.file('open.json')],KEY,['--import',"data:text/javascript,import fs from 'node:fs';const seen=fs.existsSync;fs.existsSync=x=>!String(x).endsWith('open.json')&&seen(x)"]).stderr,/^PCC_WAY_BACK_OUTPUT_EXISTS/);a.equal(fs.readFileSync(f.file('open.json'),'utf8'),text);
  a.match(read('wrong.json','cd'.repeat(32)).stderr,/PCC_WAY_BACK_PRIVATE_DATA_KEY_WRONG/);a.ok(!fs.existsSync(f.file('wrong.json')));
- const lost=read('lost.json','');a.equal(lost.status,0,lost.stderr);a.equal(JSON.parse(fs.readFileSync(f.file('lost.json'),'utf8')).notOpened.length,4);
+ const lost=read('lost.json','');a.equal(lost.status,0,lost.stderr);const left=JSON.parse(fs.readFileSync(f.file('lost.json'),'utf8'));a.equal(left.notOpened.length,5);a.equal(left.tasksAndGoals[0].title,'Plain sample');
+ a.deepEqual(left.tasksAndGoals.slice(1),[{ownerScope:'sample',kind:'task',id:'two',revision:1,due:'2027-02-01T18:29:59.999Z',priority:'high',status:'open',deleted:false,title:null}],'without the key a sealed one keeps all but its text');
 });
 test('the SQL file rebuilds the same database, also over a damaged one, and the new settings fit it',async t=>{
  const f=await fixture(t);
