@@ -1,6 +1,6 @@
-import {expenseContent,fitsId,isExpensesId,type ExpensesItem} from '../../../../packages/shared-core/expenses';
+import {expenseContent,fitsId,isExpensesId,ME,type ExpensesItem} from '../../../../packages/shared-core/expenses';
 import {isWriteKey} from '../../../../packages/shared-core/private-library';
-import {isMove,monthContent,monthOf,sameExpense,type Change,type Expense} from '../modules/expenses/expenses-model';
+import {isMove,monthContent,monthOf,sameExpense,type Change,type Expense,type NewName} from '../modules/expenses/expenses-model';
 // The changes to expenses that wait until the server has them, and what each event makes of that list. A month is one
 // record for the server, but what waits is each change to one expense, so that it can be put into the month as it is
 // when it is sent, whatever another device has done to the others.
@@ -30,26 +30,46 @@ export const finished=(done:Queue):QueueStep=>queue=>queue.flatMap(c=>!done.some
 const record=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const whole=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0;
 // As it lies on the device, among the changes to outings. n: its place in the order in which they were made.
-type Spending=Readonly<{v:1;kind:'expense';id:string;profile:string;n:number;change:Readonly<{id:string;was:Expense|null;now:Expense|null}>;tried:Tried|null}>;
-const openExpense=(x:unknown,id:unknown)=>{
- if(x===null)return true;if(!record(x)||x.id!==id||typeof x.date!=='string')return false;
- try{return expenseContent(monthContent(monthOf(x.date),[x as Expense]))!==null;}catch{return false;}
+// v: 2 when the expense, or an earlier change of it that waits, needs the second shape of a month. A release that knows
+// only the first would leave out what, who paid and the method when it sends the change. So it must not take it: it reads
+// only v 1, and it removes at a sign-out what has the profile of the person, so the second has a mark on that.
+type Spending=Readonly<{v:1|2;kind:'expense';id:string;profile:string;n:number;change:Readonly<{id:string;was:Expense|null;now:Expense|null}>;tried:Tried|null}>;
+const SECOND='+2',markOf=(profile:string,v:1|2)=>v===2?profile+SECOND:profile;
+export const isOf=(x:Readonly<Record<string,unknown>>,profile:string)=>x.profile===profile||x.profile===profile+SECOND;
+// What the release before has saved says nothing of these two.
+const complete=<T extends Expense|null>(e:T):T=>e&&{...e,what:e.what??'',payer:e.payer??ME};
+const shapeOf=(x:unknown,id:unknown):1|2|null=>{
+ if(x===null)return 1;if(!record(x)||x.id!==id||typeof x.date!=='string')return null;
+ try{const content=monthContent(monthOf(x.date),[complete(x as Expense)]);return expenseContent(content)&&content.v;}catch{return null;}
 };
 // Anything else, such as one that a later release has saved, is not counted or sent. It is left where it is.
-export const isSpending=(x:unknown,profile?:string):x is Spending=>record(x)&&x.v===1&&x.kind==='expense'&&isWriteKey(x.id)&&typeof x.profile==='string'&&(profile===undefined||x.profile===profile)&&whole(x.n)
- &&record(x.change)&&typeof x.change.id==='string'&&(x.change.was!==null||x.change.now!==null)&&openExpense(x.change.was,x.change.id)&&openExpense(x.change.now,x.change.id)
+export const isSpending=(x:unknown,profile?:string):x is Spending=>record(x)&&(x.v===1||x.v===2)&&x.kind==='expense'&&isWriteKey(x.id)&&typeof x.profile==='string'&&(profile===undefined||x.profile===markOf(profile,x.v))&&whole(x.n)
+ &&record(x.change)&&typeof x.change.id==='string'&&(x.change.was!==null||x.change.now!==null)&&shapeOf(x.change.was,x.change.id)!==null&&shapeOf(x.change.now,x.change.id)!==null
  &&(x.tried===null||record(x.tried)&&isWriteKey(x.tried.key)&&whole(x.tried.base));
 // The list of one person as it lies there, and what has to be written for the next one.
 export function queueOn(raw:readonly unknown[],profile:string){
- const there=raw.filter(x=>isSpending(x,profile)).sort((a,b)=>a.n-b.n),queue:Queue=there.map(({id:key,change,tried})=>({...change,key,tried})),places=new Map(there.map(({id,n})=>[id,n]));
+ const there=raw.filter(x=>isSpending(x,profile)).sort((a,b)=>a.n-b.n),queue:Queue=there.map(({id:key,change,tried})=>({id:change.id,was:complete(change.was),now:complete(change.now),key,tried})),places=new Map(there.map(({id,n})=>[id,n]));
  return {queue,to(next:Queue):Readonly<{put:readonly (readonly ['waiting',Spending])[];drop:readonly (readonly ['waiting',string])[];more:boolean}>{
-  const put:(readonly ['waiting',Spending])[]=[];let last=-1;
+  const put:(readonly ['waiting',Spending])[]=[],second=new Set(there.flatMap(x=>x.v===2&&next.some(c=>c.key===x.id)?[x.change.id]:[]));let last=-1;
   for(const c of next){
-   const {key,id,was,now,tried}=c,old=places.get(key),n=old!==undefined&&old>last?old:last+1;last=n;
-   if(n!==old||!queue.includes(c))put.push(['waiting',{v:1,kind:'expense',id:key,profile,n,change:{id,was,now},tried}]);
+   const {key,id,was,now,tried}=c,old=places.get(key),n=old!==undefined&&old>last?old:last+1,is=there.find(x=>x.id===key)?.v;last=n;
+   if(shapeOf(was,id)===2||shapeOf(now,id)===2)second.add(id);const v=second.has(id)?2:1;
+   if(n!==old||is!==v||!queue.includes(c))put.push(['waiting',{v,kind:'expense',id:key,profile:markOf(profile,v),n,change:{id,was,now},tried}]);
   }
   return {put,drop:queue.filter(c=>!next.some(x=>x.key===c.key)).map(c=>['waiting',c.key] as const),more:next.some(c=>!places.has(c.key))};
  }};
+}
+
+// A name that was added to a list while an expense was entered, until the lists on the server have it. Adding it twice
+// does nothing, so no more has to be known of it. One for each entry, under an id of its own.
+export const isNameWaiting=(x:unknown)=>record(x)&&x.kind==='expense-name';
+type Naming=Readonly<{v:2;kind:'expense-name';id:string;profile:string;name:NewName}>;
+const LISTS=['methods','payers','places','whats'];
+const isNaming=(x:unknown,profile:string):x is Naming=>record(x)&&x.v===2&&x.kind==='expense-name'&&x.profile===markOf(profile,2)&&record(x.name)&&LISTS.includes(x.name.list as string)&&typeof x.name.id==='string'&&typeof x.name.name==='string'&&typeof x.name.category==='string';
+export const sameName=(a:NewName,b:NewName)=>a.list===b.list&&a.id===b.id;
+export function namesOn(raw:readonly unknown[],profile:string,add:readonly NewName[],drop:readonly NewName[]){
+ const there=raw.filter((x):x is Naming=>isNaming(x,profile)),left=there.filter(x=>!drop.some(d=>sameName(d,x.name))),fresh=add.filter(a=>!there.some(x=>sameName(x.name,a)));
+ return {names:[...left.map(x=>x.name),...fresh],put:fresh.map((name):readonly ['waiting',Naming]=>['waiting',{v:2,kind:'expense-name',id:[profile,name.list,name.id].join(':'),profile:markOf(profile,2),name}]),drop:there.filter(x=>!left.includes(x)).map(x=>['waiting',x.id] as const)};
 }
 
 // The copy: the months that are kept and the categories, each as the server sent it. atMs: when the server last had
