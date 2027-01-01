@@ -11,6 +11,7 @@ import fs from 'node:fs';import path from 'node:path';import {randomBytes} from 
 const warn=process.emitWarning;process.emitWarning=(warning,...rest)=>{if(!/^SQLite is an experimental feature/.test(warning)&&rest[0]?.code!=='MODULE_TYPELESS_PACKAGE_JSON')warn.call(process,warning,...rest);};
 const {DatabaseSync}=await import('node:sqlite');
 const {createPrivateRecordBox}=await import('../apps/api/src/core/private-records.ts');
+const {isSealed,openTask}=await import('../apps/api/src/core/task-content.ts');
 const {readPilotConfig}=await import('../apps/api/src/auth/pilot-readiness.ts');
 const {ownerPrimaryGatewayOnboarding}=await import('./owner-primary-onboarding.mjs');
 const stop=code=>{throw Error('PCC_WAY_BACK_'+code);};
@@ -58,8 +59,15 @@ async function read(db,output){
    (opened[kind]??=[]).push({...about,content});count++;
   }
  }
+ // With planner encryption on, the text of a task or goal is sealed inside its own row. If that
+ // does not open, its dates, priority and status are still listed, with null as the title.
+ const tasksAndGoals=[];
+ for(const {kind,id,payload} of db.prepare("SELECT kind,id,payload FROM tx_source WHERE kind IN('task','goal') ORDER BY kind,id").all()){
+  const stored=JSON.parse(payload);if(stored.deleted===true)continue;
+  if(!isSealed(stored)){tasksAndGoals.push(stored);continue;}
+  try{tasksAndGoals.push(await openTask(stored,box));count++;}catch{notOpened.push({table:'tx_source',kind,id});tasksAndGoals.push({...stored.item,deleted:stored.deleted,title:null});}
+ }
  if(box&&!count&&notOpened.length)stop('PRIVATE_DATA_KEY_WRONG');
- const tasksAndGoals=db.prepare("SELECT payload FROM tx_source WHERE kind IN('task','goal') ORDER BY kind,id").all().map(x=>JSON.parse(x.payload)).filter(x=>x.deleted!==true);
  const links=db.prepare('SELECT * FROM gateway_directory_rows ORDER BY kind,id').all();
  save(target,JSON.stringify({warning:'NOT ENCRYPTED. Anyone who opens this file can read everything in it. Delete it when you no longer need it.',made,opened,notOpened,tasksAndGoals,links},null,1)+'\n');
  console.log(`PCC_WAY_BACK_READ made=${made} opened=${count} not_opened=${notOpened.length} tasks_and_goals=${tasksAndGoals.length} links=${links.length}`);
