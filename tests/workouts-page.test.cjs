@@ -48,7 +48,7 @@ async function fixture(t,{table=true}={}){
  f.transport=transport;f.wellness=createWellnessClient(session,'k',transport);f.connect=()=>createWorkoutsClient(session,'k',transport,()=>f.online,[5]);f.client=f.connect();
  a.ok(await f.wellness.write({command:'save-profile',profileId:null,slot:1,name:'Synthetic',expected:0}));
  f.id=(await f.wellness.overview(AbortSignal.timeout(5000))).profiles[0].id;f.calls.length=0;
- f.load=(client=f.client)=>client.load(f.id,month,month,AbortSignal.timeout(5000));
+ f.load=(client=f.client,from=month)=>client.load(f.id,from,month,AbortSignal.timeout(5000));
  f.begin=()=>f.client.open(f.id,model.startSession(template,today,1,library),true);f.puts=()=>f.calls.filter(x=>x.method==='PUT');
  f.done=(keeper,at,set,value,load=null)=>keeper.change(model.confirmSet(keeper.getSnapshot().data,at,set,value,load));
  f.settled=keeper=>until(()=>keeper.getSnapshot().phase==='idle'&&!keeper.unsaved(),'saved');
@@ -408,7 +408,7 @@ test('without minutes that can be right the usual length is the limit, for the w
  const {months}=await f.load(),entry=f.client.current(months).sessions[0],[day]=f.client.burnt(f.id,month,month).days;a.deepEqual([entry.data.energy,day.extra??day.workouts,day.within,f.puts().length],[{kcal:30,method:5},30,[{steps:2000,kcal:30}],0]);
  const keeper=f.client.open(f.id,entry,false);keeper.change({...keeper.getSnapshot().data,minutes:null});keeper.save();await f.settled(keeper);a.deepEqual(f.puts()[0].body.data.energy,{kcal:30,method:5});
  // A workspace that has not read the plan yet must not settle on the number without the limit.
- const early=f.connect();early.weigh(f.id,()=>body);const late=early.complete(f.id,{...whole,date:addDays(today,-1)});await f.settled(late);a.deepEqual(late.getSnapshot().data.energy,{kcal:61,method:4});a.deepEqual(early.current((await f.load(early)).months).sessions.map(({data})=>data.energy.kcal),[30,30]);
+ const early=f.connect(),before=addDays(today,-1);early.weigh(f.id,()=>body);const late=early.complete(f.id,{...whole,date:before});await f.settled(late);a.deepEqual(late.getSnapshot().data.energy,{kcal:61,method:4});a.deepEqual(early.current((await f.load(early,before.slice(0,7))).months).sessions.map(({data})=>data.energy.kcal),[30,30]);
 });
 test('an ended workout is stored with its calories, and a correction works them out again',async t=>{
  const f=await fixture(t),body=()=>({kg:70,heightCm:170}),end=session=>model.finishSession(session,{minutes:30,effort:'',note:''}),stored=async id=>(await f.load(f.connect())).months.sessions.find(x=>x.id===id).data;
@@ -473,7 +473,8 @@ test('calories stand in the weeks and months of the steps graph, and their parts
 test('the workout for every day has a part of its own, and none of its time counts as walking too',async t=>{
  const f=await fixture(t),before=addDays(today,-1),daily=name=>({...template,id:'t2',name,lines:[{...lines[0],unit:'seconds',target:{sets:1,low:1200,high:1200,loadG:null}}]}),write=async command=>a.ok(await f.wellness.write({profileId:f.id,...command}));
  const plan=(templates,expected)=>write({command:'save-workout-plan',plan:{templates,week:Array(7).fill('t1'),buildUp:null},expected}),put=(n,own,date)=>write({command:'save-workout-session',id:'00000000-0000-4000-8000-0000000000b'+n,data:model.completeSession(own,date,library,own===template?null:20),expected:0});
- const burnt=async()=>{await f.load();await f.client.history(f.id,'',month,AbortSignal.timeout(5000));return f.client.burnt(f.id,'',month);};
+ // Written straight to the server, so the month of the day before is read again too: on the first of a month it is another one.
+ const burnt=async()=>{await f.load(f.client,before.slice(0,7));await f.client.history(f.id,'',month,AbortSignal.timeout(5000));return f.client.burnt(f.id,'',month);};
  await plan([template,daily('Sample daily')],0);f.client.weigh(f.id,()=>({kg:70,heightCm:170}));a.equal((await burnt()).marked,null);
  // The one from before the mark is like any other workout. In the new one 20 minutes of the main part are 35 kcal, and as many as 2,000 steps.
  await write({command:'save-workout-daily',mark:{templateId:'t2',minutes:20},expected:0});await put(1,daily('Sample daily'),before);await put(2,daily('Sample daily'),today);await put(3,template,today);
