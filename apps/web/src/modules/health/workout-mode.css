@@ -41,7 +41,7 @@
 
  /* The picture fades into the page, and the words stand where it is dark. */
  & .wk-stage{position:absolute;top:0;right:0;left:0;max-width:640px;height:var(--wk-stage);margin-inline:auto;overflow:hidden}
- & .wk-stage[data-grows]{overflow:visible;mask-image:none;&>.wk-pic{overflow:visible}&>.wk-pic:not(:has(>.wk-drawn)){background:none}}
+ & .wk-stage[data-grows]{overflow:visible;&>.wk-pic{overflow:visible}&>.wk-pic:not(:has(>.wk-drawn)){background:none}}
  & .wk-veil{position:absolute;inset:0;background:linear-gradient(to top,var(--wk-bg) 12px,color-mix(in srgb,var(--wk-bg) 88%,transparent) 56px,color-mix(in srgb,var(--wk-bg) 66%,transparent) 100px,color-mix(in srgb,var(--wk-bg) 34%,transparent) 146px,transparent 215px),linear-gradient(color-mix(in srgb,var(--wk-bg) 62%,transparent),transparent 112px)}
  & .wk-how{position:absolute;inset:0;width:100%;border:0;background:none}
  & .wk-video{position:absolute;z-index:3;right:16px;bottom:88px;padding:0 16px 0 12px;gap:5px}
@@ -131,7 +131,8 @@
  }
  /* A phone on its side: the page scrolls, and the main button does not cover it. */
  @media(max-height:440px){--wk-stage:240px;& .wk-foot{position:static}& .wk-ring,& .wk-rest-page .wk-ring{--wk-ring:150px}}
- @media(min-width:700px){& .wk-stage{mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent)}& .wk-sheet{margin-block:auto;border-bottom:1px solid #ffffff24;border-radius:30px}}
+ /* The shade fades the sides, and not a mask over all of it, so that the buttons on the picture stay clear. */
+ @media(min-width:700px){& .wk-stage:not([data-grows])::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--wk-bg),transparent 18% 82%,var(--wk-bg));pointer-events:none}& .wk-sheet{margin-block:auto;border-bottom:1px solid #ffffff24;border-radius:30px}}
  @media(prefers-reduced-motion:no-preference){& .wk-sheet{animation:wk-up .26s cubic-bezier(.2,.8,.2,1)}& .wk-photo{transition:opacity .7s}}
  @media(prefers-reduced-motion:reduce){& .wk-ring circle{transition:none}}
  @media(forced-colors:active){& .wk-ticks [data-done],& .wk-marks [data-kind=done]{forced-color-adjust:none}}

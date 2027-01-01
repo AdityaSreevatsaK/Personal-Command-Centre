@@ -4,6 +4,7 @@ import type {WorkoutCommand} from '../../../../api/src/modules/health/workouts';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
 import {oddTargets,slipHint} from './wellness-outliers';
+import {useUnsavedText} from '../../core/use-unsaved-text';
 import {formatPressureRange,formatRange,kilograms,parseHeight,parsePressureRange,parseRange,parseSteps,parseSugarRange,parseWeight} from './wellness-series';
 type RangeKey='fbs'|'pp'|'rbs'|'bp';
 const ranged=(profile:WellnessProfile)=>!!(profile.rbsRange||profile.ranges);
@@ -33,6 +34,7 @@ export function ConfirmDelete({question,label,busy,onDelete,onCancel}:{question:
 }
 export function ProfileForm({slot,busy,onSave,onCancel}:{slot:1|2;busy:boolean;onSave:(name:string)=>void;onCancel?:(()=>void)|undefined}){
  const [value,setValue]=useState(''),field=useOpeningFocus<HTMLInputElement>();
+ useUnsavedText(value,'');
  const submit=(event:FormEvent)=>{event.preventDefault();if(value.trim())onSave(value.trim());};
  return <form className="wellness-form wellness-profile-form" onSubmit={submit}><label>Name for profile {slot}<input ref={field} value={value} maxLength={60} required placeholder={'Profile '+slot} autoComplete="off" onChange={event=>setValue(event.target.value)}/></label><div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={busy||!value.trim()}>Save name</button>{onCancel&&<button type="button" onClick={onCancel}>Cancel</button>}</div></form>;
 }
@@ -41,6 +43,7 @@ export function TargetsForm({client,write,profile,days,onDone}:{client:WellnessC
   fbsLow:String(p.ranges?.fbs?.low??''),fbsHigh:String(p.ranges?.fbs?.high??''),ppLow:String(p.ranges?.pp?.low??''),ppHigh:String(p.ranges?.pp?.high??''),
   systolicLow:String(p.ranges?.bp?.systolic.low??''),systolicHigh:String(p.ranges?.bp?.systolic.high??''),diastolicLow:String(p.ranges?.bp?.diastolic.low??''),diastolicHigh:String(p.ranges?.bp?.diastolic.high??'')});
  const [values,setValues]=useState(()=>typedFrom(profile)),[base,setBase]=useState(profile.revision),[error,setError]=useState(''),[wrong,setWrong]=useState<RangeKey|null>(null);
+ const [shown,setShown]=useState(values);useUnsavedText(values,shown);
  // Read once, so that no later render closes or opens the section under the person.
  const [opened]=useState(()=>ranged(profile)),section=useRef<HTMLDetailsElement>(null);
  const first=useOpeningFocus<HTMLInputElement>(),save=useCheckedSave(client,write,onDone),changed=base!==profile.revision;
@@ -80,6 +83,6 @@ export function TargetsForm({client,write,profile,days,onDone}:{client:WellnessC
    <fieldset data-range="bp"><legend>Blood pressure, mmHg</legend>{problem('bp')}{box('systolicLow','Lowest good upper')}{box('systolicHigh','Highest good upper')}{box('diastolicLow','Lowest good lower')}{box('diastolicHigh','Highest good lower')}</fieldset>
   </div></details>
   <p className="wellness-hint">Leave a box empty to remove that value.</p>
-  {changed&&<ChangedNotice saved={saved} onLoad={()=>{setValues(typedFrom(profile));setBase(profile.revision);setWrong(null);setError('');withdraw();if(ranged(profile)&&section.current)section.current.open=true;}} onKeep={()=>{setBase(profile.revision);withdraw();}}/>}
+  {changed&&<ChangedNotice saved={saved} onLoad={()=>{const saved=typedFrom(profile);setValues(saved);setShown(saved);setBase(profile.revision);setWrong(null);setError('');withdraw();if(ranged(profile)&&section.current)section.current.open=true;}} onKeep={()=>{setBase(profile.revision);withdraw();}}/>}
   <p className="wellness-error" role="alert">{wrong===null?error:''}</p>{asking?<OddQuestion odd={odd} busy={blocked(write)} onSave={()=>send(true)} onChange={withdraw}/>:<div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={blocked(write)||changed}>Save height and targets</button><button type="button" onClick={onDone}>Cancel</button></div>}</form>;
 }
