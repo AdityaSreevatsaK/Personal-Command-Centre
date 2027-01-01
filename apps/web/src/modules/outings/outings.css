@@ -55,6 +55,11 @@
 .pcc-workspace .wellness.bills.outings>.out-soon{gap:10px;padding:16px var(--wellness-padding) 18px;background:var(--pale);box-shadow:none}
 .out-soon .out-list{grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr))}.out-soon .out-card[data-open=true]{grid-column:1/-1}.out-soon .out-row{padding-block:8px}.out-soon .out-tile{min-height:60px}.out-soon .out-tile b{font-size:22px}.wellness.outings .out-soon .out-words h4{font-size:18px}
 
+/* Changes that wait on this device */
+.out-waits{padding:1px 10px;border:1px solid var(--accent);border-radius:999px;background:var(--pale);color:var(--text);font-weight:650}
+.out-waiting{gap:10px}.wellness .out-waiting p{min-width:0;overflow-wrap:anywhere}.out-waiting ul{display:grid;gap:8px}.out-waiting li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.out-waiting li p{flex:1 1 220px}
+.out-versions{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}.wellness .out-versions :is(th,td){position:static;padding:6px 10px 6px 0;white-space:normal;border-top:1px solid var(--border);text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere}.out-versions thead th{border:0;color:var(--subtext);font-size:12.5px}.out-versions th:first-child{width:24%;color:var(--subtext)}
+
 /* The form */
 .wellness.outings fieldset{min-width:0;margin:0;padding:0;border:0}.wellness.outings legend{padding:0 0 6px;font-size:12.5px;font-weight:600}
 .outings .out-form :is(.out-fields,.out-details){display:grid;grid-template-columns:minmax(0,1fr);gap:16px}

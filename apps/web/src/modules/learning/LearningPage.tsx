@@ -19,15 +19,15 @@ const SHOWN=100;
 // More topics than this would push the questions off a phone's screen as buttons, so they become one list.
 const TOPIC_BUTTONS=10;
 const PROBLEMS:readonly LearningNotice['phase'][]=['refused','full','changed','unconfirmed'];
-const toggled=(ids:ReadonlySet<string>,id:string,on=!ids.has(id)):ReadonlySet<string>=>{const next=new Set(ids);if(on)next.add(id);else next.delete(id);return next;};
+const toggled=(ids:ReadonlySet<string>,id:string):ReadonlySet<string>=>{const next=new Set(ids);if(!next.delete(id))next.add(id);return next;};
 // Everything but a success, which is a toast. A save that is over in a moment is not mentioned.
 function Notice({learning,notice}:{learning:LearningClient;notice:LearningNotice|null}){
  const slow=useWorthSaying(notice?.phase!=='sending',false,700),shown=notice!==null&&(notice.phase!=='sending'||slow);
  return <div className="lib-status" role="status">{shown&&<div className="lib-notice"><p>{notice.text}</p>
   {notice.phase==='unconfirmed'?<button type="button" id="lc-check" className="lib-primary" onClick={learning.check}>Check now</button>:PROBLEMS.includes(notice.phase)&&<button type="button" onClick={learning.dismiss}>Close</button>}</div>}</div>;
 }
-type Actions=Readonly<{show:(id:string)=>void;more:(id:string)=>void;ask:(id:string,on:boolean)=>void;edit:(item:SavedQuestion)=>void;remove:(item:SavedQuestion)=>void}>;
-const Item=memo(({item,inAnswer,open,longer,asking,blocked,actions}:{item:SavedQuestion;inAnswer:boolean;open:boolean;longer:boolean;asking:boolean;blocked:boolean;actions:Actions})=>{
+type Actions=Readonly<{show:(id:string)=>void;ask:(id:string,on:boolean)=>void;edit:(item:SavedQuestion)=>void;remove:(item:SavedQuestion)=>void}>;
+const Item=memo(({item,inAnswer,open,asking,blocked,actions}:{item:SavedQuestion;inAnswer:boolean;open:boolean;asking:boolean;blocked:boolean;actions:Actions})=>{
  const {id,content:q}=item,answered=q.short!=='',title='lc-q-'+id;
  const removal=asking?<><span>Delete this question for good?</span><button type="button" className="lib-danger" disabled={blocked} onClick={()=>actions.remove(item)}>Delete</button><button type="button" id={'lc-keep-'+id} onClick={()=>actions.ask(id,false)}>Keep it</button></>
   :<button type="button" id={'lc-delete-'+id} disabled={blocked} aria-describedby={title} onClick={()=>actions.ask(id,true)}>Delete</button>;
@@ -35,13 +35,13 @@ const Item=memo(({item,inAnswer,open,longer,asking,blocked,actions}:{item:SavedQ
    {answered?<button type="button" className="lc-show" aria-expanded={open} aria-describedby={title} onClick={()=>actions.show(id)}>{open?'Hide answer':'Show answer'}</button>
     :<button type="button" id={'lc-edit-'+id} className="lc-show" disabled={blocked} aria-describedby={title} onClick={()=>actions.edit(item)}>Add answer</button>}</div>
   {!answered&&<div className="lc-foot"><p className="lib-muted">No answer yet.</p><div className="lib-actions">{removal}</div></div>}
-  {answered&&open&&<div className="lc-answer"><LearningAnswer content={q} longer={longer} title={title} more={()=>actions.more(id)}/>
+  {answered&&open&&<div className="lc-answer"><LearningAnswer content={q}/>
    <div className="lib-actions">{!asking&&<button type="button" id={'lc-edit-'+id} disabled={blocked} aria-describedby={title} onClick={()=>actions.edit(item)}>Edit</button>}{removal}</div></div>}</li>;
 });
 const none:ReadonlySet<string>=new Set();
 export function LearningPage({learning}:{learning:LearningClient}){
  const reading=useSyncExternalStore(learning.reading.subscribe,learning.reading.getSnapshot),{draft,list,notice,done}=useSyncExternalStore(learning.editing.subscribe,learning.editing.getSnapshot),{active,focus:view}=useRouteFocus(),practising=view?.view==='practice';
- const [query,setQuery]=useState(''),[topic,setTopic]=useState<string|null>(null),[open,setOpen]=useState(none),[longer,setLonger]=useState(none),[asking,setAsking]=useState<string|null>(null),[all,setAll]=useState<string|null>(null);
+ const [query,setQuery]=useState(''),[topic,setTopic]=useState<string|null>(null),[open,setOpen]=useState(none),[asking,setAsking]=useState<string|null>(null),[all,setAll]=useState<string|null>(null);
  // Each visit reads again, so a change made on another device is seen.
  useEffect(()=>{if(!active)return;learning.reading.load();return()=>learning.reading.cancel();},[learning,active]);
  useEffect(()=>{
@@ -68,8 +68,7 @@ export function LearningPage({learning}:{learning:LearningClient}){
  // One set of functions for all rows, so that opening one answer draws only that row again.
  const latest=useRef({learning,focus});latest.current={learning,focus};
  const [actions]=useState<Actions>(()=>({
-  show:id=>{setOpen(ids=>toggled(ids,id));setLonger(ids=>toggled(ids,id,false));setAsking(null);},
-  more:id=>setLonger(ids=>toggled(ids,id)),
+  show:id=>{setOpen(ids=>toggled(ids,id));setAsking(null);},
   ask:(id,on)=>{setAsking(on?id:null);latest.current.focus((on?'lc-keep-':'lc-delete-')+id);},
   edit:item=>{setAsking(null);latest.current.learning.edit(item);latest.current.focus(item.content.short?'lc-form-title':'lc-short');},
   remove:item=>latest.current.learning.remove(item)
@@ -90,8 +89,8 @@ export function LearningPage({learning}:{learning:LearningClient}){
    :topics.length>0&&<div className="lib-filter" role="group" aria-label="Filter by topic"><button type="button" aria-pressed={chosen===null} onClick={()=>setTopic(null)}>All {items.length}</button>{topics.map(name=><button key={name} type="button" aria-pressed={chosen===name} onClick={()=>setTopic(name)}>{name} {items.filter(({content})=>content.topic===name).length}</button>)}</div>}
   {locked>0&&<p className="lib-notice" role="alert">{questions(locked)} can’t be opened. {locked===1?'It doesn’t':'They don’t'} open with this site’s current encryption key, or a newer version of the app saved {locked===1?'it':'them'}. Nothing has been deleted.</p>}
   {data.items.length>LEARNING_LIMITS.records*.95&&<p className="lib-notice">{questions(data.items.length)} saved, of the {LEARNING_LIMITS.records.toLocaleString('en-IN')} there is room for.</p>}
-  <div className="lc-count"><span className="lib-muted" id="lc-count" tabIndex={-1} role="status">{questions(found.length)}{filtered&&' found'}</span>{found.some(({item})=>open.has(item.id))&&<button type="button" className="lc-quiet" onClick={()=>{setOpen(none);setLonger(none);setAsking(null);focus('lc-count');}}>Hide all answers</button>}</div>
-  {found.length?<ul className="lc-list">{drawn.map(({item,inAnswer})=><Item key={item.id} item={item} inAnswer={inAnswer} open={open.has(item.id)} longer={longer.has(item.id)} asking={asking===item.id} blocked={busy} actions={actions}/>)}</ul>
+  <div className="lc-count"><span className="lib-muted" id="lc-count" tabIndex={-1} role="status">{questions(found.length)}{filtered&&' found'}</span>{found.some(({item})=>open.has(item.id))&&<button type="button" className="lc-quiet" onClick={()=>{setOpen(none);setAsking(null);focus('lc-count');}}>Hide all answers</button>}</div>
+  {found.length?<ul className="lc-list">{drawn.map(({item,inAnswer})=><Item key={item.id} item={item} inAnswer={inAnswer} open={open.has(item.id)} asking={asking===item.id} blocked={busy} actions={actions}/>)}</ul>
    :<div className="lib-panel"><p className="lib-muted">{items.length?'Nothing matches your search.':'No questions yet.'}</p></div>}
   {drawn.length<found.length&&<div className="lib-actions"><button type="button" onClick={()=>{setAll(here);focus('lc-q-'+found[drawn.length]!.item.id);}}>Show {(found.length-drawn.length).toLocaleString('en-IN')} more</button></div>}
  </div>;

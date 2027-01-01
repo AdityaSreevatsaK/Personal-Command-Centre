@@ -1,6 +1,7 @@
 import {daysBetween,isFullDate,isOutingDate,OUTING_LIMITS,outingContent,parseQuantity,type MoneyRow,type Outing,type OutingAgain,type OutingItem,type OutingKind,type OutingPlace} from '../../../../../packages/shared-core/outings';
 import {addDays} from '../../../../../packages/shared-core/bills';
 import {parseAmount,plural,rupees} from '../bills/bills-model';
+import type {ShownOuting} from '../../offline/outings-waiting';
 // What the Outings page works out from the saved outings, and its form. No request is made here.
 export const KINDS:Readonly<Record<OutingKind,string>>={day:'Day out',trip:'Trip',meal:'Meal',show:'Film or show',visit:'Visit',other:'Other'};
 export const AGAIN:Readonly<Record<OutingAgain,string>>={yes:'Yes',maybe:'Maybe',no:'No'};
@@ -9,8 +10,8 @@ export const SUGGESTED=['Stayed at','Travelled by','Ate at','Booked with','Dista
 // Offered beside a quantity. Any other can be typed.
 export const UNITS=['g','kg','ml','litre','piece','packet','plate','night','hour','km'] as const;
 export const quantityText=({quantity,unit}:Readonly<{quantity:number|string|null;unit:string}>)=>[quantity,unit].filter(Boolean).join(' ');
-export type SavedOuting=OutingItem&Readonly<{content:Outing}>;
-export const isReadable=(item:OutingItem):item is SavedOuting=>item.content!==null;
+export type SavedOuting=ShownOuting&Readonly<{content:Outing}>;
+export const isReadable=(item:ShownOuting):item is SavedOuting=>item.content!==null;
 
 const dates=(options:Intl.DateTimeFormatOptions)=>{const format=new Intl.DateTimeFormat('en-GB',{...options,timeZone:'UTC'});return (date:string)=>format.format(new Date(date+'T00:00:00Z'));};
 export const weekday=dates({weekday:'short'}),longDate=dates({weekday:'short',day:'numeric',month:'short',year:'numeric'});
@@ -87,6 +88,19 @@ export function groupMoney<T extends Pick<MoneyRow,'date'|'paise'>>({date:from,e
  const rank=({date}:T)=>date??'~';
  for(const row of [...rows].sort((a,b)=>rank(a)<rank(b)?-1:rank(a)>rank(b)?1:0)){const at=placed(row.date),group=groups.get(at.key);if(group)group.rows.push(row);else groups.set(at.key,{...at,rows:[row]});}
  return [...groups.values()].map(group=>({...group,total:moneyTotal(group.rows)}));
+}
+
+// Where two versions of one outing differ, in words, so that a person can choose. Of the money only the rows that the other one lacks.
+export type Difference=Readonly<{name:string;mine:string;saved:string}>;
+export function differences(mine:Outing,saved:Outing):readonly Difference[]{
+ const row=(m:MoneyRow)=>[m.date&&longDate(m.date),m.item,quantityText(m),m.paise===null?'amount missing':rupees(m.paise),m.note].filter(Boolean).join(', ');
+ const facts=(e:Outing):Readonly<Record<string,string>>=>({Title:e.title,When:spanText(e),Kind:KINDS[e.kind],With:e.who,'Would do it again':e.again?AGAIN[e.again]:'',Note:e.note,'Places visited':e.places.map(p=>p.name+(p.note?' ('+p.note+')':'')).join('; '),Details:e.details.map(d=>d.label+': '+d.value).join('; ')});
+ const a=facts(mine),b=facts(saved),mineRows=mine.money.map(row),savedRows=saved.money.map(row);
+ const only=(rows:readonly string[],others:readonly string[])=>{const rest=[...others];return rows.filter(text=>{const at=rest.indexOf(text);if(at>=0)rest.splice(at,1);return at<0;}).join('; ');};
+ const found=Object.keys(a).filter(name=>a[name]!==b[name]).map(name=>({name,mine:a[name]!,saved:b[name]!}));
+ if(mineRows.join('\n')===savedRows.join('\n'))return found;
+ const money={name:'Money rows',mine:only(mineRows,savedRows),saved:only(savedRows,mineRows)};
+ return [...found,money.mine||money.saved?money:{name:'Order of the money rows',mine:mineRows.join('; '),saved:savedRows.join('; ')}];
 }
 
 export const missingText=({unknown}:MoneyTotal)=>plural(unknown,'amount')+' missing';

@@ -4,6 +4,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createPrivateRecordBox,MAX_PRIVATE_RECORD_BYTES}=require('../.build/apps/api/src/core/private-records');
 const {createOutingsRoute}=require('../.build/apps/api/src/modules/library/outings-route');
 const {createOutings,draftChanged}=require('../.build/apps/web/src/modules/outings/outings-client'),model=require('../.build/apps/web/src/modules/outings/outings-model');
+const {createOutingsCopy}=require('../.build/apps/web/src/offline/outings-copy'),{withWaiting}=require('../.build/apps/web/src/offline/outings-waiting');
 const {SETTLED_MS}=require('../.build/apps/web/src/core/settle-write'),{ReadError}=require('../.build/apps/web/src/core/scoped-read'),{toastStore}=require('../.build/apps/web/src/core/toast-store');
 const {decodeOutingsPage,isOutingDate,OUTING_LIMITS:LIMITS,OUTINGS_PATH,outingContent}=require('../.build/packages/shared-core/outings');
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8');
@@ -75,15 +76,15 @@ a.equal((await call('POST','',{body:{id:id(1),content:largest}})).status,201);a.
  a.equal((await call('POST','',{body:{id:id(9999),content:base}})).status,409);a.equal((await call('PATCH','/'+id(1),{match:1,body:{content:base}})).status,200,'a full list can still be edited');
 });
 // The page's client over the real route. `lose` drops the answer after the server has worked.
-function tab(t,call,{lose=()=>false,cut={}}={}){
+function tab(t,call,{lose=()=>false,cut={},device,clock=()=>NOW}={}){
  const sent=[];let active=0,most=0;
  const transport=async(url,init={})=>{
   const method=init.method??'GET';sent.push(method+' '+url.slice(OUTINGS_PATH.length));most=Math.max(most,++active);
   const r=await call(method,url.slice(OUTINGS_PATH.length),{match:init.headers?.['If-Match']?.replaceAll('"',''),key:init.headers?.['Idempotency-Key'],body:init.body?JSON.parse(init.body):undefined});await new Promise(done=>setTimeout(done,2));active--;
   if(lose(method,url))throw new TypeError('no answer');return new Response(r.text,{status:r.status,headers:{'Content-Type':'application/json'}});
  };
- const session={verifyFeature:async()=>{if(cut.now)throw new ReadError('unreached');return true;},invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},page=createOutings(session,'tab',transport,()=>NOW);
- t.after(()=>page.reading.cancel());
+ const session={verifyFeature:async()=>{if(cut.now)throw new ReadError('unreached');return true;},invalidate(){},canAccess:()=>true,csrfFor:()=>'c'.repeat(43),subscribe:()=>()=>{}},page=createOutings(session,'tab',transport,clock,device);
+ t.after(()=>{page.dispose();page.reading.cancel();});
  const until=async ready=>{for(let i=0;i<400&&!ready();i++)await new Promise(done=>setTimeout(done,5));a.ok(ready());},edit=()=>page.editing.getSnapshot(),phase=()=>edit().notice.phase;
  return {page,sent,most:()=>most,edit,phase,async load(){page.reading.load();await until(()=>!page.reading.getSnapshot().pending);},settled:()=>until(()=>!['sending','checking'].includes(phase())),
   items:()=>page.reading.getSnapshot().data.items,titles:()=>page.reading.getSnapshot().data.items.map(x=>x.content?.title).sort(),
@@ -242,4 +243,68 @@ test('money rows are grouped by day with what lies before, after or has no date,
  a.deepEqual(model.emptyDays({date:'2026-03',end:null},[]),[]);
  // The days follow what is typed, and a last day that is not after the first is not a trip.
  a.deepEqual([{end:'2026-03-06'},{end:'2026-03-04'},{end:'2026-03-06',precision:'month'},{date:''}].map(change=>model.formSpan({...form,...change})),[{date:'2026-03-04',end:'2026-03-06'},{date:'2026-03-04',end:null},{date:'2026-03',end:null},null]);
+});
+// One device with its database in memory, and as many tabs on it as needed. `there`: whether it has a connection.
+async function offlineDevice(t){
+ const {call,db}=await fixture(t),f={now:NOW,there:false,state:undefined,outings:new Map(),waiting:new Map(),news:new Set()};
+ const change=async decide=>{const {result,wipe,state,outings,put=[],drop=[]}=decide(structuredClone(f.state),structuredClone([...f.waiting.values()]));if(wipe){f.state=undefined;f.outings.clear();}if(outings)f.outings=new Map(outings.map(x=>[x.id,structuredClone(x)]));for(const [place,x] of drop)f[place].delete(x);for(const [place,x] of put)f[place].set(x.id,structuredClone(x));if(state!==undefined)f.state=structuredClone(state);if([...put,...drop].some(([place])=>place==='waiting'))for(const news of f.news)setTimeout(news);return result;};
+ const copy=createOutingsCopy({change,read:async decide=>({result:await change(decide),outings:[...f.outings.values()]}),must:change,bare:async()=>{},destroy:async()=>{}},()=>f.now),owner={profile:'a'.repeat(64),endsAtMs:NOW+28800000};
+ await copy.begin(owner);await copy.save(owner,[]);
+ const port={list:()=>copy.waiting(owner.profile),hold:async x=>(await copy.hold(owner.profile,x)).state,alter:(...x)=>copy.alter(owner.profile,...x),arrived:(...x)=>copy.arrived(owner.profile,...x),watch:news=>{f.news.add(news);return()=>f.news.delete(news);}};
+ const open=({call:over=call,...options}={})=>tab(t,over,{clock:()=>f.now,device:{port,away:()=>!f.there},...options}),until=async ready=>{for(let i=0;i<400&&!await ready();i++)await new Promise(done=>setTimeout(done,5));a.ok(await ready());};
+ const rows=()=>db.prepare('SELECT id,revision,deleted FROM page_record ORDER BY id').all().map(x=>({...x})),saved=async()=>(await call('GET')).data.items.map(x=>[x.content.title,x.revision]);
+ // Pages send by themselves when the browser says that the connection is back. There is no browser here, so a new page does it.
+ return {f,copy,call,open,until,rows,saved,waits:()=>[...f.waiting.values()],empty:()=>until(()=>!f.waiting.size)};
+}
+test('an outing added without a connection is entered once, although a reply is lost and two tabs send it',async t=>{
+ const {f,open,until,rows,saved,waits,empty}=await offlineDevice(t),first=open();first.page.add();await first.write({title:'Hill',money:[{key:0,date:'',item:'Tea',quantity:'2',unit:'cup',amount:'40',note:''}]});
+ a.equal(first.edit().draft,null);a.equal(first.sent.length,0);a.equal(waits().length,1);a.equal(first.page.waiting.getSnapshot()[0].content.money[0].paise,4000);
+ f.there=true;let lost=0;const lose=method=>method==='POST'&&!lost++;const one=open({lose}),two=open({lose});
+ await until(()=>one.sent.concat(two.sent).filter(x=>x==='POST ').length>=2);await empty();
+ a.equal(rows().length,1);a.deepEqual(await saved(),[['Hill',1]]);a.deepEqual([...f.outings.values()].map(x=>[x.content.title,x.revision]),[['Hill',1]],'the copy has it as well');
+});
+test('a change over one that may have arrived waits until that is known, and then replaces it or takes its place',async t=>{
+ for(const came of [true,false]){
+  const {f,call,open,until,rows,saved,waits,empty}=await offlineDevice(t),away=open();away.page.add();await away.write({title:'Hill'});
+  // It went out, and no answer came back.
+  const [w]=waits();if(came)a.equal((await call('POST','',{key:w.key,body:{id:w.id,content:w.content}})).status,201);f.waiting.set(w.id,{...w,sentAtMs:f.now});
+  const next=open();await until(()=>next.page.waiting.getSnapshot().length===1);const [{key}]=waits();next.page.edit({id:w.id,revision:0,content:w.content,waiting:key});await next.write({title:'Hill, long way'});a.equal(waits()[0].earlier.key,key);
+  f.there=true;const sender=open();if(!came){await until(()=>sender.sent.includes('POST /reconcile'));await new Promise(done=>setTimeout(done,30));a.deepEqual(rows(),[]);f.now+=SETTLED_MS;open();}
+  await empty();a.deepEqual(await saved(),[['Hill, long way',came?2:1]]);a.equal(rows().length,1);
+ }
+ // Deleted again before anything was sent: nothing is left to send.
+ const {f,open,until,waits}=await offlineDevice(t),away=open();away.page.add();await away.write({title:'Hill'});const [w]=waits();away.page.remove({id:w.id,revision:0,content:w.content,waiting:w.key});await until(()=>!f.waiting.size);
+});
+test('an outing changed or deleted elsewhere is never overwritten: both versions stay until one is chosen',async t=>{
+ for(const [mine,elsewhere,how,result] of [['edit','edit','mine',[['Mine',3]]],['edit','edit','saved',[['Theirs',2]]],['delete','edit','mine',[]],['edit','delete','mine',[['Mine',1]]],['delete','delete',null,[]]]){
+  const {f,call,open,until,saved,waits,empty}=await offlineDevice(t),content=outing('Hill','2026-03-04'),item={id:id(1),revision:1,content};await call('POST','',{body:{id:id(1),content}});
+  const away=open();if(mine==='edit'){away.page.edit(item);await away.write({title:'Mine'});}else{away.page.remove(item);await until(()=>f.waiting.size);}
+  if(elsewhere==='edit')await call('PATCH','/'+id(1),{match:1,body:{content:{...content,title:'Theirs'}}});else await call('DELETE','/'+id(1),{match:1});
+  f.there=true;const page=open();if(how===null){await empty();a.deepEqual(await saved(),result);continue;}
+  const fresh=()=>{const {data,pending}=page.page.reading.getSnapshot();return data&&!pending&&page.page.waiting.getSnapshot()[0]?.stop==='changed';};await until(fresh);
+  a.deepEqual(await saved(),elsewhere==='edit'?[['Theirs',2]]:[]);a.equal(waits()[0].content?.title??null,mine==='edit'?'Mine':null);
+  page.page.decide(page.page.waiting.getSnapshot()[0],how);await empty();await until(async()=>JSON.stringify(await saved())===JSON.stringify(result));
+ }
+});
+test('a waiting change that another tab sends stays on screen until the saved outings are read, and typing over it makes no second outing',async t=>{
+ for(const kind of ['add','edit']){
+  const {f,call,open,until,saved,empty}=await offlineDevice(t),content=outing('Hill','2026-03-04');if(kind==='edit')await call('POST','',{body:{id:id(1),content}});
+  const away=open();if(kind==='add'){away.page.add();await away.write({title:'Mine'});}else{away.page.edit({id:id(1),revision:1,content});await away.write({title:'Mine'});}
+  // This tab has read the outings and shows the change. Another one sends it, and the next read is slow.
+  f.there=true;let hold=false,free;const gate=new Promise(done=>{free=done;}),slow=async(...x)=>{const answer=await call(...x);if(hold&&x[0]==='GET')await gate;return answer;};
+  f.there=false;const tab=open({call:slow});await until(()=>tab.page.waiting.getSnapshot().length===1);f.there=true;await tab.load();f.there=false;
+  const shown=()=>withWaiting(tab.items(),[...tab.page.waiting.getSnapshot(),...tab.page.leaving.getSnapshot()]).map(x=>x.content.title);a.deepEqual(shown(),['Mine']);
+  const [item]=withWaiting(tab.items(),tab.page.waiting.getSnapshot());tab.page.edit(item);tab.page.change({...tab.edit().draft.form,title:'Mine, longer'});
+  hold=true;f.there=true;open();await empty();await until(()=>!tab.page.waiting.getSnapshot().length);a.deepEqual(shown(),['Mine']);
+  const before=tab.edit().draft.id;tab.page.keepTyped(null);a.equal(tab.edit().draft.id,before,'no new id before the read');
+  free();await until(()=>!tab.page.leaving.getSnapshot().length);a.deepEqual(shown(),['Mine']);
+  const [now]=tab.items();a.equal(now.revision,kind==='add'?1:2);tab.page.keepTyped(now);await tab.write({title:'Mine, longer'});a.deepEqual(await saved(),[['Mine, longer',now.revision+1]]);
+ }
+});
+test('an outing added with a lost reply, changed elsewhere and deleted here is not dropped without a word',async t=>{
+ const {f,call,open,until,saved,waits,empty}=await offlineDevice(t),away=open();away.page.add();await away.write({title:'Hill'});
+ const [w]=waits();await call('POST','',{key:w.key,body:{id:w.id,content:w.content}});f.waiting.set(w.id,{...w,sentAtMs:f.now});await call('PATCH','/'+w.id,{match:1,body:{content:{...w.content,title:'Theirs'}}});
+ const here=open();await until(()=>here.page.waiting.getSnapshot().length===1);here.page.remove({id:w.id,revision:0,content:w.content,waiting:w.key});await until(()=>waits()[0]?.earlier);
+ f.now+=SETTLED_MS;f.there=true;const tab=open();await until(()=>{const [mine]=tab.page.waiting.getSnapshot();return mine?.stop==='changed'&&tab.page.canChoose(mine);});
+ a.deepEqual(await saved(),[['Theirs',2]]);tab.page.decide(tab.page.waiting.getSnapshot()[0],'mine');await empty();a.deepEqual(await saved(),[]);
 });
