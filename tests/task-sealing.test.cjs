@@ -84,8 +84,14 @@ test('a missing or wrong key refuses a save before anything is reserved and neve
  }
  f.db.exec('DROP TABLE task_sealing');await refused(none,add);
  a.equal((await right(...tick)).status,200);a.deepEqual(await titles(right),['zebra plain','zebra sealed']);
- // The key is lost for good: the command in the way-back guide frees the planner and keeps the dates.
- const guide=fs.readFileSync(path.join(__dirname,'../docs/operations/BACKUP-WAY-BACK.md'),'utf8'),[,lost]=/--command "(UPDATE tx_source [^"]+)"/.exec(guide);f.on();f.db.exec(lost);
+});
+// The release branch does not hold this guide, so this runs on master only.
+const GUIDE=path.join(__dirname,'../docs/operations/BACKUP-WAY-BACK.md');
+test('the command of the guide for a lost key frees the planner and keeps the dates',{skip:!fs.existsSync(GUIDE)&&'the guide is not on this branch'},async t=>{
+ const f=await fixture(t),right=f.planner(f.right),wrong=f.planner(f.wrong);
+ const plain=(await right('POST','tasks',{body:form('plain')})).data;a.equal((await right('PATCH','tasks/'+plain.id,{match:1,body:{op:'complete'}})).status,200);
+ f.on();const sealed=(await right('POST','tasks',{body:form('sealed')})).data;a.equal((await wrong('GET','tasks?limit=25')).status,503);
+ const [,lost]=/--command "(UPDATE tx_source [^"]+)"/.exec(fs.readFileSync(GUIDE,'utf8'));f.db.exec(lost);
  a.deepEqual((await wrong('GET','tasks?limit=25')).data.items.map(x=>[x.title,x.due,x.status]).sort(),[['Text lost',due,'open'],['zebra plain',due,'complete']]);
  a.equal((await wrong('POST','tasks',{body:form('new')})).status,201);a.equal((await wrong('PATCH','tasks/'+sealed.id,{match:1,body:{op:'complete'}})).status,200);
 });
