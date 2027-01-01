@@ -2,6 +2,7 @@ const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('no
 const {startOfflineWorker}=require('../.build/apps/web/src/offline/worker-core');
 const {OFFLINE_REMOVAL,OFFLINE_HEADER,OFFLINE_WITH_COPY,OFFLINE_WORKER_PATH,DEVICE_COPY}=require('../.build/packages/shared-core/offline-app');
 const {createOutingsCopy,KEEP_MS}=require('../.build/apps/web/src/offline/outings-copy'),{browserStore}=require('../.build/apps/web/src/offline/copy-store');
+const {expensesPort}=require('../.build/apps/web/src/offline/expenses-copy'),{added,without}=require('../.build/apps/web/src/offline/expenses-waiting');
 const {createApplicationEntry}=require('../.build/apps/api/src/core/application-entry');
 const origin='https://app.invalid',sha=x=>createHash('sha256').update(x).digest('hex'),script='console.log(1)',page='<html data-offline>';
 const release={version:'new',page,files:{'/assets/index-AAAAAAAA.js':sha(script)}};
@@ -59,7 +60,7 @@ test('the worker has the copy of the outings looked at after a refusal, and remo
 // The browser's database in memory: one record about the copy, and the outings.
 function device({server=()=>{throw Error('offline');}}={}){
  const f={state:undefined,outings:[],waiting:new Map(),now:1e12,broken:false,full:false,destroyed:0,server};
- const change=async decide=>{if(f.broken)throw Error('storage');const step=decide(structuredClone(f.state),structuredClone([...f.waiting.values()]));if(f.full&&step.state)throw new DOMException('full','QuotaExceededError');const {result,wipe,state,outings,put=[],drop=[]}=step;for(const [,id] of drop)f.waiting.delete(id);for(const [,x] of put)f.waiting.set(x.id,structuredClone(x));if(wipe){f.state=undefined;f.outings=[];}if(outings)f.outings=structuredClone(outings);if(state!==undefined)f.state=structuredClone(state);return result;};
+ const change=async decide=>{if(f.broken)throw Error('storage');const step=decide(structuredClone(f.state),structuredClone([...f.waiting.values()]),structuredClone(f.expenses));if(f.full&&step.state)throw new DOMException('full','QuotaExceededError');const {result,wipe,state,expenses,outings,put=[],drop=[]}=step;for(const [,id] of drop)f.waiting.delete(id);for(const [,x] of put)f.waiting.set(x.id,structuredClone(x));if(wipe){f.state=f.expenses=undefined;f.outings=[];}if(expenses!==undefined)f.expenses=structuredClone(expenses);if(outings)f.outings=structuredClone(outings);if(state!==undefined)f.state=structuredClone(state);return result;};
  f.copy=createOutingsCopy({change,must:change,bare:async()=>{if(f.broken)throw Error('storage');f.state=undefined;f.outings=[];},read:async decide=>({result:await change(decide),outings:structuredClone(f.outings)}),destroy:async()=>{f.destroyed++;f.broken=false;f.state=undefined;f.outings=[];f.waiting.clear();}},()=>f.now,async()=>f.server());
  return f;
 }
@@ -104,7 +105,22 @@ test('changes that wait are hidden, not lost, when the copy is cleared, and only
  const back={...one,endsAtMs:two.endsAtMs+HOURS};await f.copy.begin(back);a.deepEqual(await mine(f,one),['k5']);
  await f.copy.clear(back.endsAtMs,one.profile);a.equal(f.waiting.size,0);a.equal((await f.copy.hold(one.profile,change(8))).state,'closed','nothing waits after a sign-out');
  // 30 days, and a session that was revoked: the copy goes and they can't be read, until a sign-in.
- for(const end of [async g=>{g.now+=KEEP_MS+1;},async g=>{await g.copy.judge();}]){const g=await waits({server:says(401)});await end(g);a.equal(await held(g),null);a.deepEqual(await g.copy.glance(),{savedAtMs:null,waiting:1});a.equal((await g.copy.hold(one.profile,change(6))).state,'closed');await g.copy.begin({...one,endsAtMs:g.now+9*HOURS});a.deepEqual(await mine(g,one),['k5']);}
+ for(const end of [async g=>{g.now+=KEEP_MS+1;},async g=>{await g.copy.judge();}]){const g=await waits({server:says(401)});await end(g);a.equal(await held(g),null);a.deepEqual(await g.copy.glance(),{savedAtMs:null,waiting:1,spentAtMs:null,spending:0});a.equal((await g.copy.hold(one.profile,change(6))).state,'closed');await g.copy.begin({...one,endsAtMs:g.now+9*HOURS});a.deepEqual(await mine(g,one),['k5']);}
+});
+test('expenses lie beside the outings: each counts and sends only its own, and both end with the sign-out, the 30 days and another profile',async()=>{
+ const spend=(id,paise)=>({id,date:'2001-09-09',time:'',paise,place:'',category:'gro',type:'need',method:'upi',note:''}),queued=(key,now)=>({key,id:now.id,was:null,now,tried:null}),january=[{id:'20010900-0000-4000-8000-000000000000',revision:3,atMs:1e12,content:{v:1,month:'2001-09',entries:[]}}];
+ const fill=async()=>{const f=await filled(),port=expensesPort(f.copy,one.profile,one.endsAtMs);await f.copy.hold(one.profile,{id:uuid(5),key:'k5',base:null,content:outing(5).content,over:null});a.deepEqual((await port.change(added([queued('e1',spend('tea',100)),queued('e2',spend('bus',200))]),january)).map(c=>c.key),['e1','e2']);return {...f,f,port};};
+ const {f,port}=await fill(),outings=async()=>(await f.copy.waiting(one.profile)).map(w=>w.key),glance=()=>f.copy.glance();
+ a.deepEqual(await glance(),{savedAtMs:1e12,waiting:1,spentAtMs:1e12,spending:2});a.deepEqual(await outings(),['k5']);
+ // Saving either copy leaves the other and everything that waits. An old session's tab writes no copy.
+ await f.copy.save(one,[outing(2)]);a.equal((await port.copy()).items[0].revision,3);await expensesPort(f.copy,one.profile,1).change(q=>q,[{...january[0],revision:9}]);a.equal((await port.copy()).items[0].revision,3);
+ // One that is sent goes alone. A damaged one is neither shown nor lost.
+ f.waiting.set('odd',{v:1,kind:'expense',id:'odd',profile:one.profile,n:0,change:{id:'x',was:null,now:{...spend('x',1),date:'2001-02-31'}},tried:null});a.deepEqual((await port.change(without(new Set(['e1'])),null)).map(c=>c.key),['e2']);a.equal(f.waiting.size,3);a.deepEqual(await held(f),['Synthetic 2']);
+ // Somebody else sees nothing of it. The same person gets it back.
+ await f.copy.begin(two);const theirs=expensesPort(f.copy,two.profile,two.endsAtMs);a.equal(await theirs.copy(),null);a.deepEqual(await theirs.change(q=>q,null),[]);a.equal((await glance()).spending,0);a.equal(await port.change(added([queued('e3',spend('cab',1))]),null),null,'nothing new is kept for the one before');
+ const back={...one,endsAtMs:two.endsAtMs+HOURS};await f.copy.begin(back);a.deepEqual((await port.change(q=>q,null)).map(c=>c.key),['e2']);a.deepEqual(await outings(),['k5']);a.equal(await port.copy(),null);
+ await f.copy.clear(back.endsAtMs,one.profile);a.equal(f.waiting.size,0);a.equal(f.expenses,undefined);a.equal(await port.change(added([queued('e4',spend('cab',1))]),null),null);
+ const late=await fill();late.f.now+=KEEP_MS+1;a.equal(await late.port.copy(),null);a.deepEqual(await late.f.copy.glance(),{savedAtMs:null,waiting:1,spentAtMs:null,spending:2});await late.f.copy.begin({...one,endsAtMs:late.f.now+HOURS});a.equal((await late.port.change(q=>q,null)).length,2);
 });
 test('damaged or newer records are counted and the others open; storage that fails means no copy',async()=>{
  const f=await filled();f.outings=[outing(1),{...outing(2),content:{v:99}},{...outing(3),revision:'x'},{id:7},null];

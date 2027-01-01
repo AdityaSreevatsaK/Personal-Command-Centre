@@ -52,6 +52,7 @@
 .ex-when{display:grid;grid-template-columns:minmax(0,1fr) 55px}.ex-when .time-choices{cursor:auto}.ex-comma{font-style:normal}.ex-time{white-space:nowrap}
 .ex-box .ex-c-tool{white-space:nowrap;text-align:right}.pcc-workspace .ex button.ex-x{display:inline-grid;place-items:center;width:32px;min-height:32px;padding:0;border:0;background-color:transparent;color:var(--subtext);vertical-align:middle}.ex-x svg{width:17px;height:17px}
 .ex-mark{color:var(--subtext);font-weight:700}.ex-mark[data-mark=saved]{color:var(--level-good);animation:ex-mark 4s ease-in forwards}@keyframes ex-mark{0%,70%{opacity:1}to{opacity:0}}
+.ex-clock{vertical-align:-3px;color:var(--ex-ochre)}.ex-kept{display:block}.ex-kept p{margin:0}.ex-kept ul{display:grid;gap:8px;margin:10px 0 0;padding:0;list-style:none}.ex-kept li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .ex-box .ex-why>td{padding:6px 8px;background:color-mix(in srgb,var(--warm) 9%,var(--surface));font-size:13.5px}.ex-why b{color:var(--warm)}.pcc-workspace .ex .ex-why button{margin-left:8px}
 .pcc-workspace .ex button.ex-earlier{justify-self:stretch}
 
