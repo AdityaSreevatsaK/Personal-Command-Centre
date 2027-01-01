@@ -21,8 +21,8 @@ const stop=({run}:Actions,b:Bill)=>run(doc=>setAside(doc,b.id,'cancelled'),()=>'
 function Tile({date}:{date:string}){return <span className="home-date-tile bill-tile" aria-hidden="true"><b>{dayOnly(date)}</b>{monthOnly(date)}</span>;}
 
 function PayForm({bill,actions,onClose}:{bill:Bill;actions:Actions;onClose:()=>void}){
- const known=expected(bill),average=estimate(bill),id='pay-'+bill.id,[value,setValue]=useState(known===null?'':typedAmount(known)),[error,setError]=useState<string>(),[slip,setSlip]=useState<Slip|null>(null);
- useUnsavedText(value,known===null?'':typedAmount(known));
+ const known=expected(bill),average=estimate(bill),id='pay-'+bill.id,[opened]=useState(known===null?'':typedAmount(known)),[value,setValue]=useState(opened),[error,setError]=useState<string>(),[slip,setSlip]=useState<Slip|null>(null);
+ useUnsavedText(value,opened);
  const hint=bill.amount!==null?'Usually '+rupees(bill.amount)+'.':average?'Filled with the average of the last '+plural(average.from,'payment')+'. Change it to the real amount.':'The first payment starts the estimate.';
  const save=(sure:boolean)=>{
   const paise=parseAmount(value);

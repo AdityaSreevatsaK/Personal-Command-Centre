@@ -5,10 +5,11 @@ const {DatabaseSync}=require('node:sqlite');
 const {deriveOwnerPrincipal}=require('../.build/apps/api/src/security/session-guard');
 const {createOwnerPrimaryProductivity,parseOwnerPrimaryPolicy,ownerPrimaryCursorKey}=require('../.build/apps/api/src/core/owner-primary-productivity');
 const {controllerLegacyClientPath}=require('../.build/packages/shared-core/controller-routes');
-const {readNewer}=require('../.build/apps/web/src/modules/productivity/client');
+const {readNewer,createProductivityClient,createProductivityDispatch}=require('../.build/apps/web/src/modules/productivity/client');
 const {createScopedProductivityWrite,WriteRefused}=require('../.build/apps/web/src/core/scoped-write');
 const {createHomeProductivityClient}=require('../.build/apps/web/src/modules/productivity/quick-add');
 const {createHomeTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions');
+const {prepareImport,executeImport,rollbackImport}=require('../.build/apps/web/src/modules/productivity/migration');
 const {lookUpSave,createAddKeys}=require('../.build/apps/web/src/modules/productivity/save-lookup');
 const {clashText,rebaseForm}=require('../.build/apps/web/src/modules/productivity/task-moves');
 const {quickWaits}=require('./quick-waits.cjs');
@@ -42,7 +43,7 @@ async function fixture(t){
  const task=async title=>get((await other.create('task',{title,due:DUE,priority:'normal',category:null})).id);
  const read=async path=>{const r=await handler.read(new Request(origin+'/api/v1/productivity/'+path),context(),'fixture-correlation');return {status:r.status,data:(await r.json()).data};};
  const lookUp=async(operation,key)=>(await handler.reconcile(new Request(origin+'/api/v1/productivity/reconcile',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key,'X-PCC-Productivity-Operation':operation}}),context(),'fixture-correlation')).status;
- return {db,net,other,get,task,read,lookUp,mine:createHomeTaskActions(feature,'mine',transport)};
+ return {db,net,transport,other,get,task,read,lookUp,mine:createHomeTaskActions(feature,'mine',transport)};
 }
 test('a change someone else got in front of is refused by the server, is named as a clash and can be made again at once',async t=>{
  const {net,other,get,task,mine}=await fixture(t),opened=await task('Sample');
@@ -243,4 +244,21 @@ test('the limit of 200 counts what exists: deleted items make room, and nothing 
  a.equal((await other.change(last,{op:'complete'})).revision,2,'an existing item can still change');a.equal((await read('getDailyPriorities')).status,200);
  await other.remove({...last,revision:2});await restore();await a.rejects(other.create('task',plain('Too many')),{reason:'full'});
  a.equal(db.prepare("SELECT COUNT(*) n FROM tx_source WHERE json_extract(payload,'$.deleted')=0").get().n,200);a.equal((await other.create('goal',plain('Another kind'))).revision,1);
+});
+test('a planner that fills part-way through an import leaves the rollback open, and every other failure still closes changes',async t=>{
+ const {db,transport,other}=await fixture(t),stamp=new Date(Date.now()-60000).toISOString(),rows=n=>Array.from({length:n},(_,i)=>({kind:'task',title:'Import '+i,due:null,priority:'normal',category:null}));
+ for(let i=0;i<198;i++){const id='seed-'+String(i).padStart(3,'0'),key=JSON.stringify([owner,'task',id]);
+  db.prepare('INSERT INTO tx_source VALUES(?,?,?,?,?,?,?)').run(key,owner,'task',id,1,null,JSON.stringify({ownerScope:owner,id,kind:'task',title:id,due:null,priority:'normal',category:null,status:'complete',deleted:false,revision:1,createdAt:stamp,updatedAt:stamp,generation:null,milestones:[]}));
+  db.prepare('INSERT INTO tx_retention VALUES(?,?,?,?,?)').run(key,owner,recipient,3,1);}
+ const gate={enabled:true,migration:true},real=createScopedProductivityWrite({verify:async()=>true,csrf:()=>csrf,invalidate(){}},transport);let write=real,sent=0;
+ const batch=createProductivityClient(()=>gate.enabled?csrf:'',createProductivityDispatch({read:transport,write:(...x)=>write(...x),check:async()=>({writable:true,migration:true}),current:()=>gate,deny:()=>{gate.enabled=gate.migration=false;},loseMigration:()=>{gate.migration=false;}},true));
+ // Another device takes the last place between the two records.
+ write=async(...x)=>{if(++sent===2)await other.create('task',plain('Theirs'));return real(...x);};
+ const result=await executeImport(batch,await prepareImport(batch,rows(2),signal),signal);
+ a.deepEqual([result.status,result.confirmed.length,result.attempted,gate],['full',1,2,{enabled:true,migration:true}]);
+ a.equal((await rollbackImport(batch,result,signal)).status,'complete');
+ for(const error of ['changed','blocked','unreached'].map(reason=>new WriteRefused(reason)).concat(Error('lost'))){
+  gate.enabled=gate.migration=true;write=async()=>{throw error;};
+  await a.rejects(batch.create('task',plain('Refused')),error);a.deepEqual(gate,{enabled:false,migration:false},error.reason??'unknown');
+ }
 });

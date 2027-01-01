@@ -41,7 +41,8 @@ function LogForm({client,write,data,today,start,date,setDate,onDay,onDone}:LogPr
  const field=useOpeningFocus<HTMLInputElement>(),save=useCheckedSave(client,write,onDone),{odd,withdraw,asks}=useOddQuestion(),sugar=sugarOf(tags);
  // Steps replace the day's saved total, so a total that changed since it was shown is shown again before saving.
  const savedSteps=stepsOn(date),[seenSteps,setSeenSteps]=useState(()=>stepsOn(date)),changed=kind==='steps'&&seenSteps!==savedSteps;
- useUnsavedText(kind==='bp'?pressure.some(text=>text.trim()):value.trim()!==''&&!(kind==='steps'&&value===String(savedSteps)),false);
+ // A typed blood pressure is kept while another kind is shown.
+ useUnsavedText(pressure.some(text=>text.trim())||value.trim()!==''&&!(kind==='steps'&&value===String(savedSteps)),false);
  function reading(of:Exclude<Kind,'steps'>):Omit<Sitting,'at'|'tags'>|string{
   if(of==='bp'){const {pair,error}=parsePressure(pressure);return pair?{bp:[pair]}:error;}
   if(of==='weight'){const weightG=parseWeight(value);return weightG===null?'Enter the weight in kilograms, for example 72.4.'+slipHint('weightG',value):{weightG};}
