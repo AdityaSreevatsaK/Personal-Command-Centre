@@ -9,6 +9,7 @@ import {useWorthSaying} from '../../core/use-worth-saying';
 import {workspaceHref} from '../workspace/workspace-navigation';
 import {openBills,type Bills,type BillsNotice} from './bills-client';
 import {activeBills,amountSlip,amountText,checked,cycleText,datesUntil,dayMonth,dayOnly,estimate,expected,followingDates,fullDate,homeLine,keep,listed,METHODS,monthOnly,parseAmount,pay,plural,remind,remove,resume,rupees,setAside,skip,totals,typedAmount,when,type Slip} from './bills-model';
+import {useUnsavedText} from '../../core/use-unsaved-text';
 import {BillFormPanel,described,Field,SlipQuestion} from './BillFormPanel';
 import '../health/wellness.css';
 import './bills.css';
@@ -21,6 +22,7 @@ function Tile({date}:{date:string}){return <span className="home-date-tile bill-
 
 function PayForm({bill,actions,onClose}:{bill:Bill;actions:Actions;onClose:()=>void}){
  const known=expected(bill),average=estimate(bill),id='pay-'+bill.id,[value,setValue]=useState(known===null?'':typedAmount(known)),[error,setError]=useState<string>(),[slip,setSlip]=useState<Slip|null>(null);
+ useUnsavedText(value,known===null?'':typedAmount(known));
  const hint=bill.amount!==null?'Usually '+rupees(bill.amount)+'.':average?'Filled with the average of the last '+plural(average.from,'payment')+'. Change it to the real amount.':'The first payment starts the estimate.';
  const save=(sure:boolean)=>{
   const paise=parseAmount(value);

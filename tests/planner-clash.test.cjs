@@ -10,7 +10,7 @@ const {createScopedProductivityWrite,WriteRefused}=require('../.build/apps/web/s
 const {createHomeProductivityClient}=require('../.build/apps/web/src/modules/productivity/quick-add');
 const {createHomeTaskActions}=require('../.build/apps/web/src/modules/productivity/task-actions');
 const {lookUpSave,createAddKeys}=require('../.build/apps/web/src/modules/productivity/save-lookup');
-const {rebaseForm}=require('../.build/apps/web/src/modules/productivity/task-moves');
+const {clashText,rebaseForm}=require('../.build/apps/web/src/modules/productivity/task-moves');
 const {quickWaits}=require('./quick-waits.cjs');
 const owner='fixture-owner',recipient='fixture-recipient',origin='https://fixture.pages.dev',csrf='synthetic-csrf-012345678901234567890123456789';
 const signal=new AbortController().signal,DUE='2027-01-05T18:29:59.999Z';
@@ -116,6 +116,19 @@ test('typed changes are kept over a newer version, and fields left alone follow 
  const form={title:'Typed',due:DUE,priority:'normal',category:null,repeat:'day/1//'};
  a.deepEqual(rebaseForm(form,opened,{...opened,title:'Theirs',due:null,priority:'high',category:'Home',revision:2,repeat:undefined}),{title:'Typed',due:null,priority:'high',category:'Home'});
  a.deepEqual(rebaseForm({...form,repeat:'day/2//'},opened,{...opened,revision:2}),{...form,repeat:'day/2//'});
+});
+test('a clash says that typed text is still here only while it is, whatever was true when the save was sent',()=>{
+ for(const found of ['newer','unread']){const clash={id:'x',kind:'goal',found};a.match(clashText(clash,true),/What you typed is still here/);a.match(clashText(clash,false),/nothing was overwritten.*make it again\.$/);a.doesNotMatch(clashText(clash,false),/still here/);}
+ a.doesNotMatch(clashText({id:'x',kind:'task',found:'deleted'},true),/still here/);
+});
+test('signing out asks about a form only while it holds something typed, and never once the form has let go',t=>{
+ const {typedOver,holdTab,signOutQuestion}=require('../.build/apps/web/src/core/unsaved-work');
+ const had=globalThis.window,page=globalThis.window=new EventTarget();t.after(()=>{if(had===undefined)delete globalThis.window;else globalThis.window=had;});
+ a.deepEqual([['',''],['  ',''],['Typed',''],[{title:'Same ',due:null},{title:'Same',due:null}],[{title:'Same',due:DUE},{title:'Same',due:null}]].map(x=>typedOver(...x)),[false,false,true,false,true]);
+ // As the workspace asks when Sign out is pressed.
+ const question=()=>signOutQuestion(!page.dispatchEvent(new Event('beforeunload',{cancelable:true})));
+ a.equal(question(),null);const first=holdTab(),second=holdTab();a.equal(question(),'Some text is not saved yet. Sign out and lose it?');
+ first();a.notEqual(question(),null,'the other form still holds');second();a.equal(question(),null);
 });
 // A save that broke off, or is still on its way, while another one is made. The pauses of the
 // settlement run at once. Every trip of the first save can be stopped, or made to wait for the other.

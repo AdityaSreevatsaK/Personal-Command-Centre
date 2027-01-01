@@ -8,6 +8,7 @@ import {blocked,ChangedNotice,ConfirmDelete,useCheckedSave,useOpeningFocus} from
 import {Level} from './WellnessVitals';
 import {EntryForm} from './WellnessEntryForm';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
+import {useUnsavedText} from '../../core/use-unsaved-text';
 import {oddValues,slipHint,type OddField} from './wellness-outliers';
 import './wellness-log.css';
 const KINDS=[{kind:'steps',name:'Steps'},{kind:'weight',name:'Weight'},{kind:'bp',name:'Blood pressure'},{kind:'sugar',name:'Blood sugar'},{kind:'day',name:'Whole day'}] as const;
@@ -40,6 +41,7 @@ function LogForm({client,write,data,today,start,date,setDate,onDay,onDone}:LogPr
  const field=useOpeningFocus<HTMLInputElement>(),save=useCheckedSave(client,write,onDone),{odd,withdraw,asks}=useOddQuestion(),sugar=sugarOf(tags);
  // Steps replace the day's saved total, so a total that changed since it was shown is shown again before saving.
  const savedSteps=stepsOn(date),[seenSteps,setSeenSteps]=useState(()=>stepsOn(date)),changed=kind==='steps'&&seenSteps!==savedSteps;
+ useUnsavedText(kind==='bp'?pressure.some(text=>text.trim()):value.trim()!==''&&!(kind==='steps'&&value===String(savedSteps)),false);
  function reading(of:Exclude<Kind,'steps'>):Omit<Sitting,'at'|'tags'>|string{
   if(of==='bp'){const {pair,error}=parsePressure(pressure);return pair?{bp:[pair]}:error;}
   if(of==='weight'){const weightG=parseWeight(value);return weightG===null?'Enter the weight in kilograms, for example 72.4.'+slipHint('weightG',value):{weightG};}

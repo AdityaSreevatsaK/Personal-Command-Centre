@@ -23,5 +23,5 @@ html:has(.bill-notice:not([data-empty=true])){scroll-padding-top:calc(env(safe-a
 @media(max-width:700px){
  .bill-row{grid-template-columns:52px minmax(0,1fr)}.bill-row>.bill-tile{align-self:start}.wellness .bill-row p.bill-amount{grid-column:2;text-align:left}.bill-row .bill-actions{grid-column:2}
  .bill-row.bill-still{grid-template-columns:minmax(0,1fr)}.bill-still .bill-actions{grid-column:auto}
- .pcc-workspace .bills :is(button,select){min-height:44px}
+ .pcc-workspace .bills :is(button,select),.pcc-workspace .wellness .bill-actions button{min-height:44px}
 }
