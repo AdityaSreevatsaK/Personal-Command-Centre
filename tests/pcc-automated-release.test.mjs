@@ -54,3 +54,14 @@ test('postflight reports exact target denial, unchanged deployment/version or wr
 
 import {subdomainEvidence,safeSubdomainEvidence} from '../scripts/pcc-release-target.mjs';
 test('fixed field evidence never changes disabled scope',()=>{const values={A:undefined,F:false,M:'false',T:true};const p=(x,y)=>({...x==='A'?{}:{enabled:values[x]},...y==='A'?{}:{previews_enabled:values[y]}});for(const x of 'AFMT')for(const y of 'AFMT')for(const z of 'AFMT')for(const w of 'AFMT'){const code=x+y+z+w;a.equal(subdomainEvidence(p(x,y),p(z,w)),code);a.equal(safeSubdomainEvidence(code),code!=='FFFF');a.equal(targetStatus({...evidence,sub:p(x,y),workerInfo:{...workerInfo,subdomain:p(z,w)}},db),code==='FFFF'?'OK':'TARGET_SUBDOMAIN_UNVERIFIED');}a.equal(safeSubdomainEvidence('private fixture value'),false);a.equal(subdomainEvidence(undefined,null),'AAMM');});
+
+import {checkEvidence,pins} from '../scripts/pcc-release-source.mjs';
+test('a release may change only the three package files at the root, and they must equal master',()=>{
+ const h=x=>x.repeat(64),files=['package-lock.json','package.json','reviewed-lock.sha256'];
+ const policy=allowedDelta=>({version:2,base:h('a'),source:h('b'),releaseParent:h('f'),releasePR:1,tree:h('c'),lock:h('d'),allowedDelta});
+ const evidence=delta=>({source:h('0'),parents:[h('f'),h('b')],tree:h('c'),lock:h('d'),controlLock:h('d'),ancestor:true,delta,clean:true,controlClean:true,controlSha:h('e'),expectedControlSha:h('e'),equalPins:Object.fromEntries(pins.map(x=>[x,true]))});
+ a.equal(checkEvidence(policy(files),evidence(files)),true);
+ for(const name of ['apps/web/package.json','apps/web/package-lock.json','package.json.bak','./package.json','/package.json','../package.json','Package.json','package.json/x','npm-shrinkwrap.json','reviewed-lock.sha256.txt','.npmrc'])a.equal(checkEvidence(policy([name]),evidence([name])),false,name);
+ for(const name of files){const e=evidence(files);e.equalPins[name]=false;a.equal(checkEvidence(policy(files),e),false,name);}
+ for(const key of ['lock','controlLock'])a.equal(checkEvidence(policy(files),{...evidence(files),[key]:h('9')}),false,key);
+});
