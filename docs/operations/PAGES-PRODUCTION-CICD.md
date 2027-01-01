@@ -72,6 +72,8 @@ Once the table exists, a gate that does not list 0016 stops every release with a
 
 ## Switching on a second computer
 
+**State on 1 January 2027:** the code is live (release `1500f1ad`, run [53158655872](https://github.com/AdityaSreevatsaK/Taiyou-Home/actions/runs/53158655872)) and 0017 is applied. Step 5 has not been tried on a real second computer.
+
 [0017_remembered_browsers.sql](../../migrations/optional/0017_remembered_browsers.sql) adds one table, needs no new secret and does not change the release stage. It lets the owner give one trusted person's computer access to the whole app with a one-time link; see [a second trusted computer](../security/BOUNDARIES.md#a-second-trusted-computer). The owner runs or approves each step, in this order:
 
 1. Release the code. It is safe before the table exists: Settings shows nothing new, `/join` sets nothing up, and the owner's sign-in never reads the table. The release changes `migrations/`, so its automatic run stops before upload: let that run finish, then dispatch `PCC Pages production deployment` on master once.

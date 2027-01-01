@@ -31,7 +31,7 @@ import {indiaDateKey} from '../../../../../packages/shared-core/daily-overview';
 export type DailyOverviewPort=ResilientRead<HomeSummary>&Readonly<{tasks?:TaskActions;evening?:EveningClose;steps?:ClosingSteps}>;
 export type Destination={id:string;title:string;description:string;icon:HomeIconName};
 // The pages the bar names, in this order. Every other page is in the menu that More opens.
-const BAR=['productivity','google-calendar','notes','bills','outings','health','prompts','learning'];
+const BAR=['productivity','google-calendar','notes','bills','expenses','outings','health','prompts','learning'];
 // Optional: the festival card has a complete layout without a picture.
 export type FestivalPicture=(festival:Festival)=>string|null;
 // Events and festival names stand among the tasks, so the list waits this long for them at most.
