@@ -263,6 +263,8 @@ The sealed text is 1.78 times as long as the picture. For example, 20 exercises 
 
 ## Planner encryption and task email: one activation order
 
+**State on 1 January 2027:** steps 1 and 5 to 7 are done, so the email is on. Only the schema check of step 5 with the owner's own keys is still to be run. Steps 2 to 4 are open, so encryption is off.
+
 Both are off after the release, and **each can be activated without the other**: only encryption is steps 1 to 4, only the email is steps 1 and 5 to 7. The linked sections hold the exact commands. Every approval is for that step alone.
 
 | Step | What happens | Needs the owner's approval |
@@ -437,7 +439,9 @@ To stop, set the variable to anything else. Removing the Pages secret and redepl
 
 Cost: six runs a day, about 186 a month, each billed as one minute if billing applied. Standard runners are free for this public repository, and skipped runs use nothing. GitHub can disable schedules in a public repository after 60 days without repository activity. A run fails when every due feed fails, so that GitHub notifies the owner.
 
-## Task email (not activated)
+## Task email
+
+On since 1 January 2027: 0020 is applied, and the first real email arrived that evening.
 
 [pcc-task-email-schedule.yml](../../.github/workflows/pcc-task-email-schedule.yml) calls `POST /api/v1/scheduler/task-digest` from 07:00 and from 18:00 IST. The email lists the tasks and goals of the homepage's "What’s due?" card: open, of every priority, in the groups Overdue, Today, Tomorrow and Next 7 days by the day in India, soonest first. It names at most 50 and adds "And N more." for the rest. It is sent whenever at least one task or goal is in these groups, also when that is only something due later in the next seven days. When there is none, nothing is sent.
 
@@ -499,4 +503,4 @@ The codes below come with status 503.
 | `EMAIL_UNCONFIRMED` | Sent without a clear answer; not repeated |
 | `DATA_UNAVAILABLE` | D1 could not be read or written, for example 0020 is missing, or a task is sealed and `PCC_PRIVATE_DATA_KEY` is missing, wrong or cannot open it |
 
-Not verified until the first real run: outbound port 465 from this Pages project, and Gmail accepting the app password from Cloudflare addresses (Google may block the sign-in or raise a security alert). Cost: six short runs a day, free on standard runners for this public repository. GitHub can disable schedules after 60 days without repository activity.
+The first real email, on 1 January 2027, proved outbound port 465 from this Pages project and that Gmail accepts the app password from Cloudflare addresses. Google may still block a later sign-in or raise a security alert. Cost: six short runs a day, free on standard runners for this public repository. GitHub can disable schedules after 60 days without repository activity.
