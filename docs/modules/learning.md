@@ -5,7 +5,7 @@ Owner-only page at `/learning`: your own questions and answers to study. Signing
 ## What it does
 
 - A question needs a topic and a question. The short answer can come later: until then the card says "No answer yet". More detail and up to ten sources are optional, and more detail needs a short answer first.
-- Answers stay hidden until "Show answer". "Show more detail" opens the rest, and "Hide all answers" closes everything.
+- Answers stay hidden until "Show answer", which shows the short answer, all the detail and the sources together. "Hide all answers" closes everything.
 - Topics are free text, with those in use offered. The list can be narrowed to one topic, with buttons for up to ten topics and a drop-down list for more.
 - Search covers questions, topics, answers and detail, in the browser. When the words are only in the answer, the card says so without showing it.
 - Text can use the same formatting as Notes, and HTML is shown as typed. A source must be an http or https address. It opens in a new tab.
@@ -19,7 +19,7 @@ Owner-only page at `/learning`: your own questions and answers to study. Signing
 - Every question comes once before any comes again. After the last one, "Shuffle again" starts a new order that does not begin with the question that came last.
 - "Topics" limits practice to one or more topics. Questions already seen do not come again when the choice changes. Questions added or deleted meanwhile are taken into account.
 - A question without an answer says so and offers "Add answer", which leads back to the same question.
-- Keys: Enter shows the answer, then the detail. The right and left arrows go to the next and the previous question.
+- Keys: Enter shows the whole answer, with the detail and the sources. The right and left arrows go to the next and the previous question.
 - Nothing is stored or marked. The round goes on after a look at another page, and is gone when the page is reloaded.
 
 The order is worked out in `apps/web/src/modules/learning/learning-practice.ts`.

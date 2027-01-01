@@ -1,12 +1,13 @@
 import React,{useState,type FormEvent,type KeyboardEvent,type ReactNode} from 'react';
-import {isOutingDate,OUTING_KINDS,OUTING_LIMITS,type OutingAgain,type OutingItem} from '../../../../../packages/shared-core/outings';
+import {isOutingDate,OUTING_KINDS,OUTING_LIMITS,type OutingAgain} from '../../../../../packages/shared-core/outings';
 import {plural} from '../bills/bills-model';
 import {described,Field} from '../bills/BillFormPanel';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {AGAIN,dateText,formDate,formSpan,isAhead,isReadable,KINDS,lengthOf,MONTHS,moveRow,nextKey,readForm,SUGGESTED,withPrecision,type FormErrors,type OutingForm,type Precision} from './outings-model';
 import {Chevron,FIRST,LAST,Problem,type Part} from './OutingFields';
 import {MoneyEditor} from './OutingMoney';
-import {draftChanged,type OutingDraft,type Outings} from './outings-client';
+import type {ShownOuting} from '../../offline/outings-waiting';
+import {draftChanged,isOutdated,type OutingDraft,type Outings} from './outings-client';
 const PRECISIONS:Readonly<Record<Precision,string>>={day:'Exact date',month:'Month and year',year:'Only the year'};
 function Choice({name,value,checked,onChoose,kind,children}:{name:string;value:string;checked:boolean;onChoose:()=>void;kind?:string;children:ReactNode}){
  return <label className="out-choice" data-kind={kind}><input type="radio" name={name} value={value} checked={checked} onChange={onChoose}/><span>{kind&&<i className="out-dot"/>}{children}</span></label>;
@@ -55,11 +56,11 @@ function dateHint({form,base,follows}:OutingDraft,today:string):string{
  return dateText(date)+(follows&&form.precision==='day'&&form.date===base.date?', the same as the last one':isAhead(date,today)?', goes to Coming up':form.precision==='day'?'':', shown without a '+(form.precision==='month'?'day':'month'));
 }
 export type FormView=Readonly<{more:boolean;errors:FormErrors;waiting:boolean}>;
-export function OutingFormPanel({outings,draft,saved,today,busy,off,view,setView,focus}:{outings:Outings;draft:OutingDraft;saved:OutingItem|null;today:string;busy:boolean;off:boolean;view:FormView;setView:(change:Partial<FormView>)=>void;focus:(id:string)=>void}){
+export function OutingFormPanel({outings,draft,saved,today,busy,off,view,setView,focus}:{outings:Outings;draft:OutingDraft;saved:ShownOuting|null;today:string;busy:boolean;off:boolean;view:FormView;setView:(change:Partial<FormView>)=>void;focus:(id:string)=>void}){
  const [discarding,setDiscarding]=useState(false),{form,revision}=draft,{more,errors,waiting}=view,isNew=revision===null&&!saved;
  const set=(change:Partial<OutingForm>)=>{setDiscarding(false);if(errors.size||waiting)setView({errors:new Map(),waiting:false});outings.change({...form,...change});};
  // The saved version is no longer the one this was typed over.
- const changed=revision!==(saved?.revision??null),date=formDate(form),ahead=date!==null&&isAhead(date,today);
+ const changed=isOutdated(draft,saved),date=formDate(form),ahead=date!==null&&isAhead(date,today);
  const save=(another:boolean)=>{
   if(busy||off||changed)return;
   const {outing,errors:found}=readForm(form,today),[first]=found.keys();
