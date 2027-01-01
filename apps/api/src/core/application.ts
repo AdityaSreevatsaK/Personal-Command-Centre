@@ -15,6 +15,7 @@ import {BACKUP_STATUS_PATH} from '../../../../packages/shared-core/backup-status
 import {APP_HEADERS} from '../../../../packages/shared-core/page-headers';
 import {OFFLINE_APP,OFFLINE_HEADER,OFFLINE_WITH_COPY,OFFLINE_WORKER_FILE,OFFLINE_WORKER_PATH,PROFILE_HEADER} from '../../../../packages/shared-core/offline-app';
 import {ICON_PATH} from '../../../../packages/shared-core/link-icons';
+import {TASK_SEALING_PATH} from './task-sealing-route';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
 export type ApplicationContext=Readonly<{principal:Extract<Principal,{kind:'owner'}>;recipientScope:string;authorityEpoch:number;recoveryEpoch:number;configRevision:number;requestNowMs:number;scopeExpiresAtMs:number;displayName?:string}>;
 export type ModuleHandler=(request:Request,context:ApplicationContext,correlationId:string)=>Promise<Response>;
@@ -85,7 +86,7 @@ export function featureFor(path:string):FeatureId|null{
  if(path===CONTROLLER_OPERATIONS.getApplications.path||launcher(path))return 'gateway';
  if(['/api/v1/finance/ledger','/api/v1/finance/write-status','/api/v1/finance/commands','/api/v1/finance/reconcile'].includes(path))return 'finance';
  if(path==='/api/v1/intelligence/v2'||path==='/api/v1/intelligence/calendar'||path.startsWith(NEWS_IMAGE_PATH))return 'intelligence';
- if(path==='/api/v1/productivity/write-status'||path==='/api/v1/productivity/reconcile')return 'productivity';
+ if(path==='/api/v1/productivity/write-status'||path==='/api/v1/productivity/reconcile'||path===TASK_SEALING_PATH)return 'productivity';
  // One part longer than any other address, so the general rule below does not know it.
  if(/^\/api\/v1\/health\/wellness\/[A-Za-z0-9_-]{1,60}\/workouts\/pictures\/[0-9a-f-]{36}$/.test(path))return 'health';
  const m=/^\/api\/v1\/([a-z]+)(?:\/[A-Za-z0-9_-]{1,128}){0,4}$/.exec(path);
@@ -263,7 +264,7 @@ export function createApplication(ports:ApplicationPorts){
     }
     if(path.startsWith(NEWS_IMAGE_PATH)){if(request.method!=='GET')return method('GET');const response=await p.read(request,ctx,id);return !current(ctx,clock())?fail('UNAVAILABLE',id):response.status===200?secureNewsImage(response):secure(response);}
     if(request.method==='GET'){const response=await p.read(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);}
-    const root=path.split('/')[3]!,allowed=path==='/api/v1/intelligence/v2'&&p.mutate?['POST']:p.mutate&&Object.hasOwn(writes,root)?writes[root]!:[];
+    const root=path.split('/')[3]!,allowed=(path==='/api/v1/intelligence/v2'||path===TASK_SEALING_PATH)&&p.mutate?['POST']:p.mutate&&Object.hasOwn(writes,root)?writes[root]!:[];
     if(!p.mutate||!allowed.includes(request.method))return method(['GET',...allowed].join(', '));
     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
    }

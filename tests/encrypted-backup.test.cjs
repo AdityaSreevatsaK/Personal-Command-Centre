@@ -3,7 +3,7 @@ const {spawnSync}=require('node:child_process'),{DatabaseSync}=require('node:sql
 const {createPagesApplication}=require('../.build/apps/api/src/pages-entry');
 const {createBackupStatus,expiredDays}=require('../.build/apps/api/src/modules/backup/backup-run');
 const {EMPTIED_TABLES}=require('../.build/apps/api/src/modules/backup/export'),{MIN_SEALED_LENGTH}=require('../.build/apps/api/src/modules/backup/seal');
-const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records');
+const {createPrivateRecordBox}=require('../.build/apps/api/src/core/private-records'),{sealTask}=require('../.build/apps/api/src/core/task-content');
 const {decodeBackupStatus}=require('../.build/packages/shared-core/backup-status');
 const {backupLine}=require('../.build/apps/web/src/modules/backup/backup-client');
 const origin='https://fixture-pcc.pages.dev',dataset='sample-owner/sample-store',night=Date.parse('2027-01-31T20:47:00Z');
@@ -25,6 +25,9 @@ async function database(box){
  db.prepare("INSERT INTO tx_source VALUES('sample-key','sample','task','one',1,0,?)").run(JSON.stringify({title:'Zebra "crossing" \\ ಕನ್ನಡ 🎉\n'}));
  db.prepare("INSERT INTO private_record VALUES('sample','note','one',1,5,6,0,'write-one',?)").run(await box.seal({owner:'sample',kind:'note',id:'one',revision:1},{title:'Sealed zebra'}));
  db.exec("INSERT INTO private_record VALUES('sample','note','two',2,5,6,1,'write-two',NULL)");
+ // Planner encryption and the task email.
+ db.prepare("INSERT INTO tx_source VALUES('sealed-key','sample','task','two',1,0,?)").run(await sealTask({ownerScope:'sample',kind:'task',id:'two',revision:1,title:'Sealed zebra',category:null,milestones:[],deleted:false},box));
+ db.exec("INSERT INTO task_sealing VALUES(1);INSERT INTO pcc_task_email_slot VALUES('2027-01-31-18',1800000000000)");
  // A large row id in the last table, and a trigger whose name sorts before its view.
  db.exec('CREATE TABLE zz_sample(id INTEGER PRIMARY KEY,value);INSERT INTO zz_sample VALUES(9007199254740993,1.5);CREATE VIEW zz_view AS SELECT id FROM zz_sample;CREATE TRIGGER aa_view INSTEAD OF INSERT ON zz_view BEGIN SELECT 1; END');
  return db;
@@ -83,7 +86,7 @@ test('a backup made by the app restores to the same database, sealed records inc
  // 256 KiB steps plus a 16-byte tag, whatever is inside.
  a.equal((Buffer.from(sealed.split('.')[3],'base64url').length)%(256*1024),0);
  fs.writeFileSync(f.file('2027-02-01.jwe'),sealed);const out=f.restore('2027-02-01.jwe','restored.sqlite');a.equal(out.status,0,out.stderr);a.equal(out.stderr,'','no notice of Node that the guide does not describe');a.match(out.stdout,/^PCC_BACKUP_RESTORED made=2027-02-01T02:17:00\+05:30 tables=\d+ rows=\d+\nWARNING: the new file is NOT encrypted\./);
- a.match(spawnSync(process.execPath,[path.join(__dirname,'../scripts/pcc-backup-way-back.mjs'),'read',f.file('restored.sqlite'),f.file('readable.json')],{encoding:'utf8',input:''}).stdout,/^PCC_WAY_BACK_READ made=2027-02-01T02:17:00\+05:30 opened=0 not_opened=3 /);
+ a.match(spawnSync(process.execPath,[path.join(__dirname,'../scripts/pcc-backup-way-back.mjs'),'read',f.file('restored.sqlite'),f.file('readable.json')],{encoding:'utf8',input:''}).stdout,/^PCC_WAY_BACK_READ made=2027-02-01T02:17:00\+05:30 opened=0 not_opened=4 /);
  const copy=new DatabaseSync(f.file('restored.sqlite'));a.deepEqual(schema(copy),schema(f.db));
  for(const {name,type} of schema(f.db))if(type==='table'){
   const rows=db=>{const q=db.prepare('SELECT * FROM "'+name+'"');q.setReadBigInts(true);return q.all();};
