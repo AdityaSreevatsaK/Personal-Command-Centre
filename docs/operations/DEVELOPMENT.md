@@ -4,7 +4,7 @@ Start with [AGENTS](../../AGENTS.md) and the dated [project state](../PROJECT-ST
 
 ## Dependencies and local checks
 
-The inspected package.json pins Node 22.24.0, React/React DOM 19.3.1, TypeScript 5.8.3, Vite 8.4.2 and Wrangler 4.173.1. It includes reviewed Undici overrides; re-evaluate their provenance/advisories on dependency change, never silently relax them. Current lock and reviewed-lock.sha256 are authoritative; versions here are explanatory.
+The inspected package.json pins Node 22.24.0, React/React DOM 19.3.1, TypeScript 5.8.3, Vite 8.4.2 and Wrangler 4.173.1. It includes reviewed Undici and ws overrides; re-evaluate their provenance/advisories on dependency change, never silently relax them. Current lock and reviewed-lock.sha256 are authoritative; versions here are explanatory.
 
 ```sh
 sha256sum -c reviewed-lock.sha256
