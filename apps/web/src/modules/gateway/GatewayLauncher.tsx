@@ -14,6 +14,7 @@ import {IMPORT_UNDONE} from './migration';
 import type {GatewayMutation,MutationResult} from './directory-controller';
 import './gateway.css';
 import {showToast} from '../../core/toast-store';
+import {useUnsavedText} from '../../core/use-unsaved-text';
 // Integration supplies an authorised complete bounded snapshot and mutation adapter.
 // No default links, network requests, browser storage, or production route here.
 type Persistent=Readonly<{state:PersistentSnapshot;submit:(command:PersistentCommand)=>Promise<void>}>;
@@ -37,6 +38,9 @@ function ReadyLauncher({directory,mutate,writeBlocked,persistent,importReady,rol
  const [query,setQuery]=useState('');const [category,setCategory]=useState(emptyCategory);const [link,setLink]=useState(emptyLink);
  const [editingCategory,setEditingCategory]=useState<Category|null>(null);const [editingLink,setEditingLink]=useState<Link|null>(null);
  const [editor,setEditor]=useState<'category'|'link'|null>(null);
+ // A new one counts once it has a name or an address: its category and place are filled in already.
+ const typedLink=({label,url,categoryId,order}:typeof link)=>editingLink?[label,url,categoryId,order]:[label,url],typedCategory=({label,order}:typeof category)=>editingCategory?[label,order]:[label];
+ useUnsavedText(editor==='link'?typedLink(link):editor==='category'?typedCategory(category):null,editor==='link'?typedLink(editingLink??emptyLink):editor==='category'?typedCategory(editingCategory??emptyCategory):null);
  const [sort,setSort]=useState<'saved'|'name'>('name');
  // The name of the save under way, so only the button that was pressed says so. The refs stop a second press
  // that arrives before the buttons are redrawn.

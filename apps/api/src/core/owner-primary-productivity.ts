@@ -219,7 +219,8 @@ export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Polic
    }
   }
   if(remaining.size)return null;
-  if(!guard.accept(await db.batch([...guard.statements]))||!await fresh(r,c))return null;
+  // As in released(): two independent proofs after the last page, so they run together.
+  const [last,same]=await Promise.all([db.batch([...guard.statements]),fresh(r,c)]);if(!guard.accept(last)||!same)return null;
   const now=clock();return !r.signal.aborted&&Number.isSafeInteger(now)&&now>=c.requestNowMs&&now<c.scopeExpiresAtMs?{items,now}:null;
  }
  const reminders:ModuleHandler=async(r,c,id)=>{try{

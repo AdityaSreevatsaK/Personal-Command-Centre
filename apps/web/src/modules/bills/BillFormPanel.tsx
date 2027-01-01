@@ -3,6 +3,7 @@ import {BILL_LIMITS,type Bill,type BillMethod,type BillUnit} from '../../../../.
 import {asksEvery,billSlips,CATEGORIES,CYCLES,FIELD_ORDER,followingDates,formOf,fullDate,listed,METHODS,newForm,offersLastDay,put,readForm,scheduleOf,UNITS,type BillForm,type Cycle,type FormErrors,type Slip} from './bills-model';
 import type {Bills} from './bills-client';
 import {useDeliberate} from '../health/OddQuestion';
+import {useUnsavedText} from '../../core/use-unsaved-text';
 export function Field({id,label,error,hint,children}:{id:string;label:string;error?:string|undefined;hint?:string|undefined;children:ReactNode}){
  return <label htmlFor={id}>{label}{children}{hint&&<small id={id+'-hint'}>{hint}</small>}{error&&<span className="bill-error" id={id+'-error'}>{error}</span>}</label>;
 }
@@ -17,6 +18,7 @@ const choices=<K extends string>(items:Readonly<Record<K,string>>)=>(Object.keys
 export function BillFormPanel({bills,change,base,blocked,onDone,onFocus}:{bills:Bills;change:Bills['change'];base:Bill|null;blocked:boolean;onDone:()=>void;onFocus:(id:string)=>void}){
  // The bill this form was opened from. It changes only when the person chooses the saved values.
  const [opened,setOpened]=useState(base),[id]=useState(()=>base?.id??crypto.randomUUID()),[form,setForm]=useState<BillForm>(()=>base?formOf(base):newForm()),[errors,setErrors]=useState<FormErrors>({}),[slips,setSlips]=useState<readonly Slip[]>([]);
+ const [shown,setShown]=useState(form);useUnsavedText(form,shown);
  // Any edit withdraws the question, so an answer covers only what was shown.
  const set=(change:Partial<BillForm>)=>{setSlips([]);setForm(now=>({...now,...change}));};
  const changed=opened!==null&&JSON.stringify(opened)!==JSON.stringify(base),gone=opened!==null&&base===null;
@@ -47,7 +49,7 @@ export function BillFormPanel({bills,change,base,blocked,onDone,onFocus}:{bills:
    <Field id="bill-decide" label="Decide by, optional" error={errors.decide} hint="For a renewal you may not want to keep."><input {...described('bill-decide',errors.decide,'hint')} type="date" min="2000-01-01" max="2099-12-31" value={form.decide} onChange={event=>set({decide:event.target.value})}/></Field>
   </div>
   <Field id="bill-note" label="Note, optional" error={errors.note}><textarea {...described('bill-note',errors.note)} rows={2} maxLength={BILL_LIMITS.note} value={form.note} onChange={event=>set({note:event.target.value})}/></Field>
-  {changed&&<div className="wellness-confirm" role="alert"><p>{gone?'This bill was deleted after you opened it. Saving adds it again.':'This bill changed after you opened it. Its next date is now '+fullDate(base!.due)+'.'}</p><div className="wellness-actions">{base&&<button type="button" onClick={()=>{setForm(formOf(base));setOpened(base);setErrors({});setSlips([]);}}>Use the saved values</button>}<button type="button" onClick={()=>{setOpened(base);setSlips([]);}}>Keep what I typed</button></div></div>}
+  {changed&&<div className="wellness-confirm" role="alert"><p>{gone?'This bill was deleted after you opened it. Saving adds it again.':'This bill changed after you opened it. Its next date is now '+fullDate(base!.due)+'.'}</p><div className="wellness-actions">{base&&<button type="button" onClick={()=>{const saved=formOf(base);setForm(saved);setShown(saved);setOpened(base);setErrors({});setSlips([]);}}>Use the saved values</button>}<button type="button" onClick={()=>{setOpened(base);setSlips([]);}}>Keep what I typed</button></div></div>}
   {slips[0]&&<SlipQuestion id="bill" slips={slips} blocked={blocked||changed} onSave={()=>save(true)} onChange={()=>{onFocus('bill-'+slips[0]!.field);setSlips([]);}}/>}
   <div className="wellness-actions">{!slips.length&&<button type="submit" className="wellness-primary" disabled={blocked||changed}>{opened?'Save changes':'Add'}</button>}<button type="button" onClick={onDone}>Cancel</button></div>
  </form>;

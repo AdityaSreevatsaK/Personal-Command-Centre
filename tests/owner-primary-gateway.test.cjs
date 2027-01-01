@@ -79,10 +79,10 @@ test('the combined Applications read equals its parts from one query, and releas
  const parts={directory:await ok('directory'),shortcuts:await ok('shortcuts')},before=f.batches();
  a.deepEqual(await ok('getApplications'),parts);a.equal(f.batches()-before,1);a.equal(parts.shortcuts.preferences.favourites[0].id,link.id);
  a.equal((await f.call('getApplications','POST',{},'write1')).status,400);
- // Another owner, scope or generation is refused before the read, and again if it changes during the read.
+ // Another owner, scope or generation is refused before release, whether it changed before or during the one read.
  const changes=[null,{...f.context,recipientScope:'other'},{...f.context,authorityEpoch:2},{...f.context,recoveryEpoch:2},{...f.context,configRevision:2},{...f.context,principal:{...f.context.principal,ownerId:'other-owner'}},{...f.context,principal:{...f.context.principal,revoked:true}}];
  for(const changed of changes){
-  f.signIn(changed);const reads=f.batches();await denied();a.equal(f.batches(),reads);
+  f.signIn(changed);const reads=f.batches();await denied();a.equal(f.batches(),reads+1);
   f.signIn(f.context);f.afterNextQuery(()=>f.signIn(changed));await denied();f.signIn(f.context);
  }
  // One bad part fails the whole answer: a favourite that is not in the directory.
@@ -102,7 +102,7 @@ test('one save asks twice and queries twice, and a session, scope or directory t
  // One read, one check after it, one write that reads itself back, one check before release.
  const first=await trips(()=>edit('edit1','First',{'X-PCC-Include':'shortcuts'}));a.deepEqual(first.used,[2,2]);revision++;
  a.equal(first.value.body.data.outcome,'committed');a.deepEqual(first.value.body.data.shortcuts.preferences.favourites,[{id:link.id,revision:2}]);a.deepEqual(first.value.body.data.shortcuts,await ok('shortcuts'));a.deepEqual(first.value.body.data.snapshot,await ok('directory'));
- a.deepEqual((await trips(()=>ok('getApplications'))).used,[2,1]);
+ for(const read of ['getApplications','directory','shortcuts'])a.deepEqual((await trips(()=>ok(read))).used,[1,1],read);
  const scoped=await trips(()=>ok('scope'));a.deepEqual(scoped.used,[0,1]);a.deepEqual(scoped.value,first.value.body.data.snapshot.scope);
  // An open tab with older code accepts exactly these parts, so shortcuts are sent only when asked for.
  revision--;a.deepEqual(Object.keys((await edit('edit1','First')).body.data).sort(),['attemptKey','outcome','snapshot']);a.deepEqual((await edit('edit1','Other')).body.data,{attemptKey:'edit1',outcome:'unresolved'});
@@ -123,10 +123,10 @@ test('one save asks twice and queries twice, and a session, scope or directory t
  // A lost reply is settled by one further read, never by a second write.
  f.lose();const receipts=count('tx_receipt'),lost=await trips(()=>edit('lost1','After loss'));a.equal(lost.value.body.data.outcome,'committed');a.deepEqual(lost.used,[2,3]);a.equal(count('tx_receipt'),receipts+1);
 });
-test('a scope read refuses a session revoked, or a scope changed, after the request was verified',async t=>{
+test('every read refuses a session revoked, or a scope changed, after the request was verified',async t=>{
  const f=await fixture(t);a.equal((await f.call('scope')).status,200);
- // The verified context stays as it was, so only the one guarded statement can see the change.
- const refused=async why=>{const from=[f.checks(),f.batches()],r=await f.call('scope');a.equal(r.status,503,why);a.equal(Object.hasOwn(r.body,'data'),false,why);a.deepEqual([f.checks()-from[0],f.batches()-from[1]],[0,1],why);};
+ // The verified context stays as it was, so only the guarded statement of the read itself can see the change.
+ const refused=async why=>{for(const read of ['scope','directory','shortcuts','getApplications']){const from=[f.checks(),f.batches()],r=await f.call(read);a.equal(r.status,503,why);a.equal(Object.hasOwn(r.body,'data'),false,why);a.deepEqual([f.checks()-from[0],f.batches()-from[1]],[0,1],why+' '+read);}};
  for(const [change,undo] of [['UPDATE app_owner_scope SET config_revision=2','UPDATE app_owner_scope SET config_revision=1'],['UPDATE tx_authority SET config_revision=2','UPDATE tx_authority SET config_revision=1'],['UPDATE tx_authority SET enabled=0','UPDATE tx_authority SET enabled=1']]){
   f.db().exec(change);await refused(change);f.db().exec(undo);a.equal((await f.call('scope')).status,200,undo);
  }
