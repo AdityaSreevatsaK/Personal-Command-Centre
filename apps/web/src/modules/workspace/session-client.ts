@@ -20,6 +20,8 @@ type Credential=Readonly<ScopeStatus&{instanceKey:string;endsAt:number;profile?:
 export const UNANSWERED_LIMIT_MS=180000;
 const CLOSED='The server could not be reached for 3 minutes, so this workspace was closed.';
 const EXPIRED='Session expired. Sign in again.';
+// On a remembered computer a session that is over cannot sign out, and opening a page signs it in again.
+const LEFT_OPEN='Your session had already ended, so this sign-out is not confirmed. Open Taiyou Home again: if it still opens, sign out there.';
 const LEAVING='This workspace is closed. Your sign-out is not confirmed yet: leave this page open, and it is sent until the server confirms it.';
 // Any difference means another session.
 const sameSession=(a:ScopeStatus,b:ScopeStatus)=>a.csrf===b.csrf&&a.expiresAtMs===b.expiresAtMs&&a.preferencesWritable===b.preferencesWritable&&a.displayName===b.displayName&&a.remembered===b.remembered&&sameCapabilities(a.capabilities,b.capabilities);
@@ -175,25 +177,27 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
   scopeBatches.delete(batch);
  }
  const signOut=(csrf:string,signal:AbortSignal)=>call('/api/v1/auth/logout',{method:'POST',headers:{'X-CSRF-Token':csrf},signal});
- async function logout(){
-  const key=credential?.instanceKey;
+ // True only when the server confirmed it.
+ async function logout():Promise<boolean>{
+  const key=credential?.instanceKey,remembered=credential?.remembered===true;
   if(!key||!current(key)){
    // The limit passed before the person had answered whether to sign out. The answer counts all the same.
-   if(!lapsed)return;
-   operation?.abort();operation=null;verifying=null;leaving=lapsed;lapse(null);lapsedNotice='';return verify();
+   if(!lapsed){if(!closed&&remembered)emit('anonymous',LEFT_OPEN);return false;}
+   operation?.abort();operation=null;verifying=null;leaving=lapsed;lapse(null);lapsedNotice='';await verify();return false;
   }
   const csrf=credential!.csrf;operation?.abort();clear();lapse(null);const abort=new AbortController();operation=abort;emit('signing-out');
-  try{const r=await signOut(csrf,abort.signal);if(closed||operation!==abort)return;
-   if(r.status!==204)throw Error('UNAVAILABLE');retire('anonymous','Signed out.');
-  }catch{if(!closed&&operation===abort)retire('unavailable','Sign-out could not be confirmed. Verify session again.');}
+  try{const r=await signOut(csrf,abort.signal);if(closed||operation!==abort)return r.status===204;
+   if(r.status!==204)throw Error('UNAVAILABLE');retire('anonymous','Signed out.');return true;
+  }catch{if(!closed&&operation===abort)retire('unavailable','Sign-out could not be confirmed. Verify session again.');return false;}
  }
  // One attempt; verify() makes the next. A 401 or 403 means that the session is over already, as after a lost reply.
+ // For a remembered computer that is not yet a sign-out.
  async function leave(prior:Credential){
-  if(left(prior)<=0){leaving=null;retire('anonymous',EXPIRED);return;}
+  if(left(prior)<=0){leaving=null;retire('anonymous',prior.remembered?LEFT_OPEN:EXPIRED);return;}
   const abort=new AbortController();operation=abort;emit('signing-out',LEAVING);
   const status=await signOut(prior.csrf,AbortSignal.any([abort.signal,AbortSignal.timeout(verifyTimeoutMs)])).then(r=>r.status,()=>0);
   if(closed||operation!==abort)return;operation=null;
-  if([204,401,403].includes(status)){leaving=null;retire('anonymous','Signed out.');}
+  if([204,401,403].includes(status)){leaving=null;retire('anonymous',prior.remembered&&status!==204?LEFT_OPEN:'Signed out.');}
  }
  return Object.freeze({getSnapshot:()=>snapshot,subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>{listeners.delete(fn);};},verify,verifyCurrent,recheck,logout,current,canAccess:(key:string,id:FeatureId)=>current(key)&&credential!.capabilities.includes(id),verifyFeature:async(key:string,id:FeatureId,signal:AbortSignal)=>current(key)&&credential!.capabilities.includes(id)&&await verifyCurrent(key,signal)&&current(key),canWritePreferences:(key:string)=>current(key)&&credential!.preferencesWritable,csrfFor:(key:string)=>current(key)?credential!.csrf:null,
   // To be called for a refusal, which also ends the session of a view that closed, or that this one follows.

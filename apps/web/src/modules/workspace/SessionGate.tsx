@@ -17,6 +17,7 @@ import type {HomeSummary} from './home-priorities';
 import {createEveningClose,forgetEvening} from './evening-close';
 import {createClosingSteps} from './closing-steps';
 import type {WellnessClient} from '../health/wellness-client';
+import {createComputerAccess} from './computer-access';
 import {withWellnessPage} from '../health/WellnessPage';
 import {withGitHubPage} from '../github/GitHubPage';
 import {createGitHubClient} from '../github/github-client';
@@ -73,11 +74,13 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  const steps=useMemo(()=>wellness&&session.getSnapshot().remembered!==true?createClosingSteps(wellness):undefined,[wellness,session]);
  const overview=useMemo(()=>dailyOverview&&tasks?{...dailyOverview,tasks,evening:createEveningClose(tasks),...(steps?{steps}:{})}:dailyOverview,[dailyOverview,tasks,steps]);
  const homeBriefing=modules.find(module=>module.briefing)?.briefing,quickAdd=modules.find(module=>module.quickAdd)?.quickAdd,shortcuts=modules.find(module=>module.shortcuts)?.shortcuts;
+ // A remembered computer never sees who else has access, and its sign-out asks first.
+ const remembered=session.getSnapshot().remembered===true,access=useMemo(()=>remembered?undefined:createComputerAccess(session,instanceKey),[session,instanceKey,remembered]);
  const signOut=()=>{
   const question=signOutQuestion(holdsUnsavedText());if(question!==null&&!window.confirm(question))return;
-  void session.logout().then(()=>{forgetEvening();if(session.getSnapshot().status==='anonymous')window.location.replace('/');});
+  void session.logout().then(confirmed=>{forgetEvening();if(session.getSnapshot().status==='anonymous'&&(confirmed||!remembered))window.location.replace('/');});
  };
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;
- return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} preferences={livePort} dailyOverview={overview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={signOut} modules={withGitHubPage(withCalendarPage(withWellnessPage(withoutOldFinance(modules))),github)}/>;
+ return <WorkspaceLayout sessionKey={instanceKey} displayName={session.getSnapshot().displayName} remembered={remembered} access={access} preferences={livePort} dailyOverview={overview} homeBriefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} refresh={()=>{if(port)void port.refresh();}} signOut={signOut} modules={withGitHubPage(withCalendarPage(withWellnessPage(withoutOldFinance(modules))),github)}/>;
 }
