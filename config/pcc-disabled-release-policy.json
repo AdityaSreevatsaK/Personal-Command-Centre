@@ -3,7 +3,7 @@
   "base": "846cd3297aa939ee7c0ab74ee6f33ea0fd929d8fca7d778dd7a7182104152b19",
   "source": "d1ec66dbce3477e7ce6df45265063aa8129a7c4b1eeb623abe2bcf18dc13ce67",
   "tree": "5cbd5fde6322967f1581eefb85dbf851c9a9b5d4b98fd67450c16b397c04603c",
-  "lock": "d5b928830d8d0812d9ee4fa5679f6f5d87f9718101fa17eaeeda44d0c40a26b5",
+  "lock": "eb722f31c4548469c9133c37c686c3396566e22f35fa574546a1160bb61a3f70",
   "allowedDelta": [
     "apps/web/src/modules/expenses/ExpenseForm.tsx",
     "apps/web/src/modules/expenses/ExpenseSettings.tsx",

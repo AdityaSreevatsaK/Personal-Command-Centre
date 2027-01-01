@@ -6,6 +6,8 @@ Start with [AGENTS](../../AGENTS.md) and the dated [project state](../PROJECT-ST
 
 The inspected package.json pins Node 22.24.0, React/React DOM 19.3.1, TypeScript 5.8.3, Vite 8.4.2 and Wrangler 4.173.1. It includes reviewed Undici and ws overrides; re-evaluate their provenance/advisories on dependency change, never silently relax them. Current lock and reviewed-lock.sha256 are authoritative; versions here are explanatory.
 
+A release may change package.json, package-lock.json and reviewed-lock.sha256 at the root, and no other package file. The pull request to master that changes them also sets `lock` in config/pcc-disabled-release-policy.json to the new SHA-256 of package-lock.json. Then merge the pin and the release as usual, in that order. Between the first merge and the release, no deployment passes the source check, so do not leave it there.
+
 ```sh
 sha256sum -c reviewed-lock.sha256
 node scripts/validate-lock.mjs
