@@ -3,7 +3,7 @@
 // earlier release has to go on reading them. Pure functions: no storage, network or logging.
 import {date,opaque,shift} from './domain';
 import {exact} from './wellness';
-import {decodeExercise,decodePlanInput,entries,expectedRevision,list,located,Misplaced,nameKey,planExerciseImport,randomId,resolveTemplate,RIGHT_EXERCISE,validExerciseId,whole,WORKOUT_LIMITS,type Exercise,type FileFault,type PlanInput,type Saved,type Template} from './workouts';
+import {decodeExercise,decodePlanInput,entries,expectedRevision,list,located,Misplaced,nameKey,planExerciseImport,randomId,resolveTemplate,RIGHT_EXERCISE,validExerciseId,whole,WORKOUT_LIMITS,type Exercise,type FileFault,type PlanInput,type PlanLine,type Saved,type Template} from './workouts';
 export const SPARE_GROUPS=['strength','hold','cardio','balance','mobility'] as const;
 export type SpareGroup=typeof SPARE_GROUPS[number];
 export const BODY_PARTS=['legs','hips','chest','back','shoulders','arms','core','whole'] as const;
@@ -96,12 +96,14 @@ export function grownSeconds({from,addS,everyWeeks,capS}:Grow,seconds:number,day
  const steps=Math.max(0,Math.floor(weeksSince(from,day)/everyWeeks));
  return Math.max(seconds,Math.min(capS,seconds+steps*addS));
 }
+// The lines that can get longer: a timed one of the warm-up, outside of a circuit.
+export const canGrow=({section,unit,circuit}:Pick<PlanLine,'section'|'unit'|'circuit'>)=>section==='warm-up'&&unit==='seconds'&&circuit===null;
 // A workout with the lines that have grown by that day. The plan itself never changes, and neither does a workout
 // that was started: it has its own copy of the times.
 export function grownTemplate(template:Template,grows:readonly Grow[],day:string):Template{
  let same=true;
  const lines=template.lines.map(line=>{
-  const grow=line.section==='warm-up'&&line.unit==='seconds'&&line.circuit===null?grows.find(({exerciseId})=>exerciseId===line.exerciseId):undefined;if(!grow)return line;
+  const grow=canGrow(line)?grows.find(({exerciseId})=>exerciseId===line.exerciseId):undefined;if(!grow)return line;
   const low=grownSeconds(grow,line.target.low,day),high=Math.max(low,grownSeconds(grow,line.target.high,day));if(low===line.target.low&&high===line.target.high)return line;
   same=false;return {...line,target:{...line.target,low,high}};
  });
@@ -155,7 +157,7 @@ export function withSpares(step:WorkoutStep,{spares,grows}:Pick<SpareImport,'spa
  const others=<T extends {readonly exerciseId:string}>(old:readonly T[],added:readonly {readonly exerciseId:string}[])=>old.filter(({exerciseId})=>!added.some(x=>x.exerciseId===exerciseId));
  return {...step,spares:[...others(step.spares,spares),...spares],grows:[...others(step.grows,grows),...grows.map(grow=>({...grow,from:step.grows.find(({exerciseId})=>exerciseId===grow.exerciseId)?.from??today}))]};
 }
-export const fitsStep=({spares,grows}:WorkoutStep)=>spares.length<=MOST.spares&&grows.length<=MOST.grows;
+export const fitsStep=({refused,spares,grows}:WorkoutStep)=>refused.length<=WORKOUT_LIMITS.exercises&&spares.length<=MOST.spares&&grows.length<=MOST.grows;
 
 export function decodeStepCommand(v:unknown):StepCommand|null{
  if(!v||typeof v!=='object'||Array.isArray(v))return null;

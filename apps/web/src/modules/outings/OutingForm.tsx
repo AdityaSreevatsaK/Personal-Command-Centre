@@ -1,12 +1,13 @@
 import React,{useState,type FormEvent,type KeyboardEvent,type ReactNode} from 'react';
-import {isOutingDate,OUTING_KINDS,OUTING_LIMITS,type OutingAgain,type OutingItem} from '../../../../../packages/shared-core/outings';
+import {isOutingDate,OUTING_KINDS,OUTING_LIMITS,type OutingAgain} from '../../../../../packages/shared-core/outings';
 import {plural} from '../bills/bills-model';
 import {described,Field} from '../bills/BillFormPanel';
 import {HomeIcon} from '../workspace/HomeIcon';
 import {AGAIN,dateText,formDate,formSpan,isAhead,isReadable,KINDS,lengthOf,MONTHS,moveRow,nextKey,readForm,SUGGESTED,withPrecision,type FormErrors,type OutingForm,type Precision} from './outings-model';
 import {Chevron,FIRST,LAST,Problem,type Part} from './OutingFields';
 import {MoneyEditor} from './OutingMoney';
-import {draftChanged,type OutingDraft,type Outings} from './outings-client';
+import type {ShownOuting} from '../../offline/outings-waiting';
+import {draftChanged,isOutdated,type OutingDraft,type Outings} from './outings-client';
 const PRECISIONS:Readonly<Record<Precision,string>>={day:'Exact date',month:'Month and year',year:'Only the year'};
 function Choice({name,value,checked,onChoose,kind,children}:{name:string;value:string;checked:boolean;onChoose:()=>void;kind?:string;children:ReactNode}){
  return <label className="out-choice" data-kind={kind}><input type="radio" name={name} value={value} checked={checked} onChange={onChoose}/><span>{kind&&<i className="out-dot"/>}{children}</span></label>;
@@ -55,13 +56,13 @@ function dateHint({form,base,follows}:OutingDraft,today:string):string{
  return dateText(date)+(follows&&form.precision==='day'&&form.date===base.date?', the same as the last one':isAhead(date,today)?', goes to Coming up':form.precision==='day'?'':', shown without a '+(form.precision==='month'?'day':'month'));
 }
 export type FormView=Readonly<{more:boolean;errors:FormErrors;waiting:boolean}>;
-export function OutingFormPanel({outings,draft,saved,today,busy,view,setView,focus}:{outings:Outings;draft:OutingDraft;saved:OutingItem|null;today:string;busy:boolean;view:FormView;setView:(change:Partial<FormView>)=>void;focus:(id:string)=>void}){
+export function OutingFormPanel({outings,draft,saved,today,busy,off,view,setView,focus}:{outings:Outings;draft:OutingDraft;saved:ShownOuting|null;today:string;busy:boolean;off:boolean;view:FormView;setView:(change:Partial<FormView>)=>void;focus:(id:string)=>void}){
  const [discarding,setDiscarding]=useState(false),{form,revision}=draft,{more,errors,waiting}=view,isNew=revision===null&&!saved;
  const set=(change:Partial<OutingForm>)=>{setDiscarding(false);if(errors.size||waiting)setView({errors:new Map(),waiting:false});outings.change({...form,...change});};
  // The saved version is no longer the one this was typed over.
- const changed=revision!==(saved?.revision??null),date=formDate(form),ahead=date!==null&&isAhead(date,today);
+ const changed=isOutdated(draft,saved),date=formDate(form),ahead=date!==null&&isAhead(date,today);
  const save=(another:boolean)=>{
-  if(busy||changed)return;
+  if(busy||off||changed)return;
   const {outing,errors:found}=readForm(form,today),[first]=found.keys();
   setView({errors:found,waiting:false,...(first&&!['out-title','out-date','out-month','out-year'].includes(first)?{more:true}:{})});
   if(outing)outings.save(outing,another);else if(first)focus(first);
@@ -89,6 +90,6 @@ export function OutingFormPanel({outings,draft,saved,today,busy,view,setView,foc
    {changed&&<div className="wellness-confirm" role="alert"><p>{saved?'This outing was changed after you opened it.':'This outing was deleted after you opened it. Saving adds it again.'}</p><div className="wellness-actions">{saved&&isReadable(saved)&&<button type="button" onClick={()=>{setView({errors:new Map()});outings.takeSaved(saved);focus('out-title');}}>Use the saved version</button>}<button type="button" onClick={()=>{outings.keepTyped(saved);focus('out-save');}}>Keep what I typed</button></div></div>}
    {waiting&&<p className="wellness-error" role="alert">Save this or cancel it first.</p>}
    {discarding?<div className="wellness-actions"><span>Discard what you typed?</span><button type="button" className="wellness-danger" onClick={close}>Discard</button><button type="button" id="out-keep-editing" onClick={()=>{setDiscarding(false);focus('out-cancel');}}>Keep editing</button></div>
-    :<div className="wellness-actions"><button type="submit" id="out-save" className="wellness-primary" disabled={changed}>{isNew?'Save':'Save changes'}</button>{isNew&&<button type="button" id="out-another" disabled={changed} aria-keyshortcuts="Control+Enter" title="Ctrl+Enter" onClick={()=>save(true)}>Save and add another</button>}<button type="button" id="out-cancel" onClick={()=>{if(draftChanged(draft)){setDiscarding(true);focus('out-keep-editing');}else close();}}>Cancel</button></div>}
+    :<div className="wellness-actions"><button type="submit" id="out-save" className="wellness-primary" disabled={off||changed} aria-describedby={off?'out-off':undefined}>{isNew?'Save':'Save changes'}</button>{isNew&&<button type="button" id="out-another" disabled={off||changed} aria-describedby={off?'out-off':undefined} aria-keyshortcuts="Control+Enter" title="Ctrl+Enter" onClick={()=>save(true)}>Save and add another</button>}<button type="button" id="out-cancel" onClick={()=>{if(draftChanged(draft)){setDiscarding(true);focus('out-keep-editing');}else close();}}>Cancel</button></div>}
   </fieldset></form>;
 }

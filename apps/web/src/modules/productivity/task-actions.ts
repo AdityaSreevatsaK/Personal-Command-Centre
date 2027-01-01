@@ -21,7 +21,9 @@ export type TaskResult=Readonly<{task:TaskTarget;state:'done'|'open'|'gone';at:n
 // saved nothing. `changed` rises whenever the saved list may differ.
 export type TaskActionState=Readonly<{phase:'idle'|'saving'|'refused'|'changed'|'unconfirmed'|'checking';changed:number;title:string;last:TaskResult|null;unknown:boolean;results:readonly TaskResult[];
  // Refused only because the server could not be reached.
- unreached?:boolean}>;
+ unreached?:boolean;
+ // Refused because the planner holds as many tasks as it can.
+ full?:boolean}>;
 export type TaskOutcome='saved'|'refused'|'changed'|'unconfirmed';
 export type TaskActions=Store<TaskActionState>&Readonly<{
  tick:(task:TaskTarget)=>Promise<TaskOutcome>;undo:(task:TaskTarget)=>Promise<TaskOutcome>;
@@ -39,7 +41,7 @@ export function createTaskActions(open:(onSend:()=>void)=>ProductivityClient,new
  // the task as that save stored it, when the reply held it.
  const written=new Map<string,Readonly<{revision:number;item:Detail|undefined}>>(),stale=(task:TaskTarget)=>task.revision<(written.get(task.id)?.revision??0);
  // The revision named by a change that got no receipt. While the task still has it, that change may be stored.
- const unanswered=new Map<string,number>(),refuse=({id,revision}:TaskTarget,change:Partial<TaskActionState>)=>set({phase:'refused',unknown:(unanswered.get(id)??0)>=revision,...change});
+ const unanswered=new Map<string,number>(),refuse=({id,revision}:TaskTarget,change:Partial<TaskActionState>)=>set({phase:'refused',unknown:(unanswered.get(id)??0)>=revision,full:false,...change});
  const client=open(()=>{sent=true;}),set=(change:Partial<TaskActionState>)=>store.set({...store.getSnapshot(),...change});
  const free=()=>['idle','refused','changed'].includes(store.getSnapshot().phase),changed=()=>store.getSnapshot().changed+1;
  function confirmed(result:TaskResult,quiet:boolean,item?:Detail){
@@ -61,7 +63,7 @@ export function createTaskActions(open:(onSend:()=>void)=>ProductivityClient,new
    const refused=error instanceof WriteRefused?error.reason:null;
    if(refused==='changed'){original=null;set({phase:'changed',...(quiet?{}:{changed:changed()})});return 'changed';}
    if(sent&&!refused){unanswered.set(id,revision);set({phase:'unconfirmed',...(quiet?{}:{changed:changed()})});return 'unconfirmed';}
-   original=null;refuse(task,{unreached:refused==='unreached'});return 'refused';
+   original=null;refuse(task,{unreached:refused==='unreached',full:refused==='full'});return 'refused';
   }
  }
  // A ticked repeating task is already open on its next date, so `reopen` cannot undo it.

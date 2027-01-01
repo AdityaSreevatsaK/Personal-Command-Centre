@@ -12,6 +12,8 @@ import {CALENDAR_PATH} from '../../../../packages/shared-core/calendar';
 import {isAppPath} from '../../../../packages/shared-core/app-paths';
 import {GITHUB_PATH} from '../../../../packages/shared-core/github-attention';
 import {BACKUP_STATUS_PATH} from '../../../../packages/shared-core/backup-status';
+import {APP_HEADERS} from '../../../../packages/shared-core/page-headers';
+import {OFFLINE_APP,OFFLINE_HEADER,OFFLINE_WITH_COPY,OFFLINE_WORKER_FILE,OFFLINE_WORKER_PATH,PROFILE_HEADER} from '../../../../packages/shared-core/offline-app';
 import {ICON_PATH} from '../../../../packages/shared-core/link-icons';
 import {TASK_SEALING_PATH} from './task-sealing-route';
 import {FEATURE_IDS,object,opaque,positive,preferences,summary,unavailable,type FeatureId,type ApplicationHome,type ApplicationSession} from './application-contract';
@@ -28,10 +30,9 @@ export interface PreferencesPort {read(context:ApplicationContext,report?:(reaso
 export type ApplicationPorts=Readonly<{origin:string;verify:(request:Request)=>Promise<ApplicationContext|null>;preferences:PreferencesPort;features:FeatureRegistry;weather?:ModuleHandler;calendar?:ModuleHandler;github?:ModuleHandler;backup?:ModuleHandler;assets:(request:Request)=>Promise<Response>;clock?:()=>number}>;
 const roots:Readonly<Record<string,FeatureId>>=Object.freeze({briefing:'intelligence',calendar:'intelligence',tasks:'productivity',goals:'productivity',notes:'productivity',library:'notes',health:'health',notifications:'automation',automation:'automation'});
 const writes:Readonly<Record<string,readonly string[]>>=Object.freeze({tasks:['POST','PATCH','DELETE'],goals:['POST','PATCH','DELETE'],notes:['POST','PATCH','DELETE'],library:['POST','PATCH','DELETE'],health:['PUT'],notifications:['PATCH']});
-const CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 function secure(r:Response,api=true):Response{
  const h=new Headers();for(const k of ['Content-Type','ETag','Allow','X-PCC-Reason']){const v=r.headers.get(k);if(v!==null)h.set(k,v);}
- h.set('Cache-Control','private, no-store');h.set('Content-Security-Policy',CSP);h.set('X-Content-Type-Options','nosniff');h.set('Referrer-Policy','no-referrer');h.set('Cross-Origin-Resource-Policy','same-origin');
+ h.set('Cache-Control','private, no-store');for(const [k,v] of Object.entries(APP_HEADERS))h.set(k,v);
  if(api&&((r.status>=300&&r.status<400)||(r.body!==null&&!/^application\/json(?:;|$)/i.test(h.get('Content-Type')??''))))throw Error('invalid module response');
  return new Response(r.body,{status:r.status,headers:h});
 }
@@ -53,6 +54,12 @@ function assetCache(path:string,request:Request,response:Response):string|null{
 }
 const fail=(code:ErrorCode,id:string)=>secure(Response.json({ok:false,error:{code,correlationId:id}},{status:HTTP_STATUS[code]}));
 const ok=(data:unknown,revision?:number)=>secure(Response.json({ok:true,data},{headers:revision===undefined?{}:{ETag:revisionHeader(revision)}}));
+// Tells the browser only whether a copy on the device belongs to the person who is signed in. A header, because an
+// open page of an earlier release refuses a scope with a field that it does not know.
+async function profileMark({principal:{ownerId,issuer,subject}}:ApplicationContext):Promise<string>{
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['pcc-device-copy-v1',ownerId,issuer,subject])));
+ return [...new Uint8Array(bytes)].map(n=>n.toString(16).padStart(2,'0')).join('');
+}
 const method=(allow:string)=>secure(new Response(null,{status:405,headers:{Allow:allow}}));
 // Every time limit of a save starts only when this first check is done, and a page calls a save without an
 // answer "not saved" after 30 seconds. A save whose check took longer than this is therefore not begun.
@@ -153,7 +160,7 @@ export function createApplication(ports:ApplicationPorts){
    if(controller?.kind==='route'&&controller.legacyPath!==path){path=controller.legacyPath;url.pathname=path;request=new Request(url.href,request);}
    if(path==='/api/v1/me'||path==='/api/v1/home'||path==='/api/v1/preferences'){
     if(url.search)return fail('INVALID_INPUT',id);
-    if(path==='/api/v1/me'){if(request.method!=='GET')return method('GET');const displayName=ownerDisplayName(ctx.displayName);const data:ApplicationSession={...(displayName===null?{}:{displayName}),capabilities:[...features.keys()],csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs,...(ports.preferences.update?{preferencesWritable:true as const}:{})};return ok(data);}
+    if(path==='/api/v1/me'){if(request.method!=='GET')return method('GET');const displayName=ownerDisplayName(ctx.displayName);const data:ApplicationSession={...(displayName===null?{}:{displayName}),capabilities:[...features.keys()],csrf:ctx.principal.csrf,expiresAtMs:ctx.scopeExpiresAtMs,...(ports.preferences.update?{preferencesWritable:true as const}:{})};const sent=ok(data);sent.headers.set(PROFILE_HEADER,await profileMark(ctx));return sent;}
     if(path==='/api/v1/home'){if(request.method!=='GET')return method('GET');return await project(request,ctx,id);}
     // Only explicit hosted owner preference admission. Exact current scope and
     // atomic revision CAS; no automatic replay after an ambiguous outcome.
@@ -261,10 +268,12 @@ export function createApplication(ports:ApplicationPorts){
     if(!p.mutate||!allowed.includes(request.method))return method(['GET',...allowed].join(', '));
     if(!writeAllowed(request,ctx,ports.origin))return fail('FORBIDDEN',id);const response=await p.mutate(request,ctx,id);return current(ctx,clock())?secure(response):fail('UNAVAILABLE',id);
    }
-   if(request.method!=='GET'||url.search||!(isAppPath(path)||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||isFixedAsset(path)))return fail('NOT_FOUND',id);
+   if(request.method!=='GET'||url.search||!(isAppPath(path)||path===OFFLINE_WORKER_PATH||/^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(path)||isFixedAsset(path)))return fail('NOT_FOUND',id);
    // Every app page is the same document; the browser chooses the view from the address.
-   const response=await ports.assets(path!=='/'&&isAppPath(path)?new Request(ports.origin+'/',request):request);if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}
-   const sent=secure(response,false),cache=assetCache(path,request,response);if(cache!==null)sent.headers.set('Cache-Control',cache);return sent;
+   const page=isAppPath(path),file=page?'/':path===OFFLINE_WORKER_PATH?OFFLINE_WORKER_FILE:path;
+   const response=await ports.assets(file===path?request:new Request(ports.origin+file,request));if(!await freshRelease(request,ctx)){if(response.body)void response.body.cancel().catch(()=>{});return fail('UNAVAILABLE',id);}
+   const sent=secure(response,false),cache=assetCache(path,request,response);if(cache!==null)sent.headers.set('Cache-Control',cache);
+   if(page&&OFFLINE_APP==='on')sent.headers.set(OFFLINE_HEADER,OFFLINE_WITH_COPY);return sent;
   }catch{return fail('INTERNAL',id);}
  }};
 }

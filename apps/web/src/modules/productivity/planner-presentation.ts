@@ -1,3 +1,4 @@
+import {PLANNER_LIMIT} from '../../../../../packages/shared-core/planner-limit';
 const ZONE='Asia/Kolkata';
 const date=new Intl.DateTimeFormat('en-GB',{timeZone:ZONE,day:'numeric',month:'short',year:'numeric'});
 const month=new Intl.DateTimeFormat('en-GB',{timeZone:ZONE,month:'long',year:'numeric'});
@@ -26,4 +27,6 @@ export function groupByMonth<T extends Readonly<{due:string|null}>>(items:readon
 const statuses={open:'Open',complete:'Complete'} as const;
 const priorities={low:'Low',normal:'Normal',high:'High'} as const;
 export function formatPlannerStatus(value:keyof typeof statuses):string{return statuses[value];}
+// Trying again cannot help here, so this says what does.
+export const plannerFull=(kind:'task'|'goal')=>`Your planner is full: it can hold ${PLANNER_LIMIT} ${kind}s, completed ones included. Nothing was saved. Delete a ${kind} you no longer need, then try again.`;
 export function formatPlannerPriority(value:keyof typeof priorities):string{return priorities[value];}

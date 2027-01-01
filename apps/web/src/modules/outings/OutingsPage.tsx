@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
-import {isFullDate,OUTING_KINDS,OUTING_LIMITS,type Outing,type OutingItem,type OutingKind} from '../../../../../packages/shared-core/outings';
+import {isFullDate,OUTING_KINDS,OUTING_LIMITS,type Outing,type OutingKind} from '../../../../../packages/shared-core/outings';
 import {plural,rupees} from '../bills/bills-model';
 import {dismissToast,showProblem} from '../../core/toast-store';
 import {useToday} from '../../core/use-today';
@@ -9,17 +9,20 @@ import {SectionIcon} from '../workspace/SectionIcon';
 import {failureReason,staleNotice} from '../workspace/resilient-read';
 import {navigate,useRouteFocus} from '../workspace/route-focus';
 import {workspaceHref} from '../workspace/workspace-navigation';
-import {AGAIN,dateText,dayOf,foundIn,groupOutings,isAhead,isOnNow,isReadable,KINDS,lengthOf,matches,missingText,moneyTotal,monthOf,MONTHS,shortMonth,shownYear,sortOutings,spanText,summary,untilText,weekday,yearOf,type SavedOuting,type Sorted} from './outings-model';
+import {AGAIN,dateText,dayOf,foundIn,groupOutings,isAhead,isOnNow,isReadable,KINDS,lengthOf,matches,missingText,moneyTotal,monthOf,MONTHS,savedText,shortMonth,shownYear,sortOutings,spanText,summary,untilText,weekday,yearOf,type SavedOuting,type Sorted} from './outings-model';
 import {OutingFormPanel,type FormView} from './OutingForm';
 import {Chevron} from './OutingFields';
 import {MoneyTable} from './OutingMoney';
+import {WaitingChanges} from './OutingsWaiting';
+import {withWaiting,type ShownOuting} from '../../offline/outings-waiting';
 import {draftChanged,type Outings,type OutingsNotice} from './outings-client';
 import '../health/wellness.css';
 import '../bills/bills.css';
 import './outings.css';
 // More rows than this are drawn only when asked for, and a month shows at most this many marks.
 const SHOWN=100,MARKS=8;
-type Row=Readonly<{today:string;blocked:boolean;query:string;open:string|null;asking:string|null;fresh:string|null;toggle:(id:string)=>void;ask:(id:string|null)=>void;edit:(item:SavedOuting)=>void;remove:(item:SavedOuting)=>void;focus:(id:string)=>void;form:(id:string)=>ReactNode}>;
+// reason: the id of the line that says why the buttons are off.
+type Row=Readonly<{today:string;blocked:boolean;undecided:ReadonlySet<string>;stopped:ReadonlySet<string>;reason:string|undefined;query:string;open:string|null;asking:string|null;fresh:string|null;toggle:(id:string)=>void;ask:(id:string|null)=>void;edit:(item:SavedOuting)=>void;remove:(item:SavedOuting)=>void;focus:(id:string)=>void;form:(id:string)=>ReactNode}>;
 // The month heading already gives the month, so a tile there names the weekday. A rough date shows only what is known.
 function Tile({outing:{date,end},soon}:{outing:Outing;soon:boolean}){
  if(!isFullDate(date))return <span className="out-tile" data-long="true" aria-hidden="true"><b>{monthOf(date)===null?date:shortMonth(date)}</b>{monthOf(date)===null?null:yearOf(date)}</span>;
@@ -27,15 +30,15 @@ function Tile({outing:{date,end},soon}:{outing:Outing;soon:boolean}){
 }
 const Fact=({name,children}:{name:string;children:ReactNode})=><div><dt>{name}</dt><dd>{children}</dd></div>;
 function Opened({item,row}:{item:SavedOuting;row:Row}){
- const {id,content:e}=item,days=lengthOf(e),full=isFullDate(e.date),{blocked,asking,ask,focus}=row;
+ const {id,content:e}=item,days=lengthOf(e),full=isFullDate(e.date),{asking,ask,focus}=row,undecided=row.undecided.has(id),blocked=row.blocked||undecided,reason=row.reason??(undecided?'out-choose-'+id:undefined);
  return <div className="out-more" id={'out-more-'+id}>{e.note&&<p className="out-note">{e.note}</p>}
   {e.places.length>0&&<div className="out-visited"><h5>Places visited</h5><ol>{e.places.map((place,i)=><li key={i}><strong>{place.name}</strong>{place.note&&<span>{place.note}</span>}</li>)}</ol></div>}
   <dl className="out-facts"><Fact name={!full?'When':days>1?'Dates':'Date'}>{spanText(e)}{days>1?' ('+days+' days)':full?'':monthOf(e.date)===null?', month not known':', day not known'}</Fact>
    {e.who&&<Fact name="With">{e.who}</Fact>}{e.again&&<Fact name="Would do it again">{AGAIN[e.again]}</Fact>}{e.details.map(({label,value},i)=><Fact key={i} name={label}>{value}</Fact>)}</dl>
   {e.money.length>0&&<MoneyTable outing={e}/>}
-  <div className="wellness-actions"><button type="button" id={'out-edit-'+id} disabled={blocked} aria-label={'Edit '+e.title} onClick={()=>row.edit(item)}>Edit</button>
+  <div className="wellness-actions"><button type="button" id={'out-edit-'+id} disabled={blocked} aria-describedby={reason} aria-label={'Edit '+e.title} onClick={()=>row.edit(item)}>Edit</button>
    {asking===id?<span className="bill-ask" role="group" aria-label={'Delete '+e.title}><span>Delete this outing?</span><button type="button" className="wellness-danger" disabled={blocked} onClick={()=>row.remove(item)}>Delete</button><button type="button" id={'out-keep-'+id} onClick={()=>{ask(null);focus('out-delete-'+id);}}>Keep it</button></span>
-    :<button type="button" id={'out-delete-'+id} disabled={blocked} aria-label={'Delete '+e.title} onClick={()=>{ask(id);focus('out-keep-'+id);}}>Delete</button>}</div></div>;
+    :<button type="button" id={'out-delete-'+id} disabled={blocked} aria-describedby={reason} aria-label={'Delete '+e.title} onClick={()=>{ask(id);focus('out-keep-'+id);}}>Delete</button>}</div></div>;
 }
 function Card({item,row,soon=false}:{item:SavedOuting;row:Row;soon?:boolean}){
  const {id,content:e}=item,{today,query}=row,open=row.open===id,days=lengthOf(e),total=moneyTotal(e.money),form=row.form(id);
@@ -43,7 +46,7 @@ function Card({item,row,soon=false}:{item:SavedOuting;row:Row;soon?:boolean}){
  const line=open?null:foundIn(item,query)??(e.note.split('\n')[0]||null);
  return <li className="out-card" data-kind={e.kind} data-open={open} data-new={row.fresh===id||undefined}><div className="out-row"><Tile outing={e} soon={soon}/><div className="out-words">
    <h4><button type="button" className="out-open" id={'out-open-'+id} aria-expanded={open} onClick={()=>row.toggle(id)}><span className="out-sr">{spanText(e)}: </span>{e.title}</button></h4>
-   <div className="out-meta"><span><i className="out-dot"/>{KINDS[e.kind]}</span>{soon&&<span>{untilText(e.date,today)}</span>}{!soon&&isOnNow(e,today)&&<span>On now</span>}{days>1&&<span>{days} days</span>}{total.paise!==null&&<span>{rupees(total.paise)}{total.unknown>0&&', '+missingText(total)}</span>}{!open&&<>{e.places.length>0&&<span>{plural(e.places.length,'place')}</span>}{e.who&&<span>With {e.who}</span>}</>}</div>
+   <div className="out-meta">{item.waiting&&<span className="out-waits">{row.stopped.has(id)?'Not sent':'Waiting to send'}</span>}<span><i className="out-dot"/>{KINDS[e.kind]}</span>{soon&&<span>{untilText(e.date,today)}</span>}{!soon&&isOnNow(e,today)&&<span>On now</span>}{days>1&&<span>{days} days</span>}{total.paise!==null&&<span>{rupees(total.paise)}{total.unknown>0&&', '+missingText(total)}</span>}{!open&&<>{e.places.length>0&&<span>{plural(e.places.length,'place')}</span>}{e.who&&<span>With {e.who}</span>}</>}</div>
    {line&&<p className="out-first">{line}</p>}</div><Chevron className="out-turn"/></div>
   {open&&<Opened item={item} row={row}/>}</li>;
 }
@@ -82,11 +85,12 @@ function Notice({outings,notice:{phase,text,undo},onClosed}:{outings:Outings;not
 }
 const closed:FormView={more:false,errors:new Map(),waiting:false};
 const hasMore=({end,who,again,note,places,details,money}:Outing)=>!!(end||who||again||note||places.length||details.length||money.length);
-export function OutingsPage({outings}:{outings:Outings}){
- const reading=useSyncExternalStore(outings.reading.subscribe,outings.reading.getSnapshot),{draft,notice,done}=useSyncExternalStore(outings.editing.subscribe,outings.editing.getSnapshot),{active}=useRouteFocus();
+// savedAtMs: set for the copy on this device.
+export function OutingsPage({outings,online,savedAtMs}:{outings:Outings;online:boolean;savedAtMs?:number}){
+ const reading=useSyncExternalStore(outings.reading.subscribe,outings.reading.getSnapshot),{draft,notice,done}=useSyncExternalStore(outings.editing.subscribe,outings.editing.getSnapshot),waiting=useSyncExternalStore(outings.waiting.subscribe,outings.waiting.getSnapshot),leaving=useSyncExternalStore(outings.leaving.subscribe,outings.leaving.getSnapshot),{active}=useRouteFocus();
  const today=useToday(),[filter,setFilter]=useState<Filter>({year:null,...unfiltered}),[open,setOpen]=useState<string|null>(null),[asking,setAsking]=useState<string|null>(null),[fresh,setFresh]=useState<string|null>(null),[view,setView]=useState<FormView>(closed),[all,setAll]=useState('');
- // Each visit reads again, so a change made on another device is seen.
- useEffect(()=>{if(!active)return;outings.reading.load();return()=>outings.reading.cancel();},[outings,active]);
+ // Each visit reads again, so a change made on another device is seen, and so does the return of the connection.
+ useEffect(()=>{if(!active||!online)return;outings.reading.load();return()=>outings.reading.cancel();},[outings,active,online]);
  // Undo can be pressed on any page. If it fails there, or a save does, a toast leads back to the message here.
  useEffect(()=>{
   if(active||!PROBLEMS.includes(notice.phase))return;
@@ -103,7 +107,7 @@ export function OutingsPage({outings}:{outings:Outings}){
  const choose=(change:Partial<Filter>)=>{setFilter(now=>({...now,...change}));if(change.kind===undefined){setOpen(null);setAsking(null);}};
  // A finished change is shown where it now belongs, whatever was filtered before. The toast can undo one while
  // the next is being typed, or from another page: then nothing moves, and the field in use gets its focus back.
- const items=reading.data?.items??[],seen=useRef(done),field=useRef<HTMLElement|null>(null);
+ const saved=reading.data?.items??[],items=withWaiting(saved,[...waiting,...leaving]),seen=useRef(done),field=useRef<HTMLElement|null>(null);
  useEffect(()=>{
   if(!done||seen.current===done)return;seen.current=done;
   const item=items.find(x=>x.id===done.id),saved=item&&isReadable(item)?item:null;
@@ -122,20 +126,23 @@ export function OutingsPage({outings}:{outings:Outings}){
  if(!data.available&&!draft)return <div className="wellness bills outings"><div className="wellness-head"><div><h2>Outings</h2></div></div><div className="wellness-panel wellness-empty"><h3>Not set up yet</h3><p role="status">Outings are not switched on for this site, so nothing is loaded or saved here. The rest of Taiyou Home works as usual.</p><button type="button" disabled={pending} onClick={outings.reading.load}>Check again</button></div></div>;
  const sorted=sortOutings(items,today),year=shownYear(sorted.years,filter.year),query=filter.query.trim(),shown=(x:SavedOuting)=>(!filter.kind||x.content.kind===filter.kind)&&matches(x,query),soon=query?sorted.ahead.filter(shown):sorted.ahead;
  const list=sorted.done.filter(x=>shown(x)&&(query!==''||yearOf(x.content.date)===year&&(filter.month===null||monthOf(x.content.date)===filter.month))),here=JSON.stringify([year,filter.month,filter.kind,query]),drawn=all===here?list:list.slice(0,SHOWN);
- const busy=['sending','unconfirmed','checking'].includes(phase),blocked=phase==='unconfirmed'||phase==='checking',stale=staleNotice(reading,'earlier'),unreadable=items.filter(x=>x.content===null).length,empty=items.length===0;
+ const busy=['sending','unconfirmed','checking'].includes(phase),local=!online||savedAtMs!==undefined,off=local&&!outings.keeps,blocked=off||phase==='unconfirmed'||phase==='checking',reason=off?'out-off':undefined,stale=staleNotice(reading,'earlier'),unreadable=items.filter(x=>x.content===null).length,empty=items.length===0;
  // One form at a time, so typing in it is never thrown away by opening another.
  const start=(begin:()=>void,more:boolean)=>{if(draft&&draftChanged(draft)){setView(now=>({...now,waiting:true}));focus('out-title');return;}setView({...closed,more});begin();focus('out-title');};
- const current:OutingItem|null=draft&&(items.find(x=>x.id===draft.id)??null);
- const form=draft&&<OutingFormPanel key={draft.id} outings={outings} draft={draft} saved={current} today={today} busy={busy} view={view} setView={change=>setView(now=>({...now,...change}))} focus={focus}/>;
+ const current:ShownOuting|null=draft&&(items.find(x=>x.id===draft.id)??null);
+ const form=draft&&<OutingFormPanel key={draft.id} outings={outings} draft={draft} saved={current} today={today} busy={busy} off={off} view={view} setView={change=>setView(now=>({...now,...change}))} focus={focus}/>;
  const edits=(id:string)=>draft!==null&&draft.revision!==null&&draft.id===id;
- const row:Row={today,blocked,query,open,asking,fresh,ask:setAsking,focus,toggle:id=>{setOpen(open===id?null:id);setAsking(null);},edit:item=>start(()=>outings.edit(item),hasMore(item.content)),remove:outings.remove,form:id=>edits(id)?form:null};
+ const refused=new Set(waiting.filter(w=>w.stop==='full'||w.stop==='refused').map(w=>w.id)),undecided=new Set(waiting.filter(w=>w.stop==='changed').map(w=>w.id));
+ const row:Row={today,blocked,undecided,stopped:refused,reason,query,open,asking,fresh,ask:setAsking,focus,toggle:id=>{setOpen(open===id?null:id);setAsking(null);},edit:item=>start(()=>outings.edit(item),hasMore(item.content)),remove:outings.remove,form:id=>edits(id)?form:null};
  // The form stands in the row it edits, or at the top when that row is not on screen.
  const visible=[...soon,...drawn].some(x=>edits(x.id));
- const add=<button type="button" id="out-add" className="wellness-primary" disabled={blocked} onClick={()=>start(outings.add,false)}>Add an outing</button>;
+ const add=<button type="button" id="out-add" className="wellness-primary" disabled={blocked} aria-describedby={reason} onClick={()=>start(outings.add,false)}>Add an outing</button>;
  return <div className="wellness bills outings" onFocus={({target})=>{if(target.closest('.out-form'))field.current=target;}}><div className="wellness-head"><div><h2 id="out-top" tabIndex={-1}>Outings</h2><p>{empty||unreadable>0&&!sorted.done.length?'':summary(sorted,today)}</p></div>{!draft&&!empty&&add}</div>
+  {local&&<div className="wellness-notice" id="out-off"><p role="status">{savedAtMs===undefined?'No connection. ':<><strong>Saved copy from {savedText(savedAtMs)}.</strong> </>}{off?'Adding, editing and deleting need a connection.':'What you add, edit or delete is kept on this device and sent when the connection and your sign-in are back.'}</p></div>}
+  <WaitingChanges outings={outings} waiting={waiting} items={saved} fresh={!local&&!pending&&!failure} focus={focus}/>
   <Notice outings={outings} notice={notice} onClosed={()=>focus('out-top')}/>
   {stale&&failure&&<div className="wellness-notice"><p role="status">{stale}</p>{!pending&&<button type="button" onClick={outings.reading.load}>Try again</button>}</div>}
-  {unreadable>0&&<div className="wellness-notice"><p role="alert">{plural(unreadable,'saved outing')} can’t be opened. {unreadable===1?'It doesn’t':'They don’t'} open with this site’s current encryption key, or a newer version of the app saved {unreadable===1?'it':'them'}. Nothing has been deleted.</p></div>}
+  {unreadable>0&&<div className="wellness-notice"><p role="alert">{plural(unreadable,'saved outing')} can’t be opened{savedAtMs===undefined?'':' from this copy'}. {unreadable===1?'It doesn’t':'They don’t'} open with this site’s current encryption key, or a newer version of the app saved {unreadable===1?'it':'them'}. Nothing has been deleted.</p></div>}
   {items.length>OUTING_LIMITS.records*.95&&<div className="wellness-notice"><p>{plural(items.length,'outing')} saved, of the {OUTING_LIMITS.records.toLocaleString('en-IN')} there is room for.</p></div>}
   {!visible&&form}
   {soon.length>0&&<section className="wellness-panel out-soon" aria-labelledby="out-soon-title"><h3 id="out-soon-title">Coming up</h3><ul className="out-list out-plain">{soon.map(item=><Card key={item.id} item={item} row={row} soon/>)}</ul></section>}

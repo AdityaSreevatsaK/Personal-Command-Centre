@@ -230,10 +230,12 @@ test('Pages canonical stable owner path reaches signed dashboard and denies prev
  const csrf=(await (await f.req('/api/v1/me','GET',h)).json()).data.csrf;const writeHeaders={...h,Origin:site,'X-CSRF-Token':csrf,'Content-Type':'application/json','If-Match':'"1"'};
  const changed=await f.req('/api/v1/preferences','PATCH',writeHeaders,f.env,JSON.stringify({theme:'light',density:'compact'}));a.equal(changed.status,200);a.deepEqual((await changed.json()).data,{theme:'light',density:'compact',revision:2});a.equal((await f.req('/api/v1/preferences','PATCH',writeHeaders,f.env,JSON.stringify({theme:'dark',density:'comfortable'}))).status,412);a.equal((await f.req('/api/v1/preferences','PATCH',{...writeHeaders,'X-CSRF-Token':'wrong'},f.env,JSON.stringify({theme:'dark',density:'comfortable'}))).status,401);
  a.equal(await (await f.req('/','GET',h)).text(),'synthetic pilot asset');
- a.equal((await f.req('/api/v1/auth/session','GET',h)).status,200);const me=await f.req('/api/v1/me','GET',h);a.equal(me.status,200);a.deepEqual((await me.json()).data.capabilities,['intelligence','notes']);
+ a.equal((await f.req('/api/v1/auth/session','GET',h)).status,200);const me=await f.req('/api/v1/me','GET',h);a.equal(me.status,200);a.match(me.headers.get('X-PCC-Profile'),/^[0-9a-f]{64}$/);a.deepEqual((await me.json()).data.capabilities,['intelligence','notes']);
  a.equal((await f.req('/assets/main.js','GET',h)).status,200);
  for(const asset of ["/assets/taiyou-sun-dark.webp","/assets/taiyou-sun-light.webp","/assets/taiyou-favicon-transparent-dark.svg","/assets/taiyou-favicon-transparent-light.svg","/assets/pcc-scene-dawn-v2.webp","/assets/pcc-scene-day.webp","/assets/pcc-scene-dusk-v2.webp","/assets/pcc-scene-night-v2.webp","/assets/pcc-scene-night-phone-v2.webp","/assets/pcc-moon.webp","/assets/pcc-weather-clouds.webp","/assets/pcc-weather-deck.webp","/assets/pcc-weather-mist.webp","/assets/taiyou.webmanifest"]){a.equal((await f.req(asset)).status,401);a.equal((await f.req(asset,'GET',h)).status,200);a.equal((await f.req(asset+'?x=1','GET',h)).status,404);}
  for(const path of ['/assets/festival-christmas.webp','/assets/festival-ugadi.webp']){a.equal((await f.req(path)).status,401);a.equal((await f.req(path,'GET',h)).status,200);}
+ a.equal((await f.req('/offline-worker.js')).status,401);a.equal((await f.req('/offline-worker.js','GET',h)).status,200);a.equal((await f.req('/offline-worker.js?x=1','GET',h)).status,404);
+ a.equal((await f.req('/','GET',h)).headers.get('X-PCC-Offline'),'copy');a.equal((await f.req('/')).headers.get('X-PCC-Offline'),null);
  a.equal((await f.req('/assets/festival-unreviewed.webp','GET',h)).status,404);
  a.equal((await f.req('/assets/unreviewed.svg','GET',h)).status,404);
  a.equal((await f.req('/_worker.js','GET',h)).status,404);a.equal((await f.req('/_routes.json','GET',h)).status,404);
@@ -849,6 +851,10 @@ test('private notes: unavailable without key or table, sealed in D1, no silent o
  f.db.exec(fs.readFileSync(path.join(__dirname,'../migrations/optional/0021_page_records.sql'),'utf8'));
  for(const bad of [{Origin:'https://foreign.invalid'},{'X-CSRF-Token':''}])a.ok([401,403].includes((await send(outings,'POST',{'Idempotency-Key':'o1',...bad},trip)).status));a.equal((await send(outings,'POST',{'Idempotency-Key':'o1'},trip)).status,201);
  a.equal((await send(outings+'/'+id,'DELETE',{'Idempotency-Key':'o2','If-Match':'"1"'})).status,200);a.deepEqual((await list(env,outings)).items,[]);
+ // Learning corner uses the same table and mount, as a kind of its own.
+ const learning='/api/v1/library/learning',asked={id,content:{v:1,topic:'Synthetic',question:'Synthetic question?',short:'',more:'',sources:[],checked:null,added:0}};a.equal((await f.req(learning)).status,401);
+ for(const bad of [{Origin:'https://foreign.invalid'},{'X-CSRF-Token':''}])a.ok([401,403].includes((await send(learning,'POST',{'Idempotency-Key':'l1',...bad},asked)).status));a.equal((await send(learning,'POST',{'Idempotency-Key':'l1'},asked)).status,201);
+ a.equal((await list(env,learning)).items.length,1);a.deepEqual((await list(env,outings)).items,[]);
  const create={id,content:content('Synthetic title')};
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1','X-CSRF-Token':'x'.repeat(43)},create)).status,401);a.equal((await send(notes,'POST',{'Idempotency-Key':'n1',Origin:'https://foreign.invalid'},create)).status,403);a.equal((await send(notes,'POST',{},create)).status,400);
  a.equal((await send(notes,'POST',{'Idempotency-Key':'n1'},{id,content:content('Large','x'.repeat(32769))})).status,400);

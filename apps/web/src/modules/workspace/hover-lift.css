@@ -8,7 +8,7 @@
  .pcc-workspace :is(.lib-danger,.wellness-danger,.home-next){--lift-edge:currentColor}
 
  /* Tiles */
- .pcc-workspace :is(a.home-destination,a.home-app,.home-lead-story,.lib-card,.gw-card:has(.gw-card-link):not(.gw-managing *)){
+ .pcc-workspace :is(.home-destination,a.home-app,.home-lead-story,.lib-card,.gw-card:has(.gw-card-link):not(.gw-managing *)){
   transition:translate .2s ease,scale .2s ease,box-shadow .2s ease,border-color .2s ease,background .18s;
   &:hover{--lift:5px;z-index:1;translate:0 -5px;scale:1.012;border-color:var(--accent);box-shadow:var(--lift-frame,0 0 0 1px var(--accent),0 12px 25px -13px var(--lift-shade))}
   &:active{translate:0 -2px;scale:1}
@@ -24,7 +24,7 @@
   &:has(.home-stretch:active){translate:0 -1px}
  }
  /* Buttons, and the links that look like them */
- :is(.pcc-workspace,.ws-bootstrap) :is(a:is(.ws-view,.ws-back,.ws-icon-button,.home-next,.home-invite a),button:not(.home-tick,.home-undo,.lib-open,.out-open,.gw-star,.wellness-tick,.wellness-quiet,.pcc-toast-close,.pcc-toast-action,.gw-search button,.find-results button,.ws-phone-bar button,.pd-calendar button,.pd-category-options button)):not(:disabled,[aria-disabled=true]){
+ :is(.pcc-workspace,.ws-bootstrap) :is(a:is(.ws-view,.ws-back,.ws-icon-button,.home-next,.home-invite a),button:not(.home-more,.home-tick,.home-undo,.lib-open,.out-open,.gw-star,.wellness-tick,.wellness-quiet,.pcc-toast-close,.pcc-toast-action,.gw-search button,.find-results button,.ws-phone-bar button,.pd-calendar button,.pd-category-options button)):not(:disabled,[aria-disabled=true]){
   transition:translate .2s ease,box-shadow .2s ease,border-color .2s ease,background .15s;
   &:hover{--lift:2px;translate:0 -2px;border-color:var(--lift-edge,var(--accent));box-shadow:0 6px 12px -6px var(--lift-shade)}
   /* Not `none`: most buttons have no position of their own, so only a translate keeps the cover below
@@ -35,5 +35,5 @@
  /* A risen tile still covers the place it left. Otherwise a pointer resting on its bottom edge would
     drop it, meet it again and make it bounce. The cover belongs to the link, so it can be clicked,
     and reaches further down inside a homepage card, which rises as well. */
- .pcc-workspace :is(a.home-destination:hover,a.home-app:hover,.gw-card:hover .gw-card-link,.home-lead-story:hover .home-stretch,.lib-card:hover>.lib-open,.home-hit-panel:hover>:is(.home-card-heading,header) .home-stretch)::before{content:'';position:absolute;z-index:-1;inset:0 0 calc(-1px - var(--lift,0px) - var(--card-lift,0px));border-radius:inherit}
+ .pcc-workspace :is(.home-destination:hover,a.home-app:hover,.gw-card:hover .gw-card-link,.home-lead-story:hover .home-stretch,.lib-card:hover>.lib-open,.home-hit-panel:hover>:is(.home-card-heading,header) .home-stretch)::before{content:'';position:absolute;z-index:-1;inset:0 0 calc(-1px - var(--lift,0px) - var(--card-lift,0px));border-radius:inherit}
 }

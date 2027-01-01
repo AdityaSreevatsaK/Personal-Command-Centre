@@ -49,10 +49,10 @@ test('a stalled first session check ends retryable and admits nothing',async()=>
 });
 
 // A session whose rechecks are answered by `reply`, on clocks the test moves.
-async function dropping(t,{timeoutMs}={}){
+async function dropping(t,{timeoutMs,online}={}){
  const token='A'.repeat(43),me=(change={})=>Response.json({ok:true,data:{capabilities:['gateway','notes'],csrf:token,expiresAtMs,displayName:'Sample Owner',...change}});
  const f={me,wall:now,run:0,checks:0,signedIn:()=>Response.json({authenticated:true,csrf:token,expiresAtMs}),reply:()=>me(),down:()=>{throw new TypeError('Failed to fetch');}};let views=0;
- f.outs=0;f.session=createSessionClient(async(path,init)=>{if(path.endsWith('/auth/session'))return f.signedIn();if(path.endsWith('/logout')&&f.out){f.outs++;a.equal(init.headers['X-CSRF-Token'],token);return f.out();}if(f.session.getSnapshot().status==='ready')f.checks++;return f.reply(init);},()=>f.wall,()=>'view-'+(++views),timeoutMs,()=>f.run);
+ f.outs=0;f.session=createSessionClient(async(path,init)=>{if(path.endsWith('/auth/session'))return f.signedIn();if(path.endsWith('/logout')&&f.out){f.outs++;a.equal(init.headers['X-CSRF-Token'],token);return f.out();}if(f.session.getSnapshot().status==='ready')f.checks++;return f.reply(init);},()=>f.wall,()=>'view-'+(++views),timeoutMs,()=>f.run,online);
  t.after(()=>f.session.dispose());await f.session.verify();f.key=f.session.getSnapshot().instanceKey;
  f.check=(signal=new AbortController().signal)=>f.session.verifyFeature(f.key,'notes',signal);f.open=()=>f.session.getSnapshot().instanceKey===f.key;
  f.pass=(wall,run=wall)=>{f.wall+=wall;f.run+=run;};
@@ -94,6 +94,15 @@ test('three minutes without a successful check close the workspace, however ofte
  // An answer under way when the limit passes comes too late. A success before it starts the time again.
  const late=await silent();let send;late.reply=()=>new Promise(r=>{send=r;});const waiting=late.check();await Promise.resolve();late.pass(UNANSWERED_LIMIT_MS);send(late.me());a.equal(await waiting,false);shut(late);
  const back=await silent();back.pass(170000);back.reply=()=>back.me();a.equal(await back.check(),true);back.pass(170000);back.reply=back.down;await a.rejects(back.check(),unreached);back.pass(170000);a.equal(back.session.current(back.key),true);
+});
+test('while the device has no connection the workspace stays open until the session ends, and a refusal still closes it',async t=>{
+ const offline=async()=>{const s={online:false},f=await dropping(t,{online:()=>s.online});f.reply=f.down;await a.rejects(f.check(),unreached);f.pass(UNANSWERED_LIMIT_MS+1000);a.equal(f.session.current(f.key),true);a.equal(f.session.getSnapshot().closesAtMs,null);return {f,s};};
+ // Back online the limit starts again, so the first check is in time. It decides as always.
+ const good=await offline();good.s.online=true;good.f.reply=()=>good.f.me();a.equal(await good.f.check(),true);a.equal(good.f.open(),true);
+ const refused=await offline();refused.s.online=true;refused.f.reply=()=>new Response(null,{status:401});a.equal(await refused.f.check(),false);a.equal(refused.f.open(),false);
+ const silent=await offline();silent.s.online=true;await a.rejects(silent.f.check(),unreached);a.equal(silent.f.session.getSnapshot().closesAtMs,silent.f.wall+UNANSWERED_LIMIT_MS);
+ silent.f.pass(UNANSWERED_LIMIT_MS);a.equal(silent.f.session.current(silent.f.key),false);
+ const ended=await offline();ended.f.pass(600000-UNANSWERED_LIMIT_MS-1000);a.equal(ended.f.session.current(ended.f.key),false);a.match(ended.f.session.getSnapshot().notice,/expired/);
 });
 test('a late answer to an older check does not end the limit while a newer check is unanswered',async t=>{
  const f=await dropping(t);let send;

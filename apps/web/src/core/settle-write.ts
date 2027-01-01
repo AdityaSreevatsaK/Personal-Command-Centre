@@ -9,7 +9,7 @@ const WAKE_GAP_MS=3000;
 const EARLY=[500,1500,4000,10000] as const,LATE=[4000,10000] as const,LEAST_MS=1000;
 // Runs on through a changed wall clock. If it stands still while the device sleeps, the wait is only longer.
 export const steadyNow=()=>performance.now();
-const settledLater=(lostAt:number)=>Math.ceil(SETTLED_MS-(steadyNow()-lostAt));
+export const settledLater=(lostAt:number)=>Math.ceil(SETTLED_MS-(steadyNow()-lostAt));
 export const isSettled=(lostAt:number)=>settledLater(lostAt)<=0;
 // The page is looked at again, or the connection is back. `asked` is when the last check was made:
 // a wake soon after it is not lost, but waits until the gap has passed.

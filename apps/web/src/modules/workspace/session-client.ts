@@ -1,10 +1,13 @@
 import {controllerPath} from '../../../../../packages/shared-core/controller-routes';
+import {PROFILE_HEADER} from '../../../../../packages/shared-core/offline-app';
 import {noAnswer,ReadError,timedOut} from '../../core/scoped-read';
 import {decodeScope,sameCapabilities,type FeatureId,type ScopeStatus} from './application-scope';
 // Browser transport for the reviewed auth HTTP contract. No identity or authority claims.
 export type SessionState=Readonly<{status:'checking'|'anonymous'|'ready'|'unavailable'|'signing-out';instanceKey:string|null;expiresAtMs:number|null;capabilities:readonly FeatureId[];notice:string;displayName?:string;
  // The server says that this is another person's computer, not the owner's own sign-in.
  remembered?:true;
+ // Whose records these are, as a digest. Only compared with the owner of a copy on this device.
+ profile?:string;
  // Set while session checks get no answer: when this workspace closes if none succeeds before.
  closesAtMs:number|null;
  // The view that closed without a word about its session, at the limit.
@@ -12,7 +15,7 @@ export type SessionState=Readonly<{status:'checking'|'anonymous'|'ready'|'unavai
  // same session, and this view follows it. Null as soon as any answer says otherwise.
  lapsedKey:string|null}>;
 // endsAt: the same expiry on the steady clock, taken when the server confirmed the session. The earlier of the two counts.
-type Credential=Readonly<ScopeStatus&{instanceKey:string;endsAt:number}>;
+type Credential=Readonly<ScopeStatus&{instanceKey:string;endsAt:number;profile?:string}>;
 // A connection may drop for this long, counted from the first check that got no answer.
 export const UNANSWERED_LIMIT_MS=180000;
 const CLOSED='The server could not be reached for 3 minutes, so this workspace was closed.';
@@ -37,13 +40,15 @@ function decode(x:unknown,now:number):Readonly<{csrf:string;expiresAtMs:number}>
  if(Object.keys(r).length!==3||r.authenticated!==true||typeof r.csrf!=='string'||r.csrf.length<32||r.csrf.length>128||/[^A-Za-z0-9_-]/.test(r.csrf)||typeof r.expiresAtMs!=='number'||!Number.isSafeInteger(r.expiresAtMs)||r.expiresAtMs<=now)return null;
  return {csrf:r.csrf,expiresAtMs:r.expiresAtMs};
 }
-export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,newKey=()=>crypto.randomUUID(),verifyTimeoutMs=15000,steady=()=>performance.now()){
+export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,newKey=()=>crypto.randomUUID(),verifyTimeoutMs=15000,steady=()=>performance.now(),online=()=>navigator.onLine!==false){
  let credential:Credential|null=null,closed=false,operation:AbortController|null=null,timer:ReturnType<typeof setTimeout>|null=null,verifying:Promise<void>|null=null;
  // Both clocks are kept: the wall clock runs on while the device sleeps, and the steady one cannot be set.
  type Sent=Readonly<{order:number;wall:number;steady:number}>;
  // Every check without an answer that was sent after the newest successful one, oldest first. The limit runs
  // from the first. The list is dropped when the workspace closes, so it never holds more than the limit's worth.
  let silence:readonly Sent[]=[],rechecks=0,sent=0,answered=0,watch:ReturnType<typeof setTimeout>|null=null;
+ // The device itself has no connection. The limit does not run meanwhile: only the session's own expiry closes the view.
+ let away=false;
  // The session of the view that closed without a word about it. It opens nothing: the next session is only compared with it.
  let lapsed:Credential|null=null,lapsedKey:string|null=null,lapsedNotice='',expiry:ReturnType<typeof setTimeout>|null=null;
  // A session that the person signed out of after the limit had closed it. Until the server has answered, its
@@ -59,7 +64,7 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  function cancelScopeBatches(){queued=null;for(const b of scopeBatches){b.abort.abort();for(const w of [...b.waiters])w.finish(false);}scopeBatches.clear();}
  let snapshot:SessionState=Object.freeze({status:'checking',instanceKey:null,expiresAtMs:null,capabilities:Object.freeze([]),notice:'',closesAtMs:null,lapsedKey:null});
  const listeners=new Set<()=>void>();
- function emit(status:SessionState['status'],notice=''){snapshot=Object.freeze({...(credential?.displayName===undefined?{}:{displayName:credential.displayName}),...(credential?.remembered?{remembered:true as const}:{}),status,instanceKey:credential?.instanceKey??null,expiresAtMs:credential?.expiresAtMs??null,capabilities:credential?.capabilities??Object.freeze([]),notice,closesAtMs:silence[0]?silence[0].wall+UNANSWERED_LIMIT_MS:null,lapsedKey});for(const fn of listeners)fn();}
+ function emit(status:SessionState['status'],notice=''){snapshot=Object.freeze({...(credential?.displayName===undefined?{}:{displayName:credential.displayName}),...(credential?.remembered?{remembered:true as const}:{}),...(credential?.profile===undefined?{}:{profile:credential.profile}),status,instanceKey:credential?.instanceKey??null,expiresAtMs:credential?.expiresAtMs??null,capabilities:credential?.capabilities??Object.freeze([]),notice,closesAtMs:silence[0]&&!away?silence[0].wall+UNANSWERED_LIMIT_MS:null,lapsedKey});for(const fn of listeners)fn();}
  function clear(){credential=null;cancelScopeBatches();if(timer!==null)clearTimeout(timer);timer=null;endSilence();}
  function endSilence(){silence=[];rechecks=0;if(watch!==null)clearTimeout(watch);watch=null;}
  function lapse(prior:Credential|null){
@@ -68,8 +73,16 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  }
  // Without `prior` the session is over, or not known to be the same one.
  function retire(status:'anonymous'|'unavailable',notice:string,prior:Credential|null=null){operation?.abort();operation=null;clear();lapse(prior);lapsedNotice=prior?notice:'';emit(status,notice);}
- function current(key:string){if(closed||credential?.instanceKey!==key)return false;if(left(credential)<=0){retire('anonymous',EXPIRED);return false;}
-  if(silence[0]&&silentFor(silence[0])>=UNANSWERED_LIMIT_MS){retire('unavailable',CLOSED,credential);return false;}return true;}
+ // Seen again, the limit runs from now, so the first check after a long time without a connection is not too late.
+ function lookAround(){
+  if(!online()){away=true;return;}
+  if(!away)return;away=false;const last=silence.at(-1),key=credential?.instanceKey;if(!last||!key)return;
+  silence=[{...last,wall:clock(),steady:steady()}];rechecks=0;pace(key);
+  // This can be asked while a page is being drawn, so the news waits until that is done.
+  queueMicrotask(()=>{if(credential?.instanceKey===key)emit('ready');});
+ }
+ function current(key:string){lookAround();if(closed||credential?.instanceKey!==key)return false;if(left(credential)<=0){retire('anonymous',EXPIRED);return false;}
+  if(!away&&silence[0]&&silentFor(silence[0])>=UNANSWERED_LIMIT_MS){retire('unavailable',CLOSED,credential);return false;}return true;}
  function schedule(key:string){if(!current(key))return;timer=setTimeout(()=>{if(current(key))schedule(key);},until(credential!));}
  // A failure can only move the start of the silence back, never forward, so it cannot extend the limit.
  function unanswered(check:Sent,key:string){
@@ -79,14 +92,16 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
  }
  function pace(key:string){
   if(!silence[0])return;
-  watch=setTimeout(()=>{if(!current(key)||!silence[0])return;recheck();pace(key);},Math.max(1,Math.min(UNANSWERED_LIMIT_MS-silentFor(silence[0]),RECHECK_MS[rechecks++]??RECHECK_LATER_MS)));
+  if(watch!==null)clearTimeout(watch);
+  const remaining=away?Infinity:UNANSWERED_LIMIT_MS-silentFor(silence[0]);
+  watch=setTimeout(()=>{if(!current(key)||!silence[0])return;recheck();pace(key);},Math.max(1,Math.min(remaining,RECHECK_MS[rechecks++]??RECHECK_LATER_MS)));
  }
  // A success settles only the checks sent before it. A newer one without an answer keeps the limit, from its own time.
  function succeeded(check:Sent){
   answered=Math.max(answered,check.order);if(!silence[0]||check.order<silence[0].order)return;
   silence=silence.filter(lost=>lost.order>check.order);if(!silence[0])endSilence();emit('ready');
  }
- function recheck(){const key=credential?.instanceKey;if(silence[0]&&key&&current(key))void verifyCurrent(key,new AbortController().signal).catch(()=>{});}
+ function recheck(){const key=credential?.instanceKey;if(silence[0]&&key&&current(key)&&!away)void verifyCurrent(key,new AbortController().signal).catch(()=>{});}
  const call=(path:string,init:RequestInit)=>transport(path,{redirect:'error',...init,credentials:'same-origin',cache:'no-store'});
  function verify():Promise<void>{
   if(closed||snapshot.status==='signing-out'&&!leaving)return Promise.resolve();
@@ -107,7 +122,8 @@ export function createSessionClient(transport:typeof fetch=fetch,clock=Date.now,
    if(!data)throw Error('UNAVAILABLE');if(me.status!==200)throw Error('UNAVAILABLE');const scope=decodeScope(await boundedJson(me),data,clock());if(closed||operation!==abort)return;if(!scope)throw Error('UNAVAILABLE');const instanceKey=newKey();if(!/^[A-Za-z0-9_-]{1,128}$/.test(instanceKey))throw Error('UNAVAILABLE');
    const same=lapsed&&sameSession(scope,lapsed)?lapsed:null;lapse(null);lapsedNotice='';lapsedKey=same?.instanceKey??null;
    // A wall clock set back meanwhile gives the same session no more time than it had.
-   credential=Object.freeze({...scope,instanceKey,endsAt:Math.min(steady()+scope.expiresAtMs-clock(),same?.endsAt??Infinity)});operation=null;emit('ready');schedule(instanceKey);
+   const profile=me.headers.get(PROFILE_HEADER);
+   credential=Object.freeze({...scope,...(profile&&/^[0-9a-f]{64}$/.test(profile)?{profile}:{}),instanceKey,endsAt:Math.min(steady()+scope.expiresAtMs-clock(),same?.endsAt??Infinity)});operation=null;emit('ready');schedule(instanceKey);
   }catch{if(!closed&&operation===abort)retire('unavailable',lapsedNotice||'Session could not be verified.',lapsed);}
  }
  // What is held goes at once, while the rest of the check is still under way.

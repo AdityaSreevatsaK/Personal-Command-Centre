@@ -40,8 +40,8 @@ export function FindBox({mode,open,close,here,pages,...ports}:FindPorts&{mode:Fi
   if(!sent.current||phase==='saving'||phase==='checking')return;
   if(phase==='idle'){sent.current=false;type('');dialog.current?.close();return;}
   if(phase==='refused')sent.current=false;
-  // It was closed while saving, so it comes back to say that the task was not added.
-  if(was==='saving'&&latest.current.mode===null){keep.current=true;latest.current.open('add');}
+  // It was closed while saving or checking, so it comes back to say that the task was not added.
+  if((was==='saving'||was==='checking'&&phase==='refused')&&latest.current.mode===null){keep.current=true;latest.current.open('add');}
  },[phase,saved,type]);
  useLayoutEffect(()=>{
   const node=dialog.current;if(!node||mode===null||node.open)return;

@@ -154,7 +154,7 @@ When the profile already has a plan, nothing is replaced: the page says that ano
 - `grows` makes a warm-up line in seconds longer by itself, from the day the file is taken in. The exercise must be in the profile or in the same file.
 - Both lists must be there, and one of them may be empty. The file may have 120 KB.
 
-The script tells the kinds of files apart by itself and prints the numbers of `spares` and `grows`. Workouts takes the file in when it or the card on Wellness is opened, also when there is a plan, and the row is gone afterwards. Names that the profile has already are kept as they are and only tagged. A second file adds to the lists; for the same exercise its tags and numbers count, but a warm-up line keeps its first day. A file that does not fit stays, and the page names the place only ("spare 2, exercise"). One profile can have one waiting file: a plan, spare exercises, a workout for every day and new names go one after the other. Pictures for spare exercises are left as below, before or after.
+The script tells the kinds of files apart by itself and prints the numbers of `spares` and `grows`. Workouts takes the file in when it or the card on Wellness is opened, also when there is a plan, and the row is gone afterwards. Names that the profile has already are kept as they are and only tagged. A second file adds to the lists; for the same exercise its tags and numbers count, but a warm-up line keeps its first day. A file that does not fit stays, and the page names the place only ("spare 2, exercise"). One profile can have one waiting file: a plan, spare exercises, a workout for every day, new names and changes to exercises go one after the other. Pictures for spare exercises are left as below, before or after.
 
 **Going back to a release without this.** The plan, exercises and workouts stay readable and can be changed there, and the extra record is left alone. A step that was used stays in the plan, without "Undo". A file that still waits is shown there as a plan that is wrong, so remove it before a rollback, after approval. If the plan is changed on the older release, "Go back" is no longer offered after the next update. A page that was open during the update may need one reload.
 
@@ -195,6 +195,29 @@ A workout can be renamed on the Plan tab, one at a time. An operator can also re
 The script prints the number of `names`. Workouts takes the file in when it or the card on Wellness is opened, when there is a plan: all of it or nothing, and the row is gone afterwards. Without a plan the file waits, and the page says nothing about it. Every workout keeps its exercises, its days and the mark for every day, the build-up stays, and "Undo" and "Go back" of a harder plan are still offered and keep the new names. A workout that has its new name already counts as done, so the same file twice changes nothing. A name that no workout has, or that two have, makes the file wrong: it stays, and the page names the place only ("Name 2"). Saved workouts are not stored again. The page shows them, and past days of the plan, under the present name for as long as the workout is in the plan, and under the one they were stored with after it is deleted; an exercise that was logged keeps its own name.
 
 **Going back to a release without this.** The plan is an ordinary one there and keeps the new names. Saved workouts and past days show the names they were stored with again. A file that still waits is shown there as a plan that is wrong, so remove it before a rollback, after approval; nothing else has to be done. A page that was open during the update may need one reload.
+
+### Leaving changes to exercises
+
+An operator can give exercises a new name, or put another exercise in the place of one in every workout of the plan, without replacing the plan: in the same table and with the same steps 1 to 5 above, with this file in place of `plan.json`. The warning about the readable copy holds here too, and there is no import for it on the page. It needs no migration.
+
+```json
+{"changes":[
+  {"rename":"Sample pull","to":"Sample row"},
+  {"replace":"Sample lift","with":{"name":"Sample reach","muscles":"","equipment":"","unit":"seconds","side":"","load":"body",
+    "target":{"sets":1,"low":30,"high":30,"loadG":null},"pace":null,"restS":null,
+    "video":"","level":"easy","how":"","safety":"","progression":""}}]}
+```
+
+- One to 20 changes. `rename` and `replace` are the name that one exercise in the list of the profile has now, whatever its capitals and spaces. `with` has exactly the fields of an exercise in a plan file.
+- No name may stand in the file twice, so that the same file a second time changes nothing. A `rename` may only repeat its own name to change its capitals or spaces. To swap two names, use two files and a third name.
+- `rename` keeps the exercise with its pictures and everything else, and gives the lines of the plan the new name too. The new name must not belong to another exercise.
+- `replace` adds the new exercise and points every line of the old one to it. The line keeps its workout, place, section, circuit, sets and note. Its reps, seconds or climbs, weight, pace and rest come from the new exercise; in a circuit it lasts as long as the circuit says. When the profile already has an exercise of the new name, that one is used as it is, and what the file says of it does not count. The old exercise stays in the list.
+
+The script prints the numbers of `renamed` and `replaced`. Workouts takes the file in when it or the card on Wellness is opened, when there is a plan: all of it or nothing, and the row is gone afterwards. Without a plan the file waits, and the page says nothing about it. The week, the build-up and the mark for every day stay, and "Undo" and "Go back" of a harder plan are still offered and keep the changes. A replaced exercise that was tagged as a spare one goes to the exercises that are not offered, which the Plan tab lists. A warm-up line that gets longer goes on doing so with the new exercise, from its own time and from the day the file is taken in. Workouts that were logged, or are open, keep the exercise and the name they were started with; the history of an exercise goes by the exercise, so a new one starts without any. A name that is not in the list, or is there twice, makes the file wrong: it stays, and the page names the place only ("Change 2"). A new name that is there already, without the old one, counts as done.
+
+Pictures wait under a name. Let those for the old name be taken in before it changes, and leave those for a new exercise before or after, as below.
+
+**Going back to a release without this.** The plan and the exercises are ordinary ones there and keep the changes. A file that still waits is shown there as a plan that is wrong, so it must be removed before a rollback, after approval; nothing else has to be done. A page that was open during the update may need one reload.
 
 ### Leaving pictures for a profile
 

@@ -304,6 +304,14 @@ test('new names that wait come in by themselves, and logged workouts show them w
  // A workout that is gone from the plan is shown as it was logged.
  a.ok(await f.wellness.write({command:'save-workout-plan',profileId:f.id,plan:{...input,templates:[other],week:Array(7).fill('t2')},expected:2}));await f.load(client);a.deepEqual(names(),['Sample A','Sample B']);
 });
+test('changes to exercises that wait come in by themselves, and an open workout keeps the exercise it was started with',async t=>{
+ const {waitingPlanSQL}=await import('../scripts/pcc-waiting-plan.mjs'),f=await fixture(t),{id,data}=library.find(x=>x.id===template.lines[0].exerciseId);
+ a.ok(await f.wellness.write({command:'save-workout-exercise',profileId:f.id,id,data,expected:0}));a.ok(await f.wellness.write({command:'save-workout-plan',profileId:f.id,plan:{templates:[template],week:Array(7).fill('t1'),buildUp:null},expected:0}));
+ const keeper=f.client.open(f.id,model.startSession(template,today,1,library),true);f.done(keeper,0,0,7);await f.settled(keeper);const open=JSON.stringify(keeper.getSnapshot().data);
+ f.db.exec(waitingPlanSQL(Buffer.from(JSON.stringify({changes:[{replace:data.name,with:{...data,name:'Sample tilt'}}]})),'owner',f.id).sql);f.calls.length=0;
+ const read=await f.load();a.deepEqual([f.puts().map(x=>x.body.command),'waitingChanges' in read,read.plan.data.templates[0].lines[0].name],[['import-waiting-changes'],false,'Sample tilt']);
+ a.equal(JSON.stringify(keeper.getSnapshot().data),open);f.done(keeper,0,1,6);await f.settled(keeper);a.equal((await f.load(f.connect())).months.sessions[0].data.items[0].name,data.name);
+});
 test('mark complete records the numbers of the day once, also after a double press or a lost reply',async t=>{
  for(const lost of ['no','request','reply']){
   const f=await planned(t);let cut=lost!=='no';const cutting=async call=>{if(cut&&call.method==='PUT'){cut=false;throw Error('Connection lost');}};f[lost==='request'?'before':'after']=cutting;
@@ -414,15 +422,20 @@ test('an ended workout is stored with its calories, and a correction works them 
  const g=await fixture(t);g.client.weigh(g.id,body);const whole=g.client.complete(g.id,model.completeSession({...template,lines:[{...lines[0],target:{sets:2,low:90,high:90,loadG:null}}]},today,library));await g.settled(whole);a.equal((await g.load()).months.sessions[0].data.energy.kcal,21,'marked complete, as planned');
 });
 test('steps give calories on the low side, never those of a finished workout again, and none without a weight',()=>{
- // Invented days. 6,000 steps are an hour, so 1.8 x 70 kg.
+ // Invented days of a 70 kg body, 1.70 m.
  const body={kg:70,heightCm:170},sets=(count,value)=>Array.from({length:count},()=>({planned:true,state:'done',value,loadG:null})),item=(section,made,more)=>({...lines[0],section,restS:60,...more,sets:made});
- a.deepEqual([0,3000,9000].map(steps=>Math.round(walkingKcal(6000,[{steps,kcal:999}],body))),[126,63,0]);a.equal(walkingKcal(6000,[],null),null);
+ const walked=(steps,...within)=>+walkingKcal(steps,within,body).toFixed(1);
+ a.deepEqual([0,5000,8000,10000,12000].map(steps=>walked(steps)),[0,87.5,157.5,214.3,271.1],'the edges of the bands');
+ const big={steps:3000,kcal:999},low={steps:3000,kcal:35},small={steps:1500,kcal:20};
+ a.deepEqual([walked(11000,big),walked(8000,big),walked(2000,big),walked(8000,{steps:3000,kcal:0})],[157.5,87.5,0,157.5],'workouts come off the top');
+ a.equal(walked(9000,low),150.9,'no more than its own 35 kcal');a.deepEqual([[low,big,small],[small,low,big]].map(list=>walked(9000,...list)),[55.8,55.8],'in any order');
+ a.equal(walkingKcal(6000,[],null),null);
  const moving=[item('warm-up',sets(1,60),{unit:'seconds'}),item('stairs',sets(3,2),{unit:'climbs'}),item('extra',sets(3,20),{unit:'seconds',circuit:'c1'})],still=[item('main',sets(3,10)),item('neck',sets(2,10)),item('stretch',sets(2,30),{unit:'seconds'})],session=(items,more)=>({date:'2026-12-10',status:'finished',minutes:null,circuits:[],items,...more});
  a.equal(stepsWithin(session([...moving,...still]),false),1000,'2 + 4 + 4 minutes that count, so none of the rest after climbs');a.equal(stepsWithin(session(moving,{minutes:3}),false),300);a.equal(stepsWithin(session(still),false),0);
  const saved=(id,data)=>({id,revision:1,data}),done=workoutDays([saved('a',session(moving,{energy:{kcal:40,method:2}})),saved('b',session(still)),saved('c',session(moving,{status:'open'}))],()=>body,()=>null,()=>null);a.deepEqual(done,[{date:'2026-12-10',workouts:40,extra:undefined,extraNames:[],within:[{steps:1000,kcal:40},{steps:0,kcal:0}]}]);
  const day=(date,steps,weightG=null)=>({date,steps,weightG}),days=[day('2026-08-01',9000),day('2026-12-08',null,70000),day('2026-12-09',6000),day('2026-12-10',7000)],series=energySeries(days,{days:done,marked:null},1700,7,'2026-12-12'),at=date=>series.points.find(({from})=>from===date);
- a.deepEqual([at('2026-12-09').total,at('2026-12-10').walking.kcal,at('2026-12-10').total,at('2026-12-11').total,at('2026-12-08').total],[126,126,166,null,null],'a day with neither is blank');a.deepEqual([series.all.recorded,series.all.total,series.extra],[2,146,null]);
- a.equal(energySeries(days,{days:[],marked:null},1700,7,'2026-12-12').points[4].total,147,'without its workouts a day keeps all of its steps');
+ a.deepEqual([at('2026-12-09').total,at('2026-12-10').walking.kcal,at('2026-12-10').total,at('2026-12-11').total,at('2026-12-08').total],[111,111,151,null,null],'a day with neither is blank');a.deepEqual([series.all.recorded,series.all.total,series.extra],[2,131,null]);
+ a.equal(energySeries(days,{days:[],marked:null},1700,7,'2026-12-12').points[4].total,134,'without its workouts a day keeps all of its steps');
  const early=energySeries(days,{days:[],marked:null},1700,'all','2026-08-02');a.deepEqual([early.points[0].walking,early.points[0].total,early.unweighed],[{kcal:null,unknown:true},null,true],'no weight is not zero');
 });
 test('no workout ever lowers the total of its day, whatever else was done',()=>{
@@ -437,7 +450,7 @@ test('no workout ever lowers the total of its day, whatever else was done',()=>{
  const made=(minutes,more)=>{const data=session(today,[item('main',sets(minutes,0),{unit:'seconds'})],more);return {...data,energy:{kcal:workoutKcal(data,body),method:5}};};
  const planned=made(30),daily=made(20,{daily:true}),timed=data=>({...data,items:data.items.map(x=>({...x,sets:x.sets.map(set=>({...set,value:0}))}))});
  a.deepEqual([planned.energy.kcal,daily.energy.kcal],[53,35]);
- a.deepEqual([total(today,8000,[timed(planned)],body),total(today,8000,[timed(planned),timed(daily)],body)],[221,221]);
+ a.deepEqual([total(today,8000,[timed(planned)],body),total(today,8000,[timed(planned),timed(daily)],body)],[211,211]);
  let seed=1;const random=n=>(seed=seed*48271%2147483647)%n,sections=['neck','warm-up','main','stairs','extra','stretch'];
  for(let day=0;day<400;day++){
   const weighed=day%9?body:null,list=Array.from({length:1+random(4)},()=>{
@@ -465,7 +478,7 @@ test('the workout for every day has a part of its own, and none of its time coun
  // The one from before the mark is like any other workout. In the new one 20 minutes of the main part are 35 kcal, and as many as 2,000 steps.
  await write({command:'save-workout-daily',mark:{templateId:'t2',minutes:20},expected:0});await put(1,daily('Sample daily'),before);await put(2,daily('Sample daily'),today);await put(3,template,today);
  const found=await burnt(),days=[{date:before,steps:6000,weightG:70000},{date:today,steps:6000,weightG:null}],series=energySeries(days,found,1700,7,today),[old,now]=series.points.slice(-2);
- a.deepEqual([old.walking.kcal,old.workouts.kcal,old.extra.kcal,old.total],[126,35,null,161]);a.deepEqual([now.walking.kcal,now.workouts.kcal,now.extra.kcal,now.total],[91,1,35,127],'each workout takes no more off the walking than it adds');a.equal(series.extra,'Sample daily');
+ a.deepEqual([old.walking.kcal,old.workouts.kcal,old.extra.kcal,old.total],[111,35,null,146]);a.deepEqual([now.walking.kcal,now.workouts.kcal,now.extra.kcal,now.total],[76,1,35,112],'each workout takes no more off the walking than it adds');a.equal(series.extra,'Sample daily');
  await plan([template,daily('Sample new name')],1);const renamed=await burnt();a.deepEqual([renamed.marked,renamed.days.at(-1).extraNames],['Sample new name',['Sample new name']]);
  await plan([template],2);const gone=await burnt();a.deepEqual([gone.marked,gone.days.at(-1).extraNames,gone.days.at(-1).extra],[null,['Sample daily'],35],'deleted from the plan');
 });
