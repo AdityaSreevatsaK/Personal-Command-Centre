@@ -31,26 +31,6 @@ export const validPlannerCategory=(value:string):boolean=>value.trim().length>0&
 export function plannerCategories(values:readonly (string|null)[],current:string|null):readonly string[]{
  return [...new Set([...values,current].filter((v):v is string=>v!==null&&validPlannerCategory(v)))].sort((a,b)=>a.localeCompare(b,'en-IN'));
 }
-export type PlannerClock=Readonly<{hour:string;minute:string;period:'AM'|'PM'}>;
-// Only the UI uses 12-hour components. Canonical conversion still takes
-// validated HH:mm in IST and supplies an explicit +05:30 offset.
-export function splitPlannerClock(time:string):PlannerClock|null{
- if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return null;
- const h=Number(time.slice(0,2));
- return {hour:String(h%12||12).padStart(2,'0'),minute:time.slice(3),period:h<12?'AM':'PM'};
-}
-export function combinePlannerClock(hour:string,minute:string,period:string):string|null{
- if(!/^(0[1-9]|1[0-2])$/.test(hour)||!/^[0-5]\d$/.test(minute)||(period!=='AM'&&period!=='PM'))return null;
- return String(Number(hour)%12+(period==='PM'?12:0)).padStart(2,'0')+':'+minute;
-}
-// An empty hour means no time. Choosing an hour starts at :00 AM.
-export function changePlannerClock(time:string|null,part:keyof PlannerClock,chosen:string):string|null{
- if(part==='hour'&&chosen==='')return null;
- const clock=splitPlannerClock(time??'09:00');
- if(!clock)return null;
- const next={...clock,[part]:chosen};
- return combinePlannerClock(next.hour,next.minute,next.period);
-}
 // Selecting the already displayed date/time is not an edit: preserve legacy
 // seconds and fractions as well as canonical UTC and date-only semantics.
 export function updatePlannerDue(current:string|null,date:string,time:string|null):string|null{

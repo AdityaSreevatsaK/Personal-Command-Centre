@@ -8,7 +8,7 @@ import {useWorkouts,type WorkoutsEntry} from './workouts-entry';
 import {WorkoutsBoundary} from './WorkoutsBoundary';
 // `ready` is false while the records are read for the first time. The card then stays out of sight,
 // so that a blood pressure notice above it never pushes it away under a finger.
-type Props={workouts:WorkoutsEntry;profileId:string;slug:string;version:number;attempt:number;ready:boolean;days:readonly WellnessDay[]|null;heightMm:number|null};
+type Props={workouts:WorkoutsEntry;profileId:string;slug:string;version:number;attempt:number;ready:boolean;days:readonly WellnessDay[]|null;heightMm:number|null;corner:HTMLElement|null};
 export function WorkoutCardSlot({workouts,profileId,slug,ready,...reading}:Props){
  const loaded=useWorkouts(workouts,true),[kept]=useState(()=>keptSpace(profileId));
  const space=ready&&kept!==null?<div aria-hidden="true" style={{minHeight:kept}}/>:null;

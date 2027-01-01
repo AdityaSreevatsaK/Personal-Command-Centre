@@ -1,6 +1,5 @@
 import React,{useCallback,useEffect,useState,useSyncExternalStore,type CSSProperties,type ReactNode} from 'react';
-import {plainTitle} from '../../../../../packages/shared-core/formatted-text';
-import {formatPlannerDeadline,formatPlannerTime,isDateOnlyDeadline} from '../productivity/planner-presentation';
+import {formatPlannerTime} from '../productivity/planner-presentation';
 import type {QuickAdd} from '../productivity/quick-add';
 import type {Festival,View} from '../intelligence/public-intelligence-model';
 import {workspaceHref} from './workspace-navigation';
@@ -80,7 +79,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  const totals=data?dayTotals(data,changes.results,now):null,light=useClearedLight(totals?.cleared??false,changes.last);
  const troubled=useTroubled(reading),newsTroubled=useTroubled(news);
  const lines=plannerLines(reading,{expired,troubled,asOf:summary?formatPlannerTime(summary.observedAt):''});
- const sky=skyAt(now),next=data?[...data.today.items,...data.upcoming.items].find(item=>Date.parse(item.due)>now):undefined;
+ const sky=skyAt(now);
  const today=indiaDateKey(now),greeting=greetingAt(now)+(displayName?', '+displayName:'')+'.';
  const festivals=useHomeFestivals(briefing,news.data,today);
  const events=useCalendar(calendar),billsLine=useBillsLine(bills,settled,readFor);
@@ -103,7 +102,7 @@ export function DailyOverview({port,briefing,quickAdd,shortcuts,weather,festival
  return <section className="home-overview" aria-label="Dashboard overview" data-overview={!port?'not-connected':pending?'loading':!data?'unavailable':failure?'stale':'ready'}>
   <div className="home-greeting" data-sky={style==='calm'?'calm':'living'} data-phase={sky.phase}>{style!=='calm'&&<SkyScene now={now} still={style==='still'} weather={forecast} onPreview={preview.set}/>}
    <div className="home-hello"><p>{dateFormatter.format(now)}</p><h2 style={{'--greeting-ems':greetingEms(greeting)} as CSSProperties}>{greeting}</h2>{port&&<p className="home-sentence">{data?<a href={todayHref}>{lines.banner}</a>:lines.banner||'\u00a0'}</p>}</div>
-   <div className="home-aside">{next&&<a className="home-next" href={workspaceHref('productivity',{view:next.kind,id:next.id})!}><strong>Next</strong> {plainTitle(next.title)}, {isDateOnlyDeadline(next.due)&&indiaDateKey(Date.parse(next.due))===indiaDateKey(now)?'today':formatPlannerDeadline(next.due)}</a>}<HomeClock sky={sky} preview={preview}/></div>
+   <HomeClock sky={sky} preview={preview}/>
    <HomeTithi now={now}/>
   </div>
   <nav className="home-destinations" aria-label="Your destinations">{BAR.flatMap(id=>destinations.filter(item=>item.id===id)).map(item=><a key={item.id} className="home-destination" href={workspaceHref(item.id)!} title={item.description}><span><HomeIcon name={item.icon}/></span><strong>{item.title}</strong></a>)}<button type="button" className="home-destination home-more" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={more}><span><HomeIcon name="menu"/></span><strong>More</strong></button></nav>

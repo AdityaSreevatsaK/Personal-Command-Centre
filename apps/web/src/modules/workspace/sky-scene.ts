@@ -6,7 +6,7 @@ import {sunHandle,wrapDay} from './sky-drag';
 import {clockLabel,moonLimb,moonPath,skyAt,sunHeight,type SkyPhase} from './sky-model';
 import {RAIN_LIGHT,rainShafts,rainSheets} from './sky-rain';
 import type {SkySnow} from './sky-snow';
-import {LOOK_NAMES,PHASES,TONE,TONE_NAMES,WEATHER,type Colour,type Look,type ToneName} from './sky-tones';
+import {LOOK_NAMES,PHASES,TONE,TONE_NAMES,WEATHER,sunThrough,type Colour,type Look,type ToneName} from './sky-tones';
 export type SceneOptions=Readonly<{banner:HTMLElement;host:HTMLElement;handle:HTMLElement;now:number;weather:BannerWeather;still:boolean;
  // The minute being previewed, or null for the real time.
  onPreview:(minute:number|null)=>void}>;
@@ -57,19 +57,20 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
  // ---- Layers, back to front
  const back=plane('sky-back'),veil=box('sky-veil'),track=box('sky-track');
  track.innerHTML='<svg class="sky-arc" viewBox="0 0 1000 300" preserveAspectRatio="none"><path d="M0 300Q500 -210 1000 300" vector-effect="non-scaling-stroke"/></svg>';
- const sun=box('sky-body sky-sun',track);box('sky-disc',sun);
- // The moon stands in front of a grey sky and behind its drifting cloud.
- const plate=box('sky-plate'),moon=box('sky-body sky-moon',box('sky-track')),deck=strip('sky-deck',host,'deck',.75,1,'deck'),clouds=strip('sky-clouds',host,'clouds',.85,1.15,'cloud');
- const glow=box('sky-track'),patch=box('sky-patch',glow),ghost=box('sky-body sky-ghost',glow);
+ // The sun and moon stand in front of a grey sky and behind its drifting cloud.
+ const plate=box('sky-plate'),bodies=box('sky-track'),patch=box('sky-patch',bodies),sun=box('sky-body sky-sun',bodies),moon=box('sky-body sky-moon',bodies),deck=strip('sky-deck',host,'deck',.75,1,'deck'),clouds=strip('sky-clouds',host,'clouds',.85,1.15,'cloud');
  const hills=box('sky-hills');hills.innerHTML=HILLS;
  const ridge=plane('sky-ridge'),hazeFar=box('sky-haze',plane()),shafts=strip('sky-shafts',box('sky-shaft-box'),'shafts',1,1.6,'stormTop'),mid=plane('sky-mid');
  const mists=plane(),hazeMid=box('sky-haze sky-haze-mid',mists),mistFar=strip('sky-mist-far',mists,'mist',.5,1.25,'mist');
  const greyVeil=box('sky-grey-veil'); // over the haze, so its edge never shows as a band
- // The same moon again with its glow, over the haze and cut off along the ridge. It lets a little of what
- // passes in front of the first one through, so cloud and mist are seen on the moon but never dim it much.
- const moonFront=box('sky-body sky-moon',box('sky-track',box('sky-open',plane('sky-above-ridge')))),moons=[moon,moonFront];
+ // The same sun and moon again, over the haze and cut off along the ridge. They let a little of what passes
+ // in front of the first ones through, so cloud and mist are seen on them but never dim them much.
+ const front=box('sky-track',box('sky-open',plane('sky-above-ridge'))),sunFront=box('sky-body sky-sun',front),moonFront=box('sky-body sky-moon',front),suns=[sun,sunFront],moons=[moon,moonFront];
+ for(const element of suns)box('sky-disc',element);
+ // A grey sky is too even to be seen moving, so small clouds in its own colour cross the disc itself.
+ const crossing=strip('sky-passing',box('sky-crossing',sunFront),'clouds',.5,1.15,'haze');
  const near=plane('sky-near'),nearMists=plane(),hazeNear=box('sky-haze sky-haze-near',nearMists),mistNear=strip('sky-mist-near',nearMists,'mist',.5,1.9,'mist');
- const sheets=rainSheets(host),strips=[deck,clouds,mistFar,mistNear,shafts],lands:Readonly<Record<Land,HTMLElement>>={back,ridge,mid,near};
+ const sheets=rainSheets(host),strips=[deck,clouds,mistFar,mistNear,shafts,crossing],lands:Readonly<Record<Land,HTMLElement>>={back,ridge,mid,near};
  // ---- State
  const reduce=matchMedia('(prefers-reduced-motion:reduce)');
  // On phones and tablets rain is a still picture, until its cost in battery has been tried on a real one.
@@ -108,7 +109,7 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
   textures.set(name,entry);return entry.wait;
  }
  function prepare(next:Look):Promise<unknown>{
-  layered||=hazy(next);
+  layered||=hazy(next);if(next.plate)void texture('clouds'); // only for the sun, so nothing waits for it
   return Promise.all([...PHASES.filter(phase=>shots.has(phase)).map(need),...(next.deck?[texture('deck')]:[]),...(next.clouds?[texture('clouds')]:[]),...(next.mistFar||next.mistNear?[texture('mist')]:[]),...(next.shafts?[texture('shafts')]:[])]);
  }
  function drawMoon(){
@@ -146,13 +147,13 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
   if(previewing&&waiting)stale=true;else{paintColours(tone);if(previewing)repaintAt=performance.now()+110;}
   show(plate,look.plate);show(greyVeil,Math.max(look.plate*(.8-.12*look.fog),look.clouds*.9));show(deck.canvas,look.deck*.62);show(clouds.canvas,look.clouds*.9);
   show(hazeFar,look.hazeFar);show(hazeMid,look.hazeMid);show(hazeNear,look.hazeNear);show(mistFar.canvas,look.mistFar);show(mistNear.canvas,look.mistNear);show(shafts.canvas,look.shafts);
-  paintStrips(tone,waiting);paintRain();paintSnow();paintBodies();
+  paintBodies();paintStrips(tone,waiting);paintRain();paintSnow();
  }
  function paintColours(tone:Record<ToneName,Colour>){
   put(host,'background',`linear-gradient(180deg,${css(tone.skyTop)},${css(tone.skyMid)} 40%,${css(tone.skyLow)} 72%)`);
   const shaded=blend(tone.veil,tone.greyVeil,look.plate);
-  put(banner,'--veil',css(blend(shaded,tone.greyShade,look.fog*.7)));put(banner,'--shade',css(blend(tone.shade,tone.greyShade,look.plate)));put(banner,'--shade-strength',(1-.5*look.fog).toFixed(2));
-  put(host,'--grey-veil',css(blend(shaded,tone.greyShade,look.fog*.62)));put(host,'--haze',css(tone.haze));put(host,'--patch',css(tone.patch));
+  put(banner,'--veil',css(blend(shaded,tone.greyShade,look.fog*.7)));put(banner,'--shade',css(blend(tone.shade,tone.greyShade,look.plate)));put(banner,'--shade-strength',(1-.35*look.fog).toFixed(2));
+  put(host,'--grey-veil',css(blend(shaded,tone.greyShade,look.fog*.62)));put(host,'--haze',css(tone.haze));put(host,'--patch',css(tone.patch));put(host,'--grey',look.plate.toFixed(3));
   put(plate,'background',`linear-gradient(180deg,${css(tone.plateTop)},${css(blend(tone.plateTop,tone.plateLow,.5))} 44%,${css(tone.plateLow)} 70%)`);
  }
  function paintStrips(tone:Record<ToneName,Colour>,waiting:boolean){
@@ -202,11 +203,12 @@ export function createSkyScene({banner,host,handle,now,weather:first,still:start
   const day=(minute-sunrise)/(sunset-sunrise),dark=sinceSunset/night;
   const sunShare=smooth((minute-sunrise+14)/14)*(1-smooth((minute-sunset)/14)),moonShare=up?0:smooth((sinceSunset-12)/28)*smooth((night-sinceSunset-12)/28);
   const position=(element:HTMLElement,t:number)=>{const {left,top}=onArc(t);put(element,'left',left.toFixed(2)+'%');put(element,'top',top.toFixed(2)+'%');return top;};
-  put(sun,'--noon',sunHeight(position(sun,clamp(day,-.03,1.03)))+'%');for(const element of moons)position(element,clamp(dark,0,1));show(sun,sunShare*look.disc);
+  for(const element of suns)put(element,'--noon',sunHeight(position(element,clamp(day,-.03,1.03)))+'%');for(const element of moons)position(element,clamp(dark,0,1));
+  show(sun,sunShare);show(sunFront,sunShare*sunThrough(look));show(crossing.canvas,sunShare>0?look.plate*.34:0);
   for(const element of moons)show(element,moonlight?moonShare:0);
-  const spot=clamp(up?day:dark,.03,.97),{left,top}=onArc(spot);for(const element of [patch,ghost])position(element,spot);
+  const spot=clamp(up?day:dark,.03,.97),{left,top}=onArc(spot);position(patch,spot);
   put(handle,'left',(arc.left+arc.width*left/100).toFixed(1)+'px');put(handle,'top',(arc.top+arc.height*top/100).toFixed(1)+'px');
-  show(patch,up?look.patch*sunShare:0);show(ghost,up?look.ghost*sunShare:0);
+  show(patch,up?look.patch*sunShare:0);
  }
  // ---- One loop for everything, which ends as soon as nothing moves or nobody can see it
  // While previewing, neighbouring pictures blend across each change of light, as far as they have arrived.

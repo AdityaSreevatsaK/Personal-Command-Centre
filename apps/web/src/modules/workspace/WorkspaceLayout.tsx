@@ -6,6 +6,7 @@ import {dayClosed} from './evening-close';
 import {HomeIcon} from './HomeIcon';
 import {Toasts} from '../../core/Toasts';
 import {SeasonalSnow,SeasonalSnowChoice} from '../snow/SeasonalSnow';
+import {byName} from '../../core/by-name';
 import {useToday} from '../../core/use-today';
 import {useDismiss} from '../../core/use-dismiss';
 import {useWorthSaying} from '../../core/use-worth-saying';
@@ -70,6 +71,7 @@ const catalogue:readonly (Destination&Readonly<{icon:SectionIconName}>)[]=[
  {id:'notes',title:'Notes',description:'Your private notes',icon:'notes'},
  {id:'prompts',title:'Prompt Library',description:'Reusable private prompts',icon:'prompts'},
  {id:'bills',title:'Bills',description:'Bills and renewals',icon:'finance'},
+ {id:'expenses',title:'Expenses',description:'What you spend, by month',icon:'expenses'},
  {id:'outings',title:'Outings',description:'Days out and trips',icon:'outings'},
  {id:'health',title:'Wellness',description:'Personal health workspace',icon:'wellness'},
  {id:'learning',title:'Learning corner',description:'Interview questions and answers',icon:'learning'},
@@ -107,8 +109,6 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const pageFocus=useRef(new Map<string,RouteFocus|null>());
  if(selected)pageFocus.current.set(selected,route.focus??null);
  const destinations=catalogue.filter(item=>pages.some(page=>page.id===item.id));
- // Entertainment is a site of its own, listed after Applications, or last without that page.
- const listed=pages.filter(page=>!page.unlisted),filmsAt=listed.findIndex(page=>page.id==='gateway')+1||listed.length;
  const currentScreen=()=>resolveWorkspaceRoute(address(),views.map(page=>page.id)).id;
  // A workout being logged and practising are screens of their own, so Back leads to the page around them.
  useHistoryDepth(()=>{const {id,focus}=resolveWorkspaceRoute(address(),views.map(page=>page.id));return focus?.view==='profile'&&focus.tab==='log'?id+'/log':focus?.view==='practice'?id+'/practice':id;});
@@ -132,6 +132,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  // An already selected destination only closes the menu on a plain click.
  const closeCurrent=(id:string,event:React.MouseEvent<HTMLAnchorElement>)=>{if(selected===id&&plainWorkspaceClick(event))navigation.current?.close();};
  const menuLink=(page:WorkspacePage)=><a key={page.id} href={workspaceHref(page.id)!} aria-current={active?.id===page.id?'page':undefined} onClick={event=>closeCurrent(page.id,event)}><HomeIcon name={menuIcon(page.id)}/>{navName(page.id,page.title)}</a>;
+ // In order of the names shown, so a new page finds its own place. Entertainment is a site of its own.
+ const menu=[...pages.filter(page=>!page.unlisted).map(page=>({name:navName(page.id,page.title),link:menuLink(page)})),{name:'Entertainment',link:<a key="entertainment" href={ENTERTAINMENT} rel="noreferrer" referrerPolicy="no-referrer"><HomeIcon name="entertainment"/>Entertainment</a>}].sort((a,b)=>byName(a.name,b.name));
  // Focus goes back to whichever button opened it, in the header, the page bar or the phone bar.
  const menuOpener=useRef<Element|null>(null);
  const showMenu=()=>{if(navigation.current&&!navigation.current.open){menuOpener.current=document.activeElement;navigation.current.showModal();setMenuOpen(true);}};
@@ -152,8 +154,8 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const today=useToday(),[finding,setFinding]=useState<FindMode|null>(null);
  useAddedToast(quickAdd,now=>{const evening=dailyOverview?.evening?.getSnapshot();return evening!==undefined&&dayClosed(evening.memory,now);});
  const findable:readonly FindPage[]=[findPage({id:'',title:'Overview'},'overview'),...pages.map(page=>findPage(page)),findPage({id:'weather',title:'Weather'},'weather'),findPage({id:'credits',title:'Credits'},'credits'),{id:'entertainment',title:'Entertainment',icon:'entertainment',href:ENTERTAINMENT,words:'films music'}];
- // What the menu offers, and Weather. The Applications page shows these first.
- const ownPages=findable.filter(page=>page.id!=='gateway'&&views.some(view=>view.id===page.id&&!view.unlisted));
+ // What the menu offers, and Weather, in the menu's order. The Applications page shows these first.
+ const ownPages=findable.filter(page=>page.id!=='gateway'&&views.some(view=>view.id===page.id&&!view.unlisted)).sort((a,b)=>byName(a.title,b.title));
  useDismiss(()=>settings.current?.open===true,()=>[settings.current,settingsButton.current],()=>settings.current?.close());
  useEffect(()=>{const icon=document.getElementById('taiyou-favicon') as HTMLLinkElement|null;if(icon)icon.href='/assets/taiyou-favicon-transparent-'+baseTheme(appearance)+'.svg';},[appearance]);
  return <div className="pcc-workspace" onClick={follow} data-theme={appearance} data-density={density} data-preferences={saved?'verified':'unavailable'}>
@@ -164,7 +166,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
    <button ref={settingsButton} type="button" className="ws-icon-button" aria-label="Appearance and settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={showSettings}><HomeIcon name="settings"/></button>
    <button ref={menuButton} type="button" className="ws-menu-toggle" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={showMenu}><HomeIcon name="menu"/></button>
   </div></header>
-  <dialog ref={navigation} className="ws-navigation" aria-labelledby="ws-nav-title" onClose={()=>{setMenuOpen(false);if(focusAfterMenuClose.current){focusAfterMenuClose.current=false;main.current?.focus({preventScroll:true});}else{const at=menuOpener.current;(at instanceof HTMLElement&&at!==document.body?at:menuButton.current)?.focus();}}} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}><div className="ws-nav-inner"><div className="ws-nav-title"><strong id="ws-nav-title"><span className="ws-nav-wide">Taiyou Home</span><span className="ws-nav-phone">More</span></strong><button type="button" aria-label="Close navigation" onClick={()=>navigation.current?.close()}><HomeIcon name="close"/></button></div><nav aria-label="Workspace navigation"><a href={workspaceHref('')!} aria-current={!active?'page':undefined} onClick={event=>closeCurrent('',event)}><HomeIcon name="overview"/>Overview</a>{listed.slice(0,filmsAt).map(menuLink)}<a href={ENTERTAINMENT} rel="noreferrer" referrerPolicy="no-referrer"><HomeIcon name="entertainment"/>Entertainment</a>{listed.slice(filmsAt).map(menuLink)}</nav></div></dialog>
+  <dialog ref={navigation} className="ws-navigation" aria-labelledby="ws-nav-title" onClose={()=>{setMenuOpen(false);if(focusAfterMenuClose.current){focusAfterMenuClose.current=false;main.current?.focus({preventScroll:true});}else{const at=menuOpener.current;(at instanceof HTMLElement&&at!==document.body?at:menuButton.current)?.focus();}}} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}><div className="ws-nav-inner"><div className="ws-nav-title"><strong id="ws-nav-title"><span className="ws-nav-wide">Taiyou Home</span><span className="ws-nav-phone">More</span></strong><button type="button" aria-label="Close navigation" onClick={()=>navigation.current?.close()}><HomeIcon name="close"/></button></div><nav aria-label="Workspace navigation"><a href={workspaceHref('')!} aria-current={!active?'page':undefined} onClick={event=>closeCurrent('',event)}><HomeIcon name="overview"/>Overview</a>{menu.map(({link})=>link)}</nav></div></dialog>
   <dialog ref={settings} className="ws-settings" aria-labelledby="ws-settings-title" onClose={()=>{setSettingsOpen(false);setPreview(null);const at=document.activeElement;if(!at||at===document.body||settings.current?.contains(at))settingsButton.current?.focus();}}><div className="ws-settings-heading"><h2 id="ws-settings-title">Make it yours</h2><button type="button" aria-label="Close settings" onClick={()=>settings.current?.close()}><HomeIcon name="close"/></button></div><p>Hover or focus to preview. Select a theme or density to save it.</p>
    <fieldset disabled={state.pending||!!saved&&blocked}><legend>Theme preview</legend><div className="ws-palette-grid">{themes.map(theme=><button key={theme} type="button" className={'ws-palette-option theme-'+theme} aria-label={'Choose '+theme} aria-pressed={appearance===theme} onPointerEnter={()=>setPreview({palette:theme,density:visual.density})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:theme,density:visual.density})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:theme,density:visual.density})}><span className="ws-palette-sample" aria-hidden="true"/>{theme[0]!.toUpperCase()+theme.slice(1)}</button>)}</div></fieldset>
    <fieldset disabled={blocked}><legend>Layout density</legend><div className="ws-density-options">{(['comfortable','compact'] as const).map(option=><button key={option} type="button" aria-pressed={density===option} onPointerEnter={()=>setPreview({palette:committedPalette,density:option})} onPointerLeave={()=>setPreview(null)} onFocus={()=>setPreview({palette:committedPalette,density:option})} onBlur={()=>setPreview(null)} onClick={()=>choose({palette:committedPalette,density:option})}>{option==='comfortable'?'Comfortable density':'Compact density'}</button>)}</div></fieldset>
