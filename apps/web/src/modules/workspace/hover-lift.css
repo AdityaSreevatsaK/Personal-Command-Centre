@@ -5,7 +5,7 @@
 @media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
  /* The text colour is dark on light themes and pale on dark ones, so this shade shows on all of them. */
  :is(.pcc-workspace,.ws-bootstrap){--lift-shade:color-mix(in srgb,var(--text) 34%,transparent)}
- .pcc-workspace :is(.lib-danger,.wellness-danger,.home-next){--lift-edge:currentColor}
+ .pcc-workspace :is(.lib-danger,.wellness-danger){--lift-edge:currentColor}
 
  /* Tiles */
  .pcc-workspace :is(.home-destination,a.home-app,.home-lead-story,.lib-card,.gw-card:has(.gw-card-link):not(.gw-managing *)){
@@ -24,7 +24,7 @@
   &:has(.home-stretch:active){translate:0 -1px}
  }
  /* Buttons, and the links that look like them */
- :is(.pcc-workspace,.ws-bootstrap) :is(a:is(.ws-view,.ws-back,.ws-icon-button,.home-next,.home-invite a),button:not(.home-more,.home-tick,.home-undo,.lib-open,.out-open,.gw-star,.wellness-tick,.wellness-quiet,.pcc-toast-close,.pcc-toast-action,.gw-search button,.find-results button,.ws-phone-bar button,.pd-calendar button,.pd-category-options button)):not(:disabled,[aria-disabled=true]){
+ :is(.pcc-workspace,.ws-bootstrap) :is(a:is(.ws-view,.ws-back,.ws-icon-button,.home-invite a),button:not(.home-more,.home-tick,.home-undo,.lib-open,.out-open,.gw-star,.wellness-tick,.wellness-quiet,.pcc-toast-close,.pcc-toast-action,.gw-search button,.find-results button,.ws-phone-bar button,.pd-calendar button,.pd-category-options button,.ex-box button)):not(:disabled,[aria-disabled=true]){
   transition:translate .2s ease,box-shadow .2s ease,border-color .2s ease,background .15s;
   &:hover{--lift:2px;translate:0 -2px;border-color:var(--lift-edge,var(--accent));box-shadow:0 6px 12px -6px var(--lift-shade)}
   /* Not `none`: most buttons have no position of their own, so only a translate keeps the cover below

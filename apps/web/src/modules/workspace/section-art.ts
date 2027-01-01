@@ -4,7 +4,7 @@
 // '@tile' is that section's tile colour, used to cut detail out of the glyph.
 export type Shape=readonly [tag:'path'|'rect'|'circle',attributes:Readonly<Record<string,string|number>>];
 export type SectionArt=Readonly<{tile:string;shapes:readonly Shape[]}>;
-export type SectionIconName='overview'|'news'|'festivals'|'calendar'|'planner'|'notes'|'prompts'|'wellness'|'workouts'|'applications'|'finance'|'outings'|'learning'|'entertainment'|'notifications'|'weather'|'openitems'|'credits';
+export type SectionIconName='overview'|'news'|'festivals'|'calendar'|'planner'|'notes'|'prompts'|'wellness'|'workouts'|'applications'|'finance'|'expenses'|'outings'|'learning'|'entertainment'|'notifications'|'weather'|'openitems'|'credits';
 
 const white='#fff',cutout='@tile';
 const path=(d:string,fill=white,more:Shape[1]={}):Shape=>['path',{d,fill,...more}];
@@ -47,6 +47,7 @@ export const sectionArt:Readonly<Record<SectionIconName,SectionArt>>={
   path('M20 18.4v12.2a1.2 1.2 0 0 0 1.8 1l10-6.1a1.2 1.2 0 0 0 0-2l-10-6.1a1.2 1.2 0 0 0-1.8 1Z',cutout)]},
  workouts:{tile:'#6c7340',shapes:[box(4.5,18,6,12,2.4,white,tilt),box(12,13.5,6.5,21,2.8,white,tilt),box(17,21.6,14,4.8,1,white,tilt),box(29.5,13.5,6.5,21,2.8,white,tilt),box(37.5,18,6,12,2.4,white,tilt)]},
  finance:{tile:'#5c7a56',shapes:[box(8,12,32,27,5),box(26,20,15,12,4,cutout),dot(32,26,2.6)]},
+ expenses:{tile:'#4d7a72',shapes:[path('M12 7h24a2 2 0 0 1 2 2v32l-4.7-3.2-4.6 3.2-4.7-3.2-4.7 3.2-4.6-3.2L10 41V9a2 2 0 0 1 2-2Z'),cut('M17.5 14h13M17.5 19.5h13M17.5 14h4.5c7 0 7 9.5 0 9.5h-4.5l9.5 9',2.8)]},
  learning:{tile:'#4a6fa5',shapes:[path('M22.6 14.6C18.8 11.8 13.9 10.8 8.5 11.2A1.6 1.6 0 0 0 7 12.8V33a1.6 1.6 0 0 0 1.7 1.6c5.3-.3 9.8.7 13.9 3.6Z'),path('M25.4 14.6c3.8-2.8 8.7-3.8 14.1-3.4A1.6 1.6 0 0 1 41 12.8V33a1.6 1.6 0 0 1-1.7 1.6c-5.3-.3-9.8.7-13.9 3.6Z'),cut('M12 18.5c2.3 0 4.3.4 6.2 1.2M12 25c2.3 0 4.3.4 6.2 1.2M36 18.5c-2.3 0-4.3.4-6.2 1.2M36 25c-2.3 0-4.3.4-6.2 1.2',2.4)]},
  outings:{tile:'#66774a',shapes:[path('M24 7a13 13 0 0 1 13 13c0 9-8 15-13 21C19 35 11 29 11 20A13 13 0 0 1 24 7Z'),dot(24,20,5,cutout)]},
  notifications:{tile:'#99664f',shapes:[

@@ -5,8 +5,8 @@ import {canonicalProductivityGuard} from './productivity-canonical-guard';
 import type {AdmissionDatabase} from './productivity-admission';
 import type {ApplicationContext} from './application';
 import type {PrivateRecordBox,PrivateRecordKind} from './private-records';
-export type StoredKind=Extract<PrivateRecordKind,'note'|'prompt'|'task-note'|'bill'|'outing'|'learning'>;
-// Bills (0016) and small pages such as Outings and Learning corner (0021) have tables of their own with the same columns and guards.
+export type StoredKind=Extract<PrivateRecordKind,'note'|'prompt'|'task-note'|'bill'|'outing'|'learning'|'expense'>;
+// Bills (0016) and small pages such as Outings, Learning corner and Expenses (0021) have tables of their own with the same columns and guards.
 export type RecordTable='private_record'|'bill_record'|'page_record';
 export type RecordStamp=Readonly<{id:string;revision:number;createdAt:string;updatedAt:string}>;
 export type RecordPage=Readonly<{items:readonly (RecordStamp&Readonly<{value:unknown|null}>)[];nextCursor:string|null}>;

@@ -8,6 +8,7 @@ import {blocked,ChangedNotice,ConfirmDelete,useCheckedSave,useOpeningFocus} from
 import {Level} from './WellnessVitals';
 import {EntryForm} from './WellnessEntryForm';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
+import {TimeField} from '../../core/TimeField';
 import {useUnsavedText} from '../../core/use-unsaved-text';
 import {oddValues,slipHint,type OddField} from './wellness-outliers';
 import './wellness-log.css';
@@ -79,7 +80,7 @@ function LogForm({client,write,data,today,start,date,setDate,onDay,onDone}:LogPr
   :kind==='weight'?<div className="wellness-log-row">{number('Weight in kg','weightG',value,setValue,field)}</div>
   :<><div className="wellness-log-row">{number('Total steps of the day','steps',value,setValue,field)}</div><p role="status" className="wellness-hint">{savedSteps===null?'No steps are saved for this day yet.':'This day already has '+formatValue(savedSteps,'steps')+'. Saving replaces that total.'}</p></>}
   {kind!=='steps'&&<div className="wellness-tags" role="group" aria-label="Tags, optional"><span aria-hidden="true">Tags, optional</span>{TAGS.map(tag=><button key={tag} type="button" aria-pressed={tags.includes(tag)} onClick={()=>{setTags(toggled(tags,tag));withdraw();}}>{TAG_NAMES[tag]}</button>)}</div>}
-  <div className="wellness-fields wellness-log-when"><label>Day<input type="date" value={date} max={today} required onChange={event=>{setDate(event.target.value);setSeenSteps(stepsOn(event.target.value));}}/></label>{kind!=='steps'&&<label>Time, optional<input type="time" value={time} onChange={event=>setTime(event.target.value)}/></label>}</div>
+  <div className="wellness-fields wellness-log-when"><label>Day<input type="date" value={date} max={today} required onChange={event=>{setDate(event.target.value);setSeenSteps(stepsOn(event.target.value));}}/></label>{kind!=='steps'&&<TimeField label="Time, optional" optional value={time} onChange={at=>{setTime(at);withdraw();}}/>}</div>
   {changed&&<ChangedNotice saved={savedSteps===null?'no steps for this day':formatValue(savedSteps,'steps')} onLoad={()=>{setValue(savedSteps===null?'':String(savedSteps));setError('');setSeenSteps(savedSteps);withdraw();field.current?.focus();}} onKeep={()=>{setSeenSteps(savedSteps);withdraw();field.current?.focus();}}/>}
   <p className="wellness-error" role="alert">{error}</p>
   {odd.length>0&&!changed?<OddQuestion odd={odd} busy={blocked(write)} onSave={()=>send(true)} onChange={withdraw}/>:<div className="wellness-actions"><button type="submit" className="wellness-primary" disabled={blocked(write)||changed}>Save reading</button><button type="button" onClick={onDone}>Cancel</button></div>}</form>;

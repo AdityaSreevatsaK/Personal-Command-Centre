@@ -11,7 +11,7 @@ const BARRED='dialog,[role=dialog],table,fieldset,[role=alert],[role=grid],[role
 const SERIOUS=/^\s*(?:delete|remove|discard|erase|clear|reset|revoke|sign out|stop|undo|try again|retry)\b/i;
 const CONTROL='a,button,input,select,textarea,label,summary,[role=alert],[role=status]';
 // What a resting ball may not hide even where it holds no text. Other links are whole cards or plain words, and words are found by themselves.
-const COVERED='svg,img,button,input,select,textarea,summary,[role=slider],a:is(.ws-view,.ws-back,.ws-icon-button,.home-next)';
+const COVERED='svg,img,button,input,select,textarea,summary,[role=slider],a:is(.ws-view,.ws-back,.ws-icon-button)';
 export const surfacesIn=(root:HTMLElement)=>root.querySelectorAll<HTMLElement>(SURFACES);
 export function surfaceKind(element:HTMLElement):SurfaceKind|null{
  if(element.matches(HEADER))return 'header';
