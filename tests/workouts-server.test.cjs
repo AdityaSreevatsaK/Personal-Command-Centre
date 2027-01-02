@@ -612,6 +612,16 @@ test('lines that a changes file adds, removes or counts anew reach each workout 
  const before=kept();await leave(f,edits(),{id});a.equal((await take()).status,200);a.equal(kept(),before,'the same file once more');
  a.equal((await f.put({command:'restore-workout-plan',profileId:f.one,expected:3,stepExpected:2})).status,200);a.deepEqual((await f.base()).plan.data.templates,wanted,'the way back has the same changes');
 });
+test('an added line stays out of a workout that has the exercise in unless, also the second time and beside a remove',async t=>{
+ const {f,id,take}=await lining(t),[,remove,,add]=edits().changes,{templates:[one,two,daily]}=lined(),put=changes=>leave(f,changesFile(...changes),{id}),rest=exercise('Sample rest');await f.save('save-exercise',{id:uuid(104),data:rest});
+ const held={add:'Sample rest',section:'main',target:{sets:2,low:6,high:8},unless:'sample TUG'},file=[remove,held],own=line(2,{exerciseId:uuid(104),name:'Sample rest',unit:rest.unit,side:rest.side,load:rest.load,pace:rest.pace,restS:rest.restS,target:{...held.target,loadG:rest.target.loadG},...setting('main')});
+ await put(file);a.equal((await take()).status,200);const after=await f.base();a.deepEqual(after.plan.data.templates,[{...one,lines:[...one.lines.slice(1,4),own,one.lines[4]]},two,daily]);
+ await put(file);a.equal((await take()).status,200);a.deepEqual((await f.base()).plan,after.plan,'the same file once more');
+ for(const [changes,at] of [[[{...held,unless:'Nobody'}],1],[[{...held,unless:'sample  REST'}],1],[[{...held,unless:null}],1],[[held,add],1],[[{rename:'Sample tug',to:'Sample pull'},held],2]]){
+  const text=JSON.stringify({changes});f.db.prepare('INSERT OR REPLACE INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.one,id,Buffer.byteLength(text),text);
+  a.deepEqual([(await f.base()).waitingChanges,(await take()).status],[{id,wrong:{place:'change '+at,field:'unless'}},400]);
+ }
+});
 test('a changes file whose lines do not fit, or contradict each other, changes nothing',async t=>{
  const full=lined();full.templates[0]={...template('t1','Sample A'),lines:Array.from({length:24},()=>line())};
  const {f,id,take}=await lining(t,full),[sets,remove,,add]=edits().changes;

@@ -11,8 +11,8 @@ export type ChangesCommand=Readonly<{command:'import-waiting-changes';profileId:
 type Asked=Omit<Target,'loadG'>;
 // The last three are only for the workouts that the week plans, not for others such as the one for every day.
 export type Change=Readonly<{rename:string;to:string}>|Readonly<{replace:string;with:Exercise}>
- // A line at the end of that part, in each workout that has none of this exercise.
- |Readonly<{add:string;section:Section;target:Asked}>
+ // A line at the end of that part, in each workout that has none of this exercise, nor of the one in `unless`.
+ |Readonly<{add:string;section:Section;target:Asked;unless?:string}>
  // The lines of that part, where the same workout has the exercise in the part `beside` too.
  |Readonly<{remove:string;section:Section;beside:Section}>
  |Readonly<{setsOf:string;section:Section;sets:number}>;
@@ -24,13 +24,15 @@ const name=(v:unknown):v is string=>text(v,1,WORKOUT_LIMITS.name),place=(at:numb
 const isReplace=(v:unknown):v is Readonly<{replace:unknown;with:unknown}>=>exact(v,['replace','with']);
 const section=(v:unknown):v is Section=>SECTION_KEYS.includes(v as Section);
 // One of each that is right, so that a fault can name its field.
-const RIGHT={rename:{rename:'x',to:'x'},replace:{replace:'x',with:RIGHT_EXERCISE},add:{add:'x',section:'main',target:{sets:1,low:1,high:1}},remove:{remove:'x',section:'warm-up',beside:'main'},setsOf:{setsOf:'x',section:'main',sets:1}} as const;
+const RIGHT={rename:{rename:'x',to:'x'},replace:{replace:'x',with:RIGHT_EXERCISE},add:{add:'x',section:'main',target:{sets:1,low:1,high:1},unless:'x'},remove:{remove:'x',section:'warm-up',beside:'main'},setsOf:{setsOf:'x',section:'main',sets:1}} as const;
 const LINE_KINDS=['add','remove','setsOf'] as const;
 const rightOf=(v:unknown):object=>isReplace(v)?RIGHT.replace:RIGHT[LINE_KINDS.find(kind=>!!v&&typeof v==='object'&&Object.hasOwn(v,kind))??'rename'];
 function decodeChange(v:unknown):Change|null{
- if(exact(v,['add','section','target'])){
+ const excepted=exact(v,['add','section','target','unless']);if(excepted||exact(v,['add','section','target'])){
   const target=exact(v.target,['sets','low','high'])?decodeTarget({...v.target,loadG:null}):null;
-  return target&&name(v.add)&&section(v.section)?Object.freeze({add:v.add,section:v.section,target:{sets:target.sets,low:target.low,high:target.high}}):null;
+  if(!target||!name(v.add)||!section(v.section))return null;
+  const own={add:v.add,section:v.section,target:{sets:target.sets,low:target.low,high:target.high}};if(!excepted)return Object.freeze(own);
+  return name(v.unless)?Object.freeze({...own,unless:v.unless}):null;
  }
  if(exact(v,['remove','section','beside']))return name(v.remove)&&section(v.section)&&section(v.beside)&&v.section!==v.beside?Object.freeze({remove:v.remove,section:v.section,beside:v.beside}):null;
  if(exact(v,['setsOf','section','sets']))return name(v.setsOf)&&section(v.section)&&whole(v.sets,1,WORKOUT_LIMITS.targetSets)?Object.freeze({setsOf:v.setsOf,section:v.section,sets:v.sets}):null;
@@ -58,13 +60,15 @@ export const readChangesFile=(v:unknown):ChangesFile|Readonly<{wrong:FileFault}>
   if(!kind)continue;
   const key=kind+' '+part+' '+nameKey(own);if(seen.has(nameKey(own))||lines.has(key))throw new Misplaced(place(at),kind);lines.add(key);
  }
+ // What the file itself adds or names anew cannot be an exception: the order would count again.
+ for(const [at,change] of changes.entries())if('add' in change&&change.unless!==undefined){const key=nameKey(change.unless);if(seen.has(key)||lines.has('add  '+key))throw new Misplaced(place(at),'unless');}
  return {changes};
 });
 type Entry=Readonly<{id:string;data:Exercise}>;
 // Renamed and replaced go by the id of the exercise that the file names first.
 export type ChangesImport=Readonly<{add:readonly Entry[];renamed:ReadonlyMap<string,string>;replaced:ReadonlyMap<string,Entry>;lines:LineChanges}>;
 type At=Readonly<{at:number;exerciseId:string;section:Section}>;
-type LineChanges=Readonly<{added:readonly (At&Readonly<{data:Exercise;target:Asked}>)[];removed:readonly (At&Readonly<{beside:Section}>)[];sets:readonly (At&Readonly<{sets:number}>)[]}>;
+type LineChanges=Readonly<{added:readonly (At&Readonly<{data:Exercise;target:Asked;unlessId:string|null}>)[];removed:readonly (At&Readonly<{beside:Section}>)[];sets:readonly (At&Readonly<{sets:number}>)[]}>;
 // What the file means for the exercises of one profile. A new name that is there already, without the old one, counts as
 // done, and an exercise that has the name of a new one is used as it is. `plans` are those that it is for: each needs
 // room for the lines that are added.
@@ -83,7 +87,10 @@ export const changesImportFrom=(saved:readonly Saved<Exercise>[],{changes}:Chang
    const [kind,name]='add' in change?['add',change.add] as const:'remove' in change?['remove',change.remove] as const:['setsOf',change.setsOf] as const,[own,other]=called(name);
    if(!own||other)throw new Misplaced(place(at),kind);
    const where={at,exerciseId:own.id,section:change.section};
-   if('add' in change)added.push({...where,data:own.data,target:change.target});else if('remove' in change)removed.push({...where,beside:change.beside});else sets.push({...where,sets:change.sets});
+   if('add' in change){
+    const [there,another]=change.unless===undefined?[]:called(change.unless);if(change.unless!==undefined&&(!there||another))throw new Misplaced(place(at),'unless');
+    added.push({...where,data:own.data,target:change.target,unlessId:there?.id??null});
+   }else if('remove' in change)removed.push({...where,beside:change.beside});else sets.push({...where,sets:change.sets});
    continue;
   }
   const [own,other]=called(change.rename),taken=called(change.to).filter(x=>x!==own);
@@ -95,7 +102,7 @@ export const changesImportFrom=(saved:readonly Saved<Exercise>[],{changes}:Chang
  const made={add,renamed,replaced,lines:{added,removed,sets}};
  for(const plan of plans)for(const [n,{lines}] of withChanges(plan,made).templates.entries())if(lines.length>WORKOUT_LIMITS.lines){
   // The last one that this workout did not have.
-  const {at}=added.filter(({exerciseId})=>!plan.templates[n]!.lines.some(line=>line.exerciseId===exerciseId)).at(-1)!;throw new Misplaced(place(at),'add');
+  const {at}=added.filter(one=>lacks(plan.templates[n]!.lines,one)).at(-1)!;throw new Misplaced(place(at),'add');
  }
  return made;
 });
@@ -106,6 +113,7 @@ function changedLine(line:PlanLine,{renamed,replaced}:ChangesImport):PlanLine{
  const {id:exerciseId,data:{name,unit,side,load,target,pace,restS}}=next,held=line.circuit!==null;
  return {...line,exerciseId,name,unit:held?line.unit:unit,side,load,target:held?{...line.target,loadG:target.loadG}:{...target,sets:line.target.sets},pace,restS};
 }
+const lacks=(lines:readonly PlanLine[],{exerciseId,unlessId}:LineChanges['added'][number])=>!lines.some(line=>line.exerciseId===exerciseId||line.exerciseId===unlessId);
 // A new line is done like the first one of that exercise in the week, with its weight, and else as the exercise says.
 function addedLine({exerciseId,section,target,data}:LineChanges['added'][number],planned:readonly PlanLine[]):PlanLine{
  const {name,unit,side,load,pace,restS,target:{loadG}}=planned.find(line=>line.exerciseId===exerciseId&&line.circuit===null)??data;
@@ -114,7 +122,7 @@ function addedLine({exerciseId,section,target,data}:LineChanges['added'][number]
 // Always in this order, whatever the order in the file, so that the same file a second time finds nothing to do. A circuit
 // stays as it is: its rounds are the sets of its lines.
 function changedLines(lines:readonly PlanLine[],{added,removed,sets}:LineChanges,planned:readonly PlanLine[]):readonly PlanLine[]{
- for(const one of added)if(!lines.some(({exerciseId})=>exerciseId===one.exerciseId))lines=placed(lines,addedLine(one,planned));
+ for(const one of added)if(lacks(lines,one))lines=placed(lines,addedLine(one,planned));
  const there=({exerciseId}:At,section:Section)=>lines.some(line=>line.exerciseId===exerciseId&&line.section===section),hit=(line:PlanLine,{exerciseId,section}:At)=>line.exerciseId===exerciseId&&line.section===section&&line.circuit===null;
  for(const one of removed)if(there(one,one.beside))lines=lines.filter(line=>!hit(line,one));
  return lines.map(line=>{const own=sets.find(one=>hit(line,one));return own?{...line,target:{...line.target,sets:own.sets}}:line;});
