@@ -1,6 +1,7 @@
 import { HTTP_STATUS, parseIfMatch, parsePageSize, revisionHeader, type ErrorCode, type Page } from '../../../../../packages/shared-core/contracts';
 import { authorize, type Principal } from '../../auth/context';
-import { create, mutate, type Context, type Item, type Kind, type Occurrence, type Plan, type Result } from './domain';
+import { MAX_STORED_BYTES } from '../../core/task-content';
+import { create, mutate, newChecklist, type Context, type Item, type Kind, type Occurrence, type Plan, type Result } from './domain';
 export type Detail = Pick<Item,'id'|'kind'|'title'|'due'|'priority'|'category'|'status'|'revision'|'milestones'|'repeat'>;
 export type Receipt = Pick<Item,'id'|'kind'|'revision'>;
 export type Scope = Readonly<{ownerScope:string;kind:Kind}>;
@@ -19,18 +20,19 @@ function detail(r:Item):Detail{return {id:r.id,kind:r.kind,title:r.title,due:r.d
 function owned(r:Item,scope:Scope){return r.ownerScope===scope.ownerScope&&r.kind===scope.kind&&!r.deleted}
 function response(body:unknown,status:number,revision?:number){const headers=new Headers({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});if(revision!==undefined)headers.set('ETag',revisionHeader(revision));return Response.json(body,{status,headers})}
 const fail=(code:ErrorCode,correlationId:string)=>response({ok:false,error:{code,correlationId}},HTTP_STATUS[code]);
+// A new item may bring its checklist, so it may be as long as a stored item. Other commands stay short.
 async function json(request:Request):Promise<Record<string,unknown>>{
  if(request.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/json')throw Error('type');
- const reader=request.body?.getReader();if(!reader)throw Error('body');const chunks:Uint8Array[]=[];let size=0;
- try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();throw Error('size')}chunks.push(value)}}finally{reader.releaseLock()}
+ const creates=request.method==='POST',limit=creates?MAX_STORED_BYTES:4096,reader=request.body?.getReader();if(!reader)throw Error('body');const chunks:Uint8Array[]=[];let size=0;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw Error('size')}chunks.push(value)}}finally{reader.releaseLock()}
  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}
  const value:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('shape');
- const result=value as Record<string,unknown>;
+ const {milestones,...result}=value as Record<string,unknown>,checklist=milestones===undefined?[]:creates?newChecklist(milestones):null;
  // Commands use strings, booleans or null only. Reject numbers before hashing: an overflowing
  // JSON exponent becomes Infinity and JSON.stringify would otherwise collapse it to null.
- if(Object.keys(result).length>8||Object.values(result).some(v=>v!==null&&!['string','boolean'].includes(typeof v)))throw Error('shape');
- return result;
+ if(!checklist||Object.keys(result).length>8||Object.values(result).some(v=>v!==null&&!['string','boolean'].includes(typeof v)))throw Error('shape');
+ return milestones===undefined?result:{...result,milestones:checklist};
 }
 async function digest(x:Record<string,unknown>,expected:number|null):Promise<string>{const canonical=JSON.stringify([expected,Object.keys(x).sort().map(k=>[k,x[k]])]);const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')}
 // Isolated adapter, not registered or invoked by the production Worker. The caller supplies
