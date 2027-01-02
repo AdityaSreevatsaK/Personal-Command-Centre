@@ -25,5 +25,5 @@ export function plannerLine({data,pending,failure}:Reading<unknown>,{expired,tro
   return {text:pending?'Still trying to reach your planner…':'Your planner summary couldn’t be loaded'+(failure?': '+failureReason(failure):'')+'.',stale:false};
  }
  const notice=troubled?staleNotice({data,pending,failure},asOf):null;
- return {text:notice??'Open tasks and goals · As of '+asOf,stale:notice!==null};
+ return {text:notice??'Open tasks · As of '+asOf,stale:notice!==null};
 }

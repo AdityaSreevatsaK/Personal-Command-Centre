@@ -70,7 +70,7 @@ const catalogue:readonly (Destination&Readonly<{icon:SectionIconName}>)[]=[
  {id:'intelligence',title:'News',description:'Your latest briefings',icon:'news'},
  {id:'calendar',title:'Festivals',description:'Festivals and public holidays',icon:'festivals'},
  {id:'google-calendar',title:'Calendar',description:'Your Google Calendar events',icon:'calendar'},
- {id:'productivity',title:'Planner',description:'Tasks and goals',icon:'planner'},
+ {id:'productivity',title:'Planner',description:'Your tasks',icon:'planner'},
  {id:'notes',title:'Notes',description:'Your private notes',icon:'notes'},
  {id:'prompts',title:'Prompt Library',description:'Reusable private prompts',icon:'prompts'},
  {id:'bills',title:'Bills',description:'Bills and renewals',icon:'finance'},
@@ -121,7 +121,7 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  // (including back/forward) selects only currently admitted page IDs.
  useLayoutEffect(()=>{if(selected)setVisited(previous=>previous.has(selected)?previous:new Set([...previous,selected]));if(lastSelected.current===selected)return;lastSelected.current=selected;if(navigation.current?.open){focusAfterMenuClose.current=true;navigation.current.close();}else main.current?.focus({preventScroll:true});},[selected]);
  const active=views.find(page=>page.id===selected);
- const pageTitle=active?.id==='productivity'?'Tasks and Goals':active?.title??'Home Page';
+ const pageTitle=active?.id==='productivity'?'Tasks':active?.title??'Home Page';
  useEffect(()=>{document.title='TH - '+pageTitle;return()=>{document.title='Taiyou Home';};},[pageTitle]);
  // Anchors keep real addresses, so modified clicks and context menus stay native.
  // A plain click on an app address changes the view without reloading the page.

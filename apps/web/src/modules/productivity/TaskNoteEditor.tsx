@@ -11,7 +11,7 @@ function problem({save,newer}:OpenNote):string|null{
  if(save!=='changed')return null;
  return 'This note was changed somewhere else, so nothing was overwritten.'+kept+(newer?' Choose which one to keep.':' The newer version could not be loaded. Save again to retry.');
 }
-export const notesNotSetUp='Notes aren’t set up on this site yet, so nothing can be written here. Your tasks and goals work as usual.';
+export const notesNotSetUp='Notes aren’t set up on this site yet, so nothing can be written here. Your tasks work as usual.';
 export const NoteTooLong=({body}:{body:string})=><p className="pd-notice pd-error" role="alert">This note is too long to save: {Math.ceil(bodyBytes(body)/1024*10)/10} KB of {TASK_NOTE_LIMITS.bodyBytes/1024} KB. Shorten it first.</p>;
 export const noteToggleId=(id:string)=>'pd-note-toggle-'+id;
 // Asks before typed text is dropped, then returns the keyboard to the Notes button.
@@ -47,7 +47,7 @@ export function TaskNoteEditor({notes,id,note}:{notes:TaskNotes;id:string;note:O
   <div className="pd-actions"><button ref={edit} type="button" onClick={()=>setEditing(true)}>Edit note</button>{close}</div>
  </section>;
  return <section ref={section} className="pd-note" id={'pd-note-'+id} aria-label={label}>
-  <label>Note<textarea ref={field} value={body} readOnly={saving} placeholder="Add details, links or steps" aria-describedby={'pd-format-'+id} onChange={event=>{setEditing(true);notes.change(id,event.target.value);}}/></label>
+  <label>Note<textarea ref={field} value={body} readOnly={saving} placeholder="Add details or links" aria-describedby={'pd-format-'+id} onChange={event=>{setEditing(true);notes.change(id,event.target.value);}}/></label>
   <FormatHint id={'pd-format-'+id}/>
   {tooLong&&<NoteTooLong body={body}/>}
   {message&&<p className="pd-notice pd-error" role="alert">{message}</p>}

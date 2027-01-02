@@ -82,7 +82,7 @@ function FindPanel({mode,here,pages,ports,typed,submit,dismiss}:{mode:FindMode;h
  const priorities=summary?.data&&isOfToday(summary.data,opened)?summary.data:null;
  const festivals=dates?.data?.calendar.data??null,connected=calendar?.data?.connected===false?null:calendar;
  const items=useMemo(()=>findItems({pages,directory:apps?.data?.directory??null,festivals:festivals??[],events:calendar?.data?.connected?calendar.data.events:[],priorities},opened),[pages,apps?.data,festivals,calendar?.data,priorities,opened]);
- const sources:readonly NamedSource[]=[{name:'pages',state:'ready'},{name:'applications',state:stateOf(apps)},{name:'festivals',state:stateOf(dates)==='ready'&&!festivals?'failed':stateOf(dates)},{name:'your calendar for the next month',state:stateOf(connected)},{name:'the tasks and goals due soon that the homepage has loaded',state:priorities?'ready':'absent'}];
+ const sources:readonly NamedSource[]=[{name:'pages',state:'ready'},{name:'applications',state:stateOf(apps)},{name:'festivals',state:stateOf(dates)==='ready'&&!festivals?'failed':stateOf(dates)},{name:'your calendar for the next month',state:stateOf(connected)},{name:'the tasks due soon that the homepage has loaded',state:priorities?'ready':'absent'}];
  const loading=sources.some(source=>source.state==='loading');
  const {entries,first}=findEntries(items,text,{title:task.title,dated:task.when!==null},{mode,canAdd:quickAdd!==undefined&&!locked,loading});
  // The chosen entry keeps its place by name, so results that arrive late do not change it.

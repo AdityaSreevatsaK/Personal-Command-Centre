@@ -22,7 +22,7 @@ Reading notes, prompts, task notes, [bills](bills.md) or the hidden festivals ta
 
 ## Formatting
 
-The text of prompts, notes and task notes is shown with common Markdown. The titles of tasks, goals, milestones, prompts and notes use a small part of it. What is stored, its limits and the Copy button do not change: the text stays exactly as typed, and "Show original text" shows it in a prompt or note.
+The text of prompts, notes and task notes is shown with common Markdown. The titles of tasks, their steps, prompts and notes use a small part of it. What is stored, its limits and the Copy button do not change: the text stays exactly as typed, and "Show original text" shows it in a prompt or note.
 
 - In text: paragraphs with their line breaks, headings, bold, italic, strikethrough, `code` and fenced code, bulleted, numbered and nested lists, quotes, rules, simple tables, links and bare addresses. In titles: bold, italic, code and links. `[ ]` and `[x]` stay as typed.
 - Not supported: raw HTML, reference links, footnotes, headings underlined with `===`, code marked only by indentation, column alignment and emoji names. They stay as typed, except that column alignment is ignored. Words on the opening line of fenced code are shown above the code, and a link's quoted title is shown after the link.
@@ -33,9 +33,9 @@ The text of prompts, notes and task notes is shown with common Markdown. The tit
 
 ## Task notes
 
-Each task and goal in the planner has a Notes button that opens one note for it, of up to 8 KB. A saved note is shown with its [formatting](#formatting) and an Edit note button; an empty or unsaved one opens in the editor. Milestones share their goal's note.
+Each task in the planner has a Notes button that opens one note for it, of up to 8 KB. A saved note is shown with its [formatting](#formatting) and an Edit note button; an empty or unsaved one opens in the editor. Steps share their task's note.
 
-- A new task or goal can take its note along: “Add a note” in the planner's form opens the field, with the same limit and formatting. The item is saved first and the note then goes as its own record under the item's id, so an empty field makes no further request. If the note is not saved, or its answer is lost, it waits beside the form with its text until it is saved or discarded. The form is empty by then, so the item is not added twice. If the answer to the item itself is lost, the note stays in the form and follows once [the look-up](productivity.md) has found the item. The quick add on the homepage and in the find box has no note field.
+- A new task can take its note along: “Add a note” in the planner's form opens the field, with the same limit and formatting. The item is saved first and the note then goes as its own record under the item's id, so an empty field makes no further request. If the note is not saved, or its answer is lost, it waits beside the form with its text until it is saved or discarded. The form is empty by then, so the item is not added twice. If the answer to the item itself is lost, the note stays in the form and follows once [the look-up](productivity.md) has found the item. The quick add on the homepage and in the find box has no note field.
 - Stored in the same encrypted records as Notes (kind `task-note`, under the item's id), so they need the same key and table and switch on with them. No further migration. Until then the note area says notes aren't set up and the planner works as usual.
 - A repeating task is one record that moves to its next date, so its note stays with every occurrence. Completing, reopening and editing keep the note too. Deleting the item keeps its note, still encrypted.
 - "Has a note" comes from one request for the whole planner that returns ids only. The server opens nothing for it: a cleared note is recognised by the length of its ciphertext.

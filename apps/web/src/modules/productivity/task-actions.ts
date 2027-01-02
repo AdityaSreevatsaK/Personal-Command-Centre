@@ -2,7 +2,7 @@ import {nextDue} from '../../../../../packages/shared-core/recurrence';
 import {controllerLegacyClientPath} from '../../../../../packages/shared-core/controller-routes';
 import {createStore,type Store} from '../workspace/resilient-read';
 import type {FeatureSession} from '../workspace/feature-read';
-import type {Priority} from '../../../../api/src/modules/productivity/domain';
+import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
 import type {Detail} from '../../../../api/src/modules/productivity/handler';
 import {noAnswer} from '../../core/scoped-read';
 import {WriteRefused} from '../../core/scoped-write';
@@ -11,7 +11,8 @@ import {loadFocused} from './planner-focus';
 import {createHomeProductivityClient} from './quick-add';
 import {keepsSchedule,withDue,type TaskEdit} from './task-moves';
 // Changes to tasks from the homepage, through the planner's own guarded write.
-export type TaskTarget=Readonly<{id:string;title:string;due:string|null;priority:Priority;revision:number;repeat?:string}>;
+// `kind`: how the planner stores it, which every change must name. Left out, it is a task.
+export type TaskTarget=Readonly<{id:string;kind?:Kind;title:string;due:string|null;priority:Priority;revision:number;repeat?:string}>;
 export type TaskStep=TaskEdit|Readonly<{op:'complete'|'reopen'|'delete'|'restore'}>;
 // The task as a confirmed write left it, except that a repeating one keeps the date it was
 // ticked on, which is what an undo puts back. `settled`: the homepage summary was read since.
@@ -49,15 +50,15 @@ export function createTaskActions(open:(onSend:()=>void)=>ProductivityClient,new
   set({phase:'idle',last:result,unknown:false,results:[...store.getSnapshot().results.filter(x=>x.task.id!==result.task.id),result],...(quiet?{}:{changed:changed()})});
  }
  async function send(task:TaskTarget,step:TaskStep,quiet=false,state=stateAfter(step)):Promise<TaskOutcome>{
-  const {id,revision}=task;
+  const {id,revision,kind='task'}=task;
   if(!free()||stale(task))return 'refused';
   const at=clock(),remove=step.op==='delete',next=step.op==='complete'&&task.repeat&&task.due?nextDue(task.repeat,task.due,at):null;
   sent=false;attempted={task:{...task,revision:revision+1},state,at,next,settled:false};set({phase:'saving',title:task.title,last:null,unknown:false});
   try{
-   const reply:{item?:Detail}={},attempt={key:newKey(),signal:new AbortController().signal,saved:(stored:Detail)=>{reply.item=stored;}},item={id,kind:'task',revision} as Detail;
-   original={key:attempt.key,kind:'task',method:remove?'DELETE':'PATCH',id,expectedRevision:revision+1};
+   const reply:{item?:Detail}={},attempt={key:newKey(),signal:new AbortController().signal,saved:(stored:Detail)=>{reply.item=stored;}},item={id,kind,revision} as Detail;
+   original={key:attempt.key,kind,method:remove?'DELETE':'PATCH',id,expectedRevision:revision+1};
    const receipt=await (step.op==='delete'?client.remove(item,attempt):client.change(item,step.op==='edit'?step:{op:step.op},attempt));
-   if(receipt?.kind!=='task'||receipt.id!==id||receipt.revision!==revision+1)throw Error('UNAVAILABLE');
+   if(receipt?.kind!==kind||receipt.id!==id||receipt.revision!==revision+1)throw Error('UNAVAILABLE');
    confirmed(attempted,quiet,reply.item);return 'saved';
   }catch(error){
    const refused=error instanceof WriteRefused?error.reason:null;
@@ -90,8 +91,8 @@ export function createTaskActions(open:(onSend:()=>void)=>ProductivityClient,new
  return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,
   tick:(task:TaskTarget)=>send(task,{op:'complete'}),undo,send:(task:TaskTarget,step:TaskStep,quiet?:boolean)=>send(task,step,quiet),announce:()=>set({changed:changed()}),check,
   dismiss:()=>set({last:null,unknown:false,...(['refused','changed'].includes(store.getSnapshot().phase)?{phase:'idle' as const}:{})}),
-  // A new summary shows everything but a ticked repeat, which only this page knows of.
-  reread:()=>{const {results}=store.getSnapshot();if(results.length)set({results:results.filter(x=>x.state==='done'&&x.task.repeat).map(x=>({...x,settled:true}))});},
+  // A new summary shows everything but a ticked repeat and a finished task that is stored as a goal, which only this page knows of.
+  reread:()=>{const {results}=store.getSnapshot();if(results.length)set({results:results.filter(x=>x.state==='done'&&(x.task.repeat||x.task.kind==='goal')).map(x=>({...x,settled:true}))});},
   list:(signal:AbortSignal)=>loadFocused(client,signal),
   read:(id:string,signal:AbortSignal)=>client.get?client.get('task',id,signal):Promise.reject(Error('UNAVAILABLE'))
  });
