@@ -94,10 +94,10 @@ function what({bp,weightG,...sugars}:Sitting,own:Own){
  ];
 }
 const when=({day,sitting}:LoggedReading)=>formatDay(day.date)+(sitting.at?', '+sitting.at:'');
-export function LoggedReadings({client,write,data,own,from,today,period,busy}:{client:WellnessClient;write:WellnessWrite;data:WellnessDays;own:Own;from:string;today:string;period:string;busy:boolean}){
+export function LoggedReadings({client,write,data,own,from,to,period,busy}:{client:WellnessClient;write:WellnessWrite;data:WellnessDays;own:Own;from:string;to:string;period:string;busy:boolean}){
  const [tag,setTag]=useState<Tag|null>(null),[limit,setLimit]=useState(BATCH),[removing,setRemoving]=useState<Sitting|null>(null),save=useCheckedSave(client,write,()=>setRemoving(null));
  if(!data.days.some(day=>day.log))return null;
- const found=readingsIn(data.days,from,today,tag);
+ const found=readingsIn(data.days,from,to,tag);
  const remove=({day,sitting}:LoggedReading)=>{const plan=removeSitting(day,sitting),expected=data.revisions[monthOf(day.date)]??0;void save(plan?{command:'save-day',profileId:data.profileId,...plan,expected}:{command:'delete-day',profileId:data.profileId,date:day.date,expected});};
  return <section className="wellness-panel" aria-label="Logged readings"><div className="wellness-heading"><h3>Logged readings</h3><small role="status">{found.length.toLocaleString('en-GB')} {found.length===1?'reading':'readings'}{tag&&' tagged '+TAG_NAMES[tag]}</small></div>
   <div className="wellness-tags" role="group" aria-label="Show readings tagged"><span aria-hidden="true">Show readings tagged</span>{[null,...TAGS].map(of=><button key={of??'all'} type="button" aria-pressed={tag===of} onClick={()=>{setTag(of);setLimit(BATCH);}}>{of===null?'All':TAG_NAMES[of]}</button>)}</div>

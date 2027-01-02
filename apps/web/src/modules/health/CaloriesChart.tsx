@@ -6,6 +6,7 @@ import {monthOf,type WellnessDay} from '../../../../api/src/modules/health/welln
 import {useRouteFocus,useWhileShown} from '../workspace/route-focus';
 import {energySeries,kcalText,type Burnt,type EnergyPart,type EnergyPoint,type EnergySeries} from './day-energy';
 import {useReading,useSeenAgain} from './use-reading';
+import {periodEnd} from './wellness-period';
 import {axisTicks,chartX,formatDay,formatPoint,rangeStart,type WellnessRange} from './wellness-series';
 import {AxisDates,averagedText,barRadius,barWidth,HEIGHT,percent,readoutEvents,TOP,UNITS} from './WellnessChart';
 import {useWorkouts,type WorkoutsEntry} from './workouts-entry';
@@ -67,9 +68,10 @@ export function CaloriesPanel({entry,profileId,days,heightMm,range,today,period,
  const loaded=useWorkouts(entry,true),client=loaded&&loaded!=='failed'?loaded.client:null,seen=useSeenAgain(useRouteFocus().active);
  // Every set that is logged changes the client, and the graph need not follow while the page is hidden.
  const changes=useWhileShown(useSyncExternalStore(client?.subscribe??nothing,client?.getSnapshot??zero,client?.getSnapshot??zero));
+ // This month comes first, as the rest of the page needs it too, and then the others of the period.
  // Over all time it is every month with workouts, and the client knows the first one.
- const from=range==='all'?'':monthOf(rangeStart(days,range,today)),to=monthOf(today),round=seen*1e14+attempt*1e12+Number((from+to).replaceAll('-',''));
- const read=useReading<boolean>(client&&(signal=>client.history(profileId,from,to,signal)),client?profileId:null,version,round),burnt=useMemo(()=>client?.burnt(profileId,from,to)??null,[client,changes,read.data,profileId,from,to]);
+ const from=range==='all'?'':monthOf(rangeStart(days,range,today)),to=monthOf(periodEnd(range,today)),now=monthOf(today),round=seen*1e14+attempt*1e12+Number((from+to).replaceAll('-',''));
+ const read=useReading<boolean>(client&&(async signal=>await client.history(profileId,now,now,signal)&&client.history(profileId,from,to,signal)),client?profileId:null,version,round),burnt=useMemo(()=>client?.burnt(profileId,from,to)??null,[client,changes,read.data,profileId,from,to]);
  const state:WorkoutsPart=burnt?'ready':!entry||read.data===false?'none':loaded==='failed'||read.failure?'failed':'loading',series=useMemo(()=>energySeries(days,burnt??NOTHING,heightMm,range,today),[days,burnt,heightMm,range,today]),note=NOTES[state],blank=series.unweighed&&series.all.total!==null;
  return <section className="wellness-panel wellness-calories-panel" aria-label="Calories graph"><CaloriesChart key={range} series={series} state={state} period={period}/>{(note||blank)&&<div className="wellness-facts">{note&&<p>{note}</p>}{blank&&<small>A day without a weight from the 90 days before it is left blank.</small>}</div>}</section>;
 }

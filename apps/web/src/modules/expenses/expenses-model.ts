@@ -313,6 +313,23 @@ export type Sums=Readonly<{spent:number;aside:number}>;
 // Savings are put aside and not spent.
 export const sums=(list:readonly Expense[]):Sums=>list.reduce((t,e)=>e.type==='saving'?{...t,aside:t.aside+e.paise}:{...t,spent:t.spent+e.paise},{spent:0,aside:0});
 const totalsBy=(list:readonly Expense[],key:(e:Expense)=>string)=>{const found=new Map<string,number>();for(const e of list)found.set(key(e),(found.get(key(e))??0)+e.paise);return found;};
+// In an order by date the rows of a day stand under a row of their own, which closes and opens the day.
+export const isDaily=({by}:Sorting)=>by==='date';
+// How much of a long list is drawn: at least as many rows as asked, from its end or its start, on to the last one that
+// has to be seen. Days are never cut, so that what is below a day is what its row counts.
+export function drawnOf(found:readonly Expense[],most:number,{end,daily,needed}:Readonly<{end:boolean;daily:boolean;needed:(e:Expense)=>boolean}>):readonly Expense[]{
+ const list=end?[...found].reverse():found;let n=Math.max(Math.min(most,list.length),list.reduce((last,e,i)=>needed(e)?i+1:last,0));
+ while(daily&&n>0&&n<list.length&&list[n]!.date===list[n-1]!.date)n++;
+ return end?found.slice(found.length-n):found.slice(0,n);
+}
+// shown: the rows below the day. A closed one keeps those that are in use or unfinished. count and sum: what was found on that day.
+export type Day=Readonly<{date:string;open:boolean;shown:readonly Expense[];count:number;sum:Sums}>;
+export const daysOf=(drawn:readonly Expense[],hits:readonly Expense[],closed:ReadonlySet<string>,stays:(e:Expense)=>boolean):readonly Day[]=>[...new Set(drawn.map(e=>e.date))].map(date=>{
+ const open=!closed.has(date),here=hits.filter(e=>e.date===date);
+ return {date,open,shown:drawn.filter(e=>e.date===date&&(open||stays(e))),count:here.length,sum:sums(here)};
+});
+// The days that a change puts something new in. They open, so that it is seen.
+export const daysReached=(changes:readonly Change[]):readonly string[]=>changes.flatMap(({was,now})=>now&&now.date!==was?.date?[now.date]:[]);
 export type CategoryTotal=Readonly<{id:string;name:string;colour:Colour;paise:number;before:number;limitPaise:number|null}>;
 export type Summary=Readonly<{day:number|null;beforeDay:number|null;now:Sums;before:Sums;later:number;types:readonly Readonly<{type:'need'|'want';paise:number;before:number}>[];categories:readonly CategoryTotal[];payers:readonly Readonly<{id:string;paise:number}>[]}>;
 // payers: who paid what was spent, whoever it was counts in every total. day: in the month that is still going on, both months count up to this day. Otherwise null, and both count

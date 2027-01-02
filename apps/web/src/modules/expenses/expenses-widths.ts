@@ -3,7 +3,7 @@ import type {Cell} from './expenses-model';
 // while a row is typed. They move once when editing begins, and back when it ends.
 type Range=readonly [least:number,most:number];
 // These take what they need. On a narrow screen they give some of it back, down to the first number, except the amount.
-const FIT:Readonly<Partial<Record<Cell,Range>>>={date:[64,136],amount:[86,140],quantity:[68,120],category:[97,176],type:[56,80],method:[76,150],payer:[62,150]};
+const FIT:Readonly<Partial<Record<Cell,Range>>>={date:[64,136],amount:[86,140],quantity:[68,120],category:[97,176],type:[62,80],method:[76,150],payer:[62,150]};
 const WORDS=['what','place','note'] as const,LEAST=58,WORD=124,MOST=420,GAP=18,ROOMY=270;
 // The fields of a row that is edited need more than the text that they hold. Only the
 // date insists on it where there is little room.

@@ -414,9 +414,9 @@ test('CSV: sugar and blood pressure columns are optional and pressure stays pair
 });
 test('the figure above a sugar graph is the latest reading with the period’s average beneath, and a lone reading has no average',()=>{
  const day=(date,fbs)=>({date,weightG:null,steps:null,...(fbs===undefined?{}:{fbs})}),days=[day('2026-01-01',200),day('2026-01-09',90),day('2026-01-11'),day('2026-01-12',101)];
- a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12'),'fbs'),{value:101,note:'12 Jan 2026',average:96});
- a.deepEqual(headline(summarise(days.slice(0,3),'fbs',7,'2026-01-12'),'fbs'),{value:90,note:'9 Jan 2026'});
- a.equal(headline(summarise(days,'pp',7,'2026-01-12'),'pp'),null);
+ a.deepEqual(headline(summarise(days,'fbs',7,'2026-01-12')),{value:101,note:'12 Jan 2026'});
+ a.deepEqual(headline(summarise(days.slice(0,3),'fbs',7,'2026-01-12')),{value:90,note:'9 Jan 2026'});
+ a.equal(headline(summarise(days,'pp',7,'2026-01-12')),null);
 });
 test('weight is never averaged: the figure is the last reading and every point is a real one at its own date',()=>{
  // Two readings share a week and a month, and the whole period is long enough to group other metrics by month.
@@ -426,7 +426,7 @@ test('weight is never averaged: the figure is the last reading and every point i
   const series=buildSeries(days,'weightG',range,today),expected=days.slice(from,4).map(day=>[day.date,day.date,day.weightG]);
   a.deepEqual(series.points.filter(point=>point.value!==null).map(point=>[point.from,point.to,point.value]),expected,String(range));
   a.equal(series.recorded,expected.length);
-  a.deepEqual(headline(summarise(days,'weightG',range,today),'weightG'),{value:63500,note:'29 Jun 2026'},String(range));
+  a.deepEqual(headline(summarise(days,'weightG',range,today)),{value:63500,note:'29 Jun 2026'},String(range));
  }
 });
 test('sugar and pressure points are real readings over any period, never weekly or monthly averages',()=>{
@@ -434,7 +434,7 @@ test('sugar and pressure points are real readings over any period, never weekly 
  const today='2026-06-30',read=[['2022-01-03',131,84],['2026-06-01',128,82],['2026-06-02',118,76],['2026-06-29',122,79]],days=read.map(([date,systolic,diastolic])=>({date,weightG:null,steps:5000,fbs:systolic-20,systolic,diastolic}));
  a.equal(buildSeries(days,'steps','all',today).unit,'month');
  for(const [metric,value] of [['fbs',x=>x[1]-20],['systolic',x=>x[1]],['diastolic',x=>x[2]]])a.deepEqual(buildSeries(days,metric,'all',today).points.filter(point=>point.value!==null).map(point=>[point.from,point.to,point.value]),read.map(x=>[x[0],x[0],value(x)]),metric);
- a.deepEqual(headline(summarise(days,'systolic','all',today),'systolic'),{value:122,note:'29 Jun 2026',average:125});
+ a.deepEqual(headline(summarise(days,'systolic','all',today)),{value:122,note:'29 Jun 2026'});
 });
 test('the line under each graph states saved facts, names an older day and links to what is not set',()=>{
  const day=(date,values)=>({date,weightG:null,steps:null,...values}),today='2026-12-24',from='2026-12-18',said=facts=>facts.map(({text,link})=>(link?'> ':'')+text),range=(low,high)=>({low,high});
@@ -690,4 +690,33 @@ test('logging a reading opens on steps for today, with the total the day already
  const today='2026-12-20',html=renderToStaticMarkup(React.createElement(loaded.exports.LogReading,{today,write:{phase:'idle',notice:''},data:{profileId:'one',revisions:{},days:[{date:today,weightG:null,steps:8200}]}}));
  a.deepEqual([...html.matchAll(/aria-pressed="(true|false)">(Steps|Weight|Blood pressure|Blood sugar|Whole day)</g)].map(([,pressed,name])=>[name,pressed]),[['Steps','true'],['Weight','false'],['Blood pressure','false'],['Blood sugar','false'],['Whole day','false']]);
  a.match(html,/data-field="steps"/);a.match(html,/This day already has 8,200/);a.ok(html.includes('value="'+today+'"'));
+});
+test('a month or own dates cover exactly their days, and never days to come',()=>{
+ const {periodBounds,periodEnd,settledPeriod,monthChoices}=require('../.build/apps/web/src/modules/health/wellness-period'),today='2027-01-02';
+ for(const [month,last] of [['2026-12','31'],['2026-11','30'],['2027-02','28'],['2028-02','29']])a.deepEqual(periodBounds(month),{from:month+'-01',to:month+'-'+last});
+ a.equal(periodEnd('2026-12',today),'2026-12-31');a.equal(periodEnd('2027-01',today),today);a.equal(periodEnd(30,today),today);
+ a.deepEqual(monthChoices('2026-11-20',today,null),['2027-01','2026-12','2026-11']);a.deepEqual(monthChoices('2026-12-31',today,'2026-03'),['2027-01','2026-12','2026-03']);
+ a.deepEqual(['2027-02','2027-01-03-to-2027-01-09','2026-12-30-to-2027-01-09','2026-12'].map(range=>settledPeriod(range,today,30)),[30,30,'2026-12-30-to-2027-01-02','2026-12']);
+});
+test('averages of a period are over its recorded days only, also when the graph shows weeks',()=>{
+ const {periodAverages}=require('../.build/apps/web/src/modules/health/wellness-series'),today='2027-01-02',day=(date,steps,more={})=>({date,weightG:null,steps,...more});
+ const days=[day('2026-06-01',1000),day('2026-11-30',90000),day('2026-12-01',4000,{weightG:70000}),day('2026-12-02',6000),day('2026-12-30',null,{fbs:95,systolic:121,diastolic:80}),day('2026-12-31',11000,{weightG:71000,systolic:124,diastolic:83}),day('2027-01-01',50000)];
+ a.deepEqual(periodAverages(days,'2026-12',today),[{name:'Steps a day',value:'7,000',recorded:3},{name:'Fasting (FBS)',value:'95 mg/dL',recorded:1},{name:'Blood pressure',value:'123/82 mmHg',recorded:2}]);
+ a.deepEqual(periodAverages(days,'2026-10',today),[]);
+ // Weight is never averaged, so only weights give no averages.
+ a.deepEqual(periodAverages([day('2026-12-01',null,{weightG:70000}),day('2026-12-02',null,{weightG:71000})],'2026-12',today),[]);
+ // Two days of one week and one of another: the average of weekly averages would be 8,000.
+ const range='2026-06-01-to-2026-12-31',own=[day('2026-12-01',4000),day('2026-12-02',6000),day('2026-12-31',11000)];
+ a.equal(buildSeries(own,'steps',range,today).unit,'week');a.equal(periodAverages(own,range,today)[0].value,'7,000');
+ const december=buildSeries(days,'steps','2026-12',today);a.deepEqual([december.total,december.recorded,december.points[0].from,december.points.at(-1).to],[31,3,'2026-12-01','2026-12-31']);
+});
+test('the line under a graph tells a past period as it was then',()=>{
+ const {stepFacts,weightFacts,pressureFacts}=require('../.build/apps/web/src/modules/health/wellness-facts'),today='2027-01-02',day=(date,steps,weightG=null)=>({date,weightG,steps});
+ const days=[day('2026-12-28',9000,70000),day('2026-12-29',9000),day('2026-12-30',9000),day('2026-12-31',100),day('2027-01-01',9000,75000)];
+ // The last day of the period was missed, and the day after it does not count towards it.
+ a.match(stepFacts(days,8000,today,'2026-12-31')[0].text,/^Target streak up to 31 Dec 2026: 0 days /);a.match(stepFacts(days,8000,today,'2026-12-30')[0].text,/^Target streak up to 30 Dec 2026: 3 days /);
+ a.match(stepFacts(days,8000,today)[0].text,/^Target streak: 1 day /);
+ a.equal(weightFacts(days,{heightMm:null,targetWeightG:69000},'2026-12-01','2026-12-31').at(-1).text,'1 kg above target');
+ const pressure=[{date:'2026-12-10',weightG:null,steps:null,systolic:120,diastolic:80},{date:'2027-01-01',weightG:null,steps:null,systolic:150,diastolic:95}];
+ a.equal(pressureFacts(pressure,{ranges:{bp:{systolic:{low:100,high:130},diastolic:{low:60,high:85}}}},'2026-12-01','2026-12-31')[0].text,'Latest reading in your range');
 });

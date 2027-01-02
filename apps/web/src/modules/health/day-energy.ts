@@ -22,6 +22,7 @@
 // count too high. It knows neither the pace, the slope, the load nor the length of a step, so it is no measurement. Movement
 // without steps is not counted, and steps that a workout did not make are taken off as well.
 import type {WellnessDay} from '../../../../api/src/modules/health/wellness';
+import {periodEnd} from './wellness-period';
 import {addDays,rangeStart,slotsOf,type Series,type WellnessRange} from './wellness-series';
 export const STEPS_A_MINUTE=100;
 const WEIGHT_DAYS=90;
@@ -91,14 +92,14 @@ function averageOf(from:string,to:string,days:readonly DayEnergy[]):EnergyPoint{
 // The points of the graph, in days, weeks or months exactly as the steps graph has them.
 export function energySeries(days:readonly WellnessDay[],{days:workouts,marked}:Burnt,heightMm:number|null,range:WellnessRange,today:string):EnergySeries{
  const bodyFor=bodies(days),steps=new Map(days.flatMap(day=>day.steps===null?[]:[[day.date,day.steps] as const])),done=new Map(workouts.map(day=>[day.date,day]));
- const first=rangeStart(days,range,today,['steps']),start=range==='all'?[...done.keys()].reduce((a,b)=>a<b?a:b,first):first;
- const each=[...new Set([...steps.keys(),...done.keys()])].filter(date=>date>=start&&date<=today).sort().map((date):DayEnergy=>{
+ const first=rangeStart(days,range,today,['steps']),end=periodEnd(range,today),start=range==='all'?[...done.keys()].reduce((a,b)=>a<b?a:b,first):first;
+ const each=[...new Set([...steps.keys(),...done.keys()])].filter(date=>date>=start&&date<=end).sort().map((date):DayEnergy=>{
   const walked=steps.get(date),workout=done.get(date);
   return {date,walking:walked===undefined?undefined:walkingKcal(walked,workout?.within??[],bodyFor(date,heightMm)),workouts:workout?.workouts,extra:workout?.extra};
  });
- const names=[...new Set(each.flatMap(({date})=>done.get(date)?.extraNames??[]))],{unit,total,slots}=slotsOf(start,today,true);let next=0;
+ const names=[...new Set(each.flatMap(({date})=>done.get(date)?.extraNames??[]))],{unit,total,slots}=slotsOf(start,end,true);let next=0;
  const points=slots.map(({from,to})=>{const begin=next;while(next<each.length&&each[next]!.date<=to)next++;return averageOf(from,to,each.slice(begin,next));});
- return {unit,points,all:averageOf(start,today,each),total,unweighed:each.some(day=>PARTS.some(name=>day[name]===null)),
+ return {unit,points,all:averageOf(start,end,each),total,unweighed:each.some(day=>PARTS.some(name=>day[name]===null)),
   // Another one may have been marked in the meantime.
   extra:names.length>1?'Extra workouts':names[0]??marked};
 }
