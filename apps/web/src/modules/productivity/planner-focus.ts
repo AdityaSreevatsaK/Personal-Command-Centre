@@ -27,6 +27,16 @@ export function focusPlan<T extends Row>(items:readonly T[],focus:PlannerFocus,n
  const upcoming=scope.view==='day'?items.filter(x=>x.status==='open'&&!rows.includes(x)&&repeatsOn(x,scope.date,now)):[];
  return {scope,rows,upcoming,target:item?.id??null,missing:(focus.view==='task'||focus.view==='goal')&&!item};
 }
+// A page of the list is a page of each kind, put together, so that no stored goal stands behind many pages of
+// tasks. A place names where each kind goes on. One that has no more pages is not in it.
+export type PlannerPlace=Readonly<Partial<Record<Kind,string|null>>>;
+export const FIRST_PAGE:PlannerPlace=Object.freeze({task:null,goal:null});
+export const byId=(a:Pick<Detail,'id'>,b:Pick<Detail,'id'>)=>a.id<b.id?-1:a.id>b.id?1:0;
+export async function loadPage(client:Pick<ProductivityClient,'list'>,place:PlannerPlace,signal:AbortSignal):Promise<Readonly<{items:readonly Detail[];next:PlannerPlace|null}>>{
+ const kinds=(['task','goal'] as const).filter(kind=>place[kind]!==undefined),pages=await Promise.all(kinds.map(kind=>client.list(kind,place[kind]??null,signal)));
+ const more=kinds.flatMap((kind,index)=>{const cursor=pages[index]!.nextCursor;return cursor===null?[]:[[kind,cursor] as const];});
+ return {items:pages.flatMap(page=>page.items).sort(byId),next:more.length?Object.fromEntries(more):null};
+}
 // Both kinds, every page: the server holds at most 400 records of a kind, in pages of 25.
 const PAGES=16;
 export async function loadFocused(client:Pick<ProductivityClient,'list'>,signal:AbortSignal):Promise<Readonly<{items:readonly Detail[];complete:boolean}>>{

@@ -39,7 +39,7 @@ export function closingStep(task:OpenTask,choice:string|undefined,today:string):
 }
 // `choice` is null when the planner turned out to hold something else.
 export type SavedChoice=Readonly<{task:OpenTask;choice:string|null}>;
-export type EveningState=Readonly<{memory:EveningMemory;list:'idle'|'loading'|'failed'|'ready';left:readonly OpenTask[];ahead:readonly OpenTask[];goals:number;saved:readonly SavedChoice[];saving:boolean;stopped:Readonly<{id:string|null;title:string;reason:Exclude<TaskOutcome,'saved'>|'lost'|'unsure'}>|null}>;
+export type EveningState=Readonly<{memory:EveningMemory;list:'idle'|'loading'|'failed'|'ready';left:readonly OpenTask[];ahead:readonly OpenTask[];saved:readonly SavedChoice[];saving:boolean;stopped:Readonly<{id:string|null;title:string;reason:Exclude<TaskOutcome,'saved'>|'lost'|'unsure'}>|null}>;
 export type EveningClose=Store<EveningState>&Readonly<{
  // Moves to a new day at midnight, and otherwise does nothing.
  turn:()=>void;open:()=>Promise<void>;choose:(id:string,choice:string|null)=>void;save:()=>Promise<void>;check:()=>Promise<void>;restore:(id:string)=>Promise<void>;
@@ -49,7 +49,7 @@ type Storage=Readonly<{getItem:(key:string)=>string|null;setItem:(key:string,val
 export const waitingChoices=({left,memory}:Pick<EveningState,'left'|'memory'>)=>left.filter(task=>closingStep(task,memory.choices[task.id],memory.date)!==null);
 export function createEveningClose(actions:TaskActions,storage:()=>Storage=()=>localStorage,clock:()=>number=Date.now):EveningClose{
  const recall=(today:string)=>{let raw:string|null=null;try{raw=storage().getItem(EVENING_KEY);}catch{/* kept for this visit only */}return parseEvening(raw,today);};
- const fresh=(today:string):EveningState=>({memory:recall(today),list:'idle',left:[],ahead:[],goals:0,saved:[],saving:false,stopped:null});
+ const fresh=(today:string):EveningState=>({memory:recall(today),list:'idle',left:[],ahead:[],saved:[],saving:false,stopped:null});
  const store=createStore<EveningState>(fresh(plannerToday(clock()))),get=store.getSnapshot,set=(change:Partial<EveningState>)=>store.set({...get(),...change});
  const remember=(change:Partial<EveningMemory>)=>{const memory={...get().memory,...change};set({memory});try{storage().setItem(EVENING_KEY,JSON.stringify(memory));}catch{/* kept for this visit only */}};
  const free=()=>['idle','refused','changed'].includes(actions.getSnapshot().phase);
@@ -64,10 +64,10 @@ export function createEveningClose(actions:TaskActions,storage:()=>Storage=()=>l
   try{
    const {items,complete}=await actions.list(run.signal);if(run.signal.aborted)return false;if(!complete)throw Error('UNAVAILABLE');
    const {memory}=get(),until=(date:string)=>(task:Detail)=>task.status==='open'&&task.due!==null&&plannerToday(Date.parse(task.due))<=date;
-   const open=items.filter(until(dayAfter(memory.date))),left=byDue(open.filter(dated).filter(task=>task.kind==='task'&&until(memory.date)(task)));
-   const ahead=byDue(open.filter(dated).filter(task=>task.kind==='task'&&!until(memory.date)(task))),listed=(id:string)=>[...left,...ahead].some(task=>task.id===id);
+   const open=items.filter(until(dayAfter(memory.date))),left=byDue(open.filter(dated).filter(until(memory.date)));
+   const ahead=byDue(open.filter(dated).filter(task=>!until(memory.date)(task))),listed=(id:string)=>[...left,...ahead].some(task=>task.id===id);
    // A dropped task that is listed again was put back, so it has nothing left to undo.
-   set({list:'ready',left,ahead,saved:get().saved.filter(x=>x.choice!=='drop'||!listed(x.task.id)),goals:open.filter(item=>item.kind==='goal'&&until(memory.date)(item)).length});
+   set({list:'ready',left,ahead,saved:get().saved.filter(x=>x.choice!=='drop'||!listed(x.task.id))});
    // A choice about a task that is no longer left over has nothing to act on.
    remember({choices:Object.fromEntries(Object.entries(memory.choices).filter(([id])=>left.some(task=>task.id===id)))});
    return true;

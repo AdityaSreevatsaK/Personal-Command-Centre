@@ -25,6 +25,16 @@ test('a tick sends the shown revision once; an unconfirmed one is looked up, nev
  await actions.tick({...target,revision:5});found=true;assert.equal(await actions.check(),true);assert.equal(state().last.task.revision,6);assert.equal(sent.length,4);
 });
 
+test('a task that is stored as a goal is ticked as one, stays finished after the next read and can be put back',async()=>{
+ const sent=[],actions=createTaskActions(onSend=>({change:async(item,{op})=>{onSend();sent.push([item.kind,op]);return {id:item.id,kind:item.kind,revision:item.revision+1};}}),()=>'key',()=>now);
+ const stored={id:'g',kind:'goal',title:'g',due:endOf('2027-01-10'),priority:'normal',status:'open',deleted:false,revision:1,updatedAt:iso('2027-01-09','09:00'),milestones:[]},shown=row=>dueGroups(projectDailyPriorities([row],now,3),actions.getSnapshot().results,now).today.rows.map(x=>[x.kind,x.doneAt!==null]);
+ const [{doneAt,next,...task}]=dueGroups(projectDailyPriorities([stored],now,3),[],now).today.rows;assert.equal(await actions.tick(task),'saved');
+ // The summary lists finished tasks only, so this page remembers it.
+ actions.reread();const finished={...stored,status:'complete',revision:2};assert.deepEqual(shown(finished),[['goal',true]]);assert.equal(dayTotals(projectDailyPriorities([finished],now,3),actions.getSnapshot().results,now).cleared,true);
+ assert.deepEqual(shown({...stored,revision:3}),[['goal',false]],'reopened in the planner');
+ await actions.undo(actions.getSnapshot().results[0].task);assert.deepEqual(sent,[['goal','complete'],['goal','reopen']]);
+});
+
 test('a change stopped by a dropped connection was never sent, and one that was sent can still be looked up by its key',async()=>{
  const sent=[],headers={'Idempotency-Key':'key-1','X-CSRF-Token':'c'.repeat(43)};let down=true,cut=false;
  const write=createScopedProductivityWrite({verify:async()=>{if(down)throw new ReadError('unreached');return true;},csrf:()=>'c'.repeat(43),invalidate(){}},async(url,init)=>{sent.push([url,init.headers.get('Idempotency-Key')]);if(cut)down=true;return Response.json({ok:true,data:{}});});
@@ -73,6 +83,9 @@ test('what is due is grouped by the day in India, complete, and with no open ite
  for(const time of ['00:00','16:00','23:59'])assert.deepEqual(ids(grouped(items,ist('2027-01-10',time))),expected,time);
  assert.deepEqual(ids(grouped(items,ist('2027-01-11','00:00'))),[['carried','first-minute','last-minute','tomorrow','tomorrow-night'],['goal'],['seventh-day','eighth-day']]);
  assert.deepEqual(grouped(items,now).week.rows[0].step,{title:'Sample step',remaining:1});
+ // The reply names the first step of a task in the same list as that of a goal.
+ const task=row('packing',endOf('2027-01-10')),reply=projectDailyPriorities([task],now,3);
+ assert.deepEqual(dueGroups({...reply,milestones:{total:1,items:[{goalId:'packing',goalTitle:'packing',goalDue:task.due,milestoneId:'m',title:'Sample step',remaining:2}]}},[],now).today.rows[0].step,{title:'Sample step',remaining:2});
  // Nothing is cut from the reply. A long group holds rows back, but not only what is due today.
  const many=[...Array.from({length:20},(_,i)=>row('old'+i,endOf('2027-01-08'))),...Array.from({length:20},(_,i)=>row('new'+i,endOf('2027-01-10')))],{today}=grouped(many,now),shown=today.rows.filter(x=>!x.extra);
  assert.deepEqual([today.rows.length,today.unlisted,shown.length,shown.filter(x=>x.id.startsWith('new')).length],[40,0,5,3]);

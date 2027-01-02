@@ -10,7 +10,7 @@ const item=(id,extra)=>({id,kind:'task',title:'Synthetic '+id,due:endOf(today),p
 function planner(items){
  const db=new Map(items.map(x=>[x.id,x])),sent=[],kept={value:null};let lose=null,found=false;
  const apply=(id,revision,change)=>{const old=db.get(id);assert.equal(old.revision,revision);db.set(id,{...old,...change,revision:revision+1});};
- const write=(op,target,change,onSend)=>{onSend();sent.push(target.id);const uncertain=lose===target.id;if(!uncertain||found)apply(target.id,target.revision,change);if(uncertain)throw Error('lost');return {id:target.id,kind:'task',revision:target.revision+1};};
+ const write=(op,target,change,onSend)=>{onSend();sent.push(target.id);assert.equal(target.kind,db.get(target.id).kind,'the kind it is stored with');const uncertain=lose===target.id;if(!uncertain||found)apply(target.id,target.revision,change);if(uncertain)throw Error('lost');return {id:target.id,kind:target.kind,revision:target.revision+1};};
  const actions=createTaskActions(onSend=>({
   list:async kind=>({items:[...db.values()].filter(x=>x.kind===kind&&!x.deleted),nextCursor:null}),
   change:async(target,{op,...fields})=>write(op,target,op==='edit'?fields:op==='restore'?{deleted:false}:{},onSend),remove:async target=>write('delete',target,{deleted:true},onSend),
@@ -24,13 +24,13 @@ const all=()=>[item('move',{due:iso(today,'17:00'),category:'Home',priority:'hig
 
 test('the close changes chosen tasks only, and every field but the date is kept',async()=>{
  const p=planner(all()),before=new Map(p.db),{evening}=p,state=evening.getSnapshot;await evening.open();
- assert.deepEqual(state().left.map(x=>x.id),['left','move','daily','drop','later','monthly']);assert.deepEqual(state().ahead.map(x=>x.id),['ahead']);assert.equal(state().goals,1);
- for(const [id,choice] of [['move','tomorrow'],['later','later'],['drop','drop'],['daily','2027-01-12'],['monthly','2027-01-12']])evening.choose(id,choice);
- assert.equal(p.sent.length,0,'nothing is sent before saving');assert.deepEqual(waitingChoices(state()).map(x=>x.id),['move','daily','drop','later'],'a move that would change later repeats is not offered');
+ assert.deepEqual(state().left.map(x=>x.id),['left','move','goal','daily','drop','later','monthly']);assert.deepEqual(state().ahead.map(x=>x.id),['ahead']);
+ for(const [id,choice] of [['move','tomorrow'],['later','later'],['drop','drop'],['goal','tomorrow'],['daily','2027-01-12'],['monthly','2027-01-12']])evening.choose(id,choice);
+ assert.equal(p.sent.length,0,'nothing is sent before saving');assert.deepEqual(waitingChoices(state()).map(x=>x.id),['move','goal','daily','drop','later'],'a move that would change later repeats is not offered');
  evening.first('left');await evening.save();
- assert.deepEqual(p.sent,['move','daily','drop','later']);assert.equal(p.actions.getSnapshot().changed,1,'one reread for the whole run');
- for(const id of ['left','monthly','ahead','goal','undated','done'])assert.equal(p.db.get(id),before.get(id),id+' was not chosen');
- for(const [id,due] of [['move',iso('2027-01-11','17:00')],['later',null],['daily',endOf('2027-01-12')]])assert.deepEqual(p.db.get(id),{...before.get(id),due,revision:2},id);
+ assert.deepEqual(p.sent,['move','goal','daily','drop','later']);assert.equal(p.actions.getSnapshot().changed,1,'one reread for the whole run');
+ for(const id of ['left','monthly','ahead','undated','done'])assert.equal(p.db.get(id),before.get(id),id+' was not chosen');
+ for(const [id,due] of [['move',iso('2027-01-11','17:00')],['later',null],['goal',endOf('2027-01-11')],['daily',endOf('2027-01-12')]])assert.deepEqual(p.db.get(id),{...before.get(id),due,revision:2},id);
  assert.equal(p.db.get('daily').title,marked);
  await evening.restore('drop');assert.deepEqual(p.db.get('drop'),{...before.get('drop'),deleted:false,revision:3});assert.ok(state().left.some(x=>x.id==='drop'));
  // Only ids, dates and choices are kept, and the first task leads the next morning.
