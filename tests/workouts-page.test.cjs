@@ -120,7 +120,7 @@ test('sets that are not saved outlive a workspace that closed without an answer,
 test('a workout left before its first set, or with a circuit that is not logged, goes on and asks before it is lost',async t=>{
  const {f,s,session,client,key,keeper,silence,limit,writes}=await closing(t),circuit={kind:'circuit',length:20000,owner:null,kept:20000,since:null,course:[{part:'work',seconds:20,round:0,work:{item:0,exerciseId:own.id,name:own.data.name,set:0}}],missed:[],ended:true};
  a.deepEqual([client.begun(f.id),unsavedWork.size],[[keeper],0],'nothing was entered yet, so nothing is asked');
- client.keepCircuit(keeper.opening,circuit);a.equal(unsavedWork.size,1);client.keepCircuit(keeper.opening,{...circuit,missed:[0]});a.equal(unsavedWork.size,0,'a circuit that finished nothing is no loss');
+ client.keepCircuit(keeper.opening,circuit);a.equal(unsavedWork.size,1);client.keepCircuit(keeper.opening,{...circuit,missed:[0]});a.equal(unsavedWork.size,0,'a circuit that finished nothing is no loss');client.keepCircuit(keeper.opening,{...circuit,logged:true});a.equal(unsavedWork.size,0,'nor one that is logged');
  client.keepCircuit(keeper.opening,circuit);keeper.change(model.editItem(keeper.getSnapshot().data,0,{note:'Sample note'}));
  await silence();await limit();s.down=false;await session.verify();a.equal(client.serves(session.getSnapshot().instanceKey),true);
  a.deepEqual([client.begun(f.id)[0],client.circuit(keeper.opening),keeper.getSnapshot().data.items[0].note,writes()],[keeper,circuit,'Sample note',0]);
