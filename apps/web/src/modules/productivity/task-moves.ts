@@ -23,8 +23,8 @@ export const formOf=({title,due,priority,category,repeat}:Detail):FormData=>({ti
 export type Clash=Readonly<{id:string;kind:Detail['kind'];found:'newer'|'deleted'|'unread'}>;
 // Worded for the moment it is shown. `typing`: what was typed for the item is on the page then. A form can
 // close, or its item leave the list, after the refusal.
-export function clashText({kind,found}:Clash,typing:boolean):string{
- const name='This '+kind,again=' If your change is still needed, make it again.';
+export function clashText({found}:Clash,typing:boolean):string{
+ const name='This task',again=' If your change is still needed, make it again.';
  if(found==='deleted')return name+' was deleted in another tab or device, so nothing was changed.';
  if(found==='unread')return name+' was changed or deleted in another tab or device, so nothing was overwritten.'+(typing?' What you typed is still here, but the newer version couldn’t be read. Refresh before trying again.':again);
  return name+' was changed in another tab or device, so nothing was overwritten. The newer version is shown.'+(typing?' What you typed is still here: check it, then save again.':again);

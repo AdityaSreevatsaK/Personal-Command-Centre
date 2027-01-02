@@ -28,5 +28,8 @@ const statuses={open:'Open',complete:'Complete'} as const;
 const priorities={low:'Low',normal:'Normal',high:'High'} as const;
 export function formatPlannerStatus(value:keyof typeof statuses):string{return statuses[value];}
 // Trying again cannot help here, so this says what does.
-export const plannerFull=(kind:'task'|'goal',saved='Nothing was saved.',start='Your planner is full')=>`${start}: it can hold ${PLANNER_LIMIT} ${kind}s, completed ones included. ${saved} Delete a ${kind} you no longer need, then try again.`;
+// The server counts tasks stored as goals apart, so deleting one of those makes no room for a new task.
+export const plannerFull=(kind:'task'|'goal',saved='Nothing was saved.',start='Your planner is full')=>kind==='task'
+ ?`${start}: it can hold ${PLANNER_LIMIT} tasks, completed ones included. ${saved} Delete a task you no longer need, then try again. Tasks that began as goals are counted apart, so deleting one of those makes no room.`
+ :`${start}: it can hold ${PLANNER_LIMIT} tasks that began as goals, completed ones included. ${saved} Delete one of those, then try again.`;
 export function formatPlannerPriority(value:keyof typeof priorities):string{return priorities[value];}

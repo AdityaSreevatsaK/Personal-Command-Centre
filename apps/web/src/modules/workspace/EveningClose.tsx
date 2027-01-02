@@ -53,7 +53,7 @@ export function EveningPanel(props:PanelProps){
 }
 function EveningDialog({steps,evening,state,changes,data,events,now,step,go,closed}:PanelProps&{step:number;go:(step:number)=>void;closed:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),title=useRef<HTMLHeadingElement>(null);
- const {memory,list,left,ahead,goals,saved,saving,stopped}=state,today=memory.date,tomorrow=dayAfter(today),waiting=waitingChoices(state).length;
+ const {memory,list,left,ahead,saved,saving,stopped}=state,today=memory.date,tomorrow=dayAfter(today),waiting=waitingChoices(state).length;
  const unsure=changes.phase==='unconfirmed'||changes.phase==='checking',locked=saving||unsure,last=step===STEPS.length-1;
  useEffect(()=>{if(!dialog.current?.open)dialog.current?.showModal();},[]);
  const [asking,setAsking]=useState(false);
@@ -70,7 +70,7 @@ function EveningDialog({steps,evening,state,changes,data,events,now,step,go,clos
   if(list==='loading'||list==='idle')return <p role="status">Reading your planner…</p>;
   if(list==='failed')return <><p role="alert">Your planner couldn’t be read, so nothing can be sorted right now. Nothing was changed, and your choices are kept.</p><p><button type="button" onClick={()=>void evening.open()}>Try again</button></p></>;
   if(step===1)return <>
-   <p>{left.length>0?'Choose for the ones you want to. The rest are not changed.':saved.length>0?'Everything is sorted.':'Nothing is left over. This part is already done.'}{goals>0?' '+count(goals,'goal is','goals are')+' also due, and can be changed in your planner.':''}</p>
+   <p>{left.length>0?'Choose for the ones you want to. The rest are not changed.':saved.length>0?'Everything is sorted.':'Nothing is left over. This part is already done.'}</p>
    {left.length>0&&<ul>{left.map(task=><Leftover key={task.id} task={task} choice={memory.choices[task.id]} today={today} locked={locked} choose={choice=>evening.choose(task.id,choice)}/>)}</ul>}
    {saved.length>0&&<><h3>Saved</h3><ul className="evening-done">{saved.map(item=><li key={item.task.id+':'+item.task.revision}><span>{plainTitle(item.task.title)}</span><small>{savedText(item)}</small>{item.choice==='drop'&&<button type="button" disabled={locked} aria-label={'Undo drop: '+plainTitle(item.task.title)} onClick={()=>void evening.restore(item.task.id)}>Undo</button>}</li>)}</ul></>}</>;
   if(step===2)return choices.length===0?<p>Tomorrow’s list is empty. Enjoy that.</p>:<><p>It comes first in tomorrow’s list. Only this device remembers it.</p><div className="evening-firsts" role="radiogroup" aria-label="First thing tomorrow">{[...choices,null].map(task=><label key={task?.id??'none'}><input type="radio" name="evening-first" checked={first===(task?.id??null)} onChange={()=>evening.first(task?.id??null)}/><span><strong>{task?plainTitle(task.title):'Decide in the morning'}</strong><small>{!task?'No first task':indiaDateKey(Date.parse(task.due))===tomorrow?isDateOnlyDeadline(task.due)?'Tomorrow, any time':'Tomorrow, '+clockTime(task.due):'Carried over from '+dueDay(task.due)}</small></span></label>)}</div></>;

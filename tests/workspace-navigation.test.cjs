@@ -1,7 +1,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {festivalList,workspaceHref,resolveWorkspaceRoute,plainWorkspaceClick,historyMark,stepsToPreviousScreen,profileSlugs}=require('../.build/apps/web/src/modules/workspace/workspace-navigation.js');
 const {isAppPath}=require('../.build/packages/shared-core/app-paths.js');
-const {focusPlan}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
+const {FIRST_PAGE,focusPlan,loadPage}=require('../.build/apps/web/src/modules/productivity/planner-focus.js');
 const {dayTurn,plannerLine}=require('../.build/apps/web/src/modules/workspace/home-priorities.js');
 const {indiaDateKey}=require('../.build/packages/shared-core/daily-overview.js');
 const {newsLines}=require('../.build/apps/web/src/modules/workspace/home-briefing.js');
@@ -15,7 +15,7 @@ test('old fragment links are followed once and rewritten as paths',()=>{
  for(const [old,href] of [['/#/overview','/'],['/#/news','/news'],['/#/planner/today','/planner/today'],['/#/planner/task/a1','/planner/task/a1'],['/#/news/desk/ai_ml','/news/ai-ml'],['/#/festivals/day/2027-01-15','/festivals/day/2027-01-15'],['/#/wellness-medical','/wellness-medical'],['/#/notes','/notes'],['/news#/applications','/applications']]){const route=resolve(old);assert.deepEqual([route.href,route.replace],[href,true],old);}
 });
 test('every view and selection has its own path that resolves back to it',()=>{
- for(const [id,focus,href] of [['productivity',{view:'today'},'/planner/today'],['productivity',{view:'day',date:'2027-01-15'},'/planner/day/2027-01-15'],['productivity',{view:'task',id:'a1_B-2'},'/planner/task/a1_B-2'],['productivity',{view:'goal',id:'g1'},'/planner/goal/g1'],['productivity',{view:'list',kind:'goal',status:'all'},'/planner/goals'],['productivity',{view:'list',kind:'task',status:'complete'},'/planner/tasks/complete'],
+ for(const [id,focus,href] of [['productivity',{view:'today'},'/planner/today'],['productivity',{view:'day',date:'2027-01-15'},'/planner/day/2027-01-15'],['productivity',{view:'task',id:'a1_B-2'},'/planner/task/a1_B-2'],['productivity',{view:'goal',id:'g1'},'/planner/goal/g1'],['productivity',{view:'list',status:'all'},'/planner/tasks'],['productivity',{view:'list',status:'complete'},'/planner/tasks/complete'],
   ['calendar',{view:'day',date:'2027-01-15'},'/festivals/day/2027-01-15'],['calendar',{view:'day',date:'2027-01-26',filter:'holiday'},'/festivals/holidays/day/2027-01-26'],['calendar',{view:'filter',filter:'major'},'/festivals/major'],['calendar',{view:'filter',filter:'hindu'},'/festivals/hindu'],['calendar',{view:'filter',filter:'other'},'/festivals/other'],['calendar',{view:'filter',filter:'holiday'},'/festivals/holidays'],['calendar',{view:'filter',filter:'all'},'/festivals/all'],
   ['intelligence',{view:'desk',desk:'ai_ml'},'/news/ai-ml'],['intelligence',{view:'desk',desk:'sport'},'/news/sport'],['gateway',{view:'apps',tab:'favourites',category:null},'/applications/favourites'],['gateway',{view:'apps',tab:'all',category:'c1'},'/applications/category/c1'],['gateway',{view:'apps',tab:'recent',category:'c1'},'/applications/recent/category/c1'],
   ['prompts',{view:'record',id:'00000000-0000-4000-8000-000000000001',editing:false},'/prompts/00000000-0000-4000-8000-000000000001'],['prompts',{view:'record',id:'00000000-0000-4000-8000-000000000001',editing:true},'/prompts/00000000-0000-4000-8000-000000000001/edit'],['prompts',{view:'new-record'},'/prompts/new'],
@@ -52,6 +52,15 @@ test('profile slugs stay readable and distinct',()=>{
  const slugs=rows=>[...profileSlugs(rows.map((name,i)=>({id:'p'+i,name,slot:i+1}))).values()];
  assert.deepEqual(slugs(['Sample Person',' Other. O\'Name ']),['sample-person','other-o-name']);
  assert.deepEqual(slugs(['Sample','sample!']),['sample-1','sample-2']);assert.deepEqual(slugs(['...']),['profile']);
+});
+test('a link to a goal list from before goals became tasks opens the task list with the same status',()=>{
+ for(const [old,href,status] of [['/planner/goals','/planner/tasks','all'],['/planner/goals/open','/planner/tasks/open','open'],['/planner/goals/complete','/planner/tasks/complete','complete'],['/#/planner/goals/open','/planner/tasks/open','open']])assert.deepEqual(resolve(old),{id:'productivity',href,replace:true,focus:{view:'list',status}},old);
+});
+test('each page of the planner holds a page of both kinds, and only a kind that has more is read again',async()=>{
+ const pages={task:{'':[['c','e'],'t2'],t2:[['g'],'t3'],t3:[['k'],null]},goal:{'':[['a','d'],'g2'],g2:[['b'],null]}},asked=[];
+ const client={list:async(kind,cursor)=>{asked.push(kind+':'+(cursor??''));const [ids,nextCursor]=pages[kind][cursor??''];return {items:ids.map(id=>({id,kind})),nextCursor};}};
+ const shown=[];for(let place=FIRST_PAGE;place;){const page=await loadPage(client,place,new AbortController().signal);shown.push(page.items.map(x=>x.id));place=page.next;}
+ assert.deepEqual(shown,[['a','c','d','e'],['b','g'],['k']]);assert.deepEqual(asked,['task:','goal:','task:t2','goal:g2','task:t3']);
 });
 test('a linked item is shown with the open work it belongs to, or alone once finished',()=>{
  const now=Date.parse('2027-01-10T09:00:00+05:30'),row=(id,due,status='open',repeat)=>({id,kind:'task',status,due:due&&due+'T18:29:59.999Z',...(repeat?{repeat}:{})});
@@ -105,7 +114,7 @@ test('an entry keeps its saved numbers, and one saved without a start steps back
 });
 test('the status line of What’s due stays silent during routine checks and never hides a failure',()=>{
  const said=(reading,options={})=>plannerLine({data:{},pending:false,failure:null,...reading},{expired:false,troubled:false,asOf:'10:16 AM IST',...options}).text;
- const normal='Open tasks and goals · As of 10:16 AM IST',trouble={troubled:true};
+ const normal='Open tasks · As of 10:16 AM IST',trouble={troubled:true};
  assert.equal(said({}),normal);
  for(const failure of [null,'declined'])assert.equal(said({pending:true,failure}),normal,'a held value reads as normal during a routine check');
  for(const [data,expired] of [[null,false],[{},true]]){

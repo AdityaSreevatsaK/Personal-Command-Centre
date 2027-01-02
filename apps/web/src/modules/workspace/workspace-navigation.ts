@@ -13,7 +13,7 @@ export type WorkoutView='week'|'history'|'plan'|'log';
 // One view, selection, item or day within a page.
 export type RouteFocus=
  Readonly<{view:'today'}|{view:'day';date:string;filter?:FestivalFilter}|{view:'task'|'goal';id:string}|{view:'desk';desk:Category}>
- |Readonly<{view:'list';kind:'task'|'goal';status:PlannerStatus}>
+ |Readonly<{view:'list';status:PlannerStatus}>
  |Readonly<{view:'filter';filter:FestivalFilter}>
  |Readonly<{view:'apps';tab:ShortcutView;category:string|null}>
  |Readonly<{view:'profile';slug:string;range:WellnessRange;tab?:WorkoutView}>
@@ -68,10 +68,8 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
  if(id==='learning')return first==='practice'&&second===undefined?{view:'practice'}:null;
  if(id==='productivity'){
   if(first==='today')return second===undefined?{view:'today'}:null;
-  if(first==='tasks'||first==='goals'){
-   const kind=first==='tasks'?'task':'goal';
-   return second===undefined?{view:'list',kind,status:'all'}:second==='open'||second==='complete'?{view:'list',kind,status:second}:null;
-  }
+  // `goals` is an address from before goals became tasks. It opens the same list, and is then rewritten.
+  if(first==='tasks'||first==='goals')return second===undefined?{view:'list',status:'all'}:second==='open'||second==='complete'?{view:'list',status:second}:null;
   if((first==='task'||first==='goal')&&second!==undefined&&recordId(second))return {view:first,id:second};
  }
  if((id==='productivity'||id==='calendar')&&first==='day')return second!==undefined&&calendarDate(second)?{view:'day',date:second}:null;
@@ -86,7 +84,7 @@ function focusSegments(id:string,focus:RouteFocus):string[]{
   case 'day':return [...(id==='calendar'&&focus.filter?[filters[focus.filter]??'']:[]),'day',focus.date];
   case 'task':case 'goal':return [focus.view,focus.id];
   case 'desk':return [desks[focus.desk]??''];
-  case 'list':return focus.status==='all'?[focus.kind+'s']:[focus.kind+'s',focus.status];
+  case 'list':return focus.status==='all'?['tasks']:['tasks',focus.status];
   case 'filter':return [filters[focus.filter]??''];
   case 'apps':return [...(focus.tab==='all'&&focus.category!==null?[]:[focus.tab]),...(focus.category===null?[]:['category',focus.category])];
   case 'record':return focus.editing?[focus.id,'edit']:[focus.id];

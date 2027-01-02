@@ -70,9 +70,9 @@ function PriorityList({rows,named,tasks,state,now}:ListProps&Readonly<{rows:DueG
  return <ul>{rows.map(row=>{
   if(row.kind==='event')return <EventItem key={'event:'+row.id} row={row} named={named}/>;
   const {doneAt,next,first,step,later,extra:_,revision,...item}:DayRow=row;
-  const done=doneAt!==null,name=plainTitle(item.title),task=item.kind==='task'&&revision!==undefined?{...item,revision}:null,offered=tasks!==undefined&&task!==null&&!later&&(done||canTick(item,now)),when=whenDue(item.due,now,named);
+  const done=doneAt!==null,name=plainTitle(item.title),task=revision!==undefined?{...item,revision}:null,offered=tasks!==undefined&&task!==null&&!later&&(done||canTick(item,now)),when=whenDue(item.due,now,named);
   const change=()=>{if(tasks&&task&&!busy)void (done?tasks.undo(task):tasks.tick(task));};
-  const notes=[first?'First today, chosen last night':item.kind==='task'?'Task':'Goal',...(item.priority==='high'?['High priority']:[]),...(item.repeat?['Repeats']:[]),...(step?['Next: '+plainTitle(step.title)+' ('+step.remaining+' unfinished)']:[]),...(tasks&&task&&!offered&&!later?['Finish it in the planner']:[])];
+  const notes=[first?'First today, chosen last night':'Task',...(item.priority==='high'?['High priority']:[]),...(item.repeat?['Repeats']:[]),...(step?['Next: '+plainTitle(step.title)+' ('+step.remaining+(step.remaining===1?' step':' steps')+' left)']:[]),...(tasks&&task&&!offered&&!later?['Finish it in the planner']:[])];
   // The date is part of the key: a ticked repeat and its next date can be in one group.
   return <li key={item.kind+':'+item.id+':'+item.due} className={'home-priority-row home-hit'+(tasks?' home-task':'')} data-done={done}>
    {offered?<button type="button" role="checkbox" className="home-tick" title={done?'Undo':'Mark as done'} aria-checked={done} aria-disabled={busy} aria-label={name} onClick={change}><DoneBox/></button>:<span className="home-priority-mark" data-priority={item.priority}/>}
@@ -99,7 +99,7 @@ function DueList({href,reading,group:{from,to,rows,unlisted,repeats,festivals,ag
 const DuePanel=({id,hidden,...list}:DueListProps&Readonly<{id:string;hidden:boolean}>)=><div className="home-due" role="tabpanel" id={id+'-panel'} aria-labelledby={id} tabIndex={0} hidden={hidden}><DueList {...list}/></div>;
 export type DueDay=keyof DueGroups;
 const TABS:readonly (readonly [DueDay,string,string])[]=[['today','Today','Nothing due today, and nothing carried over.'],['tomorrow','Tomorrow','Nothing due tomorrow.'],['week','Next 7 days','Nothing more due in the next 7 days.']];
-// Open tasks and goals, like the other counts on this page. Events are counted only where nothing
+// Open tasks, like the other counts on this page. Events are counted only where nothing
 // else is open, so that such a day does not look free. For the same reason "0 open" waits for a
 // calendar that is still being read.
 function tabCount({rows,unlisted,cut}:DueGroup,answered:boolean,reading:boolean,now:number):string|null{
@@ -109,7 +109,7 @@ function tabCount({rows,unlisted,cut}:DueGroup,answered:boolean,reading:boolean,
  return cut?listed+'+ open':open+' open';
 }
 const dayLinks=(planner:boolean,groups:DueGroups):Partial<Record<DueDay,string>>=>planner?{today:workspaceHref('productivity',{view:'today'})!,tomorrow:workspaceHref('productivity',{view:'day',date:groups.tomorrow.from})!}:{};
-const emptyText=(empty:string,totals:DayTotals|null,reading:boolean)=>!totals?'No calendar events here.':reading?'No open tasks or goals here.':empty;
+const emptyText=(empty:string,totals:DayTotals|null,reading:boolean)=>!totals?'No calendar events here.':reading?'No open tasks here.':empty;
 type DueProps=ListProps&Readonly<{groups:DueGroups;totals:DayTotals|null;planner:boolean;reading:boolean}>;
 // While the day is closed: tomorrow and the days after it, side by side. What today still holds is one quiet line.
 export function DueTiles({groups,totals,planner,reading,...list}:DueProps){

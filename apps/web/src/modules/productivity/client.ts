@@ -1,11 +1,21 @@
 import {controllerPath,controllerLegacyClientPath} from '../../../../../packages/shared-core/controller-routes';
 import type {ApiResult,Page} from '../../../../../packages/shared-core/contracts';
 import type {Detail,Receipt} from '../../../../api/src/modules/productivity/handler';
-import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
+import type {Kind,Milestone,Priority} from '../../../../api/src/modules/productivity/domain';
 import {ReadError} from '../../core/scoped-read';
 import {WriteRefused} from '../../core/scoped-write';
 import {tellSaved} from './planner-saves';
+import {milestoneTitleCommand} from './milestone-title';
 export type FormData = {title:string;due:string|null;priority:Priority;category:string|null;repeat?:string|null};
+// A new task may bring its checklist. The key is left out without one, as the server asks.
+export type NewTask = FormData&Readonly<{milestones?:readonly Milestone[]}>;
+// The most steps the server keeps with one task.
+export const STEP_LIMIT=50;
+// The typed steps as they are sent, without the empty ones, or null when one cannot be stored.
+export function newSteps(typed:readonly Milestone[]):readonly Milestone[]|null{
+ const steps=typed.filter(step=>step.title.trim()!=='').map(({id,title})=>milestoneTitleCommand(title,null,()=>id));
+ return steps.includes(null)?null:steps.flatMap(step=>step?[{id:step.id,title:step.title,done:false}]:[]);
+}
 export type Action = ({op:'edit'}&FormData)|{op:'complete'|'reopen'|'restore'}|{op:'arm';confirmDuplicateRisk:boolean}|{op:'milestone';id:string;title:string;done:boolean}|{op:'milestone-remove';id:string};
 // Migration captures the attempt key before dispatch. This is not permission to replay.
 // `saved` gets the item as the confirmed save left it. It is not called when the server sent
@@ -21,7 +31,7 @@ export class NotRecorded extends Error{
 const opaque=(v:unknown):v is string=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
 export interface ProductivityClient {
  list(kind:Kind,cursor:string|null,signal:AbortSignal):Promise<Page<Detail>>;
- create(kind:Kind,form:FormData,attempt?:MutationAttempt):Promise<Receipt>;
+ create(kind:Kind,form:NewTask,attempt?:MutationAttempt):Promise<Receipt>;
  change(item:Detail,action:Action,attempt?:MutationAttempt):Promise<Receipt>;
  remove(item:Detail,attempt?:MutationAttempt):Promise<Receipt>;
  get?(kind:Kind,id:string,signal:AbortSignal):Promise<Detail>;
