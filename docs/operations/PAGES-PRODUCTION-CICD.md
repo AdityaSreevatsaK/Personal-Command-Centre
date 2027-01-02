@@ -497,7 +497,7 @@ GitHub's schedule is not punctual enough for exactly 07:00 and 18:00. It can sta
 - If there was nothing to list at the first attempt, a later attempt in the same slot sends a task added since.
 - GitHub can disable schedules in a public repository after 60 days without repository activity. The emails then stop without any sign: there is no failed run, and the app shows no warning. If none arrives for a few days, look at the workflow on the Actions page and enable it again.
 
-For punctual emails, another scheduler can call the same route, for example a small separate Cloudflare Worker with a Cron Trigger (Pages has none). That is a new resource, so it needs the owner's approval; the app would not change.
+For punctual emails, a small separate Cloudflare Worker can call the same route at 07:02 and 18:02 IST, with a spare attempt 15 minutes later (Pages has no cron). The owner sets it up once with the [email timer guide](EMAIL-TIMER.md). This workflow then stays on as the spare, and the app does not change.
 
 ### Activation
 
@@ -513,7 +513,7 @@ In this order. The owner runs or approves each production step. Steps 4 to 6 and
 8. Save the same token as the repository Actions secret `PCC_TASK_EMAIL_SCHEDULER_TOKEN`.
 9. Set the repository variable `PCC_TASK_EMAIL_ENABLED` to `true`. With an open task or goal that is overdue or due within seven days, run the workflow by hand between 07:00 and 23:59 IST, expect `PCC_TASK_EMAIL_OK` and check the inbox and its spam folder. `PCC_TASK_EMAIL_OK` alone does not prove a send: nothing to list and an already sent slot give the same answer. This run uses up the current slot.
 
-To stop, set the variable to anything else. To remove access as well, delete the app password in the Google account. To change the token, replace both secrets and redeploy. Keep the gate on a revision that lists 0020 while the table exists.
+To stop, set the variable to anything else, and [switch off the email timer](EMAIL-TIMER.md#switch-it-off) if it is set up. To remove access as well, delete the app password in the Google account. To change the token, follow the order in the [email timer guide](EMAIL-TIMER.md#part-1-get-the-token), which also covers the Worker's copy. Keep the gate on a revision that lists 0020 while the table exists.
 
 A failed run prints `PCC_TASK_EMAIL_HTTP_<status>`, and GitHub notifies the owner. The log is public, so it shows only the status: an `EMAIL_*` code would reveal that something was due. Running it again is always safe.
 
@@ -530,7 +530,7 @@ The codes below come with status 503.
 | Status or code | Meaning |
 | --- | --- |
 | `000` | No answer from the site |
-| `404`, no code | The route refused the call. Check that all four Pages secrets and `PCC_OWNER_PRIMARY_TASKS_POLICY` are set and valid, that the Pages and Actions tokens match, and that a deployment followed the last change. Valid but unusual addresses, such as one with an apostrophe, are also refused |
+| `404`, no code | The route refused the call. Check that all four Pages secrets and `PCC_OWNER_PRIMARY_TASKS_POLICY` are set and valid, that the Pages and Actions tokens (and the email timer's) match, and that a deployment followed the last change. Valid but unusual addresses, such as one with an apostrophe, are also refused |
 | `EMAIL_CONNECT` | No connection or greeting from Gmail |
 | `EMAIL_AUTH` | Address or app password refused |
 | `EMAIL_REJECTED` | Gmail refused the sender, recipient or message |
