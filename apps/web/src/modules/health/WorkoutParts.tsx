@@ -9,7 +9,7 @@ import {startedElsewhere} from './workout-complete';
 import {createDay} from './workout-day';
 import {currentLine,libraryOf,type LibraryEntry} from './workout-library';
 import {ExercisePicture} from './ExercisePicture';
-import {circuitText,groupLines,paceText,partsOf,planNote,shortTarget,type Entry} from './workout-lines';
+import {circuitText,groupLines,paceText,partsOf,planNote,shortTarget,spanText,startToFinish,type Entry} from './workout-lines';
 import type {MonthsRead,WorkoutsClient,WorkoutsRead} from './workouts-client';
 import {addDays} from './wellness-series';
 import {DAYS,dayStatus,discomfortText,doneText,FELT,itemStatus,longDate,repeatedDiscomfort,replacement,STATUS,targetText,type Mark as MarkName,type Status} from './workout-model';
@@ -110,6 +110,17 @@ export function Tiles({lines,circuits=[],data:{library,sessions,today},session}:
     {state&&state[1]!=='plan'&&<span className="wk-tile-mark">{state[1]==='done'?<Tick/>:<Shape name={state[1]}/>}<span className="wellness-hidden">{state[0]}. </span></span>}{seen&&<span className="wk-tile-care"><span aria-hidden="true">!</span><span className="wellness-hidden">Discomfort recorded lately. </span></span>}
     <span className="wk-tile-words"><strong>{line.name}</strong> <span aria-hidden="true">{shortTarget(line)}</span><span className="wellness-hidden">{targetText(line)}</span></span></button></li>;})}</ul></div>)}
   {shown&&<ExerciseSheet key={open} line={shown} item={session?.items[open!]} note={planNote(shown)} known={library.find(({id})=>id===shown.exerciseId)?.data} seen={repeatedDiscomfort(sessions,shown.exerciseId,today)?.places} onClose={()=>setOpen(null)}/>}</div>;
+}
+// The time since Start while a workout is open, with every break. It redraws only itself, so nothing that is typed is disturbed.
+export function SinceStart({from}:{from:number}){
+ const [now,setNow]=useState(()=>Date.now());
+ useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),5000);return()=>clearInterval(timer);},[]);
+ return <>Since start <b>{spanText(Math.max(0,now-from))}</b></>;
+}
+// Both times of a finished workout, each by its name. Only one with a known finish has them: older minutes may be either.
+export function Times({session}:{session:Session}){
+ const whole=startToFinish(session);
+ return whole&&<p className="wk-times">Start to finish <b>{whole}</b>{session.minutes!==null&&<> · Active <b>{session.minutes}{'\u00a0'}min</b></>}</p>;
 }
 // Everything one workout holds, each exercise with what was planned beside what was done.
 export function SessionFacts({session}:{session:Session}){

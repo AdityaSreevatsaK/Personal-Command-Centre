@@ -48,7 +48,8 @@ export type LoggedSet=Readonly<{planned:boolean;state:SetState;value:number|null
 export type SessionItem=Movement&Setting&Readonly<{target:Target;lineNote:string;added:boolean;swappedFrom:string|null;ended:''|'skipped'|'stopped';effort:Effort;note:string;discomfort:readonly Discomfort[];sets:readonly LoggedSet[]}>;
 // A low estimate, worked out in the browser when the workout ends (workout-energy.ts). It has no such key when no weight was known.
 export type Energy=Readonly<{kcal:number;method:number}>;
-export type Session=Readonly<{date:string;name:string;templateId:string|null;status:'open'|'finished';startedAtMs:number|null;minutes:number|null;effort:Effort;note:string;circuits:readonly Circuit[];items:readonly SessionItem[];energy?:Energy}>;
+// `finishedAtMs` is when Finish was pressed, and only there when the start is known too. It is shown and nothing else.
+export type Session=Readonly<{date:string;name:string;templateId:string|null;status:'open'|'finished';startedAtMs:number|null;minutes:number|null;effort:Effort;note:string;circuits:readonly Circuit[];items:readonly SessionItem[];finishedAtMs?:number;energy?:Energy}>;
 // Climbs outside a workout, in total for the day.
 export type StairDay=Readonly<{date:string;climbs:number}>;
 export type Saved<T>=Readonly<{id:string;revision:number;data:T}>;
@@ -378,11 +379,12 @@ function decodeItem(v:unknown):SessionItem|null{
 const decodeEnergy=(v:unknown):Energy|undefined=>exact(v,['kcal','method'])&&whole(v.kcal,0,WORKOUT_LIMITS.kcal)&&whole(v.method,1,WORKOUT_LIMITS.methods)?Object.freeze({kcal:v.kcal,method:v.method}):undefined;
 export function decodeSession(v:unknown):Session|null{
  const counted=record(v)&&Object.hasOwn(v,'energy'),energy=counted?decodeEnergy(v.energy):undefined;if(counted&&!energy)return null;
- if(!exact(v,['date','name','templateId','status','startedAtMs','minutes','effort','note','circuits','items',...(counted?['energy']:[])])||!date(v.date)||!text(v.name,1,NAME)||v.templateId!==null&&!id(v.templateId)||!oneOf(v.status,['open','finished'])||v.startedAtMs!==null&&!whole(v.startedAtMs,1,LAST_TIME_MS)||v.minutes!==null&&!whole(v.minutes,0,WORKOUT_LIMITS.minutes)||!effort(v.effort)||!text(v.note,0,NOTE,true))return null;
+ const timed=record(v)&&Object.hasOwn(v,'finishedAtMs');
+ if(!exact(v,['date','name','templateId','status','startedAtMs','minutes','effort','note','circuits','items',...(timed?['finishedAtMs']:[]),...(counted?['energy']:[])])||!date(v.date)||!text(v.name,1,NAME)||v.templateId!==null&&!id(v.templateId)||!oneOf(v.status,['open','finished'])||v.startedAtMs!==null&&!whole(v.startedAtMs,1,LAST_TIME_MS)||timed&&(v.status!=='finished'||v.startedAtMs===null||!whole(v.finishedAtMs,v.startedAtMs as number,LAST_TIME_MS))||v.minutes!==null&&!whole(v.minutes,0,WORKOUT_LIMITS.minutes)||!effort(v.effort)||!text(v.note,0,NOTE,true))return null;
  // An exercise that took another's place may be counted differently, so a line only has to name
  // a circuit of this workout.
  const items=list(v.items,WORKOUT_LIMITS.items,decodeItem),circuits=decodeCircuits(v.circuits);
- return items&&circuits&&items.every(({circuit})=>circuit===null||circuits.some(({id})=>id===circuit))?Object.freeze({date:v.date,name:v.name,templateId:v.templateId,status:v.status,startedAtMs:v.startedAtMs,minutes:v.minutes,effort:v.effort,note:v.note,circuits,items,...(energy?{energy}:{})}):null;
+ return items&&circuits&&items.every(({circuit})=>circuit===null||circuits.some(({id})=>id===circuit))?Object.freeze({date:v.date,name:v.name,templateId:v.templateId,status:v.status,startedAtMs:v.startedAtMs,minutes:v.minutes,effort:v.effort,note:v.note,circuits,items,...(timed?{finishedAtMs:v.finishedAtMs as number}:{}),...(energy?{energy}:{})}):null;
 }
 // The decrypted content of one stored month. An emptied month stays an empty list.
 export function decodeStairs(month:string,v:unknown):readonly StairDay[]|null{
@@ -415,7 +417,7 @@ export function decodeWorkoutCommand(v:unknown,today:string,nowMs:number):Workou
  if(command==='save-workout-session'||command==='complete-workout-session'){
   if(!exact(v,['command','profileId','id','data','expected'])||!opaque(v.profileId)||!validSessionId(v.id)||!expectedRevision(v.expected))return null;
   const data=decodeSession(v.data);if(command==='complete-workout-session'&&(v.expected>0||data?.status!=='finished'||data.templateId===null))return null;
-  return data&&data.date<=today&&(data.startedAtMs??0)<=nowMs+CLOCK_AHEAD_MS?{command,profileId:v.profileId,id:v.id,data,expected:v.expected}:null;
+  return data&&data.date<=today&&(data.finishedAtMs??data.startedAtMs??0)<=nowMs+CLOCK_AHEAD_MS?{command,profileId:v.profileId,id:v.id,data,expected:v.expected}:null;
  }
  if(command==='delete-workout-exercise'||command==='delete-workout-session')return exact(v,['command','profileId','id','expected'])&&opaque(v.profileId)&&(command==='delete-workout-exercise'?validExerciseId:validSessionId)(v.id)&&expectedRevision(v.expected)&&v.expected>0?{command,profileId:v.profileId,id:v.id,expected:v.expected}:null;
  if(command==='save-workout-stairs')return exact(v,['command','profileId','date','climbs','expected'])&&opaque(v.profileId)&&date(v.date)&&v.date<=today&&whole(v.climbs,0,WORKOUT_LIMITS.climbs)&&expectedRevision(v.expected)?{command,profileId:v.profileId,date:v.date,climbs:v.climbs,expected:v.expected}:null;
