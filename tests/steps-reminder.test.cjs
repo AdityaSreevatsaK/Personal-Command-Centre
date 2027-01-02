@@ -58,7 +58,7 @@ for(const sealing of [false,true])test('a day without steps becomes one to-do in
  // A weight alone is not steps.
  a.equal((await f.steps('p1',day,null))[0],200);
  for(let i=0;i<3;i++)a.deepEqual(await f.email(server),[204,'']);
- a.equal(server.messages.length,1);a.ok(plain(server.messages[0]).includes('TODAY\r\n- Today: '+title+'\r\n'));
+ a.equal(server.messages.length,1);a.ok(plain(server.messages[0]).endsWith('TODAY\r\n- Today: '+title));
  const [item,...others]=await f.tasks();
  a.deepEqual([item.title,item.due,item.priority,item.status,others.length],[title,new Date(at(dayOf(morning),'23:59')+59999).toISOString(),'normal','open',0]);
  // It has no time, so no message says that it is due, up to the last millisecond of its day.
