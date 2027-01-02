@@ -11,8 +11,8 @@ import type {Keeper} from './workout-keeper';
 import {lineOf} from './workout-library';
 import {kcalText,workoutKcal,type Body} from './workout-energy';
 import {minutesOf,sessionChips,shortSets} from './workout-lines';
-import {dueToday,insteadText,movedText} from './workout-missed';
-import {climbsText,completeSession,extraOn,longDate,plannedTemplate,plural,sameNameDays,sessionStatus,shortDate,STATUS,templateSets} from './workout-model';
+import {dueOn,dueToday,insteadText,movedText} from './workout-missed';
+import {climbsText,completeSession,extraOn,longDate,plural,sameNameDays,sessionStatus,shortDate,STATUS,templateSets} from './workout-model';
 import {createPress} from './workout-press';
 import {otherDay,type OtherCard} from './workout-tile';
 import {DailyCard,type Face} from './WorkoutDaily';
@@ -97,7 +97,7 @@ function facesOn({data,day,kcalOf,open}:{data:WorkoutsData;day:string;kcalOf:(te
   const own=entry?.data,content=own?{lines:own.items,circuits:own.circuits,session:own}:coming&&template?{lines:template.lines,circuits:template.circuits}:{};
   return {key:day+' '+(entry?.id??title),status:own?sessionStatus(own):coming?'planned':'none',state,title,chips,...content,...(entry?{bar:open(entry)}:{})};
  };
- return {face:faceOf(home,plannedTemplate(plan,day,grows)),daily:extra&&faceOf(extra,extraOn(plan,extras,day,grows)),others:sessions.filter(({id,data:{date}})=>date===day&&id!==home.entry?.id&&id!==extra?.entry?.id)};
+ return {face:faceOf(home,dueOn(data,day).template),daily:extra&&faceOf(extra,extraOn(plan,extras,day,grows)),others:sessions.filter(({id,data:{date}})=>date===day&&id!==home.entry?.id&&id!==extra?.entry?.id)};
 }
 export function WorkoutsToday({climbs,client,write,fresh,discard,notices,...own}:Props){
  const {data,profileId,still,start}=own,{plan,sessions,today}=data,[picked,setPicked]=useState<Readonly<{day:string;on:string}>|null>(null),[choosing,setChoosing]=useState(false);

@@ -5,8 +5,8 @@ import {plannedOn,type PlanContent,type Saved,type Session,type Template} from '
 import type {Grow} from '../../../../api/src/modules/health/workout-step';
 import {kcalText} from './workout-energy';
 import {minutesOf,sessionChips} from './workout-lines';
-import {dueToday,type Due,type Moved} from './workout-missed';
-import {extraOn,plannedTemplate,sessionStatus,STATUS,type Mark} from './workout-model';
+import {dueOn,dueToday,movedText,type Due,type Moved} from './workout-missed';
+import {extraOn,sessionStatus,STATUS,type Mark} from './workout-model';
 import type {SessionKeeper} from './workouts-client';
 // `begun` was started here and left before its first set, so only this page knows of it. `none` is a day without one.
 export type OpenPart=Readonly<{state:'open';entry:Saved<Session>}|{state:'begun';keeper:SessionKeeper}>;
@@ -33,12 +33,12 @@ export const extraFacts=({minutes,energy}:Session):readonly string[]=>[...(minut
 // show, and the saved workout that can be opened.
 export type OtherCard=Readonly<{title:string;kind:Mark;facts:readonly string[];entry?:Saved<Session>}>;
 export function otherDay(data:Day,date:string,kcalOf:(template:Template)=>number|null):Readonly<{home:OtherCard;extra:OtherCard|null}>{
- const {plan,today,extras}=data,past=date<today,planned=plannedOn(plan,date),{home,extra}=partsOf({...data,today:date},[],{template:plannedTemplate(plan,date,data.grows),moved:null}),missed=(title:string):OtherCard=>({title,kind:'none',facts:[STATUS.none[0]]});
+ const {plan,today,extras}=data,past=date<today,planned=plannedOn(plan,date),{home,extra}=partsOf({...data,today:date},[],dueOn(data,date)),missed=(title:string):OtherCard=>({title,kind:'none',facts:[STATUS.none[0]]});
  const card=(part:TilePart|null,factsOf:(session:Session)=>readonly string[]):OtherCard|null=>{
   if(part?.state==='open'||part?.state==='saved'){const {entry}=part,[word,kind]=STATUS[sessionStatus(entry.data)];return {title:entry.data.name,kind,facts:[word,...factsOf(entry.data)],entry};}
   if(part?.state!=='todo')return null;
-  const {template}=part,kcal=kcalOf(template);
-  return past?missed(template.name):{title:template.name,kind:'plan',facts:[STATUS.planned[0],minutesOf(template,extras)+' min',...(kcal===null?[]:[kcalText(kcal)])]};
+  const {template,moved}=part,kcal=kcalOf(template);
+  return past?missed(template.name):{title:template.name,kind:'plan',facts:[STATUS.planned[0],...(moved?[movedText(moved)]:[]),minutesOf(template,extras)+' min',...(kcal===null?[]:[kcalText(kcal)])]};
  };
  // Before it was marked as the workout for every day it was not missed.
  const marked=extra?.state!=='todo'||!past||extras.some(({templateId,from,to})=>templateId===extra.template.id&&from<=date&&(to===null||date<=to));
