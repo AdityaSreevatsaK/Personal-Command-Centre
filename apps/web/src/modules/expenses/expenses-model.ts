@@ -1,4 +1,5 @@
 import {addDays,daysBetween,looksLikeCardNumber,type BillsDocument} from '../../../../../packages/shared-core/bills';
+import {parseQuantity} from '../../../../../packages/shared-core/outings';
 import {AS_LAST,COLOURS,daysIn,entryOf,EXPENSE_LIMITS,isMonth,ME,monthOfEntries,START_LISTS,STARTERS,type Colour,type ExpenseCategory,type ExpenseDefaults,type ExpenseLists,type ExpensesMonth,type ListEntry,type ListName,type SpendType,type WhatEntry} from '../../../../../packages/shared-core/expenses';
 import {showClock,splitClock} from '../../core/clock-time';
 import {dayMonth,fullDate,rupees,typedAmount} from '../bills/bills-model';
@@ -9,12 +10,12 @@ export type Owned=Readonly<{categories:readonly ExpenseCategory[];lists:ExpenseL
 export const startingSettings:Owned={categories:STARTERS,lists:START_LISTS};
 export const TYPE_COLOURS:Readonly<Record<SpendType,Colour>>={need:'indigo',want:'ochre',saving:'green'};
 // One expense on the page. Its date says which month holds it.
-// time: HH:MM, or '' when it was not given. what: what it was for, or ''. method and payer: ids in the owner's lists.
-export type Expense=Readonly<{id:string;date:string;time:string;paise:number;what:string;place:string;category:string;type:SpendType;method:string;payer:string;note:string}>;
+// time: HH:MM, or '' when it was not given. what: what it was for, or ''. quantity: null when it was not given. method and payer: ids in the owner's lists.
+export type Expense=Readonly<{id:string;date:string;time:string;paise:number;what:string;quantity:number|null;unit:string;place:string;category:string;type:SpendType;method:string;payer:string;note:string}>;
 export const monthOf=(date:string)=>date.slice(0,7);
-export const expensesOf=({month,entries}:ExpensesMonth):readonly Expense[]=>entries.map(([id,day,paise,place,category,type,method,note,time,what='',payer=ME])=>({id,date:month+'-'+String(day).padStart(2,'0'),time,paise,what,place,category,type,method,payer,note}));
-export const monthContent=(month:string,list:readonly Expense[]):ExpensesMonth=>monthOfEntries(month,list.map(e=>entryOf([e.id,Number(e.date.slice(8)),e.paise,e.place,e.category,e.type,e.method,e.note,e.time],e.what,e.payer)));
-export const sameExpense=(a:Expense|null,b:Expense|null)=>a===b||a!==null&&b!==null&&a.id===b.id&&a.date===b.date&&a.time===b.time&&a.paise===b.paise&&a.what===b.what&&a.place===b.place&&a.category===b.category&&a.type===b.type&&a.method===b.method&&a.payer===b.payer&&a.note===b.note;
+export const expensesOf=({month,entries}:ExpensesMonth):readonly Expense[]=>entries.map(([id,day,paise,place,category,type,method,note,time,what='',payer=ME,quantity=null,unit=''])=>({id,date:month+'-'+String(day).padStart(2,'0'),time,paise,what,quantity,unit,place,category,type,method,payer,note}));
+export const monthContent=(month:string,list:readonly Expense[]):ExpensesMonth=>monthOfEntries(month,list.map(e=>entryOf([e.id,Number(e.date.slice(8)),e.paise,e.place,e.category,e.type,e.method,e.note,e.time],e.what,e.payer,e.quantity,e.unit)));
+export const sameExpense=(a:Expense|null,b:Expense|null)=>a===b||a!==null&&b!==null&&a.id===b.id&&a.date===b.date&&a.time===b.time&&a.paise===b.paise&&a.what===b.what&&a.quantity===b.quantity&&a.unit===b.unit&&a.place===b.place&&a.category===b.category&&a.type===b.type&&a.method===b.method&&a.payer===b.payer&&a.note===b.note;
 export const clockText=(time:string)=>showClock(time).toLowerCase();
 export const whenText=({date,time}:Expense)=>dayMonth(date)+(time&&', '+clockText(time));
 export function shiftMonth(month:string,by:number):string{const at=Number(month.slice(0,4))*12+Number(month.slice(5))-1+by;return String(Math.floor(at/12)).padStart(4,'0')+'-'+String(at%12+1).padStart(2,'0');}
@@ -47,21 +48,37 @@ export const overlaid=(list:readonly Expense[],month:string,changes:readonly Cha
 
 // What a row holds while it is typed. A choice or a date that was pasted and not understood stands behind a
 // question mark, so that it is shown as it was and never taken for something else.
-export type Column='date'|'time'|'amount'|'what'|'place'|'category'|'type'|'method'|'payer'|'note';
+export type Column='date'|'time'|'amount'|'what'|'quantity'|'place'|'category'|'type'|'method'|'payer'|'note';
 export type RowText=Readonly<Record<Column,string>>;
 export type RowErrors=Readonly<Partial<Record<Column,string>>>;
-export const COLUMNS:readonly Column[]=['date','time','amount','what','place','category','type','method','payer','note'];
+export const COLUMNS:readonly Column[]=['date','time','amount','what','quantity','place','category','type','method','payer','note'];
 // The cells of a row. The time stands in the cell of the date.
 export type Cell=Exclude<Column,'time'>;
 export const CELLS:readonly Cell[]=COLUMNS.filter((column):column is Cell=>column!=='time');
 // Who paid has a column only once somebody else can have.
 export const cellsWith=(payer:boolean)=>payer?CELLS:CELLS.filter(column=>column!=='payer');
-export const COLUMN_NAMES:Readonly<Record<Column,string>>={date:'Date',time:'Time',amount:'Amount',what:'What',place:'Where',category:'Category',type:'Type',method:'Paid with',payer:'Paid by',note:'Note'};
+export const COLUMN_NAMES:Readonly<Record<Column,string>>={date:'Date',time:'Time',amount:'Amount',what:'What',quantity:'Quantity',place:'Where',category:'Category',type:'Type',method:'Paid with',payer:'Paid by',note:'Note'};
+// A quantity is one text, such as "2" or "1.5 kg". Excel can write 100000 as 1E+05, which is not 1 with the unit "E+05".
+export const quantityText=({quantity,unit}:Readonly<{quantity:number|null;unit:string}>)=>quantity===null?'':[quantity,unit].filter(Boolean).join(' ');
+export function readQuantity(typed:string):Readonly<{quantity:number;unit:string}>|null{
+ const m=/^([\d.,]+)(?!e[+-]?\d)\s*(\p{L}.*)?$/iu.exec(spaced(typed)),quantity=m&&parseQuantity(m[1]!),unit=m?.[2]??'';
+ return quantity&&unit.length<=EXPENSE_LIMITS.unit?{quantity,unit}:null;
+}
+// Offered behind a number. Any other unit can be typed.
+export const UNITS=['kg','g','litre','ml','pack','piece','dozen','bottle','box'] as const;
+// A number alone or with a unit that is offered, also as "packs" or "KG". "7 Eleven" is a shop.
+export const isPlainQuantity=(typed:string)=>{const unit=readQuantity(typed)?.unit.toLowerCase();return unit!==undefined&&(unit===''||[...UNITS,'l','ltr','pc','pkt','packet','nos','no'].some(u=>unit===u||unit===u+'s'||unit===u+'es'));};
+// The units of earlier expenses, the one used last first.
+export const usedUnits=(list:readonly Expense[])=>[...new Set([...list].reverse().map(e=>e.unit).filter(Boolean))];
+// The units that go with the number that is typed, those used last first.
+export function offeredQuantities(typed:string,used:readonly string[]):readonly string[]{
+ const number=/^[\d.,]+/.exec(typed.trim())?.[0];return number&&parseQuantity(number)?once([...used,...UNITS]).map(unit=>number+' '+unit):[];
+}
 export const unknownText=(typed:string)=>'?'+typed;
 export const isUnknown=(typed:string)=>typed.startsWith('?');
-export const textOf=(e:Expense):RowText=>({date:e.date,time:e.time,amount:typedAmount(e.paise),what:e.what,place:e.place,category:e.category,type:e.type,method:e.method,payer:e.payer,note:e.note});
+export const textOf=(e:Expense):RowText=>({date:e.date,time:e.time,amount:typedAmount(e.paise),what:e.what,quantity:quantityText(e),place:e.place,category:e.category,type:e.type,method:e.method,payer:e.payer,note:e.note});
 // What a new row is filled in with does not count: only what the person typed, pasted or chose.
-export const isFilled=({text,chosen}:Readonly<{text:RowText;chosen:Chosen}>)=>[text.time,text.amount,text.note].some(x=>x.trim()!=='')||(['what','place','category'] as const).some(column=>chosen.includes(column)&&text[column].trim()!=='')||[text.date,text.type,text.method,text.payer].some(isUnknown);
+export const isFilled=({text,chosen}:Readonly<{text:RowText;chosen:Chosen}>)=>[text.time,text.amount,text.quantity,text.note].some(x=>x.trim()!=='')||(['what','place','category'] as const).some(column=>chosen.includes(column)&&text[column].trim()!=='')||[text.date,text.type,text.method,text.payer].some(isUnknown);
 // Commas only between thousands, so that "1,5" is refused and never becomes 15.
 export function readAmount(typed:string):number|null{
  const text=typed.trim().replace(/^(?:₹|rs\.?|inr)\s*/i,''),m=/^(\d{1,8}|\d{1,3}(?:,\d{2,3})*,\d{3})(?:\.(\d{1,2}))?$/.exec(text);if(!m)return null;
@@ -74,9 +91,10 @@ const spaced=(typed:string)=>typed.replace(/[\p{Cc}\p{Cs}\s]+/gu,' ').trim();
 // Whether a name shows anything. Joiners are fine inside one, as Indian scripts and emoji need them. Only asked where a
 // name is typed: one that is saved already always opens.
 export const isVisible=(name:string)=>/[^\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cs}\p{Z}\s\u2800]/u.test(name);
+const NO_CARD='That looks like a card or account number. Please leave it out.';
 const notKnown=(typed:string,what:string)=>'“'+typed.slice(1)+'” is not '+what+'.';
 export function readRow(text:RowText,categories:readonly ExpenseCategory[],id:string):Readonly<{expense:Expense|null;errors:RowErrors}>{
- const errors:Partial<Record<Column,string>>={},paise=readAmount(text.amount),item=spaced(text.what),place=spaced(text.place),note=spaced(text.note),chosen=categories.find(c=>c.id===text.category),type=text.type||chosen?.type||'need',method=text.method||START_LISTS.methods[0]!.id,payer=text.payer||ME;
+ const errors:Partial<Record<Column,string>>={},paise=readAmount(text.amount),item=spaced(text.what),much=readQuantity(text.quantity),place=spaced(text.place),note=spaced(text.note),chosen=categories.find(c=>c.id===text.category),type=text.type||chosen?.type||'need',method=text.method||START_LISTS.methods[0]!.id,payer=text.payer||ME;
  if(!isDate(text.date))errors.date=isUnknown(text.date)?notKnown(text.date,'a date this page is sure about. Choose it'):'Choose a date.';
  if(text.time&&!splitClock(text.time))errors.time=notKnown(text.time,'a time this page is sure about. Choose it, or clear it');
  if(paise===null)errors.amount=text.amount.trim()?'Enter an amount above 0, like 1,250 or 99.50.':'Enter an amount.';
@@ -85,10 +103,11 @@ export function readRow(text:RowText,categories:readonly ExpenseCategory[],id:st
  // An id that is not in the lists here is kept: another device may have just added it.
  if(isUnknown(method))errors.method=notKnown(method,'one of your payment methods');
  if(isUnknown(payer))errors.payer=notKnown(payer,'one of your people');
+ if(text.quantity.trim()&&!much)errors.quantity='Enter a number, and a unit if you like: 2, or 1.5 kg.';else if(looksLikeCardNumber(text.quantity))errors.quantity=NO_CARD;
  for(const [column,what,line] of [['what','What it was for',item],['place','A place',place],['note','A note',note]] as const){
-  if(line.length>EXPENSE_LIMITS[column])errors[column]=what+' can have up to '+EXPENSE_LIMITS[column]+' letters. This one has '+line.length+'.';else if(looksLikeCardNumber(line))errors[column]='That looks like a card or account number. Please leave it out.';
+  if(line.length>EXPENSE_LIMITS[column])errors[column]=what+' can have up to '+EXPENSE_LIMITS[column]+' letters. This one has '+line.length+'.';else if(looksLikeCardNumber(line))errors[column]=NO_CARD;
  }
- return {errors,expense:Object.keys(errors).length||paise===null||!has(TYPES,type)?null:{id,date:text.date,time:text.time,paise,what:item,place,category:text.category,type,method,payer,note}};
+ return {errors,expense:Object.keys(errors).length||paise===null||!has(TYPES,type)?null:{id,date:text.date,time:text.time,paise,what:item,quantity:much?.quantity??null,unit:much?.unit??'',place,category:text.category,type,method,payer,note}};
 }
 // The type follows the category until the person has chosen another one.
 export function withCell(text:RowText,column:Column,value:string,categories:readonly ExpenseCategory[]):RowText{
@@ -165,7 +184,7 @@ export function withPick({text,chosen,adding}:Entering,column:Column,value:strin
 }
 export const marked=({text,adding}:Pick<Entering,'text'|'adding'>,column:keyof Adding)=>adding[column]?.trim()?'':text[column];
 export const lastOf=(list:readonly Expense[],earlier:readonly Expense[])=>list.at(-1)??earlier.at(-1)??null;
-const NO_TEXT:RowText={date:'',time:'',amount:'',what:'',place:'',category:'',type:'',method:'',payer:'',note:''};
+export const NO_TEXT:RowText={date:'',time:'',amount:'',what:'',quantity:'',place:'',category:'',type:'',method:'',payer:'',note:''};
 // What a new row starts with. typed: the date of the row entered last.
 export function emptyRow(month:string,today:string,typed:string|null,list:readonly Expense[],from:Filling):RowText{
  const last=list.reduce((top,e)=>e.date>top?e.date:top,month+'-01'),date=typed!==null&&monthOf(typed)===month?typed:monthOf(today)===month?today:last;
@@ -173,7 +192,7 @@ export function emptyRow(month:string,today:string,typed:string|null,list:readon
 }
 // What the form holds, in plain words, and what Save still needs. Names that are still being typed count, as Save takes them.
 export function inWords({text,adding}:Pick<Entering,'text'|'adding'>,{categories,lists}:Owned,today:string):Readonly<{said:string;needs:string}>{
- const what=spaced(text.what),place=spaced(text.place),paise=readAmount(text.amount),{date}=text;
+ const much=readQuantity(text.quantity),what=[spaced(text.what),much&&'('+quantityText(much)+')'].filter(Boolean).join(' '),place=spaced(text.place),paise=readAmount(text.amount),{date}=text;
  const day=date===today?'today':date===addDays(today,-1)?'yesterday':isDate(date)?'on '+(date.slice(0,4)===today.slice(0,4)?dayMonth:fullDate)(date):'';
  const when=[day,text.time&&clockText(text.time)].filter(Boolean).join(' at '),said=[[what,place&&'at '+place].filter(Boolean).join(' '),text.category&&categoryName(categories,text.category),[paise===null?'':rupees(paise),when].filter(Boolean).join(' '),'paid by '+(spaced(adding.payer??'')||payerName(lists,text.payer))+' with '+(spaced(adding.method??'')||methodName(lists,text.method))].filter(Boolean).join(', ');
  return {said:said.charAt(0).toLocaleUpperCase('en')+said.slice(1)+'.',needs:[!text.category&&'a category',paise===null&&'an amount'].filter(Boolean).join(' and ')};
@@ -181,17 +200,13 @@ export function inWords({text,adding}:Pick<Entering,'text'|'adding'>,{categories
 // What pasted cells are put into: what was not pasted is not made up from a default.
 export const bare=(text:RowText):RowText=>({...text,what:'',place:'',category:'',type:''});
 
-// Where a key leads from one cell. order: the rows as they stand, with the empty one last. column: null on the
-// delete button, which a saved or filled row has after its last cell. id null: a new row, which the last one makes
-// once something is in it. Null: the key does what it does everywhere else.
-export function nextCell(order:readonly string[],{id,column,saved,filled}:Readonly<{id:string;column:Cell|null;saved:boolean;filled:boolean}>,{key,shiftKey}:Readonly<{key:string;shiftKey:boolean}>):Readonly<{id:string|null;column:Cell}>|null{
- const back=shiftKey,ends=saved||filled?column===null:column==='note';
- if(key==='Enter'?column===null:key!=='Tab'||(back?column!=='date':!ends))return null;
- const next=order[order.indexOf(id)+(back?-1:1)],blank=order.at(-1);
- if(next===undefined&&(back||!filled))return null;
- const same=key==='Tab'?back?'note':'date':column!;
+// What a key does in one cell of the row that is edited. column: null on the delete button, which a saved or filled row
+// has after its last cell. last: the row at the end, which makes a new one once something is in it, and then the cell
+// where that one starts is named. 'done': the row is finished. Null: the key does what it does everywhere else.
+export function keyStep({column,last,filled}:Readonly<{column:Cell|null;last:boolean;filled:boolean}>,{key,shiftKey}:Readonly<{key:string;shiftKey:boolean}>):Cell|'done'|null{
  // After a new row the next one is typed from its amount, because its date is filled in.
- return {id:next??null,column:key==='Enter'&&!saved&&(next===undefined||next===blank)?'amount':same};
+ if(key==='Enter')return column===null?null:!last?'done':filled?'amount':null;
+ return key==='Tab'&&!shiftKey&&column===null&&last&&filled?'date':null;
 }
 
 const nameIn=(categories:readonly ExpenseCategory[],id:string)=>categories.find(c=>c.id===id)?.name;
@@ -229,6 +244,11 @@ const once=(names:readonly string[])=>{const seen=new Set<string>();return names
 // What a field suggests while it is typed: the list, and then what was used last.
 export const offeredWhats=({lists,known:{whats}}:Filling,category:string)=>once([...lists.whats.filter(w=>!w.hidden&&(w.category===category||!category)).map(w=>w.name),...whats.filter(w=>w.category===category||!category).map(w=>w.name),...WHAT_STARTERS.get(category)??[]]);
 export const offeredPlaces=({lists,known:{places}}:Filling)=>once([...lists.places.filter(p=>!p.hidden).map(p=>p.name),...places]);
+// Those of the names that have every typed word in them. Those that begin with the text come first.
+export function suggested(names:readonly string[],typed:string):readonly string[]{
+ const text=plain(typed),words=text.split(' '),found=text?names.filter(name=>words.every(word=>plain(name).includes(word))):names,first=(name:string)=>plain(name).startsWith(text);
+ return [...found.filter(first),...found.filter(name=>!first(name))];
+}
 // A name that is added while an expense is entered. category: only for a What.
 export type NewName=Readonly<{list:ListName;id:string;name:string;category:string}>;
 // A new entry gets its id from a hash of its name. The same entry made on a phone and on a laptop is then one entry, and
@@ -274,7 +294,7 @@ export function matches(e:Expense,{query,category,type,method,payer}:Filter,{cat
  if(category&&e.category!==category||type&&e.type!==type||method&&e.method!==method||payer&&e.payer!==payer)return false;
  const words=query.toLocaleLowerCase('en').split(/\s+/).filter(Boolean);if(!words.length)return true;
  // "Me" would find nearly everything. The filter for who paid finds those.
- const text=[e.what,e.place,e.note,nameIn(categories,e.category)??'',TYPES[e.type],methodName(lists,e.method),e.payer===ME?'':payerName(lists,e.payer),typedAmount(e.paise),e.date].join('\n').toLocaleLowerCase('en');
+ const text=[e.what,quantityText(e),e.place,e.note,nameIn(categories,e.category)??'',TYPES[e.type],methodName(lists,e.method),e.payer===ME?'':payerName(lists,e.payer),typedAmount(e.paise),e.date].join('\n').toLocaleLowerCase('en');
  return words.every(word=>text.includes(word.replace(/^₹/,'').replace(/^(\d[\d,]*)(\.\d+)?$/,(_,whole:string,rest='')=>whole.replaceAll(',','')+rest)));
 }
 export type Sorting=Readonly<{by:Cell;down:boolean}>;
@@ -284,7 +304,7 @@ const moment=({date,time}:Expense)=>date+(time||'~');
 // Rows with the same value stay in the order of their dates and times.
 export function sorted(list:readonly Expense[],{by,down}:Sorting,{categories,lists}:Owned):readonly Expense[]{
  const words={category:(e:Expense)=>nameIn(categories,e.category)??'',type:(e:Expense)=>TYPES[e.type],method:(e:Expense)=>methodName(lists,e.method),payer:(e:Expense)=>payerName(lists,e.payer),what:(e:Expense)=>e.what||'\uffff',place:(e:Expense)=>e.place||'\uffff',note:(e:Expense)=>e.note||'\uffff',date:moment};
- const compare=by==='amount'?(a:Expense,b:Expense)=>a.paise-b.paise:(a:Expense,b:Expense)=>{const x=words[by](a),y=words[by](b);return by==='date'?x<y?-1:x>y?1:0:x.localeCompare(y,'en',{sensitivity:'base'});};
+ const compare=by==='amount'?(a:Expense,b:Expense)=>a.paise-b.paise:by==='quantity'?(a:Expense,b:Expense)=>(a.quantity??Infinity)===(b.quantity??Infinity)?0:(a.quantity??Infinity)-(b.quantity??Infinity):(a:Expense,b:Expense)=>{const x=words[by](a),y=words[by](b);return by==='date'?x<y?-1:x>y?1:0:x.localeCompare(y,'en',{sensitivity:'base'});};
  const dated=[...list].sort((a,b)=>moment(a)<moment(b)?-1:moment(a)>moment(b)?1:0);
  return dated.sort((a,b)=>down?compare(b,a):compare(a,b));
 }
