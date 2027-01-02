@@ -11,6 +11,11 @@ test('all six actual client operations decode to exact typed commands',async()=>
   ['/links','POST',link,key,{kind:'createLink',...link}],['/links/link_fixture','PATCH',link,edit,{kind:'editLink',id:'link_fixture',revision:7,...link}],['/links/link_fixture','DELETE',undefined,edit,{kind:'deleteLink',id:'link_fixture',revision:7}]
  ]){const result=await decodeDirectoryRequest(wire(path,method,body,headers),signal);a.deepEqual(result,mutation(command));a.ok(Object.isFrozen(result.request.command));}
 });
+test('a delete with an empty body stream decodes, and one with bytes does not',async()=>{
+ const wireDelete=text=>new Request(base+'/links/link_fixture',{method:'DELETE',headers:edit,duplex:'half',body:new ReadableStream({start(c){if(text)c.enqueue(new TextEncoder().encode(text));c.close();}})});
+ a.deepEqual(await decodeDirectoryRequest(wireDelete(),signal),mutation({kind:'deleteLink',id:'link_fixture',revision:7}));
+ a.deepEqual(await decodeDirectoryRequest(wireDelete('{}'),signal),{ok:false,code:'INVALID_INPUT'});
+});
 test('only exact-key reconciliation is decoded, without replay or unknown-key fallback',async()=>{
  a.deepEqual(await decodeDirectoryRequest(wire('/reconcile','POST',{attemptKey:'attempt_fixture'}),signal),{ok:true,request:{kind:'reconcile',attemptKey:'attempt_fixture'}});
  for(const body of [{attemptKey:null},{attemptKey:'attempt_fixture',owner:'other'},{attemptKey:'a/b'}])a.deepEqual(await decodeDirectoryRequest(wire('/reconcile','POST',body),signal),{ok:false,code:'INVALID_INPUT'});
