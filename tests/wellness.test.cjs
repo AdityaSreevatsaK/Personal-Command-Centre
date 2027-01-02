@@ -608,6 +608,8 @@ test('closing the day fills only missing steps, and overwrites nothing that arri
  a.deepEqual(state().kept.map(({steps,arrived})=>[steps,arrived]),[[8200,false],[4000,true]]);a.deepEqual([state().phase,state().missing],['ready',[]]);
  a.deepEqual(await days(one),[{date:day,weightG:71000,steps:8200,systolic:121,diastolic:81}]);a.deepEqual(await days(two),[{date:day,weightG:null,steps:4000}]);
  await steps.read(day);a.deepEqual([state().phase,state().missing],['ready',[]]);await steps.read('2026-02-01');a.equal(state().missing.length,2,'the next day is asked about anew');
+ // Closing the dialog keeps a number that was typed but not saved, for that day only.
+ steps.type({[one]:'82'});steps.leave();await steps.read('2026-02-01');a.deepEqual(steps.typed(),{[one]:'82'});await steps.read(day);a.deepEqual(steps.typed(),{});
 });
 test('a lost or failed save of steps stops the rest, keeps what was saved and is never sent twice',async t=>{
  const {day,ids:[one,two],days,net,steps,state}=await closing(t),typed={[one]:8200,[two]:5000};await steps.read(day);

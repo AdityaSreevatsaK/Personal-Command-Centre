@@ -4,6 +4,7 @@ import type {Detail,Receipt} from '../../../../api/src/modules/productivity/hand
 import type {Kind,Priority} from '../../../../api/src/modules/productivity/domain';
 import {ReadError} from '../../core/scoped-read';
 import {WriteRefused} from '../../core/scoped-write';
+import {tellSaved} from './planner-saves';
 export type FormData = {title:string;due:string|null;priority:Priority;category:string|null;repeat?:string|null};
 export type Action = ({op:'edit'}&FormData)|{op:'complete'|'reopen'|'restore'}|{op:'arm';confirmDuplicateRisk:boolean}|{op:'milestone';id:string;title:string;done:boolean}|{op:'milestone-remove';id:string};
 // Migration captures the attempt key before dispatch. This is not permission to replay.
@@ -40,7 +41,7 @@ export function createProductivityClient(csrf:()=>string,transport:typeof fetch=
   if(typeof key!=='string'||key.length<1||key.length>128||/[^A-Za-z0-9_-]/.test(key)||(attempt!==undefined&&(!signal||signal.aborted)))throw Error('UNAVAILABLE');
   const token=csrf();if(!token||signal?.aborted)throw Error('UNAVAILABLE');const headers=new Headers({'X-CSRF-Token':token,'Idempotency-Key':key});if(revision!==null)headers.set('If-Match',`"${revision}"`);if(body!==undefined)headers.set('Content-Type','application/json');
   const {data:receipt,item}=await reply<Receipt>(url,{method,headers,...(signal?{signal}:{}),...(body!==undefined?{body:JSON.stringify(body)}:{})});
-  if(signal?.aborted)throw Error('UNAVAILABLE');if(storedItem(item,receipt))attempt?.saved?.(item);return receipt;
+  if(signal?.aborted)throw Error('UNAVAILABLE');const stored=storedItem(item,receipt)?item:undefined;if(stored)attempt?.saved?.(stored);if(receipt?.kind==='task')tellSaved({id:receipt.id,item:method==='DELETE'?null:stored});return receipt;
  }
  const reconcile=async(original:ReceiptLookup,signal:AbortSignal):Promise<Receipt>=>{
   const x=structuredClone(original);if(!recoveryCsrf||signal.aborted||!opaque(x.key)||(x.kind!=='task'&&x.kind!=='goal')||!Number.isSafeInteger(x.expectedRevision)||x.expectedRevision<1||(x.method==='POST'?(x.id!==null||x.expectedRevision!==1):((x.method!=='PATCH'&&x.method!=='DELETE')||!opaque(x.id)||x.expectedRevision<2)))throw Error('UNAVAILABLE');
@@ -50,7 +51,7 @@ export function createProductivityClient(csrf:()=>string,transport:typeof fetch=
   if(signal.aborted||recoveryCsrf()!==token||!answer)throw Error('UNAVAILABLE');
   if('recorded' in answer)throw answer.recorded===false&&typeof answer.reserved==='boolean'?new NotRecorded(answer.reserved):Error('UNAVAILABLE');
   const receipt=answer;if(Object.keys(receipt).length!==3||!opaque(receipt.id)||receipt.kind!==x.kind||receipt.revision!==x.expectedRevision||(x.id!==null&&receipt.id!==x.id))throw Error('UNAVAILABLE');
-  return receipt;
+  if(receipt.kind==='task')tellSaved({id:receipt.id,item:undefined});return receipt;
  };
  return {...(recoveryCsrf?{reconcile}:{}),get:(kind,id,signal)=>call<Detail>(controllerPath(kind==='task'?'getTask':'getGoal',id),{method:'GET',signal}),list:(kind,cursor,signal)=>call<Page<Detail>>(getCollectionPath(kind)+'?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{method:'GET',signal}),create:(kind,form,attempt)=>write(addCollectionPath(kind),'POST',null,form,attempt),change:(item,action,attempt)=>write(itemPath(item,'update'),'PATCH',item.revision,action,attempt),remove:(item,attempt)=>write(itemPath(item,'delete'),'DELETE',item.revision,undefined,attempt)};
 }

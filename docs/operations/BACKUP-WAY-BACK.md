@@ -18,7 +18,7 @@ Do [Get ready](#get-ready) first, then only the part for your case.
 Keep each of these in two places that are not Cloudflare, GitHub or Hugging Face.
 
 1. **The recovery key.** Without it no backup opens.
-2. **`PCC_PRIVATE_DATA_KEY`.** Without it Notes, Prompts, task notes, Bills, Outings, Expenses, Learning corner, Wellness and Workouts stay locked for good, and so does the text of tasks and goals once [planner encryption](PAGES-PRODUCTION-CICD.md#encrypting-planner-text-not-activated) is on. Cloudflare never shows a saved secret again, so check your own copy now.
+2. **`PCC_PRIVATE_DATA_KEY`.** Without it Notes, Prompts, task notes, Bills, Outings, Expenses, Learning corner, Wellness and Workouts stay locked for good, and so does the text of tasks and goals, because [planner encryption](PAGES-PRODUCTION-CICD.md#encrypting-planner-text) is on since 2 January 2027. Cloudflare never shows a saved secret again, so check your own copy now.
 3. **A downloaded backup file**, at least one a month.
 4. **A copy of this code** (on GitHub: Code, Download ZIP). The scripts below are in it.
 5. **Your Hugging Face account.** The app knows you by it. If it is gone, you can still read everything on your PC, but you cannot sign in to a restored app.
@@ -239,7 +239,7 @@ The next release checks the database by itself before it publishes anything. If 
 
 **A table that was added after the backup:** in A2 it stays, with its content, and the script keeps its name in the list of applied migrations. Never apply its migration again: that fails, because the table is there. In a new database it is missing, and its page says "Not set up yet". That stops no release. To get an empty one, follow the steps for that page in [Pages production](PAGES-PRODUCTION-CICD.md).
 
-**If planner encryption was switched on after the backup:** the restored tasks and goals are readable in the database again. In A2 the switch itself stays, so convert them once more with step 7 of [encrypting planner text](PAGES-PRODUCTION-CICD.md#encrypting-planner-text-not-activated). In a new database it is off.
+**If planner encryption was switched on after the backup:** the restored tasks and goals are readable in the database again. In A2 the switch itself stays, so convert them once more with step 7 of [encrypting planner text](PAGES-PRODUCTION-CICD.md#encrypting-planner-text). In a new database it is off.
 
 ## Case B: everything on Cloudflare is gone
 
@@ -315,7 +315,7 @@ There is no second key and no reset. Older backups are locked with the same key,
 To go on, make a new key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` and save it in two places. Follow Case A or B, and save the new key as the production secret `PCC_PRIVATE_DATA_KEY` with the line in step 4 of [Case B](#case-b-everything-on-cloudflare-is-gone). It works from the next deployment. Then:
 
 - Links work at once, and new notes can be saved. Old notes show as unreadable. Old outings are only counted as such, and new ones can be added. Expense months saved with the old key stay locked and cannot be deleted in the app. Tasks and goals work at once too, if planner encryption was never on.
-- With planner encryption on, the planner stays unavailable until this is done. It gives every locked task and goal the title "Text lost" and keeps its date, priority and status. The locked text is removed for good. Afterwards such an item is encrypted with the new key when it is next changed. [Converting](PAGES-PRODUCTION-CICD.md#encrypting-planner-text-not-activated) them all at once is refused as long as it tries a note that is locked with the old key. Going back to plain text still works:
+- With planner encryption on, the planner stays unavailable until this is done. It gives every locked task and goal the title "Text lost" and keeps its date, priority and status. The locked text is removed for good. Afterwards such an item is encrypted with the new key when it is next changed. [Converting](PAGES-PRODUCTION-CICD.md#encrypting-planner-text) them all at once is refused as long as it tries a note that is locked with the old key. Going back to plain text still works:
 
   ```powershell
   node $wrangler d1 execute DB --remote --config $config --command "UPDATE tx_source SET payload=json_set(json_extract(payload,'$.item'),'$.title','Text lost','$.category',NULL,'$.milestones',json('[]'),'$.deleted',json(iif(json_extract(payload,'$.deleted'),'true','false'))) WHERE kind IN('task','goal') AND json_extract(payload,'$.sealedBy') IS NOT NULL;"

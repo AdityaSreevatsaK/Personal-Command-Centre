@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import React,{useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {dismissToast,toastStore,type Toast} from './toast-store';
 import './toasts.css';
 // One with an action stays long enough to be read and used. A problem stays until it is closed.
@@ -17,9 +17,10 @@ function Item({toast,leave}:{toast:Toast;leave:()=>void}){
  </div>;
 }
 // The status region stays mounted while empty, so screen readers announce what is added.
-export function Toasts(){
+// `first` draws longer messages above the toasts, `waiting` says that it has one. Its `leave` returns the focus like a toast's.
+export function Toasts({first,waiting=false}:{first?:((leave:()=>void)=>ReactNode)|undefined;waiting?:boolean}){
  const toasts=useSyncExternalStore(toastStore.subscribe,toastStore.getSnapshot,toastStore.getSnapshot),box=useRef<HTMLDivElement>(null),from=useRef<Element|null>(null);
- const offered=toasts.some(toast=>toast.action);
+ const offered=waiting||toasts.some(toast=>toast.action);
  // The region is the last thing on the page, too far to reach with Tab in time.
  useEffect(()=>{
   if(!offered)return;
@@ -31,5 +32,5 @@ export function Toasts(){
   if(!box.current?.contains(document.activeElement))return;
   for(const next of [from.current,document.querySelector('main')])if(next instanceof HTMLElement&&next!==document.body){next.focus({preventScroll:true});if(document.activeElement===next)return;}
  };
- return <div ref={box} className="pcc-toasts" role="status" aria-atomic="false" onFocus={event=>{if(!event.currentTarget.contains(event.relatedTarget))from.current=event.relatedTarget;}}>{toasts.map(toast=><Item key={toast.id} toast={toast} leave={leave}/>)}</div>;
+ return <div ref={box} className="pcc-toasts" role="status" aria-atomic="false" onFocus={event=>{if(!event.currentTarget.contains(event.relatedTarget))from.current=event.relatedTarget;}}>{first?.(leave)}{toasts.map(toast=><Item key={toast.id} toast={toast} leave={leave}/>)}</div>;
 }

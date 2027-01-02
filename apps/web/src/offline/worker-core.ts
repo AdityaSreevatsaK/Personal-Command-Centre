@@ -7,12 +7,14 @@ import type {OutingsCopy} from './outings-copy';
 // The copy of the outings is not its own: it only has it cleared, because a refusal can come as a page without scripts.
 // `files`: address and SHA-256 of each file. `page`: the app page, marked as opened offline.
 export type OfflineRelease=Readonly<{version:string;page:string;files:Readonly<Record<string,string>>}>;
+type Pressed=Extended&Readonly<{notification:Readonly<{close():void}>}>;
 type Extended=Readonly<{waitUntil(work:Promise<unknown>):void}>;
 export type Visit=Extended&Readonly<{request:Request;preloadResponse?:Promise<Response|undefined>;respondWith(answer:Promise<Response>):void}>;
 // The part of the browser's worker scope that is used here.
 export type WorkerScope=Readonly<{
  caches:CacheStorage;fetch:typeof fetch;location:Readonly<{origin:string}>;navigator:Readonly<{onLine:boolean}>;
  registration:Readonly<{unregister():Promise<boolean>;navigationPreload?:Readonly<{enable():Promise<void>}>}>;
+ clients?:Readonly<{matchAll(options:Readonly<{type:'window';includeUncontrolled:boolean}>):Promise<readonly Readonly<{focus():Promise<unknown>}>[]>;openWindow(path:string):Promise<unknown>}>;
  skipWaiting():Promise<void>;addEventListener(type:string,listener:(event:never)=>void):void;
 }>;
 const TYPES:Readonly<Record<string,string>>={js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',svg:'image/svg+xml',webp:'image/webp',webmanifest:'application/manifest+json'};
@@ -73,6 +75,9 @@ export function startOfflineWorker(scope:WorkerScope,release:OfflineRelease,copy
  }
  scope.addEventListener('install',(event:Extended)=>event.waitUntil(install()));
  scope.addEventListener('activate',(event:Extended)=>event.waitUntil(activate()));
+ // A notification about a due to-do brings the app to the front: the tab used last, or a new one if all are closed.
+ async function openApp(){const open=await scope.clients?.matchAll({type:'window',includeUncontrolled:true})??[];await (open[0]?open[0].focus():scope.clients?.openWindow('/'));}
+ scope.addEventListener('notificationclick',(event:Pressed)=>{event.notification.close();event.waitUntil(openApp());});
  scope.addEventListener('fetch',(event:Visit)=>{
   const {request}=event,url=new URL(request.url);if(request.method!=='GET'||url.origin!==scope.location.origin)return;
   // Every visit is answered here, also a sign-in callback: left alone, the browser would send it a second time.
