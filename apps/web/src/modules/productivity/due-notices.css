@@ -1,0 +1,20 @@
+/* Due to-dos, above the toasts in the same corner. They take the theme's colours. */
+.due-cards{display:grid;gap:8px;width:min(340px,calc(100vw - 32px));max-height:calc(100dvh - 172px);overflow-y:auto;overscroll-behavior:contain;box-sizing:content-box;margin:0 -12px -18px;padding:0 12px 18px;pointer-events:auto}
+.pcc-workspace .due-card{box-sizing:border-box;min-width:0;margin:0;padding:13px 14px;border:1px solid var(--accent);border-radius:14px;background:var(--surface);color:var(--text);box-shadow:0 7px 16px #05121a47;animation:pcc-toast-arrive .19s ease-out}
+.due-card p{margin:0}
+.due-card .due-time{display:flex;align-items:center;gap:6px;color:var(--subtext);font-size:13px;font-weight:600}.due-time svg{flex:none;width:17px;height:17px;color:var(--accent)}.due-time time{color:var(--text)}
+.due-card .due-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:4px 0 11px;padding:2px;font-size:15.5px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.pcc-workspace .due-card a:not(.due-open){color:var(--text);text-decoration:none}.pcc-workspace .due-card a:not(.due-open):hover,.pcc-workspace .due-card.due-more a:not(.due-open){text-decoration:underline}
+.due-actions{display:flex;flex-wrap:wrap;gap:7px}
+.pcc-workspace .due-card :is(button,.due-open){min-height:36px;padding:6px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);font-size:13px;font-weight:650;cursor:pointer}
+.pcc-workspace .due-card :is(.due-done,.due-open){display:inline-grid;place-items:center;border-color:var(--accent);background:var(--accent);color:var(--accent-ink);text-decoration:none}
+.pcc-workspace .due-card button[aria-disabled=true]{cursor:progress}
+.pcc-workspace .due-card :focus-visible{outline:2px solid var(--text);outline-offset:-4px}.pcc-workspace .due-card :is(.due-done,.due-open):focus-visible{outline-color:var(--accent-ink)}
+.due-card .home-task-notice{margin:0;padding:0;background:transparent}.due-card .home-task-notice p{margin:0 0 10px;font-size:14px}
+.due-card.due-more{padding:10px 14px;font-size:14px}
+@media(max-width:700px),(any-pointer:coarse){.pcc-workspace .due-card :is(button,.due-open){min-height:44px}.due-more a{display:block;padding:8px 0}}
+@media(prefers-reduced-motion:reduce){.pcc-workspace .due-card{animation:none}}
+/* On the bell: how many messages wait for an answer. */
+.pcc-workspace .ws-bell{position:relative}.ws-bell-count{position:absolute;top:3px;right:2px;min-width:18px;height:18px;box-sizing:border-box;padding:0 4px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:700;line-height:18px;text-align:center}
+.due-setting{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}.due-setting>div{flex:1 1 260px;min-width:0}.due-setting h3{margin:0;font-size:16px}
+.pcc-automation-live .due-setting p{font-size:14px}.pcc-automation-live .due-setting p strong{font-size:14px;letter-spacing:0}.pcc-workspace .pcc-automation-live .due-setting button{min-height:44px;background:var(--surface)}

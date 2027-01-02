@@ -24,6 +24,7 @@ import {createProductivityWriteRoute,type ProductivityWritePort} from './product
 import {createAuthenticatedApplication,type CompositionOptions} from './authenticated-application';
 import type {ApplicationContext,FeatureRegistry,ModuleHandler} from './application';
 import {createWellnessRecords} from './wellness-records';
+import {stepsArrived} from '../modules/notifications/steps-reminder';
 import {createGatewayStorage,type GatewayDatabase,type GatewayGuard,type GatewayRetentionProof} from '../modules/gateway/storage';
 import type {GatewayPrimaryBinding} from '../modules/gateway/primary-read';
 import {createPersistentProductivityRead,type ProductivityReadBinding} from '../modules/productivity/read-storage';
@@ -253,7 +254,7 @@ export function createAssembledApplication(options:AssemblyOptions){
   const mountedIntelligence=intelligence&&(legacyIntelligence||Object.is(intelligence.db,auth.db))?intelligence:null;
   // Directory mutations exist only with the explicit shared provider on the authenticated primary.
   const directory=g&&gatewayDirectory&&Object.is(g.db,auth.db)&&Object.is(gatewayDirectory.db,auth.db)?createMountedDirectoryRoute(g,gatewayDirectory,resolve,auth.origin,clock):null;
-  const wellness=privateRecords&&!health&&Object.is(privateRecords.db,auth.db)?createWellnessRecords(privateRecords.db,privateRecords.box,clock):null;
+  const wellness=privateRecords&&!health&&Object.is(privateRecords.db,auth.db)?createWellnessRecords(privateRecords.db,privateRecords.box,clock,primary&&ownerPrimaryProductivity?dates=>stepsArrived({db:privateRecords.db,policy:ownerPrimaryProductivity.policy,box:privateRecords.box},dates,clock()):undefined):null;
   const publicNews=readPorts.publicNewsCache&&!intelligence&&Object.is(readPorts.publicNewsCache.db,auth.db)?readPorts.publicNewsCache:null;
   const features:FeatureRegistry={
    ...(publicNews?{intelligence:{enabled:true,read:createPublicNewsRead(publicNews,resolve,clock),mutate:createPublicNewsCacheRefresh(publicNews,resolve,clock)} as const}:festivals&&!intelligence?{intelligence:{enabled:true,read:createFestivalRead(clock)} as const}:{}),

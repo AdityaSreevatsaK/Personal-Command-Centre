@@ -1,5 +1,6 @@
 // The last question before the day closes: the steps that Wellness does not have yet.
 import React,{useEffect,useId,useRef,useState,useSyncExternalStore,type FormEvent,type KeyboardEvent} from 'react';
+import {useUnsavedText} from '../../core/use-unsaved-text';
 import {OddQuestion,useOddQuestion} from '../health/OddQuestion';
 import {slipHint} from '../health/wellness-outliers';
 import {formatValue,parseSteps} from '../health/wellness-series';
@@ -9,17 +10,18 @@ const without=(texts:Texts,id:string):Texts=>Object.fromEntries(Object.entries(t
 // `finish` closes the day. It is offered in every state, so Wellness can never keep the day open.
 export function ClosingStepsForm({steps,dayName,finish}:{steps:ClosingSteps;dayName:string;finish:()=>void}){
  const {phase,missing,kept,notice}=useSyncExternalStore(steps.subscribe,steps.getSnapshot),form=useRef<HTMLFormElement>(null),hint=useId();
- const [typed,setTyped]=useState<Texts>({}),[errors,setErrors]=useState<Texts>({}),{odd,withdraw,asks}=useOddQuestion(),[asked,setAsked]=useState<string|null>(null);
+ const [typed,setTyped]=useState<Texts>(steps.typed),[errors,setErrors]=useState<Texts>({}),{odd,withdraw,asks}=useOddQuestion(),[asked,setAsked]=useState<string|null>(null);
  // Numbers the owner said are right although they look unusual.
  const sure=useRef(new Map<string,number>()),here=useRef(true);
  useEffect(()=>{here.current=true;return()=>{here.current=false;};},[]);
+ useUnsavedText(missing.some(({id})=>(typed[id]??'').trim()!==''),false);
  const busy=phase==='saving'||phase==='checking',arrived=kept.some(person=>person.arrived),listed=missing.length>0,asking=odd.length>0&&asked!==null&&phase==='ready';
  // Nothing is missing any more. A number from another device is shown first, because the typed one was not used.
  const done=phase==='ready'&&!listed&&!arrived;
  useEffect(()=>{if(done)finish();},[done]);
  const shown=listed&&!['reading','failed'].includes(phase);
  useEffect(()=>{(shown?form.current?.querySelector('input'):form.current?.closest('dialog')?.querySelector('h2'))?.focus();},[shown]);
- const change=(id:string,text:string)=>{setTyped({...typed,[id]:text});setErrors(without(errors,id));withdraw();};
+ const change=(id:string,text:string)=>{const texts={...typed,[id]:text};setTyped(texts);steps.type(texts);setErrors(without(errors,id));withdraw();};
  async function submit(){
   if(phase!=='ready')return;
   const wrong:Record<string,string>={},numbers:Record<string,number>={};

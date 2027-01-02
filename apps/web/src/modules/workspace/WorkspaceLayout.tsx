@@ -32,6 +32,7 @@ import {FindBox} from './FindBox';
 import {PhoneBar} from './PhoneBar';
 import {PAGE_WORDS,type FindMode,type FindPage} from './finder';
 import {useAddedToast} from '../productivity/QuickAddStatus';
+import {DueCards,DueNoticesContext,useDue,useDueNotices} from '../productivity/DueNotices';
 import {OwnPagesContext} from '../gateway/own-pages';
 import type {SectionIconName} from './section-art';
 import './workspace.css';
@@ -158,13 +159,14 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
  const findable:readonly FindPage[]=[findPage({id:'',title:'Overview'},'overview'),...pages.map(page=>findPage(page)),findPage({id:'weather',title:'Weather'},'weather'),findPage({id:'credits',title:'Credits'},'credits'),{id:'entertainment',title:'Entertainment',icon:'entertainment',href:ENTERTAINMENT,words:'films music'}];
  // What the menu offers, and Weather, in the menu's order. The Applications page shows these first.
  const ownPages=findable.filter(page=>page.id!=='gateway'&&views.some(view=>view.id===page.id&&!view.unlisted)).sort((a,b)=>byName(a.title,b.title));
+ const due=useDueNotices(dailyOverview,dailyOverview?.tasks,!active),dueNow=useDue(due),dueCount=dueNow.cards.length;
  useDismiss(()=>settings.current?.open===true,()=>[settings.current,settingsButton.current],()=>settings.current?.close());
  useEffect(()=>{const icon=document.getElementById('taiyou-favicon') as HTMLLinkElement|null;if(icon)icon.href='/assets/taiyou-favicon-transparent-'+baseTheme(appearance)+'.svg';},[appearance]);
  return <div className="pcc-workspace" onClick={follow} data-theme={appearance} data-density={density} data-preferences={saved?'verified':'unavailable'}>
   <a href="#workspace-main" className="ws-skip" onClick={event=>{if(plainWorkspaceClick(event)){event.preventDefault();main.current?.focus();main.current?.scrollIntoView({block:'start'});}}}>Skip to content</a>
   <div className="ws-body"><header className="ws-toolbar"><div className="ws-header-start"><a href={workspaceHref('')!} className="ws-brand" aria-label="Taiyou Home, return to Overview"><img className="ws-mark" src={'/assets/taiyou-sun-'+baseTheme(appearance)+'.webp'} alt="" width={32} height={32}/><strong>Taiyou Home</strong></a>{!active&&<h1>Overview</h1>}</div><div className="ws-controls">
    <button type="button" className="ws-search" aria-haspopup="dialog" aria-keyshortcuts="Control+K" onClick={()=>setFinding('find')}><HomeIcon name="search"/><span>{quickAdd?'Find or add anything':'Find anything'}</span><kbd aria-hidden="true">Ctrl K</kbd></button>
-   {destinations.some(item=>item.id==='automation')&&<a href={workspaceHref('automation')!} className="ws-icon-button" aria-label="Notifications" aria-current={active?.id==='automation'?'page':undefined}><HomeIcon name="bell"/></a>}
+   {destinations.some(item=>item.id==='automation')&&<a href={workspaceHref('automation')!} className="ws-icon-button ws-bell" aria-label={dueCount?'Notifications, '+dueCount+' due':'Notifications'} aria-current={active?.id==='automation'?'page':undefined}><HomeIcon name="bell"/>{dueCount>0&&<span className="ws-bell-count" aria-hidden="true">{dueCount}</span>}</a>}
    <button ref={settingsButton} type="button" className="ws-icon-button" aria-label="Appearance and settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={showSettings}><HomeIcon name="settings"/></button>
    <button ref={menuButton} type="button" className="ws-menu-toggle" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={showMenu}><HomeIcon name="menu"/></button>
   </div></header>
@@ -182,11 +184,11 @@ function Workspace({modules,preferences,dailyOverview,homeBriefing,quickAdd,shor
    {showNotice&&<p className="ws-notice" role="status">{state.pending?'Loading saved preferences…':(state.notice||'Preferences unavailable.')+' Temporary appearance only.'}</p>}
    {active&&<PageBar id={active.id} title={active.title}/>}
    {!active&&<DailyOverview displayName={displayName} port={dailyOverview} briefing={homeBriefing} quickAdd={quickAdd} shortcuts={shortcuts} weather={dailyOverview||homeBriefing?<WeatherCard client={weather}/>:undefined} forecast={weather} festivalImage={festivalPicture} calendar={dailyOverview||homeBriefing?calendar:undefined} sky={sky} destinations={destinations} more={showMenu} menuOpen={menuOpen} bills={modules.find(module=>module.bills)?.bills}/>}
-   {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}><OwnPagesContext.Provider value={ownPages}>{page.content}</OwnPagesContext.Provider></RouteFocusContext.Provider>:null}</section>)}
+   {views.map(page=><section key={page.id} hidden={active?.id!==page.id} aria-label={page.title}>{active?.id===page.id||visited.has(page.id)&&!discarded.includes(page.id)?<RouteFocusContext.Provider value={{focus:pageFocus.current.get(page.id)??null,active:active?.id===page.id}}><OwnPagesContext.Provider value={ownPages}><DueNoticesContext.Provider value={due}>{page.content}</DueNoticesContext.Provider></OwnPagesContext.Provider></RouteFocusContext.Provider>:null}</section>)}
   </main><footer className="ws-footer collection-footer"><span>© {today.slice(0,4)} Taiyou Home · Created by Taiyou</span><a href={workspaceHref('credits')!}>Credits</a></footer></div>
   <SeasonalSnow/>
   <PhoneBar here={selected} planner={destinations.some(item=>item.id==='productivity')} menuOpen={menuOpen} find={()=>setFinding('find')} add={quickAdd&&(()=>setFinding('add'))} more={showMenu}/>
   <FindBox mode={finding} open={setFinding} close={()=>setFinding(null)} here={selected} pages={findable} quickAdd={quickAdd} priorities={dailyOverview} shortcuts={shortcuts} news={homeBriefing} calendar={pages.some(page=>page.id==='google-calendar')?calendar:undefined}/>
-  <Toasts/>
+  <Toasts waiting={dueCount>0} first={due?leave=><DueCards notices={due} tasks={dailyOverview?.tasks} home={!active} leave={leave}/>:undefined}/>
  </div>;
 }

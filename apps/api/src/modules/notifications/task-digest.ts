@@ -7,9 +7,11 @@ import type {AdmissionDatabase} from '../../core/productivity-admission';
 import type {OwnerPrimaryProductivityPolicy} from '../../core/owner-primary-productivity';
 import type {PrivateRecordBox} from '../../core/private-records';
 import type {Item} from '../productivity/domain';
+import {unattendedGuard} from '../../core/unattended-planner';
 import {readDueWithoutSession} from '../productivity/read-storage';
 import {DAILY_PRIORITIES_HORIZON,classifyDeadline,comparePriorities,indiaDateKey} from '../../../../../packages/shared-core/daily-overview';
 import {digestMessage,type DigestEntry,type DigestGroup,type DueItem} from './digest-message';
+import {checkStepsReminders} from './steps-reminder';
 import {sendMail,SmtpError,type SmtpConnect} from './smtp';
 
 export const TASK_DIGEST_PATH='/api/v1/scheduler/task-digest';
@@ -44,9 +46,6 @@ function digestGroup(due:string,now:number):DigestGroup|null{
 export function digestEntries(items:readonly Item[],now:number):readonly DigestEntry[]{
  return items.filter(isDue).flatMap((item):DigestEntry[]=>{const group=digestGroup(item.due,now);return group?[{item,group}]:[];}).sort((a,b)=>comparePriorities(a.item,b.item));
 }
-// The current-owner conditions of the signed-in planner, without a session.
-const ownerGuard='EXISTS(SELECT 1 FROM tx_authority t JOIN app_owner_scope s ON s.owner=t.owner AND s.recipient=t.recipient AND s.authority_epoch=t.authority_epoch AND s.recovery_epoch=t.recovery_epoch AND s.config_revision=t.config_revision JOIN auth_owner_authority a ON a.owner=s.owner AND a.epoch=s.authority_epoch WHERE t.owner=? AND t.recipient=? AND t.authority_epoch=? AND t.recovery_epoch=? AND t.config_revision=? AND t.session IS NULL AND t.authority IS NULL AND t.enabled=1 AND t.reconciled=1 AND s.enabled=1 AND s.reconciled=1 AND a.active=1 AND a.reconciled=1)';
-
 const reply=(status:number,code?:string)=>new Response(code?JSON.stringify({code}):null,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',...(code?{'Content-Type':'application/json'}:{})}});
 export async function handleTaskDigest(request:Request,options:Readonly<{origin:string;config:TaskEmailConfig|null;policy:OwnerPrimaryProductivityPolicy|null;db:AdmissionDatabase;box:()=>Promise<PrivateRecordBox|null>;connect:SmtpConnect|undefined;clock:()=>number}>):Promise<Response>{
  try{
@@ -55,8 +54,14 @@ export async function handleTaskDigest(request:Request,options:Readonly<{origin:
   if(!config||!policy||!connect||!await isSchedulerCall(request,origin+TASK_DIGEST_PATH,config.token))return reply(404);
   const now=clock(),slot=digestSlot(now);
   if(!slot)return reply(204);
-  const guard={sql:ownerGuard,args:[policy.ownerId,policy.recipient,policy.authorityEpoch,policy.recoveryEpoch,policy.configRevision]};
-  const {items,open}=await readDueWithoutSession(db,policy,guard,await box(),horizonEnd(now)),entries=digestEntries(items,now);
+  // A repeated call of a slot that is claimed ends here, before the work that takes CPU time.
+  const [claimed]=await db.batch([db.prepare('SELECT 1 FROM pcc_task_email_slot WHERE slot=?').bind(slot)]);
+  if(claimed?.success!==true||!claimed.results)throw Error('database');
+  if(claimed.results.length)return reply(204);
+  const guard=unattendedGuard(policy),key=await box();
+  // First, so that this email already lists a new reminder. Whatever goes wrong in it, the email is sent.
+  if(key)try{await checkStepsReminders({db,policy,box:key},now);}catch{/* the next call tries again */}
+  const {items,open}=await readDueWithoutSession(db,policy,guard,key,horizonEnd(now)),entries=digestEntries(items,now);
   if(!entries.length)return reply(204);
   // Only what the email names is opened, and before the claim, so a wrong key uses up no slot.
   const listed=await Promise.all(entries.slice(0,LISTED).map(async({item,group})=>({item:{...await open(item),due:item.due},group})));

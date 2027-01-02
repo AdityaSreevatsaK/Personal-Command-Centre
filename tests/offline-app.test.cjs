@@ -167,3 +167,9 @@ test('the built worker keeps every script and style of its own build and opens t
  a.ok(kept.every(name=>/^\/assets\/[A-Za-z0-9_-]+\.(js|css|svg|webp|webmanifest)$/.test(name)));
  a.equal((await (await f.visit('/',gone())).text()).replace(' data-offline',''),fs.readFileSync(path.join(dist,'index.html'),'utf8'));
 });
+test('a pressed notification about a due to-do brings the open app to the front, or opens it',async()=>{
+ const f=browser(down),did=[];let tabs=[{focus:async()=>{did.push('front');}},{focus:async()=>{did.push('other');}}];
+ f.scope.clients={matchAll:async()=>tabs,openWindow:async to=>{did.push(to);}};startOfflineWorker(f.scope,release,f.copy);
+ const press=()=>f.run('notificationclick',{notification:{close:()=>did.push('closed')}});
+ await press();tabs=[];await press();a.deepEqual(did,['closed','front','closed','/']);
+});
