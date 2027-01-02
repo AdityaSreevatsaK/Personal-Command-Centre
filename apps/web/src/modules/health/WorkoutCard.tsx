@@ -14,6 +14,7 @@ import {useReading,useSeenAgain} from './use-reading';
 import {addDays} from './wellness-series';
 import {bodyOn,kcalText,workoutKcal} from './workout-energy';
 import {minutesOf,sessionChips,shortSets} from './workout-lines';
+import {insteadText,movedText} from './workout-missed';
 import {completeSession,longDate,sessionStatus,startSession,STATUS,type Mark as MarkName} from './workout-model';
 import {keepSpace,lineHeight} from './workout-card-space';
 import {otherDay,tileParts,type OpenPart,type TilePart} from './workout-tile';
@@ -21,7 +22,7 @@ import {WorkoutCardParts,type OtherDay} from './WorkoutCardParts';
 import {useStarting,useToday,WeekMarks,workoutsData,type WorkoutsData} from './WorkoutParts';
 import {newestRead,type WorkoutsClient,type WorkoutsRead} from './workouts-client';
 // `word` and `mark` say how far it is.
-type Face=Readonly<{title:string;word:string;mark:MarkName;chips:readonly string[];action:string;main?:boolean;wait?:boolean;to:string;same?:boolean;act:()=>void|Promise<void>}>;
+type Face=Readonly<{title:string;word:string;mark:MarkName;chips:readonly string[];action:string;main?:boolean;wait?:boolean;to:string;same?:boolean;act:()=>void|Promise<void>;instead?:Readonly<{label:string;act:()=>void|Promise<void>}>}>;
 // What a press does. The workout for every day uses the same.
 type Acts=Readonly<{starting:boolean;start:(template:Template)=>Promise<void>;resume:(part:OpenPart)=>void;see:(entry:Saved<Session>)=>void;kcalOf:(template:Template)=>number|null}>;
 // `to` is where the name leads. With `same` that needs what the button does, such as opening the one workout.
@@ -37,7 +38,7 @@ function face(data:WorkoutsData,home:TilePart,{starting,start,resume,see,kcalOf}
  const {plan,today,extras}=data;
  if(home.state==='open'){const {id,data:{name},data:session}=home.entry;return {title:name,word:STATUS.doing[0],mark:'part',chips:[shortSets(session)],action:'Continue',main:true,wait:workouts.deleting(id),to:href('log'),same:true,act:()=>resume(home)};}
  if(home.state==='begun')return {title:home.keeper.name,word:STATUS.doing[0],mark:'part',chips:[],action:'Continue',main:true,to:href('log'),same:true,act:()=>resume(home)};
- if(home.state==='todo'){const {template}=home,kcal=kcalOf(template);return {title:template.name,word:'To do',mark:'plan',chips:[minutesOf(template,extras)+' min',...(kcal===null?[]:[kcalText(kcal)])],action:'Start',main:true,wait:starting,to:href(),act:()=>start(template)};}
+ if(home.state==='todo'){const {template,moved}=home,kcal=kcalOf(template);return {title:template.name,word:'To do',mark:'plan',chips:[...(moved?[movedText(moved)]:[]),minutesOf(template,extras)+' min',...(kcal===null?[]:[kcalText(kcal)])],action:'Start',main:true,wait:starting,to:href(),act:()=>start(template),...(moved&&{instead:{label:insteadText(moved),act:()=>start(moved.light)}})};}
  if(home.state==='saved'){const {entry}=home,[word,mark]=STATUS[sessionStatus(entry.data)];return {title:entry.data.name,word,mark,chips:sessionChips(entry.data),action:'See it',to:href('history'),same:true,act:()=>see(entry)};}
  if(!plan?.templates.length)return null;
  const next=nextPlanned(data),rest=plannedOn(plan,today)?.kind==='rest';
@@ -64,11 +65,11 @@ export function WorkoutCard(props:Props){
   resume:part=>{if(part.state==='begun')workouts.reopen(part.keeper);else if(workouts.deleting(part.entry.id))return;else workouts.open(profileId,part.entry,true);log();},
   see:({id})=>{workouts.show(id);navigate(href('history'));}},shown=face(data,home,acts,props);
  if(!shown)return corner&&createPortal(<nav ref={setUp} className="wellness-setup" aria-label="Workouts"><ViewLink href={href()} selected={false}>{data.library.length?'See your exercises':<><HomeIcon name="plus"/>Set up Workouts</>}</ViewLink></nav>,corner);
- const {title:name,word,mark,chips,action,main,wait,to:way,same,act}=shown,other:OtherDay|null=day===today?null:{date:day,...otherDay(data,day,acts.kcalOf)},[weekday]=longDate(day).split(' ');
- const own=<a className="wk-card-name" href={way} onClick={event=>{if(same&&plainWorkspaceClick(event)){event.preventDefault();void act();}}}>{name}</a>,button=<button type="button" className={main?'wellness-primary':undefined} disabled={wait} onClick={()=>void act()}>{action}</button>;
+ const {title:name,word,mark,chips,action,main,wait,to:way,same,act,instead}=shown,other:OtherDay|null=day===today?null:{date:day,...otherDay(data,day,acts.kcalOf)},[weekday]=longDate(day).split(' ');
+ const own=<a className="wk-card-name" href={way} onClick={event=>{if(same&&plainWorkspaceClick(event)){event.preventDefault();void act();}}}>{name}</a>,button=<button type="button" className={main?'wellness-primary':undefined} disabled={wait} onClick={()=>void act()}>{action}</button>,light=instead&&<button type="button" className="wk-instead" disabled={wait} onClick={()=>void instead.act()}>{instead.label}</button>;
  const heading=(other?weekday:'Today')+'’s workout'+((other?other.extra:extra)?'s':'');
  return <section ref={box} className="wellness-panel workouts wk-look wk-card" aria-labelledby={title}><div className="wk-card-today"><h3 id={title}>{heading}</h3><p>{longDate(day)}</p></div>
   <WeekMarks data={data} day={day} onPick={date=>setPicked({day:date,on:today})}/>
   <p className="wellness-hidden" role="status">{picked&&heading+'. '+(other?[other.home,...(other.extra?[other.extra]:[])].map(({title,facts})=>title+': '+facts[0]).join('. '):longDate(day))}</p>
-  <WorkoutCardParts data={data} home={{name:own,kind:mark,facts:[word,...chips],children:button}} extra={extra} other={other} notice={notice} {...acts} starting={starting} href={href} profileId={profileId} workouts={workouts} months={months} still={still} retry={()=>setAgain(n=>n+1)}/></section>;
+  <WorkoutCardParts data={data} home={{name:own,kind:mark,facts:[word,...chips],children:button,below:light}} extra={extra} other={other} notice={notice} {...acts} starting={starting} href={href} profileId={profileId} workouts={workouts} months={months} still={still} retry={()=>setAgain(n=>n+1)}/></section>;
 }

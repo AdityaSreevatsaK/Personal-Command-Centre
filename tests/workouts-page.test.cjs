@@ -14,9 +14,11 @@ const {createKeeper}=require('../.build/apps/web/src/modules/health/workout-keep
 const {createDay}=require('../.build/apps/web/src/modules/health/workout-day');
 const {createPress}=require('../.build/apps/web/src/modules/health/workout-press');
 const {otherDay,tileParts}=require('../.build/apps/web/src/modules/health/workout-tile');
+const {dueToday}=require('../.build/apps/web/src/modules/health/workout-missed');
 const {canReopen,completeToday,endWorkout,keepGoing,reopenMarked,startedElsewhere,undoComplete}=require('../.build/apps/web/src/modules/health/workout-complete');
 const {bodyOn,clockIsShort,stepsWithin,workoutDays,workoutKcal}=require('../.build/apps/web/src/modules/health/workout-energy');
 const {energySeries,walkingKcal}=require('../.build/apps/web/src/modules/health/day-energy');
+const {summariseWeek}=require('../.build/apps/api/src/modules/health/workouts');
 const {usualMinutesOn}=require('../.build/apps/api/src/modules/health/workout-daily');
 const {addDays,buildSeries}=require('../.build/apps/web/src/modules/health/wellness-series');
 const model=require('../.build/apps/web/src/modules/health/workout-model');
@@ -671,6 +673,33 @@ test('on the tile the planned workout and the one for every day each keep their 
  }
  // Without the mark, or on a day that plans that very workout, there is only one part.
  const none={sessions:[],begun:[]};a.deepEqual(see({},none,{extras:[]}),[['todo','Sample A'],null]);a.deepEqual(see({week:Array(7).fill('t2')},{sessions:[entry(every,'finished')],begun:[]}),[['saved','Evening stretches'],null]);
+});
+test('a light day asks for the workout that was missed this week, and only for that',()=>{
+ // Monday 2 March 2026: three workouts, rest, the first one again, the light one on Saturday, rest.
+ const kind=(id,name,more={})=>({...template,id,name,...more}),[one,two,three,light,every]=[kind('a','Sample A'),kind('b','Sample B',{lines:lines.map(line=>({...line,section:'main',target:{...line.target,sets:3}}))}),kind('c','Sample C'),kind('l','Sample light',{steady:true}),kind('e','Sample daily')];
+ const week=['a','b','c','rest','a','l','rest'],templates=[one,two,three,light,every],planFrom=(from,more={})=>({templates,week,buildUp:null,versions:[{from,week:[]}],...more}),plan=planFrom('2026-01-01'),saturday='2026-03-07';
+ let n=0;const on=(day,own,more={})=>({id:'s'+n++,revision:1,data:{...model.completeSession(own??one,'2026-03-0'+day,library),...(own?{}:{templateId:null,name:'Workout'}),...more}});
+ const due=(sessions,more={})=>{const {template:{id},moved}=dueToday({plan,sessions,today:saturday,extras:[],grows:[],...more});return moved?id+' from '+moved.from.slice(-1):id;};
+ const all=[on(2,one),on(3,two),on(4,three),on(6,one)],without=(...days)=>all.filter(({data})=>!days.includes(Number(data.date.slice(-1))));
+ a.equal(due(all),'l','nothing missed');a.equal(due(without(3)),'b from 3');a.equal(due(without(3,4)),'c from 4','the latest one');
+ // Part of it is not missed, and one without a single set is.
+ const half=model.confirmSet(model.startSession(two,'2026-03-03',null,library),0,0,8,null),none=model.finishSession(model.startSession(two,'2026-03-03',null,library),{minutes:null,effort:'',note:''});
+ a.equal(due([...without(3),{id:'h',revision:1,data:half}]),'l');a.equal(due([...without(3),{id:'n',revision:1,data:none}]),'b from 3');
+ // Made up on the rest day. The same workout of another day only makes up for itself, once.
+ a.equal(due([...without(3),on(5,two)]),'l');a.equal(due(without(2)),'a from 2');a.equal(due([...without(2,6),on(5,one)]),'a from 6');
+ // Tuesday's place was taken by Monday's workout, so Tuesday's own one is left. One that the week does not plan took its place.
+ a.equal(due([on(3,one),on(4,three),on(6,one)]),'b from 3');a.equal(due([...without(3),on(3,null)]),'l');
+ // Days before the plan are not known, and last week is over.
+ a.equal(due([on(6,one)],{plan:planFrom('2026-03-05')}),'l');a.equal(due([],{plan:planFrom('2026-03-05')}),'a from 6');a.equal(due([],{today:'2026-03-02'}),'a');
+ // The workout for every day neither counts for the planned one nor stands on today twice.
+ const extras=[{templateId:'e',minutes:15,from:'2026-03-01',to:null}];a.equal(due([...without(3),on(3,every)],{extras}),'b from 3');a.equal(due(without(3),{extras:[{...extras[0],templateId:'b'}]}),'l');
+ // It has its own numbers of today, also of the build-up, and the plan stays as it was.
+ const buildUp={from:'2026-02-02',stages:[{weeks:null,mainSets:5,rounds:null,climbs:null,note:''}]},built=dueToday({plan:{...plan,buildUp},sessions:without(3),today:saturday,extras:[],grows:[]});a.deepEqual([built.template.lines[0].target.sets,built.moved.light.lines[0].target.sets],[5,2]);
+ // What was begun or done on the light day stands there, and no other day shows a move.
+ const data={plan,sessions:without(3),today:saturday,extras:[],grows:[]},home=(sessions,begun=[])=>tileParts({...data,sessions},begun).home,done=on(7,two);a.equal(home(data.sessions).moved.from,'2026-03-03');
+ a.deepEqual([home([...data.sessions,on(7,light)]).state,home([...data.sessions,done]).entry?.id],['saved',done.id]);a.equal(home(data.sessions,[{date:saturday,getSnapshot:()=>({data:model.startSession(light,saturday,1,library)})}]).state,'begun');
+ a.equal(otherDay({...data,today:'2026-03-06'},saturday,()=>null).home.title,'Sample light');a.equal(otherDay({...data,today:'2026-03-08'},saturday,()=>null).home.title,'Sample light');
+ const sum=summariseWeek({plan,sessions:[...data.sessions,done],stairs:[],day:saturday,today:saturday});a.deepEqual([sum.workouts,sum.kept,sum.plannedSoFar],[4,4,5]);a.equal(model.dayStatus(plan,[...data.sessions,done],'2026-03-03',saturday),'none');
 });
 test('another day on the tile shows what that day holds, and nothing that could be saved to today',()=>{
  const React=require('react'),ts=require('typescript'),{renderToStaticMarkup}=require('react-dom/server'),built='../.build/apps/web/src/modules/health/',source=fs.readFileSync(path.join(__dirname,'../apps/web/src/modules/health/WorkoutCardParts.tsx'),'utf8');
