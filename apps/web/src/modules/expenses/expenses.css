@@ -36,20 +36,23 @@
 .ex-box{position:relative;min-width:0;max-height:max(420px,calc(100dvh - 250px));overflow:hidden auto;border:1px solid var(--border);border-radius:10px}
 .ex-box table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:14px;font-variant-numeric:tabular-nums}
 .ex-box :is(th,td){padding:0;border:0 solid var(--border);border-width:0 1px 1px 0;text-align:left;font-weight:400}.ex-box tr>:last-child{border-right-width:0}
-.ex-box thead th{position:sticky;top:0;z-index:2;background:var(--pale)}.pcc-workspace .ex .ex-box thead button{width:100%;min-height:40px;padding:4px 8px;border:0;border-radius:0;background-color:transparent;color:var(--subtext);font-size:12.5px;font-weight:650;text-align:left;white-space:nowrap}
+.ex-box thead th{position:sticky;top:0;z-index:2;background:var(--pale)}.pcc-workspace .ex .ex-box thead button{width:100%;min-height:40px;padding:4px 8px;border:0;border-radius:0;background-color:transparent;color:var(--subtext);font-size:12.5px;font-weight:650;text-align:center;white-space:nowrap}/* Takes no room, so that the heading stays in the middle. */.ex-box thead button>span{position:absolute;margin-left:2px}
 .ex-box tfoot :is(th,td){position:sticky;bottom:0;z-index:2;height:44px;padding:0 8px;border-width:1px 0 0;background:var(--pale);font-weight:600}.ex-box tfoot .ex-c-amount{white-space:nowrap}
-.ex-box .ex-c-amount{text-align:right;font-variant-numeric:tabular-nums}.pcc-workspace .ex .ex-box thead .ex-c-amount button{text-align:right}
+.ex-box .ex-c-amount{text-align:center;font-variant-numeric:tabular-nums}
 .ex-row{scroll-margin:60px 0}.ex-row>td{height:36px}.ex-row[data-new=true] .ex-cell{cursor:cell}.ex-cell>span{display:block;padding:6px 8px;overflow-wrap:anywhere}
-.pcc-workspace .ex .ex-cell>button{display:block;width:100%;min-height:36px;padding:4px 8px;border:0;border-radius:0;background-color:transparent;color:inherit;font-size:inherit;font-weight:600;text-align:right;cursor:cell;overflow-wrap:anywhere}
+.pcc-workspace .ex .ex-cell>button{display:block;width:100%;min-height:36px;padding:4px 8px;border:0;border-radius:0;background-color:transparent;color:inherit;font-size:inherit;font-weight:600;text-align:center;cursor:cell;overflow-wrap:anywhere}
+/* A day, which closes and opens the rows below it. It is no part of what is copied from the table. */
+.ex-fold{scroll-margin:60px 0;user-select:none;-webkit-user-select:none}.ex-box .ex-fold>td{background:color-mix(in srgb,var(--pale) 55%,var(--surface))}.pcc-workspace .ex .ex-fold button{display:flex;align-items:center;gap:6px;width:100%;min-height:36px;padding:4px 8px;border:0;border-radius:0;background-color:transparent;color:var(--text);font-size:inherit;font-weight:400;text-align:left}.ex-fold b{color:var(--text);font-weight:650;white-space:nowrap}.ex-fold button>span{min-width:0;color:var(--subtext)}.pcc-workspace .ex .ex-fold button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.ex-chevron{flex:none;color:var(--subtext)}.ex-fold [aria-expanded=true] .ex-chevron{transform:rotate(90deg)}
 .ex-hint{color:var(--accent);font-weight:600}
 .ex-row[data-wrong=true]>td{background:color-mix(in srgb,var(--warm) 9%,var(--surface))}.ex-row>td[data-bad=true]{box-shadow:inset 0 0 0 2px var(--warm)}
 .ex-row[data-active=true]>td{background:var(--surface);box-shadow:inset 0 2px var(--accent),inset 0 -2px var(--accent)}.ex-row[data-active=true]>td[data-bad=true]{box-shadow:inset 0 0 0 2px var(--warm)}
 .ex-cell-name{display:none}
-.pcc-workspace .ex :is(.ex-cell,.ex-day,.ex-in)>:is(input,select){display:block;width:100%;min-width:0;min-height:36px;margin:0;padding:4px 6px;border:0;border-radius:0;background-color:transparent;font-size:14.5px}.pcc-workspace .ex .ex-cell select{padding-inline:3px}.pcc-workspace .ex .ex-c-amount input{text-align:right}
+.pcc-workspace .ex :is(.ex-cell,.ex-day,.ex-in)>:is(input,select){display:block;width:100%;min-width:0;min-height:36px;margin:0;padding:4px 6px;border:0;border-radius:0;background-color:transparent;font-size:14.5px}.pcc-workspace .ex .ex-cell select{padding-inline:3px}/* As wide on the left as the rupee sign that is not in the field, so that the number stays where it was. */.pcc-workspace .ex .ex-c-amount input{padding-left:calc(6px + .54em);text-align:center}
 .pcc-workspace .ex :is(.ex-cell,.ex-day,.ex-in)>:is(input,select):focus,.pcc-workspace .ex .ex-when .time-trigger:focus{outline:2px solid var(--accent);outline-offset:-2px}
 /* The date and, below it, its time. */
-.ex-when{display:grid;grid-template-columns:minmax(0,1fr)}.ex-when .time-choices{cursor:auto}.ex-comma{font-style:normal}.ex-time{white-space:nowrap}
-.ex-box .ex-c-tool{white-space:nowrap;text-align:right}.pcc-workspace .ex .ex-c-tool button{min-height:30px;margin-right:4px;padding:2px 9px;border:1px solid var(--line);border-radius:8px;background-color:transparent;color:var(--text);font-size:13px;font-weight:600;vertical-align:middle}.pcc-workspace .ex .ex-c-tool .ex-edit{color:var(--accent)}.pcc-workspace .ex .ex-c-tool :is(.ex-done,.ex-bin){display:block;width:58px;margin:3px auto;padding-inline:2px}.pcc-workspace .ex .ex-c-tool .ex-done{border-color:var(--accent);background-color:var(--accent);color:var(--accent-ink)}
+.ex-when{display:grid;grid-template-columns:minmax(0,1fr)}.ex-when .time-choices{cursor:auto}.ex-comma{font-style:normal}.ex-c-date .ex-sr{white-space:pre}.ex-time{white-space:nowrap}
+.ex-box .ex-c-tool{white-space:nowrap;text-align:right}.pcc-workspace .ex .ex-c-tool button{min-height:30px;margin-inline:2px;padding:2px 9px;border:1px solid var(--line);border-radius:8px;background-color:transparent;color:var(--text);font-size:13px;font-weight:600;vertical-align:middle}.pcc-workspace .ex .ex-c-tool .ex-edit{color:var(--accent)}.pcc-workspace .ex .ex-c-tool :is(.ex-done,.ex-bin){display:block;width:58px;margin:3px auto;padding-inline:2px}.pcc-workspace .ex .ex-c-tool .ex-done{border-color:var(--accent);background-color:var(--accent);color:var(--accent-ink)}
 .pcc-workspace .ex .ex-c-tool .ex-bin{color:var(--warm)}
 .ex-mark{color:var(--subtext);font-weight:700}.ex-mark[data-mark=saved]{color:var(--level-good);animation:ex-mark 4s ease-in forwards}.ex-row[data-active=true] .ex-mark{display:none}@keyframes ex-mark{0%,70%{opacity:1}to{opacity:0}}
 .ex-clock{vertical-align:-3px;color:var(--ex-ochre)}.ex-kept{display:block}.ex-kept p{margin:0}.ex-kept ul{display:grid;gap:8px;margin:10px 0 0;padding:0;list-style:none}.ex-kept li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
@@ -57,8 +60,9 @@
 .pcc-workspace .ex button.ex-earlier{justify-self:stretch}
 
 .ex-c-category[data-colour]{position:relative}
-.ex-c-category[data-colour]>span{padding-left:25px}.pcc-workspace .ex .ex-c-category[data-colour]>select{padding-left:21px}
-.ex-c-category[data-colour]::after{content:'';position:absolute;left:9px;top:calc(50% - 5px);width:10px;height:10px;border-radius:50%;background:var(--ex-c);pointer-events:none}
+/* Beside the name, and at the edge of the field, where the name cannot be reached. */
+.pcc-workspace .ex .ex-c-category[data-colour]>select{padding-left:21px}.ex-c-category[data-colour]>span::before,.ex-row[data-active=true] .ex-c-category[data-colour]::after{content:'';width:10px;height:10px;border-radius:50%;background:var(--ex-c)}
+.ex-c-category[data-colour]>span::before{display:inline-block;margin-right:6px}.ex-row[data-active=true] .ex-c-category[data-colour]::after{position:absolute;left:9px;top:calc(50% - 5px);pointer-events:none}
 
 /* The quick form, and the categories. */
 .ex-form{justify-self:center;width:100%;max-width:620px}.ex-form .lib-panel{gap:16px}.ex-form .lib-panel>*{min-width:0;max-width:100%}
@@ -125,10 +129,11 @@
 .pcc-workspace .ex .ex-form [aria-invalid=true]{border-color:var(--warm)}
 
 @media(min-width:981px){
+ .ex-box :is(.ex-row>td,tfoot th),.pcc-workspace .ex .ex-row :is(input,select){text-align:center}
  /* A narrow column is wide enough to type in: its field lies over the cells beside it. */
  .ex-row[data-active=true]>:is(.ex-c-what,.ex-c-quantity,.ex-c-place,.ex-c-note){position:relative}.ex-when{padding-block:3px}.pcc-workspace .ex :is(.ex-c-what,.ex-c-place)>.ex-suggest>input:focus,.pcc-workspace .ex .ex-c-quantity>.ex-suggest>input:focus,.pcc-workspace .ex .ex-c-note>input:focus{position:absolute;z-index:3;top:0;left:0;width:max(100%,230px);max-width:none;height:100%;background-color:var(--surface)}.pcc-workspace .ex .ex-c-quantity>.ex-suggest>input:focus{width:max(100%,110px)}.pcc-workspace .ex .ex-c-note>input:focus{left:auto;right:0}
  .pcc-workspace .ex .ex-day>input{padding:4px 0 4px 6px;font-size:13px}.ex-day>input::-webkit-calendar-picker-indicator{margin:0;padding:0}
- .ex-when .time-field>label{display:none}.pcc-workspace .ex .ex-when button.time-trigger{min-height:28px;justify-content:flex-start;padding:0 6px;border:0;border-radius:0;background-color:transparent;font-size:12.5px;text-transform:lowercase;white-space:nowrap}.ex-when button.time-trigger::after{content:none}
+ .ex-when .time-field>label{display:none}.pcc-workspace .ex .ex-when button.time-trigger{min-height:28px;justify-content:center;padding:0 6px;border:0;border-radius:0;background-color:transparent;font-size:12.5px;text-transform:lowercase;white-space:nowrap}.ex-when button.time-trigger::after{content:none}
 }
 @media(max-width:1439px){.ex-grid{grid-template-columns:minmax(0,262px) minmax(0,1fr)}}
 @media(max-width:1270px){.ex-grid{grid-template-columns:minmax(0,1fr)}}
@@ -142,12 +147,12 @@
     takes the room that it needs and goes on in the next line. */
  .pcc-workspace .ex .ex-sheet{padding:16px 12px}.ex-box{max-height:none;overflow:visible}.ex-box :is(table,tbody,tfoot){display:block}.ex-box :is(thead,colgroup){display:none}.ex-box :is(th,td){border:0}
  .ex-row{position:relative;display:flex;flex-wrap:wrap;align-content:center;min-height:58px;padding:6px 62px 6px 98px;border-bottom:1px solid var(--border);scroll-margin:80px 0 110px}
- .ex-row:has(.ex-time){min-height:74px}.ex-row>td{height:auto;min-width:0}.ex-row>td[data-none]{display:none}
+ .ex-row:has(.ex-comma){min-height:74px}.ex-row>td{height:auto;min-width:0}.ex-row>td[data-none]{display:none}
  .ex-row:not([data-active=true])::before{content:'';order:2;flex:0 0 100%;height:0}.ex-row>:is(.ex-c-what,.ex-c-quantity,.ex-c-place){order:1}.ex-row>:is(.ex-c-category,.ex-c-type,.ex-c-method,.ex-c-payer){order:3}.ex-row>.ex-c-note{order:4;flex:0 0 100%}
- .ex-row:not([data-active=true])>:is(.ex-c-amount,.ex-c-date){position:absolute;left:0;width:98px;text-align:right}.ex-row:not([data-active=true])>.ex-c-amount{top:5px}.ex-row:not([data-active=true])>.ex-c-date{top:32px}
+ .ex-row:not([data-active=true])>:is(.ex-c-amount,.ex-c-date){position:absolute;left:0;width:98px;text-align:center}.ex-row:not([data-active=true])>.ex-c-amount{top:5px}.ex-row:not([data-active=true])>.ex-c-date{top:32px}
  .ex-row .ex-cell>span{padding:2px 6px}.ex-row .ex-c-what>span{font-weight:600}.ex-row :is(.ex-c-date,.ex-c-quantity,.ex-c-category,.ex-c-type,.ex-c-method,.ex-c-payer,.ex-c-note)>span{color:var(--subtext);font-size:13px}
- .ex-row:not([data-active=true]) .ex-c-category[data-colour]>span{padding-left:20px}.ex-row:not([data-active=true]) .ex-c-category::after{left:6px}.ex-row:not([data-active=true]) .ex-c-payer>span::before{content:'paid by '}
- .ex-row[data-active=true] .ex-c-category::after{left:11px;top:auto;bottom:17px}.pcc-workspace .ex .ex-c-category[data-colour]>select{padding-left:26px}.pcc-workspace .ex .ex-row .ex-cell>button{min-height:28px;padding:2px 6px}
+ .ex-row:not([data-active=true]) .ex-c-payer>span::before{content:'paid by '}
+ .ex-row[data-active=true] .ex-c-category[data-colour]::after{left:11px;top:auto;bottom:17px}.pcc-workspace .ex .ex-c-category[data-colour]>select{padding-left:26px}.pcc-workspace .ex .ex-row .ex-cell>button{min-height:28px;padding:2px 6px}
  .pcc-workspace .ex .ex-c-tool button{min-width:52px;min-height:44px;margin:0;font-size:14px}.ex-row .ex-c-tool{position:absolute;top:7px;right:0}.ex-mark{position:absolute;top:-4px;right:2px;font-size:12px}
  .ex-row[data-new=true]:not([data-active=true]){min-height:48px;padding:0}.ex-row[data-new=true]:not([data-active=true])>td:not(.ex-c-amount){display:none}.ex-row[data-new=true]:not([data-active=true])>.ex-c-amount{position:static;width:100%}.pcc-workspace .ex .ex-row[data-new=true] .ex-cell>button{min-height:44px;text-align:left}
  .ex-row[data-wrong=true]{background:color-mix(in srgb,var(--warm) 9%,var(--surface))}
@@ -155,6 +160,7 @@
  .ex-row[data-active=true]>td{box-shadow:none;order:0;grid-column:1/-1}.ex-row[data-active=true]>:is(.ex-c-what,.ex-c-type){grid-column:1}.ex-row[data-active=true]>:is(.ex-c-quantity,.ex-c-method){grid-column:2}.ex-row[data-active=true]>.ex-c-date{order:1}.ex-row[data-active=true]>.ex-c-note{order:2}.ex-row[data-active=true]>.ex-c-tool{order:3;position:relative;top:auto;display:flex;flex-direction:row-reverse;gap:8px}.ex-row[data-active=true]>.ex-c-tool:not(:has(button)){display:none}.pcc-workspace .ex .ex-row .ex-c-tool .ex-done{flex:1;width:auto;margin:0}.pcc-workspace .ex .ex-row .ex-c-tool .ex-bin{width:110px;margin:0}.ex-row[data-active=true] .ex-cell-name,.ex-when .time-field>label{display:block;margin-bottom:3px;color:var(--subtext);font-size:12.5px;font-weight:600;text-align:left}
  .pcc-workspace .ex :is(.ex-cell,.ex-day,.ex-in)>:is(input,select){min-height:44px;padding:8px;border:1px solid var(--border);border-radius:10px;font-size:16px}
  .ex-when{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ex-when .time-field{gap:0}.ex-when .time-choices{margin-top:5px}.pcc-workspace .ex .ex-when button.time-trigger{min-height:44px;font-size:16px;text-transform:lowercase;white-space:nowrap}.ex-comma{display:none}.ex-time{display:block}
+ .ex-fold,.ex-fold>td{display:block}.ex-box .ex-fold>td{border-bottom:1px solid var(--border)}.pcc-workspace .ex .ex-fold button{min-height:44px;font-size:14.5px}
  .ex-why{display:block;border-bottom:1px solid var(--border)}.ex-why>td{display:block}
  .ex-box tfoot tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:10px 6px;background:var(--pale)}.ex-box tfoot :is(th,td){position:static;height:auto;padding:0;border:0}
 }

@@ -1,7 +1,7 @@
 import type {Category} from '../intelligence/public-intelligence-model';
 import type {FestivalFilter} from '../intelligence/festival-year-model';
 import type {ShortcutView} from '../gateway/shortcuts';
-import type {WellnessRange} from '../health/wellness-series';
+import {isDated,readDated,type WellnessRange} from '../health/wellness-period';
 // The address is a view selector, never an admission token. It carries page
 // names, record ids, dates, filter names and, for Wellness only, a slug of the
 // chosen profile's name. Search text, tags and record content never go in it.
@@ -31,6 +31,8 @@ const ranges:Readonly<Record<string,WellnessRange>>={'7-days':7,'30-days':30,'90
 export const openingPeriod=(id:string):WellnessRange=>id==='health'?30:'all';
 // The other Wellness pages of one profile live under the same address, each by its own word.
 const sections:Readonly<Record<string,string>>={'health-medical':'medical','health-entries':'entries','health-setup':'setup','health-workouts':'workouts'};
+// A month or two dates. What looks like one and is none opens the page's usual period instead.
+const datedPeriod=(id:string,part:string):WellnessRange|undefined=>readDated(part)??(/^\d{4}-\d/.test(part)?openingPeriod(id):undefined);
 const hasPeriod=(id:string)=>id==='health'||id==='health-entries';
 const named=<K extends string>(map:Readonly<Record<K,string>>,segment:string):K|null=>(Object.keys(map) as K[]).find(key=>map[key]===segment)??null;
 const calendarDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
@@ -48,7 +50,7 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
   const slug=decoded(first),section=sections[id],[part,extra]=section===undefined?[second,third]:[third];
   if(slug===null||!slugShape(slug)||section!==undefined&&second!==section||extra!==undefined)return null;
   if(part===undefined)return {view:'profile',slug,range:openingPeriod(id)};
-  const range=hasPeriod(id)?ranges[part]:undefined,tab=id==='health-workouts'?workoutViews.find(view=>view===part):undefined;
+  const range=hasPeriod(id)?ranges[part]??datedPeriod(id,part):undefined,tab=id==='health-workouts'?workoutViews.find(view=>view===part):undefined;
   return range!==undefined?{view:'profile',slug,range}:tab?{view:'profile',slug,range:'all',tab}:null;
  }
  if(id==='gateway'){
@@ -91,7 +93,7 @@ function focusSegments(id:string,focus:RouteFocus):string[]{
   case 'new-record':return ['new'];
   case 'practice':return ['practice'];
   // Wellness always names its period, so a shared or saved address keeps it. All entries names every one but all time.
-  case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(id==='health-workouts'&&focus.tab?[focus.tab]:hasPeriod(id)&&(id==='health'||focus.range!=='all')?[focus.range==='all'?'all-time':focus.range+'-days']:[])];
+  case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(id==='health-workouts'&&focus.tab?[focus.tab]:hasPeriod(id)&&(id==='health'||focus.range!=='all')?[focus.range==='all'?'all-time':isDated(focus.range)?focus.range:focus.range+'-days']:[])];
  }
 }
 export function workspaceHref(id:string,focus?:RouteFocus):string|null{
