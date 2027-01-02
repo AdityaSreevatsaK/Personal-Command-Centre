@@ -400,6 +400,18 @@ test('a workout of an earlier day goes on after the app was closed, keeps its da
  const again=later.open(f.id,entry,true);f.done(again,0,1,9);await f.settled(again);const {data}=again.getSnapshot();endWorkout(again,data,model.finishSession(data,{minutes:activeMinutes(data,null),effort:'',note:''}));await f.settled(again);
  const [saved,...more]=(await f.load(f.connect(),before.slice(0,7))).months.sessions;a.deepEqual([more.length,saved.data.status,saved.data.date,saved.data.minutes,values(saved.data)],[0,'finished',before,activeMinutes(data,null),[['done',8],['done',9]]]);
 });
+test('the time from Start to Finish is fixed by the press, kept beside the workout and changes nothing else',async t=>{
+ const f=await fixture(t),{startToFinish}=require('../.build/apps/web/src/modules/health/workout-lines'),start=Date.now()-27*3600000,at=start+26*3600000+5*60000,day=wellnessToday(start);
+ const load=async()=>(await f.load(f.connect(),day.slice(0,7))).months.sessions[0].data,end=(keeper,now)=>{const {data}=keeper.getSnapshot();endWorkout(keeper,data,model.finishSession(data,{minutes:activeMinutes(data,null),effort:'',note:''}),now);};
+ const keeper=f.client.open(f.id,model.startSession(template,day,start,library),true);f.done(keeper,0,0,8);await f.settled(keeper);end(keeper,at);await f.settled(keeper);
+ const saved=await load();a.deepEqual([saved.finishedAtMs,startToFinish(saved),saved.minutes],[at,'26\u00a0h\u00a05\u00a0min',activeMinutes({...saved,finishedAtMs:undefined},null)]);
+ // A correction goes the same way as an end, and keeps the time.
+ const edit=f.connect();const [entry]=(await f.load(edit,day.slice(0,7))).months.sessions,fix=edit.open(f.id,entry,false);f.done(fix,0,1,9);end(fix,at+999999);await f.settled(fix);a.equal((await load()).finishedAtMs,at);
+ // Going on again takes it back, and no start or a clock that was set back gives none.
+ const held=(data)=>{let now=data;return {getSnapshot:()=>({data:now}),change:next=>{now=next;},save(){}};},one={...saved,status:'open'};delete one.finishedAtMs;
+ const going=held(one);end(going,at);a.equal(going.getSnapshot().data.finishedAtMs,at);keepGoing(going);a.deepEqual(going.getSnapshot().data,one);const lost=held(saved);keepGoing(lost);a.deepEqual(lost.getSnapshot().data,one);
+ for(const [data,now] of [[{...one,startedAtMs:null},at],[one,start-1]]){const none=held(data);end(none,now);a.ok(!('finishedAtMs' in none.getSnapshot().data));}
+});
 test('the usual length is the only limit, never the minutes, for the work that was logged',async t=>{
  // Invented: 6 sets of 100 reps are 40 minutes at 4 s, and usually take 20.
  const body={kg:70,heightCm:170},own={...template,lines:[{...lines[0],section:'warm-up',restS:0,target:{sets:6,low:100,high:100,loadG:null}}]},whole=model.completeSession(own,today,library),[item]=whole.items;

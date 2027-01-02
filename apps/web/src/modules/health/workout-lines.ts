@@ -32,6 +32,13 @@ export const shortTarget=({target,unit,side,circuit}:Line)=>(target.sets>1&&circ
 export const shortSets=(session:Session)=>{const {done,planned,extra}=setCounts(session);return planned>done?done+' of '+plural(planned,'set')+(extra?' + '+extra:''):plural(done+extra,'set');};
 // A workout that was logged, in a few numbers: "45 min", "12 of 14 sets", "84 kcal".
 export const sessionChips=(session:Session)=>[...(session.minutes===null?[]:[session.minutes+' min']),shortSets(session),...(session.energy?[kcalText(session.energy.kcal)]:[])];
+// A length of time in hours and minutes: "1 h 35 min". It has no upper limit.
+export function spanText(ms:number):string{
+ const minutes=Math.floor(ms/60000),hours=Math.floor(minutes/60),rest=minutes%60;
+ return minutes<1?'under 1 min':[...(hours?[hours+' h']:[]),...(rest?[rest+' min']:[])].join(' ').replaceAll(' ','\u00a0');
+}
+// From Start to Finish with every break, or null when one of the two is not known. Only to be shown.
+export const startToFinish=({startedAtMs,finishedAtMs}:Session):string|null=>startedAtMs===null||finishedAtMs===undefined?null:spanText(finishedAtMs-startedAtMs);
 // The same as one line of small print. A number never stands apart from its unit.
 export const sessionLine=(session:Session)=>sessionChips(session).map(chip=>chip.replaceAll(' ','\u00a0')).join(' · ');
 // How long a workout takes, for someone who has to find the time: with both sides, and a usual rest where the plan leaves it open.

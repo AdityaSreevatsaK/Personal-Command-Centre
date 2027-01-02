@@ -4,7 +4,7 @@ import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {blocked,ConfirmDelete} from './WellnessForms';
 import {sessionLine} from './workout-lines';
 import {dayMonth,doneText,FELT,plural,sessionStatus,shortDate,STATUS} from './workout-model';
-import {Mark,Pill,SessionFacts,type WorkoutsData} from './WorkoutParts';
+import {Mark,Pill,SessionFacts,Times,type WorkoutsData} from './WorkoutParts';
 import type {OpenActions} from './WorkoutsToday';
 const BATCH=6,BARS=12;
 // The day of a workout as a small calendar leaf.
@@ -17,7 +17,7 @@ function SavedWorkouts({profileId,data,client,write,fresh,from,looking,opened,ol
  return <section className="wellness-panel" aria-label="Saved workouts"><div className="wellness-heading"><h3>History</h3><small>{plural(newest.length,'workout')} since {dayMonth(from)}</small></div>
   {newest.length===0&&<p className="wellness-hint">No saved workouts yet.</p>}
   <ul className="wk-plain wk-list">{newest.slice(0,limit).map(entry=>{const {id,data:session}=entry,here=open===id,name=session.name+', '+shortDate(session.date),status=sessionStatus(session);return <li key={id}><button ref={id===opened?row:undefined} type="button" className="wk-row" aria-expanded={here} onClick={()=>{setOpen(here?null:id);setAsking(false);}}><Dated date={session.date}/><span className="wk-row-words"><strong>{session.name}</strong> <small>{sessionLine(session)}</small></span>{status==='open'?<Pill status={status}/>:status!=='done'&&<><Mark name={STATUS[status][1]}/><span className="wellness-hidden">{STATUS[status][0]}</span></>}</button>
-   {here&&<div className="wk-detail">{(session.effort||session.note)&&<p className="wk-note">{session.effort&&'Felt: '+FELT[session.effort].toLowerCase()+'. '}{session.note}</p>}<SessionFacts session={session}/>
+   {here&&<div className="wk-detail"><Times session={session}/>{(session.effort||session.note)&&<p className="wk-note">{session.effort&&'Felt: '+FELT[session.effort].toLowerCase()+'. '}{session.note}</p>}<SessionFacts session={session}/>
     {asking?<ConfirmDelete label="Delete workout" question={<>Delete {name}? Its sets, notes and discomfort records go with it.</>} busy={busy} onCancel={()=>setAsking(false)} onDelete={()=>{if(discard(id))setAsking(false);else void client.write({command:'delete-workout-session',profileId,id,expected:entry.revision}).then(done=>{if(done)setAsking(false);});}}/>
      :<div className="wellness-actions"><button type="button" disabled={deleting(id)} aria-label={(session.status==='open'?'Continue ':'Edit ')+name} onClick={()=>{if(session.status==='open')resume(entry,false);else edit(entry);}}>{session.status==='open'?'Continue':'Edit'}</button><button type="button" disabled={busy} aria-label={'Delete '+name} onClick={()=>setAsking(true)}>Delete</button></div>}</div>}</li>;})}</ul>
   <div className="wellness-actions">{newest.length>limit&&<button type="button" className="wellness-quiet" onClick={()=>setLimit(limit+10)}>Show more</button>}{newest.length<=limit&&<button type="button" className="wellness-quiet" aria-disabled={looking||undefined} onClick={()=>{if(!looking){setLimit(limit+10);older();}}}>{looking?'Looking…':'Older workouts'}</button>}</div></section>;
