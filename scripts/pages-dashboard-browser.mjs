@@ -308,7 +308,7 @@ export async function browserDashboard(f,cookie,{productivity=false,briefing=fal
    return;
   }
   if(productivity){
-   await until(verified);await until(()=>b.run('location.pathname==="/planner"&&document.title==="TH - Tasks and Goals"&&!!document.querySelector(".pcc-productivity")'));assert.equal(apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length,0,'direct planner must not mount Overview');
+   await until(verified);await until(()=>b.run('location.pathname==="/planner"&&document.title==="TH - Tasks and Goals"&&!!document.querySelector(".pcc-productivity")'));const dueReads=()=>apiReads.filter(path=>path==='/api/v1/productivity/getDailyPriorities').length;await until(()=>dueReads()>0);await quiet();assert.equal(dueReads(),1,'a page opened directly asks once for what is due');assert.equal(await b.run('document.querySelector(".home-overview")===null'),true,'direct planner must not mount Overview');
    const section="document.querySelector('section[aria-label=\"Productivity\"]')";
    const lit=JSON.stringify;
    // An icon button is found by its tooltip, a worded one by its words.
