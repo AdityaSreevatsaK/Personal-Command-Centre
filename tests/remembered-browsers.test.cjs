@@ -144,6 +144,26 @@ test('a remembered computer cannot see or manage access, and creating a link nee
  a.equal((await old.list()).recent,false);const refused=await old.write('/api/v1/access/create',{name:'Late'});a.equal(refused.status,403);a.equal((await refused.json()).error.code,'STEP_UP_REQUIRED');
  a.equal((await old.write('/api/v1/access/cancel',{id})).status,200,'cancelling never waits');
 });
+test('dismissing removes an ended computer for good, and never one that can still be used',async t=>{
+ const f=await fixture(t),owner=f.browser();await owner.signIn();
+ const dismiss=(id,who=owner)=>who.write('/api/v1/access/dismiss',{id}).then(r=>r.status),names=async()=>(await owner.list()).computers.map(c=>c.name).sort();
+ const other=await f.browser().setUp(await owner.link('Other')),otherId=f.row().id,b=await f.browser().setUp(await owner.link('Own')),{id}=f.row(),link=await owner.link('Waiting'),waiting=f.row().id;
+ // In use or waiting: refused, with nothing changed. A remembered computer may not dismiss at all.
+ const before=JSON.stringify(f.db.prepare('SELECT * FROM auth_remembered_browser').all());
+ a.deepEqual([await dismiss(id),await dismiss(waiting),await dismiss(id,b),await dismiss('nope')],[409,409,403,400]);
+ a.equal(JSON.stringify(f.db.prepare('SELECT * FROM auth_remembered_browser').all()),before);a.ok(await b.me());
+ // Its access ran out by time while a session it opened is still live.
+ f.db.prepare('UPDATE auth_remembered_browser SET rotated_at=?,expires_at=? WHERE id=?').run(Date.now()-HOUR,Date.now()-1000,id);
+ const copy=b.copy();a.ok(await b.me());a.equal((await owner.list()).computers.find(c=>c.id===id).reason,'expired');
+ // The answer is lost, and the same press is sent again.
+ f.lose(/DELETE FROM auth_remembered_browser AS b/);a.equal(await dismiss(id),503);f.lose(null);a.equal(await dismiss(id),200);
+ a.deepEqual(await names(),['Other','Waiting']);a.equal(await b.me(),null);a.equal((await copy.forgetSession().visit('/')).status,403);
+ // A link that ran out, and access that was cancelled.
+ f.db.prepare('UPDATE auth_remembered_browser SET created_at=created_at-?,link_expires_at=link_expires_at-? WHERE id=?').run(HOUR,HOUR,waiting);a.equal(await dismiss(waiting),200);
+ const late=f.browser();await late.open(link);a.equal((await late.press()).status,410);
+ a.deepEqual(await names(),['Other']);a.ok(await other.me(),'another computer is untouched');a.equal(f.sessions(),1);
+ await owner.write('/api/v1/access/cancel',{id:otherId});a.equal(await dismiss(otherId),200);a.deepEqual(await names(),[]);a.equal(await other.me(),null);a.ok(await owner.me());
+});
 test('a name lookup without an answer is no answer, and a name that cannot be opened is only left out',async t=>{
  const f=await fixture(t),owner=f.browser();await owner.signIn();const b=await f.browser().setUp(await owner.link()),named=await b.me();
  // A 200 without the name would read as another session, and the page would close with unsaved text.

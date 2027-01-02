@@ -1,8 +1,8 @@
 import {ownerDisplayName} from './owner-presentation';
 // The owner's list of other computers that may open the app. One decoder, so the Worker and
 // the browser agree on the reply. Ids travel in bodies only, never in an address.
-export const ACCESS_PATH='/api/v1/access',ACCESS_CREATE_PATH=ACCESS_PATH+'/create',ACCESS_CANCEL_PATH=ACCESS_PATH+'/cancel';
-export const isAccessPath=(path:string)=>path===ACCESS_PATH||path===ACCESS_CREATE_PATH||path===ACCESS_CANCEL_PATH;
+export const ACCESS_PATH='/api/v1/access',ACCESS_CREATE_PATH=ACCESS_PATH+'/create',ACCESS_CANCEL_PATH=ACCESS_PATH+'/cancel',ACCESS_DISMISS_PATH=ACCESS_PATH+'/dismiss';
+export const isAccessPath=(path:string)=>path===ACCESS_PATH||path===ACCESS_CREATE_PATH||path===ACCESS_CANCEL_PATH||path===ACCESS_DISMISS_PATH;
 export type ComputerEnd='owner'|'signed-out'|'copied'|'unused'|'expired';
 export type Computer=Readonly<{id:string;name:string|null;state:'waiting'|'active'|'ended';reason:ComputerEnd|null;createdAtMs:number;lastUsedAtMs:number|null;expiresAtMs:number}>;
 // `recent`: this sign-in is new enough to create a link.
