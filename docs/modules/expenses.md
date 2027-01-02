@@ -109,7 +109,7 @@ Expenses can be read from a copy on the device, and added, edited and deleted. T
 
 ### Going back to an earlier release
 
-**From a release with quantities to `c3f3cfb5`** the same holds for `v: 3` as below for `v: 2`. Checked with that code: it shows a month with a quantity as one that can't be opened, adds nothing to it and drops nothing from it, also over an open page. That is the whole month, not only the expense. A change that waits with a quantity is marked, so it is neither sent without it nor removed at the sign-out there. Months without a quantity and the lists go on working.
+**From a release with quantities (`40bbe6e5` or later) to `9694f58b` or `c3f3cfb5`**, which have the same Expenses code, the same holds for `v: 3` as below for `v: 2`. Checked with the code of `c3f3cfb5`: it shows a month with a quantity as one that can't be opened, adds nothing to it and drops nothing from it, also over an open page. That is the whole month, not only the expense. A change that waits with a quantity is marked, so it is neither sent without it nor removed at the sign-out there. Months without a quantity and the lists go on working.
 
 Checked with the code of `80730101` over the same database and the same device:
 
