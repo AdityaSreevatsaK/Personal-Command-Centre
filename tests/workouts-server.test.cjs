@@ -592,6 +592,44 @@ test('a file with changes to exercises that is wrong names its place, changes no
   a.deepEqual([waitingChanges,refused.status,refused.error.place],[{id,wrong:{place,field}},400,place],place+' '+field);a.ok(!JSON.stringify([waitingChanges,refused]).includes(secret));a.equal(f.stored(TABLES),kept);
  }
 });
+// Lines of an exercise in the workouts of the week. "Sample hop" is twice in the first one, and its main part ends with a circuit.
+// The third workout is the one for every day, which the week does not plan.
+const hop=(sets,section)=>line(sets,{exerciseId:uuid(102),name:'Sample hop',...setting(section)}),tug=line(3,{exerciseId:uuid(103),name:'Sample tug',load:'weight',target:target(3,4000),...setting('main'),restS:25,note:'Own note'});
+const lined=()=>({templates:[{...template('t1','Sample A'),lines:[hop(1,'warm-up'),hop(3,'main'),{...timed('c1'),section:'main'},{...timed('c1'),section:'main'},line(1,setting('stretch'))],circuits:[circuit]},{...template('t2','Sample B'),lines:[hop(1,'warm-up'),tug]},{...template('t3','Sample daily'),lines:[hop(1,'warm-up'),hop(1,'main')]}],week:['t1','t2',null,'t1',null,null,'rest'],buildUp:null});
+const edits=()=>changesFile({setsOf:'Sample hop',section:'warm-up',sets:2},{remove:'sample HOP',section:'warm-up',beside:'main'},{setsOf:'Sample hop',section:'main',sets:2},{add:'Sample tug',section:'main',target:{sets:2,low:6,high:8}});
+async function lining(t,plan=lined()){
+ const f=await fixture(t),id=uuid(5);for(const [n,name] of [[101,'Sample move'],[102,'Sample hop'],[103,'Sample tug']])await f.save('save-exercise',{id:uuid(n),data:exercise(name)});
+ a.equal(await f.save('save-plan',{plan}),200);await f.save('save-daily',{mark:{templateId:'t3',minutes:15}});
+ return {f,id,take:()=>f.put({command:'import-waiting-changes',profileId:f.one,id})};
+}
+test('lines that a changes file adds, removes or counts anew reach each workout of the week once, and no circuit or daily workout',async t=>{
+ const {f,id,take}=await lining(t),kept=()=>JSON.stringify(f.db.prepare('SELECT * FROM wellness_workout ORDER BY kind,id').all()),{templates:[one,two,daily]}=lined();
+ await f.save('save-session',{id:uuid(1),data:session('2026-03-04',[set('open')],{status:'open'},{exerciseId:uuid(102),name:'Sample hop'})});const sessions=()=>JSON.stringify(f.db.prepare("SELECT * FROM wellness_workout WHERE kind IN ('workout-session','workout-daily')").all()),others=sessions();
+ a.equal((await f.put({command:'raise-workout-plan',profileId:f.one,plan:lined(),refused:[],expected:1,stepExpected:0})).status,200);
+ const {counts}=await leave(f,edits(),{id});a.deepEqual([counts.renamed,counts.added,counts.removed,counts.sets],[0,1,1,2]);a.equal((await take()).status,200);
+ const wanted=[{...one,lines:[hop(2,'main'),one.lines[2],one.lines[3],{...tug,target:{sets:2,low:6,high:8,loadG:4000},note:''},one.lines[4]]},{...two,lines:[hop(2,'warm-up'),tug]},daily],after=await f.base();
+ a.deepEqual([after.plan.data.templates,after.plan.revision,after.step.back.planRevision],[wanted,3,3]);a.equal(sessions(),others);
+ const before=kept();await leave(f,edits(),{id});a.equal((await take()).status,200);a.equal(kept(),before,'the same file once more');
+ a.equal((await f.put({command:'restore-workout-plan',profileId:f.one,expected:3,stepExpected:2})).status,200);a.deepEqual((await f.base()).plan.data.templates,wanted,'the way back has the same changes');
+});
+test('an added line stays out of a workout that has the exercise in unless, also the second time and beside a remove',async t=>{
+ const {f,id,take}=await lining(t),[,remove,,add]=edits().changes,{templates:[one,two,daily]}=lined(),put=changes=>leave(f,changesFile(...changes),{id}),rest=exercise('Sample rest');await f.save('save-exercise',{id:uuid(104),data:rest});
+ const held={add:'Sample rest',section:'main',target:{sets:2,low:6,high:8},unless:'sample TUG'},file=[remove,held],own=line(2,{exerciseId:uuid(104),name:'Sample rest',unit:rest.unit,side:rest.side,load:rest.load,pace:rest.pace,restS:rest.restS,target:{...held.target,loadG:rest.target.loadG},...setting('main')});
+ await put(file);a.equal((await take()).status,200);const after=await f.base();a.deepEqual(after.plan.data.templates,[{...one,lines:[...one.lines.slice(1,4),own,one.lines[4]]},two,daily]);
+ await put(file);a.equal((await take()).status,200);a.deepEqual((await f.base()).plan,after.plan,'the same file once more');
+ for(const [changes,at] of [[[{...held,unless:'Nobody'}],1],[[{...held,unless:'sample  REST'}],1],[[{...held,unless:null}],1],[[held,add],1],[[{rename:'Sample tug',to:'Sample pull'},held],2]]){
+  const text=JSON.stringify({changes});f.db.prepare('INSERT OR REPLACE INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.one,id,Buffer.byteLength(text),text);
+  a.deepEqual([(await f.base()).waitingChanges,(await take()).status],[{id,wrong:{place:'change '+at,field:'unless'}},400]);
+ }
+});
+test('a changes file whose lines do not fit, or contradict each other, changes nothing',async t=>{
+ const full=lined();full.templates[0]={...template('t1','Sample A'),lines:Array.from({length:24},()=>line())};
+ const {f,id,take}=await lining(t,full),[sets,remove,,add]=edits().changes;
+ for(const [changes,place,field] of [[[sets,add],'change 2','add'],[[{...add,add:'Nobody'}],'change 1','add'],[[{...add,target:{...add.target,loadG:null}}],'change 1','target'],[[{...remove,beside:'warm-up'}],'change 1','beside'],[[sets,{...sets,sets:3}],'change 2','setsOf'],[[sets,{rename:'Sample hop',to:'Sample skip'}],'change 1','setsOf']]){
+  const file=JSON.stringify({changes});f.db.prepare('INSERT OR REPLACE INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.one,id,Buffer.byteLength(file),file);
+  const kept=f.stored(TABLES),{waitingChanges}=await f.base(),refused=await take();a.deepEqual([waitingChanges,refused.status,f.stored(TABLES)],[{id,wrong:{place,field}},400,kept],place+' '+field);
+ }
+});
 test('the mark for every day is kept beside the plan, and what was done under an old one stays an extra',async t=>{
  const f=await fixture(t),mark=(templateId,minutes,expected,profileId=f.one)=>f.save('save-daily',{mark:templateId&&{templateId,minutes}},expected,profileId);
  await f.save('save-plan',{plan:plan()});const row=()=>JSON.stringify(f.db.prepare("SELECT * FROM wellness_workout WHERE kind='workout-plan'").all()),before=row();

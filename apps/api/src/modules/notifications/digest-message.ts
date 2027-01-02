@@ -42,13 +42,13 @@ function lateText(due:string,now:number):string|null{
 const mailTitle=(title:string)=>plainTitle(title).replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]+/gu,' ');
 const row=({item}:DigestEntry,now:number):Row=>({when:whenText(Date.parse(item.due),now),title:mailTitle(item.title),late:lateText(item.due,now),labels:[...(item.priority==='high'?['High priority']:[]),...(item.kind==='goal'?['Goal']:[])]});
 
-const TITLE='What\'s due',FOOTER='Times are in India Standard Time (IST).';
+const TITLE='What\'s due';
 const todayText=(now:number)=>inIndia(now,{weekday:'long'})+', '+inIndia(now,{day:'numeric',month:'long',year:'numeric'});
 const moreText=(more:number)=>'And '+more+' more.';
 
 function plainBody(sections:readonly Section[],more:number,now:number):string{
  const line=({when,title,late,labels}:Row)=>{const notes=[...(late?[late]:[]),...labels];return '- '+when+': '+title+(notes.length?' ('+notes.join(', ')+')':'');};
- return [todayText(now),...sections.flatMap(({group,rows})=>['',group.toUpperCase(),...rows.map(line)]),...(more>0?['',moreText(more)]:[]),'',FOOTER].join('\r\n');
+ return [todayText(now),...sections.flatMap(({group,rows})=>['',group.toUpperCase(),...rows.map(line)]),...(more>0?['',moreText(more)]:[])].join('\r\n');
 }
 
 // Inline styles only, because Gmail may drop a style sheet. Nothing is loaded from elsewhere.
@@ -65,11 +65,10 @@ function htmlRow({when,title,late,labels}:Row,group:DigestGroup,column:number):s
 const htmlSection=({group,rows}:Section,column:number)=>'<h2 style="margin:24px 0 6px;color:'+(group==='Overdue'?RED:INK)+';font:600 17px/24px '+FONT+'">'+group+'</h2>'
  +TABLE+' style="border-top:1px solid #e3e5e8">'+rows.map(x=>htmlRow(x,group,column)).join('')+'</table>';
 function htmlBody(sections:readonly Section[],more:number,now:number,column:number):string{
- const small=(text:string)=>'<p style="margin:24px 0 0;color:'+QUIET+';font:13px/20px '+FONT+'">'+text+'</p>';
  return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escapeHtml(TITLE)+'</title></head><body style="margin:0;padding:0;background:#ffffff">'
   +TABLE+' bgcolor="#ffffff"><tr><td align="center" style="padding:8px 0 16px">'+TABLE+' style="max-width:600px"><tr><td align="left">'
   +'<h1 style="margin:0;color:'+INK+';font:600 20px/28px '+FONT+'">'+todayText(now)+'</h1>'
-  +sections.map(x=>htmlSection(x,column)).join('')+(more>0?small(moreText(more)):'')+small(FOOTER)
+  +sections.map(x=>htmlSection(x,column)).join('')+(more>0?'<p style="margin:24px 0 0;color:'+QUIET+';font:13px/20px '+FONT+'">'+moreText(more)+'</p>':'')
   +'</td></tr></table></td></tr></table></body></html>';
 }
 

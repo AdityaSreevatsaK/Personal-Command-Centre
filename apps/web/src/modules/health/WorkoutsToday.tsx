@@ -11,6 +11,7 @@ import type {Keeper} from './workout-keeper';
 import {lineOf} from './workout-library';
 import {kcalText,workoutKcal,type Body} from './workout-energy';
 import {minutesOf,sessionChips,shortSets} from './workout-lines';
+import {dueToday,insteadText,movedText} from './workout-missed';
 import {completeSession,extraOn,longDate,plannedTemplate,plural,sameNameDays,sessionStatus,shortDate,STATUS,templateSets} from './workout-model';
 import {createPress} from './workout-press';
 import {otherDay,type OtherCard} from './workout-tile';
@@ -37,7 +38,7 @@ function Hero({at,face:{state,title,chips,lines=[]},day,today}:{at:React.Ref<HTM
 // `day` is the one that is shown. The faces are always those of today.
 function useFaces({day:shownDay,data,body,begun,back,start,resume,deleting,see,newWorkout,...marking}:OpenActions&Editing&Begun&{day:string;data:WorkoutsData;body:Body|null;newWorkout:()=>void}){
  const mark=useMarking(data,marking),{adding,removing}=mark,busy=adding!==null||marking.starting!==null,{plan,library,sessions,today,extras}=data,[press]=useState(createPress),{once}=press;
- const here=sessions.filter(x=>x.data.date===today),template=plannedTemplate(plan,today,data.grows),extra=extraOn(plan,extras,today,data.grows),beside=(session:Session)=>isExtra(extras,plan,session);
+ const here=sessions.filter(x=>x.data.date===today),{template,moved}=dueToday(data),extra=extraOn(plan,extras,today,data.grows),beside=(session:Session)=>isExtra(extras,plan,session);
  const main=(label:string,act:()=>void,more:React.ButtonHTMLAttributes<HTMLButtonElement>={})=><button type="button" className="wellness-primary" {...more} onClick={once(act)}>{label}</button>;
  const kcalOf=(template:Template)=>{const session=completeSession(template,today,library,usualMinutes(extras,template.id));return workoutKcal(session,body,usualMinutesOn(extras,session));};
  // The workout for every day has round buttons beside its name instead.
@@ -59,7 +60,7 @@ function useFaces({day:shownDay,data,body,begun,back,start,resume,deleting,see,n
   // The card of the workout for every day says how many exercises it has below them.
   const own=isExtra(extras,plan,{templateId:template.id,date:today}),face={key:'plan '+template.id,title:template.name,chips:[minutesOf(template,extras)+' min',...(own?[]:[plural(template.lines.length,'exercise')]),...(kcal===null?[]:[kcalText(kcal)])],lines:template.lines,circuits:template.circuits};
   if(own)return {...face,saving,quick:<><DoButton to="play" label={(starting?'Starting ':'Start ')+template.name} disabled={busy} onClick={once(begin)}/>{whole&&<DoButton to="tick" label={saving?'Saving '+template.name:markLabel(template)} waiting={saving} disabled={busy} onClick={once(done)}/>}</>};
-  return {...face,bar:<>{main(starting?'Starting…':'Start',begin,{'aria-disabled':busy||undefined})}{whole&&<button type="button" className="wk-go-done" aria-label={saving?'Saving…':markLabel(template)} aria-disabled={busy||undefined} onClick={once(done)}>{saving?'Saving…':<><Tick/>Done</>}</button>}</>};
+  return {...face,...(moved&&{state:movedText(moved)}),bar:<>{main(starting?'Starting…':'Start',begin,{'aria-disabled':busy||undefined})}{whole&&<button type="button" className="wk-go-done" aria-label={saving?'Saving…':markLabel(template)} aria-disabled={busy||undefined} onClick={once(done)}>{saving?'Saving…':<><Tick/>Done</>}</button>}</>};
  };
  const day=():Face=>{
   if(template)return toDo(template);
@@ -72,7 +73,7 @@ function useFaces({day:shownDay,data,body,begun,back,start,resume,deleting,see,n
  const shown=useRef(keys);useEffect(()=>{if(shown.current!==keys){shown.current=keys;press.drawn();}});
  // The bar changes with the day that is shown, so the second tap of a thumb on “Back to today” never starts a workout.
  const guard=(event:React.MouseEvent)=>{if(press.early(event)){event.preventDefault();event.stopPropagation();}};
- return {mark,once,guard,kcalOf,face,daily,others:[...others,...more],ongoing:here.some(({data:session})=>session.status==='open'&&!beside(session))||begun.some(keeper=>!beside(keeper.getSnapshot().data!)),extra};
+ return {mark,once,guard,kcalOf,face,daily,others:[...others,...more],light:moved&&face.key==='plan '+template?.id?<button type="button" className="wellness-quiet wk-other" aria-disabled={busy||undefined} onClick={once(()=>{if(!busy)void start(moved.light,today);})}>{insteadText(moved)}</button>:null,ongoing:here.some(({data:session})=>session.status==='open'&&!beside(session))||begun.some(keeper=>!beside(keeper.getSnapshot().data!)),extra};
 }
 function Stairs({climbs,still}:{climbs:Keeper<number>;still:()=>boolean}){
  const {data,phase}=climbs.getSnapshot(),count=data??0,change=(by:number)=>{if(still())climbs.change(count+by,600);};
@@ -100,7 +101,7 @@ function facesOn({data,day,kcalOf,open}:{data:WorkoutsData;day:string;kcalOf:(te
 export function WorkoutsToday({climbs,client,write,fresh,discard,notices,...own}:Props){
  const {data,profileId,still,start}=own,{plan,sessions,today}=data,[picked,setPicked]=useState<Readonly<{day:string;on:string}>|null>(null),[choosing,setChoosing]=useState(false);
  // A chosen day only holds while today is the day it was chosen on. After midnight the page starts with today again.
- const day=picked?.on===today?picked.day:today,{mark,once,guard,kcalOf,face,daily,others,ongoing,extra}=useFaces({...own,day}),open=({id,data:{name,date}}:Saved<Session>)=><button type="button" aria-label={'Open '+name+', '+longDate(date)} onClick={once(()=>own.see(id))}>Open</button>;
+ const day=picked?.on===today?picked.day:today,{mark,once,guard,kcalOf,face,daily,others,light,ongoing,extra}=useFaces({...own,day}),open=({id,data:{name,date}}:Saved<Session>)=><button type="button" aria-label={'Open '+name+', '+longDate(date)} onClick={once(()=>own.see(id))}>Open</button>;
  const other=day===today?null:facesOn({data,day,kcalOf,open}),shown=other?.face??face,unfinished=sessions.filter(x=>x.data.status==='open'&&(other?x.data.date===day&&day<today:x.data.date<today)),templates=(plan?.templates??[]).filter(({id})=>id!==extra?.id),free=face.key==='rest'||face.key==='free';
  // The pressed button is gone then, so the focus moves to the top, where today stands again.
  const back=()=>{setPicked(null);mark.box.current?.focus();};
@@ -111,7 +112,7 @@ export function WorkoutsToday({climbs,client,write,fresh,discard,notices,...own}
    {other.face.lines&&<Tiles key={'tiles '+other.face.key} lines={other.face.lines} circuits={other.face.circuits??[]} data={data} {...(other.face.session?{session:other.face.session}:{})}/>}
    {other.others.length>0&&<section className="wellness-panel" aria-label="Also on this day"><h4>Also on this day</h4><ul className="wk-plain">{other.others.map(entry=><li key={entry.id} className="wk-saved"><div><strong>{entry.data.name}</strong><small>{sessionChips(entry.data).join(' · ')}</small></div><div className="wellness-actions">{open(entry)}</div></li>)}</ul></section>}
    <div className="wk-go" key={'bar '+day} onClickCapture={guard}><button type="button" className="wellness-primary" onClick={once(back)}>Back to today</button>{other.face.bar}</div></>
-  :<>{daily&&<DailyCard at={mark.card} face={daily} data={data}/>}
+  :<>{light}{daily&&<DailyCard at={mark.card} face={daily} data={data}/>}
    {free&&<Chooser templates={templates} week={plan?.week??[]} date={today} start={start}/>}
    {face.lines&&face.lines.length>0&&<Tiles key={'tiles '+face.key} lines={face.lines} circuits={face.circuits??[]} data={data} {...(face.session?{session:face.session}:{})}/>}
    {others.length>0&&<section className="wellness-panel" aria-label="Also today"><h4>Also today</h4><ul className="wk-plain">{others.map(({key,title,chips,quick,bar})=><li key={key} className="wk-saved"><div><strong>{title}</strong><small>{chips.join(' · ')}</small></div><div className="wellness-actions">{quick}{bar}</div></li>)}</ul></section>}

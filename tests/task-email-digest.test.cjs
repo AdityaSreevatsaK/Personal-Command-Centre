@@ -62,7 +62,7 @@ function parts(message){
  };
  return {head,plain:read(plain,'plain'),html:read(html,'html')};
 }
-const today=['Tuesday, 5 January 2027',''],footer=['','Times are in India Standard Time (IST).'];
+const today=['Tuesday, 5 January 2027',''];
 const body=message=>parts(message).plain;
 
 test('open tasks and goals of every priority are grouped by the day in India, up to seven days ahead, over TLS to the configured address',async t=>{
@@ -88,12 +88,12 @@ test('open tasks and goals of every priority are grouped by the day in India, up
   'OVERDUE','- Yesterday: Yesterday, no time (1 day overdue)','- Today · 12:00 AM: First minute today','',
   'TODAY','- Today · 11:59 PM: Last minute today (High priority, Goal)','',
   'TOMORROW','- Tomorrow · 12:00 AM: First minute tomorrow \u0ca8\u0cae (High priority)','- Tomorrow: Tomorrow, high (High priority)','- Tomorrow: Tomorrow, normal','',
-  'NEXT 7 DAYS','- Thu, 7 Jan · 12:00 AM: First minute of day two (Goal)','- Tue, 12 Jan: Last minute of day seven',...footer].join('\r\n'));
+  'NEXT 7 DAYS','- Thu, 7 Jan · 12:00 AM: First minute of day two (Goal)','- Tue, 12 Jan: Last minute of day seven'].join('\r\n'));
  // The HTML has the same headings, and the same items with the due time before the title.
  a.deepEqual(html.match(/(?<=<h2[^>]*>)[^<]+/g),['Overdue','Today','Tomorrow','Next 7 days']);
  const words=html.replace(/&nbsp;/g,' ').replace(/<[^>]+>/g,'|').replace(/\|+/g,'|');let at=0;
  for(const x of ['|Yesterday|Yesterday, no time|1 day overdue|','|Today · 12:00 AM|First minute today|','|Today · 11:59 PM|Last minute today|High priority   Goal|','|Tomorrow · 12:00 AM|First minute tomorrow \u0ca8\u0cae|High priority|','|Tue, 12 Jan|Last minute of day seven|']){const found=words.indexOf(x,at);a.ok(found>=0,x);at=found;}
- a.equal(words.match(/IST/g).length,1);
+ a.doesNotMatch(plain+words,/IST|India/);
 });
 test('something due only on the last of the seven days is enough for an email, a later day is not',async t=>{
  const f=fixture(t),server=mailServer();f.task('Day eight, first minute','2027-01-12T18:30:00.000Z');
@@ -101,7 +101,7 @@ test('something due only on the last of the seven days is enough for an email, a
  f.task('Day seven, last minute','2027-01-12T18:29:59.999Z',{kind:'goal',priority:'low'});
  for(let i=0;i<2;i++)a.deepEqual(await f.call(server),[204,'']);
  a.deepEqual([server.messages.length,f.slots()],[1,['2027-01-05-07']]);
- a.equal(body(server.messages[0]),[...today,'NEXT 7 DAYS','- Tue, 12 Jan: Day seven, last minute (Goal)',...footer].join('\r\n'));
+ a.equal(body(server.messages[0]),[...today,'NEXT 7 DAYS','- Tue, 12 Jan: Day seven, last minute (Goal)'].join('\r\n'));
 });
 test('times use the 12-hour clock and the day in India, over noon, midnight and a new year',async t=>{
  const f=fixture(t),server=mailServer();
@@ -116,7 +116,7 @@ test('a title stays text: within its own line, no HTML, and without its formatti
  a.deepEqual(await f.call(server),[204,'']);
  const {head,plain,html}=parts(server.messages[0]),clean='Call the desk Subject: other . Bcc: <x@example.test>  reversed <b onclick="x">\'&amp;</b>';
  a.deepEqual(head.match(/^[\w-]+(?=:)/gm),['From','To','Subject','Date','Message-ID','MIME-Version','Content-Type','Auto-Submitted']);
- a.equal(plain,[...today,'TODAY','- Today · 5:30 PM: '+clean,...footer].join('\r\n'));
+ a.equal(plain,[...today,'TODAY','- Today · 5:30 PM: '+clean].join('\r\n'));
  a.ok(html.includes('>Call the desk Subject: other . Bcc: &lt;x@example.test&gt;  reversed &lt;b onclick=&#34;x&#34;&gt;&#39;&amp;amp;&lt;/b&gt;<'));
  a.doesNotMatch(html,/<(?:script|img|a|link|b onclick)\b|url\(|https?:/);
 });
@@ -138,7 +138,7 @@ test('at most 50 are listed, the rest are only counted, and a sealed one among t
  f.db.exec("UPDATE tx_source SET payload=json_set(payload,'$.sealed','damaged') WHERE id='item-51'");
  a.deepEqual(await f.call(server,{key}),[204,'']);
  const lines=body(server.messages[0]).split('\r\n');
- a.equal(lines.filter(x=>x.startsWith('- ')).length,50);a.ok(lines.includes('TODAY'));a.match(lines.at(-5),/: Item 49 \(.*Goal\)$/);a.equal(lines.at(-3),'And 2 more.');
+ a.equal(lines.filter(x=>x.startsWith('- ')).length,50);a.ok(lines.includes('TODAY'));a.match(lines.at(-3),/: Item 49 \(.*Goal\)$/);a.equal(lines.at(-1),'And 2 more.');
 });
 test('the longest possible email stays below the size where Gmail cuts it',async t=>{
  const f=fixture(t),server=mailServer();

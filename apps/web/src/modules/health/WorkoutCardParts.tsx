@@ -18,11 +18,11 @@ const line=(facts:readonly string[])=>facts.map(fact=>fact.replaceAll(' ','\u00a
 const KINDS={home:'Home workout',daily:'Every day'} as const;
 const SIGNS={home:'M4 11.2 12 4.5l8 6.7M6.2 9.6V19h11.6V9.6M10 19v-5h4v5',daily:'M5 11.5a7 7 0 0 1 12.2-4.2L19 9M19 5v4h-4M19 12.5a7 7 0 0 1-12.2 4.2L5 15M5 19v-4h4'} as const;
 const Sign=({of}:{of:keyof typeof SIGNS})=><span className="wk-card-sign" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={SIGNS[of]}/></svg></span>;
-type PartProps=Readonly<{at?:React.Ref<HTMLDivElement>;of:keyof typeof SIGNS;name:ReactNode;kind:MarkName;facts:readonly string[];news?:string|undefined;onClickCapture?:React.MouseEventHandler;children?:ReactNode}>;
-function Part({at,of,name,kind,facts,news,onClickCapture,children}:PartProps){
+type PartProps=Readonly<{at?:React.Ref<HTMLDivElement>;of:keyof typeof SIGNS;name:ReactNode;kind:MarkName;facts:readonly string[];news?:string|undefined;onClickCapture?:React.MouseEventHandler;children?:ReactNode;below?:ReactNode}>;
+function Part({at,of,name,kind,facts,news,onClickCapture,children,below}:PartProps){
  const title=useId();
  // As a named group its buttons carry no snow either.
- return <div ref={at} tabIndex={-1} className="wk-card-part" data-of={of} role="group" aria-labelledby={title} onClickCapture={onClickCapture}><div className="wk-card-words"><p className="wk-card-kind"><Sign of={of}/>{KINDS[of]}</p><h4 id={title}>{name}</h4><p data-kind={kind}><Shape name={kind} size={18}/><span><span role="status">{news}</span>{!news&&line(facts)}</span></p></div>{children&&<div className="wk-dos">{children}</div>}</div>;
+ return <div ref={at} tabIndex={-1} className="wk-card-part" data-of={of} role="group" aria-labelledby={title} onClickCapture={onClickCapture}><div className="wk-card-words"><p className="wk-card-kind"><Sign of={of}/>{KINDS[of]}</p><h4 id={title}>{name}</h4><p data-kind={kind}><Shape name={kind} size={18}/><span><span role="status">{news}</span>{!news&&line(facts)}</span></p></div>{children&&<div className="wk-dos">{children}</div>}{below}</div>;
 }
 export type OtherDay=Readonly<{date:string;home:OtherCard;extra:OtherCard|null}>;
 // Only what was saved can be opened. Everything else about another day is on the Week tab.

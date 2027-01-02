@@ -112,7 +112,7 @@ function movement(v:Record<string,unknown>):Movement|null{
  const counted=counting(v);
  return counted&&validExerciseId(v.exerciseId)&&text(v.name,1,NAME)?{exerciseId:v.exerciseId,name:v.name,...counted}:null;
 }
-function decodeTarget(v:unknown):Target|null{
+export function decodeTarget(v:unknown):Target|null{
  return exact(v,['sets','low','high','loadG'])&&whole(v.sets,1,WORKOUT_LIMITS.targetSets)&&whole(v.low,1,WORKOUT_LIMITS.amount)&&whole(v.high,v.low,WORKOUT_LIMITS.amount)&&load(v.loadG)?Object.freeze({sets:v.sets,low:v.low,high:v.high,loadG:v.loadG}):null;
 }
 const rest=(v:unknown):v is number|null=>v===null||whole(v,0,WORKOUT_LIMITS.restS);
@@ -140,6 +140,13 @@ function decodeCircuit(v:unknown):Circuit|null{
 function decodeCircuits(v:unknown):readonly Circuit[]|null{
  const circuits=list(v,WORKOUT_LIMITS.circuits,decodeCircuit);
  return circuits&&new Set(circuits.map(circuit=>circuit.id)).size===circuits.length?circuits:null;
+}
+// A line behind the last one of its own part or of an earlier one, and never inside a circuit.
+export function placed(lines:readonly PlanLine[],line:PlanLine):readonly PlanLine[]{
+ const order=(section:Section)=>SECTION_KEYS.indexOf(section);let at=lines.length;
+ while(at>0&&order(lines[at-1]!.section)>order(line.section))at--;
+ while(at>0&&at<lines.length&&lines[at-1]!.circuit!==null&&lines[at-1]!.circuit===lines[at]!.circuit)at++;
+ return [...lines.slice(0,at),line,...lines.slice(at)];
 }
 type Fault=Readonly<{part:'line'|'circuit';at:number}>;
 // The first place where the lines and circuits of a workout do not fit together.

@@ -132,7 +132,8 @@ export function confirmRest(session:Session):Session{
  return next;
 }
 // A workout as it is on a day: with that day's stage of the build-up, and with the time of the lines that get longer by
-// themselves. Every place that shows or starts a planned workout goes through here. It reads the plan's own workout, so one
+// themselves. Every place that shows or starts a planned workout goes through here, and for today through `dueToday`, which
+// may put a missed workout in its place. It reads the plan's own workout, so one
 // that has been through here already, as on Today, does not get longer twice.
 export const templateOn=(plan:PlanContent,template:Template,date:string,grows:readonly Grow[]):Template=>grownTemplate(resolveTemplate(plan,plan.templates.find(({id})=>id===template.id)??template,date),grows,date);
 export function plannedTemplate(plan:PlanContent|null,date:string,grows:readonly Grow[]=[]):Template|null{

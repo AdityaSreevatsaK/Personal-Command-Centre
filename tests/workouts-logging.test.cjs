@@ -1,6 +1,6 @@
 const test=require('node:test'),a=require('node:assert/strict');
 const {plannedOn,resolveTemplate,setCounts,nextVersions}=require('../.build/apps/api/src/modules/health/workouts');
-const {circuitCourse,finishedWork,logOffered,offeredSets,paceCourse,repsReached,stepAt,turnAt}=require('../.build/apps/web/src/modules/health/workout-course');
+const {circuitCourse,finishedItems,finishedWork,logFinished,logOffered,offeredSets,paceCourse,repsReached,stepAt,turnAt}=require('../.build/apps/web/src/modules/health/workout-course');
 const {createClock,createTimers,soundOf,waterFits}=require('../.build/apps/web/src/modules/health/workout-timer');
 const {createTone,readSettings}=require('../.build/apps/web/src/modules/health/workout-timer-device');
 const {createPress}=require('../.build/apps/web/src/modules/health/workout-press');
@@ -38,6 +38,30 @@ test('the end of an exercise and the end of a rest have their own sounds, whiche
  a.deepEqual(circuit(0,3,30,30,60,30,30),['step','exercise','exercise','rest','exercise','exercise'],'no rest between exercises');
  a.deepEqual(through(()=>timers.rest(60),60),['rest']);a.deepEqual(through(()=>timers.hold(owner,30),3,30),['step','exercise']);a.deepEqual(through(()=>timers.free(60),60),['exercise']);
  a.deepEqual(through(()=>timers.pace(owner,paceCourse({lowerS:3,holdS:1,resetS:0},2)),3,3,1,1,3,1),['step','step','step','step','step','exercise']);
+});
+test('only a stretch of exercise of more than 30 seconds has a mark halfway, and it comes once and never late',()=>{
+ let now=0,heard=[];const timers=createTimers(()=>now,(mark,_,timer,step)=>heard.push([now/1000,soundOf(mark,timer,step)])),owner={item:0,exerciseId:'x',name:'Sample hold',set:0};
+ const begin=start=>{now=0;heard=[];start();},pass=seconds=>{for(let i=0;i<seconds;i++){now+=1000;timers.check();}},halves=()=>heard.filter(([,sound])=>sound==='half').map(([at])=>at);
+ const circuit=workS=>()=>timers.circuit(circuitCourse(model.startSession({...template,circuits:[{...template.circuits[0],workS,restS:40}]},'2026-12-28',1,[]),'c1'));
+ // Three seconds of lead-in come first.
+ begin(()=>timers.hold(owner,30));pass(40);a.deepEqual(halves(),[]);begin(()=>timers.hold(owner,31));pass(40);a.deepEqual(halves(),[19]);begin(()=>timers.hold(owner,40));pass(60);a.deepEqual(heard,[[3,'step'],[23,'half'],[43,'exercise']]);
+ begin(circuit(30));pass(400);a.deepEqual(halves(),[]);begin(circuit(40));pass(400);a.deepEqual(halves(),[23,103,203,283],'each work, and no rest of 40 or 60 seconds');
+ for(const start of [()=>timers.rest(60),()=>timers.free(60),()=>timers.pace(owner,paceCourse({lowerS:3,holdS:40,resetS:0},2))]){begin(start);pass(120);a.deepEqual(halves(),[]);}
+ begin(()=>timers.hold(owner,40));pass(23);timers.pause();pass(50);timers.resume();pass(20);a.deepEqual(halves(),[23],'paused just after it');
+ begin(()=>timers.hold(owner,40));pass(20);timers.pause();pass(50);timers.resume();pass(20);a.deepEqual(halves(),[73],'paused before it');
+ begin(circuit(40));pass(22);now+=1100;timers.skip();pass(39);a.deepEqual(halves(),[],'skipped just then, and the rest after it');
+ begin(circuit(40));pass(10);now+=20000;timers.check();pass(10);a.deepEqual(halves(),[],'the page was hidden over it');
+});
+test('an ended circuit logs what it finished exactly once, also when it was ended early and goes on',()=>{
+ const {session,timers,pass}=running();let data=session,changes=0;const keeper={getSnapshot:()=>({data}),change:next=>{data=next;changes++;}},log=()=>logFinished(timers,keeper),done=()=>setCounts(data).done;
+ pass(35);a.equal(log(),null,'not while it runs');timers.pause();a.equal(log(),null);pass(5);timers.resume();pass(20);timers.end();
+ a.deepEqual([log(),log(),done(),changes],[1,null,1,1]);
+ // What was taken back by the person, or is missing in another version, is not logged again.
+ const before=data;data=session;a.deepEqual([log(),timers.leave().logged,log()],[null,true,null]);data=before;
+ // Early in the second exercise: its set is neither lost nor is the first one added twice.
+ timers.resume();a.equal(log(),null);pass(15);timers.end();a.deepEqual([log(),done()],[1,2]);timers.resume();pass(60);timers.skip();pass(100);
+ a.deepEqual([timers.getSnapshot().ended,log(),log(),done(),changes],[true,1,null,3,3]);
+ const {course,kept,missed}=timers.getSnapshot();a.deepEqual(finishedItems(data,finishedWork(course,kept,missed)).map(({at,sets})=>[at,sets.length]),[[1,1],[2,2]]);a.equal(data.items[1].sets[1].state,'open','the skipped one');
 });
 test('an end that the device holds back sounds late, but not once the next set has begun, and old settings keep working',async t=>{
  // Only what starts and what fades counts here, so every part of the audio is the same stand-in.

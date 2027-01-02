@@ -221,26 +221,33 @@ The script prints the number of `names`. Workouts takes the file in when it or t
 
 ### Leaving changes to exercises
 
-An operator can give exercises a new name, or put another exercise in the place of one in every workout of the plan, without replacing the plan: in the same table and with the same steps 1 to 5 above, with this file in place of `plan.json`. The warning about the readable copy holds here too, and there is no import for it on the page. It needs no migration.
+An operator can give exercises a new name, put another exercise in the place of one in every workout of the plan, or add, remove and recount the lines of an exercise in the workouts of the week, without replacing the plan: in the same table and with the same steps 1 to 5 above, with this file in place of `plan.json`. The warning about the readable copy holds here too, and there is no import for it on the page. It needs no migration.
 
 ```json
 {"changes":[
   {"rename":"Sample pull","to":"Sample row"},
   {"replace":"Sample lift","with":{"name":"Sample reach","muscles":"","equipment":"","unit":"seconds","side":"","load":"body",
     "target":{"sets":1,"low":30,"high":30,"loadG":null},"pace":null,"restS":null,
-    "video":"","level":"easy","how":"","safety":"","progression":""}}]}
+    "video":"","level":"easy","how":"","safety":"","progression":""}},
+  {"add":"Sample hop","section":"main","target":{"sets":2,"low":8,"high":10},"unless":"Sample skip"},
+  {"remove":"Sample tug","section":"warm-up","beside":"main"},
+  {"setsOf":"Sample tug","section":"main","sets":2}]}
 ```
 
 - One to 20 changes. `rename` and `replace` are the name that one exercise in the list of the profile has now, whatever its capitals and spaces. `with` has exactly the fields of an exercise in a plan file.
-- No name may stand in the file twice, so that the same file a second time changes nothing. A `rename` may only repeat its own name to change its capitals or spaces. To swap two names, use two files and a third name.
+- No name of a `rename` or `replace` may stand in the file twice, so that the same file a second time changes nothing. A `rename` may only repeat its own name to change its capitals or spaces. To swap two names, use two files and a third name.
 - `rename` keeps the exercise with its pictures and everything else, and gives the lines of the plan the new name too. The new name must not belong to another exercise.
 - `replace` adds the new exercise and points every line of the old one to it. The line keeps its workout, place, section, circuit, sets and note. Its reps, seconds or climbs, weight, pace and rest come from the new exercise; in a circuit it lasts as long as the circuit says. When the profile already has an exercise of the new name, that one is used as it is, and what the file says of it does not count. The old exercise stays in the list.
+- `add`, `remove` and `setsOf` name an exercise that is in the list, and change only the workouts that a day of the week plans: not the workout for every day, nor one that no day has. `section` and `beside` are `neck`, `warm-up`, `main`, `stairs`, `extra` or `stretch`. An exercise may have one of each, `setsOf` one for each section, and then no `rename` or `replace` in the same file. They count in the order add, remove, sets, whatever their order in the file.
+- `add` gives each workout that has no line of this exercise one at the end of that section, behind a circuit that stands there. It is done like the first line of the exercise outside a circuit in the week, with the same weight, side, pace and rest, or as the exercise itself says when there is none. Only the sets and the amount come from `target`. A workout may have 24 lines; when one has no room, the file is wrong at that `add`.
+- `unless` may be left out of an `add`. It names one other exercise in the list, and a workout that has a line of that one, in any section or circuit, gets no new line. The same file may not add, rename or replace that other exercise; it may remove or recount its lines, because `remove` always leaves one in the workout.
+- `remove` takes the lines of the exercise out of `section` where the same workout has it in `beside` too. `setsOf` gives its lines in `section` that number of sets; a stage of the build-up with sets of its own still counts for the main part. Both leave the lines of a circuit alone, and a workout that has no such line stays as it is.
 
-The script prints the numbers of `renamed` and `replaced`. Workouts takes the file in when it or the card on Wellness is opened, when there is a plan: all of it or nothing, and the row is gone afterwards. Without a plan the file waits, and the page says nothing about it. The week, the build-up and the mark for every day stay, and "Undo" and "Go back" of a harder plan are still offered and keep the changes. A replaced exercise that was tagged as a spare one goes to the exercises that are not offered, which the Plan tab lists. A warm-up line that gets longer goes on doing so with the new exercise, from its own time and from the day the file is taken in. Workouts that were logged, or are open, keep the exercise and the name they were started with; the history of an exercise goes by the exercise, so a new one starts without any. A name that is not in the list, or is there twice, makes the file wrong: it stays, and the page names the place only ("Change 2"). A new name that is there already, without the old one, counts as done.
+The script prints the numbers of `renamed`, `replaced`, `added`, `removed` and `sets`. Workouts takes the file in when it or the card on Wellness is opened, when there is a plan: all of it or nothing, and the row is gone afterwards. Without a plan the file waits, and the page says nothing about it. The week, the build-up and the mark for every day stay, and "Undo" and "Go back" of a harder plan are still offered and keep the changes. A replaced exercise that was tagged as a spare one goes to the exercises that are not offered, which the Plan tab lists. A warm-up line that gets longer goes on doing so with the new exercise, from its own time and from the day the file is taken in. Workouts that were logged, or are open, keep the exercise and the name they were started with; the history of an exercise goes by the exercise, so a new one starts without any. A name that is not in the list, or is there twice, makes the file wrong: it stays, and the page names the place only ("Change 2"). A new name that is there already, without the old one, counts as done.
 
 Pictures wait under a name. Let those for the old name be taken in before it changes, and leave those for a new exercise before or after, as below.
 
-**Going back to a release without this.** The plan and the exercises are ordinary ones there and keep the changes. A file that still waits is shown there as a plan that is wrong, so it must be removed before a rollback, after approval; nothing else has to be done. A page that was open during the update may need one reload.
+**Going back to a release without this.** The plan and the exercises are ordinary ones there and keep the changes. A file that still waits is shown there as a plan that is wrong, and a release that knows only `rename` and `replace` shows a file with `add`, `remove` or `setsOf` as changes that cannot be used; neither takes anything in. So it must be removed before a rollback, after approval; nothing else has to be done. A page that was open during the update may need one reload.
 
 ### Leaving pictures for a profile
 
@@ -472,7 +479,7 @@ On since 1 January 2027: 0020 is applied, and the first real email arrived that 
 
 A call for an email that is already claimed ends at once. Otherwise, before it lists them, the call checks yesterday's steps and may add one to-do for them; see [the steps to-do](../modules/productivity.md#steps-to-do). If that check fails, the email is sent without it. Nothing about it is logged or returned, so the public run log cannot show it. The reply does not change either.
 
-The email holds the same list as HTML and as plain text ([digest-message.ts](../../apps/api/src/modules/notifications/digest-message.ts)). The day's date is at the top, and each group has a heading. Each item starts with when it is due: the day and, if it has one, the time on the 12-hour clock. Then come the title and, where they apply, how many days it is overdue, High priority and Goal. In the HTML the due time stands to the left of the title, or above it on a phone. Times are in India time, which the last line says once. The HTML loads nothing from elsewhere, has no links of its own, and stays below the 102 KB where Gmail cuts an email.
+The email holds the same list as HTML and as plain text ([digest-message.ts](../../apps/api/src/modules/notifications/digest-message.ts)). The day's date is at the top, and each group has a heading. Each item starts with when it is due: the day and, if it has one, the time on the 12-hour clock. Then come the title and, where they apply, how many days it is overdue, High priority and Goal. In the HTML the due time stands to the left of the title, or above it on a phone. Times are in India time. The HTML loads nothing from elsewhere, has no links of its own, and stays below the 102 KB where Gmail cuts an email.
 
 **What leaves the app:** the titles and due dates of all listed tasks and goals, whether each is a goal and whether it has High priority, from the sending Gmail account through Google's mail servers to the address in `PCC_TASK_EMAIL_RECIPIENT`. Google can read them, and they stay in both mailboxes until deleted there. This is up to a week of the planner in each email. Encryption of tasks and goals in D1 does not cover the email. Categories, milestones, notes and all other records are never included, and the subject is always "What's due".
 
@@ -490,7 +497,7 @@ GitHub's schedule is not punctual enough for exactly 07:00 and 18:00. It can sta
 - If there was nothing to list at the first attempt, a later attempt in the same slot sends a task added since.
 - GitHub can disable schedules in a public repository after 60 days without repository activity. The emails then stop without any sign: there is no failed run, and the app shows no warning. If none arrives for a few days, look at the workflow on the Actions page and enable it again.
 
-For punctual emails, another scheduler can call the same route, for example a small separate Cloudflare Worker with a Cron Trigger (Pages has none). That is a new resource, so it needs the owner's approval; the app would not change.
+For punctual emails, a small separate Cloudflare Worker can call the same route at 07:02 and 18:02 IST, with a spare attempt 15 minutes later (Pages has no cron). The owner sets it up once with the [email timer guide](EMAIL-TIMER.md). This workflow then stays on as the spare, and the app does not change.
 
 ### Activation
 
@@ -506,7 +513,7 @@ In this order. The owner runs or approves each production step. Steps 4 to 6 and
 8. Save the same token as the repository Actions secret `PCC_TASK_EMAIL_SCHEDULER_TOKEN`.
 9. Set the repository variable `PCC_TASK_EMAIL_ENABLED` to `true`. With an open task or goal that is overdue or due within seven days, run the workflow by hand between 07:00 and 23:59 IST, expect `PCC_TASK_EMAIL_OK` and check the inbox and its spam folder. `PCC_TASK_EMAIL_OK` alone does not prove a send: nothing to list and an already sent slot give the same answer. This run uses up the current slot.
 
-To stop, set the variable to anything else. To remove access as well, delete the app password in the Google account. To change the token, replace both secrets and redeploy. Keep the gate on a revision that lists 0020 while the table exists.
+To stop, set the variable to anything else, and [switch off the email timer](EMAIL-TIMER.md#switch-it-off) if it is set up. To remove access as well, delete the app password in the Google account. To change the token, follow the order in the [email timer guide](EMAIL-TIMER.md#part-1-get-the-token), which also covers the Worker's copy. Keep the gate on a revision that lists 0020 while the table exists.
 
 A failed run prints `PCC_TASK_EMAIL_HTTP_<status>`, and GitHub notifies the owner. The log is public, so it shows only the status: an `EMAIL_*` code would reveal that something was due. Running it again is always safe.
 
@@ -523,7 +530,7 @@ The codes below come with status 503.
 | Status or code | Meaning |
 | --- | --- |
 | `000` | No answer from the site |
-| `404`, no code | The route refused the call. Check that all four Pages secrets and `PCC_OWNER_PRIMARY_TASKS_POLICY` are set and valid, that the Pages and Actions tokens match, and that a deployment followed the last change. Valid but unusual addresses, such as one with an apostrophe, are also refused |
+| `404`, no code | The route refused the call. Check that all four Pages secrets and `PCC_OWNER_PRIMARY_TASKS_POLICY` are set and valid, that the Pages and Actions tokens (and the email timer's) match, and that a deployment followed the last change. Valid but unusual addresses, such as one with an apostrophe, are also refused |
 | `EMAIL_CONNECT` | No connection or greeting from Gmail |
 | `EMAIL_AUTH` | Address or app password refused |
 | `EMAIL_REJECTED` | Gmail refused the sender, recipient or message |

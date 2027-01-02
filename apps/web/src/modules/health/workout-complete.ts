@@ -2,7 +2,8 @@
 // It is stored like any logged workout: one request under its own key, and a lost reply is checked.
 import {libraryOf} from './workout-library';
 import {samePlace,usualMinutes} from '../../../../api/src/modules/health/workout-daily';
-import {completeSession,extraOn,markedWhole,openSets,plannedTemplate,startSession} from './workout-model';
+import {dueToday} from './workout-missed';
+import {completeSession,extraOn,markedWhole,openSets,startSession} from './workout-model';
 import type {MonthsRead,SessionKeeper,WorkoutsClient} from './workouts-client';
 import type {Saved,Session} from '../../../../api/src/modules/health/workouts';
 // Why nothing was recorded. `there`: today has this workout already, or another one in the place of the planned one. `saving`: one of today is still being stored
@@ -28,9 +29,9 @@ export async function completeToday({workouts,profileId,today,months:{from,to},s
  // From here to the end nothing waits, so a second press always finds what the first one began.
  if(!still())return 'late';
  if(saving())return 'saving';
- const plan=read.plan?.data??null,extras=read.daily?.spans??[],library=libraryOf(read.exercises);
- if(workouts.current(read.months).sessions.some(({data})=>data.date===today&&samePlace(extras,plan,shown,data)))return 'there';
- const extra=extraOn(plan,extras,today,read.step?.grows??[]),template=extra?.id===shown.templateId?extra:plannedTemplate(plan,today,read.step?.grows),session=template&&completeSession(template,today,library,usualMinutes(extras,template.id));
+ const plan=read.plan?.data??null,extras=read.daily?.spans??[],library=libraryOf(read.exercises),{sessions}=workouts.current(read.months),grows=read.step?.grows??[];
+ if(sessions.some(({data})=>data.date===today&&samePlace(extras,plan,shown,data)))return 'there';
+ const extra=extraOn(plan,extras,today,grows),template=extra?.id===shown.templateId?extra:dueToday({plan,sessions,today,extras,grows}).template,session=template&&completeSession(template,today,library,usualMinutes(extras,template.id));
  if(!template||!session||JSON.stringify(session)!==JSON.stringify(shown))return 'changed';
  const keeper=workouts.complete(profileId,session);beforeEnd.set(keeper,startSession(template,today,null,library));return keeper;
 }
