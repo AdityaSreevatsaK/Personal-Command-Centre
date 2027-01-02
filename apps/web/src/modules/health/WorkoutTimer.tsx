@@ -1,5 +1,5 @@
 // The timer of a running workout, and the ring that shows it. It never touches the workout: what a stopwatch or
-// the rep guide counted is handed to `WorkoutLog`, which only fills the box with it.
+// the rep guide counted is handed to `WorkoutLog`, which only fills the box with it, and logs what a circuit finished.
 import React,{useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {useRouteFocus} from '../workspace/route-focus';
 import {repsReached,roundsOf,stepAt,type Course,type Part,type Step} from './workout-course';
@@ -44,12 +44,13 @@ export function useWorkoutTimer(workout:string,circuits:Pick<WorkoutsClient,'cir
   const tone=createTone(),awake=createAwake();
   const own=createTimers(createClock(),(mark,late,timer,step)=>{
    const {kind,length,course}=timer;
-   if(kind==='circuit')setSaid(stepWords(step));
+   if(mark==='half')setSaid('Halfway');
+   else if(kind==='circuit')setSaid(stepWords(step));
    else if(kind!=='pace')setSaid(mark==='go'?'Go':kind==='rest'?'Rest is over':kind==='hold'?plural(length!/1000,'second')+' reached':'Time is up');
    else if(!step)setSaid(plural(roundsOf(course),'rep')+' reached');
    if(late>LATE&&document.visibilityState==='visible')return;
    if(chosen.current.sound)tone.play(soundOf(mark,timer,step));
-   vibrate(mark==='end'?[350,120,350,120,600]:[80]);
+   vibrate(mark==='end'?[350,120,350,120,600]:mark==='half'?[60,120,60]:[80]);
   },circuits.circuit(workout));
   // A person's press also ends the sound. A timer that ends by itself, through `own`, lets it ring out.
   const hushed=<T,>(act:()=>T)=>()=>{tone.hush();return act();};
