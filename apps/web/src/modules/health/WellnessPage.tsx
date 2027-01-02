@@ -6,7 +6,7 @@ import {navigate,useRouteFocus,useWhileShown} from '../workspace/route-focus';
 import {ViewLink} from '../workspace/ViewLink';
 import {useToday} from '../../core/use-today';
 import {useReading} from './use-reading';
-import type {WellnessRange} from './wellness-series';
+import {settledPeriod,type WellnessRange} from './wellness-period';
 import type {WorkspaceModule} from '../workspace/WorkspaceLayout';
 import type {WellnessClient} from './wellness-client';
 import {findProfile,type Asked} from './wellness-profile';
@@ -62,7 +62,8 @@ export function NoProfile({profiles,slugs,href}:{profiles:readonly WellnessProfi
 export function WellnessPage({client,workouts,page}:{client:WellnessClient;workouts?:WorkoutsEntry;page:Page}){
  const address=(profile:string,period:WellnessRange=range,shown:Page=page)=>workspaceHref(PAGES[shown],{view:'profile',slug:profile,range:period});
  const opened=(profile:string,shown:Page)=>address(profile,openingPeriod(PAGES[shown]),shown)!;
- const {version,write,attempt,retry,overview,profiles,slugs,range,wait,missing,selected,id,slug}=usePerson(client,(profile,period)=>address(profile,period),openingPeriod(PAGES[page])),people=useRef<HTMLDivElement>(null),[corner,setCorner]=useState<HTMLDivElement|null>(null),today=useToday(),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false));
+ const today=useToday(),opening=openingPeriod(PAGES[page]),settle=(period:WellnessRange)=>settledPeriod(period,today,opening);
+ const {version,write,attempt,retry,overview,profiles,slugs,range:asked,wait,missing,selected,id,slug}=usePerson(client,(profile,period)=>address(profile,settle(period)),opening),range=settle(asked),people=useRef<HTMLDivElement>(null),[corner,setCorner]=useState<HTMLDivElement|null>(null),[adding,setAdding]=useState(false),save=useCheckedSave(client,write,()=>setAdding(false));
  const days=useReading<WellnessDays>(id?signal=>client.days(id,signal):null,page!=='medical'?id:null,version,attempt),medical=useReading<WellnessMedical>(id?signal=>client.medical(id,signal):null,page==='medical'?id:null,version,attempt);
  if(overview.data?.state==='unavailable')return <WellnessUnavailable retry={retry}/>;
  if(!overview.data||wait)return <div className="wellness">{overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>}</div>;

@@ -122,6 +122,20 @@ test('within a day, rows go by their time, and those without one follow in the o
  const list=[spend('none1','2027-01-17',5),spend('late','2027-01-17',5,{time:'21:15'}),spend('next','2027-01-18',5,{time:'08:00'}),spend('none2','2027-01-17',5),spend('early','2027-01-17',5,{time:'09:30'})],ids=sorting=>model.sorted(list,sorting,OWNED).map(e=>e.id);
  a.deepEqual(ids(model.byDate),['early','late','none1','none2','next']);a.deepEqual(ids({by:'amount',down:false}),['early','late','none1','none2','next']);a.deepEqual(ids({by:'date',down:true}),['next','none1','none2','late','early']);
 });
+test('rows under their day: each day counts what was found on it, and a closed one never hides a row that is in use or unfinished',()=>{
+ const list=[spend('a','2027-01-02',100),spend('b','2027-01-02',400,{time:'09:30'}),spend('c','2027-01-03',50),spend('d','2027-01-03',1000,{type:'saving'}),spend('e','2027-01-05',70)],rows=model.sorted(list,model.byDate,OWNED),none=()=>false;
+ const look=(...x)=>model.daysOf(...x).map(({date,open,shown,count,sum})=>[date.slice(8),open,shown.map(e=>e.id).join(''),count,sum.spent/100,sum.aside/100]);
+ a.deepEqual(look(rows,list,new Set(),none),[['02',true,'ba',2,500,0],['03',true,'cd',2,50,1000],['05',true,'e',1,70,0]]);
+ // Closed: only the unfinished row is left, and the sum does not change. Searched: the row that stays is not counted.
+ a.deepEqual(look(rows,list,new Set(['2027-01-02']),e=>e.id==='a')[0],['02',false,'a',2,500,0]);
+ a.deepEqual(look(rows,[list[1]],new Set(),none)[0],['02',true,'ba',1,400,0]);
+ // A day is drawn whole, and a list goes on to a row that has to be seen, from either end.
+ const drawn=(most,end,daily,id)=>model.drawnOf(end?rows:[...rows].reverse(),most,{end,daily,needed:e=>e.id===id}).map(e=>e.id).join('');
+ a.deepEqual([drawn(2,true,true),drawn(2,false,true),drawn(2,true,false),drawn(1,true,true,'a'),drawn(1,false,true,'c'),drawn(Infinity,true,true),model.drawnOf([],15,{end:true,daily:true,needed:none}).length],['cde','edc','de','bacde','edc','bacde',0]);
+ // What opens a closed day: a new row, one that is moved there and one that comes back, and not one that was changed in its day.
+ const [row]=list,moved={...row,date:'2027-01-09'};
+ a.deepEqual([{was:null,now:row},{was:row,now:moved},{was:row,now:{...row,paise:5}},{was:row,now:null}].map(c=>model.daysReached([{id:'a',...c}]).join()),['2027-01-02','2027-01-09','','']);
+});
 test('who wins when a row fills itself in: what the person chose, the fixed default, what was used there or for that, and then last',()=>{
  const known=model.known([spend('b','2027-01-09',1,{place:'Sample Mart',category:'sho',method:'card'}),spend('a','2027-01-02',1,{place:'sample mart'}),spend('c','2027-01-03',1,{place:'Sample Mart Cafe',category:'eat',method:'cash'}),spend('d','2027-01-04',1,{what:'Metro',place:'Sample Mart',category:'tra',method:'metro',payer:'nb'})]);a.deepEqual(known.places,['Sample Mart','Sample Mart Cafe']);
  const lists=(defaults={},more={})=>({...START_LISTS,payers:[...START_LISTS.payers,{id:'nb',name:'Person B',hidden:false}],whats:[{id:'m',name:'Metro',hidden:false,category:'tra'}],...more,defaults:{...START_LISTS.defaults,...defaults}});

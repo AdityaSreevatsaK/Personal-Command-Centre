@@ -43,6 +43,11 @@
 .wellness-charts,.wellness-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:var(--wellness-gap);align-items:start}
 /* Graphs side by side are equally tall. Under each stands one line of facts. */
 .wellness-charts{align-items:stretch}.wellness-facts{display:grid;gap:4px;padding-top:12px;border-top:1px solid var(--border);font-size:14px;line-height:1.6}.wellness-facts a{display:inline-block;padding-block:11px;margin-block:-11px;color:var(--accent);font-weight:600}
+/* The period: the usual ones, then a month or own dates, whose form opens beneath. */
+.wellness-period,.wellness-own-dates{display:flex;flex-wrap:wrap;gap:8px;min-width:0}.wellness-toolbar>.wellness-period{flex:1 1 0;min-width:min(560px,100%)}.wellness-own-dates{flex-basis:100%;align-items:flex-end}.wellness-own-dates label{flex:0 1 170px}.wellness-own-dates input{min-height:44px}.wellness-toolbar:has(.wellness-own-dates){align-items:flex-start}
+.wellness .wellness-dated select{width:auto;min-height:44px;padding:7px 10px;border-color:transparent;background:var(--surface);font-size:13.5px;cursor:pointer}.wellness .wellness-dated select[data-selected=true]{border-color:var(--accent);background:var(--pale);font-weight:650}
+.wellness-dated a span{font-size:20px;line-height:1}.wellness-dated a[aria-disabled=true]{opacity:.45;cursor:default}
+.wellness-averages .wellness-figures{grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr))}
 /* The period, the people and the main button are large enough for a thumb. */
 .pcc-workspace .wellness :is(.wellness-toolbar,.wellness-profiles) :is(button,a.ws-view){min-height:44px}.pcc-workspace .wellness .wellness-segment a.ws-view{display:inline-flex;align-items:center}
 .wellness-chart{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:0;min-width:0}.wellness-chart-empty{padding:36px 0;text-align:center;color:var(--subtext)}
@@ -96,6 +101,9 @@
 .wellness-steps{gap:18px}.wellness-steps>li{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
 .wellness-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px;margin:0}.wellness-counts>div{padding:10px 14px;border-radius:12px;background:var(--pale)}.wellness-counts>div[data-attention=true]{outline:1px solid var(--accent)}.wellness-counts dt{font-size:12px;color:var(--subtext)}.wellness-counts dd{margin:2px 0 0;font:500 1.4rem Georgia,serif}
 @media(max-width:600px){.wellness-corner,.wellness-toolbar>*,.wellness-toolbar .wellness-segment>*{flex:1 1 auto;justify-content:center}.pcc-workspace .wellness .wellness-toolbar .wellness-segment>*{padding-inline:8px}.wellness-plot{grid-template-columns:40px minmax(0,1fr)}.wellness-plot[data-counted=true]{grid-template-columns:40px minmax(0,1fr) var(--counts);--gap:4px}}
+@media(max-width:600px){.wellness-period>*{flex:1 1 100%}.wellness-own-dates label{flex:1 1 120px}.wellness .wellness-dated select{font-size:16px}
+ /* Small enough for a blood pressure on one line. */
+ .wellness-averages .wellness-figure{padding-inline:6px}.wellness-averages .wellness-figure dd{font-size:clamp(1rem,5vw,1.35rem)}}
 /* Blood sugar and pressure. The second and third lines differ by dashes and by square or triangular points, not only by colour. */
 .wellness-line-second{stroke:var(--chart-reading-second);stroke-dasharray:6 5}.wellness-dot-second{stroke:var(--chart-reading-second)}.wellness-dot-second[data-picked=true]{fill:var(--chart-reading-second)}
 .wellness-line-third{stroke:var(--chart-reading-third);stroke-dasharray:10 5 1 5}.wellness-dot-third{stroke:var(--chart-reading-third);stroke-linejoin:round}.wellness-dot-third[data-picked=true]{fill:var(--chart-reading-third)}
