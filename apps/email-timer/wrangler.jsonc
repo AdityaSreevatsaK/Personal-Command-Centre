@@ -1,0 +1,14 @@
+{
+  // The task email timer. It is not part of the site or its release package.
+  // The guide sets the same values in the dashboard: docs/operations/EMAIL-TIMER.md.
+  "name": "taiyou-home-email-timer",
+  "main": "worker.mjs",
+  "compatibility_date": "2025-12-01",
+  // No public address of any kind, and no route.
+  "workers_dev": false,
+  "preview_urls": false,
+  // UTC. 01:32 and 01:47 are 07:02 and 07:17 IST; 12:32 and 12:47 are 18:02 and 18:17 IST.
+  // Never before the hour: such a call belongs to the previous email, or to none.
+  "triggers": { "crons": ["32,47 1,12 * * *"] },
+  "observability": { "enabled": true }
+}

@@ -18,6 +18,7 @@ PCC is a modular monolith, not a microservice deployment. React/TypeScript/Vite 
 | packages/testing, scripts, tests | Synthetic fixtures, native D1/loopback/Chromium journeys, strict tests, release controls. Never deploy fixture configs. |
 | migrations/hosted-pilot | Numbered additive hosted schema, distinct from packages/testing/fixtures. |
 | migrations/optional | Numbered additive tables the owner applies when ready; the release gate accepts production with or without them. |
+| apps/email-timer | Separate small Worker with a Cron Trigger that calls the task email route on time. Not part of the site or its release package; the owner sets it up by hand ([guide](../operations/EMAIL-TIMER.md)). |
 | src/access-policy.ts, apps/api/src/worker.ts | Historical policy bootstrap and fail-closed foundation entry retained for tests; not the hosted runtime. |
 
 ## Identity, data and control flow
