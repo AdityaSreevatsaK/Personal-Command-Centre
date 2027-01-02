@@ -25,7 +25,10 @@ const desks:Readonly<Record<Category,string>>={karnataka:'karnataka',national:'n
 const filters:Readonly<Record<FestivalFilter,string>>={major:'major',hindu:'hindu',other:'other',holiday:'holidays',all:'all'};
 const tabs:readonly ShortcutView[]=['all','favourites','recent','entertainment','engineering'];
 const workoutViews:readonly WorkoutView[]=['week','history','plan','log'];
-const ranges:Readonly<Record<string,WellnessRange>>={'7-days':7,'30-days':30,'90-days':90};
+const ranges:Readonly<Record<string,WellnessRange>>={'7-days':7,'30-days':30,'90-days':90,'all-time':'all'};
+// The period of an address that names none: the Wellness graphs open on the last 30 days, and every
+// other page covers all time.
+export const openingPeriod=(id:string):WellnessRange=>id==='health'?30:'all';
 // The other Wellness pages of one profile live under the same address, each by its own word.
 const sections:Readonly<Record<string,string>>={'health-medical':'medical','health-entries':'entries','health-setup':'setup','health-workouts':'workouts'};
 const hasPeriod=(id:string)=>id==='health'||id==='health-entries';
@@ -44,7 +47,7 @@ function parseFocus(id:string,segments:readonly string[]):RouteFocus|null{
  if(id==='health'||Object.hasOwn(sections,id)){
   const slug=decoded(first),section=sections[id],[part,extra]=section===undefined?[second,third]:[third];
   if(slug===null||!slugShape(slug)||section!==undefined&&second!==section||extra!==undefined)return null;
-  if(part===undefined)return {view:'profile',slug,range:'all'};
+  if(part===undefined)return {view:'profile',slug,range:openingPeriod(id)};
   const range=hasPeriod(id)?ranges[part]:undefined,tab=id==='health-workouts'?workoutViews.find(view=>view===part):undefined;
   return range!==undefined?{view:'profile',slug,range}:tab?{view:'profile',slug,range:'all',tab}:null;
  }
@@ -87,7 +90,8 @@ function focusSegments(id:string,focus:RouteFocus):string[]{
   case 'record':return focus.editing?[focus.id,'edit']:[focus.id];
   case 'new-record':return ['new'];
   case 'practice':return ['practice'];
-  case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(id==='health-workouts'&&focus.tab?[focus.tab]:focus.range!=='all'&&hasPeriod(id)?[focus.range+'-days']:[])];
+  // Wellness always names its period, so a shared or saved address keeps it. All entries names every one but all time.
+  case 'profile':return [encodeURIComponent(focus.slug),...(Object.hasOwn(sections,id)?[sections[id]!]:[]),...(id==='health-workouts'&&focus.tab?[focus.tab]:hasPeriod(id)&&(id==='health'||focus.range!=='all')?[focus.range==='all'?'all-time':focus.range+'-days']:[])];
  }
 }
 export function workspaceHref(id:string,focus?:RouteFocus):string|null{

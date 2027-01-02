@@ -2,8 +2,8 @@
 // stage of the build-up. Pure functions.
 import {setCounts,stageOn,type BuildUp,type Circuit,type Pace,type PlanLine,type Section,type Session,type SessionItem,type Template} from '../../../../api/src/modules/health/workouts';
 import {usualMinutes,type Daily} from '../../../../api/src/modules/health/workout-daily';
-import {kcalText} from './workout-energy';
-import {kilos,plural,rangeText,shortDate} from './workout-model';
+import {climbSeconds,kcalText} from './workout-energy';
+import {kilos,plannedSteps,plural,rangeText,shortDate} from './workout-model';
 export const SECTIONS:Readonly<Record<Section,string>>={neck:'Neck and shoulders','warm-up':'Warm-up',main:'Main',stairs:'Stairs',extra:'Extra',stretch:'Stretch'};
 const ADDED='Added';
 type Line=PlanLine|SessionItem;
@@ -28,17 +28,17 @@ export const partsOf=<T extends Line>(lines:readonly T[],circuits:readonly Circu
  ?{title:circuit.name,note:plural(circuit.rounds,'round'),entries}
  :{title,note:TIMED.includes(title)?Math.max(1,Math.round(secondsOf(entries.map(({line})=>line),[])/60))+' min':'',entries}));
 // What a set asks for, as short as a picture leaves room for: "2 × 12 · 6 kg", "40 s", "5 each side".
-export const shortTarget=({target,unit,side,circuit}:Line)=>(target.sets>1&&circuit===null?target.sets+' × ':'')+rangeText(target)+(unit==='seconds'?' s':unit==='climbs'?target.high===1?' climb':' climbs':'')+(side?' each '+side:'')+(target.loadG===null?'':' · '+kilos(target.loadG));
+export const shortTarget=({target,unit,side,circuit}:Line)=>(target.sets>1&&circuit===null?target.sets+' × ':'')+rangeText(target)+(unit==='seconds'?' s':unit==='climbs'?target.high===1?' climb':' climbs':'')+(side?' each '+side:'')+plannedSteps(target,target.sets)+(target.loadG===null?'':' · '+kilos(target.loadG));
 export const shortSets=(session:Session)=>{const {done,planned,extra}=setCounts(session);return planned>done?done+' of '+plural(planned,'set')+(extra?' + '+extra:''):plural(done+extra,'set');};
 // A workout that was logged, in a few numbers: "45 min", "12 of 14 sets", "84 kcal".
 export const sessionChips=(session:Session)=>[...(session.minutes===null?[]:[session.minutes+' min']),shortSets(session),...(session.energy?[kcalText(session.energy.kcal)]:[])];
 // The same as one line of small print. A number never stands apart from its unit.
 export const sessionLine=(session:Session)=>sessionChips(session).map(chip=>chip.replaceAll(' ','\u00a0')).join(' · ');
 // How long a workout takes, for someone who has to find the time: with both sides, and a usual rest where the plan leaves it open.
-const REP_S=4,CLIMB_S=40,REST_S=60,SHORT_REST_S=15;
+const REP_S=4,REST_S=60,SHORT_REST_S=15;
 function secondsOf(lines:readonly Line[],circuits:readonly Circuit[]):number{
- const sets=lines.reduce((sum,{unit,side,pace,restS,section,circuit,target:{sets,low,high}})=>{
-  const round=circuits.find(({id})=>id===circuit),each=(low+high)/2*(unit==='reps'?pace?pace.lowerS+pace.holdS+(pace.resetS||1):REP_S:unit==='climbs'?CLIMB_S:1);
+ const sets=lines.reduce((sum,{unit,side,pace,restS,section,circuit,target:{sets,low,high,steps}})=>{
+  const round=circuits.find(({id})=>id===circuit),each=(low+high)/2*(unit==='reps'?pace?pace.lowerS+pace.holdS+(pace.resetS||1):REP_S:unit==='climbs'?climbSeconds(steps):1);
   return sum+sets*(each*(side&&!round?2:1)+(round?round.restS:restS??(section==='main'||section==='stairs'?REST_S:SHORT_REST_S)));
  },0);
  return circuits.reduce((sum,{rounds,roundRestS})=>sum+(rounds-1)*roundRestS,sets);

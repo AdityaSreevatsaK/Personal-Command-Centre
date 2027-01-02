@@ -35,15 +35,16 @@ export function readRest(typed:string,name:string):number|null|Wrong<'rest'>{
 export const secondsText=(seconds:number)=>{const minutes=Math.floor(seconds/60),left=seconds%60;return [minutes&&minutes+' min',(left||!minutes)&&left+' s'].filter(Boolean).join(' ');};
 
 // While a line is in a circuit, `from` and `typed` keep what it counts outside of it.
-export type DraftLine=Readonly<{key:number;from:PlanLine;typed:TargetText;pace:PaceText;rest:string;note:string;section:Section;circuit:string|null}>;
+// `seconds` is its own time in a circuit, and empty while it follows the circuit. `steps` are those of one climb.
+export type DraftLine=Readonly<{key:number;from:PlanLine;typed:TargetText;seconds:string;steps:string;pace:PaceText;rest:string;note:string;section:Section;circuit:string|null}>;
 export type DraftCircuit=Readonly<{id:string;name:string;work:string;rest:string;roundRest:string;rounds:string}>;
 export type Draft=Readonly<{name:string;steady:boolean;lines:readonly DraftLine[];circuits:readonly DraftCircuit[];next:number}>;
-const lineDraft=(key:number,from:PlanLine):DraftLine=>({key,from,typed:targetInputs(from.target),pace:paceInputs(from.pace),rest:restInput(from.restS),note:from.note,section:from.section,circuit:from.circuit});
+const lineDraft=(key:number,from:PlanLine):DraftLine=>({key,from,typed:targetInputs(from.target),seconds:'',steps:written(from.target.steps),pace:paceInputs(from.pace),rest:restInput(from.restS),note:from.note,section:from.section,circuit:from.circuit});
 export function draftOf(template:Template|null,library:readonly LibraryEntry[]):Draft{
  const lines=(template?.lines??[]).map((line,key)=>{
   // An exercise that is otherwise counted in reps counts in them again once it leaves its circuit.
-  const known=line.circuit===null?undefined:library.find(x=>x.id===line.exerciseId)?.data;
-  return lineDraft(key,known&&known.unit!=='seconds'?{...line,unit:known.unit,target:{...known.target,loadG:line.target.loadG}}:line);
+  const known=line.circuit===null?undefined:library.find(x=>x.id===line.exerciseId)?.data,round=template!.circuits.find(({id})=>id===line.circuit);
+  return {...lineDraft(key,known&&known.unit!=='seconds'?{...line,unit:known.unit,target:{...known.target,loadG:line.target.loadG}}:line),seconds:round&&round.workS!==line.target.low?String(line.target.low):''};
  });
  return {name:template?.name??'',steady:template?.steady??false,lines,circuits:(template?.circuits??[]).map(({id,name,workS,restS,roundRestS,rounds})=>({id,name,work:String(workS),rest:String(restS),roundRest:String(roundRestS),rounds:String(rounds)})),next:lines.length};
 }
@@ -58,7 +59,7 @@ const withLines=(draft:Draft,lines:readonly DraftLine[]):Draft=>({...draft,lines
 const swapped=<T>(items:readonly T[],at:number,by:-1|1):readonly T[]|null=>{const to=at+by;if(at<0||to<0||to>=items.length)return null;const next=[...items];[next[at],next[to]]=[next[to]!,next[at]!];return next;};
 const inside=({lines}:Draft,circuit:string)=>lines.filter(line=>line.circuit===circuit);
 export const circuitIsFull=(draft:Draft,circuit:string)=>inside(draft,circuit).length>=WORKOUT_LIMITS.circuitLines;
-export const changeLine=(draft:Draft,key:number,change:Partial<Pick<DraftLine,'typed'|'pace'|'rest'|'note'>>):Draft=>({...draft,lines:draft.lines.map(line=>line.key===key?{...line,...change}:line)});
+export const changeLine=(draft:Draft,key:number,change:Partial<Pick<DraftLine,'typed'|'seconds'|'steps'|'pace'|'rest'|'note'>>):Draft=>({...draft,lines:draft.lines.map(line=>line.key===key?{...line,...change}:line)});
 export const changeCircuit=(draft:Draft,id:string,change:Partial<Omit<DraftCircuit,'id'>>):Draft=>({...draft,circuits:draft.circuits.map(circuit=>circuit.id===id?{...circuit,...change}:circuit)});
 // A new line stands last, in the section of the one before it. Without room the same draft comes back.
 export function addLine(draft:Draft,entry:LibraryEntry,circuit:string|null=null):Draft{
@@ -109,12 +110,15 @@ export function readDraft({name:typedName,steady,lines:written,circuits:rounds}:
   if(count===null)return wrong('rounds','enter the rounds as a whole number from 1 to '+targetSets+'.');
   circuits.push({id:circuit.id,name:called,workS,restS,roundRestS,rounds:count});
  }
- for(const {key,from,typed,pace:typedPace,rest,note,section,circuit:held} of written){
-  const circuit=circuits.find(x=>x.id===held),load=readLoad(typed.load,from.name),target=!circuit?readTarget(typed,from.name):isWrong(load)?load:{sets:circuit.rounds,low:circuit.workS,high:circuit.workS,loadG:load};
+ for(const {key,from,typed,seconds,steps,pace:typedPace,rest,note,section,circuit:held} of written){
+  const circuit=circuits.find(x=>x.id===held),load=readLoad(typed.load,from.name),own=seconds.trim()?wholeNumber(seconds,WORKOUT_LIMITS.workS,WORKOUT_LIMITS.restS):circuit?.workS??null,climb=from.unit==='climbs'&&steps.trim()?wholeNumber(steps,1,WORKOUT_LIMITS.steps):undefined;
+  if(circuit&&own===null)return {wrong:'seconds-'+key,text:from.name+': enter its own time in whole seconds from '+WORKOUT_LIMITS.workS+' to '+WORKOUT_LIMITS.restS+', or leave it empty for that of the circuit.'};
+  const target=!circuit?readTarget(typed,from.name):isWrong(load)?load:{sets:circuit.rounds,low:own!,high:own!,loadG:load};
   // The rests of a circuit are its own, so the box of the line is not shown and not read.
   const pace=readPace(typedPace,from.name),restS=circuit?from.restS:readRest(rest,from.name);
   if(isWrong(target)||isWrong(pace)||isWrong(restS)){const {wrong,text}=[target,pace,restS].find(isWrong)!;return {wrong:wrong+'-'+key,text};}
-  lines.push({...from,...(circuit?{unit:'seconds' as const}:{}),target,pace,restS,note:plainText(note),section,circuit:held});
+  if(!circuit&&climb===null)return {wrong:'steps-'+key,text:from.name+': enter the steps in one climb as a whole number from 1 to '+WORKOUT_LIMITS.steps+', or leave them empty.'};
+  lines.push({...from,...(circuit?{unit:'seconds' as const}:{}),target:!circuit&&climb?{...target,steps:climb}:target,pace,restS,note:plainText(note),section,circuit:held});
  }
  return {id,name,lines,circuits,steady};
 }

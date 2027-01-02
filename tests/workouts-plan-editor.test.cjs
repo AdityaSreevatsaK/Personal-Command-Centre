@@ -33,7 +33,7 @@ test('whatever is pressed or typed, a workout that can be saved is one that the 
     ()=>edit.addLine(draft,of(library),below(2)&&circuit?circuit.id:null),()=>line?edit.setCircuit(draft,line.key,of([null,'new',circuit?.id??null]),newId):draft,
     ()=>line?edit.moveLine(draft,line.key,of([-1,1])):draft,()=>circuit?edit.moveCircuit(draft,circuit.id,of([-1,1])):draft,()=>line&&below(3)===0?edit.removeLine(draft,line.key):draft,
     ()=>line?edit.pickExercise(draft,line.key,of(library)):draft,()=>line?edit.setSection(draft,line.key,of(Object.keys(SECTIONS))):draft,
-    ()=>line?edit.changeLine(draft,line.key,of([{rest:typed},{note:of(notes)},{pace:{...line.pace,[of(['lower','hold','reset'])]:typed}},{typed:{...line.typed,[of(['sets','load'])]:typed}}])):draft,
+    ()=>line?edit.changeLine(draft,line.key,of([{rest:typed},{note:of(notes)},{seconds:typed},{steps:typed},{pace:{...line.pace,[of(['lower','hold','reset'])]:typed}},{typed:{...line.typed,[of(['sets','load'])]:typed}}])):draft,
     ()=>circuit?edit.changeCircuit(draft,circuit.id,{[of(['work','rest','roundRest','rounds'])]:typed}):draft,()=>({...draft,name:of(['Sample A','Sample B\u0000',below(9)?'Sample C':' ']),steady:!!below(2)})
    ][below(10)]();
    a.ok(draft.lines.length<=WORKOUT_LIMITS.lines&&draft.circuits.length<=WORKOUT_LIMITS.circuits);a.equal(new Set(draft.lines.map(x=>x.key)).size,draft.lines.length);
