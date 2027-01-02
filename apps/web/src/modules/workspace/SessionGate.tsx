@@ -16,6 +16,8 @@ import type {DailyOverviewPort} from './DailyOverview';
 import type {HomeSummary} from './home-priorities';
 import {createEveningClose,forgetEvening} from './evening-close';
 import {createClosingSteps} from './closing-steps';
+import {forgetDue} from '../productivity/due-notices';
+import {closeDueNotifications} from '../productivity/due-device';
 import type {WellnessClient} from '../health/wellness-client';
 import {createComputerAccess} from './computer-access';
 import {withWellnessPage} from '../health/WellnessPage';
@@ -78,7 +80,8 @@ function BoundWorkspace({session,instanceKey,capabilities,policy,moduleFactories
  const remembered=session.getSnapshot().remembered===true,access=useMemo(()=>remembered?undefined:createComputerAccess(session,instanceKey),[session,instanceKey,remembered]);
  const signOut=()=>{
   const question=signOutQuestion(holdsUnsavedText());if(question!==null&&!window.confirm(question))return;
-  void session.logout().then(confirmed=>{forgetEvening();if(session.getSnapshot().status==='anonymous'&&(confirmed||!remembered))window.location.replace('/');});
+  closeDueNotifications();
+  void session.logout().then(confirmed=>{forgetEvening();forgetDue();if(session.getSnapshot().status==='anonymous'&&(confirmed||!remembered))window.location.replace('/');});
  };
  if(policy!==originalPolicy)return <p role="status">Verifying workspace…</p>;
  const livePort=port??pendingPreferences;

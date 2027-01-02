@@ -23,5 +23,7 @@ When the separately reviewed ordinary task/goal policy explicitly contains `dueR
 
 The view has no notification receipt, mark-read, scheduler, email/push delivery or new persistence. The primary-authoritative ordinary-data policy cannot independently detect a consistent rollback; suspend on restore/corruption/uncertainty and reconcile independently. No activation is inferred from login or task policy alone. The independent held-source scheduler remains a separate gated path; do not apply its acquisition migration merely to render reminders.
 
+The notices for to-dos that come due while the app is open are made in the browser and are not part of this view: see [homepage design](../engineering/homepage-design.md#when-a-to-do-is-due).
+
 ## On-demand reminder efficiency
 The single Notifications destination owns the reminder view; Briefing does not mount a second copy. The derived view skips delivery admission status calls and uses no polling or background delivery. Internal scans use at most four 51-row lookahead queries per kind (50 accepted rows per window, maximum 200); public list limits, canonical row validation, per-window scope verification and before/after mutation epoch checks are unchanged. More than 200 rows or an incomplete/invalid scan fails closed. No private response caching across sessions. This optimisation does not activate the separate delivered inbox or read-receipt authority.

@@ -8,6 +8,8 @@ const {createOwnerPrimaryProductivity,parseOwnerPrimaryPolicy,ownerPrimaryCursor
 const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-records');
 const {stepsArrived}=require('../.build/apps/api/src/modules/notifications/steps-reminder');
 const {handleTaskDigest,readTaskEmailConfig,TASK_DIGEST_PATH}=require('../.build/apps/api/src/modules/notifications/task-digest');
+const {projectDailyPriorities}=require('../.build/packages/shared-core/daily-overview');
+const {dueTasks,nextDueMoment}=require('../.build/apps/web/src/modules/productivity/due-notices');
 const owner='fixture-owner',recipient='fixture-recipient',origin='https://fixture.pages.dev',csrf='synthetic-csrf-012345678901234567890123456789',token='ab'.repeat(32);
 const sql=n=>fs.readFileSync(path.join(__dirname,'../migrations',n),'utf8'),DAY=86400000;
 const dayOf=ms=>new Date(ms+330*60000).toISOString().slice(0,10),at=(day,time)=>Date.parse(day+'T'+time+':00+05:30');
@@ -59,6 +61,8 @@ for(const sealing of [false,true])test('a day without steps becomes one to-do in
  a.equal(server.messages.length,1);a.ok(plain(server.messages[0]).includes('TODAY\r\n- Today: '+title+'\r\n'));
  const [item,...others]=await f.tasks();
  a.deepEqual([item.title,item.due,item.priority,item.status,others.length],[title,new Date(at(dayOf(morning),'23:59')+59999).toISOString(),'normal','open',0]);
+ // It has no time, so no message says that it is due, up to the last millisecond of its day.
+ const {today}=projectDailyPriorities([item],morning,3);a.deepEqual([today.items.map(x=>x.id),dueTasks(today.items,{},Date.parse(item.due),'shown'),nextDueMoment(today.items,{},morning)],[[item.id],[],Infinity]);
  a.equal(JSON.stringify(f.db.prepare('SELECT * FROM tx_source').all()).includes('Asha'),!sealing);
  a.equal((await f.steps('p1',day,8200))[0],200);a.equal((await f.tasks())[0].status,'open','one profile is still missing');
  a.equal((await f.steps('p2',day,0))[0],200);
