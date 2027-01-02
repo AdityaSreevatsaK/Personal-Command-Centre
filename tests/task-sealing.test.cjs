@@ -25,9 +25,9 @@ async function fixture(t){
  const clock=()=>Date.now()-50,context=()=>({principal,recipientScope:recipient,authorityEpoch:7,recoveryEpoch:3,configRevision:2,requestNowMs:clock(),scopeExpiresAtMs:expiry});
  const planner=box=>{
   const handler=createOwnerPrimaryProductivity(D1,policy,cursor,async()=>context(),clock,box);
-  return async(method,target,{body,match,key,operation,ticks}={})=>{
+  return async(method,target,{body,stream,headers,match,key,operation,ticks}={})=>{
    const route=target==='productivity/reconcile'?handler.reconcile:target.startsWith('notifications')?handler.reminders:method==='GET'?handler.read:handler.mutate;
-   const r=await route(new Request(origin+'/api/v1/'+target,{method,headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key??crypto.randomUUID(),...(operation?{'X-PCC-Productivity-Operation':operation}:{}),...(ticks?{'X-PCC-Daily-Priorities':ticks}:{}),...(match?{'If-Match':'"'+match+'"'}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),context(),'fixture-correlation');
+   const r=await route(new Request(origin+'/api/v1/'+target,{method,headers:{Origin:origin,'X-CSRF-Token':csrf,'Idempotency-Key':key??crypto.randomUUID(),...(operation?{'X-PCC-Productivity-Operation':operation}:{}),...(ticks?{'X-PCC-Daily-Priorities':ticks}:{}),...(match?{'If-Match':'"'+match+'"'}:{}),...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:stream?{body:stream,duplex:'half'}:{})}),context(),'fixture-correlation');
    const reply=await r.json();return {status:r.status,data:reply.data,item:reply.item};
   };
  };
@@ -69,6 +69,18 @@ test('after the switch no table holds task text or a testable digest of it, and 
  const {payload}=f.db.prepare('SELECT payload FROM tx_source LIMIT 1').get();a.deepEqual(Object.keys(JSON.parse(payload)),['sealedBy','sealed','deleted','item']);
  // Removing the switch does not bring the text back.
  f.db.exec('DROP TABLE task_sealing');a.equal((await call('PATCH','tasks/'+old.id,{match:2,body:{op:'reopen'}})).status,200);a.ok(!f.holds('zebra'));
+});
+// Workerd hands over the empty body of a browser DELETE as a stream that is not null.
+test('a task and a goal are deleted with an empty body stream, before and after the switch, and a real body is refused',async t=>{
+ const f=await fixture(t),call=f.planner(f.right),stream=text=>new ReadableStream({start(c){if(text)c.enqueue(new TextEncoder().encode(text));c.close();}});
+ for(const sealed of [false,true]){
+  if(sealed)f.on();
+  for(const kind of ['tasks','goals'])for(const headers of [{'Content-Length':'0'},{'Transfer-Encoding':'chunked'}]){
+   const target=kind+'/'+(await call('POST',kind,{body:form('delete')})).data.id,before=f.dump();
+   a.equal((await call('DELETE',target,{match:1,headers,stream:stream('{}')})).status,503);a.ok(f.dump()===before,'a refused delete reserves nothing');
+   a.equal((await call('DELETE',target,{match:1,headers,stream:stream()})).status,200);a.equal((await call('GET',target)).status,404);
+  }
+ }
 });
 test('a missing or wrong key refuses a save before anything is reserved and never shows a sealed task as missing',async t=>{
  const f=await fixture(t),right=f.planner(f.right),none=f.planner(null),wrong=f.planner(f.wrong);

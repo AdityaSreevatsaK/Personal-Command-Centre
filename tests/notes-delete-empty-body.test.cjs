@@ -12,7 +12,10 @@ test('DELETE accepts EOF only, rejects actual bytes, deceptive lengths and stall
  a.equal((await run(request('x',{'Content-Length':'0'}))).status,400);
  a.equal((await run(request('x'))).status,400);
  a.equal((await run(request(undefined,{'Content-Length':'1'}))).status,400);
- a.equal((await run(request(undefined,{'Transfer-Encoding':'chunked'}))).status,400);
+ // Workerd adds this header itself when it does not know the length of an empty body.
+ a.equal((await run(request(new ReadableStream({start(c){c.close();}}),{'Transfer-Encoding':'chunked'}))).status,200);
+ a.equal((await run(request('x',{'Transfer-Encoding':'chunked'}))).status,400);
+ a.equal((await run(request(undefined,{'Transfer-Encoding':'gzip, chunked'}))).status,400);
  let cancelled=false;const r=await run(request(new ReadableStream({cancel(){cancelled=true;}})));a.ok([400,503].includes(r.status));a.equal(cancelled,true);
- a.equal(opened,3);a.equal(submitted,3);
+ a.equal(opened,4);a.equal(submitted,4);
 });

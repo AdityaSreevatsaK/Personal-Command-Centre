@@ -1,3 +1,4 @@
+import {emptyBody} from '../../core/empty-body';
 import type {Command,Failure} from './domain';
 // Decode the existing Gateway browser wire contract only. The mounted handler
 // must authenticate, bind current authority and run the shared atomic guard.
@@ -41,7 +42,7 @@ export async function decodeDirectoryRequest(r:Request,signal:AbortSignal):Promi
   else{if(match===null)return fail('PRECONDITION_REQUIRED');if(!/^"[1-9][0-9]*"$/.test(match))return fail('INVALID_INPUT');revision=Number(match.slice(1,-1));if(!Number.isSafeInteger(revision))return fail('INVALID_INPUT');}
   let command:Command;
   if(r.method==='DELETE'){
-   if(r.body!==null)return fail('INVALID_INPUT');
+   if(!await emptyBody(r))return fail('INVALID_INPUT');
    command=category?{kind:'deleteCategory',id:id!,revision}:{kind:'deleteLink',id:id!,revision};
   }else{
    const x=await readJson(r,bounded),fields=category?['label','order']:['label','order','categoryId','url'];
