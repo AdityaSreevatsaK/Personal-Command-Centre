@@ -1,7 +1,8 @@
 // Guided steps that follow each other by the clock: the reps of a slow exercise, or the work and rests
-// of a circuit. Pure functions. A finished step changes no set: it can only be offered as one.
+// of a circuit. Pure functions, but for `logFinished`, which puts the finished work of a circuit into the workout.
 import type {Pace,Session,SessionItem} from '../../../../api/src/modules/health/workouts';
 import {confirmSet,usualLoad} from './workout-model';
+import type {Timers} from './workout-timer';
 export type Part='lower'|'hold'|'reset'|'work'|'rest'|'round';
 // The set that a time of work is for.
 export type WorkSet=Readonly<{item:number;exerciseId:string;name:string;set:number}>;
@@ -46,13 +47,28 @@ export const lastTurn=(course:Course,after:number,to:number):Readonly<{step:Step
 // The times of work that ran to their end. One that was skipped is not among them.
 export const finishedWork=(course:Course,at:number,missed:readonly number[]):Course=>placed(course).filter(({index,step,to})=>step.work!==null&&to<=at&&!missed.includes(index)).map(({step})=>step);
 export type Offer=Readonly<{item:number;set:number;value:number;loadG:number|null}>;
+// Where the exercise of a time of work stands now, or -1.
+export const placeOf=({items}:Session,{item,exerciseId}:WorkSet)=>items[item]?.exerciseId===exerciseId?item:items.findIndex(entry=>entry.exerciseId===exerciseId);
 // What can be logged of it now: sets that are still open, of exercises counted in seconds.
-export function offeredSets({items}:Session,done:Course):readonly Offer[]{
- const placeOf=({item,exerciseId}:WorkSet)=>items[item]?.exerciseId===exerciseId?item:items.findIndex(entry=>entry.exerciseId===exerciseId);
+export function offeredSets(session:Session,done:Course):readonly Offer[]{
+ const {items}=session;
  return done.flatMap(({work,seconds})=>{
-  const at=work?placeOf(work):-1,item:SessionItem|undefined=items[at];
+  const at=work?placeOf(session,work):-1,item:SessionItem|undefined=items[at];
   return work&&item&&!item.ended&&item.unit==='seconds'&&item.sets[work.set]?.state==='open'?[{item:at,set:work.set,value:seconds,loadG:usualLoad(item)}]:[];
  });
 }
-// Only a person's press leads here.
 export const logOffered=(session:Session,offers:readonly Offer[]):Session=>offers.reduce((next,{item,set,value,loadG})=>confirmSet(next,item,set,value,loadG),session);
+// Logs what an ended circuit finished, and gives the number of sets, or null when there was nothing to do. It reads the
+// timer and the workout as they are now, and the timer keeps that it was done. So it acts once for each end, however often
+// the page is drawn. After "Resume" the sets that are logged already are not open any more, so only new ones are added.
+export function logFinished(timers:Pick<Timers,'getSnapshot'|'markLogged'>,keeper:Readonly<{getSnapshot():Readonly<{data:Session|null}>;change(next:Session):void}>):number|null{
+ const timer=timers.getSnapshot(),{data}=keeper.getSnapshot();if(timer?.kind!=='circuit'||!timer.ended||timer.logged||data?.status!=='open')return null;
+ const offers=offeredSets(data,finishedWork(timer.course,timer.kept,timer.missed));timers.markLogged();
+ if(offers.length)keeper.change(logOffered(data,offers));return offers.length;
+}
+// The exercises of finished work, in their order, with the sets of it that are logged now.
+export function finishedItems(session:Session,done:Course):readonly Readonly<{at:number;sets:SessionItem['sets']}>[]{
+ const found=new Map<number,SessionItem['sets'][number][]>();
+ for(const {work} of done){const at=work?placeOf(session,work):-1,set=session.items[at]?.sets[work!.set];if(at>=0)found.set(at,[...found.get(at)??[],...(set?.state==='done'?[set]:[])]);}
+ return [...found].map(([at,sets])=>({at,sets}));
+}

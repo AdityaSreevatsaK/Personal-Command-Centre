@@ -138,6 +138,7 @@
 .wk-card-words p.wk-card-kind{align-items:center;color:var(--wk-accent);font-weight:650}
 .wk-card .wk-dos{gap:8px}.pcc-workspace .workouts .wk-card-part button:not(.wk-do){min-height:50px;padding:0 14px;border:1.5px solid var(--wk-accent);border-radius:999px;background:none;color:var(--text);font-size:14.5px;font-weight:650}
 .pcc-workspace .workouts .wk-card-part button.wellness-quiet{min-width:44px;margin-left:-4px;padding:0 6px;border-color:transparent}.pcc-workspace .workouts .wk-card-part button.wellness-primary{padding:0 20px;border-color:transparent;background:var(--wk-accent);color:var(--wk-on);font-size:17px}
+.pcc-workspace .workouts .wk-card-part button.wk-instead{grid-column:1/-1;justify-self:start;min-height:44px;margin-block:0 -8px;padding:0;border-color:transparent;color:var(--wk-accent);text-align:start}
 .wk-card .wk-care{border:0;border-radius:18px;background:#ffd9a8;color:#4a2600}
 @container (max-width:339.98px){.wk-card .wk-dos{gap:6px}.pcc-workspace .workouts .wk-card-part button.wk-do{width:48px;min-height:48px}}
 @container (min-width:380px){.pcc-workspace .workouts .wk-card-part{column-gap:14px;padding:16px}.wellness .wk-card-words h4{font-size:22px}}

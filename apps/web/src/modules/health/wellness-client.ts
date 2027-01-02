@@ -17,6 +17,8 @@ export type WellnessWrite=Readonly<{phase:'idle'|'saving'|'refused'|'unconfirmed
 // each profile. `forget` makes the next read a new one.
 export type WellnessState=Readonly<{profileId:string|null;version:number;write:WellnessWrite}>;
 export type WellnessClient=Store<WellnessState>&Readonly<{
+ // Whose computer this is, if it is not the owner's own sign-in. Every screen starts with that person's profile.
+ person:string|null;
  choose(profileId:string):void;forget():void;overview(signal:AbortSignal):Promise<WellnessOverview>;days(profileId:string,signal:AbortSignal):Promise<WellnessDays>;medical(profileId:string,signal:AbortSignal):Promise<WellnessMedical>;
  write(command:WellnessCommand|WorkoutCommand):Promise<WellnessReceipt|null>;check():Promise<void>;
 }>;
@@ -80,7 +82,7 @@ export function createWellnessSend(session:FeatureSession,instanceKey:string,tra
   return {status:r.status,data:r.status===200&&exact(reply,['ok','data'])&&reply.ok===true?reply.data:null};
  };
 }
-export function createWellnessClient(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch,newKey:()=>string=()=>crypto.randomUUID()):WellnessClient{
+export function createWellnessClient(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch,newKey:()=>string=()=>crypto.randomUUID(),person:string|null=null):WellnessClient{
  const store=createStore<WellnessState>({profileId:null,version:0,write:{phase:'idle',notice:''}}),shared=createHeldReads(SHARED_MS);let original:string|null=null;
  const set=(change:Partial<WellnessState>)=>store.set({...store.getSnapshot(),...change}),settle=(write:WellnessWrite,changed:boolean)=>{const {version}=store.getSnapshot();shared.clear();set({write,version:changed?version+1:version});if(write.phase==='idle'&&write.notice)showToast(write.notice);};
  const read=featureTransport(session,instanceKey,'health',path=>path===WELLNESS_PATH||path.startsWith(WELLNESS_PATH+'/')&&/^\/[A-Za-z0-9_-]{1,128}\/(days|medical)$/.test(path.slice(WELLNESS_PATH.length)),transport);
@@ -94,7 +96,7 @@ export function createWellnessClient(session:FeatureSession,instanceKey:string,t
   const {phase}=store.getSnapshot().write,get=async(until:AbortSignal)=>decode(await readData(read,path,until));
   return (phase==='idle'||phase==='refused')&&session.canAccess(instanceKey,'health')?shared.read(path,get,signal,keep):get(signal);
  }
- return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,
+ return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,person,
   choose(profileId:string){if(store.getSnapshot().write.phase!=='saving')set({profileId});},
   forget:shared.clear,
   overview:(signal:AbortSignal)=>once(WELLNESS_PATH,decodeOverview,signal,({state})=>state==='ready'),
