@@ -20,11 +20,14 @@ export type DailyForm=1|2|3;
 export const dailyForm=(asked:string|null):DailyForm=>asked==='3'?3:asked==='2'?2:1;
 // The most records the scan below accepts, so the third form never cuts a group short.
 const DAILY_RECORDS_LIMIT=400;
+// The most first steps a page accepts, from when only goals had them: the first ones due are kept.
+const DAILY_STEPS_LIMIT=200;
 const DAY=86400000,IST=330*60000;
 type PriorityRecord=Pick<Item,'id'|'kind'|'title'|'due'|'priority'|'status'|'deleted'|'milestones'|'repeat'>&Readonly<{revision?:number;updatedAt?:string}>;
 // The revision is what a tick may change: the server refuses it once the record has moved on.
 export type DeadlinePriority=Readonly<{id:string;kind:'task'|'goal';title:string;due:string;priority:Item['priority'];repeat?:string;revision?:number}>;
 export type DoneTask=Readonly<{id:string;kind:'task';title:string;due:string|null;priority:Item['priority'];revision:number;doneAt:string}>;
+// The first unfinished milestone of a goal or of a task's checklist. The `goal` names are older than the second.
 export type MilestonePriority=Readonly<{goalId:string;goalTitle:string;goalDue:string;milestoneId:string;title:string;remaining:number}>;
 export type PriorityGroup<T>=Readonly<{total:number;items:readonly T[]}>;
 export type DailyPriorities=Readonly<{mode:`daily-priorities-v${DailyForm}`;observedAt:string;horizonDays:7;overdue:PriorityGroup<DeadlinePriority>;today:PriorityGroup<DeadlinePriority>;upcoming:PriorityGroup<DeadlinePriority>;milestones:PriorityGroup<MilestonePriority>;
@@ -59,15 +62,15 @@ export function projectDailyPriorities(items:readonly PriorityRecord[],now:numbe
   const bucket=classifyDeadline(item.due,now),record={id:item.id,kind:item.kind,title:item.title,due:item.due,priority:item.priority,...(item.repeat?{repeat:item.repeat}:{}),...(ticks?{revision:item.revision!}:{})};
   if(bucket==='overdue')overdue.push(record);else if(bucket==='today')today.push(record);else if(bucket==='upcoming')upcoming.push(record);
   // Milestones have no own dates: choose the first unfinished milestone
-  // in stored order for each goal due within the next seven IST days,
-  // including overdue goals. Never fabricate a milestone deadline.
-  if(item.kind==='goal'&&bucket!=='later'){
+  // in stored order for each goal or task due within the next seven IST days,
+  // including overdue ones. Never fabricate a milestone deadline.
+  if(bucket!=='later'){
    const remaining=item.milestones.filter(m=>!m.done),next=remaining[0];
    if(next)milestones.push({record,milestone:{goalId:item.id,goalTitle:item.title,goalDue:item.due,milestoneId:next.id,title:next.title,remaining:remaining.length}});
   }
  }
  const latest=(a:DoneTask,b:DoneTask)=>a.doneAt>b.doneAt?-1:a.doneAt<b.doneAt?1:a.id<b.id?-1:1;
- return {mode:`daily-priorities-v${form}`,observedAt:new Date(now).toISOString(),horizonDays:7,overdue:group(overdue.sort(comparePriorities),limit),today:group(today.sort(comparePriorities),limit),upcoming:group(upcoming.sort(comparePriorities),limit),milestones:group(milestones.sort((a,b)=>comparePriorities(a.record,b.record)).map(x=>x.milestone),limit),...(ticks?{carried:overdue.filter(x=>beforeToday(x.due,now)).length,done:group(done.sort(latest),DAILY_DONE_LIMIT)}:{})};
+ return {mode:`daily-priorities-v${form}`,observedAt:new Date(now).toISOString(),horizonDays:7,overdue:group(overdue.sort(comparePriorities),limit),today:group(today.sort(comparePriorities),limit),upcoming:group(upcoming.sort(comparePriorities),limit),milestones:group(milestones.sort((a,b)=>comparePriorities(a.record,b.record)).slice(0,DAILY_STEPS_LIMIT).map(x=>x.milestone),limit),...(ticks?{carried:overdue.filter(x=>beforeToday(x.due,now)).length,done:group(done.sort(latest),DAILY_DONE_LIMIT)}:{})};
 }
 
 export function indiaDateKey(ms:number){return new Date(ms+330*60000).toISOString().slice(0,10);}
@@ -87,7 +90,7 @@ export function decodeDailyPriorities(x:unknown):DailyPriorities|null{
  const deadline=(bucket:'overdue'|'today'|'upcoming')=>(row:unknown):row is DeadlinePriority=>record(row)&&keys(row,['id','kind','title','due','priority',...(ticks?['revision']:[]),...(Object.hasOwn(row,'repeat')?['repeat']:[])])&&(!ticks||revision(row.revision))&&(!Object.hasOwn(row,'repeat')||row.kind==='task'&&parseSeries(row.repeat)!==null)&&opaque(row.id)&&(row.kind==='task'||row.kind==='goal')&&title(row.title)&&isUtcInstant(row.due)&&classifyDeadline(row.due,now)===bucket&&(row.priority==='high'||row.priority==='normal'||row.priority==='low');
  const finished=(row:unknown):row is DoneTask=>record(row)&&keys(row,['id','kind','title','due','priority','revision','doneAt'])&&opaque(row.id)&&row.kind==='task'&&title(row.title)&&(row.due===null||isUtcInstant(row.due))&&(row.priority==='high'||row.priority==='normal'||row.priority==='low')&&revision(row.revision)&&isUtcInstant(row.doneAt)&&dateIndex(Date.parse(row.doneAt))===dateIndex(now);
  const milestone=(row:unknown):row is MilestonePriority=>record(row)&&keys(row,['goalId','goalTitle','goalDue','milestoneId','title','remaining'])&&opaque(row.goalId)&&title(row.goalTitle)&&isUtcInstant(row.goalDue)&&classifyDeadline(row.goalDue,now)!=='later'&&opaque(row.milestoneId)&&title(row.title)&&count(row.remaining,50)&&row.remaining>0;
- if(!isPriorityGroup(x.overdue,400,deadline('overdue'),limit)||!isPriorityGroup(x.today,400,deadline('today'),limit)||!isPriorityGroup(x.upcoming,400,deadline('upcoming'),limit)||!isPriorityGroup(x.milestones,200,milestone,limit))return null;
+ if(!isPriorityGroup(x.overdue,400,deadline('overdue'),limit)||!isPriorityGroup(x.today,400,deadline('today'),limit)||!isPriorityGroup(x.upcoming,400,deadline('upcoming'),limit)||!isPriorityGroup(x.milestones,DAILY_STEPS_LIMIT,milestone,limit))return null;
  const {carried,done}=x;
  if(ticks&&(!count(carried,x.overdue.total)||!isPriorityGroup(done,400,finished,DAILY_DONE_LIMIT)))return null;
  const entries=[...x.overdue.items,...x.today.items,...x.upcoming.items,...(ticks?(done as PriorityGroup<DoneTask>).items:[])],identities=entries.map(r=>r.kind+':'+r.id);

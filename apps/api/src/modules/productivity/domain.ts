@@ -24,6 +24,14 @@ const kind = (v:unknown):v is Kind => v==='task'||v==='goal';
 const integer = (v:unknown):v is number => typeof v==='number'&&Number.isSafeInteger(v)&&v>=1;
 const fields = (o:Record<string,unknown>, names:string[]) => Object.keys(o).length===names.length&&names.every(k=>Object.hasOwn(o,k));
 const object = (x:unknown):x is Record<string,unknown> => x!==null&&typeof x==='object'&&!Array.isArray(x)&&(Object.getPrototypeOf(x)===Object.prototype||Object.getPrototypeOf(x)===null);
+// The checklist of a new item, in one key order so that a digest of it does not depend on the
+// order sent. Null when it breaks a rule of the `milestone` command, or is already ticked.
+export function newChecklist(v:unknown):Milestone[]|null {
+ if(!Array.isArray(v)||v.length>50)return null;
+ const list:Milestone[]=[];
+ for(const m of v){if(!object(m)||!fields(m,['id','title','done'])||!id(m.id)||!str(m.title,200)||m.done!==false)return null;list.push({id:m.id,title:m.title.trim(),done:false});}
+ return new Set(list.map(m=>m.id)).size===list.length?list:null;
+}
 const validContext = (c:Context) => id(c.ownerScope)&&id(c.recipientScope)&&isUtcInstant(c.now);
 function identity(c:Context,item:Item,generation:number):OccurrenceIdentity {
  return {ownerScope:c.ownerScope,recipientScope:c.recipientScope,domain:'productivity',type:item.kind,sourceId:item.id,ruleId:item.kind==='task'?'task.due':'goal.due',logicalOccurrenceId:'due',generation,channel:'in_app'};
@@ -46,9 +54,9 @@ function makePlan(item:Item,expected:number|null,eventType:string,effects:Effect
 // receipt and epoch in the shared transaction; no scheduler or provider effect in this module.
 export function create(c:Context,sourceId:string,command:unknown):Result<Plan>{
  if(!validContext(c)||!id(sourceId)||!object(command))return bad('INVALID_INPUT');
- const {repeat=null,...base}=command;
- if(!fields(base,['kind','title','due','priority','category'])||!kind(command.kind)||!str(command.title,200)||!due(command.due)||!priority(command.priority)||!category(command.category))return bad('INVALID_INPUT');
- const item:Item={ownerScope:c.ownerScope,id:sourceId,kind:command.kind,title:command.title.trim(),due:command.due,priority:command.priority,category:command.category?.trim()??null,status:'open',deleted:false,revision:1,createdAt:c.now,updatedAt:c.now,generation:null,milestones:[]};
+ const {repeat=null,milestones:requested=[],...base}=command,milestones=newChecklist(requested);
+ if(!milestones||!fields(base,['kind','title','due','priority','category'])||!kind(command.kind)||!str(command.title,200)||!due(command.due)||!priority(command.priority)||!category(command.category))return bad('INVALID_INPUT');
+ const item:Item={ownerScope:c.ownerScope,id:sourceId,kind:command.kind,title:command.title.trim(),due:command.due,priority:command.priority,category:command.category?.trim()??null,status:'open',deleted:false,revision:1,createdAt:c.now,updatedAt:c.now,generation:null,milestones};
  if(repeat===null)return makePlan(item,null,'create',[],null);
  const series=item.kind==='task'&&item.due!==null?seriesFor(repeat,item.due):null;
  return series?makePlan({...item,repeat:series},null,'create',[],null):bad('INVALID_INPUT');
@@ -63,11 +71,12 @@ function withRepeat(item:Item,current:Item,requested:unknown):Item|null {
 }
 // Completing a repeating task moves the same record to its next date, so one
 // revision check covers both and nothing can be created twice. It completes for
-// good only once the schedule has ended.
+// good only once the schedule has ended. The next date starts with an unticked checklist;
+// an item that stays completed keeps its ticks.
 function completed(item:Item,now:string):Item {
  const {repeat,...plain}=item;
  const next=repeat&&item.due?nextDue(repeat,item.due,Date.parse(now)):null;
- return next?{...item,due:next}:{...plain,status:'complete'};
+ return next?{...item,due:next,milestones:item.milestones.map(m=>({...m,done:false}))}:{...plain,status:'complete'};
 }
 export function mutate(c:Context,current:Item|null,expected:number|null,command:unknown,occ:Occurrence|null):Result<Plan>{
  if(!validContext(c))return bad('INVALID_INPUT');
@@ -96,7 +105,7 @@ export function mutate(c:Context,current:Item|null,expected:number|null,command:
    if(current.deleted===(command.op==='delete'))return bad('CONFLICT');
    item={...item,deleted:command.op==='delete'};break;
   case 'milestone': {
-   if(!fields(command,['op','id','title','done'])||current.kind!=='goal'||!id(command.id)||!str(command.title,200)||typeof command.done!=='boolean')return bad('INVALID_INPUT');
+   if(!fields(command,['op','id','title','done'])||!id(command.id)||!str(command.title,200)||typeof command.done!=='boolean')return bad('INVALID_INPUT');
    const existing=current.milestones.find(m=>m.id===command.id);
    if(existing&&existing.title===command.title.trim()&&existing.done===command.done)return bad('CONFLICT');
    if(!existing&&current.milestones.length>=50)return bad('INVALID_INPUT');
@@ -104,7 +113,7 @@ export function mutate(c:Context,current:Item|null,expected:number|null,command:
    item={...item,milestones:existing?current.milestones.map(m=>m.id===next.id?next:m):[...current.milestones,next]};break;
   }
   case 'milestone-remove': {
-   if(!fields(command,['op','id'])||current.kind!=='goal'||!id(command.id))return bad('INVALID_INPUT');
+   if(!fields(command,['op','id'])||!id(command.id))return bad('INVALID_INPUT');
    if(!current.milestones.some(m=>m.id===command.id))return bad('NOT_FOUND');
    item={...item,milestones:current.milestones.filter(m=>m.id!==command.id)};break;
   }
@@ -132,7 +141,7 @@ export function agenda(c:Context,items:readonly Item[],from:string,to:string,lim
 }
 export function goalProgress(c:Context,item:Item|null):Result<{methodology:'equal-count-v0';completed:number;total:number;percent:number|null}>{
  if(!validContext(c))return bad('INVALID_INPUT');
- if(!item||item.ownerScope!==c.ownerScope||item.deleted||item.kind!=='goal')return bad('NOT_FOUND');
+ if(!item||item.ownerScope!==c.ownerScope||item.deleted)return bad('NOT_FOUND');
  const total=item.milestones.length,completed=item.milestones.filter(m=>m.done).length;
  return ok({methodology:'equal-count-v0',completed,total,percent:total?100*completed/total:null});
 }

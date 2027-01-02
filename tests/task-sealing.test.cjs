@@ -70,6 +70,21 @@ test('after the switch no table holds task text or a testable digest of it, and 
  // Removing the switch does not bring the text back.
  f.db.exec('DROP TABLE task_sealing');a.equal((await call('PATCH','tasks/'+old.id,{match:2,body:{op:'reopen'}})).status,200);a.ok(!f.holds('zebra'));
 });
+test('a task with the longest checklist is stored, read, ticked and moved to its next date, plain and sealed',async t=>{
+ const f=await fixture(t),call=f.planner(f.right);
+ const milestones=Array.from({length:50},(_,i)=>({id:String(i).padStart(128,'m'),title:'zebra'+'\u20ac'.repeat(195),done:false})),body={...form('steps'),repeat:'day/1//',milestones};
+ for(const sealed of [false,true]){
+  if(sealed){for(const {id} of (await call('GET','tasks?limit=25')).data.items)f.db.prepare("UPDATE tx_source SET payload=json_set(payload,'$.title','Sample','$.category',NULL,'$.milestones',json('[]')) WHERE id=?").run(id);f.on();}
+  const made=await call('POST','tasks',{body}),target='tasks/'+made.data.id;
+  a.equal(made.status,201);a.equal(made.item,undefined,'longer than the page reads in the reply to a save');
+  a.deepEqual((await call('GET',target)).data.milestones,milestones);a.equal(f.holds('zebra'),!sealed);
+  a.equal((await call('PATCH',target,{match:1,body:{op:'milestone',...milestones[1],done:true}})).status,200);
+  a.deepEqual((await call('GET','tasks?limit=25')).data.items.find(x=>x.id===made.data.id).milestones.filter(m=>m.done).map(m=>m.id),[milestones[1].id]);
+  a.equal((await call('PATCH',target,{match:2,body:{op:'complete'}})).status,200);
+  const {data}=await call('GET',target);a.ok(data.status==='open'&&data.due>due);a.deepEqual(data.milestones,milestones);
+  a.equal((await call('PATCH',target,{match:3,body:{op:'milestone-remove',id:milestones[0].id}})).status,200);
+ }
+});
 // Workerd hands over the empty body of a browser DELETE as a stream that is not null.
 test('a task and a goal are deleted with an empty body stream, before and after the switch, and a real body is refused',async t=>{
  const f=await fixture(t),call=f.planner(f.right),stream=text=>new ReadableStream({start(c){if(text)c.enqueue(new TextEncoder().encode(text));c.close();}});
@@ -167,8 +182,10 @@ test('homepage and reminders open only the sealed items they show, and answer ex
  add('far',{due:at(40)});add('undated',{});add('old',{status:'complete',due:at(-3)});
  const milestones=done=>[{id:'m1',title:'zebra first',done:true},{id:'m2',title:'zebra second',done}];
  for(let i=0;i<7;i++)add('goal-'+i,{kind:'goal',due:at(i-1.5),milestones:milestones(i%3===0)});add('goal-far',{kind:'goal',due:at(40),milestones:milestones(false)});
+ // A checklist of a task, due too late for the short lists of the earlier forms.
+ add('steps',{due:at(6.5),milestones:milestones(false)});
  const answers=async()=>{const out=[];for(const [target,ticks] of [['productivity/getDailyPriorities','2'],['productivity/getDailyPriorities','1'],['notifications?limit=25'],['productivity/getDailyPriorities','3']]){const {status,data}=await call('GET',target,{ticks});a.equal(status,200);delete data.observedAt;out.push(data);}return out;};
- const plain=await answers();a.deepEqual([plain[0].overdue.total,plain[0].milestones.total,plain[0].done.total,plain[2].items.length,plain[3].overdue.items.length],[32,4,6,25,32]);
+ const plain=await answers();a.deepEqual([plain[0].overdue.total,plain[0].milestones.total,plain[0].done.total,plain[2].items.length,plain[3].overdue.items.length],[32,5,6,25,32]);
  const store=(id,change)=>{const {payload}=f.db.prepare('SELECT payload FROM tx_source WHERE id=?').get(id);f.db.prepare('UPDATE tx_source SET payload=? WHERE id=?').run(change(payload),id);return ()=>f.db.prepare('UPDATE tx_source SET payload=? WHERE id=?').run(payload,id);};
  f.on();await f.note(f.right);a.equal((await call('POST','productivity/sealing?part=items')).data.changed,15);a.deepEqual(await answers(),plain,'both forms together');
  while((await call('POST','productivity/sealing?part=items')).data.changed);a.ok(!f.holds('zebra'));a.deepEqual(await answers(),plain,'all sealed');
