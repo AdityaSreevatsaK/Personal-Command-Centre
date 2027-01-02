@@ -701,8 +701,10 @@ test('a month or own dates cover exactly their days, and never days to come',()=
 test('averages of a period are over its recorded days only, also when the graph shows weeks',()=>{
  const {periodAverages}=require('../.build/apps/web/src/modules/health/wellness-series'),today='2027-01-02',day=(date,steps,more={})=>({date,weightG:null,steps,...more});
  const days=[day('2026-06-01',1000),day('2026-11-30',90000),day('2026-12-01',4000,{weightG:70000}),day('2026-12-02',6000),day('2026-12-30',null,{fbs:95,systolic:121,diastolic:80}),day('2026-12-31',11000,{weightG:71000,systolic:124,diastolic:83}),day('2027-01-01',50000)];
- a.deepEqual(periodAverages(days,'2026-12',today),[{name:'Steps a day',value:'7,000',recorded:3},{name:'Weight',value:'70.5 kg',recorded:2},{name:'Fasting (FBS)',value:'95 mg/dL',recorded:1},{name:'Blood pressure',value:'123/82 mmHg',recorded:2}]);
+ a.deepEqual(periodAverages(days,'2026-12',today),[{name:'Steps a day',value:'7,000',recorded:3},{name:'Fasting (FBS)',value:'95 mg/dL',recorded:1},{name:'Blood pressure',value:'123/82 mmHg',recorded:2}]);
  a.deepEqual(periodAverages(days,'2026-10',today),[]);
+ // Weight is never averaged, so only weights give no averages.
+ a.deepEqual(periodAverages([day('2026-12-01',null,{weightG:70000}),day('2026-12-02',null,{weightG:71000})],'2026-12',today),[]);
  // Two days of one week and one of another: the average of weekly averages would be 8,000.
  const range='2026-06-01-to-2026-12-31',own=[day('2026-12-01',4000),day('2026-12-02',6000),day('2026-12-31',11000)];
  a.equal(buildSeries(own,'steps',range,today).unit,'week');a.equal(periodAverages(own,range,today)[0].value,'7,000');

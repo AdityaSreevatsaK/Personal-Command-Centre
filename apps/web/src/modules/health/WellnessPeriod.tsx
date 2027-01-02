@@ -38,7 +38,7 @@ export function PeriodSwitch({days,today,range,rangeHref}:Choice){
   {choosing&&<OwnDates from={rangeStart(days,range,today)} to={periodEnd(range,today)} today={today} onShow={(from,to)=>{close();navigate(rangeHref(ownDates(from,to)));}} onCancel={close}/>}
  </div>;
 }
-// Nothing when the period has no record: the page then says so itself.
+// Nothing when the period has no record, as the page then says so itself, or only weights, which are never averaged.
 export function PeriodAverages({days,today,range}:Omit<Choice,'rangeHref'>){
  const averages=periodAverages(days,range,today);if(!averages.length)return null;
  return <section className="wellness-panel wellness-averages" aria-label="Averages"><h3>Averages {periodText(range)}</h3>

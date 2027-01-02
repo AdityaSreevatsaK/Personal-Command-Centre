@@ -101,7 +101,9 @@
 .wellness-steps{gap:18px}.wellness-steps>li{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
 .wellness-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px;margin:0}.wellness-counts>div{padding:10px 14px;border-radius:12px;background:var(--pale)}.wellness-counts>div[data-attention=true]{outline:1px solid var(--accent)}.wellness-counts dt{font-size:12px;color:var(--subtext)}.wellness-counts dd{margin:2px 0 0;font:500 1.4rem Georgia,serif}
 @media(max-width:600px){.wellness-corner,.wellness-toolbar>*,.wellness-toolbar .wellness-segment>*{flex:1 1 auto;justify-content:center}.pcc-workspace .wellness .wellness-toolbar .wellness-segment>*{padding-inline:8px}.wellness-plot{grid-template-columns:40px minmax(0,1fr)}.wellness-plot[data-counted=true]{grid-template-columns:40px minmax(0,1fr) var(--counts);--gap:4px}}
-@media(max-width:600px){.wellness-period>*{flex:1 1 100%}.wellness-own-dates label{flex:1 1 120px}.wellness .wellness-dated select{font-size:16px}}
+@media(max-width:600px){.wellness-period>*{flex:1 1 100%}.wellness-own-dates label{flex:1 1 120px}.wellness .wellness-dated select{font-size:16px}
+ /* Small enough for a blood pressure on one line. */
+ .wellness-averages .wellness-figure{padding-inline:6px}.wellness-averages .wellness-figure dd{font-size:clamp(1rem,5vw,1.35rem)}}
 /* Blood sugar and pressure. The second and third lines differ by dashes and by square or triangular points, not only by colour. */
 .wellness-line-second{stroke:var(--chart-reading-second);stroke-dasharray:6 5}.wellness-dot-second{stroke:var(--chart-reading-second)}.wellness-dot-second[data-picked=true]{fill:var(--chart-reading-second)}
 .wellness-line-third{stroke:var(--chart-reading-third);stroke-dasharray:10 5 1 5}.wellness-dot-third{stroke:var(--chart-reading-third);stroke-linejoin:round}.wellness-dot-third[data-picked=true]{fill:var(--chart-reading-third)}

@@ -222,12 +222,12 @@ export function axisDate(day:string,unit:Series['unit'],withYear:boolean):readon
 // The value above a chart: the last reading of the period, with its date. Averages stand together above the charts.
 export const headline=({latest}:Summary):Readonly<{value:number;note:string}>|null=>latest&&{value:latest.value,note:formatDay(latest.date)};
 // What was recorded in the period, each measure averaged over its own recorded days. Always over the
-// days themselves, never over the weekly or monthly averages that a long graph draws.
+// days themselves, never over the weekly or monthly averages that a long graph draws. Weight is never averaged.
 export type PeriodAverage=Readonly<{name:string;value:string;recorded:number}>;
 export function periodAverages(days:readonly WellnessDay[],range:WellnessRange,today:string):readonly PeriodAverage[]{
  const one=(name:string,metric:WellnessMetric,show:(average:number)=>string):readonly PeriodAverage[]=>{const {average,recorded}=summarise(days,metric,range,today);return average===null?[]:[{name,value:show(average),recorded}];};
  const lower=summarise(days,'diastolic',range,today).average;
- return [...one('Steps a day','steps',steps=>steps.toLocaleString('en-GB')),...one('Weight','weightG',grams=>formatValue(grams,'weightG')),...SUGAR.flatMap(({metric,full})=>one(full,metric,value=>formatValue(value,metric))),...one('Blood pressure','systolic',upper=>formatPressure(upper,lower!))];
+ return [...one('Steps a day','steps',steps=>steps.toLocaleString('en-GB')),...SUGAR.flatMap(({metric,full})=>one(full,metric,value=>formatValue(value,metric))),...one('Blood pressure','systolic',upper=>formatPressure(upper,lower!))];
 }
 export function parseWeight(text:string):number|null{const s=text.trim();if(!/^\d{1,3}(?:\.\d{1,3})?$/.test(s))return null;const grams=Math.round(Number(s)*1000);return validValue('weightG',grams)?grams:null;}
 export function parseSteps(text:string):number|null{const s=text.trim();if(!/^\d{1,7}$/.test(s))return null;const steps=Number(s);return validValue('steps',steps)?steps:null;}
