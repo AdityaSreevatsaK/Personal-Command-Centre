@@ -5,7 +5,7 @@ import {festivalTitle} from '../intelligence/festival-year-model';
 import {repeatsOn} from '../productivity/planner-focus';
 import type {TaskResult} from '../productivity/task-actions';
 // What is open, and what was finished today, each in its own place. `next` is the date a ticked
-// repeating task has already moved to, `step` a goal's first unfinished milestone, and `extra`
+// repeating task has already moved to, `step` the first unfinished step of its checklist, and `extra`
 // marks a row that a long group holds back until it is asked for. `later` marks the next date of a
 // repeat ticked here today: a second tick would take the finished row, its Undo and its count away.
 export type DayRow=DeadlinePriority&Readonly<{doneAt:string|null;next:string|null;first?:true;extra?:true;later?:true;step?:Readonly<{title:string;remaining:number}>}>;
@@ -16,15 +16,18 @@ type Summary=Pick<DailyPriorities,'overdue'|'today'|'done'|'carried'>;
 const SHOWN=5,EVENTS=4;
 const dayOf=(due:string)=>indiaDateKey(Date.parse(due)),keyOf=(item:Readonly<{kind:string;id:string}>)=>item.kind+':'+item.id;
 // A ticked repeating task is open again on its next date, so the reply never lists it as
-// finished. This page knows of it until it is reloaded.
-export function finishedToday(data:Pick<DailyPriorities,'done'>,results:readonly TaskResult[],now:number):readonly DoneTask[]{
- const repeats=results.filter(x=>x.settled&&indiaDateKey(x.at)===indiaDateKey(now)).map(({task:{id,title,due,priority,revision},at}):DoneTask=>({id,kind:'task',title,due,priority,revision,doneAt:new Date(at).toISOString()}));
- return [...(data.done?.items??[]),...repeats];
+// finished. The same goes for one that is stored as a goal. This page knows of both until it is reloaded.
+type Lists=Partial<Pick<DailyPriorities,'overdue'|'today'|'upcoming'>>;
+// Once the reply lists a finished goal as open, it was reopened in the planner.
+const reopened=({task}:TaskResult,{overdue,today,upcoming}:Lists)=>task.kind==='goal'&&[overdue,today,upcoming].some(group=>group?.items.some(item=>keyOf(item)==='goal:'+task.id));
+export function finishedToday(data:Pick<DailyPriorities,'done'>&Lists,results:readonly TaskResult[],now:number):readonly DoneTask[]{
+ const known=results.filter(x=>x.settled&&indiaDateKey(x.at)===indiaDateKey(now)&&!reopened(x,data)).map(({task:{id,title,due,priority,revision},at}):DoneTask=>({id,kind:'task',title,due,priority,revision,doneAt:new Date(at).toISOString()}));
+ return [...(data.done?.items??[]),...known];
 }
 // The first task while it is still due today, null when it is not, and undefined when the
 // reply, which an older server cuts to a few of each group, cannot tell.
 export function firstInReply(data:DailyPriorities,id:string):DeadlinePriority|null|undefined{
- const its=(item:Readonly<{kind:string;id:string}>)=>item.kind==='task'&&item.id===id,held=[...data.overdue.items,...data.today.items];
+ const its=(item:Readonly<{id:string}>)=>item.id===id,held=[...data.overdue.items,...data.today.items];
  if([...data.upcoming.items,...(data.done?.items??[])].some(its))return null;
  return held.find(its)??(data.overdue.total+data.today.total===held.length?null:undefined);
 }
@@ -76,23 +79,24 @@ export function dueGroups(reply:typeof noReply|null,results:readonly TaskResult[
  const data=reply??noReply,dates=calendarDates(now,DAILY_PRIORITIES_HORIZON+1),today=dates[0]!,held=[...data.overdue.items,...data.today.items];
  const steps=new Map(data.milestones.items.map(({goalId,title,remaining})=>[goalId,{title,remaining}])),open=new Map<string,DayRow>(),done=new Map<string,DayRow>();
  for(const item of [...(first?.item?[first.item]:[]),...held,...data.upcoming.items]){
-  const step=item.kind==='goal'?steps.get(item.id):undefined;
+  const step=steps.get(item.id);
   open.set(keyOf(item),{...item,doneAt:null,next:null,...(step?{step}:{})});
  }
  for(const {doneAt,due,...item} of data.done?.items??[])if(due!==null)done.set(keyOf(item),{...item,due,doneAt,next:null});
  // A confirmed change shows at once, before the summary that includes it has been read.
- for(const {task:{due,...task},state,at,next,settled} of results){
-  const key='task:'+task.id;
+ for(const result of results){
+  const {task:{due,kind='task',...task},state,at,next,settled}=result,key=keyOf({kind,id:task.id});
+  if(settled&&reopened(result,data))continue;
   if(state==='gone'){open.delete(key);done.delete(key);}
   else if(due!==null&&indiaDateKey(at)===today){
-   const row={...task,kind:'task' as const,due,next};
+   const row={...task,kind,due,next};
    if(state==='open'){done.delete(key);open.set(key,{...row,doneAt:null});}
    // Once read again, the open item is the next one of the repeat.
    else{if(!settled)open.delete(key);done.set(key,{...row,doneAt:new Date(at).toISOString()});}
   }
  }
  // It leads only while it is still on today's list, ticked or not.
- const leads=(row:DayRow)=>row.kind==='task'&&row.id===first?.id&&dayOf(row.due)<=today;
+ const leads=(row:DayRow)=>row.id===first?.id&&dayOf(row.due)<=today;
  for(const [key,row] of open)if(done.has(key))open.set(key,{...row,later:true});
  const all=[...eventRows(events,dates),...[...open.values(),...done.values()].map((row):DayRow=>leads(row)?{...row,first:true}:row)].sort(inOrder);
  // Once each, however often the task comes round in these days; the row says how often that is.
@@ -116,7 +120,7 @@ export function closedGroups({today,tomorrow,week}:DueGroups):Readonly<{tomorrow
  return {tomorrow,week:{...week,repeats,again:week.again||repeats.length<week.repeats.length},left:openItems(today)};
 }
 const openItems=({rows,unlisted}:DueGroup)=>rows.filter(row=>row.kind!=='event'&&row.doneAt===null).length+unlisted;
-// Totals cover the items the reply leaves out, goals included, so nothing hidden is ever
+// Totals cover the items the reply leaves out, so nothing hidden is ever
 // "All done". Only a reply that lists finished tasks can say so.
 export function dayTotals(data:Summary,results:readonly TaskResult[],now:number):DayTotals{
  const today=indiaDateKey(now),open=data.overdue.total+data.today.total;

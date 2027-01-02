@@ -1,4 +1,4 @@
-/* Formatted text in prompts, notes, tasks and goals. The doubled class outranks the pages' own
+/* Formatted text in prompts, notes and tasks. The doubled class outranks the pages' own
    paragraph and heading rules. Long words, links and code wrap; only a wide table scrolls. */
 .ft{min-width:0;overflow-wrap:anywhere}
 .ft.ft :where(p,h4,h5,h6,ul,ol,pre,blockquote,hr){margin:0}

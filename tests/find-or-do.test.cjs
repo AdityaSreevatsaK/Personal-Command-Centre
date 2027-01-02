@@ -62,7 +62,7 @@ const {projectDailyPriorities}=require('../.build/packages/shared-core/daily-ove
 const page=(id,title)=>({id,title,icon:'overview',href:'/'+id,words:''});
 const record=(id,title,due)=>({id,kind:'task',title,due,priority:'normal',status:'open',deleted:false,milestones:[]});
 const event=(title,start,end)=>({title,start,end,allDay:false,location:null});
-const items=findItems({pages:[page('productivity','Tasks and goals'),page('notes','Notes'),page('weather','Weather')],
+const items=findItems({pages:[page('productivity','Tasks'),page('notes','Notes'),page('weather','Weather')],
  directory:{categories:[{id:'c',label:'Everyday',order:1,revision:1}],links:[{id:'l',categoryId:'c',label:'Sample Mail',url:'https://mail.example.invalid/',order:1,revision:1}]},
  festivals:[{id:'christmas-2026',title:'Christmas',date:'2026-12-25'},{id:'makara-sankranti',title:'Makara Sankranti',date:'2027-01-15'},{id:'christmas-eve-2026',title:'Christmas Eve',date:'2026-12-23'}],
  events:[event('Badminton','2026-12-26T01:30:00.000Z','2026-12-26T03:00:00.000Z'),event('Badminton','2027-01-02T01:30:00.000Z','2027-01-02T03:00:00.000Z')],

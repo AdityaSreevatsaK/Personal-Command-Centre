@@ -11,3 +11,16 @@ test('rename sends existing goal PATCH, captured revision and unchanged mileston
 test('stale rename receipt is rejected without mutation retry',async()=>{
  let calls=0;const client=createProductivityClient(()=> 'fixture-csrf',async()=>{calls++;return Response.json({ok:false,error:{code:'PRECONDITION_FAILED'}},{status:412})});await a.rejects(client.change(goal,command()),/REQUEST_FAILED/);a.equal(calls,1);
 });
+test('a new task and its steps are one request, which saving again after a lost answer repeats exactly',async()=>{
+ const {newSteps}=require('../.build/apps/web/src/modules/productivity/client'),{createAddKeys}=require('../.build/apps/web/src/modules/productivity/save-lookup');
+ const typed=[{id:'s1',title:' Book the room ',done:false},{id:'s2',title:'  ',done:false},{id:'s3',title:'Send the list',done:false}],form={title:'Sample',due:null,priority:'normal',category:null},task=()=>({...form,milestones:newSteps(typed)});
+ const bodies=[],client=createProductivityClient(()=>'fixture-csrf',async(_url,init)=>{bodies.push(JSON.parse(init.body));return Response.json({ok:true,data:{id:'new',kind:'task',revision:1}});});
+ await client.create('task',task());a.deepEqual(bodies,[{...form,milestones:[{id:'s1',title:'Book the room',done:false},{id:'s3',title:'Send the list',done:false}]}]);
+ const keys=createAddKeys(()=>'another');keys.notSaved('first',task(),false);a.equal(keys.keyFor(task()),'first');
+ a.equal(newSteps([{id:'s1',title:'a\tb',done:false}]),null);a.deepEqual(newSteps([typed[1]]),[]);
+});
+test('the export reads past a task with steps and leaves it out',async()=>{
+ const {exportMigration}=require('../.build/apps/web/src/modules/productivity/migration'),row=(id,milestones)=>({id,kind:'task',title:id,due:null,priority:'normal',category:null,status:'open',revision:1,milestones});
+ const list=async kind=>({items:kind==='task'?[row('a',[]),row('b',[{id:'s1',title:'Step',done:false}])]:[],nextCursor:null}),found=await exportMigration({list},new AbortController().signal);
+ a.deepEqual([found.included,found.excluded],[1,1]);
+});
