@@ -31,6 +31,17 @@ Task and goal domain, bounded agenda/workload, milestone editing, explicit assem
 
 An optional email, switched on since 1 January 2027, lists the open tasks and goals of the homepage's [What’s due?](../engineering/homepage-design.md#whats-due) card in the groups Overdue, Due today, Due tomorrow and Next 7 days, by the same rules (`classifyDeadline` and `comparePriorities` in `packages/shared-core/daily-overview.ts`). It is sent whenever that list is not empty, also when it holds only later days. An item due earlier today counts as overdue. Repeats that come round later, calendar events and festivals are not in it. `readDueWithoutSession` in `read-storage.ts` reads only open items due by the last of those days, in one D1 trip. See [task email](../operations/PAGES-PRODUCTION-CICD.md#task-email) for what leaves the app.
 
+### Steps to-do
+
+When yesterday, in India, has no steps for one or more Wellness profiles, the call for the task email adds an ordinary task due today, such as "Enter steps for 1 Jan: Asha and Ravi". It does so before it reads the list, so the same email names it. The code is `steps-reminder.ts` beside the email's, and `core/unattended-planner.ts` stores the item.
+
+- **Once per day:** the item's id is worked out from the day and the private data key. A deleted or ticked item keeps its row, so a repeated call never adds it again.
+- **Ticked off by itself:** when a Wellness save gives the last missing profile its steps, or at the call for the next email. It looks back 31 days and ticks at most five in one go.
+- **Yours once you change it:** an item that you edited, made repeating, reopened or restored is never ticked off or moved by itself, and the day is not added again.
+- **Never in the way:** it needs the private data key. Without the key, with a record that cannot be read, a full planner or an unsettled planner save, it changes nothing. The next call that still has an email to send tries again, up to the evening one.
+- **Once per email:** after an email is claimed, further calls for it end at once and check nothing. A to-do that was added while the steps were being saved can therefore stay until the next Wellness save for that day or the next email's call.
+- With planner encryption on, its text is sealed like any other. It has an event but no attempt or receipt, because no browser is waiting for an answer.
+
 ## Titles with formatting
 
 Task, goal and milestone titles in the planner show bold, italic, code and links; everywhere else they show the same words without the marks. See [formatting](notes-prompts.md#formatting). The stored title keeps its marks and its 200-character limit, which counts them. Editing, moving a date and exporting all use the stored title. A milestone's title stands beside its checkbox, so only the checkbox and the space around it tick it. The find box also finds a task or goal by the address inside its link.

@@ -15,18 +15,20 @@ export type ClosingSteps=Store<StepsState>&Readonly<{
  read:(date?:string)=>Promise<void>;odd:(id:string,steps:number)=>readonly Odd[];
  // True when every number was saved as it was typed. People without one are left out.
  save:(typed:Readonly<Record<string,number>>)=>Promise<boolean>;check:()=>Promise<void>;
+ // What was typed but not saved yet. It is kept until another day is asked for, so closing the dialog does not lose it.
+ typed:()=>Readonly<Record<string,string>>;type:(texts:Readonly<Record<string,string>>)=>void;
  // Sends nothing more and holds no records. A save already sent still ends in the Wellness client.
  leave:()=>void;
 }>;
 export function createClosingSteps(client:WellnessClient):ClosingSteps{
  const store=createStore<StepsState>({phase:'reading',missing:[],kept:[],notice:''}),get=store.getSnapshot,set=(change:Partial<StepsState>)=>store.set({...get(),...change});
- let run=new AbortController(),day='',asked:StepsPerson|null=null,typedSteps=0;
+ let run=new AbortController(),day='',asked:StepsPerson|null=null,typedSteps=0,draft:Readonly<Record<string,string>>={};
  // What was read of each person, and whose records must be read again before the next save.
  const held=new Map<string,WellnessDays>(),old=new Set<string>();
  const dayOf=(id:string)=>held.get(id)?.days.find(x=>x.date===day)??null;
  const keep=({id,name}:StepsPerson,steps:number,arrived:boolean)=>set({missing:get().missing.filter(x=>x.id!==id),kept:[...get().kept,{id,name,steps,arrived}]});
  async function read(date?:string){
-  run.abort();const {signal}=run=new AbortController();if(date===undefined)client.forget();else day=date;held.clear();old.clear();set({phase:'reading',missing:[],kept:[],notice:''});
+  run.abort();const {signal}=run=new AbortController();if(date===undefined)client.forget();else{if(date!==day)draft={};day=date;}held.clear();old.clear();set({phase:'reading',missing:[],kept:[],notice:''});
   try{
    const overview=await client.overview(signal),profiles=overview.state==='ready'?overview.profiles:[];
    for(const days of await Promise.all(profiles.map(({id})=>client.days(id,signal))))held.set(days.profileId,days);
@@ -79,6 +81,6 @@ export function createClosingSteps(client:WellnessClient):ClosingSteps{
   if(phase==='idle'&&asked)keep(asked,typedSteps,false);
   set({phase:'ready',notice:asked?phase==='idle'?'':'The steps for '+asked.name+' were not saved. You can save them again.':'The earlier change is settled. You can save the steps now.'});
  }
- return Object.freeze({getSnapshot:get,subscribe:store.subscribe,read,save,check,leave(){run.abort();held.clear();},
+ return Object.freeze({getSnapshot:get,subscribe:store.subscribe,read,save,check,typed:()=>draft,type(texts){draft=texts;},leave(){run.abort();held.clear();},
   odd:(id:string,steps:number)=>oddValues(held.get(id)?.days??[],day,{steps},true)});
 }

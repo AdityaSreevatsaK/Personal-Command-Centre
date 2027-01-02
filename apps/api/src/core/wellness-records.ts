@@ -47,7 +47,10 @@ async function readBody(r:Request):Promise<unknown>{
  if(size>commandBytes((body as {command?:unknown}|null)?.command))throw Error('limit');
  return body;
 }
-export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,clock:()=>number=Date.now):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler}>{
+// The days whose steps a command sets.
+const stepDays=(x:WellnessCommand):readonly string[]=>x.command==='save-day'?x.day.steps===null?[]:[x.day.date]:x.command==='import-days'?x.rows.filter(row=>row.metric==='steps').map(row=>row.date):[];
+// `stepsSaved` is told which days got steps, after they are stored. The save stands whatever it does.
+export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,clock:()=>number=Date.now,stepsSaved?:(dates:readonly string[])=>Promise<void>):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler}>{
  const session=(c:ApplicationContext)=>canonicalProductivityGuard(c,c.scopeExpiresAtMs);
  // Every read proves the live session in the same transaction as its rows.
  async function select(c:ApplicationContext,parts:readonly Part[]):Promise<readonly (readonly Row[])[]>{
@@ -197,10 +200,11 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
   const url=new URL(r.url),key=keyOf(r);
   if(url.pathname!==WELLNESS_PATH||r.method!=='PUT')return fail('NOT_FOUND',id);
   if(url.search||!key)return fail('INVALID_INPUT',id);
-  let prepare:(()=>Promise<Plan|Refusal>)|null=null,fault:FileFault|null=null;
+  let prepare:(()=>Promise<Plan|Refusal>)|null=null,steps:readonly string[]=[],fault:FileFault|null=null;
   try{
    const body=await readBody(r),now=clock(),today=wellnessToday(now),command=decodeCommand(body,today),workout=command?null:decodeWorkoutCommand(body,today,now)??decodeStepCommand(body)??decodeDailyCommand(body)??decodeNamesCommand(body)??decodeChangesCommand(body);
    prepare=command?()=>plan(c,command):workout?()=>workouts.plan(c,workout,today):null;
+   if(command)steps=stepDays(command);
    if(!prepare)fault=importFault(body);
   }catch{/* refused below */}
   if(!prepare)return fail('INVALID_INPUT',id,undefined,fault);
@@ -209,6 +213,7 @@ export function createWellnessRecords(db:AdmissionDatabase,box:PrivateRecordBox,
    const parts:readonly Part[]=[receipt(c,key,'saved',next.checks),...next.changes,{sql:'DELETE FROM wellness_receipt WHERE owner=? AND created_at_ms<?',args:[c.principal.ownerId,clock()-RECEIPT_DAYS*86400000]}];
    const results=await db.batch(parts.map(part=>db.prepare(part.sql).bind(...part.args)));
    if(results.length!==parts.length||results.some(x=>x.success!==true))throw unavailable();
+   if(stepsSaved&&steps.length)try{await stepsSaved(steps);}catch{/* the daily check ticks it off */}
    return ok({saved:true,...(next.imported?{imported:next.imported}:{})});
   }catch{return fail('UNAVAILABLE',id);}
  };
