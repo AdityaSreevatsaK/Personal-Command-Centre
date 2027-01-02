@@ -4,6 +4,7 @@ import {parseIfMatch, type ErrorCode} from '../../../../packages/shared-core/con
 import {authorize} from '../auth/context';
 import {create, mutate, type Item, type Occurrence, type Plan, type Result} from '../modules/productivity/domain';
 import type {CommitInput} from '../modules/productivity/handler';
+import {emptyBody} from './empty-body';
 import type {ArmEvidence, RequestBinding} from './productivity-transaction';
 export type DecodedMutation = Readonly<{
   input:CommitInput; arm:ArmEvidence|null;
@@ -40,7 +41,7 @@ export async function decodeProductivityMutation(binding:RequestBinding, request
     let expected:number|null=null;if(id){const rev=parseIfMatch(request.headers.get('If-Match'));if(!rev.ok)return fail(rev.code);expected=rev.revision;}
     const key=request.headers.get('Idempotency-Key');if(!opaque(key))return fail('INVALID_INPUT');
     let body:Record<string,unknown>;
-    if(request.method==='DELETE'){if(request.body!==null)return fail('INVALID_INPUT');body={op:'delete'};}
+    if(request.method==='DELETE'){if(!await emptyBody(request))return fail('INVALID_INPUT');body={op:'delete'};}
     else{try{body=await scalarBody(request)}catch{return fail('INVALID_INPUT');}}
     if(id===null){if(Object.hasOwn(body,'kind'))return fail('INVALID_INPUT');body={...body,kind};}
     const command=Object.freeze({...body}),operation=request.method+':'+kind+':'+(id??'collection');
