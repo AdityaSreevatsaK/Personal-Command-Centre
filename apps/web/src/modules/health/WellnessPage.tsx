@@ -41,7 +41,7 @@ export function usePerson(client:WellnessClient,href:(slug:string,range:Wellness
  const [again,setAgain]=useState(0),overview=useReading<WellnessOverview>(client.overview,'profiles',version+again,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[];
  // The address names the profile and period. A save in progress keeps its own profile.
  const linked=routed.focus?.view==='profile'?routed.focus:null,slugs=profileSlugs(profiles),range=linked?.range??'all',tab=linked?.tab;
- const asked:Asked={slug:linked?.slug??null,profileId},put=useRef<Asked>({slug:null,profileId:null}),{wait,missing,profile:selected}=findProfile(profiles,asked,{fresh:overview.fresh,put:put.current,saving:write.phase==='saving'}),id=selected?.id??null,slug=selected?slugs.get(selected.id)!:null;
+ const asked:Asked={slug:linked?.slug??null,profileId},put=useRef<Asked>({slug:null,profileId:null}),{wait,missing,profile:selected}=findProfile(profiles,asked,{fresh:overview.fresh,put:put.current,saving:write.phase==='saving',person:client.person}),id=selected?.id??null,slug=selected?slugs.get(selected.id)!:null;
  useEffect(()=>{if(!routed.active||!overview.fresh)return;put.current=asked;if(wait){client.forget();setAgain(n=>n+1);}},[routed.active,overview.fresh,asked.slug,profileId]);
  // Only an up-to-date list may choose a person or correct the address. When the page inside has just
  // moved on to another address, this one is no longer the one to correct.

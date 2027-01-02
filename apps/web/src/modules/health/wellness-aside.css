@@ -38,13 +38,13 @@
  .wellness-again:not(:empty),.wellness form.wellness-panel,.wellness-panel:has(form),.wellness-import{position:relative;z-index:4}
 }
 /* With less room only the short words are seen, and the streaks share one heading. The third row holds the date of an old weight,
-   the BMI rating, which may reach into the gap as nothing stands to its right, and the steps each streak counts. The full words stay
-   for screen readers. */
+   the BMI rating, which may reach a little into the gaps, and the steps each streak counts. Each
+   column has one axis, and the streaks' heading stands over the middle of both. The full words stay for screen readers. */
 @media(max-width:1199.98px){
  .wellness .wellness-side dl{display:grid;padding-block:3px;grid-template-columns:repeat(5,auto);gap:0 clamp(6px,2vw,20px)}.wellness-side .wellness-figure{display:contents}
- .wellness-side dt{grid-row:1}.wellness-side dd{grid-row:2}.wellness-side [data-kind=momentum] dt{grid-column:4/6}
+ .wellness-side dt{grid-row:1}.wellness-side dd{grid-row:2}.wellness .wellness-side dt{justify-content:center}.wellness .wellness-side dd{text-align:center}.wellness-side [data-kind=momentum] dt{grid-column:4/6}
  .wellness-side :is(.wellness-side-full,dt small,[data-kind=target] dt){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.wellness-side .wellness-side-short{display:inline}.wellness-side dt>svg{display:none}
- .wellness .wellness-side dt{line-height:16px}.wellness .wellness-side dd{line-height:18px}.wellness .wellness-side dd small{display:block;font-size:11px;line-height:14px}.wellness-side dd a{margin-inline:-3px;padding-inline:3px}.wellness .wellness-side .wellness-level{max-width:none;margin-right:-8px;padding:0 6px;font-size:11px;line-height:13px}
+ .wellness .wellness-side dt{line-height:16px}.wellness .wellness-side dd{line-height:18px}.wellness .wellness-side dd small{display:block;font-size:11px;line-height:14px}.wellness-side dd a{margin-inline:-3px;padding-inline:3px}.wellness .wellness-side .wellness-level{max-width:none;margin-inline:-4px;padding:0 6px;font-size:11px;line-height:13px}
 }
 /* A phone has no room for the rating, so only its colour is seen, as a dot made of the outline. The word is still read out, and
    seen under the Weight graph. */
