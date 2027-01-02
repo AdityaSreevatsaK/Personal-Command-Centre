@@ -1,6 +1,6 @@
 // When the app may ask "Ready for a bit more?", and what it then proposes. Pure functions. The person decides:
 // nothing here changes a plan. The numbers are what is usual, not a proven dose.
-import {plannedOn,resolveTemplate,SECTION_KEYS,sessionResult,stageOn,WORKOUT_LIMITS,type Discomfort,type PlanContent,type PlanInput,type PlanLine,type Saved,type Section,type Session,type SessionItem,type Target,type Template} from '../../../../api/src/modules/health/workouts';
+import {plannedOn,placed,resolveTemplate,sessionResult,stageOn,WORKOUT_LIMITS,type Discomfort,type PlanContent,type PlanInput,type PlanLine,type Saved,type Section,type Session,type SessionItem,type Target,type Template} from '../../../../api/src/modules/health/workouts';
 import {dailyMark,isExtra,type Daily} from '../../../../api/src/modules/health/workout-daily';
 import {grownTemplate,type BodyPart,type Grow,type ReadStep,type Spare,type SpareGroup} from '../../../../api/src/modules/health/workout-step';
 import {lineOf,type LibraryEntry} from './workout-library';
@@ -182,13 +182,6 @@ export function offerFor(setup:Setup,refused:readonly string[],picks:Picks,slot:
  const all=sparesLeft(setup,refused),choice=all.find(({entry})=>entry.id===picks[slot.key]);if(!choice)return null;
  const line=lineOf(choice.entry),sets=slot.extra?Math.min(slot.sets,line.target.sets):slot.sets;
  return {...slot,choice,twin:twinOf(all,choice),line:{...line,section:slot.extra?'extra':'main',target:{...line.target,sets}}};
-}
-// Behind the last line of its own part or of an earlier one, and never inside a circuit.
-function placed(lines:readonly PlanLine[],line:PlanLine):readonly PlanLine[]{
- const order=(section:Section)=>SECTION_KEYS.indexOf(section);let at=lines.length;
- while(at>0&&order(lines[at-1]!.section)>order(line.section))at--;
- while(at>0&&at<lines.length&&lines[at-1]!.circuit!==null&&lines[at-1]!.circuit===lines[at]!.circuit)at++;
- return [...lines.slice(0,at),line,...lines.slice(at)];
 }
 // The plan with what the person kept. Every line that is not named stays exactly as it is.
 export function harderPlan({plan,today}:Pick<Setup,'plan'|'today'>,changes:readonly Change[],offers:readonly Offer[]):PlanInput{
