@@ -286,23 +286,25 @@ The sealed text is 1.78 times as long as the picture. For example, 20 exercises 
 
 ## Planner encryption and task email: one activation order
 
-**State on 1 January 2027:** steps 1 and 5 to 7 are done, so the email is on. Only the schema check of step 5 with the owner's own keys is still to be run. Steps 2 to 4 are open, so encryption is off.
+**State on 2 January 2027:** all seven steps are done, so both are on. The email has been on since 1 January. On 2 January the saved key was proven, the count of step 3 was 0, 0019 was applied after a backup, and the earlier items were converted with `"done":true` and 0 problems. Only the schema check with the owner's own keys (`PCC_PRODUCTION_SCHEMA_COMPATIBLE`) is still to be run.
 
-Both are off after the release, and **each can be activated without the other**: only encryption is steps 1 to 4, only the email is steps 1 and 5 to 7. The linked sections hold the exact commands. Every approval is for that step alone.
+Both are off after the first release, and **each can be activated without the other**: only encryption is steps 1 to 4, only the email is steps 1 and 5 to 7. The linked sections hold the exact commands. Every approval is for that step alone.
 
 | Step | What happens | Needs the owner's approval |
 | --- | --- | --- |
 | 1 | Release the code once for both. Confirm in production that nothing changed, and that protected master, which runs the gate, lists 0019, 0020 and the four email secret names | The merge and the manual deployment run |
 | 2 | Confirm that 0011, the optional table for notes, is live. If not, back up D1 and apply it first ([private records](#switching-on-private-records-notes-prompts-wellness)). Keep at least one note, then [prove the saved key](#proving-the-saved-key) offline. If the ids differ, stop here; the email can still go ahead while nothing is sealed | Any remote read to check for 0011; if it is missing, the remote backup and applying it. Only the owner enters the key |
-| 3 | Back up D1, apply only 0019 and run the gate ([steps 4 to 6](#encrypting-planner-text-not-activated)), then the dry run and a sample task. Without 0011 and a note, new saves would be sealed, but the dry run would say `"keyProven":false` and the conversion would answer 409 | The count of step 4, the remote backup and applying 0019 |
-| 4 | Convert the earlier items until `"done":true` ([step 7](#encrypting-planner-text-not-activated)), then decide how long to keep the plain-text backup | The conversion |
+| 3 | Back up D1, apply only 0019 and run the gate ([steps 4 to 6](#encrypting-planner-text)), then the dry run and a sample task. Without 0011 and a note, new saves would be sealed, but the dry run would say `"keyProven":false` and the conversion would answer 409 | The count of step 4, the remote backup and applying 0019 |
+| 4 | Convert the earlier items until `"done":true` ([step 7](#encrypting-planner-text)), then decide how long to keep the plain-text backup | The conversion |
 | 5 | Back up D1 again, apply only 0020 in a new folder and run the gate ([step 3](#activation)) | The remote backup and applying 0020 |
 | 6 | Choose the Gmail account and create its app password, enter the four Pages secrets, let the next protected release publish them, and save the Actions secret ([steps 4 to 8](#activation)) | The account, the secrets and that release |
 | 7 | Set `PCC_TASK_EMAIL_ENABLED`, run the workflow once and check the inbox ([step 9](#activation)) | The variable and the first real email |
 
 Encryption comes first so that the first real email already proves that sealed tasks can be read, but the order can be reversed. The email itself is always plain text. Once tasks are sealed, it needs the same `PCC_PRIVATE_DATA_KEY`. It opens only the tasks and goals it lists, and sends nothing if the key is missing or wrong while any open one that is overdue or due within seven days is sealed.
 
-## Encrypting planner text (not activated)
+## Encrypting planner text
+
+**On since 2 January 2027.** The steps stay here for a restored or new database. Before any older release goes live, read [going back](#going-back-to-a-release-without-this-code).
 
 [0019_task_sealing.sql](../../migrations/optional/0019_task_sealing.sql) adds one empty table that acts as a switch. While it exists, every saved task or goal keeps its title, category, milestones and repeat pattern only as ciphertext, sealed with the existing `PCC_PRIVATE_DATA_KEY`. Items saved earlier stay readable until they are next changed or converted. The release stage does not change. The owner runs or approves each step, in this order:
 
