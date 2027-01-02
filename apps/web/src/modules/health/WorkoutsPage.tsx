@@ -12,7 +12,7 @@ import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {blocked} from './WellnessForms';
 import {useReading,useSeenAgain} from './use-reading';
 import {Failed,Loading} from './WellnessPage';
-import {isExtra,usualMinutes} from '../../../../api/src/modules/health/workout-daily';
+import {isExtra,usualMinutesOn} from '../../../../api/src/modules/health/workout-daily';
 import {Pictures} from './ExercisePicture';
 import {createLeaving} from './workout-leaving';
 import {bodies} from './day-energy';
@@ -93,7 +93,7 @@ function Page({workouts,client,write,version,attempt,retry,profile,tab,active,hr
  if(read?.state==='unavailable'&&!opened)return <div className="wellness-panel wellness-empty"><span className="wellness-mark" aria-hidden="true"><HomeIcon name="workouts"/></span><h3>Workouts is not set up yet</h3><p>Its private storage has not been switched on. Your other Wellness records work as usual.</p><button type="button" onClick={retry}>Try again</button></div>;
  // The end of a workout shows the week of its own kind: the planned ones, or the one for every day.
  const running=opened?.keeper.getSnapshot().data,kind=(session:Session)=>!!data&&isExtra(data.extras,data.plan,session);
- if(opened)return <WorkoutLog key={opened.keeper.opening} keeper={opened.keeper} workouts={workouts} auto={opened.keeper.auto} library={data&&(reading.fresh||data.library.length>0)?data.library:null} retry={reading.failure||read?.state==='unavailable'?retry:null} planHref={href('plan')} listHref={href()} sessions={data?.sessions??[]} grows={data?.grows??[]} usual={usualMinutes(data?.extras??[],running?.templateId??null)} alike={running?(data?.sessions??[]).filter(x=>kind(x.data)===kind(running)):[]} today={today} finish={opened.finish} onLeave={leave}/>;
+ if(opened)return <WorkoutLog key={opened.keeper.opening} keeper={opened.keeper} workouts={workouts} auto={opened.keeper.auto} library={data&&(reading.fresh||data.library.length>0)?data.library:null} retry={reading.failure||read?.state==='unavailable'?retry:null} planHref={href('plan')} listHref={href()} sessions={data?.sessions??[]} grows={data?.grows??[]} usual={data&&running?usualMinutesOn(data.extras,running):undefined} alike={running?(data?.sessions??[]).filter(x=>kind(x.data)===kind(running)):[]} today={today} finish={opened.finish} onLeave={leave}/>;
  const failed=reading.failure&&<Failed reason={reading.failure} retry={retry}/>;
  if(!data||!ready||tab==='log')return failed||(tab==='log'?<Loading/>:<div className="wk-look wk-page"><Loading/></div>);
  // An earlier week may start in the month before, and its comparison needs the week before it.

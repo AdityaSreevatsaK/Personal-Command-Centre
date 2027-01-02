@@ -478,7 +478,7 @@ test('a week counts confirmed work only, against what was planned at the time',(
  const week=summariseWeek({plan:content,sessions,stairs:[{date:'2026-03-05',climbs:3},{date:'2026-03-09',climbs:9}],day:'2026-03-05',today:'2026-03-05'});
  const {more,...counts}=week;
  // Monday was before the first plan, so it is not known to have been planned. Friday has nothing confirmed.
- a.deepEqual(counts,{from:'2026-03-02',to:'2026-03-08',planned:2,plannedSoFar:1,kept:1,workouts:2,full:1,extras:0,sets:3,exercises:1,climbs:3,minutes:20,kcal:null});
+ a.deepEqual(counts,{from:'2026-03-02',to:'2026-03-08',planned:2,plannedSoFar:1,kept:1,workouts:2,full:1,extras:0,sets:3,exercises:1,climbed:{climbs:3,steps:0,known:0},minutes:20,kcal:null});
  const counted=sessions.map(({data,...x},i)=>({...x,data:{...data,energy:{kcal:[40,10,500,900][i],method:1}}}));a.equal(summariseWeek({plan:content,sessions:counted,stairs:[],day:'2026-03-05',today:'2026-03-05'}).kcal,50,'the one with nothing confirmed and the week before are left out');
  const beside=summariseWeek({plan:content,sessions,stairs:[],day:'2026-03-05',today:'2026-03-05',extra:({date})=>date==='2026-03-04'});a.deepEqual([beside.kept,beside.workouts,beside.extras,beside.sets,beside.minutes],[0,1,1,3,20],'an extra keeps no planned day, and its work counts');
  a.deepEqual(more,[],'the latest total, 9, is not more than 20');
@@ -628,6 +628,37 @@ test('a changes file whose lines do not fit, or contradict each other, changes n
  for(const [changes,place,field] of [[[sets,add],'change 2','add'],[[{...add,add:'Nobody'}],'change 1','add'],[[{...add,target:{...add.target,loadG:null}}],'change 1','target'],[[{...remove,beside:'warm-up'}],'change 1','beside'],[[sets,{...sets,sets:3}],'change 2','setsOf'],[[sets,{rename:'Sample hop',to:'Sample skip'}],'change 1','setsOf']]){
   const file=JSON.stringify({changes});f.db.prepare('INSERT OR REPLACE INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.one,id,Buffer.byteLength(file),file);
   const kept=f.stored(TABLES),{waitingChanges}=await f.base(),refused=await take();a.deepEqual([waitingChanges,refused.status,f.stored(TABLES)],[{id,wrong:{place,field}},400,kept],place+' '+field);
+ }
+});
+// Own times in a circuit and the steps in one climb. The record beside the plan or the workout holds them, and without it
+// everything is what an earlier release reads.
+const aside="DELETE FROM wellness_workout WHERE kind='workout-amounts'",climbing=(steps,sets=1)=>line(sets,{exerciseId:uuid(103),name:'Sample stairs',unit:'climbs',...setting('stairs'),target:{sets,low:2,high:3,loadG:null,...(steps?{steps}:{})}});
+const numbered=(own=45,steps=20)=>({...plan(),templates:[{...template('t1','Sample A'),lines:[line(),timed('c1'),{...timed('c1'),target:{sets:2,low:own,high:own,loadG:null}},climbing(steps)],circuits:[circuit]},template('t2','Sample B')]});
+test('own times and steps are stored beside a plan and a workout that an earlier release can read',async t=>{
+ const f=await fixture(t),data=(await f.save('save-plan',{plan:numbered()}),(await f.base()).plan.data);a.deepEqual(data.templates,numbered().templates);
+ const climb=steps=>({...set('done',3),...(steps?{steps}:{})}),did=(...sets)=>session('2026-03-04',sets,{},{...climbing(20),note:'',lineNote:''}),months=async()=>(await f.months('2026-03_2026-03')).data.sessions.map(x=>x.data);
+ const saved=(({note:_,...rest})=>rest)({...did(climb(20),climb(25),set('open')),note:''}),logged={...saved,note:''};a.equal(await f.save('save-session',{id:uuid(1),data:logged}),200);a.deepEqual(await months(),[logged]);
+ a.ok(!f.stored(TABLES).includes('steps'));
+ // Another number in the plan never changes a workout. The way back of a harder plan has the numbers from before.
+ a.equal((await f.put({command:'raise-workout-plan',profileId:f.one,plan:numbered(60,30),refused:[],expected:1,stepExpected:0})).status,200);a.deepEqual([(await f.base()).plan.data.templates,await months()],[numbered(60,30).templates,[logged]]);
+ a.equal((await f.put({command:'restore-workout-plan',profileId:f.one,expected:2,stepExpected:1})).status,200);a.deepEqual((await f.base()).plan.data.templates,numbered().templates);
+ // A plan that an earlier release saved meanwhile keeps the numbers of the lines that are still there.
+ const kept=f.db.prepare("SELECT * FROM wellness_workout WHERE kind='workout-amounts' AND id='plan'").get(),put=()=>f.db.prepare('INSERT INTO wellness_workout VALUES(?,?,?,?,?,?,?)').run(...Object.values(kept)),fewer={...numbered(30,0),templates:[{...numbered(30,0).templates[0],lines:numbered(30,0).templates[0].lines.slice(1)},template('t2','Sample B')]};
+ a.equal(await f.save('save-plan',{plan:fewer},3),200);a.equal(f.db.prepare("SELECT count(*) AS n FROM wellness_workout WHERE kind='workout-amounts' AND id='plan'").get().n,0);put();a.deepEqual((await f.base()).plan.data.templates[0].lines,numbered().templates[0].lines.slice(1));
+ f.db.exec(aside);a.deepEqual((await f.base()).plan.data.templates,fewer.templates);a.deepEqual(await months(),[{...logged,items:logged.items.map(x=>({...x,target:climbing().target,sets:[climb(),climb(),set('open')]}))}]);
+ // They go with their workout.
+ a.equal(await f.save('save-session',{id:uuid(1),data:logged},1),200);a.equal(await f.save('delete-session',{id:uuid(1)},2),200);a.ok(!f.stored(TABLES).includes(uuid(1)));
+ for(const wrong of [numbered(4),numbered(601),numbered(45,501),{...plan(),templates:[{...template('t1','Sample A'),lines:[line(1,{target:{...target(1),steps:20}})]}]}])a.equal(decodePlanInput(wrong),null);
+ a.equal(decodeSession({...logged,items:[{...logged.items[0],sets:[{...set('open'),steps:20}]}]}),null,'an open set holds nothing');
+});
+test('a changes file sets own times and steps in every workout, the same each time, or nothing at all',async t=>{
+ const daily={...numbered(30,0).templates[0],id:'t3',name:'Sample daily'},start={...numbered(30,0),templates:[...numbered(30,0).templates,daily]},{f,id,take}=await lining(t,start),kept=()=>JSON.stringify(f.db.prepare('SELECT * FROM wellness_workout ORDER BY kind,id').all());
+ await f.save('save-exercise',{id:uuid(103),data:{...exercise('Sample stairs'),unit:'climbs'}},1);const file=changesFile({secondsOf:'sample MOVE',section:'extra',seconds:60},{stepsOf:'Sample stairs',section:'stairs',steps:30});
+ const {counts}=await leave(f,file,{id});a.deepEqual([counts.seconds,counts.steps],[1,1]);a.equal((await take()).status,200);
+ const own=lines=>lines.map(x=>({...x,target:x.circuit?{...x.target,low:60,high:60}:x.unit==='climbs'?{...x.target,steps:30}:x.target})),after=(await f.base()).plan;a.deepEqual([after.revision,after.data.templates],[2,start.templates.map(x=>({...x,lines:own(x.lines)}))]);
+ const before=kept();await leave(f,file,{id});a.equal((await take()).status,200);a.equal(kept(),before,'the same file once more');
+ for(const [changes,place,field] of [[[file.changes[0],{...file.changes[1],steps:0}],'change 2','steps'],[[file.changes[0],{...file.changes[1],stepsOf:'Nobody'}],'change 2','stepsOf'],[[{...file.changes[0],seconds:601}],'change 1','seconds'],[[file.changes[0],file.changes[0]],'change 2','secondsOf']]){
+  const text=JSON.stringify({changes});f.db.prepare('INSERT OR REPLACE INTO wellness_workout_waiting VALUES(?,?,?,?,?)').run('owner',f.one,id,Buffer.byteLength(text),text);a.deepEqual([(await f.base()).waitingChanges,(await take()).status],[{id,wrong:{place,field}},400]);a.equal(kept(),before);
  }
 });
 test('the mark for every day is kept beside the plan, and what was done under an old one stays an extra',async t=>{

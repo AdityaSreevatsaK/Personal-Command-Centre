@@ -221,7 +221,7 @@ The script prints the number of `names`. Workouts takes the file in when it or t
 
 ### Leaving changes to exercises
 
-An operator can give exercises a new name, put another exercise in the place of one in every workout of the plan, or add, remove and recount the lines of an exercise in the workouts of the week, without replacing the plan: in the same table and with the same steps 1 to 5 above, with this file in place of `plan.json`. The warning about the readable copy holds here too, and there is no import for it on the page. It needs no migration.
+An operator can give exercises a new name, put another exercise in the place of one in every workout of the plan, add, remove and recount the lines of an exercise in the workouts of the week, or set the time of an exercise in circuits and the steps of a climb, without replacing the plan: in the same table and with the same steps 1 to 5 above, with this file in place of `plan.json`. The warning about the readable copy holds here too, and there is no import for it on the page. It needs no migration.
 
 ```json
 {"changes":[
@@ -231,7 +231,9 @@ An operator can give exercises a new name, put another exercise in the place of 
     "video":"","level":"easy","how":"","safety":"","progression":""}},
   {"add":"Sample hop","section":"main","target":{"sets":2,"low":8,"high":10},"unless":"Sample skip"},
   {"remove":"Sample tug","section":"warm-up","beside":"main"},
-  {"setsOf":"Sample tug","section":"main","sets":2}]}
+  {"setsOf":"Sample tug","section":"main","sets":2},
+  {"secondsOf":"Sample march","section":"extra","seconds":60},
+  {"stepsOf":"Sample stairs","section":"stairs","steps":20}]}
 ```
 
 - One to 20 changes. `rename` and `replace` are the name that one exercise in the list of the profile has now, whatever its capitals and spaces. `with` has exactly the fields of an exercise in a plan file.
@@ -242,12 +244,15 @@ An operator can give exercises a new name, put another exercise in the place of 
 - `add` gives each workout that has no line of this exercise one at the end of that section, behind a circuit that stands there. It is done like the first line of the exercise outside a circuit in the week, with the same weight, side, pace and rest, or as the exercise itself says when there is none. Only the sets and the amount come from `target`. A workout may have 24 lines; when one has no room, the file is wrong at that `add`.
 - `unless` may be left out of an `add`. It names one other exercise in the list, and a workout that has a line of that one, in any section or circuit, gets no new line. The same file may not add, rename or replace that other exercise; it may remove or recount its lines, because `remove` always leaves one in the workout.
 - `remove` takes the lines of the exercise out of `section` where the same workout has it in `beside` too. `setsOf` gives its lines in `section` that number of sets; a stage of the build-up with sets of its own still counts for the main part. Both leave the lines of a circuit alone, and a workout that has no such line stays as it is.
+- `secondsOf` gives the lines of the exercise that stand in a circuit in that section a time of their own, 5 to 600 seconds; the other lines of the circuit keep the common time. `stepsOf` gives its lines there the steps in one climb, 1 to 500; the exercise must be counted in climbs. An exercise may have one of each for each section, and then no `rename` or `replace` in the same file. Both change every workout of the plan, also the one for every day, and count last, so also for lines that the file adds. A workout without such a line stays as it is.
 
-The script prints the numbers of `renamed`, `replaced`, `added`, `removed` and `sets`. Workouts takes the file in when it or the card on Wellness is opened, when there is a plan: all of it or nothing, and the row is gone afterwards. Without a plan the file waits, and the page says nothing about it. The week, the build-up and the mark for every day stay, and "Undo" and "Go back" of a harder plan are still offered and keep the changes. A replaced exercise that was tagged as a spare one goes to the exercises that are not offered, which the Plan tab lists. A warm-up line that gets longer goes on doing so with the new exercise, from its own time and from the day the file is taken in. Workouts that were logged, or are open, keep the exercise and the name they were started with; the history of an exercise goes by the exercise, so a new one starts without any. A name that is not in the list, or is there twice, makes the file wrong: it stays, and the page names the place only ("Change 2"). A new name that is there already, without the old one, counts as done.
+The script prints the numbers of `renamed`, `replaced`, `added`, `removed`, `sets`, `seconds` and `steps`. Workouts takes the file in when it or the card on Wellness is opened, when there is a plan: all of it or nothing, and the row is gone afterwards. Without a plan the file waits, and the page says nothing about it. The week, the build-up and the mark for every day stay, and "Undo" and "Go back" of a harder plan are still offered and keep the changes. A replaced exercise that was tagged as a spare one goes to the exercises that are not offered, which the Plan tab lists. A warm-up line that gets longer goes on doing so with the new exercise, from its own time and from the day the file is taken in. Workouts that were logged, or are open, keep the exercise and the name they were started with; the history of an exercise goes by the exercise, so a new one starts without any. A name that is not in the list, or is there twice, makes the file wrong: it stays, and the page names the place only ("Change 2"). A new name that is there already, without the old one, counts as done.
 
 Pictures wait under a name. Let those for the old name be taken in before it changes, and leave those for a new exercise before or after, as below.
 
-**Going back to a release without this.** The plan and the exercises are ordinary ones there and keep the changes. A file that still waits is shown there as a plan that is wrong, and a release that knows only `rename` and `replace` shows a file with `add`, `remove` or `setsOf` as changes that cannot be used; neither takes anything in. So it must be removed before a rollback, after approval; nothing else has to be done. A page that was open during the update may need one reload.
+**Going back to a release without this.** The plan and the exercises are ordinary ones there and keep the changes. A file that still waits is shown there as a plan that is wrong, and a release that knows only `rename` and `replace` shows a file with `add`, `remove` or `setsOf` as changes that cannot be used, as `aca1ea6f` does with `secondsOf` or `stepsOf`; neither takes anything in. So it must be removed before a rollback, after approval; nothing else has to be done. A page that was open during the update may need one reload. A page that was opened before the release with own times and steps cannot read a plan or a workout that has them, and needs a reload too.
+
+After going back to `aca1ea6f`, every exercise of a circuit lasts the common time and climbs have no steps, in the plan and in logged workouts. Nothing else changes, and saving there works. The numbers stay sealed in their own records (`workout-amounts`) and are there again with the newer release, except for a line, a set or a workout that was removed meanwhile. A workout deleted there leaves its small record behind, which nothing uses.
 
 ### Leaving pictures for a profile
 

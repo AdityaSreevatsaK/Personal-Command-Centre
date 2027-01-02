@@ -3,6 +3,7 @@
 import {opaque,revision} from '../../../../api/src/modules/health/domain';
 import {commandBytes,exact,monthOf,WELLNESS_PATH} from '../../../../api/src/modules/health/wellness';
 import {bySessionDate,decodeExercise,decodePlan,decodeSession,decodeStairs,doneSets,validExerciseId,validMonth,WORKOUT_LIMITS,type Exercise,type PictureStamp,type Saved,type Session,type StairDay,type WaitingPictures,type WaitingPlan,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../../../../api/src/modules/health/workouts';
+import {loggedSteps,plainSession} from '../../../../api/src/modules/health/workout-amounts';
 import {dailyMark,decodeReadDaily,isExtra,usualMinutesOn} from '../../../../api/src/modules/health/workout-daily';
 import {nameNow} from '../../../../api/src/modules/health/workout-names';
 import {decodeReadStep} from '../../../../api/src/modules/health/workout-step';
@@ -160,7 +161,8 @@ type Held<K>={keeper:K;at:number;stored:unknown;first:unknown};
 export const worthStoring=(session:Session)=>session.items.some(item=>item.discomfort.length>0||doneSets(item).length>0);
 const isBegun=(keeper:SessionKeeper)=>{const {data,stored}=keeper.getSnapshot();return keeper.auto&&stored.revision===0&&data!==null&&!keeper.unsaved();};
 // The server refuses a start in its future, so the device's clock is wrong and says nothing of use.
-const withoutClock=(session:Session,status:number):Session|null=>status===400&&session.startedAtMs!==null?{...session,startedAtMs:null}:null;
+// An earlier release, put back while this page was open, refuses the steps of climbs, and would lose the workout with them.
+const mended=(session:Session,status:number):Session|null=>status!==400?null:session.startedAtMs!==null?{...session,startedAtMs:null}:loggedSteps(session).length?plainSession(session):null;
 export function createWorkoutsClient(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch,online:()=>boolean=()=>navigator.onLine,delays?:readonly number[]):WorkoutsClient{
  const store=createStore(0),known=new Map<string,WorkoutsRead>();let clock=0,opened:Opened|null=null,shown:string|null=null,held=false;
  // The view it belongs to: null once its session is over.
@@ -322,7 +324,7 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
    },
    newest:()=>newest<Session>(profileId,data.date,found=>{const now=found.sessions.find(x=>x.id===id);return {revision:now?.revision??0,data:now?.data??null};})};
   return hold<Session,SessionKeeper>(sessions,id,onChange=>{
-   const own=createKeeper<Session>(port,{...tries,onChange,stored:{revision:saved?.revision??0,data:saved?.data??null},data,auto,ready:worthStoring,mend:withoutClock});
+   const own=createKeeper<Session>(port,{...tries,onChange,stored:{revision:saved?.revision??0,data:saved?.data??null},data,auto,ready:worthStoring,mend:mended});
    // Every end and every correction comes through here, so the calories always belong to what is saved, and no
    // text can be there that the server refuses.
    // Those of an end that still waits to be saved count too, because the weight is forgotten when the workspace closes.

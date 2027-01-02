@@ -10,10 +10,10 @@ import {plainWorkspaceClick} from '../workspace/workspace-navigation';
 import {ExercisePicture,PictureAhead} from './ExercisePicture';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
 import {ConfirmDelete} from './WellnessForms';
-import {addExercise,addSet,amountText,clearSet,confirmSet,differences,discomfortText,doneText,dropSet,editItem,endItem,FELT,finishSession,itemStatus,lastTime,loadInput,nextItem,openSet,openSets,plural,repeatedDiscomfort,replacement,resumeItem,setsText,shortDate,STATUS,swapExercise,typedLoad,UNIT_NAMES,usualAmount,usualLoad,wholeNumber} from './workout-model';
+import {addExercise,addSet,amountText,clearSet,confirmSet,differences,discomfortText,doneText,dropSet,editItem,endItem,FELT,finishSession,itemStatus,lastTime,loadInput,nextItem,openSet,openSets,plural,repeatedDiscomfort,replacement,resumeItem,setsText,shortDate,STATUS,swapExercise,typedLoad,UNIT_NAMES,usualAmount,usualLoad,usualSteps,wholeNumber} from './workout-model';
 import {briefTarget,unitText} from './workout-brief';
-import {clockIsLong,oddMinutes,oddSet} from './workout-outliers';
-import {clockIsShort} from './workout-energy';
+import {oddMinutes,oddSet} from './workout-outliers';
+import {activeMinutes,activeSeconds,type Usual} from './workout-energy';
 import {createPress} from './workout-press';
 import {circuitCourse,logFinished,paceCourse,placeOf} from './workout-course';
 import {groupLines,paceText,restAfter} from './workout-lines';
@@ -25,20 +25,17 @@ import {Choices,Shape} from './WorkoutParts';
 import {DiscomfortPanel,FinishPanel,PickPanel,type Choice} from './WorkoutPanels';
 import {SaveLine,SaveSign} from './WorkoutSaving';
 import {Icon,Sheet,type IconName} from './WorkoutSheet';
-import {waterDue,waterFits,type TimedSet} from './workout-timer';
+import {lastWater,waterDue,waterFits,type TimedSet} from './workout-timer';
 import {Ring,SetRing,TimerChip,TimerScreen,TimerSheet,useWorkoutTimer} from './WorkoutTimer';
 import {WaterScreen} from './WorkoutWater';
 import {isNeedless,isOver,worthStoring,type SessionKeeper,type WorkoutsClient} from './workouts-client';
 import './workout-mode.css';
 type Panel=Readonly<{kind:'menu'|'list'|'swap'|'add'|'note'|'timer'|'finish'|'drop'}>|Readonly<{kind:'hurt'|'how';at:number}>|null;
-type Box=Readonly<{id:string;value:string;load:string;weighted:boolean}>;
+type Box=Readonly<{id:string;value:string;load:string;weighted:boolean;steps:string}>;
 type Typed=Partial<Box>&Pick<Box,'id'>;
-// A workout that runs past midnight keeps its clock. One taken up again much later does not.
-const CLOCK_MINUTES=6*60;
-const minutesSince=(from:number)=>Math.max(0,Math.floor((Date.now()-from)/60000));
 // Where the last workout was left, so that going back to it opens the same exercise. In memory only.
 let left:Readonly<{opening:string;at:number}>|null=null;
-// When a few sips of water were last ticked off, so that going back to the workout does not ask again. In memory only.
+// At how many active seconds a few sips of water were last ticked off, so that going back to the workout does not ask again. In memory only.
 let sips:Readonly<{opening:string;at:number}>|null=null;
 const firstOpen=(session:Session|null)=>Math.max(0,session?.items.findIndex(item=>openSet(item)>=0)??0);
 // The exercise whose set the stopwatch is for, or -1 once that set is no longer there to be timed.
@@ -46,25 +43,19 @@ function timedAt({items}:Session,{item,exerciseId,set}:TimedSet):number{
  const at=items[item]?.exerciseId===exerciseId?item:items.findIndex(entry=>entry.exerciseId===exerciseId),found=items[at];
  return found&&openSet(found)===set?at:-1;
 }
-// Redraws only itself, so a running clock never disturbs what is being typed.
-function Ticking({text}:{text:()=>string}){
- const [,tick]=useState(0),{active}=useRouteFocus();
- useEffect(()=>{if(!active)return;tick(n=>n+1);const timer=setInterval(()=>tick(n=>n+1),1000);return()=>clearInterval(timer);},[active]);
- return <>{text()}</>;
-}
 // One round mark for each set, and a plus for one more. A saved one can be corrected, and a skipped one put back.
 function SetMarks({item,at,onChange,onBack,onAdd}:{item:SessionItem;at:number;onChange:(at:number)=>void;onBack:(at:number)=>void;onAdd:(()=>void)|null}){
  return <ol className="wk-plain wk-marks">{item.sets.map((set,i)=>{
   const now=i===at,name='Set '+(i+1),kind=set.state==='open'&&item.ended?'none':set.state;
-  return <li key={i}>{set.state==='done'?<button type="button" data-kind="done" data-now={now||undefined} aria-label={'Change set '+(i+1)+': '+amountText(set.value!,set.loadG,item)} aria-pressed={now} onClick={()=>onChange(i)}><Icon name="tick" size={22}/></button>
+  return <li key={i}>{set.state==='done'?<button type="button" data-kind="done" data-now={now||undefined} aria-label={'Change set '+(i+1)+': '+amountText(set.value!,set.loadG,item,set.steps)} aria-pressed={now} onClick={()=>onChange(i)}><Icon name="tick" size={22}/></button>
    :set.state==='skipped'&&!item.ended?<button type="button" data-kind="skipped" aria-label={'Put back set '+(i+1)} onClick={()=>onBack(i)}>–</button>
    :<span data-kind={kind} data-now={now||undefined} aria-current={now?'step':undefined}><span aria-hidden="true">{kind==='open'?i+1:'–'}</span><span className="wellness-hidden">{name}{kind==='open'?now?', now':'':', not done'}</span></span>}</li>;})}{onAdd&&<li><button type="button" data-kind="add" aria-label="Add a set" onClick={onAdd}>+</button></li>}</ol>;
 }
 // A large number with a minus and a plus, that can also be typed. In a ring the two stand at its sides. Enter presses
-// the main button, unless `onEnter` takes its place.
-function Amount({name,label,unit,value,step,wide=false,ring=false,onEnter=null,onChange}:{name:string;label:string;unit:string;value:string;step:number;wide?:boolean;ring?:boolean;onEnter?:(()=>void)|null;onChange:(value:string)=>void}){
- const move=(by:number)=>{const next=Math.max(0,Math.round(((Number(value.replace(',','.'))||0)+by)*1000)/1000);onChange(wide&&next===0?'':String(next));};
- const input=<input data-field={name} aria-label={label} data-long={value.length>3?value.length>4?'2':'1':undefined} placeholder={wide?'0':undefined} inputMode={wide?'decimal':'numeric'} enterKeyHint="done" maxLength={wide?7:4} autoComplete="off" value={value} onFocus={event=>event.target.select()} onKeyDown={event=>{if(onEnter&&event.key==='Enter'){event.preventDefault();onEnter();}}} onChange={event=>onChange(event.target.value)}/>;
+// the main button, unless `onEnter` takes its place. `optional` may be left empty, and zero empties it.
+function Amount({name,label,unit,value,step,wide=false,optional=wide,ring=false,onEnter=null,onChange}:{name:string;label:string;unit:string;value:string;step:number;wide?:boolean;optional?:boolean;ring?:boolean;onEnter?:(()=>void)|null;onChange:(value:string)=>void}){
+ const move=(by:number)=>{const next=Math.max(0,Math.round(((Number(value.replace(',','.'))||0)+by)*1000)/1000);onChange(optional&&next===0?'':String(next));};
+ const input=<input data-field={name} aria-label={label} data-long={value.length>3?value.length>4?'2':'1':undefined} placeholder={optional?'0':undefined} inputMode={wide?'decimal':'numeric'} enterKeyHint="done" maxLength={wide?7:4} autoComplete="off" value={value} onFocus={event=>event.target.select()} onKeyDown={event=>{if(onEnter&&event.key==='Enter'){event.preventDefault();onEnter();}}} onChange={event=>onChange(event.target.value)}/>;
  return <div className={ring?'wk-amount wk-amount-ring':'wk-amount'} role="group" aria-label={label}><button type="button" aria-label={'Less, '+label.toLowerCase()} onClick={()=>move(-step)}>−</button>
   {ring?<Ring part={0}>{input}<small aria-hidden="true">{unit}</small></Ring>:<>{input}<small aria-hidden="true">{unit}</small></>}<button type="button" aria-label={'More, '+label.toLowerCase()} onClick={()=>move(step)}>+</button></div>;
 }
@@ -76,7 +67,7 @@ function Top({session,auto,listHref,leave,children}:{session:Session;auto:boolea
   <div className="wk-of">{total>0&&<p><span aria-hidden="true"><b>{over}</b>/{total}</span><span className="wellness-hidden">{over} of {plural(total,'exercise')} done</span></p>}</div>{children}<div className="ws-connection-place"/></header>;
 }
 const progress=({done,planned,extra}:ReturnType<typeof setCounts>)=>planned?done+' of '+plural(planned,'set')+(extra?', '+extra+' extra':''):plural(extra,'set');
-type Props=Choice&{keeper:SessionKeeper;workouts:WorkoutsClient;listHref:string;auto:boolean;sessions:readonly Saved<Session>[];grows:readonly Grow[];usual:number|null;alike:readonly Saved<Session>[];today:string;finish:boolean;onLeave:(notice:string)=>void};
+type Props=Choice&{keeper:SessionKeeper;workouts:WorkoutsClient;listHref:string;auto:boolean;sessions:readonly Saved<Session>[];grows:readonly Grow[];usual:Usual;alike:readonly Saved<Session>[];today:string;finish:boolean;onLeave:(notice:string)=>void};
 export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref,sessions,grows,usual,alike,today,finish,onLeave}:Props){
  const {data:session,phase,stored}=keeper.getSnapshot(),{active}=useRouteFocus();
  const [chosen,setCurrent]=useState(()=>left?.opening===keeper.opening&&session?.items[left.at]&&openSet(session.items[left.at]!)>=0?left.at:firstOpen(session)),[editing,setEditing]=useState<number|null>(null),[typed,setTyped]=useState<Typed|null>(null),[panel,setPanel]=useState<Panel>(finish?{kind:'finish'}:null);
@@ -84,10 +75,12 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  const {odd,withdraw,asks}=useOddQuestion(),[press]=useState(()=>createPress()),page=useRef<HTMLDivElement>(null),dock=useRef<HTMLFormElement>(null),main=useRef<HTMLButtonElement>(null),refocus=useRef(false),shown=useRef(''),clock=useWorkoutTimer(keeper.opening,workouts),{timer}=clock,circuit=timer?.kind==='circuit'?timer:null,timed=!aside&&(timer?.kind==='rest'||timer?.kind==='free');
  // Another version of the workout may hold fewer exercises.
  const current=Math.min(chosen,Math.max(0,(session?.items.length??0)-1)),ended=auto&&session?.status==='finished',screen=ended?'end':circuit?circuit.ended?'finished circuit':'circuit':timed?'timer':'item '+current;
- const ticking=auto&&session&&session.startedAtMs!==null&&minutesSince(session.startedAtMs)<CLOCK_MINUTES?session.startedAtMs:null;
+ // No timer while a saved workout is corrected, or while one of another day is filled in. One that was started goes on with
+ // them for as long as it is open, also after midnight.
+ const timing=auto&&session!==null&&(session.startedAtMs!==null||session.date===today);
  // Water has a page of its own, which comes only as a screen or a set comes up, and never over a set that is timed, a
  // sheet or something typed. What was there stays as it is under it. `view` is what is seen.
- const [sipped,setSipped]=useState(()=>sips?.opening===keeper.opening?sips.at:0),turn=session?.items[current]?openSet(session.items[current]!):-1,thirsty=useMemo(()=>ticking!==null&&waterDue(ticking,sipped,Date.now()),[screen,turn,sipped]);
+ const [sipped,setSipped]=useState(()=>sips?.opening===keeper.opening?sips.at:session?lastWater(activeSeconds(session,usual)):0),turn=session?.items[current]?openSet(session.items[current]!):-1,thirsty=useMemo(()=>timing&&waterDue(activeSeconds(session,usual),sipped),[screen,turn,sipped]);
  const water=thirsty&&!ended&&turn>=0&&waterFits(timer)&&panel===null&&editing===null&&typed===null,view=water?'water':screen;
  const place=[view,panel?.kind,timer?.owner&&(timer.ended?'stopped':timer.since===null?'paused':'timed')].join(' ');
  // What has just come onto the screen can lie where the press before it was.
@@ -118,20 +111,16 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  if(!session)return live(<div className="wk-screen"><header className="wk-top"><a className="wk-x" href={listHref} aria-label="Back" onClick={event=>{if(plainWorkspaceClick(event)&&goBack())event.preventDefault();}}><Icon name="close"/></a><div className="ws-connection-place"/></header><div className="wk-signs">{sign}</div><div className="wk-screen-in"><h2 tabIndex={-1}>Deleting the workout</h2><SaveLine keeper={keeper}/></div></div>);
  const item=session.items[current],{items}=session,counts=setCounts(session);
  const change=(next:Session,pause=0)=>keeper.change(next,pause);
- // No timer while a saved workout is corrected, or while one of another day is filled in.
- const timing=auto&&(ticking!==null||session.date===today);
  const open=(next:Panel)=>{setPanel(next);setError('');withdraw();},shut=()=>open(null);
  const {once}=press;
- const clockMinutes=()=>ticking===null?null:Math.max(1,minutesSince(ticking));
  // With nothing left to log there is nothing to ask, so Finish finishes.
  const finishUp=()=>{
-  const ran=clockMinutes(),minutes=session.minutes??ran??(auto?usual:null),forgotten=session.minutes===null&&ran!==null&&(clockIsLong(ran)||clockIsShort(session,ran));
-  if(auto&&!forgotten&&openSets(session)===0&&worthStoring(session)&&!oddMinutes(minutes,stored.data?.minutes??null,'minutes').length)endWorkout(keeper,session,finishSession(session,{...session,minutes}));
+  if(auto&&openSets(session)===0&&worthStoring(session)&&!oddMinutes(session.minutes,stored.data?.minutes??null,'minutes').length)endWorkout(keeper,session,finishSession(session,{...session,minutes:session.minutes??activeMinutes(session,usual)}));
   open({kind:'finish'});
  };
  // A correction is kept or dropped before the page is left, unless it is just being saved.
  const leaveEdit=()=>{if(auto||phase==='saving'||phase==='waiting')return false;if(keeper.unsaved())setPanel({kind:'drop'});else onLeave('');return true;};
- const finishing=(ended||panel?.kind==='finish')&&<FinishPanel keeper={keeper} session={session} sessions={alike} auto={auto} clockMinutes={clockMinutes()} usual={usual} sign={sign} onBack={shut} onLeave={onLeave}/>;
+ const finishing=(ended||panel?.kind==='finish')&&<FinishPanel keeper={keeper} session={session} sessions={alike} auto={auto} usual={usual} sign={sign} onBack={shut} onLeave={onLeave}/>;
  if(ended)return live(finishing);
  const top=(menu:boolean)=><Top session={session} auto={auto} listHref={listHref} leave={leaveEdit}>{!auto&&<button type="button" className="wk-chip wk-save" onClick={finishUp}>Save</button>}{menu&&<button type="button" className="wk-x" aria-label="Menu" aria-haspopup="dialog" onClick={()=>open({kind:'menu'})}><Icon name="more"/></button>}</Top>;
  // How to do an exercise belongs to the person's own list. A workout keeps only its name.
@@ -152,7 +141,7 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
   if(panel.kind==='how'){const its=items[panel.at];return its?<How item={its} about={known(its.exerciseId)} sessions={sessions} date={session.date} guide={panel.at===current&&!circuit?guide:null} onClose={shut}/>:null;}
   if(panel.kind==='list')return <Sheet key="list" title="Exercises" onClose={shut}>{items.length>0&&<List session={session} current={current} auto={auto} onPick={at=>{go(at);if(timed)setAside(true);shut();}} beside={circuit=>{const course=courseOf(circuit);return course.length>0&&<button type="button" className="wk-chip" aria-label={'Start the circuit '+circuit.name} onClick={()=>begin(course)}>Start</button>;}}/>}{items.length<WORKOUT_LIMITS.items&&<button type="button" className="wk-ghost" onClick={()=>open({kind:'add'})}><Icon name="add" size={20}/>Add an exercise</button>}</Sheet>;
   if(panel.kind==='swap'||panel.kind==='add'){const swap=panel.kind==='swap'?item??null:null;return <Sheet key="pick" title={swap?'Swap '+swap.name:'Add an exercise'} onClose={shut}><PickPanel swap={swap} library={library} retry={retry} planHref={planHref} sessions={sessions} today={today} onPick={entry=>{change(swap?swapExercise(session,current,entry):addExercise(session,entry));go(swap?current+1:items.length);if(timed)setAside(true);setSaid(entry.data.name+' added');shut();}}/></Sheet>;}
-  if(panel.kind==='menu')return <Menu session={session} auto={auto} today={today} minutes={ticking===null?null:()=>minutesSince(ticking)} tiles={tiles()} onClose={shut}/>;
+  if(panel.kind==='menu')return <Menu session={session} auto={auto} today={today} minutes={auto?activeMinutes(session,usual):null} tiles={tiles()} onClose={shut}/>;
   if(!item)return null;
   if(panel.kind==='hurt')return <Sheet key="hurt" title="Something hurts" onClose={shut}><DiscomfortPanel name={item.name} saved={item.discomfort[panel.at]??null} onSave={entry=>{const list=[...item.discomfort];list[Math.min(panel.at,list.length)]=entry;const next=editItem(session,current,{discomfort:list});change(entry.action==='stopped'&&openSet(item)>=0?endItem(next,current):next);setEditing(null);setSaid('Discomfort recorded');shut();}}/></Sheet>;
   return <Sheet key="note" title={item.name} onClose={shut}><div className="wellness-form"><Choices title="How did it feel?" items={FELT} value={item.effort} optional onPick={effort=>change(editItem(session,current,{effort}))}/><NoteBox key={current} saved={item.note} onChange={note=>change(editItem(session,current,{note}),800)}/></div>
@@ -171,7 +160,7 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
    timing&&!circuit&&['timer','Timer',()=>open({kind:'timer'})],['finish',auto?'Finish':'Save workout',finishUp]].filter(Boolean) as unknown as readonly Tile[];
  };
  const signs=<div className="wk-signs">{sign}{(!auto||session.date!==today)&&<span className="wk-chip wk-flat">{shortDate(session.date)}</span>}{!circuit&&!timed&&timer&&!own&&<TimerChip timers={clock.timers} name={timer.kind==='rest'?'Rest':timer.owner?.name??'Timer'} onOpen={()=>{if(timer.owner)go(owned);else setAside(false);}}/>}</div>;
- if(water)return live(<div className="wk-screen">{top(false)}<div className="wk-signs">{sign}</div><WaterScreen timers={clock.timers} onDone={once(()=>{const at=Date.now();sips={opening:keeper.opening,at};setSipped(at);})}/></div>);
+ if(water)return live(<div className="wk-screen">{top(false)}<div className="wk-signs">{sign}</div><WaterScreen timers={clock.timers} onDone={once(()=>{const at=activeSeconds(session,usual);sips={opening:keeper.opening,at};setSipped(at);})}/></div>);
  if(circuit){
   // From the first exercise of the circuit on, so one that has to be logged by hand comes first.
   const first=Math.max(0,placeOf(session,circuit.course.find(({work})=>work)!.work!)),after=items[first]&&openSet(items[first])>=0?first:nextItem(session,first);
@@ -186,19 +175,22 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
  // so they are seen before they can be logged.
  const id=current+' '+at+(editing===null?'':' change'),load=editing!==null?set?.loadG??null:usualLoad(item),mine=typed?.id===id?typed:null;
  const reps=clock.reached&&timedAt(session,clock.reached.owner)===current&&clock.reached.owner.set===at?clock.reached.reps:0,stoodAt=own?.kind==='hold'&&own.ended?Math.floor(own.kept/1000):0;
- const box:Box={id,value:String(stoodAt||Math.max(set?.value??usualAmount(item),reps)),load:loadInput(load),weighted:item.load==='weight'||load!==null,...mine};
+ const box:Box={id,value:String(stoodAt||Math.max(set?.value??usualAmount(item),reps)),load:loadInput(load),weighted:item.load==='weight'||load!==null,steps:String((editing===null?usualSteps(item):set?.steps)??''),...mine};
+ // A climb has as many steps as the plan says, or the set before. While nobody said so, a small button asks for them.
+ const climbs=item.unit==='climbs',stepsAsked=climbs&&(box.steps!==''||mine?.steps!==undefined),typedSteps=climbs&&box.steps.trim()?wholeNumber(box.steps,1,WORKOUT_LIMITS.steps):undefined,typedClimbs=wholeNumber(box.value,1,WORKOUT_LIMITS.amount);
  const type=(more:Partial<Box>)=>{setTyped({...mine,id,...more});setError('');withdraw();};
  const wrong=(text:string,field:string)=>{setError(text);dock.current?.querySelector<HTMLInputElement>('[data-field='+field+']')?.focus();};
  function log(sure:boolean){
   const value=wholeNumber(box.value,1,WORKOUT_LIMITS.amount),load=typedLoad(box.load,WORKOUT_LIMITS.loadG);
   if(value===null){wrong('Enter a whole number of 1 or more.','value');return;}
   if(load===undefined){wrong('Enter the weight in kg, for example 7.5.','load');return;}
-  if(!sure&&asks(oddSet(item!,last?.item??null,value,load,{value:'value',load:'load'})))return;
-  const done=confirmSet(session!,current,at,value,load),correcting=editing!==null,after=correcting||openSet(done.items[current]!)>=0?current:nextItem(done,current);change(done);settle();
+  if(typedSteps===null){wrong('Enter the steps in one climb as a whole number from 1 to '+WORKOUT_LIMITS.steps+', or leave them empty.','steps');return;}
+  if(!sure&&asks(oddSet(item!,last?.item??null,value,load,{value:'value',load:'load',steps:'steps'},typedSteps)))return;
+  const done=confirmSet(session!,current,at,value,load,typedSteps),correcting=editing!==null,after=correcting||openSet(done.items[current]!)>=0?current:nextItem(done,current);change(done);settle();
   if(after>=0&&after!==current)go(after);
   // After the very last set there is nothing to rest for.
   if(timing&&!correcting){if(after>=0&&usualRest!==0){setAside(false);clock.rest(usualRest);}else if(timer?.kind==='rest'||timer?.kind==='pace')clock.timers.stop();}
-  setSaid(item!.name+', set '+(at+1)+' logged: '+amountText(value,load,item!));
+  setSaid(item!.name+', set '+(at+1)+' logged: '+amountText(value,load,item!,typedSteps));
  }
  // The number typed is the length that the stopwatch runs. From then on the box shows what is counted.
  const count=(go:()=>void)=>{if(mine){const {value:_,...others}=mine;setTyped(others);}setError('');withdraw();go();},resume=()=>count(clock.resume);
@@ -223,8 +215,10 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
    <SetMarks item={item} at={at} onChange={i=>{if(editing===i){settle();return;}settle();setEditing(i);}} onBack={i=>act(clearSet(session,current,i,'open'),'Set '+(i+1)+' put back')}
     onAdd={!item.ended&&item.sets.length<WORKOUT_LIMITS.sets?once(()=>{change(addSet(session,current));setSaid('Set '+(item.sets.length+1)+' added');refocus.current=true;}):null}/>
    {!set&&<p className="wk-then">{instead?<>Swapped for <b>{instead.name}</b></>:item.ended?STATUS[itemStatus(session,current,auto)][0]:item.sets.length?'All sets done':'No sets yet'}</p>}
-   {running?<SetRing timers={clock.timers}/>:set&&<div className="wk-amounts" data-one={!box.weighted||undefined}><Amount name="value" label={UNIT_NAMES[item.unit]+(item.side?', each '+item.side:'')} unit={unitText(item)} value={box.value} step={!seconds?1:item.target.low<45?5:15} ring={seconds} onEnter={ready?()=>main.current?.focus():null} onChange={value=>type({value})}/>
+   {running?<SetRing timers={clock.timers}/>:set&&<div className="wk-amounts" data-one={!box.weighted&&!stepsAsked||undefined}><Amount name="value" label={UNIT_NAMES[item.unit]+(item.side?', each '+item.side:'')} unit={unitText(item)} value={box.value} step={!seconds?1:item.target.low<45?5:15} ring={seconds} onEnter={ready?()=>main.current?.focus():null} onChange={value=>type({value})}/>
+    {stepsAsked?<Amount name="steps" label="Steps in one climb" unit="steps each" value={box.steps} step={1} optional onChange={steps=>type({steps})}/>:climbs&&<button type="button" className="wk-plus" aria-label="Set the steps in one climb" onClick={()=>type({steps:''})}>+ steps</button>}
     {box.weighted?<Amount name="load" label="Weight in kg" unit="kg" value={box.load} step={1} wide onChange={load=>type({load})}/>:item.unit==='reps'&&<button type="button" className="wk-plus" aria-label="Add weight" onClick={()=>type({weighted:true})}>+ kg</button>}</div>}
+   {set&&typedSteps&&typedClimbs&&<p className="wk-then wk-aside">{amountText(typedClimbs,null,item,typedSteps)}</p>}
    <p className="wellness-error" role="alert">{error}</p>
    {odd.length>0?<OddQuestion odd={odd} busy={false} onSave={()=>log(true)} onChange={withdraw}/>:<div className="wk-foot">{editing!==null?<button type="button" className="wk-ghost" aria-label="Mark this set as not done" onClick={once(()=>act(clearSet(session,current,at,item.ended?'skipped':'open'),'Set '+(at+1)+' is not done'))}>Not done</button>:item.ended&&<button type="button" className="wk-ghost" onClick={once(()=>act(resumeItem(session,current),item.name+' put back'))}>Put back</button>}
      {running?paused&&<button key="end" type="button" className="wk-ghost" onClick={once(halt)}>End set</button>:own?own.kept<own.length!&&<button type="button" className="wk-ghost" onClick={once(resume)}>Resume</button>:ready&&<button type="button" className="wk-ghost" aria-label="Done, without the timer" onClick={once(()=>log(false))}>Done</button>}
@@ -232,8 +226,8 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
   </form>{usualRest===0&&next>=0&&<PictureAhead key={next} exerciseId={items[next]!.exerciseId}/>}</div>{sheet()}</>);
 }
 type Tile=readonly [icon:IconName,word:string,act:()=>void,on?:boolean];
-function Menu({session,auto,today,minutes,tiles,onClose}:{session:Session;auto:boolean;today:string;minutes:(()=>number)|null;tiles:readonly Tile[];onClose:()=>void}){
- return <Sheet title={session.name} onClose={onClose}><p className="wk-then">{!(auto&&session.date===today)&&shortDate(session.date)+' · '}{progress(setCounts(session))}{minutes&&<> · <Ticking text={()=>minutes()+' min'}/></>}</p>
+function Menu({session,auto,today,minutes,tiles,onClose}:{session:Session;auto:boolean;today:string;minutes:number|null;tiles:readonly Tile[];onClose:()=>void}){
+ return <Sheet title={session.name} onClose={onClose}><p className="wk-then">{!(auto&&session.date===today)&&shortDate(session.date)+' · '}{progress(setCounts(session))}{minutes!==null&&' · '+minutes+' min'}</p>
   <div className="wk-menu">{tiles.map(([icon,word,act,on])=><button key={word} type="button" data-on={on||undefined} onClick={act}><Icon name={icon} size={24}/>{word}</button>)}</div></Sheet>;
 }
 function List({session,current,auto,onPick,beside}:{session:Session;current:number;auto:boolean;onPick:(at:number)=>void;beside:(circuit:Circuit)=>ReactNode}){
@@ -248,7 +242,7 @@ function How({item,about,sessions,date,guide,onClose}:{item:SessionItem;about:Ex
   {about?.how&&<p>{about.how}</p>}{about?.safety&&<div><h3>Safety</h3><p>{about.safety}</p></div>}
   {item.pace&&<div><h3>Pace</h3><p>{paceText(item.pace)}</p>{guide&&<button type="button" className="wk-ghost" onClick={guide}><Icon name="timer" size={20}/>Guide my reps</button>}</div>}
   {last&&<div><h3>Last time</h3><p>{shortDate(last.date)}: {doneText(last.item)}</p></div>}
-  {item.unit==='climbs'&&<p className="wellness-hint">Calories count each climb as 40 seconds of slow stair climbing, whatever its number of steps.</p>}
+  {item.unit==='climbs'&&<p className="wellness-hint">Calories count slow stair climbing, three steps in 4 seconds. A climb without a number of steps counts as 40 seconds.</p>}
   {!about?.how&&!about?.safety&&<p className="wellness-hint">Nothing is written about it yet.</p>}</Sheet>;
 }
 // The keyboard of a phone comes up over the page. The field that is typed in then stays in view, and for one of the

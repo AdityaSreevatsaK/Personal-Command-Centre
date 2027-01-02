@@ -1,8 +1,9 @@
 // The rules and words of the Workouts page. Pure functions: no storage, network or logging.
 // `confirmSet` is the only place that makes a set done, and only a person's press leads there.
-import {doneSets,exerciseHistory,plannedOn,resolveTemplate,sessionResult,setCounts,WORKOUT_LIMITS,type Discomfort,type Exercise,type ExerciseTime,type LoggedSet,type Movement,type PlanContent,type PlanLine,type Saved,type Session,type SessionItem,type Side,type Target,type Template,type Unit} from '../../../../api/src/modules/health/workouts';
+import {climbedIn,doneSets,exerciseHistory,plannedOn,resolveTemplate,sessionResult,setCounts,WORKOUT_LIMITS,type Discomfort,type Exercise,type ExerciseTime,type LoggedSet,type Climbed,type Movement,type PlanContent,type PlanLine,type Saved,type Session,type SessionItem,type Side,type Target,type Template,type Unit} from '../../../../api/src/modules/health/workouts';
 import {dailyTemplate,isExtra,type Daily} from '../../../../api/src/modules/health/workout-daily';
 import {grownTemplate,type Grow} from '../../../../api/src/modules/health/workout-step';
+import {activeMinutes,typedMinutes} from './workout-energy';
 import {currentLine,lineOf,type LibraryEntry} from './workout-library';
 import {addDays,formatDay,kilograms} from './wellness-series';
 export const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'] as const;
@@ -22,16 +23,22 @@ const counted=(high:number,{unit,side}:Counted)=>ONE[unit]+(high===1?'':'s')+eac
 export const kilos=(grams:number)=>kilograms(grams)+' kg';
 export const rangeText=({low,high}:Target)=>low===high?String(low):low+'–'+high;
 export const aimText=(target:Target,movement:Counted)=>rangeText(target)+' '+counted(target.high,movement);
-export const amountText=(value:number,loadG:number|null,movement:Counted)=>value+' '+counted(value,movement)+(loadG===null?'':', '+kilos(loadG));
+export const amountText=(value:number,loadG:number|null,movement:Counted,steps?:number)=>value+' '+counted(value,movement)+(steps===undefined?'':stepsText(climbedIn([{value,steps}])))+(loadG===null?'':', '+kilos(loadG));
+// " · 90 steps" behind a number of climbs, and nothing while nobody said how many steps a climb has.
+export const stepCount=({climbs,steps,known}:Climbed)=>known?(known<climbs?'at least ':'')+plural(steps,'step'):'';
+export const stepsText=(climbed:Climbed)=>{const steps=stepCount(climbed);return steps&&' · '+steps;};
+export const climbsText=(climbed:Climbed)=>plural(climbed.climbs,'climb')+stepsText(climbed);
+// The same for what is planned, all sets together: " · 60–90 steps".
+export const plannedSteps=({low,high,steps}:Target,sets:number)=>steps===undefined?'':' · '+(low===high?'':(low*sets*steps).toLocaleString('en-GB')+'–')+plural(high*sets*steps,'step');
 // "3 sets of 5–6 reps each leg, 7.5 kg", or "1 climb" for a single go.
 export function targetText({target,...movement}:Readonly<{target:Target}>&Counted&Pick<Movement,'load'>):string{
  const aim=aimText(target,movement),weight=target.loadG!==null?', '+kilos(target.loadG):movement.load==='weight'?', weight not set':'';
- return (movement.unit==='climbs'&&target.sets===1?aim:plural(target.sets,'set')+' of '+aim)+weight;
+ return (movement.unit==='climbs'&&target.sets===1?aim:plural(target.sets,'set')+' of '+aim)+plannedSteps(target,target.sets)+weight;
 }
 // "6 and 5 reps, 7.5 kg". Differing weights are named set by set.
 export function doneText(item:SessionItem):string{
  const sets=doneSets(item),[first]=sets;if(!first)return 'Nothing logged';
- const words=counted(sets.length===1?first.value:2,item),{loadG}=first;
+ const words=counted(sets.length===1?first.value:2,item)+(item.unit==='climbs'?stepsText(climbedIn(sets)):''),{loadG}=first;
  return sets.every(set=>set.loadG===loadG)?listed(sets.map(set=>String(set.value)))+' '+words+(loadG===null?'':', '+kilos(loadG)):listed(sets.map(set=>set.value+(set.loadG===null?'':' at '+kilos(set.loadG))))+' '+words;
 }
 export const setsText=(session:Session)=>{const {done,planned,extra}=setCounts(session);return planned?done+' of '+plural(planned,'planned set')+(extra?', '+extra+' extra':''):plural(extra,'set');};
@@ -40,7 +47,7 @@ export const setsText=(session:Session)=>{const {done,planned,extra}=setCounts(s
 export function differences(there:Session,here:Session):readonly string[]{
  const named=({items}:Session)=>new Map(items.map((item,at)=>[item.exerciseId+' '+items.slice(0,at).filter(x=>x.exerciseId===item.exerciseId).length,item])),theirs=named(there),mine=named(here);
  const others=(name:string,parts:readonly (readonly [differs:boolean,word:string])[])=>{const words=parts.flatMap(([differs,word])=>differs?[word]:[]);return words.length?[name+': not the same '+listed(words)]:[];};
- const states=({ended,sets}:SessionItem)=>ended+sets.map(({state,value,loadG})=>[state,value,loadG].join(' ')).join(),hurts=({discomfort}:SessionItem)=>discomfort.map(discomfortText).join();
+ const states=({ended,sets}:SessionItem)=>ended+sets.map(({state,value,loadG,steps})=>[state,value,loadG,steps].join(' ')).join(),hurts=({discomfort}:SessionItem)=>discomfort.map(discomfortText).join();
  const status=there.status===here.status?[]:[there.status==='finished'?'Finished there, still open here':'Still open there, finished here'];
  return [...status,...[...new Set([...mine.keys(),...theirs.keys()])].flatMap(key=>{
   const a=theirs.get(key),b=mine.get(key);if(!a||!b)return [(a??b)!.name+': only '+(a?'there':'here')];
@@ -84,12 +91,12 @@ export function startSession(template:Template|null,date:string,startedAtMs:numb
  return {date,name:template?.name??'Workout',templateId:template?.id??null,status:'open',startedAtMs,minutes:null,effort:'',note:'',circuits:template?.circuits??[],items};
 }
 const withItem=(session:Session,at:number,change:Partial<SessionItem>):Session=>({...session,items:session.items.map((item,i)=>i===at?{...item,...change}:item)});
-const withSet=(session:Session,at:number,set:number,change:Partial<LoggedSet>):Session=>withItem(session,at,{sets:session.items[at]!.sets.map((old,i)=>i===set?{...old,...change}:old)});
+const withSet=(session:Session,at:number,set:number,change:Omit<LoggedSet,'planned'>):Session=>withItem(session,at,{sets:session.items[at]!.sets.map(({planned,...old},i)=>({planned,...(i===set?change:old)}))});
 // The texts that a person types into a workout, as the server takes them. A single one that it refuses would hold
 // back every later set.
 export const withPlainTexts=(session:Session):Session=>({...session,note:plainText(session.note,true),items:session.items.map(item=>({...item,note:plainText(item.note,true),discomfort:item.discomfort.map(entry=>({...entry,lasted:plainText(entry.lasted)}))}))});
 export const editItem=(session:Session,at:number,change:Pick<Partial<SessionItem>,'effort'|'note'|'discomfort'>)=>withItem(session,at,change);
-export const confirmSet=(session:Session,at:number,set:number,value:number,loadG:number|null)=>withSet(session,at,set,{state:'done',value,loadG});
+export const confirmSet=(session:Session,at:number,set:number,value:number,loadG:number|null,steps?:number)=>withSet(session,at,set,{state:'done',value,loadG,...(steps===undefined?{}:{steps})});
 export const clearSet=(session:Session,at:number,set:number,state:'open'|'skipped')=>withSet(session,at,set,{state,value:null,loadG:null});
 export const addSet=(session:Session,at:number)=>withItem(session,at,{sets:[...session.items[at]!.sets,...blankSets(1,false)]});
 export const dropSet=(session:Session,at:number,set:number)=>withItem(session,at,{sets:session.items[at]!.sets.filter((_,i)=>i!==set)});
@@ -97,7 +104,9 @@ export const endItem=(session:Session,at:number)=>withItem(session,at,{ended:don
 export const addExercise=(session:Session,entry:Saved<Exercise>):Session=>({...session,items:[...session.items,newItem(lineOf(entry),true,blankSets(entry.data.target.sets,false))]});
 // The open sets move to the new exercise, so what was planned for the day does not change.
 export function swapExercise(session:Session,at:number,entry:Saved<Exercise>):Session{
- const old=session.items[at]!,open=old.sets.filter(set=>set.state==='open'),added=newItem({...lineOf(entry),section:old.section,circuit:old.circuit,target:{...entry.data.target,sets:Math.min(WORKOUT_LIMITS.targetSets,Math.max(1,open.length))}},true,open,old.name);
+ const old=session.items[at]!,open=old.sets.filter(set=>set.state==='open'),round=session.circuits.find(({id})=>id===old.circuit),
+  // In a circuit it lasts as long as the circuit says: an own time belongs to the exercise that had it.
+  time=round&&entry.data.unit==='seconds'?{low:round.workS,high:round.workS}:{},added=newItem({...lineOf(entry),section:old.section,circuit:old.circuit,target:{...entry.data.target,...time,sets:Math.min(WORKOUT_LIMITS.targetSets,Math.max(1,open.length))}},true,open,old.name);
  const items=[...session.items];items.splice(at,1,{...old,ended:doneSets(old).length?'stopped':'skipped',sets:old.sets.filter(set=>set.state!=='open')},added);
  return {...session,items};
 }
@@ -116,6 +125,8 @@ export const finishSession=(session:Session,{minutes,effort,note}:Pick<Session,'
 export const openSet=({ended,sets}:SessionItem)=>ended?-1:sets.findIndex(set=>set.state==='open');
 // The weight of the set before, also when that one was done without, or else the planned one.
 export const usualLoad=(item:SessionItem):number|null=>{const last=doneSets(item).at(-1);return last?last.loadG:item.target.loadG;};
+// The steps in one climb, in the same way.
+export const usualSteps=(item:SessionItem):number|undefined=>{const last=doneSets(item).at(-1);return last?last.steps:item.target.steps;};
 // The number of the set before when it was more than planned, or else the low end of the target. Less does not carry on.
 export const usualAmount=(item:SessionItem):number=>Math.max(item.target.low,doneSets(item).at(-1)?.value??0);
 export function nextItem({items}:Session,at:number):number{
@@ -128,7 +139,7 @@ export const openSets=({items}:Session)=>items.reduce((sum,{ended,sets})=>ended?
 // the weight of the set before, or else the planned ones. What was logged, skipped or ended stays as it is.
 export function confirmRest(session:Session):Session{
  let next=session;
- for(const at of session.items.keys())for(let item=next.items[at]!,set=openSet(item);set>=0;item=next.items[at]!,set=openSet(item))next=confirmSet(next,at,set,usualAmount(item),usualLoad(item));
+ for(const at of session.items.keys())for(let item=next.items[at]!,set=openSet(item);set>=0;item=next.items[at]!,set=openSet(item))next=confirmSet(next,at,set,usualAmount(item),usualLoad(item),usualSteps(item));
  return next;
 }
 // A workout as it is on a day: with that day's stage of the build-up, and with the time of the lines that get longer by
@@ -144,13 +155,13 @@ export function plannedTemplate(plan:PlanContent|null,date:string,grows:readonly
 export function extraOn(plan:PlanContent|null,extras:Daily,date:string,grows:readonly Grow[]):Template|null{
  const own=dailyTemplate(plan,extras,date);return own&&templateOn(plan!,own,date,grows);
 }
-// A workout that was done but not logged. Nobody timed it, so it has no start, and only the minutes that the person said
-// it usually takes.
-export const completeSession=(template:Template,date:string,library:readonly LibraryEntry[],usual:number|null=null):Session=>finishSession(confirmRest(startSession(template,date,null,library)),{minutes:usual,effort:'',note:''});
+// A workout that was done but not logged. It has no start, and the minutes that the person said it usually takes, or else those of its sets.
+export const completeSession=(template:Template,date:string,library:readonly LibraryEntry[],usual:number|null=null):Session=>{const done=confirmRest(startSession(template,date,null,library));return finishSession(done,{minutes:usual??activeMinutes(done,null),effort:'',note:''});};
 // Whether a workout holds just what was planned and nothing of the person's own, so that it can be taken
-// back without a question and made again with one press. `usual` are the minutes that such a press stores.
-export const markedWhole=({status,startedAtMs,minutes,effort,note,items}:Session,usual:number|null=null)=>status==='finished'&&startedAtMs===null&&(minutes===null||minutes===usual)&&!effort&&!note&&items.length>0
- &&items.every(({target,added,ended,effort,note,discomfort,sets})=>!added&&!ended&&!effort&&!note&&!discomfort.length&&sets.length===target.sets&&sets.every(set=>set.planned&&set.state==='done'&&set.value===target.low&&set.loadG===target.loadG));
+// back without a question and made again with one press. `usual` are the minutes that the person
+// gave this workout. An earlier release stored none without them.
+export const markedWhole=(session:Session,usual:number|null=null)=>session.status==='finished'&&session.startedAtMs===null&&(session.minutes===usual||typedMinutes(session,usual)===null)&&!session.effort&&!session.note&&session.items.length>0
+ &&session.items.every(({target,added,ended,effort,note,discomfort,sets})=>!added&&!ended&&!effort&&!note&&!discomfort.length&&sets.length===target.sets&&sets.every(set=>set.planned&&set.state==='done'&&set.value===target.low&&set.loadG===target.loadG&&set.steps===target.steps));
 export const lastTime=(sessions:readonly Saved<Session>[],exerciseId:string,before:string):ExerciseTime|null=>exerciseHistory(sessions,exerciseId).filter(({date})=>date<before).at(-1)??null;
 
 export const KINDS:Readonly<Record<Discomfort['kind'],string>>={fatigue:'Tired muscle',soreness:'Sore muscle',joint:'Joint discomfort',pain:'Sharp pain'};
