@@ -8,11 +8,11 @@ import {monthOf} from '../modules/health/wellness';
 import {decodePictures,PICTURE_LIMITS,type Pictures,type ReadPictures} from '../modules/health/workout-pictures';
 import {bySessionDate,decodeExercise,decodePlan,decodeStairs,nameKey,nextVersions,planExerciseImport,planImportFrom,validExerciseId,validMonth,waitingFile,waitingImport,WORKOUT_LIMITS,type Exercise,type PlanContent,type PlanInput,type PlannedDay,type Saved,type Session,type StairDay,type WaitingPictures,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../modules/health/workouts';
 import {changesImportFrom,isChangesFile,readChangesFile,stepWithChanges,withChanges,type ChangesCommand} from '../modules/health/workout-changes';
-import {decodeAmounts,decodeLoggedSteps,loggedSteps,NO_AMOUNTS,ownAmounts,plainPlan,plainSession,withAmounts,withLoggedSteps,type PlanAmounts} from '../modules/health/workout-amounts';
+import {decodeAmounts,decodeLoggedSteps,decodeTimes,loggedSteps,NO_AMOUNTS,ownAmounts,plainPlan,plainSession,timesOf,withAmounts,withLoggedSteps,withTimes,type PlanAmounts} from '../modules/health/workout-amounts';
 import {dailyImportFrom,decodeDaily,isDailyFile,markDaily,packDaily,readDailyFile,type Daily,type DailyCommand,type ReadDaily} from '../modules/health/workout-daily';
 import {isNamesFile,namesImportFrom,readNamesFile,stepWithNames,withNames,type NamesCommand} from '../modules/health/workout-names';
 import {decodeStep,EMPTY_STEP,fitsStep,isSpareFile,raisedStep,readSpareFile,readStepOf,rested,restoredStep,spareImportFrom,withSpares,type ReadStep,type StepCommand,type WorkoutStep} from '../modules/health/workout-step';
-export type WorkoutKind='workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs'|'workout-picture'|'workout-step'|'workout-daily'|'workout-amounts';
+export type WorkoutKind='workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs'|'workout-picture'|'workout-step'|'workout-daily'|'workout-amounts'|'workout-times';
 export type WorkoutPort=Readonly<{
  select(c:ApplicationContext,parts:readonly Part[]):Promise<readonly (readonly Row[])[]>;
  profileRow(c:ApplicationContext,profile:string):Part;
@@ -144,11 +144,11 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  }
  async function months(c:ApplicationContext,profile:string,from:string,to:string):Promise<WorkoutMonths|null>{
   const within=(kind:WorkoutKind)=>rows(c,profile,kind,' AND month BETWEEN ? AND ? ORDER BY month,id LIMIT ?',[from,to,MAX_ROWS]);
-  const [owned,sessions,stairs,numbers]=await select(c,[profileRow(c,profile),within('workout-session'),within('workout-stairs'),within('workout-amounts')]);
+  const [owned,sessions,stairs,numbers,timed]=await select(c,[profileRow(c,profile),within('workout-session'),within('workout-stairs'),within('workout-amounts'),within('workout-times')]);
   if(owned!.length!==1)return null;
   if(sessions!.length===MAX_ROWS)throw unreadable();
-  const own=new Map((await Promise.all(numbers!.map(row=>openAs(c,profile,'workout-amounts',row,decodeLoggedSteps)))).map(({id,data})=>[id,data]));
-  const opened=(await Promise.all(sessions!.map(row=>readSession(c,profile,row)))).map((entry):Saved<Session>=>{const steps=own.get(entry.id);return steps?{...entry,data:withLoggedSteps(entry.data,steps)}:entry;});
+  const own=new Map((await Promise.all(numbers!.map(row=>openAs(c,profile,'workout-amounts',row,decodeLoggedSteps)))).map(({id,data})=>[id,data])),ends=new Map((await Promise.all(timed!.map(row=>openAs(c,profile,'workout-times',row,decodeTimes)))).map(({id,data})=>[id,data]));
+  const opened=(await Promise.all(sessions!.map(row=>readSession(c,profile,row)))).map((entry):Saved<Session>=>{const steps=own.get(entry.id),times=ends.get(entry.id),data=steps?withLoggedSteps(entry.data,steps):entry.data;return {...entry,data:times?withTimes(data,times):data};});
   return {profileId:profile,from,to,sessions:opened.sort(bySessionDate),stairs:(await Promise.all(stairs!.map(row=>openStairs(c,profile,row)))).map(({id,revision,data})=>({month:id,revision,days:data}))};
  }
  // The stored plan after a save, with the versions that the saved one makes necessary.
@@ -173,9 +173,9 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  const store=(key:Part['args'],month:string|null,revision:number,sealed:string):Part=>({sql:'INSERT INTO wellness_workout(owner,profile,kind,id,month,revision,sealed) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,profile,kind,id) DO UPDATE SET month=excluded.month,revision=excluded.revision,sealed=excluded.sealed',args:[...key,month,revision,sealed]});
  // The record beside a plan or a workout, to be stored in the same transaction and at the revision of that one. Without a
  // number there is none. An earlier release never touches it, so it may be older than the plan.
- async function beside(c:ApplicationContext,profile:string,id:string,month:string|null,revision:number,value:unknown):Promise<readonly Part[]>{
-  const key=[c.principal.ownerId,profile,'workout-amounts',id];
-  return [value?store(key,month,revision,await seal(c,profile,'workout-amounts',id,revision,value)):{sql:'DELETE FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?',args:key}];
+ async function beside(c:ApplicationContext,profile:string,id:string,month:string|null,revision:number,value:unknown,kind:'workout-amounts'|'workout-times'='workout-amounts'):Promise<readonly Part[]>{
+  const key=[c.principal.ownerId,profile,kind,id];
+  return [value?store(key,month,revision,await seal(c,profile,kind,id,revision,value)):{sql:'DELETE FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?',args:key}];
  }
  // `back` is the earlier plan of the step record, and null once it is no way back to this plan.
  function besidePlan(c:ApplicationContext,profile:string,revision:number,plan:PlanInput,back:PlanInput|null=null):Promise<readonly Part[]>{
@@ -360,11 +360,11 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
    if(held.some(({data})=>data.date===x.data.date&&data.templateId===x.data.templateId))return {refused:'PRECONDITION_FAILED'};
    checks.push(sameList([owner,profile,kind],month,held));
   }
-  // The pictures of an exercise go with it, and the steps of a workout.
-  if(x.command==='delete-workout-exercise'||x.command==='delete-workout-session')return {checks,changes:[kind,...(kind==='workout-exercise'?['workout-picture']:['workout-amounts'])].map(each=>({sql:'DELETE FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?',args:[owner,profile,each,id]}))};
+  // The pictures of an exercise go with it, and the steps and the finish time of a workout.
+  if(x.command==='delete-workout-exercise'||x.command==='delete-workout-session')return {checks,changes:[kind,...(kind==='workout-exercise'?['workout-picture']:['workout-amounts','workout-times'])].map(each=>({sql:'DELETE FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?',args:[owner,profile,each,id]}))};
   const wanted=await content(c,x,row,today);if('refused' in wanted)return wanted;
   if(!fits(wanted.value))return {refused:'CONFLICT'};
-  const own=x.command==='save-workout-plan'?await besidePlan(c,profile,next,x.plan):x.command==='save-workout-session'||x.command==='complete-workout-session'?await beside(c,profile,id,month,next,(items=>items.length?{items}:null)(loggedSteps(x.data))):[];
+  const own=x.command==='save-workout-plan'?await besidePlan(c,profile,next,x.plan):x.command==='save-workout-session'||x.command==='complete-workout-session'?[...await beside(c,profile,id,month,next,(items=>items.length?{items}:null)(loggedSteps(x.data))),...await beside(c,profile,id,month,next,timesOf(x.data),'workout-times')]:[];
   return {checks,changes:[store(key,month,next,await seal(c,profile,kind,id,next,wanted.value)),...own]};
  }
  return Object.freeze({base,months,pictures,plan});

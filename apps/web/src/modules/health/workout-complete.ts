@@ -48,13 +48,17 @@ export async function startedElsewhere({workouts,profileId,today,months:{from,to
 }
 // Workouts as they were before their end, for as long as each is held here. In memory only.
 const beforeEnd=new WeakMap<SessionKeeper,Session>();
+// The time of the finish belongs to the press that ends an open workout, so a correction never moves it. Without a start, or with
+// a clock that was set back since, there is none.
+const stamped=(before:Session,finished:Session,now:number):Session=>before.status==='open'&&before.startedAtMs!==null&&now>=before.startedAtMs?{...finished,finishedAtMs:now}:finished;
 // Ends a workout and saves it. Kept outside of the page, so that leaving it does not lose the way back.
-export function endWorkout(keeper:SessionKeeper,before:Session,finished:Session):void{
+export function endWorkout(keeper:SessionKeeper,before:Session,ended:Session,now=Date.now()):void{
+ const finished=stamped(before,ended,now);
  beforeEnd.set(keeper,before);if(openSets(finished)<openSets(before))marked={keeper,before,finished};
  keeper.change(finished);keeper.save();
 }
 // While the end is not stored yet: the workout goes on as it was, without the sets and the minutes that the end added.
-export function keepGoing(keeper:SessionKeeper):void{const {data}=keeper.getSnapshot();if(data)keeper.change(beforeEnd.get(keeper)??{...data,status:'open'});}
+export function keepGoing(keeper:SessionKeeper):void{const {data}=keeper.getSnapshot();if(!data)return;const {finishedAtMs:_,...bare}=data;keeper.change(beforeEnd.get(keeper)??{...bare,status:'open'});}
 // The last workout whose open sets were marked as done, as it was before that. In memory only.
 let marked:Readonly<{keeper:SessionKeeper;before:Session;finished:Session}>|null=null;
 // Its calories are worked out after the marking, and are none of the person's own work.

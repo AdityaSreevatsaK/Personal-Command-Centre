@@ -9,8 +9,9 @@ import type {LibraryEntry} from './workout-library';
 import {ACTIONS,CARE,confirmRest,doneText,FELT,finishSession,isWorrying,itemStatus,KINDS,placeText,PLACES,plural,readPlace,repeatedDiscomfort,RESOLVED,setsText,SEVERITIES,SIDES,wholeNumber} from './workout-model';
 import {endWorkout,keepGoing} from './workout-complete';
 import {activeMinutes,typedMinutes,type Usual} from './workout-energy';
+import {startToFinish} from './workout-lines';
 import {oddMinutes} from './workout-outliers';
-import {Choices,Pill} from './WorkoutParts';
+import {Choices,Pill,SinceStart} from './WorkoutParts';
 import {Icon,Sheet} from './WorkoutSheet';
 import {Ring} from './WorkoutTimer';
 import {worthStoring,type SessionKeeper} from './workouts-client';
@@ -99,9 +100,9 @@ export function FinishPanel({keeper,session,sessions,auto,usual,sign,onBack,onLe
    <div className="wk-foot">{phase!=='saving'&&<button type="button" className="wk-do" onClick={()=>keeper.retry()}>Try now</button>}<button type="button" className="wk-ghost" onClick={back}>Keep going</button></div></div>;
  }
  if(ended){
-  const {exercises,sets}=workoutFigures(session),kcal=session.energy?.kcal,figures=[...(session.minutes===null?[]:[[String(session.minutes),'min']]),[String(exercises),figureWord(exercises,'exercise')],[String(sets),figureWord(sets,'set')],...(kcal===undefined?[]:[[kcal.toLocaleString('en-GB'),'kcal']])];
+  const {exercises,sets}=workoutFigures(session),kcal=session.energy?.kcal,whole=startToFinish(session),figures=[...(session.minutes===null?[]:[[String(session.minutes),whole?'min active':'min']]),[String(exercises),figureWord(exercises,'exercise')],[String(sets),figureWord(sets,'set')],...(kcal===undefined?[]:[[kcal.toLocaleString('en-GB'),'kcal']])];
   return <form className="wk-screen wk-end" noValidate onSubmit={(event:FormEvent)=>{event.preventDefault();close(false);}} onChange={withdraw}><div className="wk-signs">{sign}</div><Ring className="wk-ring-end" part={1}><svg aria-hidden="true" viewBox="0 0 24 24" width="76" height="76" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6.5 12.8 10.3 17 17.5 7"/></svg></Ring>
-   <h2 ref={title} tabIndex={-1}>Well done</h2><dl className="wk-sums">{figures.map(([count,word])=><div key={word}><dt>{word}</dt><dd>{count}</dd></div>)}</dl>
+   <h2 ref={title} tabIndex={-1}>Well done</h2><dl className="wk-sums">{figures.map(([count,word])=><div key={word}><dt>{word}</dt><dd>{count}</dd></div>)}</dl>{whole&&<p className="wk-then">Start to finish <b>{whole}</b></p>}
    <ol className="wk-plain wk-ticks">{weekOf(session,sessions).map(({day,done:hit})=><li key={day} data-done={hit||undefined}><span aria-hidden="true">{hit?<Icon name="tick" size={20}/>:day.charAt(0)}</span><span className="wellness-hidden">{day}{hit&&': done'}</span></li>)}</ol>
    {folded}{wrong}{odd.length>0?<OddQuestion odd={odd} busy={false} onSave={()=>close(true)} onChange={withdraw}/>:<div className="wk-foot"><button type="submit" className="wk-do">Close</button></div>}</form>;
  }
@@ -109,7 +110,7 @@ export function FinishPanel({keeper,session,sessions,auto,usual,sign,onBack,onLe
  if(nothing&&!open)return <Sheet title="Nothing logged yet" onClose={onBack}><button type="button" className="wk-do" onClick={onBack}>Go back</button><button type="button" className="wk-ghost" onClick={auto?remove:()=>{keeper.change(stored.data);onLeave('');}}>Close without saving</button></Sheet>;
  const question=odd.length>0&&<OddQuestion odd={odd} busy={busy} onSave={()=>save(wanted.current,true)} onChange={withdraw}/>;
  const discard=auto&&!nothing&&(asking?<ConfirmDelete label="Discard workout" question="Discard this workout? The sets you logged will not be kept." busy={busy} onCancel={()=>setAsking(false)} onDelete={remove}/>:<button type="button" className="wk-quiet" onClick={()=>setAsking(true)}>Discard this workout</button>);
- if(auto)return <Sheet title={!open?'Finish the workout':nothing?'Nothing logged yet':plural(open,'set')+' left'} onClose={back}><form className="wellness-form wk-finish" noValidate onSubmit={(event:FormEvent)=>event.preventDefault()} onChange={withdraw}>{wrong}{question||(open?<><button type="button" className="wk-do" onClick={()=>save(marked,false)}>{nothing?'Mark all done':'Mark done'}</button><button type="button" className="wk-ghost" onClick={nothing?remove:()=>save(session,false)}>{nothing?'Close without saving':'Leave open'}</button></>:<button type="button" className="wk-do" onClick={()=>save(session,false)}>Finish</button>)}
+ if(auto)return <Sheet title={!open?'Finish the workout':nothing?'Nothing logged yet':plural(open,'set')+' left'} onClose={back}><form className="wellness-form wk-finish" noValidate onSubmit={(event:FormEvent)=>event.preventDefault()} onChange={withdraw}>{!nothing&&session.startedAtMs!==null&&<p className="wk-then"><SinceStart from={session.startedAtMs}/></p>}{wrong}{question||(open?<><button type="button" className="wk-do" onClick={()=>save(marked,false)}>{nothing?'Mark all done':'Mark done'}</button><button type="button" className="wk-ghost" onClick={nothing?remove:()=>save(session,false)}>{nothing?'Close without saving':'Leave open'}</button></>:<button type="button" className="wk-do" onClick={()=>save(session,false)}>Finish</button>)}
   {open>0&&<details className="wk-fold"><summary>What “{nothing?'Mark all done':'Mark done'}” saves</summary><ul className="wk-plain wk-lines">{rest.map(({at,name,sets,text})=><li key={at}><b>{name}</b><span>{plural(sets,'set')}: {text}</span></li>)}</ul></details>}
   {!nothing&&folded}{discard}</form></Sheet>;
  return <Sheet title="Save the changes" onClose={back}><form className="wellness-form wk-finish" noValidate onSubmit={(event:FormEvent)=>{event.preventDefault();if(!busy)save(session,false);}} onChange={withdraw}><p>{setsText(session)}</p>{facts}
