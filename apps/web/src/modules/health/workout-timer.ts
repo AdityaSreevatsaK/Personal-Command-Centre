@@ -123,9 +123,12 @@ export function readTimer({kind,length,course}:Timer,at:number):Readonly<{phase:
 // screen may switch itself off again.
 const FORGOTTEN=10*60000,LONGEST=50*60000;
 export const stillWatched=({length,ended}:Timer,at:number)=>!ended&&at<=(length??LONGEST)+FORGOTTEN;
-// A page offers a few sips of water about this often: after the start of a workout, and after the last time.
-const WATER=15*60000;
-export const waterDue=(startedAtMs:number,lastAtMs:number,now:number)=>now-Math.max(startedAtMs,lastAtMs)>=WATER;
+// A page offers a few sips of water after about so many seconds of active time, and never because of a break. Both numbers
+// are active seconds of the workout: now, and at the last sips.
+const WATER_S=15*60;
+export const waterDue=(activeS:number,lastS:number)=>activeS-lastS>=WATER_S;
+// What counts as the last time when nobody knows it, as after the app was closed: an offer that was due by then is over.
+export const lastWater=(activeS:number)=>activeS-activeS%WATER_S;
 // Only between sets: never while a set, a circuit or a plain timer is on. A rest goes on under it.
 export const waterFits=(timer:Timer|null)=>timer===null||timer.kind==='rest';
 export const toNextSecond=(at:number)=>1000-((at%1000)+1000)%1000;

@@ -1,6 +1,6 @@
 // The steps beside logging: what hurts, another exercise, and finishing.
 import React,{useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
-import {setCounts,WORKOUT_LIMITS,type Discomfort,type Effort,type Saved,type Session,type SessionItem} from '../../../../api/src/modules/health/workouts';
+import {WORKOUT_LIMITS,type Discomfort,type Effort,type Saved,type Session,type SessionItem} from '../../../../api/src/modules/health/workouts';
 import {OddQuestion,useOddQuestion} from './OddQuestion';
 import {ConfirmDelete} from './WellnessForms';
 import {ExercisePicture} from './ExercisePicture';
@@ -8,8 +8,8 @@ import {figureWord,weekOf,workoutFigures} from './workout-brief';
 import type {LibraryEntry} from './workout-library';
 import {ACTIONS,CARE,confirmRest,doneText,FELT,finishSession,isWorrying,itemStatus,KINDS,placeText,PLACES,plural,readPlace,repeatedDiscomfort,RESOLVED,setsText,SEVERITIES,SIDES,wholeNumber} from './workout-model';
 import {endWorkout,keepGoing} from './workout-complete';
-import {clockIsShort} from './workout-energy';
-import {clockIsLong,oddMinutes} from './workout-outliers';
+import {activeMinutes,typedMinutes,type Usual} from './workout-energy';
+import {oddMinutes} from './workout-outliers';
 import {Choices,Pill} from './WorkoutParts';
 import {Icon,Sheet} from './WorkoutSheet';
 import {Ring} from './WorkoutTimer';
@@ -47,27 +47,22 @@ export function PickPanel({swap,library,retry,planHref,sessions,today,onPick}:Ch
 }
 // What marking the rest as done would record, exercise by exercise.
 const restOf=(session:Session,marked:Session)=>session.items.flatMap((item,at)=>{const sets=marked.items[at]!.sets.filter((_,i)=>!item.ended&&item.sets[i]!.state==='open');return sets.length?[{at,name:item.name,sets:sets.length,text:doneText({...item,sets})}]:[];});
-type Finish={keeper:SessionKeeper;session:Session;sessions:readonly Saved<Session>[];auto:boolean;clockMinutes:number|null;usual:number|null;sign:ReactNode;onBack:()=>void;onLeave:(notice:string)=>void};
+type Finish={keeper:SessionKeeper;session:Session;sessions:readonly Saved<Session>[];auto:boolean;usual:Usual;sign:ReactNode;onBack:()=>void;onLeave:(notice:string)=>void};
 // Finishing waits for a clear answer, so "Well done" is never said too early. A workout that is being logged is
-// asked about once, and only while sets are open or its clock may be wrong. Marking sets never touches one that was
+// asked about once, and only while sets are open or typed minutes look like a slip. Marking sets never touches one that was
 // logged or skipped. `sign` says how the saving goes, `usual` is what the person said that this workout takes, and
 // `sessions` are the workouts that the marks of the week are about.
-export function FinishPanel({keeper,session,sessions,auto,clockMinutes,usual,sign,onBack,onLeave}:Finish){
- const {phase,stored}=keeper.getSnapshot(),{done,extra}=setCounts(session),nothing=!worthStoring(session),closed=auto&&session.status==='finished',ended=closed&&stored.data?.status==='finished';
- // The clock says how long someone logged. Without a set logged it says nothing about the workout, and once that has
- // ended only what was saved counts, also when it is empty.
- const clocked=done+extra&&!closed?clockMinutes:null;
- // One that was forgotten has too many minutes, and one that was only for ticking off has too few. They stand at the top
- // then, instead of folded away. Too few are never filled in, and `asked` is set when only the sets marked at the end show it.
- const [long]=useState(()=>session.minutes===null&&clocked!==null&&clockIsLong(clocked)),[first]=useState(session.minutes),[hasty]=useState(()=>session.minutes===null&&clocked!==null&&clockIsShort(session,clocked)),[asked,setAsked]=useState(false),short=hasty||asked,check=(long||short)&&!ended,known=(auto&&!closed?usual:null)??'';
- const [minutes,setMinutes]=useState(()=>String(session.minutes??(hasty?null:clocked)??known)),[effort,setEffort]=useState<Effort>(session.effort),[note,setNote]=useState(session.note),[error,setError]=useState(''),[asking,setAsking]=useState(false),[ending,setEnding]=useState(false);
+export function FinishPanel({keeper,session,sessions,auto,usual,sign,onBack,onLeave}:Finish){
+ const {phase,stored}=keeper.getSnapshot(),nothing=!worthStoring(session),closed=auto&&session.status==='finished',ended=closed&&stored.data?.status==='finished';
+ // The minutes follow the sets until the person types others: null here means that nobody did.
+ const counted=activeMinutes(session,usual),[first]=useState(session.minutes),[minutes,setMinutes]=useState(()=>{const typed=typedMinutes(session,usual,stored.data);return typed===null?null:String(typed);});
+ const [effort,setEffort]=useState<Effort>(session.effort),[note,setNote]=useState(session.note),[error,setError]=useState(''),[asking,setAsking]=useState(false),[ending,setEnding]=useState(false);
  const {odd,withdraw,asks}=useOddQuestion(),field=useRef<HTMLInputElement>(null),title=useRef<HTMLHeadingElement>(null),wanted=useRef(session);
  // A correction is over once it is stored. The page of a workout that ended stays until it is closed.
  const settled=!auto&&ending&&phase==='idle'&&!keeper.unsaved()&&stored.data?.status==='finished',busy=ending&&(phase==='saving'||phase==='waiting');
  useEffect(()=>{if(settled)onLeave('Workout saved.');},[settled]);
  // Another version may be chosen now, so this end no longer counts.
  useEffect(()=>{if(phase==='changed')setEnding(false);},[phase]);
- useEffect(()=>{if(asked)field.current?.focus();},[asked]);
  useEffect(()=>{if(closed){title.current?.focus({preventScroll:true});window.scrollTo(0,0);}},[closed,ended]);
  const oddOnes=(count:number|null)=>oddMinutes(count,first,'minutes');
  // Kept in the workout as it is typed, so that leaving with the phone's Back loses nothing. Minutes that are to be asked about wait.
@@ -75,29 +70,28 @@ export function FinishPanel({keeper,session,sessions,auto,clockMinutes,usual,sig
  // The minutes may be folded away when they are what is asked about.
  const unfold=()=>{const box=field.current?.closest('details');if(box)box.open=true;};
  // Gives the typed values once they can be saved, or shows what is wrong with them.
- function checked(sure:boolean):Pick<Session,'minutes'|'effort'|'note'>|null{
-  const typed=minutes.trim(),count=typed?wholeNumber(typed,1,WORKOUT_LIMITS.minutes):null;
-  if(typed&&count===null){unfold();setError('Enter the minutes as a whole number, or leave it empty.');field.current?.focus();return null;}
+ function checked(what:Session,sure:boolean):Pick<Session,'minutes'|'effort'|'note'>|null{
+  const typed=minutes?.trim()??'',count=typed?wholeNumber(typed,1,WORKOUT_LIMITS.minutes):null;
+  if(typed&&count===null){unfold();setError('Enter the minutes as a whole number, or leave it empty to have them counted.');field.current?.focus();return null;}
   setError('');if(!sure&&asks(oddOnes(count))){unfold();return null;}
-  withdraw();return {minutes:count,effort,note};
+  withdraw();return {minutes:count??activeMinutes(what,usual),effort,note};
  }
  function save(what:Session,sure:boolean){
-  if(!short&&session.minutes===null&&clocked!==null&&minutes===String(clocked)&&clockIsShort(what,clocked)){setAsked(true);setMinutes(String(known));return;}
-  wanted.current=what;const facts=checked(sure);if(!facts)return;
+  wanted.current=what;const facts=checked(what,sure);if(!facts)return;
   endWorkout(keeper,session,finishSession(what,facts));setEnding(true);
  }
  // What was added after the end is saved on the way out.
  function close(sure:boolean){
-  const facts=checked(sure);if(!facts)return;const last=finishSession(session,facts);
+  const facts=checked(session,sure);if(!facts)return;const last=finishSession(session,facts);
   if(last.minutes!==session.minutes||last.effort!==session.effort||last.note!==session.note)keeper.change(last);
   if(keeper.unsaved())keeper.save();onLeave('');
  }
  const remove=()=>{keeper.change(null);keeper.save();};
  // Until the end is saved, the person can still go back to an open workout, as it was before.
  const back=()=>{if(closed&&!ended)keepGoing(keeper);onBack();};
- const facts=<><div className="wellness-fields"><label>Minutes<input ref={field} data-field="minutes" inputMode="numeric" maxLength={4} autoComplete="off" value={minutes} onChange={event=>{setMinutes(event.target.value);const count=wholeNumber(event.target.value,1,WORKOUT_LIMITS.minutes);if(!oddOnes(count).length)keep({minutes:count});}}/>{check&&<small>{long?'From the clock, which may have kept running. Please check it.':'The clock says '+clocked+' min, which is shorter than these sets take. How long did the workout take? '+(known===''?'You can leave it empty.':'It starts with the usual length; change it or leave it empty.')}</small>}</label></div>
+ const facts=<><div className="wellness-fields"><label>Minutes<input ref={field} data-field="minutes" inputMode="numeric" maxLength={4} autoComplete="off" placeholder={counted===null?undefined:String(counted)} value={minutes??counted??''} onChange={event=>{setMinutes(event.target.value);const count=wholeNumber(event.target.value,1,WORKOUT_LIMITS.minutes);if(!oddOnes(count).length)keep({minutes:count??(closed?counted:null)});}}/><small>Worked out from your sets and rests, without breaks. You can type your own number.</small></label></div>
   <Choices title="How did it feel?" items={FELT} value={effort} optional onPick={value=>{setEffort(value);keep({effort:value});}}/><label>Note<textarea rows={2} maxLength={WORKOUT_LIMITS.note} value={note} onChange={event=>{setNote(event.target.value);keep({note:event.target.value.trim()});}}/></label></>;
- const folded=<details className="wk-fold" open={check}><summary>Feeling, minutes, note</summary><div className="wellness-form">{facts}</div></details>,wrong=<p className="wellness-error" role="alert">{error}</p>;
+ const folded=<details className="wk-fold"><summary>Feeling, minutes, note</summary><div className="wellness-form">{facts}</div></details>,wrong=<p className="wellness-error" role="alert">{error}</p>;
  if(closed&&!ended){
   const refused=phase==='refused';
   return <div className="wk-screen wk-end"><div className="wk-signs">{sign}</div><Ring className="wk-ring-end" part={.25}><Icon name={phase==='saving'?'timer':'unsaved'} size={56}/></Ring><h2 ref={title} tabIndex={-1}>{phase==='saving'?'Saving':refused?'Not saved':'Not saved yet'}</h2>
@@ -115,10 +109,9 @@ export function FinishPanel({keeper,session,sessions,auto,clockMinutes,usual,sig
  if(nothing&&!open)return <Sheet title="Nothing logged yet" onClose={onBack}><button type="button" className="wk-do" onClick={onBack}>Go back</button><button type="button" className="wk-ghost" onClick={auto?remove:()=>{keeper.change(stored.data);onLeave('');}}>Close without saving</button></Sheet>;
  const question=odd.length>0&&<OddQuestion odd={odd} busy={busy} onSave={()=>save(wanted.current,true)} onChange={withdraw}/>;
  const discard=auto&&!nothing&&(asking?<ConfirmDelete label="Discard workout" question="Discard this workout? The sets you logged will not be kept." busy={busy} onCancel={()=>setAsking(false)} onDelete={remove}/>:<button type="button" className="wk-quiet" onClick={()=>setAsking(true)}>Discard this workout</button>);
- if(auto)return <Sheet title={!open?'Check the minutes':nothing?'Nothing logged yet':plural(open,'set')+' left'} onClose={back}><form className="wellness-form wk-finish" noValidate onSubmit={(event:FormEvent)=>event.preventDefault()} onChange={withdraw}>{check&&folded}
-  {wrong}{question||(open?<><button type="button" className="wk-do" onClick={()=>save(marked,false)}>{nothing?'Mark all done':'Mark done'}</button><button type="button" className="wk-ghost" onClick={nothing?remove:()=>save(session,false)}>{nothing?'Close without saving':'Leave open'}</button></>:<button type="button" className="wk-do" onClick={()=>save(session,false)}>Finish</button>)}
+ if(auto)return <Sheet title={!open?'Finish the workout':nothing?'Nothing logged yet':plural(open,'set')+' left'} onClose={back}><form className="wellness-form wk-finish" noValidate onSubmit={(event:FormEvent)=>event.preventDefault()} onChange={withdraw}>{wrong}{question||(open?<><button type="button" className="wk-do" onClick={()=>save(marked,false)}>{nothing?'Mark all done':'Mark done'}</button><button type="button" className="wk-ghost" onClick={nothing?remove:()=>save(session,false)}>{nothing?'Close without saving':'Leave open'}</button></>:<button type="button" className="wk-do" onClick={()=>save(session,false)}>Finish</button>)}
   {open>0&&<details className="wk-fold"><summary>What “{nothing?'Mark all done':'Mark done'}” saves</summary><ul className="wk-plain wk-lines">{rest.map(({at,name,sets,text})=><li key={at}><b>{name}</b><span>{plural(sets,'set')}: {text}</span></li>)}</ul></details>}
-  {!check&&!nothing&&folded}{discard}</form></Sheet>;
+  {!nothing&&folded}{discard}</form></Sheet>;
  return <Sheet title="Save the changes" onClose={back}><form className="wellness-form wk-finish" noValidate onSubmit={(event:FormEvent)=>{event.preventDefault();if(!busy)save(session,false);}} onChange={withdraw}><p>{setsText(session)}</p>{facts}
   <details className="wk-fold"><summary>All exercises</summary><ul className="wk-plain wk-lines">{session.items.map((item,at)=><li key={at}><b>{item.name}</b><span>{doneText(item)}</span><Pill status={itemStatus(session,at,false)}/></li>)}</ul></details>
   {wrong}<p className="wellness-hint" role="status">{!ending?'':phase==='waiting'?'Not saved yet. It is tried again by itself, so keep this page open.':phase==='saving'?'Saving…':''}</p>

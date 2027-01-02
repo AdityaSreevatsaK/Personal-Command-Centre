@@ -2,7 +2,7 @@
 // day has a card of its own, and neither of the two ever counts for the other. Another day of this week can be looked at in
 // its place, and nothing that belongs to today is offered there.
 import React,{useEffect,useRef,useState,type ReactNode} from 'react';
-import {plannedOn,type PlanContent,type Saved,type Session,type Template} from '../../../../api/src/modules/health/workouts';
+import {climbedIn,plannedOn,usualClimb,type PlanContent,type Saved,type Session,type Template} from '../../../../api/src/modules/health/workouts';
 import {isExtra,usualMinutes,usualMinutesOn} from '../../../../api/src/modules/health/workout-daily';
 import type {WellnessClient,WellnessWrite} from './wellness-client';
 import {blocked,ConfirmDelete} from './WellnessForms';
@@ -12,7 +12,7 @@ import {lineOf} from './workout-library';
 import {kcalText,workoutKcal,type Body} from './workout-energy';
 import {minutesOf,sessionChips,shortSets} from './workout-lines';
 import {dueToday,insteadText,movedText} from './workout-missed';
-import {completeSession,extraOn,longDate,plannedTemplate,plural,sameNameDays,sessionStatus,shortDate,STATUS,templateSets} from './workout-model';
+import {climbsText,completeSession,extraOn,longDate,plannedTemplate,plural,sameNameDays,sessionStatus,shortDate,STATUS,templateSets} from './workout-model';
 import {createPress} from './workout-press';
 import {otherDay,type OtherCard} from './workout-tile';
 import {DailyCard,type Face} from './WorkoutDaily';
@@ -75,18 +75,19 @@ function useFaces({day:shownDay,data,body,begun,back,start,resume,deleting,see,n
  const guard=(event:React.MouseEvent)=>{if(press.early(event)){event.preventDefault();event.stopPropagation();}};
  return {mark,once,guard,kcalOf,face,daily,others:[...others,...more],light:moved&&face.key==='plan '+template?.id?<button type="button" className="wellness-quiet wk-other" aria-disabled={busy||undefined} onClick={once(()=>{if(!busy)void start(moved.light,today);})}>{insteadText(moved)}</button>:null,ongoing:here.some(({data:session})=>session.status==='open'&&!beside(session))||begun.some(keeper=>!beside(keeper.getSnapshot().data!)),extra};
 }
-function Stairs({climbs,still}:{climbs:Keeper<number>;still:()=>boolean}){
- const {data,phase}=climbs.getSnapshot(),count=data??0,change=(by:number)=>{if(still())climbs.change(count+by,600);};
- return <section className="wellness-panel wk-stairs" aria-label="Stairs outside a workout"><div><h4>Extra stairs</h4>{(phase!=='idle'||climbs.unsaved())&&<SaveLine keeper={climbs}/>}</div>
-  <div className="wk-count"><button type="button" aria-label="Remove 1 climb" aria-disabled={count===0||undefined} onClick={()=>{if(count>0)change(-1);}}>−</button><strong role="status">{count}<span className="wellness-hidden"> {count===1?'climb':'climbs'}</span></strong><button type="button" aria-label="Add 1 climb" aria-disabled={count>=200||undefined} onClick={()=>{if(count<200)change(1);}}>+</button></div>
+// Extra climbs are only counted. Their steps follow from the steps in one climb, `steps`, when that is known.
+function Stairs({climbs,steps,still}:{climbs:Keeper<number>;steps:number|undefined;still:()=>boolean}){
+ const {data,phase}=climbs.getSnapshot(),count=data??0,total=climbsText(climbedIn([{value:count,...(steps===undefined?{}:{steps})}])),change=(by:number)=>{if(still())climbs.change(count+by,600);};
+ return <section className="wellness-panel wk-stairs" aria-label="Stairs outside a workout"><div><h4>Extra stairs</h4>{steps!==undefined&&count>0&&<small aria-hidden="true">{total}</small>}{(phase!=='idle'||climbs.unsaved())&&<SaveLine keeper={climbs}/>}</div>
+  <div className="wk-count"><button type="button" aria-label="Remove 1 climb" aria-disabled={count===0||undefined} onClick={()=>{if(count>0)change(-1);}}>−</button><strong role="status"><span aria-hidden="true">{count}</span><span className="wellness-hidden">{total}</span></strong><button type="button" aria-label="Add 1 climb" aria-disabled={count>=200||undefined} onClick={()=>{if(count<200)change(1);}}>+</button></div>
   <SaveChoice keeper={climbs} what="These climbs" describe={total=>plural(total??0,'climb')}/></section>;
 }
-// An open workout of an earlier day is never finished by itself.
+// An open workout of an earlier day is never finished by itself, and can still go on: it stays on the day it was started.
 function Unfinished({entries,profileId,client,write,fresh,resume,discard}:{profileId:string;discard:(id:string)=>boolean;entries:readonly Saved<Session>[];client:WellnessClient;write:WellnessWrite;fresh:boolean;resume:OpenActions['resume']}){
  const [asking,setAsking]=useState<string|null>(null),busy=blocked(write)||!fresh;
  return <section className="wellness-panel" aria-label="Not finished"><h4>Not finished</h4><ul className="wk-plain">{entries.map(entry=>{const {id,data:session}=entry,name=session.name+', '+shortDate(session.date);return <li key={id} className="wk-saved"><div><strong>{session.name}</strong><small>{shortDate(session.date)} · {shortSets(session)}</small></div>
   {asking===id?<ConfirmDelete label="Delete workout" question={<>Delete {name}? Its sets, notes and discomfort records go with it.</>} busy={busy} onCancel={()=>setAsking(null)} onDelete={()=>{if(discard(id))setAsking(null);else void client.write({command:'delete-workout-session',profileId,id,expected:entry.revision}).then(done=>{if(done)setAsking(null);});}}/>
-   :<div className="wellness-actions"><button type="button" aria-label={'Finish '+name} onClick={()=>resume(entry,true)}>Finish</button><button type="button" aria-label={'Delete '+name} disabled={busy} onClick={()=>setAsking(id)}>Delete</button></div>}</li>;})}</ul></section>;
+   :<div className="wellness-actions"><button type="button" aria-label={'Continue '+name} onClick={()=>resume(entry,false)}>Continue</button><button type="button" aria-label={'Finish '+name} onClick={()=>resume(entry,true)}>Finish</button><button type="button" aria-label={'Delete '+name} disabled={busy} onClick={()=>setAsking(id)}>Delete</button></div>}</li>;})}</ul></section>;
 }
 // Another day of the week, from what is loaded already. `otherDay` hands out no workout that could be started, so only the
 // exercises of a day to come are looked up here. The plan keeps no exercises of the past, so a day without a record has none.
@@ -116,7 +117,7 @@ export function WorkoutsToday({climbs,client,write,fresh,discard,notices,...own}
    {free&&<Chooser templates={templates} week={plan?.week??[]} date={today} start={start}/>}
    {face.lines&&face.lines.length>0&&<Tiles key={'tiles '+face.key} lines={face.lines} circuits={face.circuits??[]} data={data} {...(face.session?{session:face.session}:{})}/>}
    {others.length>0&&<section className="wellness-panel" aria-label="Also today"><h4>Also today</h4><ul className="wk-plain">{others.map(({key,title,chips,quick,bar})=><li key={key} className="wk-saved"><div><strong>{title}</strong><small>{chips.join(' · ')}</small></div><div className="wellness-actions">{quick}{bar}</div></li>)}</ul></section>}
-   {(plannedOn(plan,today)?.kind!=='rest'||climbs.getSnapshot().data!==0||climbs.unsaved())&&face.key!=='new'&&<Stairs climbs={climbs} still={still}/>}
+   {(plannedOn(plan,today)?.kind!=='rest'||climbs.getSnapshot().data!==0||climbs.unsaved())&&face.key!=='new'&&<Stairs climbs={climbs} steps={usualClimb(plan,sessions,today)} still={still}/>}
    {!free&&!ongoing&&face.key!=='new'&&(choosing?<Chooser templates={templates} week={plan?.week??[]} date={today} start={start}/>:<button type="button" className="wellness-quiet wk-other" aria-expanded={false} onClick={()=>setChoosing(true)}>Another workout</button>)}
    {face.bar&&<div className="wk-go" key={'bar '+face.key} onClickCapture={guard}>{face.bar}</div>}</>}</div>;
 }

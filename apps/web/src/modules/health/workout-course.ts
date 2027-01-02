@@ -1,6 +1,6 @@
 // Guided steps that follow each other by the clock: the reps of a slow exercise, or the work and rests
 // of a circuit. Pure functions, but for `logFinished`, which puts the finished work of a circuit into the workout.
-import type {Pace,Session,SessionItem} from '../../../../api/src/modules/health/workouts';
+import type {Circuit,Pace,Session,SessionItem} from '../../../../api/src/modules/health/workouts';
 import {confirmSet,usualLoad} from './workout-model';
 import type {Timers} from './workout-timer';
 export type Part='lower'|'hold'|'reset'|'work'|'rest'|'round';
@@ -19,16 +19,18 @@ export function paceCourse(pace:NonNullable<Pace>,reps:number):Course{
  // Nothing follows the last rep, so there is nothing to wait for.
  return Array.from({length:reps},(_,round)=>rep(round)).flat().slice(0,-1);
 }
+// How long an exercise of a circuit lasts. One that took another's place is counted in its own way, so it lasts as long as the circuit says.
+const workOf=({workS}:Circuit,{unit,swappedFrom,target}:SessionItem)=>unit==='seconds'&&swappedFrom===null?target.low:workS;
 // Every set of a circuit that is still open, round by round. The rounds are counted from the last one
 // back, so a circuit goes on where it was left, also after a swap.
 export function circuitCourse({items,circuits}:Session,id:string):Course{
  const circuit=circuits.find(x=>x.id===id);if(!circuit)return [];
- const lines=items.flatMap(({circuit:held,ended,exerciseId,name,sets},item)=>held===id&&!ended?[{item,exerciseId,name,open:sets.flatMap(({state},set)=>state==='open'?[set]:[])}]:[]);
+ const lines=items.flatMap((own,item)=>{const {circuit:held,ended,exerciseId,name,sets}=own;return held===id&&!ended?[{item,exerciseId,name,seconds:workOf(circuit,own),open:sets.flatMap(({state},set)=>state==='open'?[set]:[])}]:[];});
  const rounds=Math.max(circuit.rounds,...lines.map(({open})=>open.length)),course:Step[]=[];
- for(let round=0;round<rounds;round++)for(const [place,{open,...line}] of lines.filter(({open})=>rounds-open.length<=round).entries()){
+ for(let round=0;round<rounds;round++)for(const [place,{open,seconds,...line}] of lines.filter(({open})=>rounds-open.length<=round).entries()){
   const between=place?circuit.restS:circuit.roundRestS;
   if(course.length&&between)course.push({part:place?'rest':'round',seconds:between,round,work:null});
-  course.push({part:'work',seconds:circuit.workS,round,work:{...line,set:open[round-rounds+open.length]!}});
+  course.push({part:'work',seconds,round,work:{...line,set:open[round-rounds+open.length]!}});
  }
  return course;
 }

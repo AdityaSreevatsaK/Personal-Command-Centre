@@ -22,11 +22,13 @@ export function WellnessRecords({client,write,profile,data,today,fresh,range,ran
  return <>
   <div className="wellness-toolbar"><PeriodSwitch range={range} rangeHref={rangeHref}/><button type="button" className="wellness-primary" disabled={blocked(write)||!fresh} onClick={()=>setLogging(true)}>Log a reading</button></div>
   {logging&&<LogReading client={client} write={write} data={data} today={today} onDone={()=>setLogging(false)}/>}
-  {days.length===0?!logging&&<div className="wellness-panel wellness-empty"><h3>No entries yet</h3><p>Log today’s weight, steps, blood sugar or blood pressure, or <a href={setupHref}>import your history from a CSV file</a>.</p></div>:<div className="wellness-charts">
+  {days.length===0?!logging&&<div className="wellness-panel wellness-empty"><h3>No entries yet</h3><p>Log today’s weight, steps, blood sugar or blood pressure, or <a href={setupHref}>import your history from a CSV file</a>.</p></div>:<>
+   {!days.some(day=>day.date>=from)&&<div className="wellness-panel wellness-empty"><p>No reading recorded {period}.</p><a className="wellness-link" href={rangeHref('all')}>Show all time</a></div>}
+   <div className="wellness-charts">
    <section className="wellness-panel" aria-label="Weight graph"><WellnessChart key={'w'+range} series={weightSeries} metric="weightG" name="Weight" title="Weight" goal={profile.targetWeightG} summary={weight} enters={carriedIn(days,'weightG',rangeStart(days,range,today,['weightG']),today)} empty={'No weight recorded '+period+'.'}/><FactLine facts={weightFacts(days,profile,from,today)} setupHref={setupHref}/></section>
    <section className="wellness-panel" aria-label="Steps graph"><WellnessChart key={'s'+range} series={stepSeries} metric="steps" name="Steps" title="Daily steps" goal={profile.targetSteps} summary={steps} empty={'No steps recorded '+period+'.'} trend={trendLine(days,'steps',stepSeries)} marks={stepMarks(days,range,today)} threshold={threshold} stretches={stretches} onThreshold={pick}/><FactLine facts={stepFacts(days,profile.targetSteps,today)} setupHref={setupHref}/></section>
    <CaloriesPanel entry={workouts} profileId={profile.id} days={days} heightMm={profile.heightMm} range={range} today={today} period={period} version={version} attempt={attempt}/>
    <VitalCharts days={days} range={range} today={today} period={period} own={profile} setupHref={setupHref}/>
-  </div>}
+  </div></>}
  </>;
 }

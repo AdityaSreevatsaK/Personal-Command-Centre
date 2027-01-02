@@ -1,5 +1,5 @@
 const test=require('node:test'),a=require('node:assert/strict');
-const {plannedOn,resolveTemplate,setCounts,nextVersions}=require('../.build/apps/api/src/modules/health/workouts');
+const {climbedBetween,plannedOn,resolveTemplate,setCounts,nextVersions}=require('../.build/apps/api/src/modules/health/workouts');
 const {circuitCourse,finishedItems,finishedWork,logFinished,logOffered,offeredSets,paceCourse,repsReached,stepAt,turnAt}=require('../.build/apps/web/src/modules/health/workout-course');
 const {createClock,createTimers,soundOf,waterFits}=require('../.build/apps/web/src/modules/health/workout-timer');
 const {createTone,readSettings}=require('../.build/apps/web/src/modules/health/workout-timer-device');
@@ -42,15 +42,24 @@ test('the end of an exercise and the end of a rest have their own sounds, whiche
 test('only a stretch of exercise of more than 30 seconds has a mark halfway, and it comes once and never late',()=>{
  let now=0,heard=[];const timers=createTimers(()=>now,(mark,_,timer,step)=>heard.push([now/1000,soundOf(mark,timer,step)])),owner={item:0,exerciseId:'x',name:'Sample hold',set:0};
  const begin=start=>{now=0;heard=[];start();},pass=seconds=>{for(let i=0;i<seconds;i++){now+=1000;timers.check();}},halves=()=>heard.filter(([,sound])=>sound==='half').map(([at])=>at);
- const circuit=workS=>()=>timers.circuit(circuitCourse(model.startSession({...template,circuits:[{...template.circuits[0],workS,restS:40}]},'2026-12-28',1,[]),'c1'));
+ const circuit=(workS,own=workS)=>()=>timers.circuit(circuitCourse(model.startSession({...template,circuits:[{...template.circuits[0],workS,restS:40}],lines:template.lines.map(x=>x.circuit?{...x,target:{...x.target,low:x.exerciseId===id(2)?own:workS,high:x.exerciseId===id(2)?own:workS}}:x)},'2026-12-28',1,[]),'c1'));
  // Three seconds of lead-in come first.
  begin(()=>timers.hold(owner,30));pass(40);a.deepEqual(halves(),[]);begin(()=>timers.hold(owner,31));pass(40);a.deepEqual(halves(),[19]);begin(()=>timers.hold(owner,40));pass(60);a.deepEqual(heard,[[3,'step'],[23,'half'],[43,'exercise']]);
  begin(circuit(30));pass(400);a.deepEqual(halves(),[]);begin(circuit(40));pass(400);a.deepEqual(halves(),[23,103,203,283],'each work, and no rest of 40 or 60 seconds');
+ begin(circuit(40,60));pass(400);a.deepEqual(halves(),[33,123,233,323],'one with an own time has its own middle');
  for(const start of [()=>timers.rest(60),()=>timers.free(60),()=>timers.pace(owner,paceCourse({lowerS:3,holdS:40,resetS:0},2))]){begin(start);pass(120);a.deepEqual(halves(),[]);}
  begin(()=>timers.hold(owner,40));pass(23);timers.pause();pass(50);timers.resume();pass(20);a.deepEqual(halves(),[23],'paused just after it');
  begin(()=>timers.hold(owner,40));pass(20);timers.pause();pass(50);timers.resume();pass(20);a.deepEqual(halves(),[73],'paused before it');
  begin(circuit(40));pass(22);now+=1100;timers.skip();pass(39);a.deepEqual(halves(),[],'skipped just then, and the rest after it');
  begin(circuit(40));pass(10);now+=20000;timers.check();pass(10);a.deepEqual(halves(),[],'the page was hidden over it');
+});
+test('an exercise with an own time runs, is logged and is swapped by that time, and the others by that of the circuit',()=>{
+ const own={...template,lines:template.lines.map(x=>x.exerciseId===id(2)?{...x,target:{...x.target,low:60,high:60}}:x)},session=model.startSession(own,'2026-12-28',1,[]),course=circuitCourse(session,'c1');
+ a.deepEqual(course.map(({part,seconds})=>[part,seconds]),[['work',60],['rest',10],['work',30],['round',60],['work',60],['rest',10],['work',30]]);
+ const logged=logOffered(session,offeredSets(session,finishedWork(course,1e9,[])));a.deepEqual(logged.items.slice(1,3).map(({sets})=>sets.map(x=>x.value)),[[60,60],[30,30]]);
+ const entry={id:id(5),revision:1,data:{name:'Sample other',unit:'seconds',side:'',load:'body',target:{sets:3,low:45,high:50,loadG:null},pace:null,restS:null}},swapped=model.swapExercise(session,1,entry);
+ a.deepEqual([swapped.items[2].target,circuitCourse(swapped,'c1').filter(({work})=>work).map(({seconds})=>seconds)],[{sets:2,low:30,high:30,loadG:null},[30,30,30,30]]);
+ a.deepEqual(circuitCourse(model.resumeItem(swapped,1),'c1'),course,'and back');
 });
 test('an ended circuit logs what it finished exactly once, also when it was ended early and goes on',()=>{
  const {session,timers,pass}=running();let data=session,changes=0;const keeper={getSnapshot:()=>({data}),change:next=>{data=next;changes++;}},log=()=>logFinished(timers,keeper),done=()=>setCounts(data).done;
@@ -114,4 +123,14 @@ test('the plan of a day, its list and the workout that starts have the same numb
   // The timer runs as many rounds as the list says.
   a.equal(circuitCourse(session,'c1').filter(({work})=>work).length,own.circuits[0].rounds*2,day);
  }
+});
+test('each logged set keeps its steps in a climb, and the next one begins with them',()=>{
+ const stairs=line(4,'Sample stairs',{sets:3,low:1,high:1,steps:30},{unit:'climbs',section:'stairs'}),session=model.startSession({...template,circuits:[],lines:[stairs]},'2026-12-28',1,[]),[item]=session.items;
+ a.deepEqual([model.usualSteps(item),model.targetText(stairs)],[30,'3 sets of 1 climb · 90 steps']);
+ const two=model.confirmSet(session,0,0,1,null,24);a.equal(model.usualSteps(two.items[0]),24);const all=model.confirmRest(two);a.equal(model.doneText(all.items[0]),'1, 1 and 1 climbs · 72 steps');
+ // One without a number is never counted as if it had one, and taking a set back takes its steps too.
+ const some=model.confirmSet(all,0,2,1,null);a.equal(model.doneText(some.items[0]),'1, 1 and 1 climbs · at least 48 steps');a.deepEqual(model.clearSet(all,0,0,'open').items[0].sets[0],{planned:true,state:'open',value:null,loadG:null});
+ const saved=[{id:'a',revision:1,data:{...all,status:'finished'}}],plan={templates:[{...template,lines:[stairs]}],week:[],buildUp:null,versions:[]},on=(date,sessions=saved)=>climbedBetween({plan,sessions,stairs:[{date,climbs:3}]},date,date);
+ a.deepEqual([on('2026-12-29'),on('2026-12-27'),on('2026-12-28')],[{climbs:3,steps:72,known:3},{climbs:3,steps:90,known:3},{climbs:6,steps:144,known:6}],'extra stairs: as logged last by then, or else as planned');
+ a.deepEqual(climbedBetween({plan:null,sessions:[],stairs:[{date:'2026-12-27',climbs:3}]},'2026-12-27','2026-12-27'),{climbs:3,steps:0,known:0});
 });

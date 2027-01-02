@@ -13,7 +13,8 @@ export type LoadKind='body'|'weight';
 export type Effort=''|'easy'|'right'|'hard';
 // Weight is whole grams. Null means body weight only, or that no weight was given.
 export type Movement=Readonly<{exerciseId:string;name:string;unit:Unit;side:Side;load:LoadKind}>;
-export type Target=Readonly<{sets:number;low:number;high:number;loadG:number|null}>;
+// `steps` are those of one climb, and only for an exercise counted in climbs. Without the key nobody said how many.
+export type Target=Readonly<{sets:number;low:number;high:number;loadG:number|null;steps?:number}>;
 // Seconds to lower slowly, to hold in the worked position, and to wait before the next rep.
 export type Pace=Readonly<{lowerS:number;holdS:number;resetS:number}>|null;
 // In the order in which a workout goes through them.
@@ -23,7 +24,7 @@ export type Section=typeof SECTION_KEYS[number];
 // the person's usual length. The circuit is an id in the same workout.
 export type Setting=Readonly<{section:Section;pace:Pace;restS:number|null;circuit:string|null}>;
 export type PlanLine=Movement&Setting&Readonly<{target:Target;note:string}>;
-// Its lines stand next to each other. Each is done for workS seconds in every round.
+// Its lines stand next to each other. Each is done in every round for workS seconds, or for an own time: the one number of its target.
 export type Circuit=Readonly<{id:string;name:string;workS:number;restS:number;roundRestS:number;rounds:number}>;
 // Steady means that the build-up leaves the sets and rounds of this workout alone.
 export type Template=Readonly<{id:string;name:string;lines:readonly PlanLine[];circuits:readonly Circuit[];steady:boolean}>;
@@ -41,7 +42,8 @@ export type Exercise=Readonly<{name:string;muscles:string;equipment:string;unit:
 export type Discomfort=Readonly<{kind:'fatigue'|'soreness'|'joint'|'pain';place:string;severity:'mild'|'moderate'|'strong';lasted:string;resolved:'yes'|'no'|'unknown';action:'carried-on'|'changed'|'stopped'}>;
 export type SetState='open'|'done'|'skipped';
 // Only a set the person confirmed is done. An open or skipped set never holds a value.
-export type LoggedSet=Readonly<{planned:boolean;state:SetState;value:number|null;loadG:number|null}>;
+// The steps of one climb stand in a set as they were when it was logged, so another number in the plan never changes it.
+export type LoggedSet=Readonly<{planned:boolean;state:SetState;value:number|null;loadG:number|null;steps?:number}>;
 // A session holds its own copy of everything planned, so plan and exercise edits never reach it.
 export type SessionItem=Movement&Setting&Readonly<{target:Target;lineNote:string;added:boolean;swappedFrom:string|null;ended:''|'skipped'|'stopped';effort:Effort;note:string;discomfort:readonly Discomfort[];sets:readonly LoggedSet[]}>;
 // A low estimate, worked out in the browser when the workout ends (workout-energy.ts). It has no such key when no weight was known.
@@ -79,7 +81,7 @@ export type WorkoutCommand=
  |StepCommand|DailyCommand|NamesCommand|ChangesCommand;
 // Months is what one request may read: the free Workers plan ends a request that takes much more than 10 ms of CPU time.
 // Changes is what one file with changes to exercises may hold: each new name is a write of its own, and one request may only make some 50.
-export const WORKOUT_LIMITS={name:80,short:120,note:1200,templates:14,lines:24,circuits:4,circuitLines:10,items:36,sets:30,targetSets:20,amount:3600,paceS:60,restS:600,workS:5,stages:12,weeks:52,loadG:500000,discomfort:5,climbs:200,minutes:1440,kcal:3000,methods:99,versions:60,exercises:200,changes:20,months:1} as const;
+export const WORKOUT_LIMITS={name:80,short:120,note:1200,templates:14,lines:24,circuits:4,circuitLines:10,items:36,sets:30,targetSets:20,amount:3600,paceS:60,restS:600,workS:5,stages:12,weeks:52,loadG:500000,discomfort:5,climbs:200,steps:500,minutes:1440,kcal:3000,methods:99,versions:60,exercises:200,changes:20,months:1} as const;
 // A file with a plan, before it is read.
 export const MAX_PLAN_FILE_BYTES=120*1024;
 const {name:NAME,short:SHORT,note:NOTE}=WORKOUT_LIMITS;
@@ -112,8 +114,12 @@ function movement(v:Record<string,unknown>):Movement|null{
  const counted=counting(v);
  return counted&&validExerciseId(v.exerciseId)&&text(v.name,1,NAME)?{exerciseId:v.exerciseId,name:v.name,...counted}:null;
 }
-export function decodeTarget(v:unknown):Target|null{
- return exact(v,['sets','low','high','loadG'])&&whole(v.sets,1,WORKOUT_LIMITS.targetSets)&&whole(v.low,1,WORKOUT_LIMITS.amount)&&whole(v.high,v.low,WORKOUT_LIMITS.amount)&&load(v.loadG)?Object.freeze({sets:v.sets,low:v.low,high:v.high,loadG:v.loadG}):null;
+// The key `steps` is only there when there is a number.
+const stepped=(v:unknown,unit:unknown)=>unit==='climbs'&&record(v)&&Object.hasOwn(v,'steps');
+const climbSteps=(v:unknown):v is number=>whole(v,1,WORKOUT_LIMITS.steps);
+export function decodeTarget(v:unknown,unit?:unknown):Target|null{
+ const own=stepped(v,unit);if(own&&!climbSteps((v as Record<string,unknown>).steps))return null;
+ return exact(v,['sets','low','high','loadG',...(own?['steps']:[])])&&whole(v.sets,1,WORKOUT_LIMITS.targetSets)&&whole(v.low,1,WORKOUT_LIMITS.amount)&&whole(v.high,v.low,WORKOUT_LIMITS.amount)&&load(v.loadG)?Object.freeze({sets:v.sets,low:v.low,high:v.high,loadG:v.loadG,...(own?{steps:v.steps as number}:{})}):null;
 }
 const rest=(v:unknown):v is number|null=>v===null||whole(v,0,WORKOUT_LIMITS.restS);
 const PACE=['lowerS','holdS','resetS'] as const;
@@ -131,7 +137,7 @@ function setting(v:Record<string,unknown>):Setting|null{
 const LINE=[...MOVEMENT,...SETTING,'target','note'] as const;
 function decodeLine(v:unknown):PlanLine|null{
  if(!exact(v,LINE)||!text(v.note,0,SHORT))return null;
- const moved=movement(v),set=setting(v),target=decodeTarget(v.target);
+ const moved=movement(v),set=setting(v),target=decodeTarget(v.target,v.unit);
  return moved&&set&&target?Object.freeze({...moved,target,...set,note:v.note}):null;
 }
 function decodeCircuit(v:unknown):Circuit|null{
@@ -154,7 +160,7 @@ function circuitFault({lines,circuits}:Pick<Template,'lines'|'circuits'>):Fault|
  for(const [at,{circuit:held,unit,target}] of lines.entries()){
   if(held===null)continue;
   const circuit=circuits.find(x=>x.id===held),first=lines.findIndex(line=>line.circuit===held);
-  if(!circuit||unit!=='seconds'||target.low!==circuit.workS||target.high!==circuit.workS||target.sets!==circuit.rounds||lines.slice(first,at).some(line=>line.circuit!==held))return {part:'line',at};
+  if(!circuit||unit!=='seconds'||target.low!==target.high||!whole(target.low,WORKOUT_LIMITS.workS,WORKOUT_LIMITS.restS)||target.sets!==circuit.rounds||lines.slice(first,at).some(line=>line.circuit!==held))return {part:'line',at};
  }
  const at=circuits.findIndex(({id})=>{const held=lines.filter(line=>line.circuit===id).length;return held<1||held>WORKOUT_LIMITS.circuitLines;});
  return at<0?null:{part:'circuit',at};
@@ -264,7 +270,8 @@ const RIGHT_CIRCUIT:Omit<Circuit,'id'>={name:'x',workS:WORKOUT_LIMITS.workS,rest
 const RIGHT_STAGE:Stage={weeks:1,mainSets:null,rounds:null,climbs:null,note:''};
 function decodeFileLine(v:unknown):FileLine|null{
  if(!record(v)||!text(v.exercise,1,NAME)||v.circuit!==null&&!text(v.circuit,1,NAME)||['exerciseId','name'].some(key=>Object.hasOwn(v,key)))return null;
- const {exercise,circuit,...own}=v,line=decodeLine({...LEFT_OUT,...own,exerciseId:ANY_ID,name:exercise,circuit:null});if(!line)return null;
+ // Steps mean climbs. Whether the exercise is counted in them is seen once it is known.
+ const {exercise,circuit,...own}=v,line=decodeLine({...LEFT_OUT,...(record(v.target)&&Object.hasOwn(v.target,'steps')?{unit:'climbs'}:{}),...own,exerciseId:ANY_ID,name:exercise,circuit:null});if(!line)return null;
  const given:Record<string,unknown>={};for(const key of GIVEN)if(Object.hasOwn(own,key))given[key]=line[key];
  return Object.freeze({exercise,target:line.target,section:line.section,note:line.note,circuit,...given});
 }
@@ -333,6 +340,7 @@ export const planImportFrom=(saved:readonly Saved<Exercise>[],{exercises,plan}:P
    // 45 reps, or drop "each arm" from a weight. A line that says it itself is not in doubt.
    const other=COUNTED.find(key=>own[key]===undefined&&others?.some(row=>row[key]!==found.data[key]));
    if(other)throw new Misplaced(here+', line '+(n+1),other);
+   if(own.target.steps!==undefined&&(own.unit??unit)!=='climbs')throw new Misplaced(here+', line '+(n+1),'target');
    return {exerciseId,name,unit,side,load:kind,pace,restS,...own,circuit};
   }),fault=circuitFault({lines,circuits});
   if(fault)throw new Misplaced(here+', '+fault.part+' '+(fault.at+1),fault.part==='line'?'circuit':'');
@@ -353,16 +361,17 @@ function decodeDiscomfort(v:unknown):Discomfort|null{
  if(!exact(v,['kind','place','severity','lasted','resolved','action'])||!oneOf(v.kind,['fatigue','soreness','joint','pain'])||!text(v.place,1,SHORT)||!oneOf(v.severity,['mild','moderate','strong'])||!text(v.lasted,0,SHORT)||!oneOf(v.resolved,['yes','no','unknown'])||!oneOf(v.action,['carried-on','changed','stopped']))return null;
  return Object.freeze({kind:v.kind,place:v.place,severity:v.severity,lasted:v.lasted,resolved:v.resolved,action:v.action});
 }
-function decodeSet(v:unknown):LoggedSet|null{
- if(!exact(v,['planned','state','value','loadG'])||typeof v.planned!=='boolean'||!oneOf(v.state,['open','done','skipped']))return null;
+function decodeSet(v:unknown,unit:unknown):LoggedSet|null{
+ const own=stepped(v,unit);
+ if(!exact(v,['planned','state','value','loadG',...(own?['steps']:[])])||typeof v.planned!=='boolean'||!oneOf(v.state,['open','done','skipped']))return null;
  const {value,loadG}=v;
- if(v.state==='done')return whole(value,1,WORKOUT_LIMITS.amount)&&load(loadG)?Object.freeze({planned:v.planned,state:v.state,value,loadG}):null;
- return value===null&&loadG===null?Object.freeze({planned:v.planned,state:v.state,value,loadG}):null;
+ if(v.state==='done')return whole(value,1,WORKOUT_LIMITS.amount)&&load(loadG)&&(!own||climbSteps(v.steps))?Object.freeze({planned:v.planned,state:v.state,value,loadG,...(own?{steps:v.steps as number}:{})}):null;
+ return value===null&&loadG===null&&!own?Object.freeze({planned:v.planned,state:v.state,value,loadG}):null;
 }
 const ITEM=[...MOVEMENT,...SETTING,'target','lineNote','added','swappedFrom','ended','effort','note','discomfort','sets'] as const;
 function decodeItem(v:unknown):SessionItem|null{
  if(!exact(v,ITEM)||typeof v.added!=='boolean'||v.swappedFrom!==null&&!text(v.swappedFrom,1,NAME)||!oneOf(v.ended,['','skipped','stopped'])||!effort(v.effort)||!text(v.lineNote,0,SHORT)||!text(v.note,0,NOTE,true))return null;
- const moved=movement(v),set=setting(v),target=decodeTarget(v.target),discomfort=list(v.discomfort,WORKOUT_LIMITS.discomfort,decodeDiscomfort),sets=list(v.sets,WORKOUT_LIMITS.sets,decodeSet);
+ const moved=movement(v),set=setting(v),target=decodeTarget(v.target,v.unit),discomfort=list(v.discomfort,WORKOUT_LIMITS.discomfort,decodeDiscomfort),sets=list(v.sets,WORKOUT_LIMITS.sets,set=>decodeSet(set,v.unit));
  return moved&&set&&target&&discomfort&&sets?Object.freeze({...moved,target,...set,lineNote:v.lineNote,added:v.added,swappedFrom:v.swappedFrom,ended:v.ended,effort:v.effort,note:v.note,discomfort,sets}):null;
 }
 // Undefined stands for one that is wrong. Whether the number is right is not known here, only that it can be.
@@ -472,6 +481,21 @@ export function plannedOn(content:PlanContent|null,day:string):PlannedDay|null{
 }
 export const bySessionDate=(a:Saved<Session>,b:Saved<Session>)=>a.data.date<b.data.date?-1:a.data.date>b.data.date?1:(a.data.startedAtMs??0)-(b.data.startedAtMs??0)||(a.id<b.id?-1:1);
 export const doneSets=(item:SessionItem)=>item.sets.filter((set):set is LoggedSet&{readonly value:number}=>set.state==='done');
+// Climbs, with the steps of those whose number is known, and how many those are.
+export type Climbed=Readonly<{climbs:number;steps:number;known:number}>;
+export const climbedIn=(sets:readonly Readonly<{value:number;steps?:number}>[]):Climbed=>sets.reduce<Climbed>((sum,{value,steps})=>({climbs:sum.climbs+value,steps:sum.steps+value*(steps??0),known:sum.known+(steps===undefined?0:value)}),{climbs:0,steps:0,known:0});
+const climbSets=(sessions:readonly Saved<Session>[])=>sessions.flatMap(({data})=>data.items).filter(({unit})=>unit==='climbs').flatMap(doneSets);
+// The steps in one climb of the extra stairs of a day, which only have their number of climbs: as they were logged last by
+// then, or else as the plan says. Undefined when neither knows.
+export function usualClimb(plan:PlanInput|null,sessions:readonly Saved<Session>[],day:string):number|undefined{
+ const logged=climbSets(sessions.filter(({data})=>data.date<=day).sort(bySessionDate)).at(-1)?.steps;
+ return logged??plan?.templates.flatMap(({lines})=>lines).find(({target})=>target.steps!==undefined)?.target.steps;
+}
+// Climbs between two days, in workouts and outside of them.
+export function climbedBetween({plan,sessions,stairs}:Readonly<{plan:PlanInput|null;sessions:readonly Saved<Session>[];stairs:readonly StairDay[]}>,from:string,to:string):Climbed{
+ const within=({date}:{readonly date:string})=>date>=from&&date<=to;
+ return climbedIn([...climbSets(sessions.filter(({data})=>within(data))),...stairs.filter(within).map(({date,climbs:value})=>{const steps=usualClimb(plan,sessions,date);return {value,...(steps===undefined?{}:{steps})};})]);
+}
 const count=(session:Session,test:(set:LoggedSet)=>boolean)=>session.items.reduce((sum,item)=>sum+item.sets.filter(test).length,0);
 export type SetCounts=Readonly<{planned:number;done:number;extra:number}>;
 // Done counts planned sets only. Extra counts confirmed sets beyond the plan.
@@ -500,7 +524,7 @@ export type WeekSummary=Readonly<{
  kept:number;
  // Workouts with at least one confirmed set, and those with every planned set done. Those done as the extra of their day are only in `extras`.
  workouts:number;full:number;extras:number;
- sets:number;exercises:number;climbs:number;minutes:number;
+ sets:number;exercises:number;climbed:Climbed;minutes:number;
  // The estimates of those workouts together. Null when none has one.
  kcal:number|null;
  // More than in the same workout the week before: a higher total or weight, and neither lower.
@@ -521,6 +545,6 @@ export function summariseWeek({plan,sessions,stairs,day,today,extra=()=>false}:R
   kept:workoutDays.filter(on=>own.some(({data})=>data.date===on)).length,
   workouts:own.length,full:own.filter(({data})=>sessionResult(data)==='full').length,extras:did.length-own.length,
   sets:items.reduce((sum,item)=>sum+doneSets(item).length,0),exercises:ids.length,
-  climbs:items.filter(item=>item.unit==='climbs').flatMap(doneSets).reduce((sum,set)=>sum+set.value,0)+stairs.filter(within).reduce((sum,x)=>sum+x.climbs,0),
+  climbed:climbedBetween({plan,sessions,stairs},from,to),
   minutes:did.reduce((sum,{data})=>sum+(data.minutes??0),0),kcal:did.reduce<number|null>((sum,{data})=>data.energy?(sum??0)+data.energy.kcal:sum,null),more};
 }
