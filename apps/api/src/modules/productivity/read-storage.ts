@@ -51,7 +51,7 @@ async function decodeSource(r:Record<string,unknown>,owner:string,kind:Kind,box:
  sealed.set(item,async()=>decodeItem(await openTask(stored,box),r,owner,kind));return item;
 }
 function decodeItem(x:unknown,r:Record<string,unknown>,owner:string,kind:Kind):Item{
- if(!record(x)||!validRepeat(x)||!exact(Object.fromEntries(Object.entries(x).filter(([k])=>k!=='repeat')),[...readable,'title','category','milestones'])||!line(x.title,200)||!(x.category===null||line(x.category,64))||!Array.isArray(x.milestones)||x.milestones.length>50||(kind==='task'&&x.milestones.length!==0))throw Error('stored item');
+ if(!record(x)||!validRepeat(x)||!exact(Object.fromEntries(Object.entries(x).filter(([k])=>k!=='repeat')),[...readable,'title','category','milestones'])||!line(x.title,200)||!(x.category===null||line(x.category,64))||!Array.isArray(x.milestones)||x.milestones.length>50)throw Error('stored item');
  const fields=readableFields(x,r,owner,kind);
  const ids=new Set<string>();const milestones=x.milestones.map((m:unknown)=>{if(!record(m)||!exact(m,['id','title','done'])||!opaque(m.id)||ids.has(m.id)||!line(m.title,200)||typeof m.done!=='boolean')throw Error('stored milestone');ids.add(m.id);return {id:m.id,title:m.title,done:m.done};});
  return {...fields,title:x.title,category:x.category,milestones,...(typeof x.repeat==='string'?{repeat:x.repeat}:{})};

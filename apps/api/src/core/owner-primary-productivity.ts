@@ -65,8 +65,9 @@ type Named=Readonly<{kind:string;id:string}>;
 const remindersText=(items:readonly Item[],now:number):Named[]=>projectDueReminders(items,now).items.map(x=>({kind:x.category,id:x.id}));
 function prioritiesText(items:readonly Item[],now:number,form:DailyForm):Named[]{
  const p=projectDailyPriorities(items,now,form);
- // Whether a goal still has an unfinished milestone, which is counted too, is part of its text.
- return [...p.overdue.items,...p.today.items,...p.upcoming.items,...(p.done?.items??[]),...items.filter(x=>x.kind==='goal'&&x.status==='open'&&x.due!==null&&classifyDeadline(x.due,now)!=='later')];
+ // Whether an item due by then still has an unfinished milestone, which is counted too, is part
+ // of its text. The third form lists all of these anyway; the earlier two open no more than it.
+ return [...p.overdue.items,...p.today.items,...p.upcoming.items,...(p.done?.items??[]),...items.filter(x=>x.status==='open'&&x.due!==null&&classifyDeadline(x.due,now)!=='later')];
 }
 export function createOwnerPrimaryProductivity(db:AdmissionDatabase,policy:Policy,cursorKey:CryptoKey,resolve:(r:Request)=>Promise<ApplicationContext|null>,clock:()=>number=Date.now,box:PrivateRecordBox|null=null):Readonly<{read:ModuleHandler;mutate:ModuleHandler;reconcile:ModuleHandler;reminders?:ModuleHandler}>{
  const p=Object.freeze({...policy});
