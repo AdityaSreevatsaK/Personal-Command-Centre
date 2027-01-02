@@ -161,8 +161,9 @@ type Held<K>={keeper:K;at:number;stored:unknown;first:unknown};
 export const worthStoring=(session:Session)=>session.items.some(item=>item.discomfort.length>0||doneSets(item).length>0);
 const isBegun=(keeper:SessionKeeper)=>{const {data,stored}=keeper.getSnapshot();return keeper.auto&&stored.revision===0&&data!==null&&!keeper.unsaved();};
 // The server refuses a start in its future, so the device's clock is wrong and says nothing of use.
-// An earlier release, put back while this page was open, refuses the steps of climbs, and would lose the workout with them.
-const mended=(session:Session,status:number):Session|null=>status!==400?null:session.startedAtMs!==null?{...session,startedAtMs:null}:loggedSteps(session).length?plainSession(session):null;
+// An earlier release, put back while this page was open, refuses the finish time and the steps of climbs, and would lose the
+// workout with them. The finish goes first, because the start may be right without it.
+const mended=({finishedAtMs,...session}:Session,status:number):Session|null=>status!==400?null:finishedAtMs!==undefined?session:session.startedAtMs!==null?{...session,startedAtMs:null}:loggedSteps(session).length?plainSession(session):null;
 export function createWorkoutsClient(session:FeatureSession,instanceKey:string,transport:typeof fetch=fetch,online:()=>boolean=()=>navigator.onLine,delays?:readonly number[]):WorkoutsClient{
  const store=createStore(0),known=new Map<string,WorkoutsRead>();let clock=0,opened:Opened|null=null,shown:string|null=null,held=false;
  // The view it belongs to: null once its session is over.

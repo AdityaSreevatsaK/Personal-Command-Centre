@@ -651,6 +651,17 @@ test('own times and steps are stored beside a plan and a workout that an earlier
  for(const wrong of [numbered(4),numbered(601),numbered(45,501),{...plan(),templates:[{...template('t1','Sample A'),lines:[line(1,{target:{...target(1),steps:20}})]}]}])a.equal(decodePlanInput(wrong),null);
  a.equal(decodeSession({...logged,items:[{...logged.items[0],sets:[{...set('open'),steps:20}]}]}),null,'an open set holds nothing');
 });
+test('the finish time is stored beside a workout that an earlier release can read',async t=>{
+ const f=await fixture(t),start=Date.parse('2026-03-04T04:00:00Z'),{note,...rest}=session('2026-03-04',[set('done',9)],{startedAtMs:start}),plain={...rest,note},timed={...plain,finishedAtMs:start+5700000},months=async()=>(await f.months('2026-03_2026-03')).data.sessions.map(x=>x.data);
+ a.equal(await f.save('save-session',{id:uuid(1),data:{...plain,status:'open'}}),200);a.equal(await f.save('save-session',{id:uuid(1),data:timed},1),200);a.deepEqual(await months(),[timed]);
+ // As an earlier release leaves it: the record of the workout is all that it reads, and the time stays beside it.
+ const beside=f.db.prepare("SELECT * FROM wellness_workout WHERE kind='workout-times'").get();f.db.exec("DELETE FROM wellness_workout WHERE kind='workout-times'");a.deepEqual(await months(),[plain]);
+ const put=()=>f.db.prepare('INSERT INTO wellness_workout VALUES(?,?,?,?,?,?,?)').run(...Object.values(beside));
+ a.equal(await f.save('save-session',{id:uuid(1),data:{...plain,status:'open'}},2),200);put();a.deepEqual(await months(),[{...plain,status:'open'}],'opened again there, so the old time means nothing');
+ a.equal(await f.save('save-session',{id:uuid(1),data:timed},3),200);a.equal(await f.save('delete-session',{id:uuid(1)},4),200);a.ok(!f.stored(TABLES).includes(uuid(1)));
+ for(const wrong of [{...timed,status:'open'},{...timed,startedAtMs:null},{...timed,finishedAtMs:start-1},{...timed,finishedAtMs:null}])a.equal(decodeSession(wrong),null);
+ a.equal(await f.save('save-session',{id:uuid(2),data:{...timed,finishedAtMs:start+86400000}}),400,'not from the future');
+});
 test('a changes file sets own times and steps in every workout, the same each time, or nothing at all',async t=>{
  const daily={...numbered(30,0).templates[0],id:'t3',name:'Sample daily'},start={...numbered(30,0),templates:[...numbered(30,0).templates,daily]},{f,id,take}=await lining(t,start),kept=()=>JSON.stringify(f.db.prepare('SELECT * FROM wellness_workout ORDER BY kind,id').all());
  await f.save('save-exercise',{id:uuid(103),data:{...exercise('Sample stairs'),unit:'climbs'}},1);const file=changesFile({secondsOf:'sample MOVE',section:'extra',seconds:60},{stepsOf:'Sample stairs',section:'stairs',steps:30});

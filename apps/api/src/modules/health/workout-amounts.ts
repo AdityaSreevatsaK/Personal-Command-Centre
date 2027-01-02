@@ -1,7 +1,7 @@
-// What a plan and a workout say beyond what an earlier release can read: the own time of a line in a circuit, and the
-// steps in one climb. Plans and workouts are read exactly, so these numbers are stored in records of their own, and
+// What a plan and a workout say beyond what an earlier release can read: the own time of a line in a circuit, the
+// steps in one climb, and when a workout was finished. Plans and workouts are read exactly, so these numbers are stored in records of their own, and
 // the plan and the workout are stored as if there were none. An earlier release then shows the common time of the
-// circuit and climbs without steps. Shared by the browser and the server. Pure functions: no storage, network or logging.
+// circuit, climbs without steps and no time of the finish. Shared by the browser and the server. Pure functions: no storage, network or logging.
 import {exact} from './wellness';
 import {list,validExerciseId,whole,WORKOUT_LIMITS,type LoggedSet,type PlanInput,type PlanLine,type Session,type SessionItem,type Target,type Template} from './workouts';
 // A line is found by its exercise and its circuit, and by how many such lines stand further up, so that it may move.
@@ -29,12 +29,18 @@ export const withAmounts=<T extends PlanInput>(plan:T,own:readonly OwnAmount[]):
  return {...line,target:{...line.target,...(seconds!==null&&line.circuit!==null?{low:seconds,high:seconds}:{}),...(steps!==null&&line.unit==='climbs'?{steps}:{})}};
 })}))};
 export const loggedSteps=({items}:Session):LoggedSteps=>items.flatMap(({exerciseId,target,sets},at)=>target.steps===undefined&&!sets.some(({steps})=>steps!==undefined)?[]:[{exerciseId,nth:nthOf(items,at),target:target.steps??null,sets:sets.map(({steps=null})=>steps)}]);
-export const plainSession=(session:Session):Session=>({...session,items:session.items.map(item=>({...item,target:withoutSteps(item.target),sets:item.sets.map(({steps:_,...set}):LoggedSet=>set)}))});
+export const plainSession=({finishedAtMs:_,...session}:Session):Session=>({...session,items:session.items.map(item=>({...item,target:withoutSteps(item.target),sets:item.sets.map(({steps:_,...set}):LoggedSet=>set)}))});
 // A set that is not done any more never gets a number back.
 export const withLoggedSteps=(session:Session,own:LoggedSteps):Session=>({...session,items:session.items.map((item,at):SessionItem=>{
  const found=item.unit==='climbs'?own.find(({exerciseId,nth})=>exerciseId===item.exerciseId&&nth===nthOf(session.items,at)):undefined;if(!found)return item;
  return {...item,target:{...item.target,...(found.target===null?{}:{steps:found.target})},sets:item.sets.map((set,i)=>{const steps=found.sets[i]??null;return set.state==='done'&&steps!==null?{...set,steps}:set;})};
 })});
+// When a workout was finished, in a record of its own kind, because an earlier release reads the record of the steps exactly.
+export type Times=Readonly<{finishedAtMs:number}>;
+export const timesOf=({finishedAtMs}:Session):Times|null=>finishedAtMs===undefined?null:{finishedAtMs};
+// An earlier release may have opened the workout again or dropped its start meanwhile. Then the time means nothing.
+export const withTimes=(session:Session,{finishedAtMs}:Times):Session=>session.status==='finished'&&session.startedAtMs!==null&&finishedAtMs>=session.startedAtMs?{...session,finishedAtMs}:session;
+export const decodeTimes=(v:unknown):Times|null=>exact(v,['finishedAtMs'])&&whole(v.finishedAtMs,1,Number.MAX_SAFE_INTEGER)?{finishedAtMs:v.finishedAtMs}:null;
 const steps=(v:unknown):v is number|null=>v===null||whole(v,1,WORKOUT_LIMITS.steps);
 const place=(v:Record<string,unknown>):Place|null=>validExerciseId(v.exerciseId)&&whole(v.nth,0,WORKOUT_LIMITS.items)?{exerciseId:v.exerciseId,nth:v.nth}:null;
 function decodeOwn(v:unknown):OwnAmount|null{

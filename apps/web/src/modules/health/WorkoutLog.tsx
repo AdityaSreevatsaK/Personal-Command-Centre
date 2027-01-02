@@ -21,7 +21,7 @@ import {endWorkout} from './workout-complete';
 import {longerBy} from './workout-harder';
 import {CircuitScreen} from './WorkoutCircuit';
 import {Moves} from './WorkoutMoves';
-import {Choices,Shape} from './WorkoutParts';
+import {Choices,Shape,SinceStart} from './WorkoutParts';
 import {DiscomfortPanel,FinishPanel,PickPanel,type Choice} from './WorkoutPanels';
 import {SaveLine,SaveSign} from './WorkoutSaving';
 import {Icon,Sheet,type IconName} from './WorkoutSheet';
@@ -227,7 +227,7 @@ export function WorkoutLog({keeper,workouts,auto,library,retry,planHref,listHref
 }
 type Tile=readonly [icon:IconName,word:string,act:()=>void,on?:boolean];
 function Menu({session,auto,today,minutes,tiles,onClose}:{session:Session;auto:boolean;today:string;minutes:number|null;tiles:readonly Tile[];onClose:()=>void}){
- return <Sheet title={session.name} onClose={onClose}><p className="wk-then">{!(auto&&session.date===today)&&shortDate(session.date)+' · '}{progress(setCounts(session))}{minutes!==null&&' · '+minutes+' min'}</p>
+ return <Sheet title={session.name} onClose={onClose}><p className="wk-then">{!(auto&&session.date===today)&&shortDate(session.date)+' · '}{progress(setCounts(session))}</p>{auto&&(session.startedAtMs!==null||minutes!==null)&&<p className="wk-then">{session.startedAtMs!==null&&<SinceStart from={session.startedAtMs}/>}{session.startedAtMs!==null&&minutes!==null&&' · '}{minutes!==null&&<>Active <b>{minutes}{'\u00a0'}min</b></>}</p>}
   <div className="wk-menu">{tiles.map(([icon,word,act,on])=><button key={word} type="button" data-on={on||undefined} onClick={act}><Icon name={icon} size={24}/>{word}</button>)}</div></Sheet>;
 }
 function List({session,current,auto,onPick,beside}:{session:Session;current:number;auto:boolean;onPick:(at:number)=>void;beside:(circuit:Circuit)=>ReactNode}){
