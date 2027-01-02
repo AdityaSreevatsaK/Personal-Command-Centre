@@ -1,7 +1,7 @@
 // The Workouts page of one profile: the way back to Wellness, the profile switch, and below them the
 // tabs, which come in a file of their own.
 import React from 'react';
-import {workspaceHref,type WorkoutView} from '../workspace/workspace-navigation';
+import {openingPeriod,workspaceHref,type WorkoutView} from '../workspace/workspace-navigation';
 import {ViewLink} from '../workspace/ViewLink';
 import type {WellnessClient} from './wellness-client';
 import {WriteNotice} from './WellnessForms';
@@ -13,7 +13,7 @@ export function WorkoutsScreen({client,workouts}:{client:WellnessClient;workouts
  const {active,version,write,attempt,retry,overview,profiles,slugs,tab,wait,missing,selected,id,slug}=usePerson(client,(profile,_,view)=>address(profile,view)),loaded=useWorkouts(workouts,true);
  if(overview.data?.state==='unavailable')return <WellnessUnavailable retry={retry}/>;
  if(!overview.data||wait)return <div className="wellness workouts" data-logging={tab==='log'||undefined}>{overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>}</div>;
- const wellness=slug?workspaceHref('health',{view:'profile',slug,range:'all'})!:workspaceHref('health')!,logging=tab==='log'&&!missing||undefined;
+ const wellness=slug?workspaceHref('health',{view:'profile',slug,range:openingPeriod('health')})!:workspaceHref('health')!,logging=tab==='log'&&!missing||undefined;
  return <div className="wellness workouts" data-logging={logging}>{!logging&&<header className="wellness-head"><div><h2>Workouts</h2><p>Your plan, and what you did</p></div><a className="wellness-link wk-tap" href={wellness}>Back to Wellness</a></header>}
   {!logging&&selected&&profiles.length>1&&<div className="wellness-profiles"><div className="wellness-segment" role="group" aria-label="Profile">{profiles.map(profile=><ViewLink key={profile.id} href={address(slugs.get(profile.id)!)} selected={profile.id===id} onSelect={()=>client.choose(profile.id)}>{profile.name}</ViewLink>)}</div></div>}
   <WriteNotice client={client} write={write}/>

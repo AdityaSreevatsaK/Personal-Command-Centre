@@ -8,10 +8,11 @@ import {monthOf} from '../modules/health/wellness';
 import {decodePictures,PICTURE_LIMITS,type Pictures,type ReadPictures} from '../modules/health/workout-pictures';
 import {bySessionDate,decodeExercise,decodePlan,decodeStairs,nameKey,nextVersions,planExerciseImport,planImportFrom,validExerciseId,validMonth,waitingFile,waitingImport,WORKOUT_LIMITS,type Exercise,type PlanContent,type PlanInput,type PlannedDay,type Saved,type Session,type StairDay,type WaitingPictures,type WorkoutBase,type WorkoutCommand,type WorkoutMonths} from '../modules/health/workouts';
 import {changesImportFrom,isChangesFile,readChangesFile,stepWithChanges,withChanges,type ChangesCommand} from '../modules/health/workout-changes';
+import {decodeAmounts,decodeLoggedSteps,loggedSteps,NO_AMOUNTS,ownAmounts,plainPlan,plainSession,withAmounts,withLoggedSteps,type PlanAmounts} from '../modules/health/workout-amounts';
 import {dailyImportFrom,decodeDaily,isDailyFile,markDaily,packDaily,readDailyFile,type Daily,type DailyCommand,type ReadDaily} from '../modules/health/workout-daily';
 import {isNamesFile,namesImportFrom,readNamesFile,stepWithNames,withNames,type NamesCommand} from '../modules/health/workout-names';
 import {decodeStep,EMPTY_STEP,fitsStep,isSpareFile,raisedStep,readSpareFile,readStepOf,rested,restoredStep,spareImportFrom,withSpares,type ReadStep,type StepCommand,type WorkoutStep} from '../modules/health/workout-step';
-export type WorkoutKind='workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs'|'workout-picture'|'workout-step'|'workout-daily';
+export type WorkoutKind='workout-plan'|'workout-exercise'|'workout-session'|'workout-stairs'|'workout-picture'|'workout-step'|'workout-daily'|'workout-amounts';
 export type WorkoutPort=Readonly<{
  select(c:ApplicationContext,parts:readonly Part[]):Promise<readonly (readonly Row[])[]>;
  profileRow(c:ApplicationContext,profile:string):Part;
@@ -28,9 +29,12 @@ const PLAN_ID='plan',STEP_ID='step',DAILY_ID='daily',COLUMNS='SELECT id,month,re
 const MAX_ROWS=WORKOUT_LIMITS.months*(MAX_MONTH_SESSIONS+1);
 const bytesOf=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length;
 const fits=(value:unknown)=>sealedLength(bytesOf(value))<=MAX_SEALED_WORKOUT;
+// What an earlier release cannot read in a plan or a workout is taken out first, and stored in a record beside it (workout-amounts.ts).
+const plainStep=(step:WorkoutStep):WorkoutStep=>step.back?{...step,back:{...step.back,plan:plainPlan(step.back.plan)}}:step;
 // Plan versions repeat the same few days, so each different day is stored once and a
 // version holds seven places in that list.
-function packPlan({templates,week,buildUp,versions}:PlanContent){
+function packPlan(plan:PlanContent){
+ const {templates,week,buildUp,versions}=plainPlan(plan);
  const days:PlannedDay[]=[],places=new Map<string,number>();
  const place=(day:PlannedDay)=>{const key=JSON.stringify(day),known=places.get(key);if(known!==undefined)return known;places.set(key,days.length);return days.push(day)-1;};
  return {templates,week,buildUp,versions:versions.map(version=>({from:version.from,week:version.week.map(place)})),days};
@@ -81,15 +85,20 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  // answer in full with the same functions, so a read here checks only what it uses itself and what
  // ties a record to its row. That saves close to half of its time, which the free Workers plan
  // limits to 10 ms. Whatever goes into a write is decoded in full.
- const openPlan=(c:ApplicationContext,profile:string,row:Row)=>openAs<PlanContent>(c,profile,'workout-plan',row,value=>decodePlan(unpackPlan(value)));
- const readPlan=(c:ApplicationContext,profile:string,row:Row)=>openAs(c,profile,'workout-plan',row,value=>unpackPlan(value) as PlanContent|null);
- const openStep=async(c:ApplicationContext,profile:string,row:Row|undefined):Promise<WorkoutStep>=>row?(await openAs<WorkoutStep>(c,profile,'workout-step',row,decodeStep)).data:EMPTY_STEP;
+ // `numbers` are the own numbers of the plan, in the record beside it.
+ const openAmounts=async(c:ApplicationContext,profile:string,row:Row|undefined):Promise<PlanAmounts>=>row?(await openAs<PlanAmounts>(c,profile,'workout-amounts',row,decodeAmounts)).data:NO_AMOUNTS;
+ const openPlan=(c:ApplicationContext,profile:string,row:Row,numbers:PlanAmounts)=>openAs<PlanContent>(c,profile,'workout-plan',row,value=>{const plan=decodePlan(unpackPlan(value));return plan&&withAmounts(plan,numbers.plan);});
+ const readPlan=(c:ApplicationContext,profile:string,row:Row,numbers:PlanAmounts)=>openAs(c,profile,'workout-plan',row,value=>{const plan=unpackPlan(value) as PlanContent|null;return plan&&withAmounts(plan,numbers.plan);});
+ const withBack=(step:WorkoutStep,{back}:PlanAmounts):WorkoutStep=>step.back?{...step,back:{...step.back,plan:withAmounts(step.back.plan,back)}}:step;
+ const openStep=async(c:ApplicationContext,profile:string,row:Row|undefined,numbers:PlanAmounts):Promise<WorkoutStep>=>row?withBack((await openAs<WorkoutStep>(c,profile,'workout-step',row,decodeStep)).data,numbers):EMPTY_STEP;
+ const sealStep=(c:ApplicationContext,profile:string,revision:number,step:WorkoutStep)=>seal(c,profile,'workout-step',STEP_ID,revision,plainStep(step));
+ const amountsRow=(c:ApplicationContext,profile:string):Part=>rows(c,profile,'workout-amounts',' AND id=?',[PLAN_ID]);
  const openDaily=async(c:ApplicationContext,profile:string,row:Row|undefined):Promise<Daily>=>row?(await openAs<Daily>(c,profile,'workout-daily',row,decodeDaily)).data:[];
  const readDaily=async(c:ApplicationContext,profile:string,row:Row):Promise<ReadDaily>=>({revision:row.revision as number,spans:await openDaily(c,profile,row)});
  // The browser never gets the earlier plan, only which workouts of `plan` differ from it.
- async function readStep(c:ApplicationContext,profile:string,row:Row,plan:PlanInput|null):Promise<ReadStep>{
+ async function readStep(c:ApplicationContext,profile:string,row:Row,plan:PlanInput|null,numbers:PlanAmounts):Promise<ReadStep>{
   const {revision,data}=await openAs<WorkoutStep>(c,profile,'workout-step',row,value=>Array.isArray((value as Partial<WorkoutStep>|null)?.spares)?value as WorkoutStep:null);
-  return readStepOf(revision,data,plan);
+  return readStepOf(revision,withBack(data,numbers),plan);
  }
  // The month beside a record is not authenticated, so it must agree with what is sealed.
  const openStairs=(c:ApplicationContext,profile:string,row:Row)=>openAs<readonly StairDay[]>(c,profile,'workout-stairs',row,(value,id)=>row.month===id?decodeStairs(id,value):null);
@@ -114,16 +123,16 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  }
  // Null means that the profile does not exist.
  async function base(c:ApplicationContext,profile:string):Promise<WorkoutBase|null>{
-  const [owned,plans,exercises,steps,dailies,pictures,left]=await select(c,[waitingRow(c,profile),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),exerciseRows(c,profile),rows(c,profile,'workout-step',' AND id=?',[STEP_ID]),rows(c,profile,'workout-daily',' AND id=?',[DAILY_ID]),...pictureLists(c,profile)]);
+  const [owned,plans,exercises,steps,dailies,own,pictures,left]=await select(c,[waitingRow(c,profile),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),exerciseRows(c,profile),rows(c,profile,'workout-step',' AND id=?',[STEP_ID]),rows(c,profile,'workout-daily',' AND id=?',[DAILY_ID]),amountsRow(c,profile),...pictureLists(c,profile)]);
   if(owned!.length!==1)return null;
   // The names of the exercises decide what a waiting file brings, so they are then decoded.
-  const {waiting,file}=owned![0]!,waits=typeof waiting==='string',plan=plans![0]?await readPlan(c,profile,plans![0]):null,saved=await openExercises(c,profile,exercises!,waits?decodeExercise:value=>value as Exercise);
+  const {waiting,file}=owned![0]!,waits=typeof waiting==='string',numbers=await openAmounts(c,profile,own![0]),plan=plans![0]?await readPlan(c,profile,plans![0],numbers):null,saved=await openExercises(c,profile,exercises!,waits?decodeExercise:value=>value as Exercise);
   // A read never writes, so it only says what kind of file waits, and where it is wrong.
   const raw=waits?waitingFile(String(file)):null,newId=()=>crypto.randomUUID();
   // New names and changes to exercises wait without a word until there is a plan.
   const [name,made]=!waits||!plan&&(isNamesFile(raw)||isChangesFile(raw))?[null,null]:plan&&isNamesFile(raw)?['waitingNames',namesImport(plan.data,raw)] as const:isChangesFile(raw)?['waitingChanges',changesImport(saved,raw,newId,plan?[plan.data]:[])] as const:isSpareFile(raw)?['waitingSpares',spareImport(saved,raw,newId)] as const:isDailyFile(raw)?['waitingDaily',dailyImport(saved,plan&&plan.data,raw,newId)] as const:['waiting',waitingImport(saved,raw,newId)] as const;
   const waitingPictures=matched(saved,left!);
-  return {state:'ready',profileId:profile,plan:plan&&{revision:plan.revision,data:plan.data},exercises:saved,...(made?{[name]:{id:waiting as string,wrong:'wrong' in made?made.wrong:null}}:{}),...(steps![0]?{step:await readStep(c,profile,steps![0],plan&&plan.data)}:{}),...(dailies![0]?{daily:await readDaily(c,profile,dailies![0])}:{}),
+  return {state:'ready',profileId:profile,plan:plan&&{revision:plan.revision,data:plan.data},exercises:saved,...(made?{[name]:{id:waiting as string,wrong:'wrong' in made?made.wrong:null}}:{}),...(steps![0]?{step:await readStep(c,profile,steps![0],plan&&plan.data,numbers)}:{}),...(dailies![0]?{daily:await readDaily(c,profile,dailies![0])}:{}),
    ...(pictures!.length?{pictures:pictures!.map(({id,revision})=>({exerciseId:id as string,revision:revision as number}))}:{}),...(waitingPictures.length?{waitingPictures}:{})};
  }
  // Null means that the profile or the pictures do not exist. The browser decodes them in full.
@@ -135,10 +144,11 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  }
  async function months(c:ApplicationContext,profile:string,from:string,to:string):Promise<WorkoutMonths|null>{
   const within=(kind:WorkoutKind)=>rows(c,profile,kind,' AND month BETWEEN ? AND ? ORDER BY month,id LIMIT ?',[from,to,MAX_ROWS]);
-  const [owned,sessions,stairs]=await select(c,[profileRow(c,profile),within('workout-session'),within('workout-stairs')]);
+  const [owned,sessions,stairs,numbers]=await select(c,[profileRow(c,profile),within('workout-session'),within('workout-stairs'),within('workout-amounts')]);
   if(owned!.length!==1)return null;
   if(sessions!.length===MAX_ROWS)throw unreadable();
-  const opened=await Promise.all(sessions!.map(row=>readSession(c,profile,row)));
+  const own=new Map((await Promise.all(numbers!.map(row=>openAs(c,profile,'workout-amounts',row,decodeLoggedSteps)))).map(({id,data})=>[id,data]));
+  const opened=(await Promise.all(sessions!.map(row=>readSession(c,profile,row)))).map((entry):Saved<Session>=>{const steps=own.get(entry.id);return steps?{...entry,data:withLoggedSteps(entry.data,steps)}:entry;});
   return {profileId:profile,from,to,sessions:opened.sort(bySessionDate),stairs:(await Promise.all(stairs!.map(row=>openStairs(c,profile,row)))).map(({id,revision,data})=>({month:id,revision,days:data}))};
  }
  // The stored plan after a save, with the versions that the saved one makes necessary.
@@ -149,19 +159,28 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   while(versions.length>1&&!fits(value)){versions=versions.slice(1);value=packPlan({...input,versions});}
   return value;
  }
- const savedPlan=async(c:ApplicationContext,profile:string,row:Row|undefined)=>row?(await openPlan(c,profile,row)).data:null;
+ const savedPlan=async(c:ApplicationContext,profile:string,row:Row|undefined,own:Row|undefined)=>row?(await openPlan(c,profile,row,await openAmounts(c,profile,own))).data:null;
  // What the record will hold, or the refusal when there is nothing to change.
  async function content(c:ApplicationContext,x:Exclude<RecordCommand,{command:`delete-${string}`}>,row:Row|undefined,today:string):Promise<Readonly<{value:unknown}>|Refusal>{
-  if(x.command==='save-workout-plan'){
-   return {value:planValue(await savedPlan(c,x.profileId,row),x.plan,today)};
-  }
-  if(x.command!=='save-workout-stairs')return {value:x.data};
+  // The own numbers of the saved plan say nothing about its versions.
+  if(x.command==='save-workout-plan')return {value:planValue(await savedPlan(c,x.profileId,row,undefined),x.plan,today)};
+  if(x.command!=='save-workout-stairs')return {value:'circuits' in x.data?plainSession(x.data):x.data};
   const days=row?(await openStairs(c,x.profileId,row)).data:[],others=days.filter(day=>day.date!==x.date);
   if(x.climbs===0)return others.length===days.length?{refused:'NOT_FOUND'}:{value:{days:others}};
   return {value:{days:[...others,{date:x.date,climbs:x.climbs}].sort((a,b)=>a.date<b.date?-1:1)}};
  }
  const atRevision=(key:Part['args'],expected:number):Part=>({sql:'COALESCE((SELECT revision FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?),0)=?',args:[...key,expected]});
  const store=(key:Part['args'],month:string|null,revision:number,sealed:string):Part=>({sql:'INSERT INTO wellness_workout(owner,profile,kind,id,month,revision,sealed) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,profile,kind,id) DO UPDATE SET month=excluded.month,revision=excluded.revision,sealed=excluded.sealed',args:[...key,month,revision,sealed]});
+ // The record beside a plan or a workout, to be stored in the same transaction and at the revision of that one. Without a
+ // number there is none. An earlier release never touches it, so it may be older than the plan.
+ async function beside(c:ApplicationContext,profile:string,id:string,month:string|null,revision:number,value:unknown):Promise<readonly Part[]>{
+  const key=[c.principal.ownerId,profile,'workout-amounts',id];
+  return [value?store(key,month,revision,await seal(c,profile,'workout-amounts',id,revision,value)):{sql:'DELETE FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?',args:key}];
+ }
+ // `back` is the earlier plan of the step record, and null once it is no way back to this plan.
+ function besidePlan(c:ApplicationContext,profile:string,revision:number,plan:PlanInput,back:PlanInput|null=null):Promise<readonly Part[]>{
+  const value:PlanAmounts={plan:ownAmounts(plan),back:back?ownAmounts(back):[]};return beside(c,profile,PLAN_ID,null,revision,value.plan.length+value.back.length?value:null);
+ }
  // Holds only while these are all records of that kind and month, each as it was read here.
  const sameList=(key:Part['args'],month:string|null,saved:readonly Saved<unknown>[]):Part=>({sql:"COALESCE((SELECT group_concat(id||':'||revision,' ') FROM (SELECT id,revision FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND month IS ? ORDER BY id)),'')=?",args:[...key,month,saved.map(({id,revision})=>id+':'+revision).join(' ')]});
  // Holds only while that very file waits for that very profile, so it is stored or refused once.
@@ -191,8 +210,8 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   if(saved.length+add.length>WORKOUT_LIMITS.exercises)return {refused:'CONFLICT'};
   const {checks,changes}=await addAll(c,profile,saved,add);
   if(withPlan&&made){
-   const next=x.expected+1,value=planValue(await savedPlan(c,profile,row),made.plan,today);if(!fits(value))return {refused:'CONFLICT'};
-   checks.push(atRevision(planKey,x.expected));changes.push(store(planKey,null,next,await seal(c,profile,'workout-plan',PLAN_ID,next,value)));
+   const next=x.expected+1,value=planValue(await savedPlan(c,profile,row,undefined),made.plan,today);if(!fits(value))return {refused:'CONFLICT'};
+   checks.push(atRevision(planKey,x.expected));changes.push(store(planKey,null,next,await seal(c,profile,'workout-plan',PLAN_ID,next,value)),...await besidePlan(c,profile,next,made.plan));
   }
   if(waits){const drop=dropWaiting(c,x);checks.push(...drop.checks);changes.push(...drop.changes);}
   return {checks,changes,imported:{added:add.length,duplicates:skipped,conflicts:0}};
@@ -220,14 +239,14 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  // Either all of it is stored or nothing, and only while every record is still the one that was read here.
  async function changeStep(c:ApplicationContext,x:StepCommand,today:string):Promise<Plan|Refusal>{
   const owner=c.principal.ownerId,profile=x.profileId,key=[owner,profile,'workout-step',STEP_ID] as const,planKey=[owner,profile,'workout-plan',PLAN_ID] as const,waits=x.command==='import-waiting-spares',withPlan=x.command==='raise-workout-plan'||x.command==='restore-workout-plan';
-  const [owned,steps,others]=await select(c,[waits?waitingRow(c,profile):profileRow(c,profile),rows(c,profile,'workout-step',' AND id=?',[STEP_ID]),...(withPlan?[rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID])]:waits?[exerciseRows(c,profile)]:[])]);
+  const [owned,steps,own,others]=await select(c,[waits?waitingRow(c,profile):profileRow(c,profile),rows(c,profile,'workout-step',' AND id=?',[STEP_ID]),amountsRow(c,profile),...(withPlan?[rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID])]:waits?[exerciseRows(c,profile)]:[])]);
   if(owned!.length!==1||waits&&owned![0]!.waiting!==x.id)return {refused:'NOT_FOUND'};
   const held=steps![0],revision=held?.revision as number|undefined??0;
   if(!waits&&revision!==(withPlan?x.stepExpected:x.expected))return {refused:held?'PRECONDITION_FAILED':'NOT_FOUND'};
-  const step=await openStep(c,profile,held),checks:Part[]=[atRevision(key,revision)],changes:Part[]=[];
+  const numbers=await openAmounts(c,profile,own![0]),step=await openStep(c,profile,held,numbers),checks:Part[]=[atRevision(key,revision)],changes:Part[]=[];
   // Seals the record as the last thing, once it is known.
   const finish=async(next:WorkoutStep,imported?:Plan['imported']):Promise<Plan|Refusal>=>!fitsStep(next)||bytesOf(next)>MAX_STEP_RECORD_BYTES?{refused:'CONFLICT'}
-   :{checks,changes:[...changes,store(key,null,revision+1,await seal(c,profile,'workout-step',STEP_ID,revision+1,next))],...(imported?{imported}:{})};
+   :{checks,changes:[...changes,store(key,null,revision+1,await sealStep(c,profile,revision+1,next))],...(imported?{imported}:{})};
   if(waits){
    const saved=await openExercises(c,profile,others!),made=spareImport(saved,waitingFile(String(owned![0]!.file)),()=>crypto.randomUUID());if('wrong' in made)return {refused:'INVALID_INPUT',fault:made.wrong};
    for(const {checks:more,changes:all} of [await addAll(c,profile,saved,made.add),dropWaiting(c,x)]){checks.push(...more);changes.push(...all);}
@@ -240,28 +259,28 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
   const {back}=step,raises=x.command==='raise-workout-plan';
   // A plan that was changed after the step is not the one that the way back belongs to.
   if(!raises&&back?.planRevision!==x.expected)return {refused:'PRECONDITION_FAILED'};
-  const saved=(await openPlan(c,profile,row)).data,next=x.expected+1,value=planValue(saved,raises?x.plan:back!.plan,today);if(!fits(value))return {refused:'CONFLICT'};
-  checks.push(atRevision(planKey,x.expected));changes.push(store(planKey,null,next,await seal(c,profile,'workout-plan',PLAN_ID,next,value)));
+  const saved=(await openPlan(c,profile,row,numbers)).data,next=x.expected+1,wanted=raises?x.plan:back!.plan,value=planValue(saved,wanted,today);if(!fits(value))return {refused:'CONFLICT'};
+  checks.push(atRevision(planKey,x.expected));changes.push(store(planKey,null,next,await seal(c,profile,'workout-plan',PLAN_ID,next,value)),...await besidePlan(c,profile,next,wanted,raises?saved:null));
   return finish(raises?raisedStep(step,x.refused,saved,next,today):restoredStep(step,today));
  }
  // The mark for every day: by itself, or together with the exercises and the workout that wait. Either all of it is stored
  // or nothing, and only while every record is still the one that was read here.
  async function changeDaily(c:ApplicationContext,x:DailyCommand,today:string):Promise<Plan|Refusal>{
   const owner=c.principal.ownerId,profile=x.profileId,key=[owner,profile,'workout-daily',DAILY_ID] as const,planKey=[owner,profile,'workout-plan',PLAN_ID] as const,waits=x.command==='import-waiting-daily';
-  const [owned,dailies,plans,exercises]=await select(c,[waits?waitingRow(c,profile):profileRow(c,profile),rows(c,profile,'workout-daily',' AND id=?',[DAILY_ID]),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),...(waits?[exerciseRows(c,profile)]:[])]);
+  const [owned,dailies,plans,own,exercises]=await select(c,[waits?waitingRow(c,profile):profileRow(c,profile),rows(c,profile,'workout-daily',' AND id=?',[DAILY_ID]),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),amountsRow(c,profile),...(waits?[exerciseRows(c,profile)]:[])]);
   if(owned!.length!==1||waits&&owned![0]!.waiting!==x.id)return {refused:'NOT_FOUND'};
   const held=dailies![0],revision=held?.revision as number|undefined??0,row=plans![0],planRevision=row?.revision as number|undefined??0;
   if(!waits&&revision!==x.expected)return {refused:held?'PRECONDITION_FAILED':'NOT_FOUND'};
   const spans=await openDaily(c,profile,held),checks:Part[]=[atRevision(key,revision)],changes:Part[]=[];
   const finish=async(next:Daily,imported?:Plan['imported']):Promise<Plan>=>({checks,changes:[...changes,store(key,null,revision+1,await seal(c,profile,'workout-daily',DAILY_ID,revision+1,packDaily(next)))],...(imported?{imported}:{})});
   if(!waits&&!x.mark)return finish(markDaily(spans,null,today));
-  const plan=await savedPlan(c,profile,row);checks.push(atRevision(planKey,planRevision));
+  const plan=await savedPlan(c,profile,row,own![0]);checks.push(atRevision(planKey,planRevision));
   // Deleted on another device since the page was read.
   if(!waits)return plan?.templates.some(({id})=>id===x.mark!.templateId)?finish(markDaily(spans,x.mark,today)):{refused:'PRECONDITION_FAILED'};
   const saved=await openExercises(c,profile,exercises!),made=dailyImport(saved,plan,waitingFile(String(owned![0]!.file)),()=>crypto.randomUUID());if('wrong' in made)return {refused:'INVALID_INPUT',fault:made.wrong};
   if(made.plan){
    const value=planValue(plan,made.plan,today);if(!fits(value))return {refused:'CONFLICT'};
-   changes.push(store(planKey,null,planRevision+1,await seal(c,profile,'workout-plan',PLAN_ID,planRevision+1,value)));
+   changes.push(store(planKey,null,planRevision+1,await seal(c,profile,'workout-plan',PLAN_ID,planRevision+1,value)),...await besidePlan(c,profile,planRevision+1,made.plan));
   }
   for(const {checks:more,changes:all} of [await addAll(c,profile,saved,made.add),dropWaiting(c,x)]){checks.push(...more);changes.push(...all);}
   return finish(markDaily(spans,made.mark,today),{added:made.add.length,duplicates:made.skipped.length,conflicts:0});
@@ -270,26 +289,27 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
  // stored or nothing, and only while every record is still the one that was read here.
  async function changeNames(c:ApplicationContext,x:NamesCommand,today:string):Promise<Plan|Refusal>{
   const owner=c.principal.ownerId,profile=x.profileId,planKey=[owner,profile,'workout-plan',PLAN_ID] as const,stepKey=[owner,profile,'workout-step',STEP_ID] as const;
-  const [owned,plans,steps]=await select(c,[waitingRow(c,profile),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),rows(c,profile,'workout-step',' AND id=?',[STEP_ID])]),row=plans![0],held=steps![0];
+  const [owned,plans,steps,own]=await select(c,[waitingRow(c,profile),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),rows(c,profile,'workout-step',' AND id=?',[STEP_ID]),amountsRow(c,profile)]),row=plans![0],held=steps![0];
   if(owned!.length!==1||owned![0]!.waiting!==x.id||!row)return {refused:'NOT_FOUND'};
-  const {revision,data:plan}=await openPlan(c,profile,row),names=namesImport(plan,waitingFile(String(owned![0]!.file)));if('wrong' in names)return {refused:'INVALID_INPUT',fault:names.wrong};
+  const numbers=await openAmounts(c,profile,own![0]),{revision,data:plan}=await openPlan(c,profile,row,numbers),names=namesImport(plan,waitingFile(String(owned![0]!.file)));if('wrong' in names)return {refused:'INVALID_INPUT',fault:names.wrong};
   const drop=dropWaiting(c,x),checks=[atRevision(planKey,revision),...drop.checks],changes=[...drop.changes];
   if(!names.named.size)return {checks,changes};
-  const value=planValue(plan,withNames(plan,names),today);if(!fits(value))return {refused:'CONFLICT'};
-  changes.push(store(planKey,null,revision+1,await seal(c,profile,'workout-plan',PLAN_ID,revision+1,value)));
-  const step=stepWithNames(await openStep(c,profile,held),names,revision);if(!held||!step)return {checks,changes};
+  const input=withNames(plan,names),value=planValue(plan,input,today);if(!fits(value))return {refused:'CONFLICT'};
+  const step=stepWithNames(await openStep(c,profile,held,numbers),names,revision);
+  changes.push(store(planKey,null,revision+1,await seal(c,profile,'workout-plan',PLAN_ID,revision+1,value)),...await besidePlan(c,profile,revision+1,input,step?.back?.plan));
+  if(!held||!step)return {checks,changes};
   if(bytesOf(step)>MAX_STEP_RECORD_BYTES)return {refused:'CONFLICT'};
   const stepRevision=held.revision as number;checks.push(atRevision(stepKey,stepRevision));
-  changes.push(store(stepKey,null,stepRevision+1,await seal(c,profile,'workout-step',STEP_ID,stepRevision+1,step)));
+  changes.push(store(stepKey,null,stepRevision+1,await sealStep(c,profile,stepRevision+1,step)));
   return {checks,changes};
  }
  // The changes to exercises that wait: the exercises, the plan, the step record beside it, and the readable copy gone.
  // Either all of it is stored or nothing, and only while every record is still the one that was read here.
  async function changeExercises(c:ApplicationContext,x:ChangesCommand,today:string):Promise<Plan|Refusal>{
   const owner=c.principal.ownerId,profile=x.profileId,planKey=[owner,profile,'workout-plan',PLAN_ID] as const,stepKey=[owner,profile,'workout-step',STEP_ID] as const;
-  const [owned,plans,steps,exercises]=await select(c,[waitingRow(c,profile),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),rows(c,profile,'workout-step',' AND id=?',[STEP_ID]),exerciseRows(c,profile)]),row=plans![0],held=steps![0];
+  const [owned,plans,steps,exercises,own]=await select(c,[waitingRow(c,profile),rows(c,profile,'workout-plan',' AND id=?',[PLAN_ID]),rows(c,profile,'workout-step',' AND id=?',[STEP_ID]),exerciseRows(c,profile),amountsRow(c,profile)]),row=plans![0],held=steps![0];
   if(owned!.length!==1||owned![0]!.waiting!==x.id||!row)return {refused:'NOT_FOUND'};
-  const saved=await openExercises(c,profile,exercises!),{revision,data:plan}=await openPlan(c,profile,row),before=await openStep(c,profile,held),{back}=before;
+  const numbers=await openAmounts(c,profile,own![0]),saved=await openExercises(c,profile,exercises!),{revision,data:plan}=await openPlan(c,profile,row,numbers),before=await openStep(c,profile,held,numbers),{back}=before;
   const made=changesImport(saved,waitingFile(String(owned![0]!.file)),()=>crypto.randomUUID(),back?.planRevision===revision?[plan,back.plan]:[plan]);if('wrong' in made)return {refused:'INVALID_INPUT',fault:made.wrong};
   const stepRevision=held?.revision as number|undefined??0,added=await addAll(c,profile,saved,made.add),drop=dropWaiting(c,x);
   const checks=[atRevision(planKey,revision),atRevision(stepKey,stepRevision),...added.checks,...drop.checks],changes=[...added.changes,...drop.changes];
@@ -303,9 +323,11 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
    const value=planValue(plan,input,today);if(!fits(value))return {refused:'CONFLICT'};
    changes.push(store(planKey,null,next,await seal(c,profile,'workout-plan',PLAN_ID,next,value)));
   }
-  const step=stepWithChanges(before,made,plan,revision,next,today);if(!held||same(step,before))return {checks,changes};
+  const step=stepWithChanges(before,made,plan,revision,next,today);
+  if(next>revision||!same(step,before))changes.push(...await besidePlan(c,profile,next,input,step.back?.planRevision===next?step.back.plan:null));
+  if(!held||same(step,before))return {checks,changes};
   if(!fitsStep(step)||bytesOf(step)>MAX_STEP_RECORD_BYTES)return {refused:'CONFLICT'};
-  changes.push(store(stepKey,null,stepRevision+1,await seal(c,profile,'workout-step',STEP_ID,stepRevision+1,step)));
+  changes.push(store(stepKey,null,stepRevision+1,await sealStep(c,profile,stepRevision+1,step)));
   return {checks,changes};
  }
  // Refusals happen here, before anything is written. The caller checks the same conditions
@@ -338,11 +360,12 @@ export function createWorkoutRecords({select,profileRow,open,seal,unreadable}:Wo
    if(held.some(({data})=>data.date===x.data.date&&data.templateId===x.data.templateId))return {refused:'PRECONDITION_FAILED'};
    checks.push(sameList([owner,profile,kind],month,held));
   }
-  // The pictures of an exercise go with it.
-  if(x.command==='delete-workout-exercise'||x.command==='delete-workout-session')return {checks,changes:[kind,...(kind==='workout-exercise'?['workout-picture']:[])].map(each=>({sql:'DELETE FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?',args:[owner,profile,each,id]}))};
+  // The pictures of an exercise go with it, and the steps of a workout.
+  if(x.command==='delete-workout-exercise'||x.command==='delete-workout-session')return {checks,changes:[kind,...(kind==='workout-exercise'?['workout-picture']:['workout-amounts'])].map(each=>({sql:'DELETE FROM wellness_workout WHERE owner=? AND profile=? AND kind=? AND id=?',args:[owner,profile,each,id]}))};
   const wanted=await content(c,x,row,today);if('refused' in wanted)return wanted;
   if(!fits(wanted.value))return {refused:'CONFLICT'};
-  return {checks,changes:[store(key,month,next,await seal(c,profile,kind,id,next,wanted.value))]};
+  const own=x.command==='save-workout-plan'?await besidePlan(c,profile,next,x.plan):x.command==='save-workout-session'||x.command==='complete-workout-session'?await beside(c,profile,id,month,next,(items=>items.length?{items}:null)(loggedSteps(x.data))):[];
+  return {checks,changes:[store(key,month,next,await seal(c,profile,kind,id,next,wanted.value)),...own]};
  }
  return Object.freeze({base,months,pictures,plan});
 }
