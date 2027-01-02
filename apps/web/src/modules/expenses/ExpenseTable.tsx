@@ -5,8 +5,8 @@ import {TimeField} from '../../core/TimeField';
 import {showToast} from '../../core/toast-store';
 import {dayMonth,rupees} from '../bills/bills-model';
 import {describe,newId,type Draft,type ExpensesClient,type ExpensesState} from './expenses-client';
-import {ALL_CHOSEN,byDate,categoryColour,categoryName,bare,cellsWith,clockText,COLUMN_NAMES,COLUMNS,emptyRow,expenseCount,isFilled,isFiltered,isUnknown,known,lastOf,likeABill,matches,methodName,monthName,monthOf,monthYear,keyStep,noFilter,NO_TEXT,NOTHING_KNOWN,offeredPlaces,offeredQuantities,offeredWhats,payerName,quantityText,readAmount,readRow,sameExpense,sorted,sums,textOf,TYPES,undone,unknownText,usedUnits,whatsIn,withChoice,entryNamed,type Cell,type Change,type Chosen,type Column,type Expense,type Filling,type Filter,type RowText,type Sorting} from './expenses-model';
-import {Clock,Mark} from './ExpenseMark';
+import {ALL_CHOSEN,byDate,categoryColour,categoryName,bare,cellsWith,clockText,COLUMN_NAMES,COLUMNS,daysOf,daysReached,drawnOf,emptyRow,expenseCount,isDaily,isFilled,isFiltered,isUnknown,known,lastOf,likeABill,matches,methodName,monthName,monthOf,monthYear,keyStep,noFilter,NO_TEXT,NOTHING_KNOWN,offeredPlaces,offeredQuantities,offeredWhats,payerName,quantityText,readAmount,readRow,sameExpense,sorted,sums,textOf,TYPES,undone,unknownText,usedUnits,whatsIn,whenText,withChoice,entryNamed,type Cell,type Change,type Chosen,type Column,type Day,type Expense,type Filling,type Filter,type RowText,type Sorting} from './expenses-model';
+import {Chevron,Clock,Mark} from './ExpenseMark';
 import {ExpenseSuggest} from './ExpenseSuggest';
 import {isTable,readPaste} from './expenses-paste';
 import {columnWidths,ruler,TOOL} from './expenses-widths';
@@ -22,9 +22,10 @@ type Place=Readonly<{id:string;column:Column}>;
 type Actions=Readonly<{go:(id:string,column:Column)=>void;key:(event:KeyboardEvent,id:string,column:Cell|null)=>void;away:(id:string)=>void;paste:(event:ClipboardEvent,id:string,column:Cell)=>void;say:(text:string)=>void;done:(id:string)=>void;remove:(id:string)=>void;anyway:(id:string)=>void;
  // naming: a new name is being typed in a cell, and this takes it. add: what was pasted becomes an entry of its list.
  naming:(take:(()=>void)|null)=>void;add:(id:string,column:Named)=>void}>;
-type RowProps=Readonly<{id:string;saved:Expense|null;start:RowText;active:boolean;last:boolean;mark:'waiting'|'kept'|'saved'|null;cells:readonly Cell[];from:Filling;units:readonly string[];locked:boolean;bills:BillsDocument|null;expenses:ExpensesClient;actions:Actions}>;
+// daily: the row stands under its day, so its date is not repeated.
+type RowProps=Readonly<{id:string;daily:boolean;saved:Expense|null;start:RowText;active:boolean;last:boolean;mark:'waiting'|'kept'|'saved'|null;cells:readonly Cell[];from:Filling;units:readonly string[];locked:boolean;bills:BillsDocument|null;expenses:ExpensesClient;actions:Actions}>;
 const choices=(map:Readonly<Record<string,string>>,value:string)=>[...(value===''?[['','']]:[]),...(isUnknown(value)?[[value,value.slice(1)]]:[]),...Object.entries(map)];
-const Row=memo(({id,saved,start,active,last,mark,cells,from,units,locked,bills,expenses,actions}:RowProps)=>{
+const Row=memo(({id,daily,saved,start,active,last,mark,cells,from,units,locked,bills,expenses,actions}:RowProps)=>{
  const {categories,lists}=from,[naming,setNaming]=useState<Readonly<{column:Named;name:string}>|null>(null);
  const {drafts}=expenses,draft=useSyncExternalStore(useCallback(seen=>drafts.subscribe(id,seen),[drafts,id]),()=>drafts.get(id)),text=draft?.text??(saved?textOf(saved):start);
  const {expense,errors}=readRow(text,categories,id),paise=readAmount(text.amount),wrong=draft?.left===true,bill=wrong&&expense&&bills&&!draft.base&&!draft.asked?likeABill(bills,expense):null,problems=wrong?COLUMNS.filter(column=>errors[column]):[];
@@ -50,6 +51,8 @@ const Row=memo(({id,saved,start,active,last,mark,cells,from,units,locked,bills,e
   category:isUnknown(text.category)?text.category.slice(1):text.category&&categoryName(categories,text.category),
   type:TYPES[text.type as keyof typeof TYPES]??text.type.replace(/^\?/,''),method:isUnknown(text.method)?text.method.slice(1):text.method&&methodName(lists,text.method),payer:isUnknown(text.payer)?text.payer.slice(1):text.payer&&payerName(lists,text.payer),note:text.note
  };
+ // A date that was changed and is not saved yet is not the one of the day above it.
+ const below=daily&&text.date===saved?.date;
  const called=saved||has?[shown.amount,shown.what,shown.quantity,shown.place,shown.category,shown.note].filter(Boolean).join(', '):'the new row';
  const common=(column:Cell)=>({id:at(column,id),'aria-label':LABELS[column]+(column==='amount'?'':' for '+called),'aria-invalid':problems.includes(column)?true as const:undefined,'aria-describedby':problems.includes(column)?at(column,id)+'-error':undefined,value:text[column],autoComplete:'off',
   onFocus:entered,onChange:(event:{target:{value:string}})=>set(column,event.target.value),onPaste:(event:ClipboardEvent)=>actions.paste(event,id,column),
@@ -83,10 +86,10 @@ const Row=memo(({id,saved,start,active,last,mark,cells,from,units,locked,bills,e
    // Only the empty row begins with a click anywhere. A saved one is read, and its text can be selected.
    if(active||event.button!==0||!last||has)return;event.preventDefault();actions.go(id,'amount');}}
    onBlur={(event:FocusEvent<HTMLTableRowElement>)=>{if(!event.currentTarget.contains(event.relatedTarget))actions.away(id);}}>
-  {cells.map(column=><td key={column} role="cell" className={'ex-cell ex-c-'+column} data-bad={bad(column)} data-none={!active&&column!=='amount'&&!bad(column)&&(!shown[column]||column==='payer'&&text.payer===ME)?true:undefined} data-colour={column==='category'&&text.category&&!isUnknown(text.category)?categoryColour(categories,text.category):undefined}>
+  {cells.map(column=><td key={column} role="cell" className={'ex-cell ex-c-'+column} data-bad={bad(column)} data-none={!active&&column!=='amount'&&!bad(column)&&(!(below&&column==='date'?shown.time:shown[column])||column==='payer'&&text.payer===ME)?true:undefined} data-colour={column==='category'&&text.category&&!isUnknown(text.category)?categoryColour(categories,text.category):undefined}>
    {active?column==='date'?when():<>{label(column)}{field[column]()}</>
     :column==='amount'&&last&&!has?<button type="button" id={at('open',id)} onClick={()=>actions.go(id,'amount')}><span className="ex-hint">Add a row</span></button>
-    :<span>{last&&!has?'':shown[column]||(column==='amount'?'Amount?':problems.includes(column)?column==='category'?'Category?':'Date?':'')}{column==='date'&&shown.time&&<><i className="ex-comma">, </i><span className="ex-time">{shown.time}</span></>}</span>}</td>)}
+    :<span>{below&&column==='date'?<><span className="ex-sr">{shown.date}{shown.time&&', '}</span>{shown.time&&<span className="ex-time">{shown.time}</span>}</>:<>{last&&!has?'':shown[column]||(column==='amount'?'Amount?':problems.includes(column)?column==='category'?'Category?':'Date?':'')}{column==='date'&&shown.time&&<><i className="ex-comma">, </i><span className="ex-time">{shown.time}</span></>}</>}</span>}</td>)}
   <td role="cell" className="ex-c-tool">{mark&&<span className="ex-mark" key={mark} data-mark={mark} title={mark==='kept'?'Waiting to send':undefined}>{mark==='saved'?'✓':mark==='kept'?<Clock/>:'…'}<span className="ex-sr">{mark==='saved'?'Saved':mark==='kept'?'Waiting to send':'Not saved yet'}</span></span>}
    {(saved||has)&&(active?<><button type="button" className="ex-done" aria-label={'Done with '+called} onClick={()=>actions.done(id)}>Done</button><button type="button" id={at('delete',id)} className="ex-bin" aria-label={'Delete '+called} onKeyDown={event=>{if(event.key==='Tab')actions.key(event,id,null);}} onClick={()=>actions.remove(id)}>Delete</button></>
     :<button type="button" id={at('open',id)} className="ex-edit" aria-label={'Edit '+called} onClick={()=>actions.go(id,'amount')}>Edit</button>)}</td></tr>
@@ -94,28 +97,32 @@ const Row=memo(({id,saved,start,active,last,mark,cells,from,units,locked,bills,e
    {bill!==null&&<><span>This looks like a bill you already marked paid: {bill}. </span><button type="button" onClick={()=>actions.anyway(id)}>Save anyway</button></>}</td></tr>}</>;
 });
 
-// What each column holds at its widest: the month as it is saved, and the words above it.
-function widthsOf(room:number,cells:readonly Cell[],entries:readonly Expense[],categories:readonly ExpenseCategory[],lists:ExpenseLists,frame:HTMLElement,editing:boolean){
+const DayRow=({day:{date,open,count,sum},span,toggle}:{day:Day;span:number;toggle:(date:string)=>void})=><tr role="row" className="ex-fold"><td role="cell" colSpan={span}><button type="button" aria-expanded={open} onClick={()=>toggle(date)}><Chevron/><span><b>{dayMonth(date)}</b>{[expenseCount(count),(sum.spent>0||sum.aside===0)&&rupees(sum.spent),sum.aside>0&&rupees(sum.aside)+' put aside'].filter(Boolean).map(part=>' · '+part).join('')}</span></button></td></tr>;
+
+// What each column holds at its widest: the month as it is saved, its total, and the words above it.
+function widthsOf(room:number,cells:readonly Cell[],entries:readonly Expense[],categories:readonly ExpenseCategory[],lists:ExpenseLists,frame:HTMLElement,editing:boolean,daily:boolean){
  const {fontSize,fontFamily}=getComputedStyle(frame.querySelector('table')!),width=ruler(fontSize+' '+fontFamily),bold=ruler('650 '+fontSize+' '+fontFamily);
- const text:Readonly<Record<Cell,(e:Expense)=>string>>={date:e=>dayMonth(e.date)+(e.time&&', '+clockText(e.time)),amount:e=>rupees(e.paise),what:e=>e.what,quantity:quantityText,place:e=>e.place,category:e=>categoryName(categories,e.category),type:e=>TYPES[e.type],method:e=>methodName(lists,e.method),payer:e=>payerName(lists,e.payer),note:e=>e.note};
- const extra:Readonly<Partial<Record<Cell,number>>>={category:19};
+ const text:Readonly<Record<Cell,(e:Expense)=>string>>={date:e=>daily?clockText(e.time):whenText(e),amount:e=>rupees(e.paise),what:e=>e.what,quantity:quantityText,place:e=>e.place,category:e=>categoryName(categories,e.category),type:e=>TYPES[e.type],method:e=>methodName(lists,e.method),payer:e=>payerName(lists,e.payer),note:e=>e.note};
+ const extra:Readonly<Partial<Record<Cell,number>>>={category:19},total=bold(rupees(sums(entries).spent));
  const widest=(cell:Cell,part:(typed:string)=>number)=>entries.reduce((most,e)=>Math.max(most,part(text[cell](e))),0);
- return columnWidths(room,cells,cell=>Math.max(widest(cell,cell==='amount'?bold:width),width(COLUMN_NAMES[cell])*.9)+(extra[cell]??0),cell=>widest(cell,typed=>typed.split(' ').reduce((most,word)=>Math.max(most,width(word)),0)),editing);
+ return columnWidths(room,cells,cell=>Math.max(widest(cell,cell==='amount'?bold:width),width(COLUMN_NAMES[cell])*.9,cell==='amount'?total:0)+(extra[cell]??0),cell=>widest(cell,typed=>typed.split(' ').reduce((most,word)=>Math.max(most,width(word)),0)),editing);
 }
 const ORDERS:readonly Readonly<{name:string;sorting:Sorting}>[]=[{name:'Oldest first',sorting:byDate},{name:'Newest first',sorting:{by:'date',down:true}},{name:'Largest first',sorting:{by:'amount',down:true}},{name:'By what',sorting:{by:'what',down:false}},{name:'By place',sorting:{by:'place',down:false}},{name:'By category',sorting:{by:'category',down:false}},{name:'By type',sorting:{by:'type',down:false}},{name:'By payment',sorting:{by:'method',down:false}},{name:'By who paid',sorting:{by:'payer',down:false}},{name:'By note',sorting:{by:'note',down:false}}];
 export function ExpenseTable({expenses,state,today,bills}:{expenses:ExpensesClient;state:ExpensesState;today:string;bills:BillsDocument|null}){
  const {month,here,before,categories,lists,waiting,saved}=state,entries=here!.entries,{drafts}=expenses;
- const [filter,setFilter]=useState<Filter>(noFilter),[sorting,setSorting]=useState<Sorting>(byDate),[most,setMost]=useState<number>(SHOWN),[active,setActive]=useState<Place|null>(null),[blank,setBlank]=useState(newId),[typed,setTyped]=useState<string|null>(null),[said,setSaid]=useState('');
+ const [filter,setFilter]=useState<Filter>(noFilter),[sorting,setSorting]=useState<Sorting>(byDate),[most,setMost]=useState<number>(SHOWN),[active,setActive]=useState<Place|null>(null),[blank,setBlank]=useState(newId),[typed,setTyped]=useState<string|null>(null),[said,setSaid]=useState(''),[closed,setClosed]=useState<ReadonlySet<string>>(new Set()),[changed,setChanged]=useState<string|null>(null);
  const byId=new Map(entries.map(e=>[e.id,e])),from=useMemo<Filling>(()=>({categories,lists,known:known([...before?.entries??[],...entries]),last:lastOf(entries,before?.entries??[])}),[categories,lists,before?.entries,entries]),still=useMemo<Filling>(()=>({categories,lists,known:NOTHING_KNOWN,last:null}),[categories,lists]),start=emptyRow(month,today,typed,entries,from),units=useMemo(()=>usedUnits([...before?.entries??[],...entries]),[before?.entries,entries]),startKey=JSON.stringify(start),kept=useRef(start);if(JSON.stringify(kept.current)!==startKey)kept.current=start;
  const narrowed=isFiltered(filter),hits=narrowed?entries.filter(e=>matches(e,filter,state)):entries,total=sums(hits);
  // The row in use and unfinished ones stay, whatever is looked for.
- const found=sorted(narrowed?entries.filter(e=>hits.includes(e)||e.id===active?.id||drafts.get(e.id)!==null):entries,sorting,state),oldestFirst=sorting.by==='date'&&!sorting.down;
- const fresh=state.fresh.filter(id=>id!==blank),drawn=most>=found.length?found:oldestFirst?found.slice(-most):found.slice(0,most),hidden=found.length-drawn.length,order=[...drawn.map(e=>e.id),...fresh,blank];
+ const stays=(e:Expense)=>e.id===active?.id||drafts.get(e.id)!==null,found=sorted(narrowed?entries.filter(e=>hits.includes(e)||stays(e)):entries,sorting,state),daily=isDaily(sorting),oldestFirst=daily&&!sorting.down;
+ const fresh=state.fresh.filter(id=>id!==blank),drawn=drawnOf(found,most,{end:oldestFirst,daily,needed:e=>e.id===changed||stays(e)}),hidden=found.length-drawn.length,days=daily?daysOf(drawn,hits,closed,stays):null,order=[...(days?.flatMap(day=>day.shown)??drawn).map(e=>e.id),...fresh,blank];
+ // Rows that were drawn for one change stay when the next one is made.
+ useEffect(()=>{if(drawn.length>most)setMost(drawn.length);},[drawn.length,most]);
  // Who paid is shown once somebody else can have, or has.
  const people=lists.payers.length>1||entries.some(e=>e.payer!==ME)||fresh.some(id=>drafts.get(id)?.text.payer!==ME),cells=useMemo(()=>cellsWith(people),[people]);
  const focus=useRef<string|null>(null),box=useRef<HTMLDivElement>(null),atEnd=useRef(true),naming=useRef<(()=>void)|null>(null),[room,setRoom]=useState(0);
  useLayoutEffect(()=>{const frame=box.current!,look=()=>setRoom(frame.clientWidth),seen=new ResizeObserver(look);seen.observe(frame);look();return()=>seen.disconnect();},[]);
- const widths=useMemo(()=>room?widthsOf(room,cells,entries,categories,lists,box.current!,active!==null):null,[room,cells,entries,categories,lists,active!==null]);
+ const widths=useMemo(()=>room?widthsOf(room,cells,entries,categories,lists,box.current!,active!==null,daily):null,[room,cells,entries,categories,lists,active!==null,daily]);
  // A spreadsheet is opened where the next row goes. While it stands at its end it stays there, also when a row
  // grows, so that the total never covers part of the last row.
  const measure=()=>{const frame=box.current;if(frame)atEnd.current=frame.scrollHeight-frame.clientHeight-frame.scrollTop<4;};
@@ -127,6 +134,9 @@ export function ExpenseTable({expenses,state,today,bills}:{expenses:ExpensesClie
   if(frame.scrollHeight>frame.clientHeight+1){const a=row.getBoundingClientRect(),b=frame.getBoundingClientRect();if(a.top<b.top+48)frame.scrollTop-=b.top+48-a.top;else if(a.bottom>b.bottom-52)frame.scrollTop+=a.bottom-b.bottom+52;}
   row.scrollIntoView({block:'nearest'});measure();});
  const say=(change:Change,expense:Expense)=>{if(monthOf(expense.date)!==month)showToast('This one is in '+monthYear(expense.date)+'.',{label:'Show '+monthName(expense.date),run:()=>expenses.show(monthOf(expense.date))});else if(isFiltered(filter)&&!matches(expense,filter,state))setSaid('That row is hidden by the search or a filter.');};
+ const open=(dates:readonly string[])=>setClosed(now=>dates.some(date=>now.has(date))?new Set([...now].filter(date=>!dates.includes(date))):now);
+ const toggle=(date:string)=>{atEnd.current=false;setClosed(now=>now.has(date)?new Set([...now].filter(d=>d!==date)):new Set([...now,date]));};
+ const commit=(changes:readonly Change[])=>{const problem=expenses.commit(changes);if(problem===null){open(daysReached(changes));setChanged(changes.length===1?changes[0]!.id:null);}return problem;};
  // Saves a row that is complete. One that is not stays, and says what is missing.
  function settle(id:string,asked=false):boolean{
   naming.current?.();const draft=drafts.get(id);if(!draft)return true;
@@ -135,7 +145,7 @@ export function ExpenseTable({expenses,state,today,bills}:{expenses:ExpensesClie
   if(expense&&sameExpense(expense,draft.base)){drafts.drop(id);return true;}
   const question=expense!==null&&!draft.base&&!draft.asked&&!asked&&bills!==null&&likeABill(bills,expense)!==null;
   if(expense&&!question){
-   const change={id,was:draft.base,now:expense},problem=expenses.commit([change]);
+   const change={id,was:draft.base,now:expense},problem=commit([change]);
    if(problem===null){drafts.drop(id);setSaid('');if(!draft.base)setTyped(expense.date);say(change,expense);if(id===blank)setBlank(newId());return true;}
    setSaid(problem);
   }
@@ -156,8 +166,10 @@ export function ExpenseTable({expenses,state,today,bills}:{expenses:ExpensesClie
   if(next==='done'){done(id);return;}
   const after=newId();settle(id);setBlank(after);setActive({id:after,column:next});focus.current=at(next,after);
  }
+ // Opens the day of a row that gets the focus.
+ const show=(id:string)=>{const own=expenses.state.getSnapshot().here?.entries.find(e=>e.id===id);if(own)open([own.date]);};
  // One that is not complete closes too, and says below it what is missing.
- function done(id:string){settle(id);setActive(null);focus.current=at('open',id);}
+ function done(id:string){settle(id);show(id);setActive(null);focus.current=at('open',id);}
  function paste(event:ClipboardEvent,id:string,column:Cell){
   const text=event.clipboardData.getData('text/plain');if(!isTable(text))return;event.preventDefault();
   const draft=drafts.get(id),own=byId.get(id)??null,full=own!==null||draft!==null&&isFilled(draft);
@@ -171,7 +183,7 @@ export function ExpenseTable({expenses,state,today,bills}:{expenses:ExpensesClie
    const target=i===0&&into!==null?into:newId(),base=target===id?draft?draft.base:own:null,{expense}=readRow(row,categories,target);
    if(expense&&(base||bills===null||likeABill(bills,expense)===null))changes.push({id:target,was:base,now:expense});else left.push({id:target,month,base,text:row,chosen:ALL_CHOSEN,left:true,asked:false});
   });
-  const problem=changes.length?expenses.commit(changes):null;
+  const problem=changes.length?commit(changes):null;
   if(problem!==null){setSaid(problem+' Nothing was pasted.');return;}
   for(const change of changes)drafts.drop(change.id);for(const row of left)drafts.put(row);
   const after=newId(),{date}=read.rows.at(-1)!;setBlank(after);setActive(null);if(monthOf(date)===month)setTyped(date);
@@ -179,11 +191,11 @@ export function ExpenseTable({expenses,state,today,bills}:{expenses:ExpensesClie
   // One row that went into a filled one keeps how and by whom that was paid.
   const {method,payer}=start,{unsaid}=read,rows=(n:number)=>n===1?'1 row':n+' rows',assumed=into!==null&&full?[]:[...(unsaid.method?['Paid with: '+methodName(lists,method)+' for '+rows(unsaid.method)+'.']:[]),...(unsaid.payer&&payer!==ME?['Paid by: '+payerName(lists,payer)+' for '+rows(unsaid.payer)+'.']:[])];
   setSaid([message,...assumed,...(read.noted.length?['Put in the note: '+read.noted.join(', ')+'.']:[])].join(' '));focus.current=at('open',left[0]?.id??after);
-  if(changes.length)showToast(expenseCount(changes.length)+' pasted.',{label:'Undo',run:()=>void expenses.commit(changes.map(undone))});
+  if(changes.length)showToast(expenseCount(changes.length)+' pasted.',{label:'Undo',run:()=>void commit(changes.map(undone))});
  }
  function remove(id:string){
   const draft=drafts.get(id),own=byId.get(id),place=order.indexOf(id),next=order[place+1]??order[place-1];
-  if(own){const change={id,was:own,now:null},problem=expenses.commit([change]);if(problem!==null){setSaid(problem);return;}drafts.drop(id);showToast('Deleted '+rupees(own.paise)+', '+describe(own,categories)+'.',{label:'Undo',run:()=>{const wrong=expenses.commit([undone(change)]);if(wrong)setSaid(wrong);}});}
+  if(own){const change={id,was:own,now:null},problem=commit([change]);if(problem!==null){setSaid(problem);return;}drafts.drop(id);showToast('Deleted '+rupees(own.paise)+', '+describe(own,categories)+'.',{label:'Undo',run:()=>{const wrong=commit([undone(change)]);if(wrong)setSaid(wrong);}});}
   else if(draft){drafts.drop(id);showToast('Removed the unfinished row.',{label:'Undo',run:()=>drafts.put({...draft,left:true})});}
   if(id===blank){const after=newId();setBlank(after);focus.current=at('open',after);}else if(next)focus.current=at('open',next);
   setActive(null);setSaid('');
@@ -193,7 +205,7 @@ export function ExpenseTable({expenses,state,today,bills}:{expenses:ExpensesClie
   const asked=drafts.get(id)?.text[column];if(!asked||!isUnknown(asked))return;
   const found=expenses.name(NAMED[column].list,asked.slice(1));if('problem' in found){setSaid(found.problem);return;}
   for(const other of [...entries.map(e=>e.id),...state.fresh]){const draft=drafts.get(other);if(draft?.text[column]!==asked)continue;drafts.put({...draft,text:{...draft.text,[column]:found.id}});if(other!==active?.id)settle(other);}
-  if(active?.id===id)done(id);else focus.current=at('open',id);
+  if(active?.id===id)done(id);else{show(id);focus.current=at('open',id);}
  }
  const latest=useRef({go,key,settle,paste,done,remove,add});latest.current={go,key,settle,paste,done,remove,add};
  const [actions]=useState<Actions>(()=>({
@@ -201,9 +213,9 @@ export function ExpenseTable({expenses,state,today,bills}:{expenses:ExpensesClie
   // Later, so that a click that takes the focus away still lands before anything moves under the pointer.
   away:id=>{const done=()=>setTimeout(()=>{if(document.getElementById(at('amount',id))?.closest('tr')?.contains(document.activeElement))return;latest.current.settle(id);if(document.hasFocus())setActive(now=>now?.id===id?null:now);});if(document.documentElement.matches(':active'))addEventListener('mouseup',done,{once:true});else done();}
  }));
- useEffect(()=>{setActive(null);setMost(SHOWN());setFilter(noFilter);setTyped(null);setSaid('');setBlank(newId());},[month]);
+ useEffect(()=>{setActive(null);setMost(SHOWN());setFilter(noFilter);setTyped(null);setSaid('');setBlank(newId());setClosed(new Set());setChanged(null);},[month]);
  useEffect(()=>{if(!said)return;const timer=setTimeout(()=>setSaid(''),12000);return()=>clearTimeout(timer);},[said]);
- const row=(id:string,own:Expense|null)=><Row key={id} id={id} saved={own} start={own?NO_TEXT:kept.current} active={active?.id===id} last={id===blank} cells={cells} from={active?.id===id?from:still} units={units} locked={state.settingsLocked} mark={waiting.has(id)?state.saving.phase==='kept'?'kept':'waiting':saved.has(id)&&own?'saved':null} bills={bills} expenses={expenses} actions={actions}/>;
+ const row=(id:string,own:Expense|null)=><Row key={id} id={id} daily={daily&&own!==null} saved={own} start={own?NO_TEXT:kept.current} active={active?.id===id} last={id===blank} cells={cells} from={active?.id===id?from:still} units={units} locked={state.settingsLocked} mark={waiting.has(id)?state.saving.phase==='kept'?'kept':'waiting':saved.has(id)&&own?'saved':null} bills={bills} expenses={expenses} actions={actions}/>;
  const change=(part:Partial<Filter>)=>{setFilter({...filter,...part});setSaid('');},orderAt=ORDERS.findIndex(({sorting:s})=>s.by===sorting.by&&s.down===sorting.down);
  const used=new Set(entries.flatMap(e=>[e.category,e.method,e.payer])),offer=(list:readonly ListEntry[])=>list.filter(e=>!e.hidden||used.has(e.id)).map(e=><option key={e.id} value={e.id}>{e.name}</option>),orders=ORDERS.filter(({sorting:s})=>people||s.by!=='payer'),more=hidden>0&&<button type="button" className="ex-earlier" onClick={()=>{atEnd.current=false;setMost(Infinity);}}>Show {hidden.toLocaleString('en-IN')} {oldestFirst?'earlier':'more'}</button>;
  return <div className="lib-panel ex-sheet"><div className="ex-head"><div className="ex-title"><Mark name="days" colour="rose"/><h3 id="ex-sheet-title">Day by day</h3></div><span className="lib-muted">{state.saving.phase==='idle'?saved.size>0?'Saved':'':state.saving.phase==='stopped'?'Not saved yet':state.saving.phase==='kept'?'Waiting to send':'Saving…'}</span></div>
@@ -218,7 +230,7 @@ export function ExpenseTable({expenses,state,today,bills}:{expenses:ExpensesClie
   <div className="ex-box" ref={box} onScroll={measure}><table role="table" aria-labelledby="ex-sheet-title">
    {widths&&<colgroup>{cells.map(column=><col key={column} width={widths[column]}/>)}<col width={TOOL}/></colgroup>}
    <thead role="rowgroup"><tr role="row">{cells.map(column=><th key={column} role="columnheader" scope="col" className={'ex-c-'+column} aria-sort={sorting.by===column?sorting.down?'descending':'ascending':undefined}><button type="button" onClick={()=>setSorting({by:column,down:sorting.by===column&&!sorting.down})}>{COLUMN_NAMES[column]}<span aria-hidden="true">{sorting.by===column?sorting.down?' ↓':' ↑':''}</span></button></th>)}<th role="columnheader" scope="col" className="ex-c-tool"><span className="ex-sr">Edit</span></th></tr></thead>
-   <tbody role="rowgroup">{[...drawn.map(e=>row(e.id,e)),...fresh.map(id=>row(id,null)),row(blank,null)]}</tbody>
+   <tbody role="rowgroup">{[...(days?days.flatMap(day=>[<DayRow key={day.date} day={day} span={cells.length+1} toggle={toggle}/>,...day.shown.map(e=>row(e.id,e))]):drawn.map(e=>row(e.id,e))),...fresh.map(id=>row(id,null)),row(blank,null)]}</tbody>
    <tfoot role="rowgroup"><tr role="row"><th role="rowheader" scope="row">{narrowed?'Found':'Total'}</th><td role="cell" className="ex-c-amount">{rupees(total.spent)}</td><td role="cell" colSpan={cells.length-1}>{expenseCount(hits.length)}{total.aside>0&&', and '+rupees(total.aside)+' put aside'}</td></tr></tfoot></table></div>{!oldestFirst&&more}
   <p className="lib-muted ex-keys">Edit opens a row, and Delete is in there. Tab goes to the next cell, Esc puts a cell back, and Enter saves the row. In “Add a row”, Enter also starts the next one, and rows copied from Excel or Google Sheets can be pasted there, with the day first in dates.</p></div>;
 }
