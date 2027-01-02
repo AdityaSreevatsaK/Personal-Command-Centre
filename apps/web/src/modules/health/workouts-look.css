@@ -141,6 +141,8 @@
 .pcc-workspace .workouts .wk-card-part button.wk-instead{grid-column:1/-1;justify-self:start;min-height:44px;margin-block:0 -8px;padding:0;border-color:transparent;color:var(--wk-accent);text-align:start}
 .wk-card .wk-care{border:0;border-radius:18px;background:#ffd9a8;color:#4a2600}
 @container (max-width:339.98px){.wk-card .wk-dos{gap:6px}.pcc-workspace .workouts .wk-card-part button.wk-do{width:48px;min-height:48px}}
+/* A rest day names the next workout, too long a line to stand beside the button on a small phone. */
+@container (max-width:319.98px){.wk-card-part:has(p[data-kind=rest])>.wk-dos{grid-column:1/-1;margin-top:6px}}
 @container (min-width:380px){.pcc-workspace .workouts .wk-card-part{column-gap:14px;padding:16px}.wellness .wk-card-words h4{font-size:22px}}
 @container (min-width:600px){.wk-card-parts{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.pcc-workspace .workouts .wk-card-part{padding:20px 22px;border-radius:20px}.wk-card-part:only-child{grid-column:1/-1}}
 @container (min-width:820px){.wellness .wk-card-words h4{font-size:26px}}

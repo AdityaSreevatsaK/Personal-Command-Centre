@@ -761,7 +761,7 @@ test('productivity dispatch performs one fresh status check per batch row, none 
  await a.rejects(one('/api/v1/tasks',post));a.equal(checks,2);a.equal(writes,5);
 });
 
-const {classifyDeadline,projectDailyPriorities,DAILY_PRIORITIES_PATH}=require('../.build/packages/shared-core/daily-overview');
+const {classifyDeadline,decodeDailyPriorities,projectDailyPriorities,DAILY_PRIORITIES_PATH}=require('../.build/packages/shared-core/daily-overview');
 test('daily priorities projection uses exact IST boundaries, complete bounded counts and actual goal deadlines',()=>{
  const now=Date.parse('2026-12-21T12:00:00.000Z'),instant=ms=>new Date(ms).toISOString(),day=86400000;
  const item=(id,delta,extra={})=>({id,kind:'task',title:'Synthetic '+id,due:delta===null?null:instant(now+delta),priority:'normal',status:'open',deleted:false,milestones:[],...extra});
@@ -771,6 +771,9 @@ test('daily priorities projection uses exact IST boundaries, complete bounded co
  const rows=[item('past',-1),item('today',1),item('future',day),item('complete',-1,{status:'complete'}),item('deleted',-1,{deleted:true}),item('undated',null),item('later',8*day),item('goal',day,{kind:'goal',milestones:[{id:'a',title:'Done',done:true},{id:'b',title:'Next',done:false},{id:'c',title:'Later',done:false}]})];
  const x=projectDailyPriorities(rows,now);a.deepEqual([x.overdue.total,x.today.total,x.upcoming.total],[1,1,2]);a.deepEqual(x.milestones.items,[{goalId:'goal',goalTitle:'Synthetic goal',goalDue:instant(now+day),milestoneId:'b',title:'Next',remaining:2}]);
  const full=projectDailyPriorities(Array.from({length:400},(_,i)=>item('r'+i,-day,{kind:i<200?'task':'goal'})),now);a.equal(full.overdue.total,400);a.equal(full.overdue.items.length,4);
+ // Goals and tasks with a checklist name their first step, and no more steps than an open page of an earlier release accepts.
+ const steps=projectDailyPriorities(Array.from({length:400},(_,i)=>item('r'+i,-1-i,{revision:1,kind:i%2?'goal':'task',milestones:[{id:'a',title:'Step',done:false}]})),now,3);
+ a.deepEqual([steps.milestones.total,steps.milestones.items[0].goalId,steps.milestones.items[1].goalId],[200,'r399','r398']);a.deepEqual(decodeDailyPriorities(JSON.parse(JSON.stringify(steps))),steps);
  a.throws(()=>projectDailyPriorities(Array.from({length:401},(_,i)=>item('r'+i,1)),now));a.throws(()=>projectDailyPriorities([],NaN));
 });
 test('signed Pages daily priorities uses current persistent records, not a write or independent provider',async t=>{
@@ -792,7 +795,7 @@ test('signed Pages daily priorities uses current persistent records, not a write
  a.notEqual((await f.req(DAILY_PRIORITIES_PATH,'POST',{...h,Origin:site,'X-CSRF-Token':csrf})).status,200);
  const t1=(await client.list('task',null,signal)).items.find(x=>x.id===task.id);await client.change(t1,{op:'complete'});a.equal((await read()).overdue.total,0);
  // A page asks for the form it can read; without the header the first is unchanged.
- const {decodeDailyPriorities,DAILY_PRIORITIES_FORM}=require('../.build/packages/shared-core/daily-overview'),form=(await (await f.req(DAILY_PRIORITIES_PATH,'GET',{...h,[DAILY_PRIORITIES_FORM]:'2'})).json()).data;
+ const {DAILY_PRIORITIES_FORM}=require('../.build/packages/shared-core/daily-overview'),form=(await (await f.req(DAILY_PRIORITIES_PATH,'GET',{...h,[DAILY_PRIORITIES_FORM]:'2'})).json()).data;
  a.equal((await read()).mode,'daily-priorities-v1');a.deepEqual(decodeDailyPriorities(form),form);a.deepEqual([form.done.total,form.done.items[0].id,form.done.items[0].revision],[1,task.id,2]);
  const whole=(await (await f.req(DAILY_PRIORITIES_PATH,'GET',{...h,[DAILY_PRIORITIES_FORM]:'3'})).json()).data;a.deepEqual(whole,{...form,mode:'daily-priorities-v3',observedAt:whole.observedAt});
  // Bounded D1 round trips for a full first page of both kinds, within the client timeout.

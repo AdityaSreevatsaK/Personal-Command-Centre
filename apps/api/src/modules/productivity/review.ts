@@ -18,7 +18,7 @@ export async function loadWorkloadReview(reader:Reader,days:7|30,signal:AbortSig
    const p=await reader.list(kind,cursor,signal);
    if(signal.aborted||!p||!Array.isArray(p.items)||p.items.length>25||!(p.nextCursor===null||(typeof p.nextCursor==='string'&&/^[A-Za-z0-9_-]{1,128}\.[a-f0-9]{64}$/.test(p.nextCursor))))throw Error('REVIEW_UNAVAILABLE');
    for(const r of p.items){
-    if(!r||r.kind!==kind||!opaque(r.id)||r.id<=previous||!Number.isSafeInteger(r.revision)||r.revision<1||(r.status!=='open'&&r.status!=='complete')||(r.priority!=='high'&&r.priority!=='normal'&&r.priority!=='low')||!(r.due===null||instant(r.due))||!Array.isArray(r.milestones)||r.milestones.length>50||(kind==='task'&&r.milestones.length!==0))throw Error('REVIEW_UNAVAILABLE');
+    if(!r||r.kind!==kind||!opaque(r.id)||r.id<=previous||!Number.isSafeInteger(r.revision)||r.revision<1||(r.status!=='open'&&r.status!=='complete')||(r.priority!=='high'&&r.priority!=='normal'&&r.priority!=='low')||!(r.due===null||instant(r.due))||!Array.isArray(r.milestones)||r.milestones.length>50)throw Error('REVIEW_UNAVAILABLE');
     previous=r.id;const mids=new Set<string>();
     for(const m of r.milestones){if(!m||!opaque(m.id)||mids.has(m.id)||typeof m.done!=='boolean')throw Error('REVIEW_UNAVAILABLE');mids.add(m.id);total++;if(m.done)complete++;}
     if(r.status==='complete'){counts.complete++;continue;}

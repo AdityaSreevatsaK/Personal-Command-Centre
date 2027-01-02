@@ -60,7 +60,7 @@ function validItem(r:Item):boolean {
     &&(r.category===null||boundedText(r.category,64))&&['open','complete'].includes(r.status)
     &&typeof r.deleted==='boolean'&&integer(r.revision)&&isUtcInstant(r.createdAt)&&isUtcInstant(r.updatedAt)&&r.createdAt<=r.updatedAt
     &&(r.generation===null||integer(r.generation,0))&&Array.isArray(r.milestones)&&r.milestones.length<=50
-    &&(r.kind==='goal'||r.milestones.length===0)&&r.milestones.every(m=>exact(m,['id','title','done'])&&opaque(m.id)&&boundedText(m.title,200)&&typeof m.done==='boolean')
+    &&r.milestones.every(m=>exact(m,['id','title','done'])&&opaque(m.id)&&boundedText(m.title,200)&&typeof m.done==='boolean')
     &&new Set(r.milestones.map(m=>m.id)).size===r.milestones.length;
 }
 function identityFor(item:Item,recipientScope:string,generation:number){
