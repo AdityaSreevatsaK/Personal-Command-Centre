@@ -1,4 +1,4 @@
-import {expenseContent,fitsId,isExpensesId,ME,type ExpensesItem} from '../../../../packages/shared-core/expenses';
+import {expenseContent,fitsId,isExpensesId,ME,type ExpensesItem,type MonthShape} from '../../../../packages/shared-core/expenses';
 import {isWriteKey} from '../../../../packages/shared-core/private-library';
 import {isMove,monthContent,monthOf,sameExpense,type Change,type Expense,type NewName} from '../modules/expenses/expenses-model';
 // The changes to expenses that wait until the server has them, and what each event makes of that list. A month is one
@@ -30,30 +30,33 @@ export const finished=(done:Queue):QueueStep=>queue=>queue.flatMap(c=>!done.some
 const record=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const whole=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0;
 // As it lies on the device, among the changes to outings. n: its place in the order in which they were made.
-// v: 2 when the expense, or an earlier change of it that waits, needs the second shape of a month. A release that knows
-// only the first would leave out what, who paid and the method when it sends the change. So it must not take it: it reads
-// only v 1, and it removes at a sign-out what has the profile of the person, so the second has a mark on that.
-type Spending=Readonly<{v:1|2;kind:'expense';id:string;profile:string;n:number;change:Readonly<{id:string;was:Expense|null;now:Expense|null}>;tried:Tried|null}>;
-const SECOND='+2',markOf=(profile:string,v:1|2)=>v===2?profile+SECOND:profile;
-export const isOf=(x:Readonly<Record<string,unknown>>,profile:string)=>x.profile===profile||x.profile===profile+SECOND;
-// What the release before has saved says nothing of these two.
-const complete=<T extends Expense|null>(e:T):T=>e&&{...e,what:e.what??'',payer:e.payer??ME};
-const shapeOf=(x:unknown,id:unknown):1|2|null=>{
+// v: the shape of a month that the expense, or an earlier change of it that waits, needs. A release that knows only an
+// earlier shape would leave out what is new, such as the quantity, when it sends the change. So it must not take it: it
+// reads only the shapes it knows, and it removes at a sign-out what has the profile of the person, so a later shape has a
+// mark on that.
+type Spending=Readonly<{v:MonthShape;kind:'expense';id:string;profile:string;n:number;change:Readonly<{id:string;was:Expense|null;now:Expense|null}>;tried:Tried|null}>;
+const markOf=(profile:string,v:MonthShape)=>v===1?profile:profile+'+'+v;
+export const isOf=(x:Readonly<Record<string,unknown>>,profile:string)=>([1,2,3] as const).some(v=>x.profile===markOf(profile,v));
+// What an earlier release has saved says nothing of these.
+const complete=<T extends Expense|null>(e:T):T=>e&&{...e,what:e.what??'',quantity:e.quantity??null,unit:e.unit??'',payer:e.payer??ME};
+const shapeOf=(x:unknown,id:unknown):MonthShape|null=>{
  if(x===null)return 1;if(!record(x)||x.id!==id||typeof x.date!=='string')return null;
  try{const content=monthContent(monthOf(x.date),[complete(x as Expense)]);return expenseContent(content)&&content.v;}catch{return null;}
 };
 // Anything else, such as one that a later release has saved, is not counted or sent. It is left where it is.
-export const isSpending=(x:unknown,profile?:string):x is Spending=>record(x)&&(x.v===1||x.v===2)&&x.kind==='expense'&&isWriteKey(x.id)&&typeof x.profile==='string'&&(profile===undefined||x.profile===markOf(profile,x.v))&&whole(x.n)
+export const isSpending=(x:unknown,profile?:string):x is Spending=>record(x)&&(x.v===1||x.v===2||x.v===3)&&x.kind==='expense'&&isWriteKey(x.id)&&typeof x.profile==='string'&&(profile===undefined||x.profile===markOf(profile,x.v))&&whole(x.n)
  &&record(x.change)&&typeof x.change.id==='string'&&(x.change.was!==null||x.change.now!==null)&&shapeOf(x.change.was,x.change.id)!==null&&shapeOf(x.change.now,x.change.id)!==null
  &&(x.tried===null||record(x.tried)&&isWriteKey(x.tried.key)&&whole(x.tried.base));
 // The list of one person as it lies there, and what has to be written for the next one.
 export function queueOn(raw:readonly unknown[],profile:string){
  const there=raw.filter(x=>isSpending(x,profile)).sort((a,b)=>a.n-b.n),queue:Queue=there.map(({id:key,change,tried})=>({id:change.id,was:complete(change.was),now:complete(change.now),key,tried})),places=new Map(there.map(({id,n})=>[id,n]));
  return {queue,to(next:Queue):Readonly<{put:readonly (readonly ['waiting',Spending])[];drop:readonly (readonly ['waiting',string])[];more:boolean}>{
-  const put:(readonly ['waiting',Spending])[]=[],second=new Set(there.flatMap(x=>x.v===2&&next.some(c=>c.key===x.id)?[x.change.id]:[]));let last=-1;
+  const put:(readonly ['waiting',Spending])[]=[],needs=new Map<string,MonthShape>();let last=-1;
+  const shaped=(id:string,...shapes:readonly (MonthShape|null|undefined)[])=>{const v=Math.max(needs.get(id)??1,...shapes.map(s=>s??1)) as MonthShape;needs.set(id,v);return v;};
+  for(const x of there)if(next.some(c=>c.key===x.id))shaped(x.change.id,x.v);
   for(const c of next){
    const {key,id,was,now,tried}=c,old=places.get(key),n=old!==undefined&&old>last?old:last+1,is=there.find(x=>x.id===key)?.v;last=n;
-   if(shapeOf(was,id)===2||shapeOf(now,id)===2)second.add(id);const v=second.has(id)?2:1;
+   const v=shaped(id,shapeOf(was,id),shapeOf(now,id));
    if(n!==old||is!==v||!queue.includes(c))put.push(['waiting',{v,kind:'expense',id:key,profile:markOf(profile,v),n,change:{id,was,now},tried}]);
   }
   return {put,drop:queue.filter(c=>!next.some(x=>x.key===c.key)).map(c=>['waiting',c.key] as const),more:next.some(c=>!places.has(c.key))};

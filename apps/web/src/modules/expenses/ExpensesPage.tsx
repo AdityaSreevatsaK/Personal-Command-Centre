@@ -14,7 +14,7 @@ import {Clock,Mark,type MarkName} from './ExpenseMark';
 import {ExpenseSettings} from './ExpenseSettings';
 import {savedText} from '../outings/outings-model';
 import {ExpenseTable} from './ExpenseTable';
-import {billsPaid,categoryName,methodName,monthContent,monthName,monthOf,monthYear,payerName,sameExpense,shiftMonth,summary,TYPE_COLOURS,TYPES,whenText,type Expense,type Summary} from './expenses-model';
+import {billsPaid,categoryName,methodName,monthContent,monthName,monthOf,monthYear,payerName,quantityText,sameExpense,shiftMonth,summary,TYPE_COLOURS,TYPES,whenText,type Expense,type Summary} from './expenses-model';
 import '../library/library.css';
 import './expenses.css';
 const ordinal=(n:number)=>n+(n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]??'th');
@@ -52,7 +52,7 @@ function ByCategory({sum,month}:{sum:Summary;month:string}){
 // Everything that needs the person: what could not be saved, and what two devices changed.
 function Notices({expenses,focus}:{expenses:ExpensesClient;focus:(id:string)=>void}){
  const {device,saving,clashes,twins,categories,lists,newNames,namesProblem,elsewhere,settingsLocked}=useSyncExternalStore(expenses.state.subscribe,expenses.state.getSnapshot);
- const words=(e:Expense|null)=>e===null?'deleted':[rupees(e.paise),e.what,e.place,categoryName(categories,e.category),TYPES[e.type],methodName(lists,e.method),lists.payers.length>1||e.payer!==ME?'paid by '+payerName(lists,e.payer):'',whenText(e),e.note].filter(Boolean).join(' · ');
+ const words=(e:Expense|null)=>e===null?'deleted':[rupees(e.paise),e.what,quantityText(e),e.place,categoryName(categories,e.category),TYPES[e.type],methodName(lists,e.method),lists.payers.length>1||e.payer!==ME?'paid by '+payerName(lists,e.payer):'',whenText(e),e.note].filter(Boolean).join(' · ');
  const both=({mine,there}:Clash)=><dl className="ex-both"><div><dt>Yours</dt><dd>{words(mine)}</dd></div><div><dt>On the other device</dt><dd>{there===null?'gone from its month':words(there)}</dd></div></dl>;
  return <div className="lib-status"><div role="status">{saving.phase==='stopped'&&<div className="lib-notice"><p>{saving.text}</p><button type="button" id="ex-retry" onClick={expenses.retry}>Try again</button></div>}</div>
   {device&&saving.phase==='kept'&&<div className="lib-notice ex-kept" role="group" aria-label="Waiting on this device"><p role="status"><Clock/> <strong>{plural(device.changes,'change')} waiting to send.</strong> {device.changes===1?'It is':'They are'} kept on this device and {device.changes===1?'goes':'go'} out by {device.changes===1?'itself':'themselves'} when the connection and your sign-in are back.</p>

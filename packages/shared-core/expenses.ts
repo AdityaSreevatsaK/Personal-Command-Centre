@@ -1,4 +1,5 @@
 import {looksLikeCardNumber} from './bills';
+import {parseQuantity} from './outings';
 import {isLibraryId} from './private-library';
 // Expenses: what one saved month and the settings hold, their limits and the wire contract, shared by the
 // Worker and the browser. An amount is rupees, in whole paise.
@@ -7,7 +8,7 @@ export const expensesPath=(target:string)=>EXPENSES_PATH+'/'+target;
 // One record holds a whole month. contentBytes is that month as JSON in UTF-8: a request without the 56 bytes
 // around it. Sealed it stays under the 100,000 characters that the table allows. records: every month from
 // firstYear to lastYear, and the settings. bytes: the sealed text of one reply, so two full months fit.
-export const EXPENSE_LIMITS=Object.freeze({what:80,place:80,note:80,paise:9_999_999_999,categories:40,categoryName:40,methods:20,payers:20,places:60,whats:120,listName:40,firstYear:2000,lastYear:2099,records:1201,page:4,bytes:256*1024,requestBytes:72*1024,contentBytes:72*1024-64});
+export const EXPENSE_LIMITS=Object.freeze({what:80,unit:20,place:80,note:80,paise:9_999_999_999,categories:40,categoryName:40,methods:20,payers:20,places:60,whats:120,listName:40,firstYear:2000,lastYear:2099,records:1201,page:4,bytes:256*1024,requestBytes:72*1024,contentBytes:72*1024-64});
 export const SPEND_TYPES=['need','want','saving'] as const;
 // The payment methods that the first shape of a month can hold. Any other is one of the owner's list, by its id.
 export const FIRST_METHODS=['upi','card','cash','bank'] as const;
@@ -19,13 +20,16 @@ export const COLOURS=['green','terracotta','blue','ochre','teal','purple','rose'
 export type Colour=typeof COLOURS[number];
 export type SpendType=typeof SPEND_TYPES[number];
 // place: the shop, place, app or website. It and the note can be empty. time: the time of day in India as HH:MM, or ''
-// for none. what: what it was for, or ''. payer: who paid, by the id in the owner's list. The last two stand only where
-// they say something, so a month that is nearly full has room for the second shape.
-export type ExpenseEntry=readonly [id:string,day:number,paise:number,place:string,category:string,type:SpendType,method:string,note:string,time:string,what?:string,payer?:string];
+// for none. what: what it was for, or ''. payer: who paid, by the id in the owner's list. quantity: how much or how many,
+// with a unit such as kg, or ''. The amount is always the total. The last four stand only where they say something, so a
+// month that is nearly full has room for the later shapes.
+export type ExpenseEntry=readonly [id:string,day:number,paise:number,place:string,category:string,type:SpendType,method:string,note:string,time:string,what?:string,payer?:string,quantity?:number,unit?:string];
 // v: the shape of this content. A later shape takes the next number. A release that does not know a number can't open
 // the month and leaves it alone. The second shape adds what, payer and the owner's own methods. It is used only for a
-// month that holds one of them, so that the others stay readable for the release before. entries: in the order added.
-export type ExpensesMonth=Readonly<{v:1|2;month:string;entries:readonly ExpenseEntry[]}>;
+// month that holds one of them, so that the others stay readable for the release before. The third adds the quantity and
+// its unit, in the same way. entries: in the order added.
+export type MonthShape=1|2|3;
+export type ExpensesMonth=Readonly<{v:MonthShape;month:string;entries:readonly ExpenseEntry[]}>;
 // type: what a new expense of this category starts with. limitPaise: for one month, or null. A category is hidden
 // and never deleted, because saved expenses name it by its id.
 export type ExpenseCategory=Readonly<{id:string;name:string;type:SpendType;limitPaise:number|null;hidden:boolean;colour:Colour}>;
@@ -71,17 +75,19 @@ export const isExpensesId=(id:string)=>id===SETTINGS_ID||idMonth(id)!==null;
 export const fitsId=(id:string,content:ExpenseContent)=>'month' in content?monthId(content.month)===id:id===SETTINGS_ID;
 export const contentSize=(content:ExpenseContent)=>new TextEncoder().encode(JSON.stringify(content)).length;
 
+// The numbers that can be typed, so that what is saved can always be edited and saved again.
+const isQuantity=(v:unknown):v is number=>typeof v==='number'&&parseQuantity(String(v))===v;
 // A method or a person is checked by form only: the lists lie in another record.
-function entry(v:unknown,days:number,later:boolean):ExpenseEntry|null{
- if(!Array.isArray(v)||!(v.length===9||later&&v.length===11))return null;
- const [id,day,paise,place,category,type,method,note,time,what='',payer=ME]=v as unknown[];
- if(!(shortId(id)&&whole(day,1,days)&&whole(paise,1,EXPENSE_LIMITS.paise)&&line(place,0,EXPENSE_LIMITS.place)&&shortId(category)&&one(type,SPEND_TYPES)&&(later||one(method,FIRST_METHODS))&&shortId(method)&&line(note,0,EXPENSE_LIMITS.note)&&clock(time)&&line(what,0,EXPENSE_LIMITS.what)&&shortId(payer)))return null;
- return entryOf([id,day,paise,place,category,type,method,note,time],what,payer);
+function entry(v:unknown,days:number,shape:MonthShape):ExpenseEntry|null{
+ const later=shape>1;if(!Array.isArray(v)||!(v.length===9||later&&v.length===11||shape===3&&v.length===13))return null;
+ const [id,day,paise,place,category,type,method,note,time,what='',payer=ME,quantity=null,unit='']=v as unknown[];
+ if(!(shortId(id)&&whole(day,1,days)&&whole(paise,1,EXPENSE_LIMITS.paise)&&line(place,0,EXPENSE_LIMITS.place)&&shortId(category)&&one(type,SPEND_TYPES)&&(later||one(method,FIRST_METHODS))&&shortId(method)&&line(note,0,EXPENSE_LIMITS.note)&&clock(time)&&line(what,0,EXPENSE_LIMITS.what)&&shortId(payer)&&(v.length<13||isQuantity(quantity))&&line(unit,0,EXPENSE_LIMITS.unit)))return null;
+ return entryOf([id,day,paise,place,category,type,method,note,time],what,payer,isQuantity(quantity)?quantity:null,unit);
 }
 type FirstEntry=readonly [string,number,number,string,string,SpendType,string,string,string];
-export const entryOf=(first:FirstEntry,what:string,payer:string):ExpenseEntry=>what||payer!==ME?[...first,what,payer]:first;
+export const entryOf=(first:FirstEntry,what:string,payer:string,quantity:number|null,unit:string):ExpenseEntry=>quantity!==null?[...first,what,payer,quantity,unit]:what||payer!==ME?[...first,what,payer]:first;
 const isFirst=(e:ExpenseEntry)=>e.length===9&&one(e[6],FIRST_METHODS);
-export const monthOfEntries=(month:string,entries:readonly ExpenseEntry[]):ExpensesMonth=>({v:entries.every(isFirst)?1:2,month,entries});
+export const monthOfEntries=(month:string,entries:readonly ExpenseEntry[]):ExpensesMonth=>({v:entries.every(isFirst)?1:entries.some(e=>e.length===13)?3:2,month,entries});
 const category=(v:unknown):ExpenseCategory|null=>exact(v,['id','name','type','limitPaise','hidden','colour'])&&shortId(v.id)&&line(v.name,1,EXPENSE_LIMITS.categoryName)&&one(v.type,SPEND_TYPES)&&(v.limitPaise===null||whole(v.limitPaise,1,EXPENSE_LIMITS.paise))&&typeof v.hidden==='boolean'&&one(v.colour,COLOURS)?{id:v.id,name:v.name,type:v.type,limitPaise:v.limitPaise,hidden:v.hidden,colour:v.colour}:null;
 const listEntry=(v:unknown,max:number):ListEntry|null=>exact(v,['id','name','hidden'])&&shortId(v.id)&&line(v.name,1,max)&&typeof v.hidden==='boolean'?{id:v.id,name:v.name,hidden:v.hidden}:null;
 function whatEntry(v:unknown):WhatEntry|null{
@@ -109,8 +115,8 @@ export const settingsOf=(categories:readonly ExpenseCategory[],lists:ExpenseList
 // Always rebuilt in one key order and in the first shape that holds it, so equal content has equal text.
 export function expenseContent(v:unknown):ExpenseContent|null{
  let content:ExpenseContent|null=null;
- if(exact(v,['v','month','entries'])&&(v.v===1||v.v===2)&&isMonth(v.month)&&Array.isArray(v.entries)){
-  const days=daysIn(v.month),later=v.v===2,entries=(v.entries as unknown[]).map(x=>entry(x,days,later));
+ if(exact(v,['v','month','entries'])&&(v.v===1||v.v===2||v.v===3)&&isMonth(v.month)&&Array.isArray(v.entries)){
+  const days=daysIn(v.month),shape=v.v,entries=(v.entries as unknown[]).map(x=>entry(x,days,shape));
   if(entries.every((x):x is ExpenseEntry=>x!==null)&&distinct(entries.map(([id])=>id)))content=monthOfEntries(v.month,entries);
  }else if((exact(v,['v','categories'])&&v.v===1||exact(v,['v','categories','lists'])&&v.v===2)&&Array.isArray(v.categories)&&v.categories.length>0&&v.categories.length<=EXPENSE_LIMITS.categories){
   const categories=(v.categories as unknown[]).map(category),lists=v.v===1?START_LISTS:listsOf(v.lists);
@@ -120,14 +126,14 @@ export function expenseContent(v:unknown):ExpenseContent|null{
 }
 // Checked on every write but never on a read, so a stricter rule cannot hide saved expenses.
 export function holdsCardNumber(content:ExpenseContent):boolean{
- const texts='month' in content?content.entries.flatMap(([,,,place,,,,note,,what=''])=>[place,note,what]):[...content.categories,...content.v===2?[content.lists.methods,content.lists.payers,content.lists.places,content.lists.whats].flat():[]].map(({name})=>name);
+ const texts='month' in content?content.entries.flatMap(([,,,place,,,,note,,what='',,,unit=''])=>[place,note,what,unit]):[...content.categories,...content.v===2?[content.lists.methods,content.lists.payers,content.lists.places,content.lists.whats].flat():[]].map(({name})=>name);
  return texts.some(looksLikeCardNumber);
 }
 export function decodeExpensesStamp(v:unknown):Readonly<{id:string;revision:number}>|null{
  return exact(v,['id','revision'])&&isLibraryId(v.id)&&whole(v.revision,1,Number.MAX_SAFE_INTEGER)?{id:v.id,revision:v.revision}:null;
 }
 // Saved by a later release, which an open page of this one meets when the site was updated meanwhile.
-const isLater=(x:unknown)=>x!==null&&typeof x==='object'&&typeof (x as {v?:unknown}).v==='number'&&(x as {v:number}).v>2;
+const isLater=(x:unknown)=>x!==null&&typeof x==='object'&&typeof (x as {v?:unknown}).v==='number'&&(x as {v:number}).v>3;
 // Only for a range that one reply holds, so a reply that has to go on is refused.
 export function decodeExpensesPage(v:unknown,after:string,until:string):ExpensesPage|null{
  if(exact(v,['available'])&&v.available===false)return {available:false};
