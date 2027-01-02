@@ -3,7 +3,7 @@ import {climbedBetween,mondayOf,plannedOn,summariseWeek,type StairDay} from '../
 import {isExtra} from '../../../../api/src/modules/health/workout-daily';
 import {addDays} from './wellness-series';
 import {sessionLine,stageText} from './workout-lines';
-import {dueToday,movedText} from './workout-missed';
+import {dueOn,movedText} from './workout-missed';
 import {dayMonth,DAYS,dayStatus,discomfortBetween,discomfortText,climbsText,doneText,longDate,shortDate,STATUS,stepCount} from './workout-model';
 import {ArrowButton,DayMark,type WorkoutsData} from './WorkoutParts';
 import {Chooser,type OpenActions} from './WorkoutsToday';
@@ -15,7 +15,7 @@ export function WorkoutsWeek({data,stairs,from,failed,older,start,see}:Pick<Open
  const discomfort=discomfortBetween(sessions,week.from,week.to),figure=(label:string,value:string,detail='')=><div className="wk-figure"><dt>{label}</dt><dd>{value}{detail&&<small>{detail}</small>}</dd></div>;
  return <><section className="wellness-panel" aria-label="Week"><div className="wk-week-nav"><ArrowButton to="before" label="Week before" onClick={()=>move(1)}/><h3 role="status">{back===0?'This week':back===1?'Last week':'Week of '+dayMonth(monday)}<small>{dayMonth(week.from)} to {dayMonth(week.to)}{stage&&<><br/>{stage}</>}</small></h3><ArrowButton to="after" label="Week after" disabled={back===0} onClick={()=>move(-1)}/></div>
   {!read?!failed&&<p className="wellness-hint" role="status">Loading this week…</p>:<ol className="wk-plain wk-week">{DAYS.map((name,i)=>{
-   const date=addDays(monday,i),held=sessions.filter(x=>x.data.date===date),beside=held.filter(x=>isExtra(extras,plan,x.data)),own=held.filter(x=>!beside.includes(x)),climbed=climbedBetween({plan,sessions,stairs},date,date),status=dayStatus(plan,sessions,date,today,extras),planned=plannedOn(plan,date),{template:due,moved}=date===today?dueToday(data):{template:null,moved:null};
+   const date=addDays(monday,i),held=sessions.filter(x=>x.data.date===date),beside=held.filter(x=>isExtra(extras,plan,x.data)),own=held.filter(x=>!beside.includes(x)),climbed=climbedBetween({plan,sessions,stairs},date,date),status=dayStatus(plan,sessions,date,today,extras),planned=plannedOn(plan,date),{template:due,moved}=dueOn(data,date);
    return <li key={date} data-today={date===today||undefined}><DayMark letter={name[0]!} kind={STATUS[status][1]}/><div className="wk-week-day"><small>{shortDate(date)}<span className="wellness-hidden">{date===today&&', today'}: {STATUS[status][0]}</span></small>
      {own.map(({id,data:session})=><p key={id}><strong>{session.name}</strong><span>{sessionLine(session)}</span></p>)}{!own.length&&(!beside.length||planned?.kind==='workout'||planned?.kind==='rest')&&<p data-quiet={planned?.kind!=='workout'||date<today||undefined}><strong>{moved&&due?due.name:planned?.kind==='workout'?planned.name:planned?.kind==='rest'?'Recovery':date<today?'Nothing recorded':'Nothing planned'}</strong>{moved&&<span>{movedText(moved)}</span>}</p>}
      {beside.map(({id,data:session})=><p key={id}><strong>{session.name}</strong><span>Every day · {sessionLine(session)}</span></p>)}

@@ -14,7 +14,7 @@ import {useReading,useSeenAgain} from './use-reading';
 import {addDays} from './wellness-series';
 import {bodyOn,kcalText,workoutKcal} from './workout-energy';
 import {minutesOf,sessionChips,shortSets} from './workout-lines';
-import {insteadText,movedText} from './workout-missed';
+import {dueOn,insteadText,movedText} from './workout-missed';
 import {completeSession,longDate,sessionStatus,startSession,STATUS,type Mark as MarkName} from './workout-model';
 import {keepSpace,lineHeight} from './workout-card-space';
 import {otherDay,tileParts,type OpenPart,type TilePart} from './workout-tile';
@@ -29,8 +29,11 @@ type Acts=Readonly<{starting:boolean;start:(template:Template)=>Promise<void>;re
 // `days` and `heightMm` are what Wellness knows of the person, for the calories of a planned workout.
 // `corner` is the top right of Wellness, where the way to an empty Workouts page stands instead of a card.
 type Props={days:readonly WellnessDay[]|null;heightMm:number|null;workouts:WorkoutsClient;profileId:string;version:number;attempt:number;ready:boolean;space:ReactNode;corner:HTMLElement|null;href:(tab?:WorkoutView)=>string};
-function nextPlanned({plan,today}:WorkoutsData):string{
- for(let days=1;days<8;days++){const date=addDays(today,days),planned=plannedOn(plan,date);if(planned?.kind==='workout')return planned.name+' '+(days===1?'tomorrow':'on '+longDate(date).split(' ')[0]);}
+function nextPlanned(data:WorkoutsData):string{
+ const {plan,today}=data;
+ for(let days=1;days<8;days++){const date=addDays(today,days),planned=plannedOn(plan,date);if(planned?.kind!=='workout')continue;
+  const {template,moved}=dueOn(data,date);return (moved&&template?template.name:planned.name)+' '+(days===1?'tomorrow':'on '+longDate(date).split(' ')[0])+(moved?', '+movedText(moved).replace('Moved','moved'):'');
+ }
  return '';
 }
 // The workout that the week plans. Null without a plan, unless something was logged today: one small line is enough then.

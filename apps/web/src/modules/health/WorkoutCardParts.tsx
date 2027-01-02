@@ -12,8 +12,9 @@ import {extraFacts,type FoundPart,type OpenPart,type OtherCard} from './workout-
 import {markLabel,useMarking,type Marking} from './WorkoutMarking';
 import {DoButton,Shape,type WorkoutsData} from './WorkoutParts';
 type Shown=Readonly<{kind:MarkName;facts:readonly string[];buttons:ReactNode;news?:string}>;
-// Each fact stays in one piece, so that a line breaks between two of them.
-const line=(facts:readonly string[])=>facts.map(fact=>fact.replaceAll(' ','\u00a0')).join(' · ');
+// Each fact stays in one piece, so that a line breaks between two of them. Only one too long for a phone, such as the next
+// workout with its name, may break, or it would run under the button.
+const line=(facts:readonly string[])=>facts.map(fact=>fact.length>20?fact:fact.replaceAll(' ','\u00a0')).join(' · ');
 // A name and a sign of its own for each of the two, so that they are told apart without their colours.
 const KINDS={home:'Home workout',daily:'Every day'} as const;
 const SIGNS={home:'M4 11.2 12 4.5l8 6.7M6.2 9.6V19h11.6V9.6M10 19v-5h4v5',daily:'M5 11.5a7 7 0 0 1 12.2-4.2L19 9M19 5v4h-4M19 12.5a7 7 0 0 1-12.2 4.2L5 15M5 19v-4h4'} as const;
