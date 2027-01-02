@@ -35,6 +35,8 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
  // Raising the authority epoch ends every remembered browser along with every session.
  const authority=(epoch:string)=>`EXISTS(SELECT 1 FROM auth_owner_authority a WHERE a.owner=? AND a.issuer=? AND a.subject=? AND a.epoch=${epoch} AND a.active=1 AND a.reconciled=1)`;
  const authorityArgs=[owner,issuer,subject] as const;
+ // Why the computer `b` has ended, or null while its link or its access can still be used.
+ const endedReason=`CASE WHEN b.cancelled_at IS NOT NULL THEN b.cancel_reason WHEN b.link_hash IS NOT NULL AND b.link_expires_at<=${DB_NOW} THEN 'unused' WHEN b.expires_at<=${DB_NOW} OR NOT ${authority('b.epoch')} THEN 'expired' END`;
  const usable=`owner=? AND cancelled_at IS NULL AND expires_at>${DB_NOW}`;
  const room=(id:string)=>({sql:`(SELECT count(*) FROM auth_session WHERE owner=? AND revoked=0 AND expires_at>${DB_NOW} AND substr(session_id,1,36)=?)<?`,args:[owner,sessionPrefix(id),MAX_BROWSER_SESSIONS] as const});
  // Cancelling clears the hashes and ends the live sessions in the same transaction.
@@ -45,6 +47,17 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
  async function cancel(id:string,reason:CancelReason):Promise<boolean>{
   if(!computerId(id))return false;
   return rows((await run(cancelStatements(id,reason)))[2])[0]?.n===1;
+ }
+ // Takes an ended computer off the list. True once it is gone, also when it already was. One that
+ // ran out by time was never cancelled, so a session it opened may still be live: that ends too.
+ // The sessions come second and look for the missing row, so neither can outlive the other.
+ async function dismiss(id:string):Promise<boolean>{
+  if(!computerId(id))return false;
+  const out=await run([
+   stmt(`DELETE FROM auth_remembered_browser AS b WHERE b.id=? AND b.owner=? AND ${endedReason} IS NOT NULL`,[id,owner,...authorityArgs]),
+   stmt('UPDATE auth_session SET revoked=1 WHERE owner=? AND substr(session_id,1,36)=? AND revoked=0 AND NOT EXISTS(SELECT 1 FROM auth_remembered_browser WHERE id=? AND owner=?)',[owner,sessionPrefix(id),id,owner]),
+   stmt('SELECT count(*) AS n FROM auth_remembered_browser WHERE id=? AND owner=?',[id,owner])]);
+  return rows(out[2])[0]?.n===0;
  }
  async function held(cookie:string):Promise<Held|null>{
   const parts=cookie.split('.'),[id,value]=parts;
@@ -73,7 +86,7 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
   async ready():Promise<boolean>{const [r]=await run([stmt("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name=?",['auth_remembered_browser'])]);return rows(r)[0]?.n===1;},
   // Computers with access come first: they are few, and the limit must never hide one.
   async list():Promise<readonly Computer[]>{
-   const [r]=await run([stmt(`SELECT b.*,CASE WHEN b.cancelled_at IS NOT NULL THEN b.cancel_reason WHEN b.link_hash IS NOT NULL AND b.link_expires_at<=${DB_NOW} THEN 'unused' WHEN b.expires_at<=${DB_NOW} OR NOT ${authority('b.epoch')} THEN 'expired' END AS reason FROM auth_remembered_browser b WHERE b.owner=? AND COALESCE(b.cancelled_at,b.expires_at,b.link_expires_at)>${DB_NOW}-${KEEP_ENDED_MS} ORDER BY reason IS NOT NULL,b.created_at DESC,b.id LIMIT ${MAX_LISTED}`,[...authorityArgs,owner])]);
+   const [r]=await run([stmt(`SELECT b.*,${endedReason} AS reason FROM auth_remembered_browser b WHERE b.owner=? AND COALESCE(b.cancelled_at,b.expires_at,b.link_expires_at)>${DB_NOW}-${KEEP_ENDED_MS} ORDER BY reason IS NOT NULL,b.created_at DESC,b.id LIMIT ${MAX_LISTED}`,[...authorityArgs,owner])]);
    return Promise.all(rows(r).map(async row=>{
     const end=row.expires_at??row.link_expires_at;
     if(!computerId(row.id)||!instant(row.created_at)||!instant(end)||(row.last_used_at!==null&&!instant(row.last_used_at)))throw Error('UNAVAILABLE');
@@ -101,6 +114,7 @@ export function createRememberedBrowsers(db:AuthDatabase,key:CryptoKey,identity:
    return {state:after.recent!==1?'stale':Number(after.used)>=MAX_BROWSERS?'full':'refused'};
   },
   cancel,
+  dismiss,
   // `candidate` is a random value only this browser holds; it becomes its first secret. The
   // link works once. A second press in the same browser finds that same secret and succeeds
   // again, so a double click or a lost answer does not strand the person.

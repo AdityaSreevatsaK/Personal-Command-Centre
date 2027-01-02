@@ -1,11 +1,11 @@
-import {ACCESS_CANCEL_PATH,ACCESS_CREATE_PATH,ACCESS_PATH,decodeAccess,decodeAccessLink,type AccessLink,type AccessReply} from '../../../../../packages/shared-core/computer-access';
+import {ACCESS_CANCEL_PATH,ACCESS_CREATE_PATH,ACCESS_DISMISS_PATH,ACCESS_PATH,decodeAccess,decodeAccessLink,type AccessLink,type AccessReply} from '../../../../../packages/shared-core/computer-access';
 import {createScopedReadTransport} from '../../core/scoped-read';
 import {object,readData} from './feature-read';
 import {createStore,type Store} from './resilient-read';
 import type {SessionClient} from './session-client';
 // `link` is shown until it is put away or the page is left; it cannot be read again.
 export type AccessView=Readonly<{reply:AccessReply|null;failed:boolean;busy:boolean;link:(AccessLink&Readonly<{name:string}>)|null;notice:string}>;
-export type ComputerAccess=Store<AccessView>&Readonly<{load:(always?:boolean)=>Promise<void>;create:(name:string)=>Promise<boolean>;cancel:(id:string)=>Promise<void>;putAway:()=>void}>;
+export type ComputerAccess=Store<AccessView>&Readonly<{load:(always?:boolean)=>Promise<void>;create:(name:string)=>Promise<boolean>;cancel:(id:string)=>Promise<void>;dismiss:(id:string)=>Promise<void>;putAway:()=>void}>;
 type AccessSession=Pick<SessionClient,'verifyCurrent'|'invalidate'|'csrfFor'|'current'>;
 const TIMEOUT_MS=20000,FRESH_MS=60000;
 const UNSURE='No answer came back, so it is not clear whether that worked. Look at the list below before you try again.';
@@ -42,6 +42,8 @@ export function createComputerAccess(session:AccessSession,instanceKey:string,tr
   if(store.getSnapshot().busy)return null;
   set({busy:true,notice:''});try{return await work();}finally{await load(true);set({busy:false});}
  }
+ // The link still on the screen is put away together with its computer.
+ const linkWithout=(id:string)=>{const {reply,link}=store.getSnapshot(),target=reply?.available?reply.computers.find(computer=>computer.id===id):undefined;return link?.expiresAtMs===target?.expiresAtMs?null:link;};
  return Object.freeze({getSnapshot:store.getSnapshot,subscribe:store.subscribe,load,
   create:async(name:string)=>await change(async()=>{
    const answer=await send(ACCESS_CREATE_PATH,{name});
@@ -51,8 +53,12 @@ export function createComputerAccess(session:AccessSession,instanceKey:string,tr
    set({notice:answer.refused==='STEP_UP_REQUIRED'?'':answer.refused==='CONFLICT'?'Five computers is the most there can be. Cancel one first.':answer.refused==='INVALID_INPUT'?'Use a name of up to 40 letters.':'The link was not made. Try again.'});return false;
   })===true,
   cancel:async(id:string)=>{await change(async()=>{
-   const {reply,link}=store.getSnapshot(),target=reply?.available?reply.computers.find(computer=>computer.id===id):undefined,answer=await send(ACCESS_CANCEL_PATH,{id});
-   set(answer==='unsure'?{notice:UNSURE}:'data' in answer?{link:link?.expiresAtMs===target?.expiresAtMs?null:link,notice:'Access cancelled.'}:{notice:'That was not cancelled. Try again.'});
+   const answer=await send(ACCESS_CANCEL_PATH,{id});
+   set(answer==='unsure'?{notice:UNSURE}:'data' in answer?{link:linkWithout(id),notice:'Access cancelled.'}:{notice:'That was not cancelled. Try again.'});
+  });},
+  dismiss:async(id:string)=>{await change(async()=>{
+   const answer=await send(ACCESS_DISMISS_PATH,{id});
+   set(answer==='unsure'?{notice:UNSURE}:'data' in answer?{link:linkWithout(id),notice:'Removed from the list.'}:{notice:answer.refused==='CONFLICT'?'That computer can still be used, so it stays in the list.':'That was not removed. Try again.'});
   });},
   putAway:()=>set({link:null})
  });
