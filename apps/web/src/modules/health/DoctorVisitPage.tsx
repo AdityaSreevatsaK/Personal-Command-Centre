@@ -9,6 +9,7 @@ import type {WellnessClient} from './wellness-client';
 import {addDays,formatDay,type Own} from './wellness-series';
 import {countPages,ownRangesLine,PAGE,visitDatesError,visitMedicines,visitReport,type Piece,type Topic} from './doctor-visit';
 import {useReading} from './use-reading';
+import {defaultProfile} from './wellness-profile';
 import {Failed,Loading,WellnessUnavailable} from './WellnessPage';
 import './doctor-visit.css';
 const TOPICS:readonly Readonly<{topic:Topic;label:string}>[]=[{topic:'pressure',label:'Blood pressure'},{topic:'sugar',label:'Blood sugar'},{topic:'weight',label:'Weight'},{topic:'steps',label:'Steps'}];
@@ -68,7 +69,7 @@ function Visit({client,profileId,own,today,version,attempt,retry,saving}:{client
 }
 export function DoctorVisitPage({client}:{client:WellnessClient}){
  const {profileId,version:newest,write}=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot),version=useWhileShown(newest),today=useToday(),[attempt,setAttempt]=useState(0),retry=()=>{client.forget();setAttempt(n=>n+1);};
- const overview=useReading<WellnessOverview>(client.overview,'profiles',version,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[],selected=profiles.find(p=>p.id===profileId)??profiles[0]??null;
+ const overview=useReading<WellnessOverview>(client.overview,'profiles',version,attempt),profiles=overview.data?.state==='ready'?overview.data.profiles:[],selected=profiles.find(p=>p.id===profileId)??defaultProfile(profiles,client.person);
  if(overview.data?.state==='unavailable')return <WellnessUnavailable retry={retry}/>;
  return <div className="wellness"><header className="wellness-head"><div><h2>Doctor visit</h2><p>Your own records on a sheet to print and take with you</p></div></header>
   {!overview.data?overview.failure?<Failed reason={overview.failure} retry={retry}/>:<Loading/>:!selected?<div className="wellness-panel wellness-empty"><p>There is no Wellness profile yet. <a href={workspaceHref('health')!}>Open Wellness</a> to add one.</p></div>:<>

@@ -12,8 +12,8 @@ export function readSettings():TimerSettings{
  }catch{return {rest:REST_LENGTHS[0],sound:true};}
 }
 export function keepSettings(settings:TimerSettings):void{try{localStorage.setItem(KEY,JSON.stringify(settings));}catch{/* kept while the workout is open */}}
-// The device may hold a sound back for a while. A step that comes later than this would only confuse, but an end is
-// still news. After QUIET, which is longer than the longest wait and sound together, the audio rests.
+// The device may hold a sound back for a while. A step or a halfway chime that comes later than this would only confuse, but
+// an end is still news. After QUIET, which is longer than the longest wait and sound together, the audio rests.
 const HELD_BACK={step:1500,end:4000},QUIET=8000,FADED=FADE*1000+60;
 // The silent switch of an iPhone mutes a page, unless the page says that it plays something. That can stop music from
 // another app, so it is said only while a sound is heard.
@@ -36,7 +36,7 @@ export function createTone(){
   keep(on:boolean){wanted=on;settle();if(on&&audio&&audio.state!=='running')wake();},
   play(name:SoundName){
    const here=audio;if(!here)return;hush();settle();
-   const mine=asked,since=performance.now(),longest=name==='step'?HELD_BACK.step:HELD_BACK.end;loud(longest);
+   const mine=asked,since=performance.now(),longest=name==='step'||name==='half'?HELD_BACK.step:HELD_BACK.end;loud(longest);
    void here.resume().then(()=>{
     if(mine!==asked||performance.now()-since>longest)return;
     const {lasts,stop}=startSound(here,name);fade=stop;loud(lasts*1000+200);

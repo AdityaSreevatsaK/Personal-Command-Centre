@@ -260,10 +260,10 @@ export function createWorkoutsClient(session:FeatureSession,instanceKey:string,t
  }
  const anyUnsaved=()=>[...sessions.values(),...climbs.values()].some(({keeper})=>keeper.unsaved());
  // Entered, but not a set yet, so nothing of it is sent: swaps and notes before the first set, and a circuit
- // that runs or waits to be logged.
+ // that runs, or whose finished work is not logged yet.
  function onlyHere({keeper,first}:Held<SessionKeeper>):boolean{
   const {data}=keeper.getSnapshot(),timer=circuits.get(keeper.opening);if(data?.status!=='open')return false;
-  return isBegun(keeper)&&data!==first||!!timer&&(!timer.ended||finishedWork(timer.course,timer.kept,timer.missed).length>0);
+  return isBegun(keeper)&&data!==first||!!timer&&!timer.logged&&(!timer.ended||finishedWork(timer.course,timer.kept,timer.missed).length>0);
  }
  const wouldLose=()=>anyUnsaved()||[...sessions.values()].some(onlyHere);
  // Closing the tab or signing out would lose all of this, so both ask first. The event that signing out makes is for typed text

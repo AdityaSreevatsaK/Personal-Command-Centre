@@ -37,7 +37,7 @@ export function waitingPlanSQL(bytes,owner,profile,id=randomUUID()){
  if(spare)return {sql:statements.join('\n')+'\n',counts:{spares:file.spares.length,grows:file.grows.length,bytes:total,statements:statements.length}};
  if(daily)return {sql:statements.join('\n')+'\n',counts:{exercises:file.exercises.length,workouts:1,lines:file.workout.lines.length,bytes:total,statements:statements.length}};
  if(names)return {sql:statements.join('\n')+'\n',counts:{names:file.names.length,bytes:total,statements:statements.length}};
- if(changes){const replaced=file.changes.filter(change=>'replace' in change).length;return {sql:statements.join('\n')+'\n',counts:{renamed:file.changes.length-replaced,replaced,bytes:total,statements:statements.length}};}
+ if(changes){const of=kind=>file.changes.filter(change=>kind in change).length;return {sql:statements.join('\n')+'\n',counts:{renamed:of('rename'),replaced:of('replace'),added:of('add'),removed:of('remove'),sets:of('setsOf'),bytes:total,statements:statements.length}};}
  const {exercises,plan}=file;
  return {sql:statements.join('\n')+'\n',counts:{exercises:exercises.length,workouts:plan.templates.length,lines:plan.templates.reduce((sum,{lines})=>sum+lines.length,0),stages:plan.buildUp?.stages.length??0,bytes:total,statements:statements.length}};
 }

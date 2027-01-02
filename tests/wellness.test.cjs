@@ -5,7 +5,7 @@ const {createWellnessRecords}=require('../.build/apps/api/src/core/wellness-reco
 const {readCsv,csvTable,repeatedStepDays,normalisePacer}=require('../.build/apps/web/src/modules/health/pacer-import');
 const {planDaySave,stepStretches,rateBmi,rateSugar,ratePressure,latestPressure,rangeStart,summarise,headline,chartX,dateMarks,buildSeries,lonePoint,carriedIn,longGap,parseSugarRange,stepMarks}=require('../.build/apps/web/src/modules/health/wellness-series');
 const {weightFacts,stepFacts,sideFacts,sugarFacts,pressureFacts,sugarNote,pressureNote}=require('../.build/apps/web/src/modules/health/wellness-facts');
-const {findProfile}=require('../.build/apps/web/src/modules/health/wellness-profile');
+const {findProfile,defaultProfile,computerPerson}=require('../.build/apps/web/src/modules/health/wellness-profile');
 const {oddValues,oddTargets,oddImport,slipHint}=require('../.build/apps/web/src/modules/health/wellness-outliers');
 const {createWellnessClient}=require('../.build/apps/web/src/modules/health/wellness-client');
 const {createHeldReads}=require('../.build/apps/web/src/core/held-reads');
@@ -653,7 +653,7 @@ test('a shared answer ages while the device sleeps, whichever clock stands still
 });
 test('a list that does not know who is asked for never falls back to another person',()=>{
  const A={id:'a',name:'Person A',slot:1},B={id:'b',name:'Person B',slot:2},nobody={slug:null,profileId:null},asks=(slug,profileId)=>({slug,profileId});
- const found=(profiles,asked,fresh,put=asked,saving=false)=>{const {wait,missing,profile}=findProfile(profiles,asked,{fresh,put,saving});if(wait||missing)a.equal(profile,null);return wait?'wait':missing?'missing':profile?.id??'none';};
+ const found=(profiles,asked,fresh,put=asked,saving=false)=>{const {wait,missing,profile}=findProfile(profiles,asked,{fresh,put,saving,person:null});if(wait||missing)a.equal(profile,null);return wait?'wait':missing?'missing':profile?.id??'none';};
  // B was added and chosen while this screen was hidden: by address, by choice, or both.
  for(const asked of [asks('person-b','b'),asks('person-b','a'),asks('person-a','b'),asks(null,'b')]){
   a.equal(found([A],asked,false),'wait');
@@ -667,6 +667,19 @@ test('a list that does not know who is asked for never falls back to another per
  a.deepEqual([found([A,B],asks(null,'b'),true),found([A,B],asks(null,'gone'),true),found([A,B],nobody,true),found([],nobody,true),found([],nobody,false)],['b','a','a','none','none']);
  // An open screen stays through its own refresh. An older list in which the name and the choice differ may predate a rename.
  a.deepEqual([found([A,B],asks('person-b','b'),false),found([A,B],asks(null,'b'),false),found([A,B],asks('person-a','b'),false)],['b','b','wait']);
+});
+test('another person\u2019s computer starts with the profile of that name, and only when nobody was chosen',()=>{
+ const A={id:'a',name:'Asha Example',slot:1},B={id:'b',name:'Zo\u00eb Sample',slot:2},starts=(person,profiles=[A,B])=>defaultProfile(profiles,person)?.id??'none';
+ // Case, spaces and the way an accent is stored do not matter, and one matching first word is enough.
+ a.deepEqual(['Zo\u00eb Sample','zoe\u0308  SAMPLE','Zo\u00ebsample','Zo\u00eb','Zo\u00eb Other','Asha'].map(name=>starts(name)),['b','b','b','b','b','a']);
+ // Nobody, part of a word, or a name that fits both: the first profile, as on the owner's own sign-in.
+ a.deepEqual([starts(null),starts('Ravi'),starts('Zo'),starts('Sample'),starts('Zo\u00eb',[]),starts('Asha',[B,A]),starts('Asha',[B,A,{id:'c',name:'Asha Other',slot:2}])],['a','a','a','a','none','a','b']);
+ a.equal(starts('Asha Other',[A,{...B,name:'Asha Other'}]),'b','the whole name decides first');
+ a.deepEqual([computerPerson({remembered:true,displayName:'Zo\u00eb'}),computerPerson({remembered:true}),computerPerson({displayName:'Zo\u00eb'})],['Zo\u00eb',null,null]);
+ const found=(slug,profileId,fresh=true,profiles=[A,B],put={slug,profileId})=>{const {wait,missing,profile}=findProfile(profiles,{slug,profileId},{fresh,put,saving:false,person:'Zo\u00eb'});return wait?'wait':missing?'missing':profile?.id??'none';};
+ a.deepEqual([found(null,null),found('asha-example',null),found(null,'a'),found('asha-example','b')],['b','a','a','a']);
+ // A name that is not in the list still shows nobody, never the person of this computer.
+ a.deepEqual([found('gone',null),found('gone',null,false),found(null,'a',false,[B])],['missing','wait','wait']);
 });
 test('logging a reading opens on steps for today, with the total the day already has',()=>{
  const React=require('react'),ts=require('typescript'),{renderToStaticMarkup}=require('react-dom/server'),built='../.build/apps/web/src/modules/health/';
